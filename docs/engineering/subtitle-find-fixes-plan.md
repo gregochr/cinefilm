@@ -1,0 +1,133 @@
+# Forced subtitles: find the files that exist — plan
+
+Status: plan, 2026-11-26, written at the owner's request ("Yes, find first"). The causes below were proved first on the
+production database (read-only queries the owner ran, 2026-11-26).
+
+## Why
+
+The owner's goal: when a film arrives, CineFilm decides whether it needs forced subtitles, finds them, makes sure they
+line up with the speech, and shows them by default. The root cause of ten years of trouble was DVDFab, which rips a
+DVD's forced subtitles but not a Blu-ray's. Files fetched by hand or through Plex often never lined up.
+
+A scorecard of the library (2026-11-26):
+
+- **Deciding the need works.** One film, 33 Days, is undecided.
+- **Showing forced subtitles by default works.** They show while captions are off.
+- **Finding has a hole.** The Admin lists 18 films that need forced subtitles and play none, although OpenSubtitles
+  lists a forced file for each.
+- **Lining up has the biggest hole.** 143 of 176 forced downloads have no timing verdict, and no file has ever had an
+  automatic offset. That is a later plan. This plan only fixes finding.
+
+## What the data shows
+
+15 films have an OpenSubtitles forced count above 0 and no forced file playing. (The Admin's other 3 are films whose
+own file failed its checks. This plan does not touch them.) The stored files were looked at by size, by lines per
+minute of the film's runtime, and by a sample of their lines. Each film has one of four causes:
+
+1. **The "forced" file is really full subtitles.** These are 300 lines or more, at 10 to 19 lines a minute:
+   - The Holdovers (2,489 lines), Willy Wonka & the Chocolate Factory (1,579) and 28 Years Later: The Bone Temple
+     (1,108);
+   - Moana (323 lines, 3.1 a minute), which is English songs and dialogue ("If the wind in my sail on the sea…").
+
+   CineFilm rightly turns these down. They stay listed.
+2. **A foreign-language film is marked as needing forced subtitles:** Oldboy (Korean), The Girl Who Played with Fire
+   (Swedish) and The Way of the Dragon (Cantonese). In `ForcedNeed.decide`, "OpenSubtitles has a forced file" is
+   tested before "the original language is not English". These films need full subtitles (the owner, 2026-11-26: "I
+   want the UK Theatrical experience"), and the full-subtitle need already covers them.
+3. **A genuine forced file is turned down for having 300 lines or more.** These films have long foreign scenes:
+   - The Godfather Part II: 300, 308 and 312 lines, 1.6 a minute. Young Vito's Italian scenes ("Come see me in
+     another six months").
+   - Captain Phillips: 339 and 340 lines, 2.6 a minute. The pirates' Somali ("Give me some khat").
+   - Man of Tai Chi: 433 lines, 4.3 a minute. Mostly Chinese.
+
+   `SubtitleComparison.FULL_LINES` (300) calls any file that long full subtitles.
+4. **The only forced file on OpenSubtitles is split into parts** (an old two-CD release): A Fish Called Wanda,
+   Blood Diamond, Frost/Nixon, Miami Vice and The Hurt Locker. The search counts it, but keeps single-file candidates
+   only (`os_candidates` is `[]`). Joining the parts needs the point where the second part starts, which nothing
+   gives. They stay listed, but the Admin says why.
+
+**Lines per minute, across every stored OpenSubtitles file** (by the longest edition's runtime):
+- All 170 forced files in use as downloads are at 4 a minute or fewer.
+- The 12 full downloads, for foreign films, run from 2–4 a minute (one file, 312 lines) up to 20.
+- Unused files of 300 lines or more under 6 a minute are the four films above, plus:
+  - Dances with Wolves (336–464 lines, 1.9–2.6 a minute): its genuine Lakota forced files, although TMDB lists only
+    English;
+  - The Equalizer 3 (348, 3.2 a minute; TMDB lists Italian and Portuguese);
+  - The Assassin, Martyrs and The Way of the Dragon (4.2–5.2 a minute), which are foreign-language films;
+  - The Revenant (834, 5.3 a minute), full subtitles.
+
+**What the data rules out:**
+- Line rate alone does not separate Moana (3.1) from the genuine files (1.6–4.3).
+- TMDB's languages alone do not either: they list Dances with Wolves as English only. So an English-only TMDB entry
+  must never stop a forced file of under 300 lines, as it does not today.
+- No foreign-language film plays a forced file today (query, 2026-11-26), so cause 2's fix takes nothing away.
+
+## The rules (fixed now)
+
+1. **A foreign-language film does not need forced subtitles.** `ForcedNeed.decide` tests the original language before
+   the OpenSubtitles count. Order:
+   1. the owner's choice;
+   2. the owner's own file;
+   3. an embedded forced track;
+   4. **the original language is known and not English → not needed** (`FOREIGN_LANGUAGE_FILM`);
+   5. the OpenSubtitles count;
+   6. the rest as now.
+
+   A film with no languages yet stays `UNKNOWN` unless one of tests 1–3 or the count decides it.
+2. **One test for "forced-sized", used everywhere `FULL_LINES` now decides forced against full.** A file of under 300
+   lines is forced-sized, as now. A file of 300 lines or more is forced-sized only when both hold:
+   - its lines per minute of the film's runtime (the longest edition) are **at most 4.5**;
+   - TMDB lists a spoken language for the film other than English.
+
+   Otherwise it is full subtitles, as now. Applied to the data:
+   - accepted: The Godfather Part II, Captain Phillips, Man of Tai Chi and The Equalizer 3;
+   - still turned down: Moana (English only), Willy Wonka, The Holdovers, 28 Years Later and The Revenant (too dense);
+   - Dances with Wolves' long files stay full-sized (English only on TMDB). It plays the owner's own file.
+
+   No forced file in use today changes: all are under 300 lines.
+3. **Forced files that come only in parts are named.** The forced-need row gains whether OpenSubtitles' forced files
+   are all multi-part (count above 0, no single-file candidate). The Admin then says "OpenSubtitles has it only in
+   parts, which CineFilm can't use", not "OpenSubtitles has 1 foreign-parts-only file".
+
+Moana, The Holdovers, 28 Years Later and Willy Wonka stay on the Admin list, with their reason. The owner may mark them
+"No foreign scenes". The data cannot settle them, and a wrong guess either way costs subtitles.
+
+## Expected after release (checked by the owner's read-only query)
+
+- **Leave the "Forced subtitles not found" list:** Oldboy, The Girl Who Played with Fire and The Way of the Dragon
+  (rule 1).
+- **Gain a forced download within a day or two of the hourly download job:** The Godfather Part II, Captain Phillips
+  and Man of Tai Chi (rule 2). The daily budget has room: 6 to 20 of 20 used.
+- **Stay listed with the new reason:** the 5 films in parts (rule 3).
+- **Stay listed as now:** Moana, The Holdovers, 28 Years Later and Willy Wonka, plus the 3 with failed own files.
+- **Nothing else moves:** no film gains or loses a forced need except these 3, and no forced download in use changes.
+  The query compares each film's need and forced file before and after.
+
+## Build (2 PRs, each at most 1,500 changed lines)
+
+1. **Need order and the parts reason** (backend `ForcedNeed`, the forced-need DTO and service, the Admin row's
+   copy):
+   - tests for each order case, including a foreign-language film with an OpenSubtitles count and a film with no
+     languages;
+   - a test that the multi-part flag is set only when the count is above 0 and no single-file candidate is stored;
+   - the frontend test for the new copy.
+2. **The forced-sized test.** One pure helper takes lines, the film's runtime and its TMDB spoken languages. It
+   replaces every `>= FULL_LINES` that decides forced against full:
+   - `DownloadPlan.promotable`, `ForcedChoice`, `ReferenceWalk`, `SubtitleComparison`, `DownloadedFit`,
+     `TimingReferenceRule`, `TimingReferenceFetch`, `TimingReferenceService` and `SidecarTimingService`;
+   - each caller passes the film's runtime and languages.
+
+   Tests:
+   - the boundary cases (299/300 lines; 4.5 and 4.6 a minute; English only; no runtime; no languages);
+   - each real film above as a fixture (cue count, runtime, languages), from the 2026-11-26 queries.
+
+   A use of the 300 limit that is not about forced against full (for example a sanity bound) is left alone, and the PR
+   lists each one kept.
+
+## Decisions taken in this plan
+
+1. **The narrowest rules that get every film in the data right.** Moana is the one the data cannot settle, so it is
+   left to the owner.
+2. **No owner taps added.** The owner's existing "No foreign scenes" stays the only control.
+3. **No joining of multi-part files.** There is no safe join point; it is named, not guessed.
+4. **No Plex input** (`no-plex-baselines`).
