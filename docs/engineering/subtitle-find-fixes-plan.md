@@ -100,8 +100,9 @@ minute of the film's runtime, and by a sample of their lines. Each film has one 
    - which stored files count as full references for timing (`TimingReferenceRule`, `TimingReferenceService`,
      `SidecarTimingService`, `TimingReferenceFetch`);
    - how a comparison treats a full reference or a full served file (`SubtitleComparison`, `ReferenceWalk`,
-     `DownloadedFit`), including the forced-file check against OpenSubtitles in `SidecarCheckRefresher`, whose
-     `AGREES` proves a download.
+     `DownloadedFit`), including the forced-file check against OpenSubtitles in `SidecarCheckRefresher` (its
+     `AGREES` proves a download or an owner's file), `DownloadPlan.promotion` (the cut test before a promotion) and
+     `SidecarTimingRefresher` (`DownloadedFit.choose`).
 
    Without the timing sites, a newly accepted Godfather II download (312 lines) would be fitted against its sibling
    forced file (308) as if that were full subtitles, and could be called aligned on no real proof. The Equalizer 3's
@@ -109,7 +110,9 @@ minute of the film's runtime, and by a sample of their lines. Each film has one 
 
    **Where it does not.** These keep the 300 limit, and PR 2 lists each:
    - the full-download path (`promotable` for the full kind, as `FullFitProbe` calls it: a full file still needs 300
-     lines or more; the full kind keeps an overload that takes no film facts);
+     lines or more). Only `FullFitProbe` calls it for the full kind alone; the callers that pass a kind decided at run
+     time (`ForcedDownloadRefresher`, `ForcedDownloadService.addLocked` and the picker, `DownloadPlan.toFetch`) take
+     the facts and apply the test to the forced kind only;
    - the owner's own files in `ForcedChoice`: a failed own file of 300 lines or more is still dropped.
 
    Both rules versions are raised, `DownloadedFit.RULES_VERSION` and `SubtitleCheckBase.RULES_VERSION`, so every
@@ -137,13 +140,15 @@ PR 1 and PR 2 are released together (no tag between their PRs). Then:
   and Man of Tai Chi (rule 2). The daily budget has room: 6 to 20 of 20 used.
 - **Stay listed with the new reason:** the 5 films in parts (rule 3).
 - **Stay listed as now:** Moana, The Holdovers, 28 Years Later and Willy Wonka, plus the 3 with failed own files.
-- **Judged again:** every stored fit and check (both rules versions are raised). For The Equalizer 3 the 348-line
+- **Judged again:** every stored fit and check, the owner's files' checks included (both rules versions are
+  raised). An owner's file that agreed only against a long forced file taken for full subtitles may now be judged
+  CHECK and replaced; any such film is listed. For The Equalizer 3 the 348-line
   file stops being a full reference, so its verdicts, and the automatic offset of its forced file, may change; the
   file in use does not.
 - **Nothing else moves:** no other film gains or loses a forced need, no forced or full download in use changes, no
   owner's file starts or stops playing, and no forced file's offset changes except where a verdict changed.
 
-The query is run before and after. Per film it records:
+The query is run before, and again after the re-judging has finished. Per film it records:
 - the forced need and its reason;
 - the forced and full files that play, with each forced file's offset;
 - the verdict counts.
