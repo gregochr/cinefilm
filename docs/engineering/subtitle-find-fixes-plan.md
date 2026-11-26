@@ -24,7 +24,7 @@ A scorecard of the library (2026-11-26):
 own file failed its checks. This plan does not touch them.) The stored files were looked at by size, by lines per
 minute of the film's runtime, and by a sample of their lines. Each film has one of four causes:
 
-1. **The "forced" file is really full subtitles.** These are 300 lines or more, at 10 to 19 lines a minute:
+1. **The "forced" file is really full subtitles.** These are 300 lines or more, at 10 to 20 lines a minute:
    - The Holdovers (2,489 lines), Willy Wonka & the Chocolate Factory (1,579) and 28 Years Later: The Bone Temple
      (1,108);
    - Moana (323 lines, 3.1 a minute), which is English songs and dialogue ("If the wind in my sail on the sea…").
@@ -74,17 +74,43 @@ minute of the film's runtime, and by a sample of their lines. Each film has one 
    6. the rest as now.
 
    A film with no languages yet stays `UNKNOWN` unless one of tests 1–3 or the count decides it.
-2. **One test for "forced-sized", used everywhere `FULL_LINES` now decides forced against full.** A file of under 300
-   lines is forced-sized, as now. A file of 300 lines or more is forced-sized only when both hold:
-   - its lines per minute of the film's runtime (the longest edition) are **at most 4.5**;
-   - TMDB lists a spoken language for the film other than English.
+
+   **This reverses part of decision 69** (`forced-subtitles-plan.md`), which put the OpenSubtitles files before the
+   foreign-language rule "so a real forced file or track still wins". The owner's own file and an embedded forced
+   track still win. An OpenSubtitles "forced" file for a foreign-language film was full subtitles in every case seen
+   (Oldboy 1,008–1,035 lines, The Girl Who Played with Fire 870–885, The Way of the Dragon 490–663), and the UK
+   theatrical experience gives such a film full subtitles. PR 1 updates that plan's rule table (rows 4 and 6) and adds
+   a note to decision 69.
+2. **One test for "forced-sized".** A file of under 300 lines is forced-sized, as now. A file of 300 lines or more
+   is forced-sized only when all three hold:
+   - the film's original language is English (so no foreign-language film's sparse full subtitles are affected: The
+     Assassin, Martyrs, The Way of the Dragon, and the two full downloads at 312 and 395 lines);
+   - TMDB lists a spoken language for the film other than English;
+   - its lines per minute of the film's runtime (the longest edition) are **at most 4.5**.
 
    Otherwise it is full subtitles, as now. Applied to the data:
    - accepted: The Godfather Part II, Captain Phillips, Man of Tai Chi and The Equalizer 3;
    - still turned down: Moana (English only), Willy Wonka, The Holdovers, 28 Years Later and The Revenant (too dense);
    - Dances with Wolves' long files stay full-sized (English only on TMDB). It plays the owner's own file.
 
-   No forced file in use today changes: all are under 300 lines.
+   **Where the test replaces the 300 limit.** It replaces every use that decides whether a downloaded or stored
+   OpenSubtitles file is forced or full, on the forced side and in the timing checks:
+   - choosing a forced download (`DownloadPlan.promotable` for the forced kind, and the forced fetch order);
+   - which stored files count as full references for timing (`TimingReferenceRule`, `TimingReferenceService`,
+     `SidecarTimingService`, `TimingReferenceFetch`);
+   - how a comparison treats a full reference or a full served file (`SubtitleComparison`, `ReferenceWalk`,
+     `DownloadedFit`).
+
+   Without the timing sites, a newly accepted Godfather II download (312 lines) would be fitted against its sibling
+   forced file (308) as if that were full subtitles, and could be called aligned on no real proof. The Equalizer 3's
+   348-line file is used that way today.
+
+   **Where it does not.** These keep the 300 limit, and PR 2 lists each:
+   - the full-download path (`promotable` for the full kind: a full file still needs 300 lines or more);
+   - the owner's own files in `ForcedChoice`: a failed own file of 300 lines or more is still dropped.
+
+   `DownloadedFit.RULES_VERSION` is raised, so every stored fit is judged again under the new test.
+
 3. **Forced files that come only in parts are named.** The forced-need row gains whether OpenSubtitles' forced files
    are all multi-part (count above 0, no single-file candidate). The Admin then says "OpenSubtitles has it only in
    parts, which CineFilm can't use", not "OpenSubtitles has 1 foreign-parts-only file".
@@ -94,40 +120,59 @@ Moana, The Holdovers, 28 Years Later and Willy Wonka stay on the Admin list, wit
 
 ## Expected after release (checked by the owner's read-only query)
 
+PR 1 and PR 2 are released together (no tag between their PRs). Then:
+
 - **Leave the "Forced subtitles not found" list:** Oldboy, The Girl Who Played with Fire and The Way of the Dragon
   (rule 1).
 - **Gain a forced download within a day or two of the hourly download job:** The Godfather Part II, Captain Phillips
   and Man of Tai Chi (rule 2). The daily budget has room: 6 to 20 of 20 used.
 - **Stay listed with the new reason:** the 5 films in parts (rule 3).
 - **Stay listed as now:** Moana, The Holdovers, 28 Years Later and Willy Wonka, plus the 3 with failed own files.
-- **Nothing else moves:** no film gains or loses a forced need except these 3, and no forced download in use changes.
-  The query compares each film's need and forced file before and after.
+- **Judged again:** every stored fit (the rules version is raised). For The Equalizer 3 the 348-line file stops being
+  a full reference, so its verdicts may change; its forced file in use does not.
+- **Nothing else moves:** no other film gains or loses a forced need, no forced or full download in use changes, and
+  no owner's file starts or stops playing.
 
-## Build (2 PRs, each at most 1,500 changed lines)
+The query is run before and after. Per film it records:
+- the forced need and its reason;
+- the forced and full files that play;
+- the verdict counts.
 
-1. **Need order and the parts reason** (backend `ForcedNeed`, the forced-need DTO and service, the Admin row's
-   copy):
-   - tests for each order case, including a foreign-language film with an OpenSubtitles count and a film with no
-     languages;
-   - a test that the multi-part flag is set only when the count is above 0 and no single-file candidate is stored;
+## Build (each PR at most 1,500 changed lines; split in the brief if estimated over 1,200)
+
+1. **Need order and the parts reason.** Backend `ForcedNeed`, the forced-need DTO and service, the Admin row's
+   copy, and the rule-table note in `forced-subtitles-plan.md`. Estimate about 400 lines. Tests:
+   - each order case, including a foreign-language film with an OpenSubtitles count, and a film with no languages;
+   - the multi-part flag, set only when the count is above 0 and no single-file candidate is stored;
    - the frontend test for the new copy.
-2. **The forced-sized test.** One pure helper takes lines, the film's runtime and its TMDB spoken languages. It
-   replaces every `>= FULL_LINES` that decides forced against full:
-   - `DownloadPlan.promotable`, `ForcedChoice`, `ReferenceWalk`, `SubtitleComparison`, `DownloadedFit`,
-     `TimingReferenceRule`, `TimingReferenceFetch`, `TimingReferenceService` and `SidecarTimingService`;
-   - each caller passes the film's runtime and languages.
+2. **The forced-sized test.** None of the sites has the film's runtime or languages today. They pass through
+   `ForcedResolver`, `ForcedDownloadService`, `SidecarTimingService`, `TimingReferenceService` and
+   `TimingReferenceFetch`, and `SubtitleComparison.compare` is passed as a function into `RateComparison.judge`. So
+   PR 2 is split:
+   - **2a: the helper and the forced download side.**
+     - A pure helper takes the cue count and a small record of the film's facts: the longest edition's runtime, the
+       original language and the spoken languages. It is built once per film by the caller.
+     - It is used in `DownloadPlan` (forced kind) and `ForcedDownloadService`.
+     - Tests: the boundary cases (299/300 lines; 4.5 and 4.6 a minute; English only; foreign original; no runtime; no
+       languages), and each real film above as a fixture from the 2026-11-26 queries.
+     - Estimate about 900 lines.
+   - **2b: the timing sites and the rules version.**
+     - The same facts are passed to `TimingReferenceRule`, `TimingReferenceService`, `SidecarTimingService`,
+       `TimingReferenceFetch`, `SubtitleComparison`, `ReferenceWalk` and `DownloadedFit`, and the rules version is
+       raised.
+     - Tests: a Godfather-like case (two forced-sized siblings of 300+ lines: neither is a full reference), and the
+       Equalizer-like case.
+     - Estimate about 1,100 lines.
 
-   Tests:
-   - the boundary cases (299/300 lines; 4.5 and 4.6 a minute; English only; no runtime; no languages);
-   - each real film above as a fixture (cue count, runtime, languages), from the 2026-11-26 queries.
-
-   A use of the 300 limit that is not about forced against full (for example a sanity bound) is left alone, and the PR
-   lists each one kept.
+   2a and 2b merge before the release. 2a alone would let a long forced download be judged against a sibling as if it
+   were full.
 
 ## Decisions taken in this plan
 
 1. **The narrowest rules that get every film in the data right.** Moana is the one the data cannot settle, so it is
-   left to the owner.
+   left to the owner. A web-aware Claude call per unsettled film is the owner's plan B (2026-11-26: "spending 5p on a
+   claude api call … seems worthwhile"), planned after this, proved first on films with known answers.
 2. **No owner taps added.** The owner's existing "No foreign scenes" stays the only control.
-3. **No joining of multi-part files.** There is no safe join point; it is named, not guessed.
-4. **No Plex input** (`no-plex-baselines`).
+3. **Decision 69 is narrowed** (rule 1): an OpenSubtitles file no longer outranks "not made in English".
+4. **No joining of multi-part files.** There is no safe join point; it is named, not guessed.
+5. **No Plex input** (`no-plex-baselines`).
