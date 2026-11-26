@@ -95,21 +95,30 @@ minute of the film's runtime, and by a sample of their lines. Each film has one 
 
    **Where the test replaces the 300 limit.** It replaces every use that decides whether a downloaded or stored
    OpenSubtitles file is forced or full, on the forced side and in the timing checks:
-   - choosing a forced download (`DownloadPlan.promotable` for the forced kind, and the forced fetch order);
+   - choosing a forced download (`DownloadPlan.promotable` for the forced kind, called from `ForcedDownloadService`
+     and the hourly `ForcedDownloadRefresher`, and the forced fetch order);
    - which stored files count as full references for timing (`TimingReferenceRule`, `TimingReferenceService`,
      `SidecarTimingService`, `TimingReferenceFetch`);
    - how a comparison treats a full reference or a full served file (`SubtitleComparison`, `ReferenceWalk`,
-     `DownloadedFit`).
+     `DownloadedFit`), including the forced-file check against OpenSubtitles in `SidecarCheckRefresher`, whose
+     `AGREES` proves a download.
 
    Without the timing sites, a newly accepted Godfather II download (312 lines) would be fitted against its sibling
    forced file (308) as if that were full subtitles, and could be called aligned on no real proof. The Equalizer 3's
    348-line file is used that way today.
 
    **Where it does not.** These keep the 300 limit, and PR 2 lists each:
-   - the full-download path (`promotable` for the full kind: a full file still needs 300 lines or more);
+   - the full-download path (`promotable` for the full kind, as `FullFitProbe` calls it: a full file still needs 300
+     lines or more; the full kind keeps an overload that takes no film facts);
    - the owner's own files in `ForcedChoice`: a failed own file of 300 lines or more is still dropped.
 
-   `DownloadedFit.RULES_VERSION` is raised, so every stored fit is judged again under the new test.
+   Both rules versions are raised, `DownloadedFit.RULES_VERSION` and `SubtitleCheckBase.RULES_VERSION`, so every
+   stored fit and check is judged again under the new test.
+
+   **Settled decisions this narrows** (`forced-subtitles-plan.md`; PR 2 adds a note to each): 34 (at least 300 cues
+   is full, in comparisons), 48 (300 lines or more is never made a download), 49 (a promoted reference has fewer than
+   300 lines) and the full-download rules' "forced needs fewer than 300 lines". Each now reads: unless the file is
+   forced-sized by this test. Decision 45 (the owner's own file) is kept.
 
 3. **Forced files that come only in parts are named.** The forced-need row gains whether OpenSubtitles' forced files
    are all multi-part (count above 0, no single-file candidate). The Admin then says "OpenSubtitles has it only in
@@ -128,14 +137,15 @@ PR 1 and PR 2 are released together (no tag between their PRs). Then:
   and Man of Tai Chi (rule 2). The daily budget has room: 6 to 20 of 20 used.
 - **Stay listed with the new reason:** the 5 films in parts (rule 3).
 - **Stay listed as now:** Moana, The Holdovers, 28 Years Later and Willy Wonka, plus the 3 with failed own files.
-- **Judged again:** every stored fit (the rules version is raised). For The Equalizer 3 the 348-line file stops being
-  a full reference, so its verdicts may change; its forced file in use does not.
-- **Nothing else moves:** no other film gains or loses a forced need, no forced or full download in use changes, and
-  no owner's file starts or stops playing.
+- **Judged again:** every stored fit and check (both rules versions are raised). For The Equalizer 3 the 348-line
+  file stops being a full reference, so its verdicts, and the automatic offset of its forced file, may change; the
+  file in use does not.
+- **Nothing else moves:** no other film gains or loses a forced need, no forced or full download in use changes, no
+  owner's file starts or stops playing, and no forced file's offset changes except where a verdict changed.
 
 The query is run before and after. Per film it records:
 - the forced need and its reason;
-- the forced and full files that play;
+- the forced and full files that play, with each forced file's offset;
 - the verdict counts.
 
 ## Build (each PR at most 1,500 changed lines; split in the brief if estimated over 1,200)
@@ -152,17 +162,20 @@ The query is run before and after. Per film it records:
    - **2a: the helper and the forced download side.**
      - A pure helper takes the cue count and a small record of the film's facts: the longest edition's runtime, the
        original language and the spoken languages. It is built once per film by the caller.
-     - It is used in `DownloadPlan` (forced kind) and `ForcedDownloadService`.
+     - It is used in `DownloadPlan` (forced kind), `ForcedDownloadService` and `ForcedDownloadRefresher` (with
+       `DueDownload` or a small carrier holding the facts). The full kind keeps its fact-free overload for
+       `FullFitProbe`.
      - Tests: the boundary cases (299/300 lines; 4.5 and 4.6 a minute; English only; foreign original; no runtime; no
        languages), and each real film above as a fixture from the 2026-11-26 queries.
-     - Estimate about 900 lines.
+     - Estimate about 1,000 lines.
    - **2b: the timing sites and the rules version.**
      - The same facts are passed to `TimingReferenceRule`, `TimingReferenceService`, `SidecarTimingService`,
-       `TimingReferenceFetch`, `SubtitleComparison`, `ReferenceWalk` and `DownloadedFit`, and the rules version is
-       raised.
+       `TimingReferenceFetch`, `SubtitleComparison`, `ReferenceWalk`, `DownloadedFit` and `SidecarCheckRefresher`, and
+       both rules versions are raised. The notes on decisions 34, 48 and 49 and the full-download rules go in here.
      - Tests: a Godfather-like case (two forced-sized siblings of 300+ lines: neither is a full reference), and the
        Equalizer-like case.
-     - Estimate about 1,100 lines.
+     - Estimate about 1,300 lines, so the brief splits it in two (comparison and check sites first, then the timing
+       reference sites and the rules versions) unless the builder's own count comes in under 1,200.
 
    2a and 2b merge before the release. 2a alone would let a long forced download be judged against a sibling as if it
    were full.
