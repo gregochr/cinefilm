@@ -1,0 +1,297 @@
+// scripts/replay/feed.mjs: the train's feed and the link map the replay gives the player. Every position, place and
+// time here is made up (mid-ocean); the certificate is made by the Mac's own openssl, as in a run.
+import assert from 'node:assert/strict';
+import { X509Certificate } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import https from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import {
+  EMPTY_MAP, answerText, feedTarget, fixAt, makeCertificate, parseMap, parsePositions, readMap, readPositions,
+  spkiHash,
+} from '../../replay/feed.mjs';
+import { TRAIN_FEED_URL, parseAnswer, parseFix } from '../../../frontend/src/player/trainFeed.js';
+
+const tmp = mkdtempSync(join(tmpdir(), 'replay-feed-'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+const FIX = { atMs: 5000, latitude: 0.5, longitude: -30.5, cmg: 90, speed: 40.5, age: 1, time: 1_800_000_000, mode: 1 };
+const POINT = { latitude: 0.5, longitude: -30.5, courseDeg: 90, t: 0 };
+const MAP = {
+  tracks: [{
+    points: [POINT, { latitude: 0.5, longitude: -30, courseDeg: null, t: 600 }],
+    stretches: [{ from: 100, to: 200, need: 120 }],
+  }],
+};
+
+describe('feedTarget', () => {
+  test('is the host and path of the player\'s own feed address, read from trainFeed.js', () => {
+    const { host, path } = feedTarget();
+    assert.equal(`https://${host}${path}`, TRAIN_FEED_URL);
+  });
+
+  test('refuses an address that is not a plain https host and path', () => {
+    for (const bad of [
+      'http://feed.example/x', 'https://feed.example:8443/x', 'https://u:p@feed.example/x', 'https://feed.example/x?a=1',
+      'not an address',
+    ]) {
+      assert.throws(() => feedTarget(bad), /./, bad);
+    }
+    assert.deepEqual(feedTarget('https://feed.example/a/b/'), { host: 'feed.example', path: '/a/b/' });
+  });
+});
+
+describe('the certificate', () => {
+  test('is for the host, lasts two days, and its key matches it: a client that trusts only it reaches a server using it', async () => {
+    const { key, cert, spki } = makeCertificate({ host: 'feed.example', dir: tmp });
+    const parsed = new X509Certificate(cert);
+    assert.match(parsed.subject, /CN=feed\.example/);
+    assert.match(parsed.subjectAltName, /DNS:feed\.example/);
+    const days = (new Date(parsed.validTo) - new Date(parsed.validFrom)) / 86_400_000;
+    assert.ok(days > 1.9 && days < 2.1, `${days} days`);
+    assert.equal(spki, spkiHash(cert));
+    assert.match(spki, /^[A-Za-z0-9+/]{43}=$/);
+    const server = https.createServer({ key, cert }, (req, res) => res.end('hello'));
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const body = await new Promise((resolve, reject) => {
+        https.get({
+          host: '127.0.0.1', port: server.address().port, ca: cert, servername: 'feed.example', path: '/',
+        }, (res) => {
+          let text = '';
+          res.on('data', (part) => { text += part; });
+          res.on('end', () => resolve(text));
+        }).on('error', reject);
+      });
+      assert.equal(body, 'hello');
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  test('is made afresh each time, and the key is nowhere on disk once it is returned', () => {
+    const dir = join(tmp, 'certs');
+    mkdirSync(dir);
+    const first = makeCertificate({ host: 'feed.example', dir });
+    const second = makeCertificate({ host: 'feed.example', dir });
+    assert.notEqual(first.key, second.key);
+    assert.notEqual(first.spki, second.spki);
+    assert.deepEqual(readdirSync(dir), []);
+  });
+
+  test('is asked of the Mac\'s own openssl, with the key as RSA (LibreSSL writes a curve out in full, which Chrome refuses)', () => {
+    const dir = join(tmp, 'fake');
+    mkdirSync(dir);
+    const calls = [];
+    const real = makeCertificate({ host: 'feed.example', dir });
+    const run = (file, args) => {
+      calls.push({ file, args });
+      writeFileSync(args[args.indexOf('-keyout') + 1], real.key);
+      writeFileSync(args[args.indexOf('-out') + 1], real.cert);
+      return { status: 0 };
+    };
+    assert.deepEqual(makeCertificate({ host: 'feed.example', dir, run }).spki, real.spki);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].file, '/usr/bin/openssl');
+    assert.ok(calls[0].args.includes('rsa:2048'));
+    assert.deepEqual(readdirSync(dir), []);
+  });
+
+  test('a failing openssl throws, saying so, and leaves nothing behind; a host that is no host name is refused at once', () => {
+    const dir = join(tmp, 'failing');
+    mkdirSync(dir);
+    assert.throws(() => makeCertificate({ host: 'feed.example', dir, run: () => ({ status: 1 }) }), {
+      message: 'openssl could not make the feed\'s certificate',
+    });
+    assert.deepEqual(readdirSync(dir), []);
+    for (const bad of ['', 'a b', '/etc', 'x;y', undefined, 42]) {
+      assert.throws(() => makeCertificate({ host: bad, dir }), { message: 'the certificate needs a host name' });
+    }
+  });
+});
+
+describe('the position answer', () => {
+  test('is written as the feed writes it, and the player\'s own reader reads it back', () => {
+    const text = answerText(FIX);
+    assert.equal(
+      text,
+      'cb({"latitude":"0.5","longitude":"-30.5","cmg":"90","speed":"40.5","age":"1","time":"1800000000","mode":"1",});',
+    );
+    assert.deepEqual(parseFix(text), {
+      latitude: 0.5, longitude: -30.5, courseDeg: 90, speedMps: 40.5, ageS: 1, feedAtS: 1_800_000_000,
+    });
+  });
+
+  test('carries the seven fields and nothing else', () => {
+    const text = answerText({ ...FIX, place: 'somewhere', extra: 1 });
+    assert.equal(text.includes('place'), false);
+    assert.equal(text.includes('atMs'), false);
+    assert.deepEqual(Object.keys(parseAnswer(text)), ['latitude', 'longitude', 'cmg', 'speed', 'age', 'time', 'mode']);
+  });
+});
+
+describe('parsePositions', () => {
+  test('keeps the seven fields and the time, and sorts by time', () => {
+    const later = { ...FIX, atMs: 9000, latitude: 1 };
+    const sooner = { ...FIX, atMs: 100, latitude: 2, place: 'left out' };
+    assert.deepEqual(parsePositions([later, sooner]), [
+      { atMs: 100, latitude: 2, longitude: -30.5, cmg: 90, speed: 40.5, age: 1, time: 1_800_000_000, mode: 1 },
+      { atMs: 9000, latitude: 1, longitude: -30.5, cmg: 90, speed: 40.5, age: 1, time: 1_800_000_000, mode: 1 },
+    ]);
+  });
+
+  test('refuses what is not a list of fixes, saying which, and never a value', () => {
+    for (const bad of [null, {}, 'x', 1, []]) {
+      assert.throws(() => parsePositions(bad), { message: 'the positions must be a non-empty list of fixes' });
+    }
+    assert.throws(() => parsePositions(new Array(200_001).fill(FIX)), { message: /more than 200000 fixes/ });
+    for (const atMs of [undefined, -1, Number.NaN, '5', null]) {
+      assert.throws(() => parsePositions([FIX, { ...FIX, atMs }]), { message: 'position 1: atMs must be a number of 0 or more' });
+    }
+    assert.throws(() => parsePositions([null]), { message: 'position 0: atMs must be a number of 0 or more' });
+  });
+
+  test('refuses a fix the player\'s reader refuses: a field missing, out of range or of the wrong kind', () => {
+    const refused = { message: /^position 0: the player's reader refuses it$/ };
+    for (const change of [
+      { latitude: undefined }, { latitude: 91 }, { longitude: -181 }, { cmg: 361 }, { speed: -1 }, { speed: 'fast' },
+      { age: undefined }, { time: 100 }, { time: 1.5 }, { mode: 10 }, { mode: undefined },
+    ]) {
+      assert.throws(() => parsePositions([{ ...FIX, ...change }]), refused, JSON.stringify(change));
+    }
+  });
+});
+
+describe('fixAt', () => {
+  const FIXES = parsePositions([{ ...FIX, atMs: 1000, latitude: 1 }, { ...FIX, atMs: 3000, latitude: 3 }]);
+
+  test('is the latest fix at or before the clock', () => {
+    assert.equal(fixAt(FIXES, 1000).latitude, 1);
+    assert.equal(fixAt(FIXES, 2999).latitude, 1);
+    assert.equal(fixAt(FIXES, 3000).latitude, 3);
+    assert.equal(fixAt(FIXES, 10 ** 9).latitude, 3);
+  });
+
+  test('is null before the first fix, and when there is no clock yet', () => {
+    assert.equal(fixAt(FIXES, 999), null);
+    assert.equal(fixAt(FIXES, 0), null);
+    for (const clock of [null, undefined, Number.NaN, 'x']) assert.equal(fixAt(FIXES, clock), null);
+  });
+});
+
+describe('parseMap', () => {
+  test('takes a map the player reads whole, and counts its tracks, points and stretches', () => {
+    assert.deepEqual(parseMap(MAP), { answer: MAP, tracks: 1, points: 2, stretches: 1 });
+    assert.deepEqual(parseMap(EMPTY_MAP), { answer: EMPTY_MAP, tracks: 0, points: 0, stretches: 0 });
+  });
+
+  test('the empty map is what the real server answers with no journeys', () => {
+    assert.equal(JSON.stringify(EMPTY_MAP), '{"tracks":[]}');
+  });
+
+  test('refuses a map the player would drop something from', () => {
+    const message = 'the map is not in the shape the player reads: something in it would be dropped';
+    const point = (change) => ({ tracks: [{ ...MAP.tracks[0], points: [POINT, { ...POINT, t: 5, ...change }] }] });
+    const stretch = (change) => ({ tracks: [{ ...MAP.tracks[0], stretches: [{ from: 1, to: 2, need: 3, ...change }] }] });
+    for (const bad of [null, {}, { tracks: 'x' }, [], 'x']) {
+      assert.throws(() => parseMap(bad), { message: 'the map is not an answer with a list of tracks' }, JSON.stringify(bad));
+    }
+    for (const bad of [
+      { tracks: [null] }, { tracks: [{ points: [POINT], stretches: [] }] },
+      point({ latitude: 91 }), point({ longitude: 'x' }), point({ t: -1 }), point({ courseDeg: undefined }),
+      stretch({ from: -1 }), stretch({ to: 0 }), stretch({ need: 0 }), stretch({ need: 'x' }),
+    ]) {
+      assert.throws(() => parseMap(bad), { message }, JSON.stringify(bad));
+    }
+  });
+});
+
+describe('the files', () => {
+  const file = (name, text) => {
+    const path = join(tmp, name);
+    writeFileSync(path, text);
+    return path;
+  };
+
+  test('read the positions and the map from where they are', () => {
+    assert.equal(readPositions(file('p.json', JSON.stringify([FIX]))).length, 1);
+    assert.equal(readMap(file('m.json', JSON.stringify(MAP))).stretches, 1);
+  });
+
+  test('a file that is missing, a folder, not JSON or not right is refused with the option\'s name and no content', () => {
+    assert.throws(() => readPositions(join(tmp, 'missing.json')), { message: '--positions: the file cannot be read' });
+    assert.throws(() => readMap(tmp), { message: '--map: the file cannot be read' });
+    assert.throws(() => readPositions(file('bad.json', 'SECRET {')), { message: '--positions: the file is not JSON' });
+    assert.throws(() => readMap(file('empty.json', '')), { message: '--map: the file is not JSON' });
+    assert.throws(() => readPositions(file('none.json', '[]')), { message: /non-empty list/ });
+    assert.throws(() => readMap(file('odd.json', '{"tracks":[1]}')), { message: /would be dropped/ });
+    for (const call of [() => readPositions(file('s.json', '"SECRET"')), () => readMap(file('s2.json', '"SECRET"'))]) {
+      assert.throws(call, (error) => !error.message.includes('SECRET'));
+    }
+  });
+
+  test('the file\'s own content is not copied anywhere by reading it', () => {
+    const path = file('keep.json', JSON.stringify([FIX]));
+    const before = readFileSync(path, 'utf8');
+    readPositions(path);
+    assert.equal(readFileSync(path, 'utf8'), before);
+  });
+});
+
+// The map's shape is the server's record's (LinkMap.java); a component added, renamed or retyped there must show here.
+describe('the map\'s shape against the server\'s records', () => {
+  const source = readFileSync(
+    new URL('../../../backend/src/main/java/gregochr/cinefilm/journey/LinkMap.java', import.meta.url), 'utf8',
+  );
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+
+  // `record Name(type name, ...)` -> [{ type, name }], generics kept in one piece.
+  function components(name) {
+    const at = code.search(new RegExp(`record ${name}\\(`));
+    assert.ok(at >= 0, `LinkMap.java no longer declares the record ${name} in the form this test reads`);
+    const open = code.indexOf('(', at);
+    const close = code.indexOf(')', open);
+    return code.slice(open + 1, close).split(',').map((piece) => {
+      const [, type, field] = /^\s*(\S+(?:<[^>]*>)?)\s+(\w+)\s*$/.exec(piece.replace(/\s+/g, ' ')) ?? [];
+      assert.ok(type && field, `could not read a component of ${name}`);
+      return { type, name: field };
+    });
+  }
+
+  test('the answer, a track, a point and a stretch have the components the stand-in\'s map has, of the kinds it has', () => {
+    assert.deepEqual(components('LinkMap'), [{ type: 'List<Track>', name: 'tracks' }]);
+    assert.deepEqual(components('Track'), [
+      { type: 'List<Point>', name: 'points' }, { type: 'List<Stretch>', name: 'stretches' },
+    ]);
+    const point = components('Point');
+    assert.deepEqual(point, [
+      { type: 'double', name: 'latitude' }, { type: 'double', name: 'longitude' },
+      { type: 'Double', name: 'courseDeg' }, { type: 'long', name: 't' },
+    ]);
+    const stretch = components('Stretch');
+    assert.deepEqual(stretch, [
+      { type: 'long', name: 'from' }, { type: 'long', name: 'to' }, { type: 'double', name: 'need' },
+    ]);
+    // What the stand-in answers has exactly these names, a number for each primitive and a number or null for a Double.
+    const kindOf = (type) => (type === 'Double' ? 'number or null' : 'number');
+    const made = parseMap(MAP).answer.tracks[0];
+    assert.deepEqual(Object.keys(made).sort(), ['points', 'stretches']);
+    for (const [list, shape] of [[made.points, point], [made.stretches, stretch]]) {
+      for (const item of list) {
+        assert.deepEqual(Object.keys(item).sort(), shape.map(({ name }) => name).sort());
+        for (const { type, name } of shape) {
+          const value = item[name];
+          assert.ok(kindOf(type) === 'number' ? typeof value === 'number' : value === null || typeof value === 'number');
+        }
+      }
+    }
+    assert.deepEqual(Object.keys(MAP), ['tracks']);
+  });
+
+  test('a Java name the player\'s reader would not find makes the shape check fail', () => {
+    const renamed = { tracks: [{ points: [{ ...POINT, lat: POINT.latitude, latitude: undefined }], stretches: [] }] };
+    assert.throws(() => parseMap(renamed), /would be dropped/);
+  });
+});

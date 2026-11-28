@@ -19,6 +19,13 @@
 //               far from the playhead restarts the encoder there (playhead.mjs)         default off
 //   --encoder-start-ms  with --encoder: the time from an encoder run's start (a restart or a new session) to its first
 //               segment, in ms (0 to 60000); not measured on the real server                default 0
+//   --away      make the run one the player takes to be away from home, so that the train look-ahead runs (the rig's
+//               own round trip is 115 ms, over the player's 20 ms line, and the operator lookup fails: the player
+//               decides it is away; the summary says what it decided)
+//   --positions a JSON file of timed fixes the train's feed answers from, by the replay's clock (needs --away); the
+//               file stays where it is and only counts are kept (feed.mjs)
+//   --map       a JSON file: the link map GET /api/journeys/link-map answers (needs --away); without it the answer is
+//               a map with no journeys
 //   --rebuild   build the app again first (do this after the checkout changes)
 //
 // Ctrl-C (or SIGTERM) ends the replay early. Its results are written once the driver has looked at the film for the
@@ -41,16 +48,18 @@ import { spawn, spawnSync } from 'node:child_process';
 import { accessSync, mkdirSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runDir } from './analyse.mjs';
 import { launchChrome, sleep } from './cdp.mjs';
+import { feedTarget, makeCertificate, readMap, readPositions, EMPTY_MAP, parseMap } from './feed.mjs';
 import { rateAt } from './link.mjs';
 import { makeTemplate, TEMPLATE_PATH } from './make-template.mjs';
 import { startStandIn } from './standin.mjs';
 import { isRunName, printable } from './text.mjs';
 import { clockOf, loadRecord, rowsByMinute, traces, WIRE } from './trace.mjs';
 import { loadTemplate } from './ts.mjs';
+import { isAway } from '../../frontend/src/player/environment.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = join(HERE, '..', '..', 'frontend');
@@ -68,19 +77,22 @@ const RUNG_IDS = ['original', '1080p', '720p', '480p', '360p', '240p'];
 
 // ---- options -----------------------------------------------------------------------------------------------------
 
-const VALUE_OPTIONS = new Set(['start', 'minutes', 'trace', 'name', 'fill', 'wire', 'tmp', 'encoder', 'encoder-start-ms']);
+const VALUE_OPTIONS = new Set([
+  'start', 'minutes', 'trace', 'name', 'fill', 'wire', 'tmp', 'encoder', 'encoder-start-ms', 'positions', 'map',
+]);
+const FLAG_OPTIONS = new Set(['rebuild', 'away']);
 const WHOLE = /^\d{1,9}$/;
 const DECIMAL = /^\d{1,3}(?:\.\d{1,6})?$/;
 const FLAT = /^flat:\d{1,7}$/;
 
-// Reads the option at argv[i]: puts its raw text (or `true`, for --rebuild) in `given` and returns how many
+// Reads the option at argv[i]: puts its raw text (or `true`, for a flag) in `given` and returns how many
 // arguments it took. Refuses what it does not know, a repeat, and an option without its value.
 function takeOption(argv, i, given) {
   const arg = argv[i];
   const name = arg.startsWith('--') ? arg.slice(2) : null;
-  if (name !== 'rebuild' && !VALUE_OPTIONS.has(name)) throw new Error(`unknown option ${printable(arg, 40)}`);
+  if (!FLAG_OPTIONS.has(name) && !VALUE_OPTIONS.has(name)) throw new Error(`unknown option ${printable(arg, 40)}`);
   if (given.has(name)) throw new Error(`--${name} was given twice`);
-  if (name === 'rebuild') {
+  if (FLAG_OPTIONS.has(name)) {
     given.set(name, true);
     return 1;
   }
@@ -159,6 +171,15 @@ function tmpOption(given) {
   return text;
 }
 
+// A file's path as given, made absolute from where the driver was started; it may be anywhere. Null when not given.
+function fileOption(given, name) {
+  const text = given.get(name);
+  if (text === undefined) return null;
+  if (text === '' || text.includes('\0')) throw new Error(`--${name} must be the path of a file`);
+  if (!given.has('away')) throw new Error(`--${name} needs --away: the look-ahead runs only when the player is away`);
+  return resolve(text);
+}
+
 /** The options from the command line's arguments (without the program's own two), checked. Throws on any refusal. */
 export function options(argv) {
   const given = readArgs(argv);
@@ -176,6 +197,9 @@ export function options(argv) {
     encoder: encoderOption(given),
     encoderStartMs: encoderStartOption(given),
     rebuild: given.has('rebuild'),
+    away: given.has('away'),
+    positions: fileOption(given, 'positions'),
+    map: fileOption(given, 'map'),
   };
 }
 
@@ -310,6 +334,38 @@ function encoderLines(opt, requests) {
     + `segments lost and asked again: deleted ${segments.filter((r) => r.deleted).length}, lost-stop ${why('lost-stop')}`];
 }
 
+const times = (n) => `${n} time${n === 1 ? '' : 's'}`;
+
+/**
+ * What the train look-ahead was given, only for a run with `--away`: whether the player decided it was away (its own
+ * `isAway` on what its last report says), the feed's answers and the map's. `lookahead` holds `fixes` (how many the
+ * positions file had, or null when none was given), `feed` (`{ fixes, none }`, the answers by whether they held a
+ * fix), `map` (`{ tracks, points, stretches }`) and `mapGiven`. Counts only: no position, place or time.
+ */
+export function lookaheadLines(opt, report, requests, lookahead) {
+  if (!opt.away) return [];
+  const lines = [];
+  if (report) {
+    const away = isAway({ environment: report.environment, latencyMs: report.latencyMs });
+    const said = `the player decided: environment ${report.environment}, round trip ${report.latencyMs} ms`;
+    lines.push(away ? `away: yes (${said})` : `WARNING: NOT AWAY (${said}): the look-ahead did not run`);
+  } else {
+    lines.push('away: not known, no health report arrived');
+  }
+  if (lookahead.fixes === null) {
+    lines.push('the train\'s feed: none given (--positions), so the player\'s asks for it fail');
+  } else {
+    const asked = lookahead.feed.fixes + lookahead.feed.none;
+    lines.push(`the train's feed: ${lookahead.fixes} fixes given; asked ${times(asked)}: `
+      + `${lookahead.feed.fixes} answered with a fix, ${lookahead.feed.none} with none`);
+  }
+  const answers = requests.filter((r) => r.kind === 'link-map').length;
+  const { tracks, stretches } = lookahead.map;
+  lines.push(`the link map: ${lookahead.mapGiven ? 'given (--map)' : 'none given, a map with no journeys'}, `
+    + `${tracks} tracks and ${stretches} stretches; asked ${times(answers)}`);
+  return lines;
+}
+
 function endLines(samples, pageErrors) {
   const lines = [];
   const last = samples[samples.length - 1];
@@ -332,7 +388,7 @@ function warningLines(warnings, viewings) {
 
 /** The text of summary.txt: one printable line per line, none longer than 300 characters. */
 export function summarise({
-  opt, record, trace, final, viewings = 1, samples, requests, pageErrors, warnings = [],
+  opt, record, trace, final, viewings = 1, samples, requests, pageErrors, warnings = [], lookahead = null,
 }) {
   const report = final?.report ?? null;
   const lines = [
@@ -344,6 +400,7 @@ export function summarise({
     ...reportLines(report),
     ...requestLines(requests),
     ...encoderLines(opt, requests),
+    ...(lookahead ? lookaheadLines(opt, report, requests, lookahead) : []),
     ...endLines(samples, pageErrors),
   ];
   return lines.map((line) => printable(line, LINE_LIMIT)).join('\n');
@@ -630,9 +687,11 @@ async function sendLastReport(page, standIn) {
 }
 
 // Returns how the watching ended (`finished` or `stopped`), or null when it never began.
-async function replay({ opt, record, standIn, stop, run, held }) {
+async function replay({ opt, record, standIn, stop, run, held, secure, target }) {
   if (stop.stopped) return null;
-  held.chrome = await launchChrome({ profileRoot: opt.tmp, onSpawn: (kill) => { held.kill = kill; } });
+  // The feed's host resolves to the stand-in, and this Chrome alone trusts the one certificate made for it.
+  const feed = secure ? { host: target.host, port: standIn.feedPort, spki: secure.spki } : undefined;
+  held.chrome = await launchChrome({ profileRoot: opt.tmp, feed, onSpawn: (kill) => { held.kill = kill; } });
   if (stop.stopped) return null;
   const { page } = held.chrome;
   await page.send('Page.enable');
@@ -706,6 +765,8 @@ async function main(argv, stop, held) {
   const opt = options(argv);
   const record = loadRecord();
   const trace = traceFor(opt, record);
+  const fixes = opt.positions ? readPositions(opt.positions) : null;
+  const map = opt.map ? readMap(opt.map) : parseMap(EMPTY_MAP);
   const claim = await claimPort(PORT);
   ensureBuild(opt.rebuild);
   const template = await templateFor({
@@ -713,6 +774,9 @@ async function main(argv, stop, held) {
     make: () => makeTemplate({ profileRoot: opt.tmp, onSpawn: (kill) => { held.kill = kill; } }),
   });
   held.kill = null; // the template's Chrome has gone
+  // The key stays in memory: openssl's files are gone when this returns, and the stand-in is the only one to hold it.
+  const target = feedTarget();
+  const secure = fixes ? makeCertificate({ host: target.host, dir: opt.tmp }) : null;
   keepAwake();
   const run = { samples: [], pageErrors: [], warnings: [], cardDismissed: false };
   await new Promise((resolve) => claim.close(resolve));
@@ -720,6 +784,8 @@ async function main(argv, stop, held) {
     port: PORT, distDir: DIST, filmPath: FILM, template, trace, startMinute: opt.start, fill: opt.fill, wire: opt.wire,
     encoderSpeed: opt.encoder,
     encoderStartMs: opt.encoderStartMs,
+    linkMap: opt.away ? map.answer : undefined,
+    feed: secure ? { key: secure.key, cert: secure.cert, path: target.path, positions: fixes } : undefined,
   });
   let failed = false;
   // A failure is excused by a stop asked for before it, or within the short wait that follows it (see `stopAsked`);
@@ -727,7 +793,7 @@ async function main(argv, stop, held) {
   let excused = false;
   let ended = null;
   try {
-    ended = await replay({ opt, record, standIn, stop, run, held });
+    ended = await replay({ opt, record, standIn, stop, run, held, secure, target });
   } catch (error) {
     failed = true;
     excused = await stopAsked(stop);
@@ -751,6 +817,10 @@ async function main(argv, stop, held) {
     summary = summarise({
       opt, record, trace, final: picked?.final ?? null, viewings: picked?.viewings ?? 1, samples: run.samples,
       requests: standIn.requests, pageErrors: run.pageErrors, warnings: run.warnings,
+      lookahead: {
+        fixes: fixes ? fixes.length : null, feed: standIn.feedAnswers(), mapGiven: opt.map !== null,
+        map: { tracks: map.tracks, points: map.points, stretches: map.stretches },
+      },
     });
     writeResults({ outDir, picked, standIn, run, summary });
   });

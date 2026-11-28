@@ -426,6 +426,50 @@ describe('chromeArgs', () => {
     }
   });
 
+  describe('with a feed', () => {
+    const SPKI = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdE=';
+    const FEED = { host: 'feed.example', port: 5302, spki: SPKI };
+
+    test('the replay\'s list is the same but for its host rules, which map one host first, and one trusted key', () => {
+      const plain = chromeArgs('replay', { profile: PROFILE, extraArgs: ['--extra'] });
+      const fed = chromeArgs('replay', { profile: PROFILE, extraArgs: ['--extra'], feed: FEED });
+      const rules = fed.indexOf(
+        '--host-resolver-rules=MAP feed.example 127.0.0.1:5302 , MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost',
+      );
+      assert.ok(rules >= 0);
+      assert.equal(fed[rules + 1], `--ignore-certificate-errors-spki-list=${SPKI}`);
+      const rest = fed.filter((arg, i) => i !== rules && i !== rules + 1);
+      assert.deepEqual(rest, plain.filter((arg) => !arg.startsWith('--host-resolver-rules=')));
+    });
+
+    test('never a blanket ignore of certificate errors, and the host\'s rule comes before the rule that blocks every host', () => {
+      const fed = chromeArgs('replay', { profile: PROFILE, feed: FEED });
+      assert.equal(fed.some((arg) => arg === '--ignore-certificate-errors' || arg.startsWith('--ignore-certificate-errors=')), false);
+      assert.equal(fed.filter((arg) => arg.startsWith('--ignore-certificate-errors')).length, 1);
+      const rules = fed.find((arg) => arg.startsWith('--host-resolver-rules='));
+      assert.ok(rules.indexOf('MAP feed.example') < rules.indexOf('MAP * ~NOTFOUND'));
+    });
+
+    test('is refused for the viewer and the window, and when a part of it is missing or is not what it should be', () => {
+      assert.throws(() => chromeArgs('viewer', { profile: PROFILE, feed: FEED }), { message: /only the replay/ });
+      assert.throws(() => chromeArgs('window', { profile: PROFILE, address: 'https://a.example', feed: FEED }), {
+        message: /only the replay/,
+      });
+      for (const bad of ['', 'a b', 'x;y', undefined, 5]) {
+        assert.throws(() => chromeArgs('replay', { profile: PROFILE, feed: { ...FEED, host: bad } }), { message: 'the feed needs a host name' });
+      }
+      for (const bad of [0, 65536, 1.5, '5302', undefined]) {
+        assert.throws(() => chromeArgs('replay', { profile: PROFILE, feed: { ...FEED, port: bad } }), { message: 'the feed needs a port' });
+      }
+      for (const bad of ['', 'short=', `${SPKI}x`, 'A'.repeat(44), undefined, null]) {
+        assert.throws(() => chromeArgs('replay', { profile: PROFILE, feed: { ...FEED, spki: bad } }), {
+          message: 'the feed needs its certificate\'s public-key hash',
+        });
+      }
+      assert.throws(() => chromeArgs('replay', { profile: PROFILE, feed: null }), TypeError);
+    });
+  });
+
   test('a way of starting that does not exist is refused', () => {
     assert.throws(() => chromeArgs('other', { profile: PROFILE }), /unknown way of starting Chrome/);
   });
@@ -652,6 +696,27 @@ describe('launchChrome: the pipe, a kept profile and its own group', () => {
       assert.deepEqual(call.spawnOptions, { stdio: 'ignore', detached: false });
       made.proc.emit('exit');
       await assert.rejects(starting, /did not start/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('given a feed, it starts Chrome with that feed\'s host rules and trust, and with none it starts as before', async () => {
+    const feed = { host: 'feed.example', port: 5302, spki: 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdE=' };
+    const root = mkdtempSync(join(tmpdir(), 'cdp-'));
+    try {
+      const fed = fakeSpawn();
+      const starting = launchChrome({ profileRoot: root, feed, spawnProcess: fed.spawnProcess });
+      const [call] = fed.made.calls;
+      assert.deepEqual(call.args, chromeArgs('replay', { profile: call.args.find((a) => a.startsWith('--user-data-dir=')).slice(16), feed }));
+      assert.equal(call.args.includes(`--ignore-certificate-errors-spki-list=${feed.spki}`), true);
+      fed.made.proc.emit('exit');
+      await assert.rejects(starting, /did not start/);
+      const plain = fakeSpawn();
+      const starting2 = launchChrome({ profileRoot: root, spawnProcess: plain.spawnProcess });
+      assert.equal(plain.made.calls[0].args.some((a) => a.startsWith('--ignore-certificate-errors')), false);
+      plain.made.proc.emit('exit');
+      await assert.rejects(starting2, /did not start/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

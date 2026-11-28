@@ -17,18 +17,24 @@
 // test. As bytes pass through the link they are counted by replay minute (`delivered`), from the moment the clock
 // starts; an answer that is released at once after `finish()` is not counted.
 //
+// For a run that gives the player a train (feed.mjs): `GET /api/journeys/link-map` answers a map the run was given,
+// through the link, and the train's own position feed answers on a second port over HTTPS on 127.0.0.1 (the browser maps
+// the feed's host to it, cdp.mjs): the latest fix at or before the replay clock, from a list the run was given.
+//
 // What a request says is never a file path, nothing of it is sent back but the position a progress call reports (as
 // a number), and its log and its results hold only figures and words from fixed lists: the build is a table read at
 // start-up, the request log holds the kind of route that matched and never an address, and a health report is
 // copied field by field from lists of names written here (docs/engineering/home-replay.md, "What the stand-in keeps
 // of what the player sends").
 import http from 'node:http';
+import https from 'node:https';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
 import { createByteCounter, createLink, minuteAt, rateAt } from './link.mjs';
 import { WIRE } from './trace.mjs';
 import { createPlayhead, WAIT_MAX_MS } from './playhead.mjs';
+import { answerText, fixAt } from './feed.mjs';
 
 /** How often a held request looks again: PollingSegmentWaiter.POLL (a test reads the Java). */
 export const POLL_MS = 100;
@@ -612,6 +618,16 @@ async function progress(ctx) {
   sendJson(ctx, { positionMs: position ?? 0, watched: false }, { kind: 'progress', detail: { positionMs: position } });
 }
 
+// The link map (`GET /api/journeys/link-map`), when the run was given one: it goes through the link like any API
+// answer, and the browser may not keep it. Without one the route is as unknown as it ever was.
+function linkMapRoute(ctx) {
+  if (ctx.env.linkMap === undefined) {
+    otherApi(ctx);
+    return;
+  }
+  sendJson(ctx, ctx.env.linkMap, { kind: 'link-map' });
+}
+
 // A subtitle track, a still, or anything else the player might ask for is not part of the replay. Preferences,
 // playback state and the like are accepted and answered with a fixed null, whatever they said.
 function otherApi(ctx) {
@@ -647,6 +663,7 @@ const ROUTES = [
   { pattern: /^\/api\/editions\/\d+\/stream$/, handle: probe },
   { pattern: /^\/api\/sessions\/([0-9a-f-]{36})(\/.*)?$/, handle: sessionRoute },
   { pattern: /^\/api\/playback-health\/([0-9a-f-]{36})$/, method: 'PUT', handle: healthReport },
+  { pattern: /^\/api\/journeys\/link-map$/, method: 'GET', handle: linkMapRoute },
   { pattern: /^\/api\/.*\/progress$/, handle: progress },
   { pattern: /^\/api\//, handle: otherApi },
   { pattern: /^/, handle: serveStatic },
@@ -679,6 +696,51 @@ function fail(res) {
   }
   res.writeHead(500, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
   res.end('Internal error');
+}
+
+// ---- the train's feed ---------------------------------------------------------------------------------------
+
+// The train's own position answer, on its own HTTPS port (the browser maps the feed's host to it, cdp.mjs): the latest
+// fix at or before the replay clock, written as the feed writes it, with the CORS header the player's frame needs; with
+// no fix yet (or no clock), an error, as the real feed answers when it has no position. It is on the train's own
+// network, so it does not pass through the link. What is kept of it is two counts.
+function feedHandler(env, feed) {
+  return (req, res) => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
+    let path = null;
+    try {
+      path = new URL(req.url, 'http://localhost').pathname;
+    } catch {
+      // Not an address: it is none of the feed's.
+    }
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { ...headers, 'Access-Control-Allow-Methods': 'GET' });
+      res.end();
+      return;
+    }
+    if (req.method !== 'GET' || path !== feed.path) {
+      res.writeHead(404, headers);
+      res.end();
+      return;
+    }
+    const fix = fixAt(feed.positions, clockMs(env));
+    if (fix === null) {
+      env.feedAnswers.none += 1;
+      res.writeHead(503, headers);
+      res.end();
+      return;
+    }
+    env.feedAnswers.fixes += 1;
+    res.writeHead(200, { ...headers, 'Content-Type': 'text/javascript' });
+    res.end(answerText(fix));
+  };
+}
+
+function listenSecure(server) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
 }
 
 // ---- starting it --------------------------------------------------------------------------------------------
@@ -722,10 +784,16 @@ function listen(server, port) {
  * any free port; the answer says which. `encoderSpeed` (how many times faster than real time the server's encoder
  * runs; null leaves it out) models the server's one playhead per session (playhead.mjs); `encoderStartMs` is the time from an encoder run's start to its first segment (default 0); `waitMaxMs` is how long a
  * request waits for a segment before 503, the server's six seconds unless a test shortens it.
+ *
+ * `linkMap` (a link-map answer the player reads whole, see `parseMap`) makes `GET /api/journeys/link-map` answer it,
+ * through the link; left out, that route is not there. `feed` (`{ key, cert, path, positions }`: a private key and
+ * certificate as text, the feed's path, and the timed fixes of `parsePositions`) starts the train's feed on a second,
+ * HTTPS port on 127.0.0.1 (`feedPort`); left out there is no feed. `feedAnswers()` says how many answers had a fix and how
+ * many had none.
  */
 export async function startStandIn({
   port, distDir, filmPath, template, trace, startMinute = 0, rttMs = 115, sourceBitrate = 10_000_000, fill = 'media',
-  wire = WIRE, encoderSpeed = null, encoderStartMs = 0, waitMaxMs = WAIT_MAX_MS,
+  wire = WIRE, encoderSpeed = null, encoderStartMs = 0, waitMaxMs = WAIT_MAX_MS, linkMap, feed,
 }) {
   if (!validWire(wire)) throw new Error('wire is a number from 1 to 1.5');
   if (encoderSpeed !== null && !(Number.isFinite(encoderSpeed) && encoderSpeed > 0)) {
@@ -733,6 +801,11 @@ export async function startStandIn({
   }
   if (!(Number.isFinite(encoderStartMs) && encoderStartMs >= 0)) throw new Error('encoderStartMs is a number from 0');
   if (!(Number.isFinite(waitMaxMs) && waitMaxMs > 0)) throw new Error('waitMaxMs is a number above 0');
+  if (linkMap !== undefined && !Array.isArray(linkMap?.tracks)) throw new Error('linkMap is an answer with a list of tracks');
+  if (feed !== undefined && !(typeof feed?.key === 'string' && typeof feed.cert === 'string'
+    && typeof feed.path === 'string' && feed.path.startsWith('/') && Array.isArray(feed.positions))) {
+    throw new Error('feed is { key, cert, path, positions }');
+  }
   const files = readBuild(distDir);
   const index = files.get('/index.html')?.body;
   if (!index) throw new Error('the build holds no index.html');
@@ -743,6 +816,7 @@ export async function startStandIn({
     rungs, segmentMs, segmentCount: Math.floor(film.editions[0].runtimeMs / segmentMs), film, template, trace,
     startMinute, rttMs, fill, wire, encoderSpeed, encoderStartMs, waitMaxMs, files, index, t0: null, open: false, link: null, waiting: 0,
     sessions: new Map(), viewings: new Map(), requests: [], healthReports: [], counter: createByteCounter(),
+    linkMap, feedAnswers: { fixes: 0, none: 0 },
   };
   env.link = createLink(() => rateBps(env));
   let lastTick = performance.now();
@@ -762,10 +836,24 @@ export async function startStandIn({
     throw error;
   }
   const bound = server.address();
+  let feedServer = null;
+  if (feed !== undefined) {
+    try {
+      feedServer = https.createServer({ key: feed.key, cert: feed.cert }, feedHandler(env, feed)); // throws on a bad key
+      await listenSecure(feedServer);
+    } catch (error) {
+      clearInterval(ticker);
+      server.closeAllConnections();
+      server.close();
+      throw error;
+    }
+  }
 
   return {
     rungs, segmentMs, segmentCount: env.segmentCount, requests: env.requests, healthReports: env.healthReports,
-    port: bound.port, address: bound.address,
+    port: bound.port, address: bound.address, feedPort: feedServer ? feedServer.address().port : null,
+    /** How many answers the train's feed gave with a fix and how many with none (an error). */
+    feedAnswers: () => ({ ...env.feedAnswers }),
     // The link takes the trace's rate at once: what the open link had saved is cut to what that rate may save (a
     // twentieth of a second of it or 3,000 bytes, whichever is more; nothing at all when the rate is 0), not spent
     // on the first answers.
@@ -788,6 +876,10 @@ export async function startStandIn({
       clearInterval(ticker);
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
+      if (feedServer) {
+        feedServer.closeAllConnections();
+        await new Promise((resolve) => feedServer.close(resolve));
+      }
     },
   };
 }

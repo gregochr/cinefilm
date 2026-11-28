@@ -187,7 +187,10 @@ export async function stopChrome({ kill, exited, removeProfile, graceMs = 3000, 
  * can stop it during its start-up too, and after it. The result has `page` and `close()` (stops Chrome with a grace
  * period, see `stopChrome`).
  *
- * Three options, all off by default (the replay uses none):
+ * Four options, all off by default (the replay uses `feed` only when it was asked to give the player a train):
+ *  - `feed: { host, port, spki }`: the train's feed host resolves to the stand-in's own address on `port` and
+ *    this launch alone trusts a certificate with that public-key hash (`chromeArgs`). Only the replay's way of starting
+ *    takes it.
  *  - `profile`: a kept profile folder, used as it is and never removed, not by `close()` and not by the hard stop;
  *    `profileRoot` is then not used.
  *  - `channel: 'pipe'`: the viewer's arguments, and the page is talked to over `--remote-debugging-pipe` (no port,
@@ -199,7 +202,7 @@ export async function stopChrome({ kill, exited, removeProfile, graceMs = 3000, 
  * `spawnProcess`, `signalProcess` (`process.kill`'s shape) and `pipeOptions` (`openPipe`'s tries) are for tests.
  */
 export async function launchChrome({
-  profileRoot, extraArgs = [], onSpawn, profile: kept, channel = 'port', ownGroup = false,
+  profileRoot, extraArgs = [], onSpawn, profile: kept, channel = 'port', ownGroup = false, feed,
   spawnProcess = spawn, signalProcess = process.kill, pipeOptions,
 }) {
   if (channel !== 'port' && channel !== 'pipe') throw new Error(`unknown channel: ${String(channel)}`);
@@ -214,7 +217,7 @@ export async function launchChrome({
     ? undefined
     : () => rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   const piped = channel === 'pipe';
-  const proc = spawnProcess(CHROME, chromeArgs(piped ? 'viewer' : 'replay', { profile, extraArgs }), {
+  const proc = spawnProcess(CHROME, chromeArgs(piped ? 'viewer' : 'replay', { profile, extraArgs, feed }), {
     stdio: piped ? ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] : 'ignore',
     detached: ownGroup,
   });
@@ -268,17 +271,38 @@ export async function launchChrome({
   };
 }
 
+const FEED_HOST = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i;
+const SPKI_HASH = /^[A-Za-z0-9+/]{43}=$/;
+const NOTHING_BUT_HERE = 'MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost';
+
+// The replay's host rules, and with a feed the trust for its one certificate.
+function hostArgs(feed) {
+  if (feed === undefined) return [`--host-resolver-rules=${NOTHING_BUT_HERE}`];
+  const { host, port, spki } = feed;
+  if (typeof host !== 'string' || !FEED_HOST.test(host)) throw new Error('the feed needs a host name');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('the feed needs a port');
+  if (typeof spki !== 'string' || !SPKI_HASH.test(spki)) throw new Error('the feed needs its certificate\'s public-key hash');
+  return [
+    `--host-resolver-rules=MAP ${host} 127.0.0.1:${port} , ${NOTHING_BUT_HERE}`,
+    `--ignore-certificate-errors-spki-list=${spki}`,
+  ];
+}
+
 /**
  * Chrome's argument list for one of three ways of starting it (`kind`):
  *  - `replay`: headless, a throwaway `profile`, `--remote-debugging-port=0`, and no host name but `localhost`
- *    resolving; `extraArgs` and `about:blank` come last.
+ *    resolving; `extraArgs` and `about:blank` come last. With `feed` (`{ host, port, spki }`) one host also resolves,
+ *    to `127.0.0.1` on `port` (its rule comes first), and this launch trusts the one certificate whose public-key hash
+ *    is `spki` (`--ignore-certificate-errors-spki-list`): never a blanket ignore of certificate errors, never the
+ *    system's keychain.
  *  - `viewer`: the same, but every host resolves and the channel is `--remote-debugging-pipe` (nothing listens).
  *  - `window`: a normal window on `address` with a kept `profile`: no `--headless`, no debugging port or pipe, no
  *    muting. Nothing in it lets a program read the page.
  * No list holds `--use-mock-keychain`: with it a cookie in a kept profile is as good as plain text, and a start
  * with the other setting would delete it.
  */
-export function chromeArgs(kind, { profile, extraArgs = [], address } = {}) {
+export function chromeArgs(kind, { profile, extraArgs = [], address, feed } = {}) {
+  if (feed !== undefined && kind !== 'replay') throw new Error('only the replay\'s Chrome can be given a feed');
   if (kind === 'window') {
     if (typeof address !== 'string' || address === '') throw new Error('the window needs an address to open');
     return ['--no-first-run', '--no-default-browser-check', '--disable-sync', `--user-data-dir=${profile}`, address];
@@ -292,7 +316,7 @@ export function chromeArgs(kind, { profile, extraArgs = [], address } = {}) {
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
     '--autoplay-policy=no-user-gesture-required',
-    ...(replay ? ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost'] : []),
+    ...(replay ? hostArgs(feed) : []),
     '--window-size=1280,800',
     `--user-data-dir=${profile}`, replay ? '--remote-debugging-port=0' : '--remote-debugging-pipe',
     ...extraArgs, 'about:blank',

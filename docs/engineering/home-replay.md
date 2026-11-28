@@ -55,12 +55,13 @@ be 22 or newer; nothing else is installed.
 | `--tmp` | Where the browser's throwaway profile is made and removed. Default: the system's temporary folder. |
 | `--encoder` | `off` (the default), or how many times faster than real time the server's encoder runs, 1 to 200 (about 19 at 480p on the real one). Off, every segment is there at once. On, the server's one encoder playhead per session is modelled (below). |
 | `--encoder-start-ms` | With `--encoder`: the time from an encoder run's start (a new session or a restart) to its first segment, in ms, 0 to 60000. Default 0. The real server's value (ffmpeg's spawn and seek) has not been measured: a run of the journeys should try a few values. |
+| `--away`, `--positions`, `--map` | Give the player a train to look ahead from: see "A train for the look-ahead" below. |
 | `--rebuild` | Build the app again first. Use it after the checkout changes. |
 
 The stand-in uses port 5301 on `127.0.0.1`, so one replay runs at a time; a second one stops with an error
 before it starts a browser. Chrome picks its own debugging port, also on `127.0.0.1`, and the rig reads which
 from the throwaway profile, so it can only ever talk to the Chrome it started. No host name but `localhost`
-resolves in that browser: the app's one outside request, the operator lookup, fails as it would with no
+resolves in that browser (but see "A train for the look-ahead" for the one the feed's host may be mapped to): the app's one outside request, the operator lookup, fails as it would with no
 internet, which is why the record a replay makes says `unknown` where a train viewing says `train`. (An address
 written as numbers would still be reached; the app asks for none.)
 
@@ -88,6 +89,37 @@ the noise was kept is made again on the next run (it says so).
 
 **After any change to the rig or to the player**, run `--minutes 1 --trace flat:3000 --rebuild` and read the
 summary: about 55 s watched, no stall, every request answered. Nothing else tests what needs Chrome. After a change to `make-template.mjs`, delete `scripts/replay/out/template.json` and run it once (`node scripts/replay/make-template.mjs <a folder>`): it checks each rate's noise (ADTS frames, 48 kHz stereo, within 15% of the rate) and says which failed.
+
+## A train for the look-ahead (`--away`, `--positions`, `--map`)
+
+The train look-ahead (`train-lookahead-plan.md`) runs only when the player takes itself to be away from home, and needs
+the train's position feed and the link map. The rig can give it both, from files you point it at:
+
+    node scripts/replay/drive.mjs --minutes 1 --trace flat:3000 --encoder 19 --away \
+      --positions ~/somewhere/positions.json --map ~/somewhere/map.json
+
+| Option | |
+|---|---|
+| `--away` | Asserts that the run is one away from home and checks it in the summary. The rig is away already: the player decides from its round trip to `/api/session` (20 ms or more) and from the network operator, whose lookup fails here, so it stays `unknown` and not `home`; the stand-in's answers wait the 115 ms round trip, so the player measures about 117 ms. The summary's `away:` line reports what the player's own `isAway` made of its health report, and warns when it was not away. |
+| `--positions` | A JSON list of timed fixes: `atMs` (milliseconds on the replay's clock) and the seven fields the feed gives and `trainFeed.js` reads (`latitude`, `longitude`, `cmg`, `speed`, `age`, `time`, `mode`), as numbers. Each is checked by the player's own `parseFix`. The feed answers the latest fix at or before the replay clock, written as the feed writes it, and an error (503) when there is none. Without it there is no feed and the player's ask fails, as with no train. Needs `--away`. |
+| `--map` | A JSON link-map answer, `{ "tracks": [{ "points": [{ "latitude", "longitude", "courseDeg", "t" }], "stretches": [{ "from", "to", "need" }] }] }`, which the player's own `readLinkMap` must read whole. `GET /api/journeys/link-map` answers it, through the link, `no-store`. Without it the answer is a map with no journeys, `{"tracks":[]}`, as the real server answers when it holds none. Needs `--away`. |
+
+Without `--away` nothing changes: no feed, and the map route is as unknown as before.
+
+How it is reached. The player's frame asks `TRAIN_FEED_URL` (read from `trainFeed.js`, not copied) over HTTPS, and no
+host but `localhost` resolves in the rig's Chrome. With `--positions`, that launch alone gets one more rule,
+`--host-resolver-rules=MAP <feed host> 127.0.0.1:<port> , MAP * ~NOTFOUND , ...`, which sends the feed's host to a second
+HTTPS port of the stand-in (127.0.0.1 only), and trusts one certificate by its public-key hash
+(`--ignore-certificate-errors-spki-list`), never a blanket ignore and never the Mac's keychain. The certificate and its
+key are made for each run with the Mac's own `/usr/bin/openssl` (an RSA key: the Mac's LibreSSL writes an elliptic
+key's curve out in full, which Chrome refuses), valid for two days, read into memory and deleted at once: the key is
+never on disk after that and is gone when the run ends. The feed does not pass through the link (it is the train's own
+network); it is not in `requests.json`; the stand-in keeps two counts of it, answers with a fix and answers without.
+
+**Real positions and real maps stay outside the checkout.** The two files are read from where they are (they may be
+anywhere, for instance under `~/train-feed-logger/`) and nothing of them is copied into `out/` or the summary: the
+summary has only counts: fixes given, feed answers with and without a fix, tracks and stretches in the map, map answers.
+A test reads `LinkMap.java` so that the map's shape cannot drift from the server's; every fixture in the tests is made up.
 
 ## The server's one playhead (`--encoder`)
 
