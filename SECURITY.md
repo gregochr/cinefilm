@@ -61,9 +61,17 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    (after a second Ctrl-C, or when the removal fails, the folder may be left where it was made: `--tmp`, by default
    the system's temporary folder); that browser's debugging port, which Chrome picks, is open on `127.0.0.1` for the
    length of the run, and no host name but `localhost` resolves in it, so the app's operator lookup fails as it would
-   with no internet. What the rig reads from the page (what the screen says, an error) is kept and printed only as
-   printable ASCII of limited length. The train record it replays is in the repository cut down to its timings
-   (`docs/engineering/home-replay.md`).
+   with no internet. A run given `--positions` (to let the player's train look-ahead run) changes that for one host:
+   the rig's Chrome also resolves the train feed's host (the player's own `TRAIN_FEED_URL`) to a second, HTTPS port of
+   the stand-in on `127.0.0.1`, and trusts one certificate for it, by its public-key hash
+   (`--ignore-certificate-errors-spki-list`), in that throwaway profile only: never a blanket ignore of certificate
+   errors and never the Mac's keychain. The certificate and its key are made for each run with the Mac's own openssl,
+   held in memory (openssl's files are deleted at once) and gone when the run ends. The positions (`--positions`) and
+   the link map (`--map`) are read from files the owner names, which may be outside the checkout (real ones are kept
+   under `~/train-feed-logger/`, never in git): they are never copied or written into the repository, `out/` or the
+   summary, which holds only counts. What the rig reads from the page (what the screen says, an error) is kept and
+   printed only as printable ASCII of limited length. The train record it replays is in the repository cut down to its
+   timings (`docs/engineering/home-replay.md`).
    **The train viewer** (`scripts/replay/viewer.mjs`) is not the app: the owner runs it by hand on the laptop, and it
    is in no image. It reaches the real site, and its kept Chrome profile under `~/cinefilm-viewer/profile/` holds a
    live session cookie (the server keeps the session until it restarts, 30 days pass without use, or that browser
