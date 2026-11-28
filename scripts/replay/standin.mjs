@@ -19,7 +19,7 @@
 //
 // For a run that gives the player a train (feed.mjs): `GET /api/journeys/link-map` answers a map the run was given,
 // through the link, and the train's own position feed answers on a second port over HTTPS on 127.0.0.1 (the browser maps
-// the feed's host to it, cdp.mjs): the latest fix at or before the replay clock, from a list the run was given.
+// the feed's host to it, cdp.mjs): the latest fix at or before the record's clock, from a list the run was given.
 //
 // What a request says is never a file path, nothing of it is sent back but the position a progress call reports (as
 // a number), and its log and its results hold only figures and words from fixed lists: the build is a table read at
@@ -701,7 +701,7 @@ function fail(res) {
 // ---- the train's feed ---------------------------------------------------------------------------------------
 
 // The train's own position answer, on its own HTTPS port (the browser maps the feed's host to it, cdp.mjs): the latest
-// fix at or before the replay clock, written as the feed writes it, with the CORS header the player's frame needs; with
+// fix at or before the record's clock, written as the feed writes it, with the CORS header the player's frame needs; with
 // no fix yet (or no clock), an error, as the real feed answers when it has no position. It is on the train's own
 // network, so it does not pass through the link. What is kept of it is two counts.
 function feedHandler(env, feed) {

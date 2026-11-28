@@ -84,7 +84,7 @@ export function answerText(fix) {
 }
 
 /**
- * The timed fixes in a file's parsed text, sorted by `atMs` (milliseconds on the replay's clock): a list of objects with
+ * The timed fixes in a file's parsed text, sorted by `atMs` (milliseconds on the record's clock): a list of objects with
  * `atMs` (a number, 0 or more) and the seven fields of the feed, each of which the player's reader must accept. Throws,
  * saying which entry, when the list is not one, is empty or too long, or an entry is not. Never echoes a value.
  */
@@ -102,7 +102,7 @@ export function parsePositions(value) {
   return fixes.sort((a, b) => a.atMs - b.atMs);
 }
 
-/** The latest fix at or before `clockMs` (the replay's clock), or null: before the first, or no clock yet. */
+/** The latest fix at or before `clockMs` (the record's clock), or null: before the first, or no clock yet. */
 export function fixAt(fixes, clockMs) {
   if (!Number.isFinite(clockMs)) return null;
   let found = null;

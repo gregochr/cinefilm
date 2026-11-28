@@ -22,7 +22,7 @@
 //   --away      make the run one the player takes to be away from home, so that the train look-ahead runs (the rig's
 //               own round trip is 115 ms, over the player's 20 ms line, and the operator lookup fails: the player
 //               decides it is away; the summary says what it decided)
-//   --positions a JSON file of timed fixes the train's feed answers from, by the replay's clock (needs --away); the
+//   --positions a JSON file of timed fixes the train's feed answers from, by the record's clock (needs --away); the
 //               file stays where it is and only counts are kept (feed.mjs)
 //   --map       a JSON file: the link map GET /api/journeys/link-map answers (needs --away); without it the answer is
 //               a map with no journeys

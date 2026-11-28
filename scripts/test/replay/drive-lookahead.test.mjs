@@ -92,6 +92,9 @@ describe('lookaheadLines and the summary', () => {
     const lines = lookaheadLines(AWAY, REPORT, [], silent);
     assert.match(lines[2], /^WARNING: the feed gave no fix: .*no look-ahead.*first fix must be at or before the run's start/);
     assert.equal(lines.length, 4);
+    // Fixes given but the feed never asked at all: the same warning.
+    const unasked = lookaheadLines(AWAY, REPORT, [], { ...GIVEN, feed: { fixes: 0, none: 0 } });
+    assert.match(unasked[2], /^WARNING: the feed gave no fix/);
     assert.equal(lookaheadLines(AWAY, REPORT, [], GIVEN).some((l) => l.startsWith('WARNING')), false);
     const none = { fixes: null, feed: { fixes: 0, none: 0 }, mapGiven: false, map: { tracks: 0, points: 0, stretches: 0 } };
     assert.equal(lookaheadLines(AWAY, REPORT, [], none).some((l) => l.startsWith('WARNING')), false);
