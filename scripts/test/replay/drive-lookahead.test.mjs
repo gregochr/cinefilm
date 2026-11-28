@@ -87,6 +87,16 @@ describe('lookaheadLines and the summary', () => {
     ]);
   });
 
+  test('warns when the feed was given fixes and none was ever served: there is then no look-ahead', () => {
+    const silent = { ...GIVEN, feed: { fixes: 0, none: 3 } };
+    const lines = lookaheadLines(AWAY, REPORT, [], silent);
+    assert.match(lines[2], /^WARNING: the feed gave no fix: .*no look-ahead.*first fix must be at or before the run's start/);
+    assert.equal(lines.length, 4);
+    assert.equal(lookaheadLines(AWAY, REPORT, [], GIVEN).some((l) => l.startsWith('WARNING')), false);
+    const none = { fixes: null, feed: { fixes: 0, none: 0 }, mapGiven: false, map: { tracks: 0, points: 0, stretches: 0 } };
+    assert.equal(lookaheadLines(AWAY, REPORT, [], none).some((l) => l.startsWith('WARNING')), false);
+  });
+
   test('summarise puts them after the request lines when given, and leaves them out when not', () => {
     const record = loadRecord();
     const base = {

@@ -106,6 +106,20 @@ describe('the train\'s feed', () => {
     assert.deepEqual(standIn.feedAnswers(), { fixes: 4, none: 0 });
   });
 
+  test('its fixes are on the record\'s clock: a replay started at minute 30 answers the fix of minute 30, aged', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const start0 = Date.now();
+    const standIn = await start({ ...withFeed([fix(0, 1), fix(1_800_000, 2), fix(2_000_000, 3)]), startMinute: 30 });
+    standIn.startClock();
+    const first = parseFix((await ask(standIn)).text);
+    assert.equal(first.latitude, 2);
+    assert.equal(first.ageS, 1);
+    t.mock.timers.setTime(start0 + 30_000);
+    const later = parseFix((await ask(standIn)).text);
+    assert.equal(later.latitude, 2);
+    assert.equal(later.ageS, 31); // recorded age 1, and 30 s since the fix
+  });
+
   test('answers an error, as the real feed does with no position, before the clock starts and before the first fix', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
     const start0 = Date.now();

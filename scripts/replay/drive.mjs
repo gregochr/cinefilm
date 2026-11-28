@@ -359,6 +359,10 @@ export function lookaheadLines(opt, report, requests, lookahead) {
     lines.push(`the train's feed: ${lookahead.fixes} fixes given; asked ${times(asked)}: `
       + `${lookahead.feed.fixes} answered with a fix, ${lookahead.feed.none} with none`);
   }
+  if (lookahead.fixes !== null && lookahead.feed.fixes === 0) {
+    lines.push('WARNING: the feed gave no fix: the player asks once for each network change before its first fix, so '
+      + 'there was no look-ahead (the first fix must be at or before the run\'s start)');
+  }
   const answers = requests.filter((r) => r.kind === 'link-map').length;
   const { tracks, stretches } = lookahead.map;
   lines.push(`the link map: ${lookahead.mapGiven ? 'given (--map)' : 'none given, a map with no journeys'}, `

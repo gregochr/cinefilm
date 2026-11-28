@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import {
   EMPTY_MAP, answerText, feedTarget, fixAt, makeCertificate, parseMap, parsePositions, readMap, readPositions,
-  spkiHash,
+  fixNow, spkiHash,
 } from '../../replay/feed.mjs';
+import { matchFix } from '../../../frontend/src/player/trackMatch.js';
 import { TRAIN_FEED_URL, parseAnswer, parseFix } from '../../../frontend/src/player/trainFeed.js';
 
 const tmp = mkdtempSync(join(tmpdir(), 'replay-feed-'));
@@ -161,6 +162,44 @@ describe('parsePositions', () => {
     ]) {
       assert.throws(() => parsePositions([{ ...FIX, ...change }]), refused, JSON.stringify(change));
     }
+  });
+});
+
+describe('fixNow: a fix is as old as it is now', () => {
+  const FIXES = parsePositions([
+    { ...FIX, atMs: 1000, latitude: 1, age: 2 }, { ...FIX, atMs: 11_000, latitude: 3, age: 0 },
+  ]);
+  const ageAt = (ms) => parseFix(answerText(fixNow(FIXES, ms))).ageS;
+
+  test('adds the time since the fix to its recorded age, at each edge', () => {
+    assert.equal(ageAt(1000), 2); // as it was recorded
+    assert.equal(ageAt(1001), 2.001); // just after
+    assert.equal(ageAt(10_999), 11.999); // just before the next fix
+    assert.equal(ageAt(11_000), 0); // the next fix, fresh again
+    assert.equal(fixNow(FIXES, 999), null);
+    assert.equal(fixNow(FIXES, Number.NaN), null);
+  });
+
+  test('keeps the fix\'s other fields and does not change the list', () => {
+    const aged = fixNow(FIXES, 5000);
+    assert.equal(aged.latitude, 1);
+    assert.equal(aged.age, 6);
+    assert.equal(FIXES[0].age, 2);
+  });
+
+  test('61 s past the last fix the player\'s matcher refuses it as stale; at 59 s it matches', () => {
+    const tracks = [{
+      points: [{ latitude: 1, longitude: -30.5, courseDeg: 90, t: 0 }, { latitude: 1, longitude: -30.4, courseDeg: 90, t: 60 }],
+      stretches: [],
+    }];
+    const fix = { ...FIX, atMs: 0, latitude: 1, speed: 20, age: 0 };
+    const at = (ms) => parseFix(answerText(fixNow(parsePositions([fix]), ms)));
+    const stale = at(61_000);
+    assert.equal(stale.ageS, 61);
+    assert.equal(matchFix(tracks, stale, null).match, null);
+    // The same fix as the same place but fresh is matched, so it was the age that made the matcher refuse the stale one.
+    assert.notEqual(matchFix(tracks, { ...stale, ageS: 0 }, null).match, null);
+    assert.equal(at(59_000).ageS, 59);
   });
 });
 

@@ -34,7 +34,7 @@ import { extname, join, relative, sep } from 'node:path';
 import { createByteCounter, createLink, minuteAt, rateAt } from './link.mjs';
 import { WIRE } from './trace.mjs';
 import { createPlayhead, WAIT_MAX_MS } from './playhead.mjs';
-import { answerText, fixAt } from './feed.mjs';
+import { answerText, fixNow } from './feed.mjs';
 
 /** How often a held request looks again: PollingSegmentWaiter.POLL (a test reads the Java). */
 export const POLL_MS = 100;
@@ -723,7 +723,8 @@ function feedHandler(env, feed) {
       res.end();
       return;
     }
-    const fix = fixAt(feed.positions, clockMs(env));
+    // The fixes' times are on the record's clock: the replay clock plus the minutes the replay started at.
+    const fix = env.t0 === null ? null : fixNow(feed.positions, env.startMinute * 60000 + clockMs(env));
     if (fix === null) {
       env.feedAnswers.none += 1;
       res.writeHead(503, headers);

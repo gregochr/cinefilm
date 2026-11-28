@@ -113,6 +113,18 @@ export function fixAt(fixes, clockMs) {
   return found;
 }
 
+/**
+ * What the feed answers at `recordMs` on the record's clock (the replay clock plus the minutes it started at): the
+ * latest fix at or before it, with its `age` grown by the time since, as a real feed's current fix is: its age is how
+ * old it is now. Null when there is none. The player trusts `age` (it moves the position on by speed times age and
+ * refuses a fix older than 60 s), so a recorded age must not be served as fresh.
+ */
+export function fixNow(fixes, recordMs) {
+  const fix = fixAt(fixes, recordMs);
+  if (fix === null) return null;
+  return { ...fix, age: Number((fix.age + (recordMs - fix.atMs) / 1000).toFixed(3)) };
+}
+
 // ---- the map ----------------------------------------------------------------------------------------------------
 
 const count = (list, pick) => (Array.isArray(list) ? list.reduce((sum, item) => sum + pick(item), 0) : 0);
