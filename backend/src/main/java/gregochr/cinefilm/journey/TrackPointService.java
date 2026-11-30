@@ -8,12 +8,15 @@ import gregochr.cinefilm.health.PlaybackHealthRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,14 +58,52 @@ public class TrackPointService {
     /** The journey's points in round order, empty when no round has a position. */
     @Transactional(readOnly = true)
     public List<TrackPoint> pointsOf(Long journeyId) {
-        List<JourneySample> rounds = samples.findByJourneyIdOrderByRoundNo(journeyId);
+        return pointsFrom(samples.findByJourneyIdOrderByRoundNo(journeyId), () -> partsOf(journeyId));
+    }
+
+    /**
+     * The points of every journey of the list, as {@link #pointsOf} gives them one by one, but read in one query
+     * each for the rounds, the links, the viewings and the editions. Every id of the list is a key, empty where its
+     * journey has no positioned round, in the order of the list.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, List<TrackPoint>> pointsOfAll(List<Long> journeyIds) {
+        Map<Long, List<TrackPoint>> points = new LinkedHashMap<>();
+        if (journeyIds.isEmpty()) {
+            return points;
+        }
+        Map<Long, List<JourneySample>> roundsOf = samples.findByJourneyIdInOrderByJourneyIdAscRoundNoAsc(journeyIds)
+            .stream().collect(Collectors.groupingBy(JourneySample::getJourneyId));
+        Map<Long, List<Long>> journeysOfViewing = new LinkedHashMap<>();
+        for (JourneyPlayback link : links.findByJourneyIdIn(journeyIds)) {
+            journeysOfViewing.computeIfAbsent(link.getPlaybackHealthId(), k -> new ArrayList<>())
+                .add(link.getJourneyId());
+        }
+        Map<Long, List<PartMinutes>> partsOfJourney = new HashMap<>();
+        List<PlaybackHealth> stored = health.findAllById(List.copyOf(journeysOfViewing.keySet()));
+        Map<Long, Edition> editionById = editionsOf(stored);
+        for (PlaybackHealth row : stored) {
+            PartMinutes part = partOf(row, editionById);
+            if (part != null) {
+                journeysOfViewing.get(row.getId()).forEach(journey ->
+                    partsOfJourney.computeIfAbsent(journey, k -> new ArrayList<>()).add(part));
+            }
+        }
+        for (Long id : journeyIds) {
+            points.put(id, pointsFrom(roundsOf.getOrDefault(id, List.of()),
+                () -> partsOfJourney.getOrDefault(id, List.of())));
+        }
+        return points;
+    }
+
+    private List<TrackPoint> pointsFrom(List<JourneySample> rounds, Supplier<List<PartMinutes>> partsSupplier) {
         List<JourneySample> positioned = rounds.stream()
             .filter(s -> s.getLatitude() != null && s.getLongitude() != null).toList();
         if (positioned.isEmpty()) {
             return List.of();
         }
         boolean anyCheck = rounds.stream().anyMatch(s -> s.getProbeMs() != null);
-        List<PartMinutes> parts = partsOf(journeyId);
+        List<PartMinutes> parts = partsSupplier.get();
         Instant start = positioned.get(0).getSampledAt();
         return positioned.stream().map(s -> new TrackPoint(s.getLatitude(), s.getLongitude(), s.getCourseDeg(),
             s.getSpeedMps(), Duration.between(start, s.getSampledAt()).toSeconds(),
@@ -94,19 +135,28 @@ public class TrackPointService {
     private List<PartMinutes> partsOf(Long journeyId) {
         List<Long> ids = links.findByJourneyId(journeyId).stream().map(JourneyPlayback::getPlaybackHealthId).toList();
         List<PlaybackHealth> stored = health.findAllById(ids);
-        Map<Long, Edition> editionById = editions.findAllById(
-            stored.stream().map(PlaybackHealth::getEditionId).distinct().toList()).stream()
-            .collect(Collectors.toMap(Edition::getId, Function.identity()));
+        Map<Long, Edition> editionById = editionsOf(stored);
         List<PartMinutes> parts = new ArrayList<>();
         for (PlaybackHealth row : stored) {
-            HealthReport report = read(row);
-            if (report != null) {
-                parts.add(new PartMinutes(row.getStartedAt(), !Long.valueOf(0).equals(report.seekCount()),
-                    report.endPositionMs(), KnownRuntime.knownRuntimeMs(editionById.get(row.getEditionId())),
-                    rowsOf(report)));
+            PartMinutes part = partOf(row, editionById);
+            if (part != null) {
+                parts.add(part);
             }
         }
         return parts;
+    }
+
+    private Map<Long, Edition> editionsOf(List<PlaybackHealth> stored) {
+        return editions.findAllById(stored.stream().map(PlaybackHealth::getEditionId).distinct().toList()).stream()
+            .collect(Collectors.toMap(Edition::getId, Function.identity()));
+    }
+
+    /** The minutes of a stored viewing, or null when its report cannot be read. */
+    private PartMinutes partOf(PlaybackHealth row, Map<Long, Edition> editionById) {
+        HealthReport report = read(row);
+        return report == null ? null : new PartMinutes(row.getStartedAt(),
+            !Long.valueOf(0).equals(report.seekCount()), report.endPositionMs(),
+            KnownRuntime.knownRuntimeMs(editionById.get(row.getEditionId())), rowsOf(report));
     }
 
     private static NavigableMap<Long, List<Long>> rowsOf(HealthReport report) {

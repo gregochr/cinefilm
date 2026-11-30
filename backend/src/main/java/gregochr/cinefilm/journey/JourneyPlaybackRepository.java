@@ -1,5 +1,6 @@
 package gregochr.cinefilm.journey;
 
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -9,6 +10,9 @@ public interface JourneyPlaybackRepository extends JpaRepository<JourneyPlayback
 
     /** The links of a journey. */
     List<JourneyPlayback> findByJourneyId(Long journeyId);
+
+    /** The links of the journeys of the list. */
+    List<JourneyPlayback> findByJourneyIdIn(Collection<Long> journeyIds);
 
     /** The links of a playback record. */
     List<JourneyPlayback> findByPlaybackHealthId(Long playbackHealthId);
