@@ -247,7 +247,15 @@ describe('stretches ahead', () => {
     const track = straight(stretches);
     const m = match([track], fixAt(250)).match; // 25 s along
     expect(stretchesAhead([track], m)).toEqual([
-      { track: 0, stretch: 1, need: 500, secondsTo: 35, secondsToEnd: 55, begun: false },
+      {
+        track: 0,
+        stretch: 1,
+        need: 500,
+        duration: 20,
+        secondsTo: 35,
+        secondsToEnd: 55,
+        begun: false,
+      },
     ]);
   });
 
@@ -276,6 +284,14 @@ describe('stretches ahead', () => {
     expect(ahead.map((a) => a.stretch)).toEqual([1, 0]);
     expect(ahead[0]).toMatchObject({ secondsTo: 0, secondsToEnd: 10, begun: true });
     expect(ahead[1]).toMatchObject({ secondsTo: 50, secondsToEnd: 60, begun: false });
+  });
+
+  it('gives each stretch its full track duration, forward and reversed', () => {
+    const track = straight(stretches);
+    const fwd = stretchesAhead([track], match([track], fixAt(50)).match);
+    expect(fwd.map((a) => a.duration)).toEqual([10, 20]);
+    const rev = stretchesAhead([track], match([track], fixAt(700, { courseDeg: 180 })).match);
+    expect(rev.map((a) => a.duration)).toEqual([20, 10]);
   });
 
   it('drops a stretch a reversed train has passed', () => {

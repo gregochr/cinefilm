@@ -119,9 +119,9 @@ export function matchFix(tracks, fix, last = null) {
 
 /**
  * Every stretch not yet passed on the tracks the match lies on, as
- * `{ track, stretch, need, secondsTo, secondsToEnd, begun }`. Times are what the track itself took: from the
- * place to the stretch's start (0 when begun) and to its end, counting down the track for a train going
- * against it. Sorted by `secondsTo`, then the larger need first.
+ * `{ track, stretch, need, duration, secondsTo, secondsToEnd, begun }`. Times are what the track itself took:
+ * from the place to the stretch's start (0 when begun) and to its end, counting down the track for a train
+ * going against it. `duration` is the stretch's own track time, `to - from`, the same in either direction. Sorted by `secondsTo`, then the larger need first.
  *
  * @param {Track[]} tracks
  * @param {Match|null} match
@@ -138,6 +138,7 @@ export function stretchesAhead(tracks, match) {
         track: place.track,
         stretch,
         need: s.need,
+        duration: s.to - s.from,
         secondsTo: Math.max(0, toStart),
         secondsToEnd: toEnd,
         begun: toStart <= 0,
