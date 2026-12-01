@@ -378,8 +378,11 @@ function reportLines(report) {
 
 function requestLines(requests) {
   const lines = [];
-  const session = requests.find((r) => r.kind === 'session');
+  // The first session that was made: one cut while held in a dead link, or refused, has no probe or start rung.
+  const sessions = requests.filter((r) => r.kind === 'session');
+  const session = sessions.find((r) => !r.aborted && r.status === 200);
   if (session) lines.push(`the session: probe ${session.probeKbps} kbit/s, start rung ${session.startRung}`);
+  else if (sessions.length > 0) lines.push('the session: none was made (every request for one was cut or refused)');
   const segments = requests.filter((r) => r.kind === 'segment');
   const cut = segments.filter((r) => r.aborted).length;
   const byRung = RUNG_IDS

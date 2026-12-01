@@ -241,7 +241,7 @@ const REPORT = {
 };
 const REQUESTS = [
   { kind: 'api', ms: 100 },
-  { kind: 'session', ms: 200, probeKbps: 2238, startRung: '480p' },
+  { kind: 'session', ms: 200, status: 200, probeKbps: 2238, startRung: '480p' },
   { kind: 'segment', ms: 1000, rung: '480p', aborted: false },
   { kind: 'segment', ms: 2000, rung: '480p', aborted: true },
   { kind: 'segment', ms: 61000, rung: '240p', aborted: false },

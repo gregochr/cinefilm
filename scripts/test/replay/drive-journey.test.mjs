@@ -203,3 +203,34 @@ describe('summarise: a record from outside', () => {
     assert.equal(own.includes('record from outside'), false);
   });
 });
+
+describe('summarise: which session the summary describes', () => {
+  const OPT = { start: 5, minutes: 1, trace: 'sampled', fill: 'media', wire: 1.08, encoder: null };
+  const RECORD = { startedAt: '2026-01-01T10:00:00.000Z', report: { minutes: [[5, 700, 5, 40000, 12000]] } };
+  const CUT = { kind: 'session', ms: 100, status: null, aborted: true, deferred: true };
+  const GOOD = { kind: 'session', ms: 900, status: 200, aborted: false, probeKbps: 2238, startRung: '480p' };
+  const sessionLines = (requests) => summarise({
+    opt: OPT, record: RECORD, trace: [0, 0, 0, 0, 0, 640], final: null, samples: [], requests, pageErrors: [],
+  }).split('\n').filter((l) => l.startsWith('the session'));
+
+  test('a cut session request followed by a good one describes the good one', () => {
+    assert.deepEqual(sessionLines([CUT, { ...CUT, ms: 200 }, GOOD]), ['the session: probe 2238 kbit/s, start rung 480p']);
+  });
+
+  test('a session answer cut while it was still crossing the link (status 200, aborted) is passed over', () => {
+    const slow = { kind: 'session', ms: 100, status: 200, aborted: true, probeKbps: 999, startRung: '240p' };
+    assert.deepEqual(sessionLines([slow, GOOD]), ['the session: probe 2238 kbit/s, start rung 480p']);
+  });
+
+  test('a refused one is passed over too', () => {
+    assert.deepEqual(sessionLines([{ kind: 'session', ms: 50, status: 400 }, GOOD]), ['the session: probe 2238 kbit/s, start rung 480p']);
+  });
+
+  test('only cut or refused ones give a fixed line, never undefined; none at all gives no line', () => {
+    assert.deepEqual(sessionLines([CUT]), ['the session: none was made (every request for one was cut or refused)']);
+    assert.deepEqual(sessionLines([CUT, { kind: 'session', ms: 50, status: 400 }]), [
+      'the session: none was made (every request for one was cut or refused)',
+    ]);
+    assert.deepEqual(sessionLines([]), []);
+  });
+});
