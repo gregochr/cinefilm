@@ -778,9 +778,9 @@ async function main(argv, stop, held) {
     make: () => makeTemplate({ profileRoot: opt.tmp, onSpawn: (kill) => { held.kill = kill; } }),
   });
   held.kill = null; // the template's Chrome has gone
-  // The key stays in memory: openssl's files are gone when this returns, and the stand-in is the only one to hold it.
+  // The key stays in memory: openssl writes it to its standard output, never to a file, and the stand-in is the only one to hold it.
   const target = feedTarget();
-  const secure = fixes ? makeCertificate({ host: target.host, dir: opt.tmp }) : null;
+  const secure = fixes ? makeCertificate({ host: target.host }) : null;
   keepAwake();
   const run = { samples: [], pageErrors: [], warnings: [], cardDismissed: false };
   await new Promise((resolve) => claim.close(resolve));
@@ -814,6 +814,7 @@ async function main(argv, stop, held) {
   if (cutShort({ ended, failed, excused })) {
     run.warnings.push(`stopped early by a signal at replay second ${secondsOf(standIn.clockMs() ?? 0)}`);
   }
+  if (standIn.feedErrors() > 0) run.warnings.push(`the train's feed failed ${standIn.feedErrors()} times and answered 500`);
   const outDir = runDir(opt.name);
   let summary = '';
   const failure = writeFailure(() => {

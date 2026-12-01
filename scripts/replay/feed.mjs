@@ -10,9 +10,7 @@
 //  - The map is checked by the player's own reader too (`readLinkMap`): it must lose nothing in being read.
 import { spawnSync } from 'node:child_process';
 import { X509Certificate, createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { readLinkMap } from '../../frontend/src/api/linkMap.js';
 import { TRAIN_FEED_URL, parseFix } from '../../frontend/src/player/trainFeed.js';
 
@@ -45,27 +43,25 @@ export function spkiHash(certPem) {
 /**
  * A key and a self-signed certificate for `host`, good for two days, made with the Mac's own openssl: `{ key, cert,
  * spki }`, all text. The key is RSA: the Mac's LibreSSL writes an elliptic key's curve out in full, which Chrome
- * refuses. The files openssl writes are made in a folder of their own under `dir` (private to this user),
- * read back and removed at once, so the key lives in memory and nowhere on disk once this returns. Throws when
- * openssl fails.
+ * refuses. openssl is asked to write both to its standard output (`/dev/stdout`, which both LibreSSL and OpenSSL 3
+ * accept), so nothing is written to a file at all and the key lives in memory only. Throws when openssl fails or its
+ * output holds no key or no certificate.
  */
-export function makeCertificate({ host, dir = tmpdir(), run = spawnSync, openssl = OPENSSL }) {
+export function makeCertificate({ host, run = spawnSync, openssl = OPENSSL }) {
   if (typeof host !== 'string' || !HOST.test(host)) throw new Error('the certificate needs a host name');
-  const folder = mkdtempSync(join(dir, 'replay-feed-cert-'));
+  const made = run(openssl, [
+    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256',
+    '-keyout', '/dev/stdout', '-out', '/dev/stdout', '-days', '2', '-subj', `/CN=${host}`,
+    '-addext', `subjectAltName=DNS:${host}`,
+  ], { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
+  const output = typeof made?.stdout === 'string' ? made.stdout : '';
+  const key = /-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----\n?/.exec(output)?.[0];
+  const cert = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----\n?/.exec(output)?.[0];
+  if (made?.status !== 0 || !key || !cert) throw new Error('openssl could not make the feed\'s certificate');
   try {
-    const keyFile = join(folder, 'key.pem');
-    const certFile = join(folder, 'cert.pem');
-    const made = run(openssl, [
-      'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256',
-      '-keyout', keyFile, '-out', certFile, '-days', '2', '-subj', `/CN=${host}`,
-      '-addext', `subjectAltName=DNS:${host}`,
-    ], { stdio: 'ignore' });
-    if (made.status !== 0) throw new Error('openssl could not make the feed\'s certificate');
-    const key = readFileSync(keyFile, 'utf8');
-    const cert = readFileSync(certFile, 'utf8');
     return { key, cert, spki: spkiHash(cert) };
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
+  } catch {
+    throw new Error('openssl could not make the feed\'s certificate');
   }
 }
 
@@ -97,6 +93,9 @@ export function parsePositions(value) {
     const fix = { atMs };
     for (const name of FIX_FIELDS) fix[name] = entry[name];
     if (parseFix(answerText(fix)) === null) throw new Error(`position ${i}: the player's reader refuses it`);
+    // The reader accepts a figure written as text, as the real feed writes them; the rig does arithmetic on them (the
+    // age grows), so each is kept as a number.
+    for (const name of FIX_FIELDS) fix[name] = Number(fix[name]);
     return fix;
   });
   return fixes.sort((a, b) => a.atMs - b.atMs);
@@ -150,18 +149,27 @@ export function parseMap(value) {
 
 // ---- the files --------------------------------------------------------------------------------------------------
 
-function readJsonFile(path, what) {
-  let size;
+// The file is opened once and the checks and the read go through that one descriptor, so what is checked is what is read.
+function readWhole(path, what) {
+  let fd = null;
   try {
-    const stat = statSync(path);
+    fd = openSync(path, 'r');
+    const stat = fstatSync(fd);
     if (!stat.isFile()) throw new Error('not a file');
-    size = stat.size;
+    if (stat.size > MAX_FILE_BYTES) return { tooBig: true };
+    return { text: readFileSync(fd, 'utf8') };
   } catch {
     throw new Error(`${what}: the file cannot be read`);
+  } finally {
+    if (fd !== null) closeSync(fd);
   }
-  if (size > MAX_FILE_BYTES) throw new Error(`${what}: the file is over ${MAX_FILE_BYTES / 1024 / 1024} MB`);
+}
+
+function readJsonFile(path, what) {
+  const read = readWhole(path, what);
+  if (read.tooBig) throw new Error(`${what}: the file is over ${MAX_FILE_BYTES / 1024 / 1024} MB`);
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    return JSON.parse(read.text);
   } catch {
     throw new Error(`${what}: the file is not JSON`);
   }

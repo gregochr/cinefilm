@@ -23,7 +23,7 @@ const PATH = '/api/jsonp/position/';
 let cert;
 
 before(() => {
-  cert = makeCertificate({ host: HOST, dir: tmp });
+  cert = makeCertificate({ host: HOST });
 });
 after(async () => {
   await Promise.all(started.map((s) => s.stop()));
@@ -118,6 +118,37 @@ describe('the train\'s feed', () => {
     const later = parseFix((await ask(standIn)).text);
     assert.equal(later.latitude, 2);
     assert.equal(later.ageS, 31); // recorded age 1, and 30 s since the fix
+  });
+
+  test('a figure written as text is served correctly and aged exactly', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const start0 = Date.now();
+    const text = {
+      atMs: 0, latitude: '0.5', longitude: '-30.5', cmg: '90', speed: '40.5', age: '1', time: '1800000000', mode: '1',
+    };
+    const standIn = await start(withFeed([text]));
+    standIn.startClock();
+    t.mock.timers.setTime(start0 + 2500);
+    const answer = await ask(standIn);
+    assert.equal(answer.status, 200);
+    assert.equal(parseFix(answer.text).ageS, 3.5);
+    assert.deepEqual(standIn.feedAnswers(), { fixes: 1, none: 0 });
+    assert.equal(standIn.feedErrors(), 0);
+  });
+
+  test('an error the handler did not expect is answered 500 with no value, counted, and the feed goes on', async () => {
+    const broken = { ...fix(0, 1), age: 'not a number' }; // handed to the stand-in unchecked, past parsePositions
+    const standIn = await start({ feed: { key: cert.key, cert: cert.cert, path: PATH, positions: [broken] } });
+    standIn.startClock();
+    const answer = await ask(standIn);
+    assert.equal(answer.status, 500);
+    assert.equal(answer.text, '');
+    assert.equal(answer.headers['access-control-allow-origin'], '*');
+    assert.equal(standIn.feedErrors(), 1);
+    assert.deepEqual(standIn.feedAnswers(), { fixes: 0, none: 0 });
+    assert.equal((await ask(standIn)).status, 500); // still answering
+    assert.equal(standIn.feedErrors(), 2);
+    assert.equal((await get(standIn, '/api/session')).status, 200); // the app's own side is untouched
   });
 
   test('answers an error, as the real feed does with no position, before the clock starts and before the first fix', async (t) => {

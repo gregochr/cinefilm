@@ -2,7 +2,7 @@
 // time here is made up (mid-ocean); the certificate is made by the Mac's own openssl, as in a run.
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,7 +45,7 @@ describe('feedTarget', () => {
 
 describe('the certificate', () => {
   test('is for the host, lasts two days, and its key matches it: a client that trusts only it reaches a server using it', async () => {
-    const { key, cert, spki } = makeCertificate({ host: 'feed.example', dir: tmp });
+    const { key, cert, spki } = makeCertificate({ host: 'feed.example' });
     const parsed = new X509Certificate(cert);
     assert.match(parsed.subject, /CN=feed\.example/);
     assert.match(parsed.subjectAltName, /DNS:feed\.example/);
@@ -72,43 +72,52 @@ describe('the certificate', () => {
     }
   });
 
-  test('is made afresh each time, and the key is nowhere on disk once it is returned', () => {
-    const dir = join(tmp, 'certs');
-    mkdirSync(dir);
-    const first = makeCertificate({ host: 'feed.example', dir });
-    const second = makeCertificate({ host: 'feed.example', dir });
+  test('is made afresh each time, and openssl is told to write to its standard output, so no file holds the key', () => {
+    const first = makeCertificate({ host: 'feed.example' });
+    const second = makeCertificate({ host: 'feed.example' });
     assert.notEqual(first.key, second.key);
     assert.notEqual(first.spki, second.spki);
-    assert.deepEqual(readdirSync(dir), []);
+    assert.match(first.key, /^-----BEGIN PRIVATE KEY-----\n[\s\S]*-----END PRIVATE KEY-----\n?$/);
+    assert.match(first.cert, /^-----BEGIN CERTIFICATE-----\n[\s\S]*-----END CERTIFICATE-----\n?$/);
   });
 
   test('is asked of the Mac\'s own openssl, with the key as RSA (LibreSSL writes a curve out in full, which Chrome refuses)', () => {
-    const dir = join(tmp, 'fake');
-    mkdirSync(dir);
     const calls = [];
-    const real = makeCertificate({ host: 'feed.example', dir });
-    const run = (file, args) => {
-      calls.push({ file, args });
-      writeFileSync(args[args.indexOf('-keyout') + 1], real.key);
-      writeFileSync(args[args.indexOf('-out') + 1], real.cert);
-      return { status: 0 };
+    const real = makeCertificate({ host: 'feed.example' });
+    const run = (file, args, options) => {
+      calls.push({ file, args, options });
+      return { status: 0, stdout: `${real.cert}${real.key}` }; // either order
     };
-    assert.deepEqual(makeCertificate({ host: 'feed.example', dir, run }).spki, real.spki);
+    assert.deepEqual(makeCertificate({ host: 'feed.example', run }), real);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].file, '/usr/bin/openssl');
     assert.ok(calls[0].args.includes('rsa:2048'));
-    assert.deepEqual(readdirSync(dir), []);
+    assert.equal(calls[0].args[calls[0].args.indexOf('-keyout') + 1], '/dev/stdout');
+    assert.equal(calls[0].args[calls[0].args.indexOf('-out') + 1], '/dev/stdout');
+    assert.deepEqual(calls[0].options.stdio, ['ignore', 'pipe', 'ignore']);
   });
 
-  test('a failing openssl throws, saying so, and leaves nothing behind; a host that is no host name is refused at once', () => {
-    const dir = join(tmp, 'failing');
-    mkdirSync(dir);
-    assert.throws(() => makeCertificate({ host: 'feed.example', dir, run: () => ({ status: 1 }) }), {
-      message: 'openssl could not make the feed\'s certificate',
-    });
-    assert.deepEqual(readdirSync(dir), []);
+  test('a failing openssl, or one whose output holds no key or no certificate, throws the same error', () => {
+    const real = makeCertificate({ host: 'feed.example' });
+    const message = 'openssl could not make the feed\'s certificate';
+    const attempts = [
+      { status: 1, stdout: `${real.key}${real.cert}` },
+      { status: 0, stdout: '' },
+      { status: 0, stdout: undefined },
+      { status: 0, stdout: 'garbled' },
+      { status: 0, stdout: real.key },
+      { status: 0, stdout: real.cert },
+      { status: 0, stdout: `${real.key}-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n` },
+      null,
+    ];
+    for (const made of attempts) {
+      assert.throws(() => makeCertificate({ host: 'feed.example', run: () => made }), { message }, JSON.stringify(made));
+    }
+  });
+
+  test('a host that is no host name is refused at once', () => {
     for (const bad of ['', 'a b', '/etc', 'x;y', undefined, 42]) {
-      assert.throws(() => makeCertificate({ host: bad, dir }), { message: 'the certificate needs a host name' });
+      assert.throws(() => makeCertificate({ host: bad }), { message: 'the certificate needs a host name' });
     }
   });
 });
@@ -203,6 +212,27 @@ describe('fixNow: a fix is as old as it is now', () => {
   });
 });
 
+describe('parsePositions: figures written as text, as the real feed writes them', () => {
+  const TEXT = {
+    atMs: 5000, latitude: '0.5', longitude: '-30.5', cmg: '90', speed: '40.5', age: '1', time: '1800000000', mode: '1',
+  };
+
+  test('each is kept as a number, and the same fix as numbers is the same fix', () => {
+    const [kept] = parsePositions([TEXT]);
+    for (const name of ['latitude', 'longitude', 'cmg', 'speed', 'age', 'time', 'mode']) {
+      assert.equal(typeof kept[name], 'number', name);
+    }
+    assert.deepEqual(kept, parsePositions([FIX])[0]);
+  });
+
+  test('its age grows by the time since, as a number: the exact value is in the answer', () => {
+    const [kept] = parsePositions([TEXT]);
+    assert.equal(fixNow([kept], 7500).age, 3.5);
+    assert.equal(parseFix(answerText(fixNow([kept], 7500))).ageS, 3.5);
+    assert.equal(parseFix(answerText(fixNow([kept], 5000))).ageS, 1);
+  });
+});
+
 describe('fixAt', () => {
   const FIXES = parsePositions([{ ...FIX, atMs: 1000, latitude: 1 }, { ...FIX, atMs: 3000, latitude: 3 }]);
 
@@ -269,6 +299,31 @@ describe('the files', () => {
     for (const call of [() => readPositions(file('s.json', '"SECRET"')), () => readMap(file('s2.json', '"SECRET"'))]) {
       assert.throws(call, (error) => !error.message.includes('SECRET'));
     }
+  });
+
+  test('a file over the size cap is refused without being read; one at the cap is not refused for size', () => {
+    const big = file('big.json', '');
+    truncateSync(big, 64 * 1024 * 1024 + 1); // sparse: no real disk
+    assert.throws(() => readPositions(big), { message: '--positions: the file is over 64 MB' });
+    assert.throws(() => readMap(big), { message: '--map: the file is over 64 MB' });
+    const atCap = file('cap.json', '');
+    truncateSync(atCap, 64 * 1024 * 1024);
+    assert.throws(() => readMap(atCap), { message: '--map: the file is not JSON' });
+  });
+
+  test('the file is opened once and its descriptor is closed on every path: success, folder, too big, not JSON, absent', () => {
+    const open = () => readdirSync('/dev/fd').length;
+    const good = file('fd.json', JSON.stringify([FIX]));
+    const big = file('fdbig.json', '');
+    truncateSync(big, 64 * 1024 * 1024 + 1);
+    const bad = file('fdbad.json', '{');
+    readPositions(good); // settle anything lazily opened
+    const before = open();
+    for (let i = 0; i < 20; i += 1) {
+      readPositions(good);
+      for (const path of [tmp, big, bad, join(tmp, 'absent.json')]) assert.throws(() => readPositions(path));
+    }
+    assert.equal(open(), before);
   });
 
   test('the file\'s own content is not copied anywhere by reading it', () => {

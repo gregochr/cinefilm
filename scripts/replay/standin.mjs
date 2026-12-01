@@ -723,17 +723,29 @@ function feedHandler(env, feed) {
       res.end();
       return;
     }
-    // The fixes' times are on the record's clock: the replay clock plus the minutes the replay started at.
-    const fix = env.t0 === null ? null : fixNow(feed.positions, env.startMinute * 60000 + clockMs(env));
-    if (fix === null) {
-      env.feedAnswers.none += 1;
-      res.writeHead(503, headers);
-      res.end();
-      return;
+    try {
+      // The fixes' times are on the record's clock: the replay clock plus the minutes the replay started at.
+      const fix = env.t0 === null ? null : fixNow(feed.positions, env.startMinute * 60000 + clockMs(env));
+      const text = fix === null ? null : answerText(fix);
+      if (text === null) {
+        env.feedAnswers.none += 1;
+        res.writeHead(503, headers);
+        res.end();
+        return;
+      }
+      env.feedAnswers.fixes += 1;
+      res.writeHead(200, { ...headers, 'Content-Type': 'text/javascript' });
+      res.end(text);
+    } catch {
+      // Nothing unexpected may end the replay: the feed answers 500, and only the count of these is kept, never a value.
+      env.feedErrors += 1;
+      if (res.headersSent) {
+        res.destroy();
+      } else {
+        res.writeHead(500, headers);
+        res.end();
+      }
     }
-    env.feedAnswers.fixes += 1;
-    res.writeHead(200, { ...headers, 'Content-Type': 'text/javascript' });
-    res.end(answerText(fix));
   };
 }
 
@@ -817,7 +829,7 @@ export async function startStandIn({
     rungs, segmentMs, segmentCount: Math.floor(film.editions[0].runtimeMs / segmentMs), film, template, trace,
     startMinute, rttMs, fill, wire, encoderSpeed, encoderStartMs, waitMaxMs, files, index, t0: null, open: false, link: null, waiting: 0,
     sessions: new Map(), viewings: new Map(), requests: [], healthReports: [], counter: createByteCounter(),
-    linkMap, feedAnswers: { fixes: 0, none: 0 },
+    linkMap, feedAnswers: { fixes: 0, none: 0 }, feedErrors: 0,
   };
   env.link = createLink(() => rateBps(env));
   let lastTick = performance.now();
@@ -855,6 +867,8 @@ export async function startStandIn({
     port: bound.port, address: bound.address, feedPort: feedServer ? feedServer.address().port : null,
     /** How many answers the train's feed gave with a fix and how many with none (an error). */
     feedAnswers: () => ({ ...env.feedAnswers }),
+    /** How many answers of the feed failed unexpectedly (answered 500). */
+    feedErrors: () => env.feedErrors,
     // The link takes the trace's rate at once: what the open link had saved is cut to what that rate may save (a
     // twentieth of a second of it or 3,000 bytes, whichever is more; nothing at all when the rate is 0), not spent
     // on the first answers.

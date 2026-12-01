@@ -66,7 +66,7 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    the stand-in on `127.0.0.1`, and trusts one certificate for it, by its public-key hash
    (`--ignore-certificate-errors-spki-list`), in that throwaway profile only: never a blanket ignore of certificate
    errors and never the Mac's keychain. The certificate and its key are made for each run with the Mac's own openssl,
-   held in memory (openssl's files are deleted at once) and gone when the run ends. The positions (`--positions`) and
+   held in memory (openssl writes them to its standard output, never to a file) and gone when the run ends. The positions (`--positions`) and
    the link map (`--map`) are read from files the owner names, which may be outside the checkout (real ones are kept
    under `~/train-feed-logger/`, never in git): they are never copied or written into the repository, `out/` or the
    summary, which holds only counts. What the rig reads from the page (what the screen says, an error) is kept and
