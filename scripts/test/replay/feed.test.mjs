@@ -270,6 +270,42 @@ describe('parsePositions: each field is checked on its own value', () => {
     }
   });
 
+  test('time and mode are whole numbers, as the reader takes them: a point or an exponent is refused, text or number', () => {
+    for (const name of ['time', 'mode']) {
+      const good = name === 'time' ? 1_800_000_000 : 2;
+      for (const bad of [`${good}.0`, good + 0.5, `${good}e0`, '1e3', 1e3 + 0.5, `${good}.5`]) {
+        assert.throws(() => parsePositions([{ ...FIX, [name]: bad }]), refused, `${name} ${bad}`);
+      }
+      assert.equal(parsePositions([{ ...FIX, [name]: String(good) }])[0][name], good);
+      assert.equal(parsePositions([{ ...FIX, [name]: good }])[0][name], good);
+    }
+    assert.equal(parsePositions([{ ...FIX, latitude: '0.25' }])[0].latitude, 0.25); // a decimal string still goes for the others
+    assert.equal(parsePositions([{ ...FIX, cmg: '90.5' }])[0].cmg, 90.5);
+  });
+
+  test('the rig takes a text figure exactly when the reader does, in every field, over a table of edge values', () => {
+    const base = { latitude: '0.5', longitude: '-30.5', cmg: '90', speed: '40.5', age: '1', time: '1800000000', mode: '1' };
+    const table = [
+      '1', '0', '-0', '00', '07', '1.0', '1.5', '.5', '5.', '1e3', '1E3', '+1', ' 1', '1 ', '', ' ', '-', '--1', '0x1',
+      '9', '10', '45.25', '90.5', '359.999', '360', '361', '-1', '-0.5', '12345678901234', '123456789012345',
+      '1234567890123456', '1800000000', '1800000000.0', '1800000000.5', '4102444800', '1577836800', '1577836799',
+      '1.1234567890123456', '0.123456789012345', 'NaN', 'Infinity', '1,5', '1_0',
+    ];
+    for (const name of Object.keys(base)) {
+      for (const text of table) {
+        const answer = answerText({ ...base, [name]: text });
+        const readerTakes = parseFix(answer) !== null;
+        let rigTakes = true;
+        try {
+          parsePositions([{ ...FIX, ...base, [name]: text }]);
+        } catch {
+          rigTakes = false;
+        }
+        assert.equal(rigTakes, readerTakes, `${name} ${JSON.stringify(text)}`);
+      }
+    }
+  });
+
   test('text that is a plain figure is taken for the number it says', () => {
     assert.equal(parsePositions([{ ...FIX, latitude: '-0.25', age: '3' }])[0].latitude, -0.25);
     assert.equal(parsePositions([{ ...FIX, latitude: '-0.25', age: '3' }])[0].age, 3);

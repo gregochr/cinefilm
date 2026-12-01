@@ -3,8 +3,10 @@
 // caller's and stay where they are, and what it keeps of them is counts.
 //
 //  - The feed's address is the player's own (`TRAIN_FEED_URL`, read from `trainFeed.js`, not copied). The rig's Chrome
-//    maps that host to the stand-in (cdp.mjs) and trusts one certificate for it, made here with the Mac's own
-//    openssl for each run, held in memory only and trusted by its public-key hash for that one Chrome.
+//    maps that host to the stand-in (cdp.mjs) and trusts one certificate for it, made here for each run: the key is made
+//    in Node and written once, mode 0600, into a private temporary folder for the Mac's own openssl to sign with
+//    (the folder is removed at once), and the certificate is read from openssl's standard output. The values are held
+//    in memory only, and trusted by their public-key hash for that one Chrome.
 //  - A position answer is written the way the feed writes it (JSONP, trailing comma, numbers as text) and checked by
 //    the player's own reader, `parseFix`: a fix it cannot read is refused here, not served.
 //  - The map is checked by the player's own reader too (`readLinkMap`): it must lose nothing in being read.
@@ -94,12 +96,18 @@ export function answerText(fix) {
   return `cb({${body},});`;
 }
 
-const FIGURE = /^-?\d{1,15}(\.\d{1,15})?$/;
+// The reader's own patterns (`trainFeed.js` does not export them: a test holds these copies to its behaviour): `time`
+// and `mode` are whole numbers, every other field a decimal.
+const WHOLE = /^-?\d{1,15}$/;
+const DECIMAL = /^-?\d{1,15}(\.\d{1,15})?$/;
+const WHOLE_FIELDS = new Set(['time', 'mode']);
 
-// A finite number as it is, text written as a plain figure as the number it says, anything else NaN.
-function figure(value) {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : Number.NaN;
-  return typeof value === 'string' && FIGURE.test(value) ? Number(value) : Number.NaN;
+// The field's value as a number when the reader would take its text for one, else NaN. A number is judged by the text
+// it prints as, which is what the answer carries.
+function figure(name, value) {
+  const pattern = WHOLE_FIELDS.has(name) ? WHOLE : DECIMAL;
+  const text = typeof value === 'number' ? String(value) : value;
+  return (typeof value === 'number' || typeof value === 'string') && pattern.test(text) ? Number(text) : Number.NaN;
 }
 
 /**
@@ -116,7 +124,7 @@ export function parsePositions(value) {
     // Each field on its own value, before any text is built: a finite number, or text the player's reader takes for a
     // figure (digits, a sign and a point: no quote, space or exponent).
     const fix = { atMs };
-    for (const name of FIX_FIELDS) fix[name] = figure(entry[name]);
+    for (const name of FIX_FIELDS) fix[name] = figure(name, entry[name]);
     if (FIX_FIELDS.some((name) => !Number.isFinite(fix[name])) || parseFix(answerText(fix)) === null) {
       throw new Error(`position ${i}: the player's reader refuses it`);
     }
