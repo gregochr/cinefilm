@@ -159,9 +159,13 @@ Only runs of the same record, player, minutes and options are comparable. Read o
 trace rebuilds a stalled minute from the rate of the rung played, so the run must be told which ladder the viewing played
 on: `--ladder 2026-11-12`, the ladder before the 240p floor of #123 (code 6 was 400 kbit/s of video and 96 of audio, 496
 in all, and is what the bundled record has) or `--ladder current` (code 6 is the floor: 250 and 64, 314 in all; every
-record made after that change). Codes 2 to 5 are the same in both. A 240p minute of 30 s moved and 30 s stalled comes
-out at 268 kbit/s on the first and 170 on the second. A test reads `Ladder.java` and `Rung.java` so that neither table
-can drift. Without `--record` the bundled record keeps its ladder, and `--ladder` is refused.
+record made after that change). Codes 2 to 5 are the same in both. The original (code 1) is in neither: its rate is the film's own (its average bitrate, or
+5 Mbit/s when unknown), which a record does not carry. The bundled record's trace weighs it as the rig's stand-in film
+(10 Mbit/s and 128 kbit/s of audio, as before); for a run given `--record` a minute that stalled on the original gets no
+figure and is filled from its neighbours, the lower of the two, as a minute with no row is. A clean minute on it keeps the
+sampled speed, as every clean minute does: the median of the speed samples does not depend on the rung. A 240p minute of 30 s moved and 30 s stalled comes
+out at 268 kbit/s on the first and 170 on the second. The `current` table is read from `Ladder.java` and `Rung.java` by a test, so it cannot
+drift; the `2026-11-12` one is pinned to the figures of the code before #123 (`66cd1232^`). Without `--record` the bundled record keeps its ladder, and `--ladder` is refused.
 
 **What `--record` changes.** The trace, the minute rows the summary sets beside the replay's, and the clock come from
 that record. Its clock is never printed: the summary and the progress line give each moment as an offset from the record's

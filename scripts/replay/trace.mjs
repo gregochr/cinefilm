@@ -29,14 +29,21 @@ export const WIRE = 1.08;
 //  - '2026-11-12': the ladder of the bundled record, before the 240p floor of #123 (66cd1232, 12 Nov 23:58): code 6 was
 //    the 240p top rung, 400 kbit/s of video and 96 of audio (Ladder.java's TOP_240, Rung.LOW_AUDIO_BITRATE).
 //  - 'current': the ladder since then: code 6 is the floor, 250 kbit/s of video and 64 of audio (Rung.FLOOR_*).
-// Codes 2 to 5 are the same in both (Ladder.java's TOP_1080, TOP_720, TOP_480 and TOP_360 plus their rungs' audio); code
-// 1, the copied original, is the stand-in source's 10 Mbit/s plus 128 of audio, as the rig's film has it. A test reads
-// the Java so that neither table can drift.
-const CODES_2_TO_5 = { 1: 10128, 2: 5128, 3: 2628, 4: 1128, 5: 696 };
+// Codes 2 to 5 are the same in both (Ladder.java's TOP_1080, TOP_720, TOP_480 and TOP_360 plus their rungs' audio). The
+// '2026-11-12' figures are pinned to what the code was then; a test reads the Java for 'current' only. Code 1, the copied
+// original, is not in the tables: its rate is the film's own (Ladder.rungs: the file's average bitrate, or 5 Mbit/s when
+// unknown), which a record does not carry. See `originalKbps` below.
+const CODES_2_TO_5 = { 2: 5128, 3: 2628, 4: 1128, 5: 696 };
 export const LADDERS = Object.freeze({
   '2026-11-12': Object.freeze({ ...CODES_2_TO_5, 6: 496 }),
   current: Object.freeze({ ...CODES_2_TO_5, 6: 314 }),
 });
+/**
+ * What the original rung weighs in the bundled record's trace: the rig's stand-in film's own source, 10 Mbit/s, plus 128
+ * kbit/s of audio. The bundled record was made on that film's real rate being close to it; for a record from outside it is
+ * not known, and `buildTrace` is given `originalKbps: null`.
+ */
+export const STAND_IN_ORIGINAL_KBPS = 10128;
 /** The ladder of the bundled record. */
 export const BUNDLED_LADDER = '2026-11-12';
 export const CAUTIOUS_FACTOR = 0.6;
@@ -73,13 +80,15 @@ export function rowsByMinute(record) {
 }
 
 // One row's figure in kbit/s, or null when it has none ("the lower of the neighbours" then fills it).
-function figureOf(row, cleanFactor, ladder) {
+function figureOf(row, cleanFactor, ladder, originalKbps) {
   if (!row) return null;
   const [, kbps, rung, moved, stalled] = row;
   // "What played is what arrived" only holds for a minute the film spent trying to play: one that was mostly
   // paused (minute 111, the stop for the AirPods) is read from its samples like a clean one.
   if (stalled >= STALLED_MS && moved + stalled >= AWAKE_MS) {
-    const wire = (ladder[rung] ?? ladder[5]) * WIRE;
+    const rate = rung === 1 ? originalKbps : (ladder[rung] ?? ladder[5]);
+    if (rate === null) return null; // the original of a film whose rate is not known: filled from the neighbours
+    const wire = rate * WIRE;
     return Math.round((moved / 60000) * wire);
   }
   return kbps > 0 ? Math.round(kbps * cleanFactor) : null;
@@ -103,20 +112,20 @@ function fillGaps(figures) {
 }
 
 /** kbit/s for every minute from 0 to the record's last, by the method above. */
-export function buildTrace(record, { cleanFactor = 1, ladder = BUNDLED_LADDER } = {}) {
+export function buildTrace(record, { cleanFactor = 1, ladder = BUNDLED_LADDER, originalKbps = STAND_IN_ORIGINAL_KBPS } = {}) {
   if (!Object.hasOwn(LADDERS, ladder)) throw new Error(`the ladder must be one of ${Object.keys(LADDERS).join(', ')}`);
   const rates = LADDERS[ladder];
   const rows = rowsByMinute(record);
   const last = Math.max(...rows.keys());
   const figures = [];
-  for (let n = 0; n <= last; n += 1) figures.push(figureOf(rows.get(n), cleanFactor, rates));
+  for (let n = 0; n <= last; n += 1) figures.push(figureOf(rows.get(n), cleanFactor, rates, originalKbps));
   return fillGaps(figures);
 }
 
-export function traces(record = loadRecord(), ladder = BUNDLED_LADDER) {
+export function traces(record = loadRecord(), ladder = BUNDLED_LADDER, originalKbps = STAND_IN_ORIGINAL_KBPS) {
   return {
-    sampled: buildTrace(record, { cleanFactor: 1, ladder }),
-    cautious: buildTrace(record, { cleanFactor: CAUTIOUS_FACTOR, ladder }),
+    sampled: buildTrace(record, { cleanFactor: 1, ladder, originalKbps }),
+    cautious: buildTrace(record, { cleanFactor: CAUTIOUS_FACTOR, ladder, originalKbps }),
   };
 }
 

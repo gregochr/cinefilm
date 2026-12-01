@@ -300,7 +300,8 @@ export function traceFor(opt, record) {
   if (flat) {
     trace = new Array(FLAT_MINUTES).fill(Number(flat[1]));
   } else {
-    const both = traces(record, opt.ladder);
+    // A record from outside has the film's own rate on the original rung, which it does not carry: no figure there.
+    const both = traces(record, opt.ladder, opt.record ? null : undefined);
     trace = opt.trace === 'cautious' ? both.cautious : both.sampled;
   }
   if (opt.start >= trace.length) throw new Error(`--start must be from 0 to ${trace.length - 1}`);

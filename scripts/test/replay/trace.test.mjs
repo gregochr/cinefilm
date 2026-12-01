@@ -8,7 +8,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
-  CAUTIOUS_FACTOR, RECORD_PATH, SPELLS, WIRE, BUNDLED_LADDER, LADDERS, buildTrace, clockOf, loadRecord, rowsByMinute, spellAverage, traces,
+  CAUTIOUS_FACTOR, RECORD_PATH, SPELLS, WIRE, BUNDLED_LADDER, LADDERS, STAND_IN_ORIGINAL_KBPS, buildTrace, clockOf, loadRecord, rowsByMinute, spellAverage, traces,
 } from '../../replay/trace.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -225,8 +225,14 @@ describe('the ladders a record may have been played on', () => {
     assert.throws(() => buildTrace(recordOf(rows), { ladder: 'other' }), { message: 'the ladder must be one of 2026-11-12, current' });
   });
 
-  // The rates are read from the producing code, so that neither table can drift from it.
-  describe('read from Ladder.java and Rung.java', () => {
+  test('the 12 November ladder is pinned to what the code was before the 240p floor (66cd1232^), not to today\'s', () => {
+    // Ladder.java then: TOP_1080 5,000,000, TOP_720 2,500,000, TOP_480 1,000,000, TOP_360 600,000, TOP_240 400,000;
+    // Rung.java then: 128,000 of audio, and 96,000 on the 360p and 240p rungs. Video plus audio, in kbit/s.
+    assert.deepEqual({ ...LADDERS['2026-11-12'] }, { 2: 5128, 3: 2628, 4: 1128, 5: 696, 6: 496 });
+  });
+
+  // The current ladder is read from the producing code, so that it cannot drift from it.
+  describe('the current ladder, read from Ladder.java and Rung.java', () => {
     const java = (name) => readFileSync(join(HERE, '..', '..', '..', 'backend', 'src', 'main', 'java', 'gregochr', 'cinefilm', 'transcode', name), 'utf8');
     const ladder = java('Ladder.java');
     const rung = java('Rung.java');
@@ -239,22 +245,50 @@ describe('the ladders a record may have been played on', () => {
     const audio = (name) => figure(rung, new RegExp(`(?<![A-Z_])${name} = ([\\d_]+)L?;`));
     const kbps = (video, audioBps) => (video + audioBps) / 1000;
 
-    test('codes 2 to 5 are the 1080p, 720p, 480p and 360p tops with their rungs\' audio, in both ladders', () => {
+    test('which audio goes with which rung is Rung.audioBitrate\'s own rule: asserted here, since parsing a method is not reasonable', () => {
+      assert.match(rung, /videoBitrate <= FLOOR_VIDEO_BITRATE\)\s*\{\s*return FLOOR_AUDIO_BITRATE;/);
+      assert.match(rung, /Ladder\.Q_360\.equals\(id\) \|\| Ladder\.Q_240\.equals\(id\) \? LOW_AUDIO_BITRATE : AUDIO_BITRATE/);
+    });
+
+    test('codes 2 to 5 are the 1080p, 720p, 480p and 360p tops with their rungs\' audio', () => {
       const high = audio('AUDIO_BITRATE');
       const low = audio('LOW_AUDIO_BITRATE');
       const expected = { 2: kbps(top('TOP_1080'), high), 3: kbps(top('TOP_720'), high), 4: kbps(top('TOP_480'), high), 5: kbps(top('TOP_360'), low) };
-      for (const name of Object.keys(LADDERS)) {
-        for (const [code, rate] of Object.entries(expected)) assert.equal(LADDERS[name][code], rate, `${name} code ${code}`);
-      }
+      for (const [code, rate] of Object.entries(expected)) assert.equal(LADDERS.current[code], rate, `code ${code}`);
     });
 
-    test('code 6 is the 240p top with the low audio on the 12 November ladder, the floor with its own audio on the current', () => {
-      assert.equal(LADDERS['2026-11-12'][6], kbps(top('TOP_240'), audio('LOW_AUDIO_BITRATE')));
+    test('code 6 is the floor, with the floor\'s own audio', () => {
       assert.equal(LADDERS.current[6], kbps(figure(rung, /FLOOR_VIDEO_BITRATE = ([\d_]+)L?;/), audio('FLOOR_AUDIO_BITRATE')));
     });
 
-    test('code 1 is the stand-in source\'s 10 Mbit/s and its 128 kbit/s of audio, as the rig\'s film has it', () => {
-      assert.equal(LADDERS.current[1], 10_000 + audio('AUDIO_BITRATE') / 1000);
+    test('a copied original is the film\'s own rate or 5 Mbit/s when unknown, so no table holds it', () => {
+      assert.match(ladder, /new Rung\(ORIGINAL, sourceHeight, sourceBitrate > 0 \? sourceBitrate : DEFAULT_COPY_BITRATE/);
+      for (const name of Object.keys(LADDERS)) assert.equal(1 in LADDERS[name], false);
+    });
+  });
+
+  describe('the original rung (code 1)', () => {
+    // Minutes 0 and 2 are clean; minute 1 stalled on the original, 30 s moved.
+    const original = [[0, 800, 4, 60000, 0], [1, 1000, 1, 30000, 30000], [2, 2000, 4, 60000, 0]];
+
+    test('the bundled record\'s trace weighs it as the rig\'s own stand-in film: 10,000 kbit/s of video and 128 of audio', () => {
+      assert.equal(STAND_IN_ORIGINAL_KBPS, 10_000 + 128);
+      assert.deepEqual(buildTrace(recordOf(original)), [800, Math.round(0.5 * 10128 * WIRE), 2000]);
+    });
+
+    test('a record from outside has no figure for a stalled minute on it: the lower of its neighbours', () => {
+      assert.deepEqual(buildTrace(recordOf(original), { originalKbps: null }), [800, 800, 2000]);
+      assert.deepEqual(traces(recordOf(original), '2026-11-12', null).sampled, [800, 800, 2000]);
+    });
+
+    test('a clean minute on it keeps the sampled speed either way: the median of the samples does not depend on the rung', () => {
+      const clean = [[0, 1500, 1, 60000, 0]];
+      assert.deepEqual(buildTrace(recordOf(clean), { originalKbps: null }), [1500]);
+      assert.deepEqual(buildTrace(recordOf(clean)), [1500]);
+    });
+
+    test('with no neighbour either, the minute has no figure at all: 0', () => {
+      assert.deepEqual(buildTrace(recordOf([[0, 1000, 1, 30000, 30000]]), { originalKbps: null }), [0]);
     });
   });
 });

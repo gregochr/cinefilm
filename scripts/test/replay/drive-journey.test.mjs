@@ -256,3 +256,14 @@ describe('--ladder', () => {
     assert.deepEqual(trace(undefined), [268]);
   });
 });
+
+describe('--record and the original rung', () => {
+  const record = { startedAt: OTHER.startedAt, report: { minutes: [[0, 800, 4, 60000, 0], [1, 1000, 1, 30000, 30000], [2, 2000, 4, 60000, 0]] } };
+
+  test('a record from outside gets no figure for a stalled minute on the original; the bundled one is weighed as ever', () => {
+    const base = { trace: 'sampled', start: 0, minutes: 3, ladder: 'current' };
+    assert.deepEqual(traceFor({ ...base, record: RECORD_FILE }, record), [800, 800, 2000]);
+    assert.deepEqual(traceFor({ ...base, record: null }, record), [800, 5469, 2000]);
+    assert.deepEqual(traceFor({ trace: 'sampled', start: 0, minutes: 3 }, record), [800, 5469, 2000]);
+  });
+});
