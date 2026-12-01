@@ -210,18 +210,25 @@ each session:
   modelled). A playlist request is then answered as ever. The first segment request starts the encoder at that segment
   (`ensureReaching` finds the placeholder run stopped) and waits for it up to six seconds counted from its arrival,
   then 503 with `Retry-After: 1`. The stand-in is brought up to date when a request arrives, not by the sweep, so
-  "quiet for the expiry or more" is judged on arrival; a request to an ended session is a 404 as before. **A dead
-  link counts**: a request that arrives while the trace's rate for that moment is 0 did not reach the server on a real
-  train, so it neither counts as the session's last request nor finds the session expired. A spell at 0 of ten minutes
-  or more therefore expires the session however often the player retries, and the first request after the link is back
-  is the one logged `rebuilt`. The stand-in still holds the dead request as before (the link answers it when it is
-  alive), against the session as it stood; only the expiry clock changes. A rate above 0, however low, keeps the
-  session alive. The log marks
+  "quiet for the expiry or more" is judged on arrival; a request to an ended session is a 404 as before. **A dead link counts**: see the next paragraph: a request sent while the trace's rate is 0 reaches the server only when
+  the link is back, so a spell at 0 of ten minutes or more expires the session however often the player retries. The log marks
   the request that found the session rebuilt with `rebuilt`, and the segment request that restarted the encoder with
   `restart: 'rebuilt'`; `summary.txt` counts the sessions rebuilt, the restarts after them and those answered 503, and
   counts the restarts `after a rebuild` among the others. A rebuilt session's playhead is that segment's (the real one's
   starts at the remembered playhead and moves to the segment at once); the real server keeps at most three live and
   eight remembered sessions: not modelled (a replay makes one).
+
+**Requests sent into a dead link** (any run with `--encoder`: the server's state, not only the expiry). On a real train
+the uplink is as dead as the downlink, so a request that the player or the bank sends while the trace's rate is 0 does
+not reach the server. In the stand-in it is held and taken up, in the order it was sent, when the rate is above 0 again;
+until then it moves no playhead, restarts no encoder, deletes no segment and counts for no expiry. When it is taken up
+it does all of these, its wait for a segment (up to six seconds, then 503) starts then, and the session is refreshed or
+found expired at that moment. A request whose client gave up first (hls.js's retries and the bank's during a spell) is
+never taken up and is not in the log. A request's log entry keeps the `at`, `ms` and `minute` it was sent at and adds
+`servedMs`, the clock when it was taken up. (4a-1's model took the requests up on arrival: the bank's retry of one segment
+and the player's of another then restarted the encoder back and forth all through a spell, which the real server never
+sees; a run made before this change counts restarts and 503s that a spell did not cause.) A request to end a session is
+not held. A rate above 0, however low, is not dead.
 
 A request's `waitMs` is how long it waited; its `at`, `ms` and `minute` are those of its arrival and its `firstByteMs`, `doneMs` and `cutMs` run from it, so a wait is part of them. The model is brought up to date when a request arrives, so the two-second
 sweep is not modelled (the encoder stops on the first segment past the limit); nor are the lag between rungs, a

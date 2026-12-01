@@ -224,12 +224,12 @@ function methodOf(req) {
 
 // `ctx.arrival` is set for a request that was held before it was answered: its times and its readings run from the
 // moment it arrived, not from the moment the wait ended.
-function startAnswer({ env, req, res, arrival, rebuilt }, spec) {
+function startAnswer({ env, req, res, arrival, rebuilt, servedMs }, spec) {
   const record = {
     at: arrival?.at ?? Date.now(), ms: arrival ? arrival.ms : clockMs(env), minute: arrival ? arrival.minute : minuteNow(env),
     method: methodOf(req), kind: spec.kind,
     status: spec.status, bytes: spec.size, sent: 0, firstByteMs: null, doneMs: null, aborted: false,
-    ...(rebuilt ? { rebuilt: true } : {}), ...spec.detail,
+    ...(rebuilt ? { rebuilt: true } : {}), ...(servedMs === undefined ? {} : { servedMs }), ...spec.detail,
   };
   env.requests.push(record);
   if (res.destroyed) {
@@ -513,8 +513,10 @@ function sessionSegment(ctx, { session, match, id }) {
     sendSegment(ctx, rung, n, {});
     return true;
   }
+  // The wait for the segment counts from now, when the server takes the request up; a request that was sent into a dead
+  // link (`sessionRoute`) keeps the times it was sent at in the log.
   const arrived = Date.now();
-  ctx.arrival = { at: arrived, ms: clockMs(env), minute: minuteNow(env), began: performance.now() };
+  ctx.arrival ??= { at: arrived, ms: clockMs(env), minute: minuteNow(env), began: performance.now() };
   // A rebuilt session has no encoder run until its first segment request: SessionManager.ensureReaching stops the
   // placeholder run and starts one at this segment (:448-470), so the first request is itself the restart.
   const rebuilding = session.encoder === null;
@@ -534,18 +536,12 @@ const SESSION_ROUTES = [
   { pattern: /^\/([a-z0-9]+)\/seg-(\d+)\.ts$/, handle: sessionSegment },
 ];
 
-// Every request but an end counts as the session's last (SessionManager.require, :411), if it reached the server. One
-// that finds the session quiet for the expiry or longer finds it deleted and rebuilt (the sweep, every two seconds,
-// expires it; the model is brought up to date when the request arrives): its encoder is gone, and the request is logged
-// as `rebuilt`. A request that arrives while the trace's rate is 0 did not reach the server on a real train: it neither
-// counts as the session's last request nor finds it expired, so a dead link long enough lets the session expire, and the
-// first request after the link is back finds it rebuilt. The stand-in still holds that request as before (the link
-// answers it when it is alive again), against the session as it stood: only the expiry clock differs.
+// Every request but an end counts as the session's last (SessionManager.require, :411). One that finds the session
+// quiet for the expiry or longer finds it deleted and rebuilt (the sweep, every two seconds, expires it; the model is
+// brought up to date when the request is taken up): its encoder is gone, and the request is logged as `rebuilt`.
 function touch(ctx, session) {
   const now = Date.now();
-  const { env } = ctx;
-  const { sessionExpiryMs } = env;
-  if (sessionExpiryMs !== null && env.t0 !== null && rateBps(env) === 0) return;
+  const { sessionExpiryMs } = ctx.env;
   if (sessionExpiryMs !== null && now - session.lastRequest >= sessionExpiryMs) {
     session.encoder = null;
     ctx.rebuilt = true;
@@ -554,12 +550,38 @@ function touch(ctx, session) {
 }
 
 function sessionRoute(ctx, match) {
-  const session = ctx.env.sessions.get(match[1]);
   if (ctx.req.method === 'DELETE') {
     ctx.env.sessions.delete(match[1]);
     noContent(ctx, 'session-end');
     return;
   }
+  // With the server's state modelled (`--encoder`), a request sent while the trace's rate is 0 does not reach the server
+  // on a real train, whose uplink is as dead as its downlink: it is taken up when the link is back, and never if the
+  // player gave it up first. Until then it moves no playhead, restarts no encoder and counts for no expiry; when it is
+  // taken up it does all of these, and its wait for a segment starts then. Its log entry keeps the times it was sent at
+  // and adds `servedMs`, the clock when it was taken up. Without the model nothing is deferred.
+  const { env, res } = ctx;
+  if (env.encoderSpeed !== null && env.t0 !== null && rateBps(env) === 0) {
+    ctx.arrival = { at: Date.now(), ms: clockMs(env), minute: minuteNow(env), began: performance.now() };
+    let cancel = () => {};
+    const abandon = () => cancel();
+    res.once('close', abandon);
+    cancel = env.link.whenAlive(() => {
+      res.off('close', abandon);
+      try {
+        ctx.servedMs = clockMs(env);
+        serveSession(ctx, match);
+      } catch {
+        fail(res); // from the link's timer, nothing above catches it
+      }
+    });
+    return;
+  }
+  serveSession(ctx, match);
+}
+
+function serveSession(ctx, match) {
+  const session = ctx.env.sessions.get(match[1]);
   if (!session) {
     sendJson(ctx, { error: 'No such session' }, { status: 404 });
     return;
