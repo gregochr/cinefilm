@@ -55,6 +55,8 @@ final class LinkStretches {
     /** Steps of the searches along a segment (a third is lost per ternary step, a half per bisection). */
     private static final int SEARCH_STEPS = 60;
     private static final double SECONDS_EPSILON = 1e-6;
+    /** The most, in metres, between the samples that check a run's segment is covered by a track's path. */
+    private static final double SAMPLE_M = 25;
     private static final BitSet NO_POINTS = new BitSet();
 
     private record Bad(int track, int first, int last) {
@@ -438,9 +440,12 @@ final class LinkStretches {
     /** The need of a merged stretch, or null when its duration cannot be known. */
     private Double need(int c, List<Run> runs) {
         double duration = -1;
-        for (Run run : runs) {
+        // The longest span that went through is the answer: the longest first, and the first through ends it.
+        for (Run run : runs.stream().filter(this::joinedOutside)
+            .sorted(Comparator.comparingLong(this::span).reversed()).toList()) {
             if (wentThrough(c, run)) {
-                duration = Math.max(duration, span(run));
+                duration = span(run);
+                break;
             }
         }
         if (duration < 0) {
@@ -460,24 +465,56 @@ final class LinkStretches {
             : points.get(run.last() + 1).secondsFromStart() - points.get(run.first() - 1).secondsFromStart();
     }
 
-    /** Whether the track, on this run, came in after a joined point and left before another, covering all of it. */
+    /** Whether the track, on this run, came in after a joined point and left before another (a crossing is its own). */
+    private boolean joinedOutside(Run run) {
+        List<TrackPoint> points = tracks.get(run.track());
+        return run.crossing() || run.first() > 0 && run.last() < points.size() - 1
+            && TrackPoint.joins(points.get(run.first() - 1), points.get(run.first()))
+            && TrackPoint.joins(points.get(run.last()), points.get(run.last() + 1));
+    }
+
+    /** Whether the track, on this run (which {@link #joinedOutside}), covers all of the extent. */
     private boolean wentThrough(int c, Run run) {
         List<TrackPoint> points = tracks.get(run.track());
-        if (!run.crossing() && (run.first() == 0 || run.last() == points.size() - 1
-            || !TrackPoint.joins(points.get(run.first() - 1), points.get(run.first()))
-            || !TrackPoint.joins(points.get(run.last()), points.get(run.last() + 1)))) {
-            return false;
-        }
         int from = run.crossing() ? run.first() : run.first() - 1;
         int to = run.crossing() ? run.last() : run.last() + 1;
         int[] hint = {0};
         for (int r : members.get(c)) {
             Bad member = bad.get(r);
+            List<TrackPoint> memberPoints = tracks.get(member.track());
             for (int i = member.first(); i <= member.last(); i++) {
-                if (!near(tracks.get(member.track()).get(i), cos[member.track()][i], points, from, to, hint)) {
+                boolean covered = i < member.last()
+                    ? segmentNear(memberPoints.get(i), memberPoints.get(i + 1), points, from, to, hint)
+                    : near(memberPoints.get(i), cos[member.track()][i], points, from, to, hint);
+                if (!covered) {
                     return false;
                 }
             }
+        }
+        return true;
+    }
+
+    /**
+     * Whether the segment {@code a} to {@code b} of a run, its first point included and its last left to the caller,
+     * is covered by the path: every sample of it is near the path. A sample within {@code d} metres of the path covers
+     * the {@code 300 - d} m round it, so the next one is that far on, and never over {@link #SAMPLE_M} m: any point of
+     * the segment is then within 12.5 m of a sample that is within 300 m of the path, so none is taken as covered that
+     * is more than 312.5 m from it, and none is missed that is within 300 m of one that is.
+     */
+    private static boolean segmentNear(TrackPoint a, TrackPoint b, List<TrackPoint> path, int from, int to,
+                                       int[] hint) {
+        double length = Math.hypot(east(b, a, Math.cos(Math.toRadians(a.latitude()))), north(b, a));
+        double position = 0;
+        while (position < length) {
+            double f = position / length;
+            double latitude = a.latitude() + f * (b.latitude() - a.latitude());
+            TrackPoint sample = new TrackPoint(latitude, a.longitude() + f * (b.longitude() - a.longitude()), null,
+                null, 0, PointState.BAD);
+            double reach = reach(sample, Math.cos(Math.toRadians(latitude)), path, from, to, hint);
+            if (reach < 0) {
+                return false;
+            }
+            position += Math.max(SAMPLE_M, reach);
         }
         return true;
     }
@@ -556,15 +593,26 @@ final class LinkStretches {
      */
     private static boolean near(TrackPoint p, double cosLat, List<TrackPoint> path, int from, int to,
                                 int[] hint) {
+        return reach(p, cosLat, path, from, to, hint) >= 0;
+    }
+
+    /**
+     * How far, in metres, round the point the path is within the overlap distance of every point (the overlap
+     * distance less the point's distance to the nearer of the segment found and the next); negative when the point is
+     * not near the path.
+     */
+    private static double reach(TrackPoint p, double cosLat, List<TrackPoint> path, int from, int to, int[] hint) {
         int segments = to - from;
         for (int k = 0; k < segments; k++) {
             int i = from + (hint[0] + k) % segments;
-            if (distanceM(p, cosLat, path.get(i), path.get(i + 1)) <= LIMIT_M) {
+            double found = distanceM(p, cosLat, path.get(i), path.get(i + 1));
+            if (found <= LIMIT_M) {
                 hint[0] = i - from;
-                return true;
+                double next = i + 1 < to ? distanceM(p, cosLat, path.get(i + 1), path.get(i + 2)) : found;
+                return LIMIT_M - Math.min(found, next);
             }
         }
-        return false;
+        return -1;
     }
 
     /** Metres from {@code p} to the segment {@code a} to {@code b}, flat around {@code p}. */

@@ -713,6 +713,85 @@ class LinkStretchesTest {
         assertThat(map.get(1).stretches()).isEmpty();
     }
 
+    /** A bad run 2,000 m east, from (0, 0) to (0, 2000), with no good point before it: it went through nothing. */
+    private static List<TrackPoint> eastRun() {
+        return List.of(at(0, 0, 0, BAD), at(0, 2000, 40, BAD));
+    }
+
+    @Test
+    void aTrackThatTouchesBothEndsOfARunButTentsAwayFromItsMiddleDidNotGoThrough() {
+        // Its points are 566 m, 2,000 m and 566 m from the run, but each of its two segments passes within 300 m
+        // of one end of it, and the middle of the run is 1,008 m from both.
+        List<TrackPoint> tent = List.of(at(-400, -400, 0, GOOD), at(2000, 1000, 30, GOOD), at(-400, 2400, 60, GOOD));
+
+        List<LinkMap.Track> map = build(eastRun(), tent);
+
+        // Not through: 2,000 m at 50 m/s is 40 s, 110, not the 60 s of the tent (135). The tent is within 300 m of
+        // the run from 0.102164 of its first segment (3.06 s, 3) until as far from the end of its second (56.94 s, 57).
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 110);
+        assertThat(map.get(1).stretches()).hasSize(1);
+        assertStretch(map.get(1).stretches().get(0), 3, 57, 110);
+    }
+
+    @Test
+    void aTrackWhoseEveryPointIsOnTheRunButWhosePathLeavesItsMiddleDidNotGoThrough() {
+        // The run goes from A (0, 0) to B (0, 2000) and on to C (2000, 0). The track visits A, C and B, each of its
+        // points on a point of the run, one run of points with a joined point before and after.
+        List<TrackPoint> run = List.of(at(0, 0, 0, BAD), at(0, 2000, 40, BAD), at(2000, 0, 80, BAD));
+        List<TrackPoint> visits = List.of(at(-400, -400, 0, GOOD), at(0, 0, 10, GOOD), at(2000, 0, 30, GOOD),
+            at(0, 2000, 50, GOOD), at(-400, 2400, 70, GOOD));
+
+        List<LinkMap.Track> map = build(run, visits);
+
+        // The middle of A to B is 1,000 m from the track's segment A to C and 707 m from C to B: not through, so
+        // the run's 2,000 m and 2,000 x sqrt 2 m at 50 m/s, not the track's 70 s (147.5).
+        double need = (2000 + 2000 * Math.sqrt(2)) / 50 * 1.25 + 60;
+        assertNear(map.get(0).stretches().get(0), 0, 80, need);
+        assertNear(map.get(1).stretches().get(0), 10, 50, need);
+    }
+
+    @Test
+    void aTrackThatZigzagsAcrossTheRunLeavingGapsOfAboutThirtyMetresDidNotGoThroughIt() {
+        // Every point is 400 m from the run and each segment crosses it, but the run's points at east 490.5 m and
+        // 1,471.5 m are 310 m from the path, each in a gap of about 31.6 m that samples 300 m or 600 m apart miss.
+        List<TrackPoint> zigzag = List.of(at(-400, -490.5, 0, GOOD), at(400, 490.5, 20, GOOD),
+            at(-400, 1471.5, 40, GOOD), at(400, 2452.5, 60, GOOD));
+
+        List<LinkMap.Track> map = build(eastRun(), zigzag);
+
+        // Not through: 2,000 m at 50 m/s, 110, not the track's 60 s (135). The track is within 300 m of the run from
+        // 5.26 s (rounded down) to 55.19 s (rounded up).
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 110);
+        assertStretch(map.get(1).stretches().get(0), 5, 56, 110);
+    }
+
+    @Test
+    void aTrackAlongTheWholeRunWentThroughWithTheTimeBetweenItsNeighbours() {
+        List<TrackPoint> along = List.of(at(-400, -400, 0, GOOD), at(0, 0, 10, GOOD), at(0, 1000, 25, GOOD),
+            at(0, 2000, 40, GOOD), at(-400, 2400, 55, GOOD));
+
+        List<LinkMap.Track> map = build(eastRun(), along);
+
+        // Through, its 55 s from the point before to the point after: 55 x 1.25 + 60.
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 128.75);
+        assertStretch(map.get(1).stretches().get(0), 10, 40, 128.75);
+    }
+
+    @Test
+    void aTrackThatCoversTheRunButNotALoneBadPointBesideItDidNotGoThrough() {
+        List<TrackPoint> alongside = List.of(at(-500, -400, 0, GOOD), at(-100, 0, 10, GOOD), at(-100, 1000, 25, GOOD),
+            at(-100, 2000, 40, GOOD), at(-500, 2400, 55, GOOD));
+        List<TrackPoint> lone = List.of(at(290, 1000, 0, BAD), at(5000, 1000, 10, GOOD));
+
+        List<LinkMap.Track> map = build(eastRun(), alongside, lone);
+
+        // The track is 100 m from the run but 390 m from the bad point (290 m north of the run): not through, so the
+        // runs' 2,000 m and 300 m for the point's run, at 50 m/s: 46 s, not the track's 55 s (128.75).
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 117.5);
+        assertStretch(map.get(1).stretches().get(0), 10, 40, 117.5);
+        assertStretch(map.get(2).stretches().get(0), 0, 0, 117.5);
+    }
+
     private static TrackPoint geo(double latitude, double longitude, long t, PointState state) {
         return new TrackPoint(latitude, longitude, 0.0, SPEED, t, state);
     }
