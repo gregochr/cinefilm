@@ -112,7 +112,8 @@ host but `localhost` resolves in the rig's Chrome. With `--positions`, that laun
 HTTPS port of the stand-in (127.0.0.1 only), and trusts one certificate by its public-key hash
 (`--ignore-certificate-errors-spki-list`), never a blanket ignore and never the Mac's keychain. The certificate and its
 key are made for each run with the Mac's own `/usr/bin/openssl` (an RSA key: the Mac's LibreSSL writes an elliptic
-key's curve out in full, which Chrome refuses), valid for two days, written by openssl to its standard output and read into memory, never to a file: the key is
+key's curve out in full, which Chrome refuses), valid for two days; the key is made in Node and written once, mode 0600, to a private temporary folder for openssl to sign with, which
+is removed at once; the certificate is read from openssl's standard output and nothing is read back from a file: the key is
 never on disk after that and is gone when the run ends. The feed does not pass through the link (it is the train's own
 network); it is not in `requests.json`; the stand-in keeps two counts of it, answers with a fix and answers without.
 

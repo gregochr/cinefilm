@@ -9,8 +9,10 @@
 //    the player's own reader, `parseFix`: a fix it cannot read is refused here, not served.
 //  - The map is checked by the player's own reader too (`readLinkMap`): it must lose nothing in being read.
 import { spawnSync } from 'node:child_process';
-import { X509Certificate, createHash } from 'node:crypto';
-import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
+import { X509Certificate, createHash, generateKeyPairSync } from 'node:crypto';
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readLinkMap } from '../../frontend/src/api/linkMap.js';
 import { TRAIN_FEED_URL, parseFix } from '../../frontend/src/player/trainFeed.js';
 
@@ -41,27 +43,40 @@ export function spkiHash(certPem) {
 }
 
 /**
- * A key and a self-signed certificate for `host`, good for two days, made with the Mac's own openssl: `{ key, cert,
- * spki }`, all text. The key is RSA: the Mac's LibreSSL writes an elliptic key's curve out in full, which Chrome
- * refuses. openssl is asked to write both to its standard output (`/dev/stdout`, which both LibreSSL and OpenSSL 3
- * accept), so nothing is written to a file at all and the key lives in memory only. Throws when openssl fails or its
- * output holds no key or no certificate.
+ * A key and a self-signed certificate for `host`, good for two days: `{ key, cert, spki }`, all text. The key is made
+ * here, in memory (RSA 2048, as PKCS#8 PEM: the Mac's LibreSSL writes an elliptic key's curve out in full, which Chrome
+ * refuses), and written once, mode 0600, into a private folder of its own under `dir` for the Mac's own openssl to sign
+ * with; the folder is removed before this returns, whatever happens. The certificate is what openssl writes to its
+ * standard output (it is given no output file, so it opens no path). Nothing is read back from a file. Throws when
+ * openssl fails, its output holds no certificate, or the certificate is not for the key.
  */
-export function makeCertificate({ host, run = spawnSync, openssl = OPENSSL }) {
+export function makeCertificate({ host, dir = tmpdir(), run = spawnSync, openssl = OPENSSL }) {
   if (typeof host !== 'string' || !HOST.test(host)) throw new Error('the certificate needs a host name');
-  const made = run(openssl, [
-    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256',
-    '-keyout', '/dev/stdout', '-out', '/dev/stdout', '-days', '2', '-subj', `/CN=${host}`,
-    '-addext', `subjectAltName=DNS:${host}`,
-  ], { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
-  const output = typeof made?.stdout === 'string' ? made.stdout : '';
-  const key = /-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----\n?/.exec(output)?.[0];
-  const cert = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----\n?/.exec(output)?.[0];
-  if (made?.status !== 0 || !key || !cert) throw new Error('openssl could not make the feed\'s certificate');
+  const failure = () => new Error('openssl could not make the feed\'s certificate');
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const key = pair.privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const folder = mkdtempSync(join(dir, 'replay-feed-key-'));
   try {
-    return { key, cert, spki: spkiHash(cert) };
-  } catch {
-    throw new Error('openssl could not make the feed\'s certificate');
+    const keyFile = join(folder, 'key.pem');
+    writeFileSync(keyFile, key, { mode: 0o600 });
+    const made = run(openssl, [
+      'req', '-x509', '-new', '-key', keyFile, '-sha256', '-days', '2', '-subj', `/CN=${host}`,
+      '-addext', `subjectAltName=DNS:${host}`,
+    ], { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
+    const output = typeof made?.stdout === 'string' ? made.stdout : '';
+    const cert = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----\n?/.exec(output)?.[0];
+    if (made?.status !== 0 || !cert) throw failure();
+    let spki;
+    try {
+      spki = spkiHash(cert);
+    } catch {
+      throw failure();
+    }
+    const own = createHash('sha256').update(pair.publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+    if (spki !== own) throw failure();
+    return { key, cert, spki };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 }
 
@@ -79,6 +94,14 @@ export function answerText(fix) {
   return `cb({${body},});`;
 }
 
+const FIGURE = /^-?\d{1,15}(\.\d{1,15})?$/;
+
+// A finite number as it is, text written as a plain figure as the number it says, anything else NaN.
+function figure(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : Number.NaN;
+  return typeof value === 'string' && FIGURE.test(value) ? Number(value) : Number.NaN;
+}
+
 /**
  * The timed fixes in a file's parsed text, sorted by `atMs` (milliseconds on the record's clock): a list of objects with
  * `atMs` (a number, 0 or more) and the seven fields of the feed, each of which the player's reader must accept. Throws,
@@ -90,12 +113,13 @@ export function parsePositions(value) {
   const fixes = value.map((entry, i) => {
     const atMs = entry?.atMs;
     if (!Number.isFinite(atMs) || atMs < 0) throw new Error(`position ${i}: atMs must be a number of 0 or more`);
+    // Each field on its own value, before any text is built: a finite number, or text the player's reader takes for a
+    // figure (digits, a sign and a point: no quote, space or exponent).
     const fix = { atMs };
-    for (const name of FIX_FIELDS) fix[name] = entry[name];
-    if (parseFix(answerText(fix)) === null) throw new Error(`position ${i}: the player's reader refuses it`);
-    // The reader accepts a figure written as text, as the real feed writes them; the rig does arithmetic on them (the
-    // age grows), so each is kept as a number.
-    for (const name of FIX_FIELDS) fix[name] = Number(fix[name]);
+    for (const name of FIX_FIELDS) fix[name] = figure(entry[name]);
+    if (FIX_FIELDS.some((name) => !Number.isFinite(fix[name])) || parseFix(answerText(fix)) === null) {
+      throw new Error(`position ${i}: the player's reader refuses it`);
+    }
     return fix;
   });
   return fixes.sort((a, b) => a.atMs - b.atMs);

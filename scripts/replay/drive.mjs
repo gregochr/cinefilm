@@ -778,7 +778,7 @@ async function main(argv, stop, held) {
     make: () => makeTemplate({ profileRoot: opt.tmp, onSpawn: (kill) => { held.kill = kill; } }),
   });
   held.kill = null; // the template's Chrome has gone
-  // The key stays in memory: openssl writes it to its standard output, never to a file, and the stand-in is the only one to hold it.
+  // The key stays in memory: it is made in Node, written once to a private folder that is removed at once, and the stand-in is the only one to hold it.
   const target = feedTarget();
   const secure = fixes ? makeCertificate({ host: target.host }) : null;
   keepAwake();

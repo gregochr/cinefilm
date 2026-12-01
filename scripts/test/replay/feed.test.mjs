@@ -1,11 +1,12 @@
 // scripts/replay/feed.mjs: the train's feed and the link map the replay gives the player. Every position, place and
 // time here is made up (mid-ocean); the certificate is made by the Mac's own openssl, as in a run.
 import assert from 'node:assert/strict';
-import { X509Certificate } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { X509Certificate, createPrivateKey } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import {
   EMPTY_MAP, answerText, feedTarget, fixAt, makeCertificate, parseMap, parsePositions, readMap, readPositions,
@@ -72,42 +73,61 @@ describe('the certificate', () => {
     }
   });
 
-  test('is made afresh each time, and openssl is told to write to its standard output, so no file holds the key', () => {
+  test('is made afresh each time: the key and the certificate are PEM, and the certificate is for the key', () => {
     const first = makeCertificate({ host: 'feed.example' });
     const second = makeCertificate({ host: 'feed.example' });
     assert.notEqual(first.key, second.key);
     assert.notEqual(first.spki, second.spki);
     assert.match(first.key, /^-----BEGIN PRIVATE KEY-----\n[\s\S]*-----END PRIVATE KEY-----\n?$/);
     assert.match(first.cert, /^-----BEGIN CERTIFICATE-----\n[\s\S]*-----END CERTIFICATE-----\n?$/);
+    assert.equal(new X509Certificate(first.cert).checkPrivateKey(createPrivateKey(first.key)), true);
   });
 
-  test('is asked of the Mac\'s own openssl, with the key as RSA (LibreSSL writes a curve out in full, which Chrome refuses)', () => {
+  test('openssl is given the key in a private file and no output file, so the certificate comes on its standard output', () => {
+    const dir = join(tmp, 'asked');
+    mkdirSync(dir);
     const calls = [];
-    const real = makeCertificate({ host: 'feed.example' });
     const run = (file, args, options) => {
-      calls.push({ file, args, options });
-      return { status: 0, stdout: `${real.cert}${real.key}` }; // either order
+      const keyFile = args[args.indexOf('-key') + 1];
+      calls.push({ file, args, options, mode: statSync(keyFile).mode & 0o777, folder: dirname(keyFile) });
+      return spawnSync(file, args, options);
     };
-    assert.deepEqual(makeCertificate({ host: 'feed.example', run }), real);
+    const made = makeCertificate({ host: 'feed.example', dir, run });
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].file, '/usr/bin/openssl');
-    assert.ok(calls[0].args.includes('rsa:2048'));
-    assert.equal(calls[0].args[calls[0].args.indexOf('-keyout') + 1], '/dev/stdout');
-    assert.equal(calls[0].args[calls[0].args.indexOf('-out') + 1], '/dev/stdout');
-    assert.deepEqual(calls[0].options.stdio, ['ignore', 'pipe', 'ignore']);
+    const [call] = calls;
+    assert.equal(call.file, '/usr/bin/openssl');
+    assert.equal(call.mode, 0o600);
+    assert.equal(dirname(call.folder), dir);
+    assert.equal(call.args.includes('-out'), false);
+    assert.equal(call.args.includes('-keyout'), false);
+    assert.equal(call.args.includes('-newkey'), false);
+    assert.deepEqual(call.options.stdio, ['ignore', 'pipe', 'ignore']);
+    assert.equal(new X509Certificate(made.cert).checkPrivateKey(createPrivateKey(made.key)), true);
   });
 
-  test('a failing openssl, or one whose output holds no key or no certificate, throws the same error', () => {
-    const real = makeCertificate({ host: 'feed.example' });
+  test('the private folder is gone afterwards, whether openssl worked or not', () => {
+    const dir = join(tmp, 'folders');
+    mkdirSync(dir);
+    makeCertificate({ host: 'feed.example', dir });
+    assert.deepEqual(readdirSync(dir), []);
+    assert.throws(() => makeCertificate({ host: 'feed.example', dir, run: () => ({ status: 1 }) }));
+    assert.throws(() => makeCertificate({ host: 'feed.example', dir, run: () => { throw new Error('boom'); } }), {
+      message: 'boom',
+    });
+    assert.deepEqual(readdirSync(dir), []);
+  });
+
+  test('a failing openssl, no certificate in its output, or a certificate that is not for the key throws the same error', () => {
+    const other = makeCertificate({ host: 'feed.example' });
     const message = 'openssl could not make the feed\'s certificate';
     const attempts = [
-      { status: 1, stdout: `${real.key}${real.cert}` },
+      { status: 1, stdout: other.cert },
       { status: 0, stdout: '' },
       { status: 0, stdout: undefined },
       { status: 0, stdout: 'garbled' },
-      { status: 0, stdout: real.key },
-      { status: 0, stdout: real.cert },
-      { status: 0, stdout: `${real.key}-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n` },
+      { status: 0, stdout: other.key },
+      { status: 0, stdout: '-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n' },
+      { status: 0, stdout: other.cert }, // a real certificate, but of another key
       null,
     ];
     for (const made of attempts) {
@@ -230,6 +250,29 @@ describe('parsePositions: figures written as text, as the real feed writes them'
     assert.equal(fixNow([kept], 7500).age, 3.5);
     assert.equal(parseFix(answerText(fixNow([kept], 7500))).ageS, 3.5);
     assert.equal(parseFix(answerText(fixNow([kept], 5000))).ageS, 1);
+  });
+});
+
+describe('parsePositions: each field is checked on its own value', () => {
+  const refused = { message: /^position 0: the player's reader refuses it$/ };
+
+  test('a value that carries a quote, and so would add a key to the answer, is refused', () => {
+    for (const latitude of ['x","latitude":"0.5', '0.5"', '"0.5', '0.5\\', '0.5,"mode":"1']) {
+      assert.throws(() => parsePositions([{ ...FIX, latitude }]), refused, latitude);
+    }
+  });
+
+  test('NaN, Infinity, empty and blank text, and text that is not a plain figure are refused, in every field', () => {
+    for (const name of ['latitude', 'longitude', 'cmg', 'speed', 'age', 'time', 'mode']) {
+      for (const bad of [Number.NaN, Infinity, -Infinity, '', ' ', ' 1', '1 ', 'NaN', 'Infinity', '1e2', '0x10', '+1', null, true, [1], {}]) {
+        assert.throws(() => parsePositions([{ ...FIX, [name]: bad }]), refused, `${name} ${String(bad)}`);
+      }
+    }
+  });
+
+  test('text that is a plain figure is taken for the number it says', () => {
+    assert.equal(parsePositions([{ ...FIX, latitude: '-0.25', age: '3' }])[0].latitude, -0.25);
+    assert.equal(parsePositions([{ ...FIX, latitude: '-0.25', age: '3' }])[0].age, 3);
   });
 });
 
