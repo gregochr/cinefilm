@@ -194,6 +194,16 @@ describe('makePositions', () => {
     for (const secret of ['0.5', '-30.5', '1790000000', '2026']) assert.equal(printed.includes(secret), false, secret);
   });
 
+  test('a record with no speed figure in any minute still gets its positions file, of its own length', () => {
+    const silent = { ...RECORD, report: { minutes: [[0, 0, 4, 60000, 0], [1, 0, 4, 60000, 0], [2, 0, 4, 60000, 0]] } };
+    assert.equal(lengthOf(silent), LENGTH);
+    const silentPath = join(dir, 'silent-record.json');
+    writeFileSync(silentPath, JSON.stringify(silent));
+    const out = join(dir, 'silent.json');
+    makePositions({ log: logPath, out, record: silentPath });
+    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).map((f) => f.atMs), [0, 30000, 60000]);
+  });
+
   test('the record\'s own start is minute 0: a record that began later puts the same rounds earlier', () => {
     const later = join(dir, 'later-record.json');
     writeFileSync(later, JSON.stringify({ ...RECORD, startedAt: new Date(START + 30000).toISOString() }));

@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { parsePositions, readText } from './feed.mjs';
 import { assertOutsideCheckout } from './outside.mjs';
 import { printable } from './text.mjs';
-import { RECORD_PATH, loadRecord, traces } from './trace.mjs';
+import { RECORD_PATH, loadRecord, rowsByMinute } from './trace.mjs';
 
 // The fields of a position answer the player's reader takes (`trainFeed.js`, `parseFix`).
 const FIELDS = ['latitude', 'longitude', 'cmg', 'speed', 'age', 'time', 'mode'];
@@ -32,9 +32,9 @@ export function zeroOf(record) {
   return Date.parse(record.startedAt);
 }
 
-/** The record's length in milliseconds: the minutes of its traces. */
+/** The record's length in milliseconds: its minutes to the last row (`loadRecord` has checked there is one). */
 export function lengthOf(record) {
-  return traces(record).sampled.length * 60000;
+  return (Math.max(...rowsByMinute(record).keys()) + 1) * 60000;
 }
 
 // The round's fix on the record's clock, or why it gives none: 'none' (no position in it), 'outside' or 'refused'.
