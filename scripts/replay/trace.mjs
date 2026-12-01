@@ -33,8 +33,25 @@ export const SPELLS = [[5, 7], [12, 23], [27, 37], [52, 61], [81, 85], [100, 110
 const STALLED_MS = 5000;
 const AWAKE_MS = 50000;
 
+/**
+ * The record in a file (by default the repository's own, of 12 November): its `startedAt` must be a time and
+ * `report.minutes` a list of rows that begin with five numbers. Throws a fixed message, never a value of the file: a
+ * record given with `--record` is a real journey's.
+ */
 export function loadRecord(path = RECORD_PATH) {
-  return JSON.parse(readFileSync(path, 'utf8'));
+  let record;
+  try {
+    record = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    throw new Error('the record cannot be read as JSON');
+  }
+  const rows = record?.report?.minutes;
+  const row = (r) => Array.isArray(r) && r.length >= 5 && Number.isInteger(r[0]) && r[0] >= 0 && r.slice(1, 5).every((v) => v === null || Number.isFinite(v));
+  if (typeof record?.startedAt !== 'string' || !Number.isFinite(Date.parse(record.startedAt))
+    || !Array.isArray(rows) || rows.length === 0 || !rows.every(row)) {
+    throw new Error('the record is not in the shape the replay reads: startedAt and report.minutes');
+  }
+  return record;
 }
 
 /** The record's rows by minute number. */

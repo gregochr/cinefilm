@@ -34,16 +34,8 @@ const round = (n, atMs, feed = { position: position() }) => JSON.stringify({ t: 
 const text = (...lines) => `${lines.join('\n')}\n`;
 
 describe('zeroOf and lengthOf', () => {
-  test('the record\'s minute 0 is its start; --zero names another wall time; neither is echoed when it is wrong', () => {
+  test('the record\'s minute 0 is its start, and its length is its minutes, to the last row', () => {
     assert.equal(zeroOf(RECORD), START);
-    assert.equal(zeroOf(RECORD, '2026-01-01T10:05:00+00:00'), START + 300000);
-    assert.equal(zeroOf({}, '2026-01-01T10:00Z'), START);
-    assert.throws(() => zeroOf(RECORD, 'yesterday'), { message: '--zero must be an ISO time with its zone, like 2026-01-01T09:00:00Z' });
-    assert.throws(() => zeroOf({}), { message: 'the record has no start time: give --zero' });
-    assert.throws(() => zeroOf({ startedAt: 'nonsense' }), { message: 'the record has no start time: give --zero' });
-  });
-
-  test('the record\'s length is its minutes, to the last row', () => {
     assert.equal(lengthOf(RECORD), LENGTH);
   });
 });
@@ -58,7 +50,7 @@ describe('fixesFromLog', () => {
     assert.doesNotThrow(() => parsePositions(fixes));
   });
 
-  test('the clock moves with --zero: a later zero makes the same round earlier', () => {
+  test('the clock is the one it is given: a later zero makes the same round earlier', () => {
     const { fixes } = fixesFromLog(text(round(1, 90000)), START + 30000, LENGTH);
     assert.equal(fixes[0].atMs, 60000);
   });
@@ -150,15 +142,19 @@ describe('reportLines', () => {
 describe('options', () => {
   const OUT = join(tmp, 'out', 'positions.json');
 
-  test('--log and --out are needed; --record and --zero are not', () => {
-    assert.deepEqual(options(['--log', '/a/log.jsonl', '--out', OUT]), {
-      log: '/a/log.jsonl', out: OUT, record: undefined, zero: undefined,
-    });
-    assert.deepEqual(options(['--log', '/a/l', '--out', OUT, '--record', '/r.json', '--zero', '2026-01-01T10:00Z']), {
-      log: '/a/l', out: OUT, record: '/r.json', zero: '2026-01-01T10:00Z',
-    });
+  test('--log and --out are needed; --record is not', () => {
+    const record = join(tmp, 'a-record.json');
+    assert.deepEqual(options(['--log', '/a/log.jsonl', '--out', OUT]), { log: '/a/log.jsonl', out: OUT, record: undefined });
+    assert.deepEqual(options(['--log', '/a/l', '--out', OUT, '--record', record]), { log: '/a/l', out: OUT, record });
     assert.throws(() => options(['--out', OUT]), { message: '--log is needed' });
     assert.throws(() => options(['--log', '/a/l']), { message: '--out is needed' });
+  });
+
+  test('--zero is gone, and the record must be outside every checkout too', () => {
+    assert.throws(() => options(['--log', '/a', '--out', OUT, '--zero', '2026-01-01T10:00Z']), { message: 'unknown option' });
+    assert.throws(() => options(['--log', '/a', '--out', OUT, '--record', join(CHECKOUT, 'record.json')]), {
+      message: '--record must be outside the checkout: what follows a journey is never kept in a repository',
+    });
   });
 
   test('refuses an unknown option, a repeat and a missing value; the output must be outside every checkout', () => {
@@ -198,10 +194,12 @@ describe('makePositions', () => {
     for (const secret of ['0.5', '-30.5', '1790000000', '2026']) assert.equal(printed.includes(secret), false, secret);
   });
 
-  test('a record on another day is aligned with --zero', () => {
-    const out = join(dir, 'zeroed.json');
-    makePositions({ log: logPath, out, record: recordPath, zero: new Date(START + 30000).toISOString() });
-    // The round at 0 is before the new zero: outside. The others move 30 s earlier.
+  test('the record\'s own start is minute 0: a record that began later puts the same rounds earlier', () => {
+    const later = join(dir, 'later-record.json');
+    writeFileSync(later, JSON.stringify({ ...RECORD, startedAt: new Date(START + 30000).toISOString() }));
+    const out = join(dir, 'later.json');
+    makePositions({ log: logPath, out, record: later });
+    // The round at 0 is before the later record's start: outside. The others come 30 s earlier.
     assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).map((f) => f.atMs), [0, 30000]);
   });
 

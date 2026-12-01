@@ -56,7 +56,8 @@ be 22 or newer; nothing else is installed.
 | `--encoder` | `off` (the default), or how many times faster than real time the server's encoder runs, 1 to 200 (about 19 at 480p on the real one). Off, every segment is there at once. On, the server's one encoder playhead per session is modelled (below). |
 | `--encoder-start-ms` | With `--encoder`: the time from an encoder run's start (a new session or a restart) to its first segment, in ms, 0 to 60000. Default 0. The real server's value (ffmpeg's spawn and seek) has not been measured: a run of the journeys should try a few values. |
 | `--away`, `--positions`, `--map` | Give the player a train to look ahead from: see "A train for the look-ahead" below. |
-| `--out-dir` | A folder, outside any checkout, to put the run's folder in (`<out-dir>/<name>`). **A run given `--positions` or `--map` needs it** and is refused without it; `scripts/replay/out/` keeps position-free results only. See "Riding a journey". |
+| `--record` | Pace the link by this record file, outside any checkout, in place of the repository's own (12 November). Needs `--out-dir`. See "Riding a journey". |
+| `--out-dir` | A folder, outside any checkout, to put the run's folder in (`<out-dir>/<name>`). **A run given `--positions`, `--map` or `--record` needs it** and is refused without it; `scripts/replay/out/` keeps position-free results only. See "Riding a journey". |
 | `--session-expiry` | With `--encoder`: after this many minutes (1 to 60) with no request a session is rebuilt, as the real server's is after ten. Default off. See "The server's one playhead". |
 | `--rebuild` | Build the app again first. Use it after the checkout changes. |
 
@@ -108,24 +109,27 @@ the train's position feed and the link map. The rig can give it both, from files
 
 Without `--away` nothing changes: no feed, and the map route is as unknown as before.
 
-## Riding a journey (`make-positions.mjs`, `--out-dir`)
+## Riding a journey (`--record`, `make-positions.mjs`, `--out-dir`)
 
-The replay's link is the record's (`scripts/replay/record/`), and its clock is the record's: minute n is the viewing's
+The replay's link and its clock are a record's: a playback-health record of one viewing (the shape of
+`scripts/replay/record/`: `startedAt` and `report.minutes`). The repository's own is the 12 November journey's. To
+ride another journey, the run must be paced by that journey's own record: with another day's link, the bad spells
+would not meet the places the positions are at, and the run would tell nothing. Minute n of a record is its
 `startedAt` plus n minutes, and the feed answers the latest fix at or before `--start` times a minute plus the run's
-time. A journey's own positions come from the logger's log (`scripts/train-feed-logger.py`, one JSON line a round,
-`t` in milliseconds since 1970, the position answer under `feed.position`). `make-positions.mjs` puts them on the
-record's clock: a fix's `atMs` is its round's `t` minus the record's `startedAt`. The paths below are examples; the log,
-the map and everything made from them live outside the checkout, for instance under `~/train-feed-logger/`.
+time. The logger's log (`scripts/train-feed-logger.py`, one JSON line a round, `t` in milliseconds since 1970, the
+position answer under `feed.position`) is put on that clock by `make-positions.mjs`: a fix's `atMs` is its round's
+`t` minus the record's `startedAt`. So **`make-positions.mjs` and `drive.mjs` must be given the same record file**.
+The paths below are made up; the record, the log, the map and everything made from them live outside the checkout,
+under `~/train-feed-logger/`.
 
     node scripts/replay/make-positions.mjs --log ~/train-feed-logger/logs/train-feed-20261201-100000.jsonl \
-      --out ~/train-feed-logger/replay/positions.json
+      --record ~/train-feed-logger/ride/record.json --out ~/train-feed-logger/ride/positions.json
 
 | Option | |
 |---|---|
 | `--log` | The logger's log; only read. |
+| `--record` | The record whose clock to use: outside any checkout. Default the repository's own, which no log of the logger's was made on. |
 | `--out` | The positions file to make. It must be outside any checkout (a folder with a `.git` above it, or this one: links are followed), is written mode 0600, and is never written over a file that is there. |
-| `--record` | The record whose clock to use. Default the repository's own. |
-| `--zero` | An ISO time with its zone (`2026-01-01T09:00:00Z`) to take as the record's minute 0, instead of the record's `startedAt`. Use it when the log is of another day than the record, or to line a stretch of the log up with a stretch of the record: it is the one choice that decides which part of the journey the replay's link is laid against. |
 
 It prints counts only: the rounds read, the fixes written, the rounds without a position (a failed round, or one with no
 position in its answer), the rounds whose position the player's reader refuses, the rounds outside the record (before its
@@ -136,39 +140,33 @@ before its first fix). It never prints a position, a place, a time or an id.
 A journey with and without the look-ahead (the map is the real server's answer with the replayed journey excluded,
 saved by hand outside the checkout):
 
-    node scripts/replay/drive.mjs --start 30 --minutes 40 --trace sampled --encoder 19 --encoder-start-ms 2000 \
-      --session-expiry 10 --away --positions ~/train-feed-logger/replay/positions.json \
-      --map ~/train-feed-logger/replay/map.json --out-dir ~/train-feed-logger/replay/runs --name with-lookahead
+    node scripts/replay/drive.mjs --record ~/train-feed-logger/ride/record.json --start 30 --minutes 40 --trace sampled \
+      --encoder 19 --encoder-start-ms 2000 --session-expiry 10 --away \
+      --positions ~/train-feed-logger/ride/positions.json --map ~/train-feed-logger/ride/map.json \
+      --out-dir ~/train-feed-logger/ride/runs --name with-lookahead
 
-    node scripts/replay/drive.mjs --start 30 --minutes 40 --trace sampled --encoder 19 --encoder-start-ms 2000 \
-      --session-expiry 10 --away --positions ~/train-feed-logger/replay/positions.json \
-      --out-dir ~/train-feed-logger/replay/runs --name without-lookahead
+    node scripts/replay/drive.mjs --record ~/train-feed-logger/ride/record.json --start 30 --minutes 40 --trace sampled \
+      --encoder 19 --encoder-start-ms 2000 --session-expiry 10 --away \
+      --positions ~/train-feed-logger/ride/positions.json \
+      --out-dir ~/train-feed-logger/ride/runs --name without-lookahead
 
-The second has the feed but no map: the answer is a map with no journeys, so the player has nowhere to look ahead to
-(`--away` alone, with neither file, is the same player with no train at all). Only the same player, record minutes and
-options are comparable. Read a run with `node scripts/replay/analyse.mjs with-lookahead ~/train-feed-logger/replay/runs`.
+The second has the feed but no map: the answer is a map with no journeys, so the player has nowhere to look ahead to.
+Only runs of the same record, player, minutes and options are comparable. Read one with
+`node scripts/replay/analyse.mjs with-lookahead ~/train-feed-logger/ride/runs`.
 
-Results that follow a journey are written only under `--out-dir`, which `drive.mjs` refuses to take inside a checkout and
-which `resultsDir` checks again at the write: a run with `--positions` or `--map` and no `--out-dir` is refused before it
-starts. The summary and the request log depend on the positions (when the player fetched what, minute by minute), so
-they are kept with the positions. Never copy them, the log, the map or the positions file into the repository, a PR or
-an issue.
+**What `--record` changes.** The trace, the minute rows the summary sets beside the replay's, and the clock come from
+that record. Its clock is never printed: the summary and the progress line give each moment as an offset from the record's
+start (`+00:30:00`), the heading says `record from outside the checkout`, and the comparison column is headed "the
+record", not "12 Nov". What is the 12 November record's alone is left out of the analysis of such a run, and it says
+so: the six bad spells (`trace.mjs` `SPELLS`, section 3 of `analyse.mjs`) and the 12 November totals. A reading of the
+bad spells of another record would need its own spells worked out from it; none is. The file is checked by
+`loadRecord`: a `startedAt` that is a time and rows of at least five figures; an error never says what was in it.
 
-How it is reached. The player's frame asks `TRAIN_FEED_URL` (read from `trainFeed.js`, not copied) over HTTPS, and no
-host but `localhost` resolves in the rig's Chrome. With `--positions`, that launch alone gets one more rule,
-`--host-resolver-rules=MAP <feed host> 127.0.0.1:<port> , MAP * ~NOTFOUND , ...`, which sends the feed's host to a second
-HTTPS port of the stand-in (127.0.0.1 only), and trusts one certificate by its public-key hash
-(`--ignore-certificate-errors-spki-list`), never a blanket ignore and never the Mac's keychain. The certificate and its
-key are made for each run with the Mac's own `/usr/bin/openssl` (an RSA key: the Mac's LibreSSL writes an elliptic
-key's curve out in full, which Chrome refuses), valid for two days; the key is made in Node and written once, mode 0600, to a private temporary folder for openssl to sign with, which
-is removed at once; the certificate is read from openssl's standard output and nothing is read back from a file: the key is
-never on disk after that and is gone when the run ends. The feed does not pass through the link (it is the train's own
-network); it is not in `requests.json`; the stand-in keeps two counts of it, answers with a fix and answers without.
-
-**Real positions and real maps stay outside the checkout.** The two files are read from where they are (they may be
-anywhere, for instance under `~/train-feed-logger/`) and nothing of them is copied into `out/` or the summary: the
-summary has only counts: fixes given, feed answers with and without a fix, tracks and stretches in the map, map answers.
-A test reads `LinkMap.java` so that the map's shape cannot drift from the server's; every fixture in the tests is made up.
+Results that follow a journey (a run given `--record`, `--positions` or `--map`) are written only under `--out-dir`,
+which `drive.mjs` refuses to take inside a checkout and which `resultsDir` checks again at the write: such a run with no
+`--out-dir` is refused before it starts, and so is a `--record` inside a checkout. The summary and the request log
+depend on the positions (when the player fetched what, minute by minute), so they are kept with them. Never copy them,
+the record, the log, the map or the positions file into the repository, a PR or an issue.
 
 ## The server's one playhead (`--encoder`)
 

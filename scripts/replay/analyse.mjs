@@ -366,8 +366,11 @@ function spellLine(f) {
 }
 
 // `spells` are the compared ones and the ones left out, in the order of the spells.
+// A run paced by another record than 12 November's has none of these spells: they are that day's minutes.
+const NO_SPELLS = '  not compared: the six spells are the 12 November record\'s, and this run follows another record';
+
 function spellLines(spells) {
-  return ['', '== 3. The six bad spells ==', ...spells.map(spellLine)];
+  return ['', '== 3. The six bad spells ==', ...(spells === null ? [NO_SPELLS] : spells.map(spellLine))];
 }
 
 function totalsLine(label, r) {
@@ -376,6 +379,9 @@ function totalsLine(label, r) {
 }
 
 function screenLines({ screen, fetched, report, before }) {
+  const then = before
+    ? [`  ${totalsLine('12 Nov', before)}`, `          seconds on each rung: ${listRungs(before.rungMs)}`]
+    : [];
   const toasts = screen.toasts.map(([text, n]) => `${n} x "${text}"`).join('; ') || 'none';
   const bytes = fetched.bytes.map(([rung, b]) => `${rung} ${(b / 1e6).toFixed(0)} MB`).join(', ');
   return [
@@ -385,8 +391,7 @@ function screenLines({ screen, fetched, report, before }) {
     `  toasts caught by the five-second samples: ${toasts}`,
     `  ${totalsLine('replay', report)}`,
     `          seconds on each rung: ${listRungs(report.rungMs)}`,
-    `  ${totalsLine('12 Nov', before)}`,
-    `          seconds on each rung: ${listRungs(before.rungMs)}`,
+    ...then,
     `  fetched: ${bytes}; ${fetched.count} segments, ${fetched.cut} cut short by the player `
       + `(${(fetched.cutBytes / 1e6).toFixed(1)} MB thrown away)`,
   ];
@@ -396,7 +401,8 @@ function screenLines({ screen, fetched, report, before }) {
  * The lines of the whole analysis of one run: `{ name, heading, samples, requests, delivered, report, record, start,
  * viewings }`, where `heading` is the first line of its summary, `delivered` is the stand-in's count of the bytes it
  * let through in each replay minute (`delivered.json`) and `viewings` is how many viewings the player started, 1 by
- * default.
+ * default. `record` is the 12 November record, or null for a run that followed another one (its spells and its
+ * totals are not those of that record, so they are left out and the output says so).
  */
 export function describe({ name, heading, samples, requests, delivered, report, record, start, viewings = 1 }) {
   const link = linkByMinute(samples);
@@ -404,12 +410,12 @@ export function describe({ name, heading, samples, requests, delivered, report, 
     `${name}: ${heading}`,
     ...soundLines(soundness({ samples, delivered, start }), viewings),
     ...idleLines(idleGaps(requests, samples, link), start),
-    ...spellLines([
+    ...spellLines(record === null ? null : [
       ...spellFigures({ report, samples, record, start, viewings }),
       ...spellsLeftOut({ report, samples, start, viewings }),
     ].sort((a, b) => a.first - b.first)),
     ...screenLines({
-      screen: screenAgainstLink(samples), fetched: rungsAndBytes(requests), report, before: record.report,
+      screen: screenAgainstLink(samples), fetched: rungsAndBytes(requests), report, before: record?.report ?? null,
     }),
   ];
 }
@@ -446,6 +452,8 @@ function readSummary(dir) {
   }
 }
 
+// The summary's first line says when the run followed a record from outside the checkout (drive.mjs, `headerLine`).
+const OTHER_RECORD = /, record from outside the checkout,/;
 const NO_SUMMARY = 'WARNING: no summary line in this run: it is read as starting at record minute 0';
 
 /** The folder of the run called `name` under `root` (by default `RUNS_DIR`, where the driver writes it). */
@@ -486,7 +494,8 @@ export function analyseRun(name, root) {
   const heading = summary.split('\n').find((line) => line.startsWith('Replay')) ?? '(no summary line)';
   const start = startOf(summary);
   const lines = describe({
-    name, heading, samples, requests, delivered, report, record: loadRecord(), start: start ?? 0, viewings,
+    name, heading, samples, requests, delivered, report, start: start ?? 0, viewings,
+    record: OTHER_RECORD.test(heading) ? null : loadRecord(),
   });
   return start === null ? [NO_SUMMARY, ...lines] : lines;
 }

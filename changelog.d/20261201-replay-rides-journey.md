@@ -5,5 +5,5 @@ clock and prints counts only. `--out-dir` gives a folder outside any checkout fo
 journey (a run given `--positions` or `--map` must have one, and `scripts/replay/out/` keeps position-free results
 only; `analyse.mjs` takes the folder as its second argument). `--session-expiry <minutes>`, with `--encoder`, models
 the server's session that is deleted after ten quiet minutes and rebuilt by the next request, which restarts the
-encoder and may be answered 503; the summary counts them. Nothing changes without the new options. The rig's manual
+encoder and may be answered 503; the summary counts them. `--record` paces a run by a journey's own record (outside the checkout; its clock is never printed, and the 12 November spells are left out of its analysis). Nothing changes without the new options. The rig's manual
 says how to run a journey with and without the look-ahead, and `SECURITY.md` rule 6 says the results stay outside.

@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
-import { followsJourney, options, resultsDir, summarise } from '../../replay/drive.mjs';
+import { followsJourney, options, progressLine, resultsDir, summarise, traceFor } from '../../replay/drive.mjs';
+import { loadRecord, traces } from '../../replay/trace.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CHECKOUT = join(HERE, '..', '..', '..');
@@ -14,14 +15,19 @@ const tmp = mkdtempSync(join(tmpdir(), 'replay-journey-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const OUT = join(tmp, 'journeys');
+// A made-up record of another journey: an invented day and hour, outside any checkout.
+const OTHER = { startedAt: '2031-03-04T05:06:07.000Z', report: { minutes: [[0, 700, 5, 50000, 10000], [1, 2000, 4, 60000, 0]] } };
+const RECORD_FILE = join(tmp, 'other-record.json');
+writeFileSync(RECORD_FILE, JSON.stringify(OTHER));
 const JOURNEY = ['--away', '--positions', '/x/positions.json', '--out-dir', OUT];
 
 describe('options: --out-dir', () => {
   test('a run given a journey\'s positions or map is refused without it, whichever it is given, wherever it stands', () => {
-    const message = '--positions and --map need --out-dir: what follows a journey is written outside the checkout only';
+    const message = '--positions, --map and --record need --out-dir: what follows a journey is written outside the checkout only';
     assert.throws(() => options(['--away', '--positions', '/x/p.json']), { message });
     assert.throws(() => options(['--away', '--map', '/x/m.json']), { message });
     assert.throws(() => options(['--map', '/x/m.json', '--minutes', '2', '--away']), { message });
+    assert.throws(() => options(['--record', RECORD_FILE]), { message });
   });
 
   test('is made absolute, and a run that follows no journey may give it too', () => {
@@ -109,5 +115,84 @@ describe('summarise: sessions that went quiet', () => {
 
   test('says nothing about it when it was off', () => {
     assert.equal(lines({ ...OPT, sessionExpiry: null }, REQUESTS).some((l) => l.startsWith('sessions quiet')), false);
+  });
+});
+
+describe('--record', () => {
+  test('is a file outside any checkout, made absolute, and needs --out-dir', () => {
+    assert.equal(options(['--record', RECORD_FILE, '--out-dir', OUT]).record, RECORD_FILE);
+    assert.equal(options([]).record, null);
+    assert.throws(() => options(['--record', join(CHECKOUT, 'scripts', 'replay', 'record', 'train-2026-11-12.json'), '--out-dir', OUT]), {
+      message: '--record must be outside the checkout: what follows a journey is never kept in a repository',
+    });
+    assert.throws(() => options(['--record', RECORD_FILE]), { message: /^--positions, --map and --record need --out-dir/ });
+  });
+
+  test('a run given one follows a journey: its results go outside the checkout only', () => {
+    const opt = options(['--record', RECORD_FILE, '--out-dir', OUT, '--name', 'ride']);
+    assert.equal(followsJourney(opt), true);
+    assert.equal(resultsDir(opt), join(OUT, 'ride'));
+    assert.throws(() => resultsDir({ ...opt, outDir: null }), { message: /never written inside a checkout/ });
+  });
+
+  test('paces the trace: the made-up record\'s two minutes, not the repository\'s', () => {
+    const record = loadRecord(RECORD_FILE);
+    const opt = options(['--record', RECORD_FILE, '--out-dir', OUT, '--start', '0', '--minutes', '2']);
+    assert.deepEqual(traceFor(opt, record), traces(OTHER).sampled);
+    assert.equal(traceFor(opt, record).length, 2);
+    assert.throws(() => traceFor({ ...opt, minutes: 3 }, record), { message: '--start plus --minutes must be 2 or less' });
+  });
+
+  test('loadRecord refuses a file that is not a record, without a word of it', () => {
+    const bad = (name, content) => {
+      const path = join(tmp, name);
+      writeFileSync(path, content);
+      return path;
+    };
+    const message = 'the record is not in the shape the replay reads: startedAt and report.minutes';
+    assert.throws(() => loadRecord(bad('b1.json', 'SECRET not json')), { message: 'the record cannot be read as JSON' });
+    assert.throws(() => loadRecord(bad('b2.json', JSON.stringify({ report: { minutes: [[0, 1, 1, 1, 1]] } }))), { message });
+    assert.throws(() => loadRecord(bad('b3.json', JSON.stringify({ startedAt: 'SECRET', report: { minutes: [[0, 1, 1, 1, 1]] } }))), { message });
+    assert.throws(() => loadRecord(bad('b4.json', JSON.stringify({ startedAt: OTHER.startedAt, report: { minutes: [] } }))), { message });
+    assert.throws(() => loadRecord(bad('b5.json', JSON.stringify({ startedAt: OTHER.startedAt, report: { minutes: [[0, 1]] } }))), { message });
+    assert.deepEqual(loadRecord(RECORD_FILE), OTHER);
+  });
+});
+
+describe('summarise: a record from outside', () => {
+  const OPT = {
+    start: 0, minutes: 2, trace: 'sampled', fill: 'media', wire: 1.08, encoder: null, record: RECORD_FILE,
+  };
+  const REPORT = {
+    seq: 1, stallCount: 1, stallMs: 3000, watchedMs: 115000, longestStallMs: 3000, startupMs: 4000, stepsDown: 0, stepsUp: 0,
+    timeouts: 0, netErrors: 0, reconnectCount: 0, recoveries: 0, fellBack: false, engine: 'hlsjs', environment: 'unknown',
+    rungMs: { '480p': 115000 }, minutes: [[0, 500, 5, 55000, 3000, 20, 4], [1, 800, 4, 60000, 0, 40, 4]],
+  };
+  const lines = (opt) => summarise({
+    opt, record: OTHER, trace: [640, 2000], final: { report: REPORT }, samples: [], requests: [], pageErrors: [],
+  }).split('\n');
+
+  test('prints offsets from the record\'s start and never its day or hour, nor 12 November', () => {
+    const all = lines(OPT).join('\n');
+    for (const forbidden of ['2031', '05:06', '03-04', '12 Nov']) assert.equal(all.includes(forbidden), false, forbidden);
+    assert.equal(lines(OPT)[0], 'Replay of record minutes 0 to 1 (+00:00:00 to +00:02:00), sampled trace, record from outside the checkout, '
+      + 'media padding, segments at 1.08 of their rung\'s average bitrate');
+    assert.ok(lines(OPT)[2].endsWith('| the record: stalled played'));
+    assert.ok(lines(OPT)[3].startsWith('   0   +00:00:00   640'));
+    assert.ok(lines(OPT).includes('stalled in the replay: 3 s; in the record in the same minutes: 10 s'));
+  });
+
+  test('a progress line carries the offset too', () => {
+    const line = progressLine(OTHER, { minute: 61, ms: 5000, kbps: 640, t: 1, ahead: 2, pill: 'Auto' }, OPT);
+    assert.ok(line.startsWith('  +01:01:00 +'));
+    assert.equal(line.includes('2031'), false);
+  });
+
+  test('the default run is unchanged: the record\'s clock and 12 Nov', () => {
+    const own = lines({ ...OPT, record: null }).join('\n');
+    assert.ok(own.includes('(05:06:07 to 05:08:07), sampled trace, media padding'));
+    assert.ok(own.includes('| 12 Nov: stalled played'));
+    assert.ok(own.includes('on 12 November in the same minutes'));
+    assert.equal(own.includes('record from outside'), false);
   });
 });

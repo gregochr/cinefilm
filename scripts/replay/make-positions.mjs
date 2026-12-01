@@ -2,13 +2,13 @@
 // record's clock (`feed.mjs`, `parsePositions`).
 //
 //   node scripts/replay/make-positions.mjs --log <log.jsonl> --out <positions.json> [--record <record.json>]
-//                                          [--zero <ISO time>]
 //
 // The clock. A record's minute n is its viewing's `startedAt` plus n minutes (`trace.mjs`, `clockOf`), and the stand-in
 // feeds the player the latest fix at or before `startMinute x 60,000 + the replay's clock`, in milliseconds from that
 // start (`standin.mjs`, `fixNow`). So a fix's `atMs` is its round's wall time (`t`, milliseconds since 1970, as the
-// logger writes it) minus the record's `startedAt`. `--zero` names another wall time as the record's minute 0, for a
-// record made on another day than the log or by a viewing that started later; the default is the record's own.
+// logger writes it) minus the record's `startedAt`. The record must be the very file the replay is given
+// (`drive.mjs --record`): the replay's link is that record's, so the positions meet its bad spells only on its own clock.
+// Without `--record` it is the repository's record of 12 November, which no log of the logger's was made on.
 //
 // Rounds. A line of the log is a round when it has a `round` number; the start and stop lines are not. A round gives
 // a fix when its `feed.position` holds the seven fields the player's reader needs (a failed round has no `feed`, or
@@ -26,17 +26,10 @@ import { RECORD_PATH, loadRecord, traces } from './trace.mjs';
 // The fields of a position answer the player's reader takes (`trainFeed.js`, `parseFix`).
 const FIELDS = ['latitude', 'longitude', 'cmg', 'speed', 'age', 'time', 'mode'];
 const LINE_LIMIT = 300;
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 
-/**
- * The record's minute 0 as milliseconds since 1970: `zero` (an ISO time with its zone) when given, else the record's
- * `startedAt`. Throws, never echoing the text, when it is not a time.
- */
-export function zeroOf(record, zero) {
-  if (zero !== undefined && !ISO.test(zero)) throw new Error('--zero must be an ISO time with its zone, like 2026-01-01T09:00:00Z');
-  const at = Date.parse(zero ?? record?.startedAt);
-  if (!Number.isFinite(at)) throw new Error('the record has no start time: give --zero');
-  return at;
+/** The record's minute 0 as milliseconds since 1970: its `startedAt` (`loadRecord` has checked it is a time). */
+export function zeroOf(record) {
+  return Date.parse(record.startedAt);
 }
 
 /** The record's length in milliseconds: the minutes of its traces. */
@@ -107,9 +100,9 @@ export function reportLines({ fixes, counts }) {
   return lines;
 }
 
-const OPTIONS = new Set(['log', 'out', 'record', 'zero']);
+const OPTIONS = new Set(['log', 'out', 'record']);
 
-/** The options of the command line: `{ log, out, record, zero }` (`record` and `zero` may be undefined). */
+/** The options of the command line: `{ log, out, record }` (`record` may be undefined). The record is outside any checkout too. */
 export function options(argv) {
   const given = new Map();
   for (let i = 0; i < argv.length; i += 2) {
@@ -122,14 +115,16 @@ export function options(argv) {
   }
   for (const name of ['log', 'out']) if (!given.has(name)) throw new Error(`--${name} is needed`);
   return {
-    log: given.get('log'), out: assertOutsideCheckout(given.get('out'), '--out'), record: given.get('record'), zero: given.get('zero'),
+    log: given.get('log'),
+    out: assertOutsideCheckout(given.get('out'), '--out'),
+    record: given.has('record') ? assertOutsideCheckout(given.get('record'), '--record') : undefined,
   };
 }
 
 /** Makes the file; returns the lines to print. Throws when the log cannot be read or the output is already there. */
 export function makePositions(opt) {
   const record = loadRecord(opt.record ?? RECORD_PATH);
-  const result = fixesFromLog(readText(opt.log, '--log'), zeroOf(record, opt.zero), lengthOf(record));
+  const result = fixesFromLog(readText(opt.log, '--log'), zeroOf(record), lengthOf(record));
   if (result.fixes.length > 0) {
     try {
       writeFileSync(opt.out, JSON.stringify(result.fixes), { flag: 'wx', mode: 0o600 });
