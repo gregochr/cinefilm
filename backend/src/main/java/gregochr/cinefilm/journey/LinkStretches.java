@@ -650,6 +650,8 @@ final class LinkStretches {
      * connectors, and never hide a run's own steps; a lone bad point is only its connector. Bends, detours and runs
      * that touch the others only sideways all count. Parallel runs {@value #COVER_M} m to {@value #OVERLAP_M} m
      * apart count twice, and their connectors add the width between them: an overstatement, the safe direction.
+     * Steps hidden by others can leave the cover shorter than the ground the runs span, so it is never taken as
+     * less than the largest distance between two points of the runs.
      */
     private double extentLength(int c) {
         Pieces runs = new Pieces();
@@ -696,7 +698,68 @@ final class LinkStretches {
             length += take(pathOf(next), stepsOf(next, stepsOf), runs, links, box);
             stepsOf.remove(next);
         }
-        return length;
+        return Math.max(length, diameter(c));
+    }
+
+    /**
+     * The largest distance, in metres, between two points of the merged runs (flat around the pair): the extent is
+     * never shorter, though hidden steps can make the cover so. Only the corners of the points' convex hull can be
+     * the farthest pair, so only those are paired.
+     */
+    private double diameter(int c) {
+        List<double[]> points = new ArrayList<>();
+        for (int r : members.get(c)) {
+            Bad member = bad.get(r);
+            for (int i = member.first(); i <= member.last(); i++) {
+                points.add(new double[] {x[member.track()][i], y[member.track()][i], member.track(), i});
+            }
+        }
+        List<double[]> corners = hull(points);
+        double widest = 0;
+        for (int i = 0; i < corners.size(); i++) {
+            TrackPoint a = tracks.get((int) corners.get(i)[2]).get((int) corners.get(i)[3]);
+            for (int j = i + 1; j < corners.size(); j++) {
+                TrackPoint b = tracks.get((int) corners.get(j)[2]).get((int) corners.get(j)[3]);
+                double cosLat = Math.cos(Math.toRadians((a.latitude() + b.latitude()) / 2));
+                widest = Math.max(widest, Math.hypot(east(b, a, cosLat), north(b, a)));
+            }
+        }
+        return widest;
+    }
+
+    /**
+     * The corners of the convex hull of the points ({@code x}, {@code y} first), by Andrew's monotone chain: fewer
+     * than three points are their own hull, and points on a line or repeated are dropped from the corners.
+     */
+    static List<double[]> hull(List<double[]> points) {
+        List<double[]> sorted = points.stream().sorted(Comparator.<double[]>comparingDouble(p -> p[0])
+            .thenComparingDouble(p -> p[1])).toList();
+        if (sorted.size() < 3) {
+            return sorted;
+        }
+        List<double[]> chain = new ArrayList<>();
+        for (double[] p : sorted) {
+            extend(chain, 2, p);
+        }
+        int lower = chain.size() + 1;
+        for (int i = sorted.size() - 2; i >= 0; i--) {
+            extend(chain, lower, sorted.get(i));
+        }
+        chain.remove(chain.size() - 1);
+        return chain;
+    }
+
+    /** Adds the point to the chain after dropping the last corners (past the first {@code keep}) it turns away from. */
+    private static void extend(List<double[]> chain, int keep, double[] p) {
+        while (chain.size() >= keep && turn(chain.get(chain.size() - 2), chain.get(chain.size() - 1), p) <= 0) {
+            chain.remove(chain.size() - 1);
+        }
+        chain.add(p);
+    }
+
+    /** Positive when {@code c} is left of the line from {@code a} to {@code b}. */
+    private static double turn(double[] a, double[] b, double[] c) {
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     }
 
     /** The steps along the run's path, worked out once. */

@@ -1124,6 +1124,89 @@ class LinkStretchesTest {
         assertThat(beyondTheLine).isGreaterThan(50);
     }
 
+    @Test
+    void runsWhoseHiddenStepsLeaveTheCoverShortAreNeverMeasuredUnderTheirFarthestPoints() {
+        // The cover of these three runs is 200 m (the two short ones are beside the long one and their connectors
+        // are nothing), yet their ends (0, -99) and (200, 99) are hypot(200, 198) = 281.42 m apart.
+        List<TrackPoint> long200 = List.of(at(0, 0, 0, BAD, 5.0), at(200, 0, 10, BAD, 5.0));
+        List<TrackPoint> left = List.of(at(100, 0, 0, BAD, 5.0), at(0, -99, 10, BAD, 5.0));
+        List<TrackPoint> right = List.of(at(100, 0, 0, BAD, 5.0), at(200, 99, 10, BAD, 5.0));
+
+        List<LinkMap.Track> map = build(long200, left, right);
+
+        // 281.42 m at 5 m/s is 56.28 s: 56.28 x 1.25 + 60 = 130.36, not the 200 m of 110.
+        double need = Math.hypot(200, 198) / 5 * 1.25 + 60;
+        for (LinkMap.Track track : map) {
+            assertNear(track.stretches().get(0), 0, 10, need);
+        }
+    }
+
+    @Test
+    void aBentRunLongerThanItsFarthestPointsKeepsItsOwnLength() {
+        List<TrackPoint> bent = List.of(at(0, 0, 0, BAD), at(1000, 0, 20, BAD), at(1000, 1000, 40, BAD));
+
+        // 2,000 m along the bend at 50 m/s, not the 1,414 m between its ends: 40 s, 110.
+        assertNear(build(bent).get(0).stretches().get(0), 0, 40, 110);
+    }
+
+    @Test
+    void collinearRepeatedAndSinglePointsHaveTheirOwnDiameter() {
+        List<TrackPoint> line = List.of(at(0, 0, 0, BAD), at(0, 500, 10, BAD), at(0, 1000, 20, BAD),
+            at(0, 1500, 30, BAD));
+
+        // Collinear, and repeated by a second track: 1,500 m at 50 m/s is 30 s, 97.5; a lone point has none: 60.
+        assertNear(build(line, line).get(0).stretches().get(0), 0, 30, 97.5);
+        assertNear(build(List.of(at(0, 0, 0, BAD), at(5000, 0, 10, GOOD))).get(0).stretches().get(0), 0, 0, 60);
+    }
+
+    @Test
+    void theHullKeepsOnlyTheCornersOfTheConvexOutline() {
+        double[] a = {0, 0};
+        double[] b = {4, 0};
+        double[] c = {4, 4};
+        double[] d = {0, 4};
+
+        assertThat(LinkStretches.hull(List.of(new double[] {2, 2}, c, a, new double[] {2, 0}, d, b, a)))
+            .containsExactly(a, b, c, d);
+        assertThat(LinkStretches.hull(List.of(a, new double[] {1, 1}, new double[] {2, 2}, new double[] {3, 3})))
+            .containsExactly(a, new double[] {3, 3});
+        assertThat(LinkStretches.hull(List.of(a, a, a))).hasSize(2).allMatch(p -> p[0] == 0 && p[1] == 0);
+        assertThat(LinkStretches.hull(List.of(a))).containsExactly(a);
+        assertThat(LinkStretches.hull(List.of(b, a))).containsExactly(a, b);
+    }
+
+    @Test
+    void manyTightRunsAreNeverMeasuredShorterThanTheirFarthestPoints() {
+        Random random = new Random(7);
+        int checked = 0;
+        for (int scenario = 0; scenario < 400; scenario++) {
+            List<List<TrackPoint>> tracks = new ArrayList<>();
+            List<double[]> places = new ArrayList<>();
+            for (int k = 0; k < 3; k++) {
+                double[] first = {random.nextInt(300), random.nextInt(300)};
+                double[] second = {random.nextInt(300), random.nextInt(300)};
+                places.add(first);
+                places.add(second);
+                tracks.add(List.of(at(first[0], first[1], 0, BAD, 5.0), at(second[0], second[1], 10, BAD, 5.0)));
+            }
+            List<LinkMap.Track> map = LinkStretches.build(tracks);
+            double farthest = 0;
+            for (double[] one : places) {
+                for (double[] other : places) {
+                    farthest = Math.max(farthest, Math.hypot(one[0] - other[0], one[1] - other[1]));
+                }
+            }
+            double need = map.get(0).stretches().get(0).need();
+            boolean oneStretch = map.stream().allMatch(t -> t.stretches().size() == 1
+                && t.stretches().get(0).need() == need);
+            if (oneStretch) {
+                checked++;
+                assertThat((need - 60) / 1.25 * 5).isGreaterThanOrEqualTo(farthest - 1e-3);
+            }
+        }
+        assertThat(checked).isGreaterThan(300);
+    }
+
     /** Like {@link #assertMetresNear}, for a figure that holds to within {@code tolerance} metres. */
     private static void assertMetresAbout(List<LinkMap.Track> map, int track, double metres, double tolerance) {
         assertThat((map.get(track).stretches().get(0).need() - 60) / 1.25 * 50)
