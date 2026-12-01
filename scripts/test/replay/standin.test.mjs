@@ -1717,7 +1717,7 @@ describe('the replay clock', () => {
     assert.equal(standIn.kbps(), 400_000);
     assert.deepEqual(
       { ...(await stateOf(standIn)) },
-      { clockMs: null, minute: null, kbps: 400_000, open: false, active: 0, waiting: 0, requests: 0, reports: 0 },
+      { clockMs: null, minute: null, kbps: 400_000, open: false, active: 0, waiting: 0, held: 0, requests: 0, reports: 0 },
     );
   });
 

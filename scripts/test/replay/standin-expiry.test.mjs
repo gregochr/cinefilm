@@ -173,9 +173,10 @@ describe('a session that went quiet', () => {
 
 describe('a dead link', () => {
   // The clock starts on a trace of a live minute, `dead` minutes at `rate` and a live one after. A request sent while the
-  // trace's rate is 0 does not reach the server: it is taken up when the link is back, and never if its client has gone.
+  // trace's rate is 0 does not reach the server: it is held (`held` in the stand-in's state), taken up in the order it was
+  // sent when the link is back, and never if its client has gone.
   const masterPath = (id) => `/api/sessions/${id}/master.m3u8`; // a small answer: nothing waits long on a slow link for it
-  const real = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  const NEW_SESSION = '/api/editions/11/sessions';
 
   async function ride(t, dead, { rate = 0, ...more } = {}) {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
@@ -188,37 +189,47 @@ describe('a dead link', () => {
   }
 
   // A request left open, to be abandoned or answered later; the stand-in's own log says what it did.
-  function send(standIn, path) {
-    const req = http.request({ host: '127.0.0.1', port: standIn.port, path, agent: false }, (res) => res.resume());
+  function send(standIn, path, { method = 'GET', body } = {}) {
+    const req = http.request({ host: '127.0.0.1', port: standIn.port, path, method, agent: false }, (res) => res.resume());
     req.on('error', () => {});
     pending.add(req);
-    req.end();
+    req.end(body);
     return req;
   }
 
-  // Waits, on real time, until `check` holds: the link's timer takes a held request up within a few ticks.
+  // Waits, on real time, until `check` holds: an event of the stand-in (a request held or let go, an answer logged).
   async function until(check, what) {
     const deadline = performance.now() + 4000;
     while (!(await check())) {
       if (performance.now() > deadline) throw new Error(`gave up waiting for ${what}`);
-      await real(5);
+      await new Promise((resolve) => { setTimeout(resolve, 2); });
     }
   }
+  const heldIs = (standIn, n) => async () => (await stateOf(standIn)).held === n;
+  // Sends a request and waits until the stand-in holds one more, so that the order of several is the order sent.
+  async function sendHeld(standIn, path, more) {
+    const before = (await stateOf(standIn)).held;
+    const req = send(standIn, path, more);
+    await until(heldIs(standIn, before + 1), 'the request to be held');
+    return req;
+  }
 
-  test('11 minutes at 0 with a 10-minute expiry: one rebuild, and the first segment after it restarts the encoder there', async (t) => {
+  test('11 minutes at 0 with a 10-minute expiry: one rebuild, taken up first, and the encoder restarts there', async (t) => {
     const { standIn, id, ask, at } = await ride(t, 11);
     await ask(masterPath(id), 59000); // the last request that gets through before the spell
     const served = standIn.requests.length;
     at(5 * MINUTE);
-    send(standIn, segmentPath(id, 9));
-    await real(60);
+    await sendHeld(standIn, segmentPath(id, 9));
     assert.equal(standIn.requests.length, served, 'nothing reached the server in the spell');
-    await ask(masterPath(id), 12 * MINUTE + 1000); // the link is back: the held segment request is taken up with it
-    at(12 * MINUTE + 1200); // the held request may be taken up after the one above: let the encoder's clock pass its segment
+    // The link is back. A request that comes in before the link's own timer has woken the held one must not pass it.
+    await ask(masterPath(id), 12 * MINUTE + 1000);
+    at(12 * MINUTE + 1100); // the encoder's clock passes the segment's
     await until(() => segments(standIn).length === 1, 'the held segment request');
-    assert.equal(standIn.requests.filter((r) => r.rebuilt).length, 1);
-    assert.equal(segments(standIn).filter((r) => r.restart).length, 1);
+    assert.deepEqual(standIn.requests.filter((r) => r.rebuilt).map((r) => r.kind), ['segment']);
     assert.equal(segments(standIn)[0].restart, 'rebuilt');
+    assert.equal(segments(standIn).filter((r) => r.restart).length, 1);
+    assert.equal(playlists(standIn).length, 0);
+    assert.equal(standIn.requests.filter((r) => r.kind === 'master').at(-1).rebuilt, undefined);
   });
 
   test('9 minutes at 0: no rebuild, and a ping-pong sent into the spell restarts nothing until the link is back', async (t) => {
@@ -226,40 +237,56 @@ describe('a dead link', () => {
     await ask(segmentPath(id, 0), 59000); // 503 after its short wait: the run is at 0
     const served = standIn.requests.length;
     at(5 * MINUTE);
-    for (const n of [100, 50, 100, 50]) send(standIn, segmentPath(id, n)); // the bank's and the player's
-    await real(60);
+    for (const n of [100, 50, 100, 50]) await sendHeld(standIn, segmentPath(id, n)); // the bank's and the player's
     assert.equal(standIn.requests.length, served, 'no restart and no log entry: none reached the server');
     at(10 * MINUTE + 1000); // the link is back, 9 minutes and 2 seconds after the last request that got through
-    await until(async () => (await stateOf(standIn)).waiting === 4, 'the four held requests');
+    await until(async () => (await stateOf(standIn)).waiting === 4, 'the four held requests to be taken up');
     at(10 * MINUTE + 1100);
     await until(() => segments(standIn).length === 5, 'their answers');
     assert.equal(standIn.requests.some((r) => r.rebuilt), false);
     assert.deepEqual(segments(standIn).map((r) => r.restart), [undefined, 'ahead', 'behind', 'ahead', 'behind']);
   });
 
-  test('a request whose client has gone is never taken up: it moves nothing and refreshes no expiry clock', async (t) => {
+  test('a request whose client has gone is never taken up: it is logged as cut, and moves nothing', async (t) => {
     const { standIn, id, ask, at } = await ride(t, 11);
     await ask(masterPath(id), 59000);
     at(5 * MINUTE);
-    const abandoned = send(standIn, segmentPath(id, 50));
-    await real(60);
+    const abandoned = await sendHeld(standIn, segmentPath(id, 50));
+    at(5 * MINUTE + 3000);
     abandoned.destroy();
-    await real(60);
+    await until(heldIs(standIn, 0), 'the request to be let go');
+    const [cut] = segments(standIn);
+    assert.equal(segments(standIn).length, 1);
+    assert.equal(cut.aborted, true);
+    assert.equal(cut.deferred, true);
+    assert.equal(cut.rung, '480p');
+    assert.equal(cut.segment, 50);
+    assert.equal(Math.floor(cut.ms / MINUTE), 5, 'it keeps the clock it was sent at');
+    assert.equal(cut.status, null);
+    assert.ok(cut.cutMs >= 0 && !('servedMs' in cut) && !('waitMs' in cut) && !('restart' in cut));
     await ask(masterPath(id), 12 * MINUTE + 1000);
-    await real(60);
-    assert.equal(segments(standIn).length, 0, 'the abandoned request was never answered or logged');
+    assert.equal(segments(standIn).length, 1, 'nothing more was made of it');
     // It did not find the session quiet: the later request did.
     assert.deepEqual(standIn.requests.filter((r) => r.rebuilt).map((r) => r.kind), ['master']);
+  });
+
+  test('a request still held when the stand-in stops is logged as cut too', async (t) => {
+    const { standIn, id, ask, at } = await ride(t, 11);
+    await ask(masterPath(id), 59000);
+    at(5 * MINUTE);
+    await sendHeld(standIn, masterPath(id));
+    await standIn.stop();
+    const entry = standIn.requests.at(-1);
+    assert.deepEqual([entry.kind, entry.aborted, entry.deferred], ['master', true, true]);
   });
 
   test('a segment sent into the spell restarts the encoder when the link is back, and waits from there', async (t) => {
     const { standIn, id, ask, at } = await ride(t, 9, { encoderSpeed: 0.0001, waitMaxMs: 40 });
     await ask(segmentPath(id, 0), 59000);
     at(5 * MINUTE);
-    send(standIn, segmentPath(id, 100));
-    await real(60);
+    await sendHeld(standIn, segmentPath(id, 100));
     at(10 * MINUTE + 1000);
-    await until(async () => (await stateOf(standIn)).waiting === 1, 'the held request');
+    await until(async () => (await stateOf(standIn)).waiting === 1, 'the held request to be taken up');
     at(10 * MINUTE + 1100);
     await until(() => segments(standIn).length === 2, 'its answer');
     const entry = segments(standIn)[1];
@@ -268,6 +295,37 @@ describe('a dead link', () => {
     assert.equal(entry.waitMs, 100, 'counted from when it was taken up, not from when it was sent');
     assert.ok(entry.ms < 6 * MINUTE, 'it keeps the time it was sent at');
     assert.ok(entry.servedMs >= 10 * MINUTE, 'and says when it was taken up');
+  });
+
+  test('a session asked for in the spell is made when the link is back; one whose client has gone is never made', async (t) => {
+    const { standIn, id, ask, at } = await ride(t, 9);
+    const sessions = () => standIn.requests.filter((r) => r.kind === 'session');
+    await ask(masterPath(id), 59000);
+    at(5 * MINUTE);
+    const body = JSON.stringify({ quality: 'auto', probeKbps: 5000 });
+    const kept = await sendHeld(standIn, NEW_SESSION, { method: 'POST', body });
+    const abandoned = await sendHeld(standIn, NEW_SESSION, { method: 'POST', body });
+    assert.equal(sessions().length, 1, 'only the one made before the spell');
+    abandoned.destroy();
+    await until(heldIs(standIn, 1), 'the abandoned one to be let go');
+    assert.deepEqual(sessions().slice(1).map((r) => [r.aborted, r.deferred, r.status]), [[true, true, null]]);
+    at(10 * MINUTE + 1000);
+    await until(() => sessions().length === 3, 'the kept one to be answered');
+    const made = sessions()[2];
+    assert.equal(made.status, 200);
+    assert.ok(made.servedMs >= 10 * MINUTE && made.ms < 6 * MINUTE);
+    assert.ok(kept);
+  });
+
+  test('ending a session in the spell takes effect when the link is back', async (t) => {
+    const { standIn, id, ask, at } = await ride(t, 9);
+    await ask(masterPath(id), 59000);
+    at(5 * MINUTE);
+    await sendHeld(standIn, `/api/sessions/${id}`, { method: 'DELETE' });
+    at(10 * MINUTE + 1000);
+    await until(() => standIn.requests.some((r) => r.kind === 'session-end'), 'the end to be taken up');
+    assert.ok(standIn.requests.find((r) => r.kind === 'session-end').servedMs >= 10 * MINUTE);
+    assert.equal((await ask(masterPath(id), 10 * MINUTE + 2000)).status, 404);
   });
 
   test('a rate above 0 keeps the session alive: requests through 11 slow minutes are taken up as they come and rebuild nothing', async (t) => {
@@ -279,14 +337,15 @@ describe('a dead link', () => {
     assert.equal(standIn.requests.some((r) => r.rebuilt || 'servedMs' in r), false);
   });
 
-  test('without the encoder model nothing is deferred, whatever the rate', async (t) => {
+  test('without the encoder model nothing is held, whatever the rate', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
     const standIn = await start({ encoderSpeed: null, sessionExpiryMs: null, trace: [0] });
     const id = await newSession(standIn);
     standIn.startClock();
     send(standIn, masterPath(id));
-    await until(() => standIn.requests.length === 1, 'the request, logged at once though the link is dead');
-    assert.equal('servedMs' in standIn.requests[0], false);
+    await until(() => standIn.requests.length === 2, 'the request, logged at once though the link is dead');
+    assert.equal('servedMs' in standIn.requests[1], false);
+    assert.equal((await stateOf(standIn)).held, 0);
   });
 });
 

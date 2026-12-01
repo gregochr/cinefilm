@@ -224,11 +224,14 @@ not reach the server. In the stand-in it is held and taken up, in the order it w
 until then it moves no playhead, restarts no encoder, deletes no segment and counts for no expiry. When it is taken up
 it does all of these, its wait for a segment (up to six seconds, then 503) starts then, and the session is refreshed or
 found expired at that moment. A request whose client gave up first (hls.js's retries and the bank's during a spell) is
-never taken up and is not in the log. A request's log entry keeps the `at`, `ms` and `minute` it was sent at and adds
+never taken up: it is logged as `aborted` with `deferred` and a `cutMs` from when it was sent, with no `servedMs`, as is one
+still held when the stand-in stops, so the analysis still sees the player asking and giving up all through the spell. A
+request that comes in just after the link returns, before the link's own timer has woken the held ones, does not pass them.
+The request that makes a session, and the one that ends it, are held too (a session asked for in the spell is made when
+the link is back, and one whose client has gone is never made). `/__replay/state` says how many are `held`. A request's log entry keeps the `at`, `ms` and `minute` it was sent at and adds
 `servedMs`, the clock when it was taken up. (4a-1's model took the requests up on arrival: the bank's retry of one segment
 and the player's of another then restarted the encoder back and forth all through a spell, which the real server never
-sees; a run made before this change counts restarts and 503s that a spell did not cause.) A request to end a session is
-not held. A rate above 0, however low, is not dead.
+sees; a run made before this change counts restarts and 503s that a spell did not cause.) A rate above 0, however low, is not dead.
 
 A request's `waitMs` is how long it waited; its `at`, `ms` and `minute` are those of its arrival and its `firstByteMs`, `doneMs` and `cutMs` run from it, so a wait is part of them. The model is brought up to date when a request arrives, so the two-second
 sweep is not modelled (the encoder stops on the first segment past the limit); nor are the lag between rungs, a
