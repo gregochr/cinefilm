@@ -99,9 +99,10 @@ describe('minutes with no figure take the lower neighbour', () => {
     assert.deepEqual(sampled([[0, 500, 4, 60000, 0], [1, 0, 4, 60000, 0]]), [500, 500]);
   });
 
-  test('with none, 0', () => {
-    assert.deepEqual(sampled([[0, 0, 4, 60000, 0]]), [0]);
-    assert.deepEqual(sampled([[0, 0, 4, 60000, 0], [1, 0, 4, 60000, 0]]), [0, 0]);
+  test('with none in the whole record, the record is refused: a trace of zeros would be a dead link it never showed', () => {
+    const message = 'no minute of the record has a figure for the link';
+    assert.throws(() => sampled([[0, 0, 4, 60000, 0]]), { message });
+    assert.throws(() => sampled([[0, 0, 4, 60000, 0], [1, 0, 4, 60000, 0]]), { message });
   });
 
   test('a stalled minute that carried nothing is a figure of 0 and fills nobody else', () => {
@@ -257,6 +258,11 @@ describe('the ladders a record may have been played on', () => {
       for (const [code, rate] of Object.entries(expected)) assert.equal(LADDERS.current[code], rate, `code ${code}`);
     });
 
+    test('the floor rung of the ladder is built from Rung.FLOOR_VIDEO_BITRATE, which code 6 is read from', () => {
+      assert.match(ladder, /FLOOR_240 = new Level\(Q_240, 240, Rung\.FLOOR_VIDEO_BITRATE\)/);
+      assert.match(ladder, /List<Level> LOWER = List\.of\(TOP_720, TOP_480, TOP_360, FLOOR_240\)/);
+    });
+
     test('code 6 is the floor, with the floor\'s own audio', () => {
       assert.equal(LADDERS.current[6], kbps(figure(rung, /FLOOR_VIDEO_BITRATE = ([\d_]+)L?;/), audio('FLOOR_AUDIO_BITRATE')));
     });
@@ -287,8 +293,15 @@ describe('the ladders a record may have been played on', () => {
       assert.deepEqual(buildTrace(recordOf(clean)), [1500]);
     });
 
-    test('with no neighbour either, the minute has no figure at all: 0', () => {
-      assert.deepEqual(buildTrace(recordOf([[0, 1000, 1, 30000, 30000]]), { originalKbps: null }), [0]);
+    test('nothing moved is 0 on the original too, whatever its rate: a dead spell is not replayed at the clean speed before it', () => {
+      assert.deepEqual(buildTrace(recordOf([[0, 0, 1, 0, 60000], [1, 500, 4, 60000, 0]]), { originalKbps: null }), [0, 500]);
+      assert.deepEqual(buildTrace(recordOf([[0, 500, 4, 60000, 0], [1, 0, 1, 0, 60000]]), { originalKbps: null }), [500, 0]);
+    });
+
+    test('a record in which no minute has a figure is refused, with no value in the message', () => {
+      const message = 'no minute of the record has a figure for the link';
+      assert.throws(() => buildTrace(recordOf([[0, 1000, 1, 30000, 30000]]), { originalKbps: null }), { message });
+      assert.throws(() => buildTrace(recordOf([[0, 0, 4, 60000, 0]])), { message });
     });
   });
 });

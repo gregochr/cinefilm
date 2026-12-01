@@ -86,6 +86,7 @@ function figureOf(row, cleanFactor, ladder, originalKbps) {
   // "What played is what arrived" only holds for a minute the film spent trying to play: one that was mostly
   // paused (minute 111, the stop for the AirPods) is read from its samples like a clean one.
   if (stalled >= STALLED_MS && moved + stalled >= AWAKE_MS) {
+    if (moved === 0) return 0; // nothing moved means nothing arrived, on whatever rung and whatever its rate
     const rate = rung === 1 ? originalKbps : (ladder[rung] ?? ladder[5]);
     if (rate === null) return null; // the original of a film whose rate is not known: filled from the neighbours
     const wire = rate * WIRE;
@@ -107,7 +108,7 @@ function fillGaps(figures) {
   return figures.map((value, n) => {
     if (value !== null) return value;
     const known = [nearest(figures, n - 1, -1), nearest(figures, n + 1, 1)].filter((v) => v !== null);
-    return known.length ? Math.min(...known) : 0;
+    return Math.min(...known);
   });
 }
 
@@ -119,6 +120,8 @@ export function buildTrace(record, { cleanFactor = 1, ladder = BUNDLED_LADDER, o
   const last = Math.max(...rows.keys());
   const figures = [];
   for (let n = 0; n <= last; n += 1) figures.push(figureOf(rows.get(n), cleanFactor, rates, originalKbps));
+  // With no minute to fill from, a trace would be a dead link the record never showed.
+  if (figures.every((figure) => figure === null)) throw new Error('no minute of the record has a figure for the link');
   return fillGaps(figures);
 }
 
