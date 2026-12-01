@@ -118,7 +118,7 @@ describe('the hook with the real modules', () => {
     hook.result.current.attach(engineOf());
     await flush();
     expect(ask).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(1); // the null answer arms the 30 s retry
   });
 
   it('carries on without a map when the server refuses it', async () => {
@@ -201,6 +201,6 @@ describe('the default ask: the real frame', () => {
     hook.result.current.attach(engineOf());
     await flush();
     expect(screen.queryByTestId(FRAME_TEST_ID)).toBeNull();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(1); // its null answer arms the 30 s retry, like any other null in the window
   });
 });

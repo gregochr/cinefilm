@@ -8,8 +8,11 @@
 // When it asks (with an engine attached): at once on `begin`, on each `trigger` (a network change) and when a
 // capable engine is attached; and every 30 s once a fix has parsed in this playback, whatever each answer is (a
 // null, unparsable or refused answer changes nothing: the input has its own lapse rule). Before any fix has parsed
-// there is one ask per trigger and no repeat: on a train `online` and `offline` may never fire, so one timeout
-// must not end it for good, but nothing may loop either. One ask at a time: a trigger while one is in flight
+// it asks every 30 s for the first 10 minutes from the first ask after playback starts or the network changes
+// (`begin` or a `trigger`, even one with no engine yet; owner, 2026-11-30): on a train
+// `online` and `offline` may never fire, so one timeout must not end it for good; a retry is made only while the
+// next ask would still fall inside the 10 minutes (an ask at exactly 10:00 is the last), so away from a train
+// (a hotel) it stops, until the next trigger. An attach after a rebuild asks once and does not restart the window. One ask at a time: a trigger while one is in flight
 // aborts it (its answer is from the old network) and asks again only once it has settled. The map is loaded
 // once, lazily, when a fix first parses; a failed load is tried again only on a trigger or an attach.
 //
@@ -20,6 +23,8 @@ import { parseFix } from './trainFeed.js';
 
 /** After an answer, the next ask follows this many ms later. */
 export const ASK_EVERY_MS = 30_000;
+/** Before the first fix, the retrying lasts this long from the first ask after `begin` or a `trigger`, in ms. */
+export const FIRST_FIX_WINDOW_MS = 10 * 60_000;
 /** The engine is handed its input this often, in ms, while the schedule runs. */
 export const FEED_ENGINE_EVERY_MS = 1000;
 
@@ -66,6 +71,8 @@ export function createLookaheadSchedule({
   let controller = null; // the ask in flight, null when none
   let askAgain = false; // a trigger came while an ask was in flight: ask again once it has settled
   let hasFix = false; // a fix has parsed in this playback: the 30 s cycle then goes on whatever an answer is
+  let windowStartMs = 0; // when the retry window before the first fix opened: at the first ask after `begin` or a `trigger`
+  let windowPending = false; // `begin` or a `trigger` came and no ask has opened the window since
   let cycleTimer = null;
   let tickTimer = null;
   let mapController = null; // the map's load in flight, null when none
@@ -114,8 +121,11 @@ export function createLookaheadSchedule({
   const onAnswer = (text) => {
     const fix = typeof text === 'string' ? parseFix(text) : null;
     if (fix === null) {
-      // Before any fix the cycle ends here until the next trigger; after one it goes on, the input as it was.
-      if (hasFix) cycleTimer = timers.setTimeout(askNow, ASK_EVERY_MS);
+      // After a fix the cycle goes on, the input as it was. Before one it retries only while the next ask still falls
+      // inside the window (<=: an ask exactly at the 10 minutes is made, the one after it is not).
+      if (hasFix || now() - windowStartMs + ASK_EVERY_MS <= FIRST_FIX_WINDOW_MS) {
+        cycleTimer = timers.setTimeout(askNow, ASK_EVERY_MS);
+      }
       return;
     }
     const atMs = now();
@@ -144,6 +154,10 @@ export function createLookaheadSchedule({
   function askNow() {
     timers.clearTimeout(cycleTimer);
     cycleTimer = null;
+    if (windowPending) {
+      windowStartMs = now();
+      windowPending = false;
+    }
     // Only ever called with no ask in flight: `begin` and `trigger` check, and the 30 s timer is set after one settles.
     const mine = epoch;
     const own = new AbortController();
@@ -174,12 +188,15 @@ export function createLookaheadSchedule({
       lastFix = null;
       hasFix = false;
       mapTried = false;
+      windowPending = true;
       if (engine !== null) askNow();
     },
 
     /** The network changed: asks again, now (an ask in flight is from the old network: it is dropped). */
     trigger() {
-      if (!running || engine === null) return;
+      if (!running) return;
+      windowPending = true; // with no engine yet, the window opens at the ask the attach makes
+      if (engine === null) return;
       mapTried = false;
       if (controller === null) {
         askNow();
