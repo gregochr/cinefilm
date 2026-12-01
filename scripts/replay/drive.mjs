@@ -26,6 +26,12 @@
 //               file stays where it is and only counts are kept (feed.mjs)
 //   --map       a JSON file: the link map GET /api/journeys/link-map answers (needs --away); without it the answer is
 //               a map with no journeys
+//   --session-expiry  with --encoder: after this many minutes (1 to 60) with no request a session is rebuilt, as the
+//               real server's is after ten (SessionManager): the next segment request restarts the encoder, and the
+//               summary counts them                                                          default off
+//   --out-dir   a folder, outside any checkout, for the run's folder: needed when the run is given --positions or
+//               --map (what follows a journey is never kept in scripts/replay/out); analyse.mjs takes it as its
+//               second argument
 //   --rebuild   build the app again first (do this after the checkout changes)
 //
 // Ctrl-C (or SIGTERM) ends the replay early. Its results are written once the driver has looked at the film for the
@@ -57,6 +63,7 @@ import { rateAt } from './link.mjs';
 import { makeTemplate, TEMPLATE_PATH } from './make-template.mjs';
 import { startStandIn } from './standin.mjs';
 import { isRunName, printable } from './text.mjs';
+import { assertOutsideCheckout, inCheckout } from './outside.mjs';
 import { clockOf, loadRecord, rowsByMinute, traces, WIRE } from './trace.mjs';
 import { loadTemplate } from './ts.mjs';
 import { isAway } from '../../frontend/src/player/environment.js';
@@ -78,7 +85,7 @@ const RUNG_IDS = ['original', '1080p', '720p', '480p', '360p', '240p'];
 // ---- options -----------------------------------------------------------------------------------------------------
 
 const VALUE_OPTIONS = new Set([
-  'start', 'minutes', 'trace', 'name', 'fill', 'wire', 'tmp', 'encoder', 'encoder-start-ms', 'positions', 'map',
+  'start', 'minutes', 'trace', 'name', 'fill', 'wire', 'tmp', 'encoder', 'encoder-start-ms', 'positions', 'map', 'out-dir', 'session-expiry',
 ]);
 const FLAG_OPTIONS = new Set(['rebuild', 'away']);
 const WHOLE = /^\d{1,9}$/;
@@ -180,6 +187,27 @@ function fileOption(given, name) {
   return resolve(text);
 }
 
+// null (off) or the minutes a session may go quiet before it is rebuilt; it needs the encoder's model.
+function sessionExpiryOption(given) {
+  const text = given.get('session-expiry');
+  if (text === undefined) return null;
+  if (!WHOLE.test(text) || Number(text) < 1 || Number(text) > 60) throw new Error('--session-expiry must be a whole number of minutes, 1 to 60');
+  if (!given.has('encoder')) throw new Error('--session-expiry needs --encoder: the rebuilt session\'s encoder is the modelled one');
+  return Number(text);
+}
+
+// The folder for the run's results, outside any checkout (absolute), or null. A run given a journey's files needs one.
+function outDirOption(given) {
+  const text = given.get('out-dir');
+  if (text === undefined) {
+    if (given.has('positions') || given.has('map')) {
+      throw new Error('--positions and --map need --out-dir: what follows a journey is written outside the checkout only');
+    }
+    return null;
+  }
+  return assertOutsideCheckout(text, '--out-dir');
+}
+
 /** The options from the command line's arguments (without the program's own two), checked. Throws on any refusal. */
 export function options(argv) {
   const given = readArgs(argv);
@@ -200,7 +228,27 @@ export function options(argv) {
     away: given.has('away'),
     positions: fileOption(given, 'positions'),
     map: fileOption(given, 'map'),
+    outDir: outDirOption(given),
+    sessionExpiry: sessionExpiryOption(given),
   };
+}
+
+/** Whether the run follows a journey: it was given real positions or a real map. Its results hold what depends on them. */
+export function followsJourney(opt) {
+  return opt.positions !== null || opt.map !== null;
+}
+
+/**
+ * The folder of the run's results: `<out-dir>/<name>` when `--out-dir` was given, else `scripts/replay/out/<name>`,
+ * which keeps position-free results only. Throws for a run that follows a journey when its folder is in a checkout
+ * (or is the default one), whatever the options said: this is the one place the folder is chosen.
+ */
+export function resultsDir(opt) {
+  const dir = runDir(opt.name, opt.outDir ?? undefined);
+  if (followsJourney(opt) && (opt.outDir === null || inCheckout(dir))) {
+    throw new Error('the results of a run that follows a journey are never written inside a checkout');
+  }
+  return dir;
 }
 
 /**
@@ -328,10 +376,17 @@ function encoderLines(opt, requests) {
   const segments = requests.filter((r) => r.kind === 'segment');
   const why = (reason) => segments.filter((r) => r.restart === reason).length;
   const restarts = segments.filter((r) => r.restart).length;
-  return [`the encoder at ${opt.encoder} times real time: ${restarts} restarts (${why('ahead')} ahead, ${why('behind')} behind, `
-    + `${why('stopped')} after it stopped, ${why('lost-stop')} after a stop with a lost segment), `
+  const lines = [`the encoder at ${opt.encoder} times real time: ${restarts} restarts (${why('ahead')} ahead, ${why('behind')} behind, `
+    + `${why('stopped')} after it stopped, ${why('lost-stop')} after a stop with a lost segment, ${why('rebuilt')} after a rebuild), `
     + `${segments.filter((r) => r.waitMs).length} segments waited for, ${segments.filter((r) => r.status === 503).length} answered 503; `
     + `segments lost and asked again: deleted ${segments.filter((r) => r.deleted).length}, lost-stop ${why('lost-stop')}`];
+  if (opt.sessionExpiry) {
+    const rebuilt = requests.filter((r) => r.rebuilt).length;
+    const first = segments.filter((r) => r.restart === 'rebuilt');
+    lines.push(`sessions quiet for ${opt.sessionExpiry} minutes: ${rebuilt} rebuilt; the encoder restarted after ${first.length} of them, `
+      + `${first.filter((r) => r.status === 503).length} of those answered 503`);
+  }
+  return lines;
 }
 
 const times = (n) => `${n} time${n === 1 ? '' : 's'}`;
@@ -787,6 +842,7 @@ async function main(argv, stop, held) {
   const standIn = await startOnPort({
     port: PORT, distDir: DIST, filmPath: FILM, template, trace, startMinute: opt.start, fill: opt.fill, wire: opt.wire,
     encoderSpeed: opt.encoder,
+    sessionExpiryMs: opt.sessionExpiry === null ? undefined : opt.sessionExpiry * 60000,
     encoderStartMs: opt.encoderStartMs,
     linkMap: opt.away ? map.answer : undefined,
     feed: secure ? { key: secure.key, cert: secure.cert, path: target.path, positions: fixes } : undefined,
@@ -815,7 +871,7 @@ async function main(argv, stop, held) {
     run.warnings.push(`stopped early by a signal at replay second ${secondsOf(standIn.clockMs() ?? 0)}`);
   }
   if (standIn.feedErrors() > 0) run.warnings.push(`the train's feed failed ${standIn.feedErrors()} times and answered 500`);
-  const outDir = runDir(opt.name);
+  const outDir = resultsDir(opt);
   let summary = '';
   const failure = writeFailure(() => {
     const picked = pickFinal(standIn.healthReports);

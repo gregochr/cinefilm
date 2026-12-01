@@ -10,6 +10,11 @@
 // Java it mirrors): a segment is answered when the encoder has made it, a request far from the playhead restarts the
 // encoder there, and a segment not made within six seconds gets 503. Left out, every segment is there at once.
 //
+// With `sessionExpiryMs` set too, a session that no request has touched for that long is rebuilt as the real server
+// rebuilds one (SessionManager.expire, :550-553, and revive, :587-645): its segments are gone and the encoder is not
+// running, so the next playlist request is answered as usual and the next segment request restarts the encoder at that
+// segment and waits for it, up to six seconds, then 503 (the log says `rebuilt` on both).
+//
 // The link (link.mjs): every API answer, playlist, segment and the speed probe passes through one shared allowance
 // that is refilled at the trace's rate for the current replay minute (nothing at all when it is 0). Not even an
 // answer's headers leave before the allowance lets its first bytes go, and each answer waits the round-trip time
@@ -219,11 +224,12 @@ function methodOf(req) {
 
 // `ctx.arrival` is set for a request that was held before it was answered: its times and its readings run from the
 // moment it arrived, not from the moment the wait ended.
-function startAnswer({ env, req, res, arrival }, spec) {
+function startAnswer({ env, req, res, arrival, rebuilt }, spec) {
   const record = {
     at: arrival?.at ?? Date.now(), ms: arrival ? arrival.ms : clockMs(env), minute: arrival ? arrival.minute : minuteNow(env),
     method: methodOf(req), kind: spec.kind,
-    status: spec.status, bytes: spec.size, sent: 0, firstByteMs: null, doneMs: null, aborted: false, ...spec.detail,
+    status: spec.status, bytes: spec.size, sent: 0, firstByteMs: null, doneMs: null, aborted: false,
+    ...(rebuilt ? { rebuilt: true } : {}), ...spec.detail,
   };
   env.requests.push(record);
   if (res.destroyed) {
@@ -379,6 +385,14 @@ function sessionRefusal(body, rungs) {
   return qualityRefusal(body.quality, rungs) ?? probeRefusal(body.probeKbps);
 }
 
+// A session's encoder run, started now at `startSegment` (a new session, or a rebuilt one's first segment request).
+function newPlayhead(env, startSegment) {
+  return createPlayhead({
+    segmentCount: env.segmentCount, segmentMs: env.segmentMs, speed: env.encoderSpeed, now: () => Date.now(),
+    startSegment, startupMs: env.encoderStartMs,
+  });
+}
+
 async function createSession(ctx) {
   const { env } = ctx;
   const body = await readJson(ctx.req);
@@ -396,11 +410,8 @@ async function createSession(ctx) {
   const probe = body.value.probeKbps ?? null;
   const start = pinned ?? startRung(env.rungs, probe);
   const id = randomUUID();
-  const encoder = env.encoderSpeed === null ? null : createPlayhead({
-    segmentCount: env.segmentCount, segmentMs: env.segmentMs, speed: env.encoderSpeed, now: () => Date.now(),
-    startSegment: Math.floor(startMsOf(body.value.startMs) / env.segmentMs), startupMs: env.encoderStartMs,
-  });
-  env.sessions.set(id, { start, pinned: pinned ? pinned.id : null, encoder });
+  const encoder = env.encoderSpeed === null ? null : newPlayhead(env, Math.floor(startMsOf(body.value.startMs) / env.segmentMs));
+  env.sessions.set(id, { start, pinned: pinned ? pinned.id : null, encoder, lastRequest: Date.now() });
   sendJson(ctx, {
     sessionId: id, masterUrl: `/api/sessions/${id}/master.m3u8`, startRung: start.id,
     renditions: env.rungs.map((r) => ({ id: r.id, height: r.height, bitrate: r.video, copy: r.copy })),
@@ -498,13 +509,19 @@ function sessionSegment(ctx, { session, match, id }) {
   const rung = env.rungs.find((r) => r.id === match[1]);
   const n = Number(match[2]);
   if (!rung || n >= env.segmentCount) return false;
-  if (!session.encoder) {
+  if (env.encoderSpeed === null) {
     sendSegment(ctx, rung, n, {});
     return true;
   }
   const arrived = Date.now();
   ctx.arrival = { at: arrived, ms: clockMs(env), minute: minuteNow(env), began: performance.now() };
-  const { restart, deleted } = session.encoder.request(n);
+  // A rebuilt session has no encoder run until its first segment request: SessionManager.ensureReaching stops the
+  // placeholder run and starts one at this segment (:448-470), so the first request is itself the restart.
+  const rebuilding = session.encoder === null;
+  if (rebuilding) session.encoder = newPlayhead(env, n);
+  const asked = session.encoder.request(n);
+  const restart = rebuilding ? 'rebuilt' : asked.restart;
+  const { deleted } = asked;
   waitForSegment(ctx, {
     encoder: session.encoder, rung, n, arrived, restart, deleted, live: () => env.sessions.get(id) === session,
   });
@@ -517,6 +534,19 @@ const SESSION_ROUTES = [
   { pattern: /^\/([a-z0-9]+)\/seg-(\d+)\.ts$/, handle: sessionSegment },
 ];
 
+// Every request but an end counts as the session's last (SessionManager.require, :411). One that finds the session
+// quiet for the expiry or longer finds it deleted and rebuilt (the sweep, every two seconds, expires it; the model is
+// brought up to date when the request arrives): its encoder is gone, and the request is logged as `rebuilt`.
+function touch(ctx, session) {
+  const now = Date.now();
+  const { sessionExpiryMs } = ctx.env;
+  if (sessionExpiryMs !== null && now - session.lastRequest >= sessionExpiryMs) {
+    session.encoder = null;
+    ctx.rebuilt = true;
+  }
+  session.lastRequest = now;
+}
+
 function sessionRoute(ctx, match) {
   const session = ctx.env.sessions.get(match[1]);
   if (ctx.req.method === 'DELETE') {
@@ -528,6 +558,7 @@ function sessionRoute(ctx, match) {
     sendJson(ctx, { error: 'No such session' }, { status: 404 });
     return;
   }
+  touch(ctx, session);
   const rest = match[2] ?? '';
   for (const route of SESSION_ROUTES) {
     const found = route.pattern.exec(rest);
@@ -796,7 +827,9 @@ function listen(server, port) {
  * assumes when it turns a stalled minute's film into kbit/s, so film and trace then weigh the same. `port: 0` takes
  * any free port; the answer says which. `encoderSpeed` (how many times faster than real time the server's encoder
  * runs; null leaves it out) models the server's one playhead per session (playhead.mjs); `encoderStartMs` is the time from an encoder run's start to its first segment (default 0); `waitMaxMs` is how long a
- * request waits for a segment before 503, the server's six seconds unless a test shortens it.
+ * request waits for a segment before 503, the server's six seconds unless a test shortens it. `sessionExpiryMs` (null
+ * leaves it out; needs `encoderSpeed`) is how long a session may go with no request before it is rebuilt (the server's
+ * is ten minutes): see the top of this file.
  *
  * `linkMap` (a link-map answer the player reads whole, see `parseMap`) makes `GET /api/journeys/link-map` answer it,
  * through the link; left out, that route is not there. `feed` (`{ key, cert, path, positions }`: a private key and
@@ -806,7 +839,7 @@ function listen(server, port) {
  */
 export async function startStandIn({
   port, distDir, filmPath, template, trace, startMinute = 0, rttMs = 115, sourceBitrate = 10_000_000, fill = 'media',
-  wire = WIRE, encoderSpeed = null, encoderStartMs = 0, waitMaxMs = WAIT_MAX_MS, linkMap, feed,
+  wire = WIRE, encoderSpeed = null, encoderStartMs = 0, waitMaxMs = WAIT_MAX_MS, linkMap, feed, sessionExpiryMs = null,
 }) {
   if (!validWire(wire)) throw new Error('wire is a number from 1 to 1.5');
   if (encoderSpeed !== null && !(Number.isFinite(encoderSpeed) && encoderSpeed > 0)) {
@@ -814,6 +847,9 @@ export async function startStandIn({
   }
   if (!(Number.isFinite(encoderStartMs) && encoderStartMs >= 0)) throw new Error('encoderStartMs is a number from 0');
   if (!(Number.isFinite(waitMaxMs) && waitMaxMs > 0)) throw new Error('waitMaxMs is a number above 0');
+  if (sessionExpiryMs !== null && !(Number.isFinite(sessionExpiryMs) && sessionExpiryMs > 0 && encoderSpeed !== null)) {
+    throw new Error('sessionExpiryMs is null or a number above 0, and needs encoderSpeed');
+  }
   if (linkMap !== undefined && !Array.isArray(linkMap?.tracks)) throw new Error('linkMap is an answer with a list of tracks');
   if (feed !== undefined && !(typeof feed?.key === 'string' && typeof feed.cert === 'string'
     && typeof feed.path === 'string' && feed.path.startsWith('/') && Array.isArray(feed.positions))) {
@@ -827,7 +863,7 @@ export async function startStandIn({
   const segmentMs = Math.round(template.seconds * 1000);
   const env = {
     rungs, segmentMs, segmentCount: Math.floor(film.editions[0].runtimeMs / segmentMs), film, template, trace,
-    startMinute, rttMs, fill, wire, encoderSpeed, encoderStartMs, waitMaxMs, files, index, t0: null, open: false, link: null, waiting: 0,
+    startMinute, rttMs, fill, wire, encoderSpeed, encoderStartMs, waitMaxMs, sessionExpiryMs, files, index, t0: null, open: false, link: null, waiting: 0,
     sessions: new Map(), viewings: new Map(), requests: [], healthReports: [], counter: createByteCounter(),
     linkMap, feedAnswers: { fixes: 0, none: 0 }, feedErrors: 0,
   };

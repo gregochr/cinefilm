@@ -23,7 +23,8 @@ describe('options: what is given', () => {
   test('with nothing given: from minute 0 for 15 minutes on the sampled trace, media padding, the trace\'s own weight', () => {
     assert.deepEqual(options([]), {
       start: 0, minutes: 15, trace: 'sampled', name: 'run-0-15-sampled', tmp: tmpdir(), fill: 'media', wire: WIRE,
-      encoder: null, encoderStartMs: 0, rebuild: false, away: false, positions: null, map: null,
+      encoder: null, encoderStartMs: 0, rebuild: false, away: false, positions: null, map: null, outDir: null,
+      sessionExpiry: null,
     });
     assert.equal(WIRE, 1.08);
   });
@@ -32,12 +33,13 @@ describe('options: what is given', () => {
     const given = options([
       '--start', '24', '--minutes', '15', '--trace', 'cautious', '--fill', 'null', '--wire', '1.5',
       '--name', 'my.run_2-b', '--tmp', '/some/folder', '--encoder', '19.5', '--encoder-start-ms', '1500', '--rebuild',
-      '--away', '--positions', '/some/positions.json', '--map', '/some/map.json',
+      '--away', '--positions', '/some/positions.json', '--map', '/some/map.json', '--out-dir', join(tmp, 'journeys'),
+      '--session-expiry', '10',
     ]);
     assert.deepEqual(given, {
       start: 24, minutes: 15, trace: 'cautious', name: 'my.run_2-b', tmp: '/some/folder', fill: 'null', wire: 1.5,
       encoder: 19.5, encoderStartMs: 1500, rebuild: true, away: true, positions: '/some/positions.json',
-      map: '/some/map.json',
+      map: '/some/map.json', outDir: join(tmp, 'journeys'), sessionExpiry: 10,
     });
   });
 
@@ -281,7 +283,7 @@ describe('summarise: the modelled encoder', () => {
 
   test('says what it did when it was on: restarts by reason, waits, 503s, and the segments lost and asked again', () => {
     assert.deepEqual(line({ ...OPT, encoder: 19 }, ENCODER), [
-      'the encoder at 19 times real time: 4 restarts (1 ahead, 1 behind, 1 after it stopped, 1 after a stop with a lost segment), '
+      'the encoder at 19 times real time: 4 restarts (1 ahead, 1 behind, 1 after it stopped, 1 after a stop with a lost segment, 0 after a rebuild), '
       + '4 segments waited for, 2 answered 503; segments lost and asked again: deleted 2, lost-stop 1',
     ]);
   });

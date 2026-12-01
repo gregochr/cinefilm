@@ -1,6 +1,6 @@
 // Checks a finished replay and measures what its summary does not show.
 //
-//   node scripts/replay/analyse.mjs <run name>
+//   node scripts/replay/analyse.mjs <run name> [<the folder of --out-dir>]
 //
 // 1. Was the run sound? The sampling cadence, the samples that were not playing, the playhead against the wall
 //    clock, and what the stand-in delivered against the trace. A stall with film in hand, or a playhead that
@@ -493,7 +493,7 @@ export function analyseRun(name, root) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    for (const line of analyseRun(process.argv[2])) console.log(printable(line, LINE_LIMIT));
+    for (const line of analyseRun(process.argv[2], process.argv[3])) console.log(printable(line, LINE_LIMIT));
   } catch (error) {
     console.error(printable(error?.message ?? error, LINE_LIMIT));
     process.exitCode = 1;
