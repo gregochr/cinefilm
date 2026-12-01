@@ -27,7 +27,7 @@ describe('options: --out-dir', () => {
     assert.throws(() => options(['--away', '--positions', '/x/p.json']), { message });
     assert.throws(() => options(['--away', '--map', '/x/m.json']), { message });
     assert.throws(() => options(['--map', '/x/m.json', '--minutes', '2', '--away']), { message });
-    assert.throws(() => options(['--record', RECORD_FILE]), { message });
+    assert.throws(() => options(['--record', RECORD_FILE, '--ladder', 'current']), { message });
   });
 
   test('is made absolute, and a run that follows no journey may give it too', () => {
@@ -127,16 +127,16 @@ describe('summarise: sessions that went quiet', () => {
 
 describe('--record', () => {
   test('is a file outside any checkout, made absolute, and needs --out-dir', () => {
-    assert.equal(options(['--record', RECORD_FILE, '--out-dir', OUT]).record, RECORD_FILE);
+    assert.equal(options(['--record', RECORD_FILE, '--ladder', 'current', '--out-dir', OUT]).record, RECORD_FILE);
     assert.equal(options([]).record, null);
     assert.throws(() => options(['--record', join(CHECKOUT, 'scripts', 'replay', 'record', 'train-2026-11-12.json'), '--out-dir', OUT]), {
       message: '--record must be outside the checkout: what follows a journey is never kept in a repository',
     });
-    assert.throws(() => options(['--record', RECORD_FILE]), { message: /^--positions, --map and --record need --out-dir/ });
+    assert.throws(() => options(['--record', RECORD_FILE, '--ladder', 'current']), { message: /^--positions, --map and --record need --out-dir/ });
   });
 
   test('a run given one follows a journey: its results go outside the checkout only', () => {
-    const opt = options(['--record', RECORD_FILE, '--out-dir', OUT, '--name', 'ride']);
+    const opt = options(['--record', RECORD_FILE, '--ladder', 'current', '--out-dir', OUT, '--name', 'ride']);
     assert.equal(followsJourney(opt), true);
     assert.equal(resultsDir(opt), join(OUT, 'ride'));
     assert.throws(() => resultsDir({ ...opt, outDir: null }), { message: /never written inside a checkout/ });
@@ -144,7 +144,7 @@ describe('--record', () => {
 
   test('paces the trace: the made-up record\'s two minutes, not the repository\'s', () => {
     const record = loadRecord(RECORD_FILE);
-    const opt = options(['--record', RECORD_FILE, '--out-dir', OUT, '--start', '0', '--minutes', '2']);
+    const opt = options(['--record', RECORD_FILE, '--ladder', 'current', '--out-dir', OUT, '--start', '0', '--minutes', '2']);
     assert.deepEqual(traceFor(opt, record), traces(OTHER).sampled);
     assert.equal(traceFor(opt, record).length, 2);
     assert.throws(() => traceFor({ ...opt, minutes: 3 }, record), { message: '--start plus --minutes must be 2 or less' });
@@ -232,5 +232,27 @@ describe('summarise: which session the summary describes', () => {
       'the session: none was made (every request for one was cut or refused)',
     ]);
     assert.deepEqual(sessionLines([]), []);
+  });
+});
+
+describe('--ladder', () => {
+  test('is needed with --record, one of the two ladders, and refused without it', () => {
+    const needs = '--record needs --ladder: 2026-11-12 or current';
+    assert.throws(() => options(['--record', RECORD_FILE, '--out-dir', OUT]), { message: needs });
+    assert.throws(() => options(['--record', RECORD_FILE, '--out-dir', OUT, '--ladder', 'old']), { message: needs });
+    assert.throws(() => options(['--ladder', 'current']), {
+      message: '--ladder needs --record: the repository\'s own record has its own ladder',
+    });
+    assert.equal(options(['--record', RECORD_FILE, '--out-dir', OUT, '--ladder', '2026-11-12']).ladder, '2026-11-12');
+    assert.equal(options(['--record', RECORD_FILE, '--out-dir', OUT, '--ladder', 'current']).ladder, 'current');
+    assert.equal(options([]).ladder, '2026-11-12');
+  });
+
+  test('paces the trace by the ladder named: a 240p minute of 30 s moved and 30 s stalled is 268 or 170 kbit/s', () => {
+    const record = { startedAt: OTHER.startedAt, report: { minutes: [[0, 1000, 6, 30000, 30000]] } };
+    const trace = (ladder) => traceFor({ trace: 'sampled', start: 0, minutes: 1, ladder }, record);
+    assert.deepEqual(trace('2026-11-12'), [268]);
+    assert.deepEqual(trace('current'), [170]);
+    assert.deepEqual(trace(undefined), [268]);
   });
 });

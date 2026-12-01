@@ -23,7 +23,7 @@ describe('options: what is given', () => {
   test('with nothing given: from minute 0 for 15 minutes on the sampled trace, media padding, the trace\'s own weight', () => {
     assert.deepEqual(options([]), {
       start: 0, minutes: 15, trace: 'sampled', name: 'run-0-15-sampled', tmp: tmpdir(), fill: 'media', wire: WIRE,
-      encoder: null, encoderStartMs: 0, rebuild: false, away: false, positions: null, map: null, record: null, outDir: null,
+      encoder: null, encoderStartMs: 0, rebuild: false, away: false, positions: null, map: null, record: null, ladder: '2026-11-12', outDir: null,
       sessionExpiry: null,
     });
     assert.equal(WIRE, 1.08);
@@ -35,12 +35,12 @@ describe('options: what is given', () => {
       '--name', 'my.run_2-b', '--tmp', '/some/folder', '--encoder', '19.5', '--encoder-start-ms', '1500', '--rebuild',
       '--away', '--positions', '/some/positions.json', '--map', '/some/map.json', '--out-dir', join(tmp, 'journeys'),
       '--session-expiry', '10',
-      '--record', join(tmp, 'a-record.json'),
+      '--record', join(tmp, 'a-record.json'), '--ladder', 'current',
     ]);
     assert.deepEqual(given, {
       start: 24, minutes: 15, trace: 'cautious', name: 'my.run_2-b', tmp: '/some/folder', fill: 'null', wire: 1.5,
       encoder: 19.5, encoderStartMs: 1500, rebuild: true, away: true, positions: '/some/positions.json',
-      map: '/some/map.json', outDir: join(tmp, 'journeys'), sessionExpiry: 10, record: join(tmp, 'a-record.json'),
+      map: '/some/map.json', outDir: join(tmp, 'journeys'), sessionExpiry: 10, record: join(tmp, 'a-record.json'), ladder: 'current',
     });
   });
 

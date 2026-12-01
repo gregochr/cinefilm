@@ -8,7 +8,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
-  CAUTIOUS_FACTOR, RECORD_PATH, SPELLS, WIRE, buildTrace, clockOf, loadRecord, rowsByMinute, spellAverage, traces,
+  CAUTIOUS_FACTOR, RECORD_PATH, SPELLS, WIRE, BUNDLED_LADDER, LADDERS, buildTrace, clockOf, loadRecord, rowsByMinute, spellAverage, traces,
 } from '../../replay/trace.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -203,5 +203,58 @@ describe('run as a program', () => {
 
   test('prints a dash for a minute the record has no row for', () => {
     assert.equal(lines[144], ' 143   20:19:53     -       -       -          4425     2655');
+  });
+});
+
+describe('the ladders a record may have been played on', () => {
+  const rows = [[0, 1000, 6, 30000, 30000], [1, 1000, 5, 30000, 30000]];
+
+  test('a 240p minute of 30 s moved and 30 s stalled is 268 kbit/s on the 12 November ladder and 170 on the current one', () => {
+    assert.deepEqual(buildTrace(recordOf(rows), { ladder: '2026-11-12' }), [268, 376]);
+    assert.deepEqual(buildTrace(recordOf(rows), { ladder: 'current' }), [170, 376]);
+  });
+
+  test('with no ladder named, the bundled one: the default trace of a record is unchanged', () => {
+    assert.equal(BUNDLED_LADDER, '2026-11-12');
+    assert.deepEqual(buildTrace(recordOf(rows)), buildTrace(recordOf(rows), { ladder: '2026-11-12' }));
+    assert.deepEqual(traces(recordOf(rows)), traces(recordOf(rows), '2026-11-12'));
+    assert.notDeepEqual(traces(recordOf(rows), 'current').sampled, traces(recordOf(rows)).sampled);
+  });
+
+  test('an unknown ladder is refused', () => {
+    assert.throws(() => buildTrace(recordOf(rows), { ladder: 'other' }), { message: 'the ladder must be one of 2026-11-12, current' });
+  });
+
+  // The rates are read from the producing code, so that neither table can drift from it.
+  describe('read from Ladder.java and Rung.java', () => {
+    const java = (name) => readFileSync(join(HERE, '..', '..', '..', 'backend', 'src', 'main', 'java', 'gregochr', 'cinefilm', 'transcode', name), 'utf8');
+    const ladder = java('Ladder.java');
+    const rung = java('Rung.java');
+    const figure = (source, pattern) => {
+      const found = pattern.exec(source);
+      assert.ok(found, `${pattern} is in the source`);
+      return Number(found[1].replaceAll('_', ''));
+    };
+    const top = (name) => figure(ladder, new RegExp(`${name} = new Level\\(Q_\\d+, \\d+, ([\\d_]+)\\)`));
+    const audio = (name) => figure(rung, new RegExp(`(?<![A-Z_])${name} = ([\\d_]+)L?;`));
+    const kbps = (video, audioBps) => (video + audioBps) / 1000;
+
+    test('codes 2 to 5 are the 1080p, 720p, 480p and 360p tops with their rungs\' audio, in both ladders', () => {
+      const high = audio('AUDIO_BITRATE');
+      const low = audio('LOW_AUDIO_BITRATE');
+      const expected = { 2: kbps(top('TOP_1080'), high), 3: kbps(top('TOP_720'), high), 4: kbps(top('TOP_480'), high), 5: kbps(top('TOP_360'), low) };
+      for (const name of Object.keys(LADDERS)) {
+        for (const [code, rate] of Object.entries(expected)) assert.equal(LADDERS[name][code], rate, `${name} code ${code}`);
+      }
+    });
+
+    test('code 6 is the 240p top with the low audio on the 12 November ladder, the floor with its own audio on the current', () => {
+      assert.equal(LADDERS['2026-11-12'][6], kbps(top('TOP_240'), audio('LOW_AUDIO_BITRATE')));
+      assert.equal(LADDERS.current[6], kbps(figure(rung, /FLOOR_VIDEO_BITRATE = ([\d_]+)L?;/), audio('FLOOR_AUDIO_BITRATE')));
+    });
+
+    test('code 1 is the stand-in source\'s 10 Mbit/s and its 128 kbit/s of audio, as the rig\'s film has it', () => {
+      assert.equal(LADDERS.current[1], 10_000 + audio('AUDIO_BITRATE') / 1000);
+    });
   });
 });

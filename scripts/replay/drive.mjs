@@ -36,6 +36,8 @@
 //               repository's own of 12 November: a real journey's own record, so its bad spells meet its places. It must
 //               be outside any checkout and needs --out-dir. The summary then prints minutes, never the record's clock
 //               times, and leaves out what is 12 November's (its six spells)
+//   --ladder    with --record, needed: the ladder the record's viewing played on, 2026-11-12 (before the 240p floor) or
+//               current; the file names none. Refused without --record
 //   --rebuild   build the app again first (do this after the checkout changes)
 //
 // Ctrl-C (or SIGTERM) ends the replay early. Its results are written once the driver has looked at the film for the
@@ -68,7 +70,7 @@ import { makeTemplate, TEMPLATE_PATH } from './make-template.mjs';
 import { startStandIn } from './standin.mjs';
 import { isRunName, printable } from './text.mjs';
 import { assertOutsideCheckout, inCheckout } from './outside.mjs';
-import { clockOf, loadRecord, rowsByMinute, traces, WIRE } from './trace.mjs';
+import { BUNDLED_LADDER, LADDERS, clockOf, loadRecord, rowsByMinute, traces, WIRE } from './trace.mjs';
 import { loadTemplate } from './ts.mjs';
 import { isAway } from '../../frontend/src/player/environment.js';
 
@@ -89,7 +91,7 @@ const RUNG_IDS = ['original', '1080p', '720p', '480p', '360p', '240p'];
 // ---- options -----------------------------------------------------------------------------------------------------
 
 const VALUE_OPTIONS = new Set([
-  'start', 'minutes', 'trace', 'name', 'fill', 'wire', 'tmp', 'encoder', 'encoder-start-ms', 'positions', 'map', 'out-dir', 'session-expiry', 'record',
+  'start', 'minutes', 'trace', 'name', 'fill', 'wire', 'tmp', 'encoder', 'encoder-start-ms', 'positions', 'map', 'out-dir', 'session-expiry', 'record', 'ladder',
 ]);
 const FLAG_OPTIONS = new Set(['rebuild', 'away']);
 const WHOLE = /^\d{1,9}$/;
@@ -212,6 +214,20 @@ function outDirOption(given) {
   return assertOutsideCheckout(text, '--out-dir');
 }
 
+// The ladder a record's viewing played on (`trace.mjs`, `LADDERS`): needed with `--record`, whose file names none, and
+// refused without it, because the bundled record has its own.
+function ladderOption(given) {
+  const text = given.get('ladder');
+  if (!given.has('record')) {
+    if (text !== undefined) throw new Error('--ladder needs --record: the repository\'s own record has its own ladder');
+    return BUNDLED_LADDER;
+  }
+  if (text === undefined || !Object.hasOwn(LADDERS, text)) {
+    throw new Error(`--record needs --ladder: ${Object.keys(LADDERS).join(' or ')}`);
+  }
+  return text;
+}
+
 // A record file outside any checkout, absolute, or null for the repository's own.
 function recordOption(given) {
   const text = given.get('record');
@@ -239,6 +255,7 @@ export function options(argv) {
     positions: fileOption(given, 'positions'),
     map: fileOption(given, 'map'),
     record: recordOption(given),
+    ladder: ladderOption(given),
     outDir: outDirOption(given),
     sessionExpiry: sessionExpiryOption(given),
   };
@@ -283,7 +300,7 @@ export function traceFor(opt, record) {
   if (flat) {
     trace = new Array(FLAT_MINUTES).fill(Number(flat[1]));
   } else {
-    const both = traces(record);
+    const both = traces(record, opt.ladder);
     trace = opt.trace === 'cautious' ? both.cautious : both.sampled;
   }
   if (opt.start >= trace.length) throw new Error(`--start must be from 0 to ${trace.length - 1}`);

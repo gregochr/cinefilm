@@ -24,8 +24,21 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const RECORD_PATH = join(HERE, 'record', 'train-2026-11-12.json');
 /** What the MPEG-TS wrapping adds to a segment's bitrate: the weight of a segment, and of a stalled minute's film. */
 export const WIRE = 1.08;
-// Rung codes in the record -> kbit/s of video plus audio under the old ladder.
-const RUNG_KBPS = { 1: 10128, 2: 5128, 3: 2628, 4: 1128, 5: 696, 6: 496 };
+// Rung codes in the record (`RUNG_CODES` in frontend/src/player/health.js) -> kbit/s of video plus audio, by the ladder the
+// viewing played on. A record names no ladder (it carries the rung codes and ids, no rates), so the caller says which.
+//  - '2026-11-12': the ladder of the bundled record, before the 240p floor of #123 (66cd1232, 12 Nov 23:58): code 6 was
+//    the 240p top rung, 400 kbit/s of video and 96 of audio (Ladder.java's TOP_240, Rung.LOW_AUDIO_BITRATE).
+//  - 'current': the ladder since then: code 6 is the floor, 250 kbit/s of video and 64 of audio (Rung.FLOOR_*).
+// Codes 2 to 5 are the same in both (Ladder.java's TOP_1080, TOP_720, TOP_480 and TOP_360 plus their rungs' audio); code
+// 1, the copied original, is the stand-in source's 10 Mbit/s plus 128 of audio, as the rig's film has it. A test reads
+// the Java so that neither table can drift.
+const CODES_2_TO_5 = { 1: 10128, 2: 5128, 3: 2628, 4: 1128, 5: 696 };
+export const LADDERS = Object.freeze({
+  '2026-11-12': Object.freeze({ ...CODES_2_TO_5, 6: 496 }),
+  current: Object.freeze({ ...CODES_2_TO_5, 6: 314 }),
+});
+/** The ladder of the bundled record. */
+export const BUNDLED_LADDER = '2026-11-12';
 export const CAUTIOUS_FACTOR = 0.6;
 // The six bad spells, as record minutes (first, last).
 export const SPELLS = [[5, 7], [12, 23], [27, 37], [52, 61], [81, 85], [100, 110]];
@@ -60,13 +73,13 @@ export function rowsByMinute(record) {
 }
 
 // One row's figure in kbit/s, or null when it has none ("the lower of the neighbours" then fills it).
-function figureOf(row, cleanFactor) {
+function figureOf(row, cleanFactor, ladder) {
   if (!row) return null;
   const [, kbps, rung, moved, stalled] = row;
   // "What played is what arrived" only holds for a minute the film spent trying to play: one that was mostly
   // paused (minute 111, the stop for the AirPods) is read from its samples like a clean one.
   if (stalled >= STALLED_MS && moved + stalled >= AWAKE_MS) {
-    const wire = (RUNG_KBPS[rung] ?? RUNG_KBPS[5]) * WIRE;
+    const wire = (ladder[rung] ?? ladder[5]) * WIRE;
     return Math.round((moved / 60000) * wire);
   }
   return kbps > 0 ? Math.round(kbps * cleanFactor) : null;
@@ -90,18 +103,20 @@ function fillGaps(figures) {
 }
 
 /** kbit/s for every minute from 0 to the record's last, by the method above. */
-export function buildTrace(record, { cleanFactor = 1 } = {}) {
+export function buildTrace(record, { cleanFactor = 1, ladder = BUNDLED_LADDER } = {}) {
+  if (!Object.hasOwn(LADDERS, ladder)) throw new Error(`the ladder must be one of ${Object.keys(LADDERS).join(', ')}`);
+  const rates = LADDERS[ladder];
   const rows = rowsByMinute(record);
   const last = Math.max(...rows.keys());
   const figures = [];
-  for (let n = 0; n <= last; n += 1) figures.push(figureOf(rows.get(n), cleanFactor));
+  for (let n = 0; n <= last; n += 1) figures.push(figureOf(rows.get(n), cleanFactor, rates));
   return fillGaps(figures);
 }
 
-export function traces(record = loadRecord()) {
+export function traces(record = loadRecord(), ladder = BUNDLED_LADDER) {
   return {
-    sampled: buildTrace(record, { cleanFactor: 1 }),
-    cautious: buildTrace(record, { cleanFactor: CAUTIOUS_FACTOR }),
+    sampled: buildTrace(record, { cleanFactor: 1, ladder }),
+    cautious: buildTrace(record, { cleanFactor: CAUTIOUS_FACTOR, ladder }),
   };
 }
 

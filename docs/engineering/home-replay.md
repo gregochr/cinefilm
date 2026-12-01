@@ -57,6 +57,7 @@ be 22 or newer; nothing else is installed.
 | `--encoder-start-ms` | With `--encoder`: the time from an encoder run's start (a new session or a restart) to its first segment, in ms, 0 to 60000. Default 0. The real server's value (ffmpeg's spawn and seek) has not been measured: a run of the journeys should try a few values. |
 | `--away`, `--positions`, `--map` | Give the player a train to look ahead from: see "A train for the look-ahead" below. |
 | `--record` | Pace the link by this record file, outside any checkout, in place of the repository's own (12 November). Needs `--out-dir`. See "Riding a journey". |
+| `--ladder` | With `--record`, needed: which ladder the record's viewing played on, `2026-11-12` or `current`; refused without `--record`. See "Riding a journey". |
 | `--out-dir` | A folder, outside any checkout, to put the run's folder in (`<out-dir>/<name>`). **A run given `--positions`, `--map` or `--record` needs it** and is refused without it; `scripts/replay/out/` keeps position-free results only. See "Riding a journey". |
 | `--session-expiry` | With `--encoder`: after this many minutes (1 to 60) with no request a session is rebuilt, as the real server's is after ten. Default off. See "The server's one playhead". |
 | `--rebuild` | Build the app again first. Use it after the checkout changes. |
@@ -140,12 +141,12 @@ before its first fix). It never prints a position, a place, a time or an id.
 A journey with and without the look-ahead (the map is the real server's answer with the replayed journey excluded,
 saved by hand outside the checkout):
 
-    node scripts/replay/drive.mjs --record ~/train-feed-logger/ride/record.json --start 30 --minutes 40 --trace sampled \
+    node scripts/replay/drive.mjs --record ~/train-feed-logger/ride/record.json --ladder current --start 30 --minutes 40 --trace sampled \
       --encoder 19 --encoder-start-ms 2000 --session-expiry 10 --away \
       --positions ~/train-feed-logger/ride/positions.json --map ~/train-feed-logger/ride/map.json \
       --out-dir ~/train-feed-logger/ride/runs --name with-lookahead
 
-    node scripts/replay/drive.mjs --record ~/train-feed-logger/ride/record.json --start 30 --minutes 40 --trace sampled \
+    node scripts/replay/drive.mjs --record ~/train-feed-logger/ride/record.json --ladder current --start 30 --minutes 40 --trace sampled \
       --encoder 19 --encoder-start-ms 2000 --session-expiry 10 --away \
       --positions ~/train-feed-logger/ride/positions.json \
       --out-dir ~/train-feed-logger/ride/runs --name without-lookahead
@@ -153,6 +154,14 @@ saved by hand outside the checkout):
 The second has the feed but no map: the answer is a map with no journeys, so the player has nowhere to look ahead to.
 Only runs of the same record, player, minutes and options are comparable. Read one with
 `node scripts/replay/analyse.mjs with-lookahead ~/train-feed-logger/ride/runs`.
+
+**The ladder.** A record carries rung codes (1 original, 2 1080p, 3 720p, 4 480p, 5 360p, 6 240p) and no rates, and the
+trace rebuilds a stalled minute from the rate of the rung played, so the run must be told which ladder the viewing played
+on: `--ladder 2026-11-12`, the ladder before the 240p floor of #123 (code 6 was 400 kbit/s of video and 96 of audio, 496
+in all, and is what the bundled record has) or `--ladder current` (code 6 is the floor: 250 and 64, 314 in all; every
+record made after that change). Codes 2 to 5 are the same in both. A 240p minute of 30 s moved and 30 s stalled comes
+out at 268 kbit/s on the first and 170 on the second. A test reads `Ladder.java` and `Rung.java` so that neither table
+can drift. Without `--record` the bundled record keeps its ladder, and `--ladder` is refused.
 
 **What `--record` changes.** The trace, the minute rows the summary sets beside the replay's, and the clock come from
 that record. Its clock is never printed: the summary and the progress line give each moment as an offset from the record's
