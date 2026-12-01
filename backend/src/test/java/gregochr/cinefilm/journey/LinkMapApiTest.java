@@ -207,6 +207,15 @@ class LinkMapApiTest extends ApiTestBase {
     }
 
     @Test
+    void journeysWithNoViewingPrepareNoEditionStatement() {
+        Long first = journey(3_000L, 0.7, 100, 5_000, 100);
+        Long second = journey(4_000L, 0.8, 100, 5_000, 100);
+
+        // The rounds and the links only: with no viewing linked there are no editions to ask for.
+        assertThat(statementsToRead(List.of(first, second))).isEqualTo(2);
+    }
+
+    @Test
     void noJourneyIsAnEmptyMap() throws Exception {
         samples.deleteAll();
         journeys.deleteAll();

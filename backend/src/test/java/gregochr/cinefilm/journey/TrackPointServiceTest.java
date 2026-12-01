@@ -1,6 +1,9 @@
 package gregochr.cinefilm.journey;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.TestData;
@@ -411,6 +414,7 @@ class TrackPointServiceTest {
         when(health.findAllById(List.of(10L))).thenReturn(List.of());
 
         assertThat(service.pointsOf(JOURNEY)).extracting(TrackPoint::state).containsExactly(PointState.BAD);
+        verify(editions, never()).findWithFilesByIdIn(any());
     }
 
     @Test
