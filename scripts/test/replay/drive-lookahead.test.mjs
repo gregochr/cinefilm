@@ -1,10 +1,13 @@
 // scripts/replay/drive.mjs, the part that gives the player a train to look ahead from: the options --away, --positions and
 // --map, and the summary's lines about them. Everything here is made up; `main`, which starts Chrome, is checked by hand.
 import assert from 'node:assert/strict';
-import { isAbsolute, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
 import { lookaheadLines, options, summarise } from '../../replay/drive.mjs';
 import { loadRecord, traces } from '../../replay/trace.mjs';
+
+const OUT = join(tmpdir(), 'journeys');
 
 describe('options: --away, --positions and --map', () => {
   test('--away is a flag: it takes no value and the next argument is an option of its own', () => {
@@ -15,7 +18,9 @@ describe('options: --away, --positions and --map', () => {
   });
 
   test('the two files are made absolute, from where the driver was started, and may be anywhere', () => {
-    const given = options(['--away', '--positions', 'here/p.json', '--map', '/elsewhere/m.json']);
+    const given = options([
+      '--away', '--positions', 'here/p.json', '--map', '/elsewhere/m.json', '--out-dir', OUT,
+    ]);
     assert.equal(given.positions, resolve('here/p.json'));
     assert.equal(isAbsolute(given.positions), true);
     assert.equal(given.map, '/elsewhere/m.json');
@@ -28,7 +33,7 @@ describe('options: --away, --positions and --map', () => {
       const message = `--${name} needs --away: the look-ahead runs only when the player is away`;
       assert.throws(() => options([`--${name}`, '/x.json']), { message });
       assert.throws(() => options(['--minutes', '2', `--${name}`, '/x.json']), { message });
-      assert.equal(options([`--${name}`, '/x.json', '--away'])[name], '/x.json');
+      assert.equal(options([`--${name}`, '/x.json', '--away', '--out-dir', OUT])[name], '/x.json');
     }
   });
 
@@ -37,7 +42,7 @@ describe('options: --away, --positions and --map', () => {
     assert.throws(() => options(['--away', '--map', 'a\0b']), { message: '--map must be the path of a file' });
     assert.throws(() => options(['--away', '--map']), { message: '--map needs a value' });
     assert.throws(() => options(['--away', '--away']), { message: '--away was given twice' });
-    assert.throws(() => options(['--away', '--positions', '/p.json', '--positions', '/q.json']), {
+    assert.throws(() => options(['--away', '--positions', '/p.json', '--positions', '/q.json', '--out-dir', OUT]), {
       message: '--positions was given twice',
     });
   });

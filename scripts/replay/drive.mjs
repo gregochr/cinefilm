@@ -26,6 +26,18 @@
 //               file stays where it is and only counts are kept (feed.mjs)
 //   --map       a JSON file: the link map GET /api/journeys/link-map answers (needs --away); without it the answer is
 //               a map with no journeys
+//   --session-expiry  with --encoder: after this many minutes (1 to 60) with no request a session is rebuilt, as the
+//               real server's is after ten (SessionManager): the next segment request restarts the encoder, and the
+//               summary counts them                                                          default off
+//   --out-dir   a folder, outside any checkout, for the run's folder: needed when the run is given --positions or
+//               --map (what follows a journey is never kept in scripts/replay/out); analyse.mjs takes it as its
+//               second argument
+//   --record    a playback-health record file (the shape of scripts/replay/record/) to pace the link by, in place of the
+//               repository's own of 12 November: a real journey's own record, so its bad spells meet its places. It must
+//               be outside any checkout and needs --out-dir. The summary then prints minutes, never the record's clock
+//               times, and leaves out what is 12 November's (its six spells)
+//   --ladder    with --record, needed: the ladder the record's viewing played on, 2026-11-12 (before the 240p floor) or
+//               current; the file names none. Refused without --record
 //   --rebuild   build the app again first (do this after the checkout changes)
 //
 // Ctrl-C (or SIGTERM) ends the replay early. Its results are written once the driver has looked at the film for the
@@ -57,7 +69,8 @@ import { rateAt } from './link.mjs';
 import { makeTemplate, TEMPLATE_PATH } from './make-template.mjs';
 import { startStandIn } from './standin.mjs';
 import { isRunName, printable } from './text.mjs';
-import { clockOf, loadRecord, rowsByMinute, traces, WIRE } from './trace.mjs';
+import { assertOutsideCheckout, inCheckout } from './outside.mjs';
+import { BUNDLED_LADDER, LADDERS, clockOf, loadRecord, rowsByMinute, traces, WIRE } from './trace.mjs';
 import { loadTemplate } from './ts.mjs';
 import { isAway } from '../../frontend/src/player/environment.js';
 
@@ -78,7 +91,7 @@ const RUNG_IDS = ['original', '1080p', '720p', '480p', '360p', '240p'];
 // ---- options -----------------------------------------------------------------------------------------------------
 
 const VALUE_OPTIONS = new Set([
-  'start', 'minutes', 'trace', 'name', 'fill', 'wire', 'tmp', 'encoder', 'encoder-start-ms', 'positions', 'map',
+  'start', 'minutes', 'trace', 'name', 'fill', 'wire', 'tmp', 'encoder', 'encoder-start-ms', 'positions', 'map', 'out-dir', 'session-expiry', 'record', 'ladder',
 ]);
 const FLAG_OPTIONS = new Set(['rebuild', 'away']);
 const WHOLE = /^\d{1,9}$/;
@@ -180,6 +193,47 @@ function fileOption(given, name) {
   return resolve(text);
 }
 
+// null (off) or the minutes a session may go quiet before it is rebuilt; it needs the encoder's model.
+function sessionExpiryOption(given) {
+  const text = given.get('session-expiry');
+  if (text === undefined) return null;
+  if (!WHOLE.test(text) || Number(text) < 1 || Number(text) > 60) throw new Error('--session-expiry must be a whole number of minutes, 1 to 60');
+  if (!given.has('encoder')) throw new Error('--session-expiry needs --encoder: the rebuilt session\'s encoder is the modelled one');
+  return Number(text);
+}
+
+// The folder for the run's results, outside any checkout (absolute), or null. A run given a journey's files needs one.
+function outDirOption(given) {
+  const text = given.get('out-dir');
+  if (text === undefined) {
+    if (given.has('positions') || given.has('map') || given.has('record')) {
+      throw new Error('--positions, --map and --record need --out-dir: what follows a journey is written outside the checkout only');
+    }
+    return null;
+  }
+  return assertOutsideCheckout(text, '--out-dir');
+}
+
+// The ladder a record's viewing played on (`trace.mjs`, `LADDERS`): needed with `--record`, whose file names none, and
+// refused without it, because the bundled record has its own.
+function ladderOption(given) {
+  const text = given.get('ladder');
+  if (!given.has('record')) {
+    if (text !== undefined) throw new Error('--ladder needs --record: the repository\'s own record has its own ladder');
+    return BUNDLED_LADDER;
+  }
+  if (text === undefined || !Object.hasOwn(LADDERS, text)) {
+    throw new Error(`--record needs --ladder: ${Object.keys(LADDERS).join(' or ')}`);
+  }
+  return text;
+}
+
+// A record file outside any checkout, absolute, or null for the repository's own.
+function recordOption(given) {
+  const text = given.get('record');
+  return text === undefined ? null : assertOutsideCheckout(text, '--record');
+}
+
 /** The options from the command line's arguments (without the program's own two), checked. Throws on any refusal. */
 export function options(argv) {
   const given = readArgs(argv);
@@ -200,7 +254,40 @@ export function options(argv) {
     away: given.has('away'),
     positions: fileOption(given, 'positions'),
     map: fileOption(given, 'map'),
+    record: recordOption(given),
+    ladder: ladderOption(given),
+    outDir: outDirOption(given),
+    sessionExpiry: sessionExpiryOption(given),
   };
+}
+
+/** Whether the run follows a journey: it was given real positions, a real map or a real record. Its results depend on them. */
+export function followsJourney(opt) {
+  return opt.positions !== null || opt.map !== null || (opt.record ?? null) !== null;
+}
+
+// A moment of the record as the summary writes it: the record's wall-clock time for the repository's own record (12
+// November, already public), and for any other the offset from its start, which says nothing of the day or the hour.
+function momentOf(opt, record, minute) {
+  if (!opt.record) return clockOf(record, minute);
+  const total = minute * 60;
+  const two = (n) => String(n).padStart(2, '0');
+  return `+${two(Math.floor(total / 3600))}:${two(Math.floor(total / 60) % 60)}:${two(total % 60)}`;
+}
+// What the record is called in the summary's own words.
+const recordName = (opt) => (opt.record ? 'the record' : '12 Nov');
+
+/**
+ * The folder of the run's results: `<out-dir>/<name>` when `--out-dir` was given, else `scripts/replay/out/<name>`,
+ * which keeps position-free results only. Throws for a run that follows a journey when its folder is in a checkout
+ * (or is the default one), whatever the options said: this is the one place the folder is chosen.
+ */
+export function resultsDir(opt) {
+  const dir = runDir(opt.name, opt.outDir ?? undefined);
+  if (followsJourney(opt) && (opt.outDir === null || inCheckout(dir))) {
+    throw new Error('the results of a run that follows a journey are never written inside a checkout');
+  }
+  return dir;
 }
 
 /**
@@ -213,7 +300,8 @@ export function traceFor(opt, record) {
   if (flat) {
     trace = new Array(FLAT_MINUTES).fill(Number(flat[1]));
   } else {
-    const both = traces(record);
+    // A record from outside has the film's own rate on the original rung, which it does not carry: no figure there.
+    const both = traces(record, opt.ladder, opt.record ? null : undefined);
     trace = opt.trace === 'cautious' ? both.cautious : both.sampled;
   }
   if (opt.start >= trace.length) throw new Error(`--start must be from 0 to ${trace.length - 1}`);
@@ -250,13 +338,14 @@ const rungName = (code) => RUNGS[code] ?? '-';
 const secondsOf = (ms) => Math.round(ms / 1000);
 
 function headerLine(opt, record) {
-  const span = `${clockOf(record, opt.start)} to ${clockOf(record, opt.start + opt.minutes)}`;
+  const span = `${momentOf(opt, record, opt.start)} to ${momentOf(opt, record, opt.start + opt.minutes)}`;
   const last = opt.start + opt.minutes - 1;
-  return `Replay of record minutes ${opt.start} to ${last} (${span}), ${opt.trace} trace, ${opt.fill} padding, `
+  const other = opt.record ? ', record from outside the checkout' : '';
+  return `Replay of record minutes ${opt.start} to ${last} (${span}), ${opt.trace} trace${other}, ${opt.fill} padding, `
     + `segments at ${opt.wire} of their rung's average bitrate`;
 }
 
-function minuteLine({ m, record, trace, row, old, asked }) {
+function minuteLine({ opt, m, record, trace, row, old, asked }) {
   const cut = asked.filter((r) => r.aborted).length;
   const cutNote = cut ? ` (${cut} cut)` : '';
   const rungs = [...new Set(asked.map((r) => r.rung))].join(',');
@@ -264,7 +353,7 @@ function minuteLine({ m, record, trace, row, old, asked }) {
     ? [`${secondsOf(row[4])}`, rungName(row[2]), rungName(row[6]), `${row[5]}s`]
     : ['-', '-', '-', '-'];
   const before = old ? [`${secondsOf(old[4])}s`, rungName(old[2])] : ['-', '-'];
-  const left = `${pad(m, 4)}   ${clockOf(record, m)} ${pad(rateAt(trace, m), 5)}   |`;
+  const left = `${pad(m, 4)}   ${momentOf(opt, record, m)} ${pad(rateAt(trace, m), 5)}   |`;
   const middle = `${pad(replayed[0], 5)}s ${pad(replayed[1], 6)} ${pad(replayed[2], 7)} ${pad(replayed[3], 5)}`;
   const asking = pad(`${asked.length}${cutNote} ${rungs}`, 14);
   return `${left}        ${middle}  ${asking} |        ${pad(before[0], 5)} ${pad(before[1], 6)}`;
@@ -282,12 +371,12 @@ function minuteLines({ opt, record, trace, report, requests }) {
     const row = replayRows.get(i);
     const old = original.get(m);
     const asked = segments.filter((r) => r.ms !== null && Math.floor(r.ms / 60000) === i);
-    lines.push(minuteLine({ m, record, trace, row, old, asked }));
+    lines.push(minuteLine({ opt, m, record, trace, row, old, asked }));
     replayStalled += row ? row[4] : 0;
     originalStalled += old ? old[4] : 0;
   }
   lines.push('', `stalled in the replay: ${secondsOf(replayStalled)} s; `
-    + `on 12 November in the same minutes: ${secondsOf(originalStalled)} s`);
+    + `${opt.record ? 'in the record' : 'on 12 November'} in the same minutes: ${secondsOf(originalStalled)} s`);
   return lines;
 }
 
@@ -307,8 +396,11 @@ function reportLines(report) {
 
 function requestLines(requests) {
   const lines = [];
-  const session = requests.find((r) => r.kind === 'session');
+  // The first session that was made: one cut while held in a dead link, or refused, has no probe or start rung.
+  const sessions = requests.filter((r) => r.kind === 'session');
+  const session = sessions.find((r) => !r.aborted && r.status === 200);
   if (session) lines.push(`the session: probe ${session.probeKbps} kbit/s, start rung ${session.startRung}`);
+  else if (sessions.length > 0) lines.push('the session: none was made (every request for one was cut or refused)');
   const segments = requests.filter((r) => r.kind === 'segment');
   const cut = segments.filter((r) => r.aborted).length;
   const byRung = RUNG_IDS
@@ -328,10 +420,17 @@ function encoderLines(opt, requests) {
   const segments = requests.filter((r) => r.kind === 'segment');
   const why = (reason) => segments.filter((r) => r.restart === reason).length;
   const restarts = segments.filter((r) => r.restart).length;
-  return [`the encoder at ${opt.encoder} times real time: ${restarts} restarts (${why('ahead')} ahead, ${why('behind')} behind, `
-    + `${why('stopped')} after it stopped, ${why('lost-stop')} after a stop with a lost segment), `
+  const lines = [`the encoder at ${opt.encoder} times real time: ${restarts} restarts (${why('ahead')} ahead, ${why('behind')} behind, `
+    + `${why('stopped')} after it stopped, ${why('lost-stop')} after a stop with a lost segment${opt.sessionExpiry ? `, ${why('rebuilt')} after a rebuild` : ''}), `
     + `${segments.filter((r) => r.waitMs).length} segments waited for, ${segments.filter((r) => r.status === 503).length} answered 503; `
     + `segments lost and asked again: deleted ${segments.filter((r) => r.deleted).length}, lost-stop ${why('lost-stop')}`];
+  if (opt.sessionExpiry) {
+    const rebuilt = requests.filter((r) => r.rebuilt).length;
+    const first = segments.filter((r) => r.restart === 'rebuilt');
+    lines.push(`sessions quiet for ${opt.sessionExpiry} minutes: ${rebuilt} rebuilt; the encoder restarted after ${first.length} of them, `
+      + `${first.filter((r) => r.status === 503).length} of those answered 503`);
+  }
+  return lines;
 }
 
 const times = (n) => `${n} time${n === 1 ? '' : 's'}`;
@@ -399,7 +498,7 @@ export function summarise({
     ...warningLines(warnings, viewings),
     headerLine(opt, record),
     '',
-    'minute clock     link   | replay: stalled played fetched ahead  asked(net) | 12 Nov: stalled played',
+    `minute clock     link   | replay: stalled played fetched ahead  asked(net) | ${recordName(opt)}: stalled played`,
     ...minuteLines({ opt, record, trace, report, requests }),
     ...reportLines(report),
     ...requestLines(requests),
@@ -638,11 +737,11 @@ async function dismissCard(page, sample, run) {
 }
 
 /** The line printed every 30 s: the clock, the link, the playhead and what the screen says. */
-export function progressLine(record, now) {
+export function progressLine(record, now, opt = {}) {
   let text = now.pill ?? '';
   if (now.buffering) text += ` | ${now.buffering}`;
   if (now.reconnecting) text += ' | Reconnecting';
-  return `  ${clockOf(record, now.minute)} +${pad(Math.round(now.ms / 1000), 4)}s link ${pad(now.kbps, 5)} kbit/s | `
+  return `  ${momentOf(opt, record, now.minute)} +${pad(Math.round(now.ms / 1000), 4)}s link ${pad(now.kbps, 5)} kbit/s | `
     + `playhead ${pad(now.t ?? '-', 6)} ahead ${pad(now.ahead ?? '-', 5)}s | ${text}`;
 }
 
@@ -673,7 +772,7 @@ async function watch({ page, standIn, record, opt, stop, run }) {
     await dismissCard(page, now, run);
     if (Date.now() - lastLine >= 30000) {
       lastLine = Date.now();
-      say(progressLine(record, now));
+      say(progressLine(record, now, opt));
     }
   }
   return stop.stopped && Date.now() < endAt ? 'stopped' : 'finished';
@@ -702,8 +801,8 @@ async function replay({ opt, record, standIn, stop, run, held, secure, target })
   await page.send('Runtime.enable');
   listenToPage(page, run);
   const last = opt.start + opt.minutes;
-  say(`replaying record minutes ${opt.start} to ${last - 1} (${clockOf(record, opt.start)} to `
-    + `${clockOf(record, last)}), ${opt.trace} trace, ${opt.minutes} minutes of real time`);
+  say(`replaying record minutes ${opt.start} to ${last - 1} (${momentOf(opt, record, opt.start)} to `
+    + `${momentOf(opt, record, last)}), ${opt.trace} trace, ${opt.minutes} minutes of real time`);
   standIn.startClock();
   await page.send('Page.navigate', { url: `http://127.0.0.1:${standIn.port}/films/1/play?start=0` });
   const ended = await watch({ page, standIn, record, opt, stop, run });
@@ -767,7 +866,7 @@ function writeResults({ outDir, picked, standIn, run, summary }) {
 // (see `exitCodeFor` and the header). `stop` and `held` belong to the caller, which installed the signal handlers.
 async function main(argv, stop, held) {
   const opt = options(argv);
-  const record = loadRecord();
+  const record = loadRecord(opt.record ?? undefined);
   const trace = traceFor(opt, record);
   const fixes = opt.positions ? readPositions(opt.positions) : null;
   const map = opt.map ? readMap(opt.map) : parseMap(EMPTY_MAP);
@@ -787,6 +886,7 @@ async function main(argv, stop, held) {
   const standIn = await startOnPort({
     port: PORT, distDir: DIST, filmPath: FILM, template, trace, startMinute: opt.start, fill: opt.fill, wire: opt.wire,
     encoderSpeed: opt.encoder,
+    sessionExpiryMs: opt.sessionExpiry === null ? undefined : opt.sessionExpiry * 60000,
     encoderStartMs: opt.encoderStartMs,
     linkMap: opt.away ? map.answer : undefined,
     feed: secure ? { key: secure.key, cert: secure.cert, path: target.path, positions: fixes } : undefined,
@@ -815,7 +915,7 @@ async function main(argv, stop, held) {
     run.warnings.push(`stopped early by a signal at replay second ${secondsOf(standIn.clockMs() ?? 0)}`);
   }
   if (standIn.feedErrors() > 0) run.warnings.push(`the train's feed failed ${standIn.feedErrors()} times and answered 500`);
-  const outDir = runDir(opt.name);
+  const outDir = resultsDir(opt);
   let summary = '';
   const failure = writeFailure(() => {
     const picked = pickFinal(standIn.healthReports);

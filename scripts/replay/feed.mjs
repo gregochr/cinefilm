@@ -197,11 +197,17 @@ function readWhole(path, what) {
   }
 }
 
-function readJsonFile(path, what) {
+/** The text of a file of at most 64 MB, read through one descriptor; throws, saying `what`, when it cannot be read. */
+export function readText(path, what) {
   const read = readWhole(path, what);
   if (read.tooBig) throw new Error(`${what}: the file is over ${MAX_FILE_BYTES / 1024 / 1024} MB`);
+  return read.text;
+}
+
+function readJsonFile(path, what) {
+  const text = readText(path, what);
   try {
-    return JSON.parse(read.text);
+    return JSON.parse(text);
   } catch {
     throw new Error(`${what}: the file is not JSON`);
   }

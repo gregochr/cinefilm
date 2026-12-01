@@ -56,6 +56,10 @@ be 22 or newer; nothing else is installed.
 | `--encoder` | `off` (the default), or how many times faster than real time the server's encoder runs, 1 to 200 (about 19 at 480p on the real one). Off, every segment is there at once. On, the server's one encoder playhead per session is modelled (below). |
 | `--encoder-start-ms` | With `--encoder`: the time from an encoder run's start (a new session or a restart) to its first segment, in ms, 0 to 60000. Default 0. The real server's value (ffmpeg's spawn and seek) has not been measured: a run of the journeys should try a few values. |
 | `--away`, `--positions`, `--map` | Give the player a train to look ahead from: see "A train for the look-ahead" below. |
+| `--record` | Pace the link by this record file, outside any checkout, in place of the repository's own (12 November). Needs `--out-dir`. See "Riding a journey". |
+| `--ladder` | With `--record`, needed: which ladder the record's viewing played on, `2026-11-12` or `current`; refused without `--record`. See "Riding a journey". |
+| `--out-dir` | A folder, outside any checkout, to put the run's folder in (`<out-dir>/<name>`). **A run given `--positions`, `--map` or `--record` needs it** and is refused without it; `scripts/replay/out/` keeps position-free results only. See "Riding a journey". |
+| `--session-expiry` | With `--encoder`: after this many minutes (1 to 60) with no request a session is rebuilt, as the real server's is after ten. Default off. See "The server's one playhead". |
 | `--rebuild` | Build the app again first. Use it after the checkout changes. |
 
 The stand-in uses port 5301 on `127.0.0.1`, so one replay runs at a time; a second one stops with an error
@@ -106,21 +110,77 @@ the train's position feed and the link map. The rig can give it both, from files
 
 Without `--away` nothing changes: no feed, and the map route is as unknown as before.
 
-How it is reached. The player's frame asks `TRAIN_FEED_URL` (read from `trainFeed.js`, not copied) over HTTPS, and no
-host but `localhost` resolves in the rig's Chrome. With `--positions`, that launch alone gets one more rule,
-`--host-resolver-rules=MAP <feed host> 127.0.0.1:<port> , MAP * ~NOTFOUND , ...`, which sends the feed's host to a second
-HTTPS port of the stand-in (127.0.0.1 only), and trusts one certificate by its public-key hash
-(`--ignore-certificate-errors-spki-list`), never a blanket ignore and never the Mac's keychain. The certificate and its
-key are made for each run with the Mac's own `/usr/bin/openssl` (an RSA key: the Mac's LibreSSL writes an elliptic
-key's curve out in full, which Chrome refuses), valid for two days; the key is made in Node and written once, mode 0600, to a private temporary folder for openssl to sign with, which
-is removed at once; the certificate is read from openssl's standard output and nothing is read back from a file: the key is
-never on disk after that and is gone when the run ends. The feed does not pass through the link (it is the train's own
-network); it is not in `requests.json`; the stand-in keeps two counts of it, answers with a fix and answers without.
+## Riding a journey (`--record`, `make-positions.mjs`, `--out-dir`)
 
-**Real positions and real maps stay outside the checkout.** The two files are read from where they are (they may be
-anywhere, for instance under `~/train-feed-logger/`) and nothing of them is copied into `out/` or the summary: the
-summary has only counts: fixes given, feed answers with and without a fix, tracks and stretches in the map, map answers.
-A test reads `LinkMap.java` so that the map's shape cannot drift from the server's; every fixture in the tests is made up.
+The replay's link and its clock are a record's: a playback-health record of one viewing (the shape of
+`scripts/replay/record/`: `startedAt` and `report.minutes`). The repository's own is the 12 November journey's. To
+ride another journey, the run must be paced by that journey's own record: with another day's link, the bad spells
+would not meet the places the positions are at, and the run would tell nothing. Minute n of a record is its
+`startedAt` plus n minutes, and the feed answers the latest fix at or before `--start` times a minute plus the run's
+time. The logger's log (`scripts/train-feed-logger.py`, one JSON line a round, `t` in milliseconds since 1970, the
+position answer under `feed.position`) is put on that clock by `make-positions.mjs`: a fix's `atMs` is its round's
+`t` minus the record's `startedAt`. So **`make-positions.mjs` and `drive.mjs` must be given the same record file**.
+The paths below are made up; the record, the log, the map and everything made from them live outside the checkout,
+under `~/train-feed-logger/`.
+
+    node scripts/replay/make-positions.mjs --log ~/train-feed-logger/logs/train-feed-20261201-100000.jsonl \
+      --record ~/train-feed-logger/ride/record.json --out ~/train-feed-logger/ride/positions.json
+
+| Option | |
+|---|---|
+| `--log` | The logger's log; only read. |
+| `--record` | The record whose clock to use: outside any checkout. Default the repository's own, which no log of the logger's was made on. |
+| `--out` | The positions file to make. It must be outside any checkout (a folder with a `.git` above it, or this one: links are followed), is written mode 0600, and is never written over a file that is there. |
+
+It prints counts only: the rounds read, the fixes written, the rounds without a position (a failed round, or one with no
+position in its answer), the rounds whose position the player's reader refuses, the rounds outside the record (before its
+start or after its last minute) and the lines that were not rounds and could not be read; and a warning when no fix was
+written or the first fix is after the record's start (a replay must then start at or after it: the player asks once
+before its first fix). It never prints a position, a place, a time or an id.
+
+A journey with and without the look-ahead (the map is the real server's answer with the replayed journey excluded,
+saved by hand outside the checkout):
+
+    node scripts/replay/drive.mjs --record ~/train-feed-logger/ride/record.json --ladder current --start 30 --minutes 40 --trace sampled \
+      --encoder 19 --encoder-start-ms 2000 --session-expiry 10 --away \
+      --positions ~/train-feed-logger/ride/positions.json --map ~/train-feed-logger/ride/map.json \
+      --out-dir ~/train-feed-logger/ride/runs --name with-lookahead
+
+    node scripts/replay/drive.mjs --record ~/train-feed-logger/ride/record.json --ladder current --start 30 --minutes 40 --trace sampled \
+      --encoder 19 --encoder-start-ms 2000 --session-expiry 10 --away \
+      --positions ~/train-feed-logger/ride/positions.json \
+      --out-dir ~/train-feed-logger/ride/runs --name without-lookahead
+
+The second has the feed but no map: the answer is a map with no journeys, so the player has nowhere to look ahead to.
+Only runs of the same record, player, minutes and options are comparable. Read one with
+`node scripts/replay/analyse.mjs with-lookahead ~/train-feed-logger/ride/runs`.
+
+**The ladder.** A record carries rung codes (1 original, 2 1080p, 3 720p, 4 480p, 5 360p, 6 240p) and no rates, and the
+trace rebuilds a stalled minute from the rate of the rung played, so the run must be told which ladder the viewing played
+on: `--ladder 2026-11-12`, the ladder before the 240p floor of #123 (code 6 was 400 kbit/s of video and 96 of audio, 496
+in all, and is what the bundled record has) or `--ladder current` (code 6 is the floor: 250 and 64, 314 in all; every
+record made after that change). Codes 2 to 5 are the same in both. The original (code 1) is in neither: its rate is the film's own (its average bitrate, or
+5 Mbit/s when unknown), which a record does not carry. The bundled record's trace weighs it as the rig's stand-in film
+(10 Mbit/s and 128 kbit/s of audio, as before); for a run given `--record` a minute that stalled on the original gets no
+figure and is filled from its neighbours, the lower of the two, as a minute with no row is (unless nothing moved, which is 0
+as on every rung); a record in which no minute has a figure at all is refused. A clean minute on it keeps the
+sampled speed, as every clean minute does: the median of the speed samples does not depend on the rung. A 240p minute of 30 s moved and 30 s stalled comes
+out at 268 kbit/s on the first and 170 on the second. The `current` table is read from `Ladder.java` and `Rung.java` by a test, so it cannot
+drift; the `2026-11-12` one is pinned to the figures of the code before #123 (`66cd1232^`). Without `--record` the bundled record keeps its ladder, and `--ladder` is refused.
+
+**What `--record` changes.** The trace, the minute rows the summary sets beside the replay's, and the clock come from
+that record. Its clock is never printed: the summary and the progress line give each moment as an offset from the record's
+start (`+00:30:00`), the heading says `record from outside the checkout`, and the comparison column is headed "the
+record", not "12 Nov". What is the 12 November record's alone is left out of the analysis of such a run, and it says
+so: the six bad spells (`trace.mjs` `SPELLS`, section 3 of `analyse.mjs`) and the 12 November totals. A reading of the
+bad spells of another record would need its own spells worked out from it; none is. The file is checked by
+`loadRecord`: a `startedAt` that is a time and rows of at least five figures; an error never says what was in it.
+
+Results that follow a journey (a run given `--record`, `--positions` or `--map`) are written only under `--out-dir`,
+which `drive.mjs` refuses to take inside a checkout and which `resultsDir` checks again at the write: such a run with no
+`--out-dir` is refused before it starts, and so is a `--record` inside a checkout. The summary and the request log
+depend on the positions (when the player fetched what, minute by minute), so they are kept with them. Never copy them,
+the record, the log, the map or the positions file into the repository, a PR or an issue.
 
 ## The server's one playhead (`--encoder`)
 
@@ -157,14 +217,45 @@ each session:
   So a 4b reading compares runs with and without the bank; it does not take these counts as a fight on their own.
   `stopped` alone is the run stopping for being three minutes ahead of a playhead that moved on in the ordinary way.
 
+- **A session that goes quiet** (`--session-expiry <minutes>`, off by default, needs `--encoder`; the real server's is
+  ten, `cinefilm.transcode.expiry`). The sweep deletes a session with no request for the expiry, its encoder and every
+  segment, and remembers it (`SessionManager.expire` and `remember`); the next request to it, of any kind, rebuilds
+  it under the same id with no encoder run (`revive`, whose reading of the film's file can fail and answer 503: not
+  modelled). A playlist request is then answered as ever. The first segment request starts the encoder at that segment
+  (`ensureReaching` finds the placeholder run stopped) and waits for it up to six seconds counted from its arrival,
+  then 503 with `Retry-After: 1`. The stand-in is brought up to date when a request arrives, not by the sweep, so
+  "quiet for the expiry or more" is judged on arrival; a request to an ended session is a 404 as before. **A dead link counts**: see the next paragraph: a request sent while the trace's rate is 0 reaches the server only when
+  the link is back, so a spell at 0 of ten minutes or more expires the session however often the player retries. The log marks
+  the request that found the session rebuilt with `rebuilt`, and the segment request that restarted the encoder with
+  `restart: 'rebuilt'`; `summary.txt` counts the sessions rebuilt, the restarts after them and those answered 503, and
+  counts the restarts `after a rebuild` among the others. A rebuilt session's playhead is that segment's (the real one's
+  starts at the remembered playhead and moves to the segment at once); the real server keeps at most three live and
+  eight remembered sessions: not modelled (a replay makes one).
+
+**Requests sent into a dead link** (any run with `--encoder`: the server's state, not only the expiry). On a real train
+the uplink is as dead as the downlink, so a request that the player or the bank sends while the trace's rate is 0 does
+not reach the server. In the stand-in it is held and taken up, in the order it was sent, when the rate is above 0 again;
+until then it moves no playhead, restarts no encoder, deletes no segment and counts for no expiry. When it is taken up
+it does all of these, its wait for a segment (up to six seconds, then 503) starts then, and the session is refreshed or
+found expired at that moment. A request whose client gave up first (hls.js's retries and the bank's during a spell) is
+never taken up: it is logged as `aborted` with `deferred` and a `cutMs` from when it was sent, with no `servedMs`, as is one
+still held when the stand-in stops, so the analysis still sees the player asking and giving up all through the spell. A
+request that comes in just after the link returns, before the link's own timer has woken the held ones, does not pass them.
+The request that makes a session, and the one that ends it, are held too (a session asked for in the spell is made when
+the link is back, and one whose client has gone is never made). `/__replay/state` says how many are `held`. A request's log entry keeps the `at`, `ms` and `minute` it was sent at and adds
+`servedMs`, the clock when it was taken up. (4a-1's model took the requests up on arrival: the bank's retry of one segment
+and the player's of another then restarted the encoder back and forth all through a spell, which the real server never
+sees; a run made before this change counts restarts and 503s that a spell did not cause.) A rate above 0, however low, is not dead.
+
 A request's `waitMs` is how long it waited; its `at`, `ms` and `minute` are those of its arrival and its `firstByteMs`, `doneMs` and `cutMs` run from it, so a wait is part of them. The model is brought up to date when a request arrives, so the two-second
 sweep is not modelled (the encoder stops on the first segment past the limit); nor are the lag between rungs, a
-film in several parts, the two-minute idle stop and a session rebuilt after ten minutes of
-quiet. Without `--encoder` none of this is modelled and the log has no `restart`, `deleted` or `waitMs`.
+film in several parts and the two-minute idle stop. Without `--encoder` none of this is modelled and the log has no
+`restart`, `deleted` or `waitMs`.
 
 ## What comes out
 
-In `scripts/replay/out/<name>/`, which git ignores:
+In `scripts/replay/out/<name>/`, which git ignores (or, for a run that follows a journey, in `<--out-dir>/<name>/`, outside
+the checkout: see "Riding a journey"):
 
 - `summary.txt`: for each minute, the link's rate; from the replay, seconds stalled, the quality played, the
   quality being fetched and the seconds buffered (all from the player's own health report); what the stand-in

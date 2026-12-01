@@ -23,7 +23,8 @@ describe('options: what is given', () => {
   test('with nothing given: from minute 0 for 15 minutes on the sampled trace, media padding, the trace\'s own weight', () => {
     assert.deepEqual(options([]), {
       start: 0, minutes: 15, trace: 'sampled', name: 'run-0-15-sampled', tmp: tmpdir(), fill: 'media', wire: WIRE,
-      encoder: null, encoderStartMs: 0, rebuild: false, away: false, positions: null, map: null,
+      encoder: null, encoderStartMs: 0, rebuild: false, away: false, positions: null, map: null, record: null, ladder: '2026-11-12', outDir: null,
+      sessionExpiry: null,
     });
     assert.equal(WIRE, 1.08);
   });
@@ -32,12 +33,14 @@ describe('options: what is given', () => {
     const given = options([
       '--start', '24', '--minutes', '15', '--trace', 'cautious', '--fill', 'null', '--wire', '1.5',
       '--name', 'my.run_2-b', '--tmp', '/some/folder', '--encoder', '19.5', '--encoder-start-ms', '1500', '--rebuild',
-      '--away', '--positions', '/some/positions.json', '--map', '/some/map.json',
+      '--away', '--positions', '/some/positions.json', '--map', '/some/map.json', '--out-dir', join(tmp, 'journeys'),
+      '--session-expiry', '10',
+      '--record', join(tmp, 'a-record.json'), '--ladder', 'current',
     ]);
     assert.deepEqual(given, {
       start: 24, minutes: 15, trace: 'cautious', name: 'my.run_2-b', tmp: '/some/folder', fill: 'null', wire: 1.5,
       encoder: 19.5, encoderStartMs: 1500, rebuild: true, away: true, positions: '/some/positions.json',
-      map: '/some/map.json',
+      map: '/some/map.json', outDir: join(tmp, 'journeys'), sessionExpiry: 10, record: join(tmp, 'a-record.json'), ladder: 'current',
     });
   });
 
@@ -238,7 +241,7 @@ const REPORT = {
 };
 const REQUESTS = [
   { kind: 'api', ms: 100 },
-  { kind: 'session', ms: 200, probeKbps: 2238, startRung: '480p' },
+  { kind: 'session', ms: 200, status: 200, probeKbps: 2238, startRung: '480p' },
   { kind: 'segment', ms: 1000, rung: '480p', aborted: false },
   { kind: 'segment', ms: 2000, rung: '480p', aborted: true },
   { kind: 'segment', ms: 61000, rung: '240p', aborted: false },

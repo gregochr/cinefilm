@@ -8,7 +8,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
-  CAUTIOUS_FACTOR, RECORD_PATH, SPELLS, WIRE, buildTrace, clockOf, loadRecord, rowsByMinute, spellAverage, traces,
+  CAUTIOUS_FACTOR, RECORD_PATH, SPELLS, WIRE, BUNDLED_LADDER, LADDERS, STAND_IN_ORIGINAL_KBPS, buildTrace, clockOf, loadRecord, rowsByMinute, spellAverage, traces,
 } from '../../replay/trace.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -99,9 +99,10 @@ describe('minutes with no figure take the lower neighbour', () => {
     assert.deepEqual(sampled([[0, 500, 4, 60000, 0], [1, 0, 4, 60000, 0]]), [500, 500]);
   });
 
-  test('with none, 0', () => {
-    assert.deepEqual(sampled([[0, 0, 4, 60000, 0]]), [0]);
-    assert.deepEqual(sampled([[0, 0, 4, 60000, 0], [1, 0, 4, 60000, 0]]), [0, 0]);
+  test('with none in the whole record, the record is refused: a trace of zeros would be a dead link it never showed', () => {
+    const message = 'no minute of the record has a figure for the link';
+    assert.throws(() => sampled([[0, 0, 4, 60000, 0]]), { message });
+    assert.throws(() => sampled([[0, 0, 4, 60000, 0], [1, 0, 4, 60000, 0]]), { message });
   });
 
   test('a stalled minute that carried nothing is a figure of 0 and fills nobody else', () => {
@@ -203,5 +204,104 @@ describe('run as a program', () => {
 
   test('prints a dash for a minute the record has no row for', () => {
     assert.equal(lines[144], ' 143   20:19:53     -       -       -          4425     2655');
+  });
+});
+
+describe('the ladders a record may have been played on', () => {
+  const rows = [[0, 1000, 6, 30000, 30000], [1, 1000, 5, 30000, 30000]];
+
+  test('a 240p minute of 30 s moved and 30 s stalled is 268 kbit/s on the 12 November ladder and 170 on the current one', () => {
+    assert.deepEqual(buildTrace(recordOf(rows), { ladder: '2026-11-12' }), [268, 376]);
+    assert.deepEqual(buildTrace(recordOf(rows), { ladder: 'current' }), [170, 376]);
+  });
+
+  test('with no ladder named, the bundled one: the default trace of a record is unchanged', () => {
+    assert.equal(BUNDLED_LADDER, '2026-11-12');
+    assert.deepEqual(buildTrace(recordOf(rows)), buildTrace(recordOf(rows), { ladder: '2026-11-12' }));
+    assert.deepEqual(traces(recordOf(rows)), traces(recordOf(rows), '2026-11-12'));
+    assert.notDeepEqual(traces(recordOf(rows), 'current').sampled, traces(recordOf(rows)).sampled);
+  });
+
+  test('an unknown ladder is refused', () => {
+    assert.throws(() => buildTrace(recordOf(rows), { ladder: 'other' }), { message: 'the ladder must be one of 2026-11-12, current' });
+  });
+
+  test('the 12 November ladder is pinned to what the code was before the 240p floor (66cd1232^), not to today\'s', () => {
+    // Ladder.java then: TOP_1080 5,000,000, TOP_720 2,500,000, TOP_480 1,000,000, TOP_360 600,000, TOP_240 400,000;
+    // Rung.java then: 128,000 of audio, and 96,000 on the 360p and 240p rungs. Video plus audio, in kbit/s.
+    assert.deepEqual({ ...LADDERS['2026-11-12'] }, { 2: 5128, 3: 2628, 4: 1128, 5: 696, 6: 496 });
+  });
+
+  // The current ladder is read from the producing code, so that it cannot drift from it.
+  describe('the current ladder, read from Ladder.java and Rung.java', () => {
+    const java = (name) => readFileSync(join(HERE, '..', '..', '..', 'backend', 'src', 'main', 'java', 'gregochr', 'cinefilm', 'transcode', name), 'utf8');
+    const ladder = java('Ladder.java');
+    const rung = java('Rung.java');
+    const figure = (source, pattern) => {
+      const found = pattern.exec(source);
+      assert.ok(found, `${pattern} is in the source`);
+      return Number(found[1].replaceAll('_', ''));
+    };
+    const top = (name) => figure(ladder, new RegExp(`${name} = new Level\\(Q_\\d+, \\d+, ([\\d_]+)\\)`));
+    const audio = (name) => figure(rung, new RegExp(`(?<![A-Z_])${name} = ([\\d_]+)L?;`));
+    const kbps = (video, audioBps) => (video + audioBps) / 1000;
+
+    test('which audio goes with which rung is Rung.audioBitrate\'s own rule: asserted here, since parsing a method is not reasonable', () => {
+      assert.match(rung, /videoBitrate <= FLOOR_VIDEO_BITRATE\)\s*\{\s*return FLOOR_AUDIO_BITRATE;/);
+      assert.match(rung, /Ladder\.Q_360\.equals\(id\) \|\| Ladder\.Q_240\.equals\(id\) \? LOW_AUDIO_BITRATE : AUDIO_BITRATE/);
+    });
+
+    test('codes 2 to 5 are the 1080p, 720p, 480p and 360p tops with their rungs\' audio', () => {
+      const high = audio('AUDIO_BITRATE');
+      const low = audio('LOW_AUDIO_BITRATE');
+      const expected = { 2: kbps(top('TOP_1080'), high), 3: kbps(top('TOP_720'), high), 4: kbps(top('TOP_480'), high), 5: kbps(top('TOP_360'), low) };
+      for (const [code, rate] of Object.entries(expected)) assert.equal(LADDERS.current[code], rate, `code ${code}`);
+    });
+
+    test('the floor rung of the ladder is built from Rung.FLOOR_VIDEO_BITRATE, which code 6 is read from', () => {
+      assert.match(ladder, /FLOOR_240 = new Level\(Q_240, 240, Rung\.FLOOR_VIDEO_BITRATE\)/);
+      assert.match(ladder, /List<Level> LOWER = List\.of\(TOP_720, TOP_480, TOP_360, FLOOR_240\)/);
+    });
+
+    test('code 6 is the floor, with the floor\'s own audio', () => {
+      assert.equal(LADDERS.current[6], kbps(figure(rung, /FLOOR_VIDEO_BITRATE = ([\d_]+)L?;/), audio('FLOOR_AUDIO_BITRATE')));
+    });
+
+    test('a copied original is the film\'s own rate or 5 Mbit/s when unknown, so no table holds it', () => {
+      assert.match(ladder, /new Rung\(ORIGINAL, sourceHeight, sourceBitrate > 0 \? sourceBitrate : DEFAULT_COPY_BITRATE/);
+      for (const name of Object.keys(LADDERS)) assert.equal(1 in LADDERS[name], false);
+    });
+  });
+
+  describe('the original rung (code 1)', () => {
+    // Minutes 0 and 2 are clean; minute 1 stalled on the original, 30 s moved.
+    const original = [[0, 800, 4, 60000, 0], [1, 1000, 1, 30000, 30000], [2, 2000, 4, 60000, 0]];
+
+    test('the bundled record\'s trace weighs it as the rig\'s own stand-in film: 10,000 kbit/s of video and 128 of audio', () => {
+      assert.equal(STAND_IN_ORIGINAL_KBPS, 10_000 + 128);
+      assert.deepEqual(buildTrace(recordOf(original)), [800, Math.round(0.5 * 10128 * WIRE), 2000]);
+    });
+
+    test('a record from outside has no figure for a stalled minute on it: the lower of its neighbours', () => {
+      assert.deepEqual(buildTrace(recordOf(original), { originalKbps: null }), [800, 800, 2000]);
+      assert.deepEqual(traces(recordOf(original), '2026-11-12', null).sampled, [800, 800, 2000]);
+    });
+
+    test('a clean minute on it keeps the sampled speed either way: the median of the samples does not depend on the rung', () => {
+      const clean = [[0, 1500, 1, 60000, 0]];
+      assert.deepEqual(buildTrace(recordOf(clean), { originalKbps: null }), [1500]);
+      assert.deepEqual(buildTrace(recordOf(clean)), [1500]);
+    });
+
+    test('nothing moved is 0 on the original too, whatever its rate: a dead spell is not replayed at the clean speed before it', () => {
+      assert.deepEqual(buildTrace(recordOf([[0, 0, 1, 0, 60000], [1, 500, 4, 60000, 0]]), { originalKbps: null }), [0, 500]);
+      assert.deepEqual(buildTrace(recordOf([[0, 500, 4, 60000, 0], [1, 0, 1, 0, 60000]]), { originalKbps: null }), [500, 0]);
+    });
+
+    test('a record in which no minute has a figure is refused, with no value in the message', () => {
+      const message = 'no minute of the record has a figure for the link';
+      assert.throws(() => buildTrace(recordOf([[0, 1000, 1, 30000, 30000]]), { originalKbps: null }), { message });
+      assert.throws(() => buildTrace(recordOf([[0, 0, 4, 60000, 0]])), { message });
+    });
   });
 });

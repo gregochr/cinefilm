@@ -24,8 +24,28 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const RECORD_PATH = join(HERE, 'record', 'train-2026-11-12.json');
 /** What the MPEG-TS wrapping adds to a segment's bitrate: the weight of a segment, and of a stalled minute's film. */
 export const WIRE = 1.08;
-// Rung codes in the record -> kbit/s of video plus audio under the old ladder.
-const RUNG_KBPS = { 1: 10128, 2: 5128, 3: 2628, 4: 1128, 5: 696, 6: 496 };
+// Rung codes in the record (`RUNG_CODES` in frontend/src/player/health.js) -> kbit/s of video plus audio, by the ladder the
+// viewing played on. A record names no ladder (it carries the rung codes and ids, no rates), so the caller says which.
+//  - '2026-11-12': the ladder of the bundled record, before the 240p floor of #123 (66cd1232, 12 Nov 23:58): code 6 was
+//    the 240p top rung, 400 kbit/s of video and 96 of audio (Ladder.java's TOP_240, Rung.LOW_AUDIO_BITRATE).
+//  - 'current': the ladder since then: code 6 is the floor, 250 kbit/s of video and 64 of audio (Rung.FLOOR_*).
+// Codes 2 to 5 are the same in both (Ladder.java's TOP_1080, TOP_720, TOP_480 and TOP_360 plus their rungs' audio). The
+// '2026-11-12' figures are pinned to what the code was then; a test reads the Java for 'current' only. Code 1, the copied
+// original, is not in the tables: its rate is the film's own (Ladder.rungs: the file's average bitrate, or 5 Mbit/s when
+// unknown), which a record does not carry. See `originalKbps` below.
+const CODES_2_TO_5 = { 2: 5128, 3: 2628, 4: 1128, 5: 696 };
+export const LADDERS = Object.freeze({
+  '2026-11-12': Object.freeze({ ...CODES_2_TO_5, 6: 496 }),
+  current: Object.freeze({ ...CODES_2_TO_5, 6: 314 }),
+});
+/**
+ * What the original rung weighs in the bundled record's trace: the rig's stand-in film's own source, 10 Mbit/s, plus 128
+ * kbit/s of audio. The bundled record was made on that film's real rate being close to it; for a record from outside it is
+ * not known, and `buildTrace` is given `originalKbps: null`.
+ */
+export const STAND_IN_ORIGINAL_KBPS = 10128;
+/** The ladder of the bundled record. */
+export const BUNDLED_LADDER = '2026-11-12';
 export const CAUTIOUS_FACTOR = 0.6;
 // The six bad spells, as record minutes (first, last).
 export const SPELLS = [[5, 7], [12, 23], [27, 37], [52, 61], [81, 85], [100, 110]];
@@ -33,8 +53,25 @@ export const SPELLS = [[5, 7], [12, 23], [27, 37], [52, 61], [81, 85], [100, 110
 const STALLED_MS = 5000;
 const AWAKE_MS = 50000;
 
+/**
+ * The record in a file (by default the repository's own, of 12 November): its `startedAt` must be a time and
+ * `report.minutes` a list of rows that begin with five numbers. Throws a fixed message, never a value of the file: a
+ * record given with `--record` is a real journey's.
+ */
 export function loadRecord(path = RECORD_PATH) {
-  return JSON.parse(readFileSync(path, 'utf8'));
+  let record;
+  try {
+    record = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    throw new Error('the record cannot be read as JSON');
+  }
+  const rows = record?.report?.minutes;
+  const row = (r) => Array.isArray(r) && r.length >= 5 && Number.isInteger(r[0]) && r[0] >= 0 && r.slice(1, 5).every((v) => v === null || Number.isFinite(v));
+  if (typeof record?.startedAt !== 'string' || !Number.isFinite(Date.parse(record.startedAt))
+    || !Array.isArray(rows) || rows.length === 0 || !rows.every(row)) {
+    throw new Error('the record is not in the shape the replay reads: startedAt and report.minutes');
+  }
+  return record;
 }
 
 /** The record's rows by minute number. */
@@ -43,13 +80,16 @@ export function rowsByMinute(record) {
 }
 
 // One row's figure in kbit/s, or null when it has none ("the lower of the neighbours" then fills it).
-function figureOf(row, cleanFactor) {
+function figureOf(row, cleanFactor, ladder, originalKbps) {
   if (!row) return null;
   const [, kbps, rung, moved, stalled] = row;
   // "What played is what arrived" only holds for a minute the film spent trying to play: one that was mostly
   // paused (minute 111, the stop for the AirPods) is read from its samples like a clean one.
   if (stalled >= STALLED_MS && moved + stalled >= AWAKE_MS) {
-    const wire = (RUNG_KBPS[rung] ?? RUNG_KBPS[5]) * WIRE;
+    if (moved === 0) return 0; // nothing moved means nothing arrived, on whatever rung and whatever its rate
+    const rate = rung === 1 ? originalKbps : (ladder[rung] ?? ladder[5]);
+    if (rate === null) return null; // the original of a film whose rate is not known: filled from the neighbours
+    const wire = rate * WIRE;
     return Math.round((moved / 60000) * wire);
   }
   return kbps > 0 ? Math.round(kbps * cleanFactor) : null;
@@ -68,23 +108,27 @@ function fillGaps(figures) {
   return figures.map((value, n) => {
     if (value !== null) return value;
     const known = [nearest(figures, n - 1, -1), nearest(figures, n + 1, 1)].filter((v) => v !== null);
-    return known.length ? Math.min(...known) : 0;
+    return Math.min(...known);
   });
 }
 
 /** kbit/s for every minute from 0 to the record's last, by the method above. */
-export function buildTrace(record, { cleanFactor = 1 } = {}) {
+export function buildTrace(record, { cleanFactor = 1, ladder = BUNDLED_LADDER, originalKbps = STAND_IN_ORIGINAL_KBPS } = {}) {
+  if (!Object.hasOwn(LADDERS, ladder)) throw new Error(`the ladder must be one of ${Object.keys(LADDERS).join(', ')}`);
+  const rates = LADDERS[ladder];
   const rows = rowsByMinute(record);
   const last = Math.max(...rows.keys());
   const figures = [];
-  for (let n = 0; n <= last; n += 1) figures.push(figureOf(rows.get(n), cleanFactor));
+  for (let n = 0; n <= last; n += 1) figures.push(figureOf(rows.get(n), cleanFactor, rates, originalKbps));
+  // With no minute to fill from, a trace would be a dead link the record never showed.
+  if (figures.every((figure) => figure === null)) throw new Error('no minute of the record has a figure for the link');
   return fillGaps(figures);
 }
 
-export function traces(record = loadRecord()) {
+export function traces(record = loadRecord(), ladder = BUNDLED_LADDER, originalKbps = STAND_IN_ORIGINAL_KBPS) {
   return {
-    sampled: buildTrace(record, { cleanFactor: 1 }),
-    cautious: buildTrace(record, { cleanFactor: CAUTIOUS_FACTOR }),
+    sampled: buildTrace(record, { cleanFactor: 1, ladder, originalKbps }),
+    cautious: buildTrace(record, { cleanFactor: CAUTIOUS_FACTOR, ladder, originalKbps }),
   };
 }
 

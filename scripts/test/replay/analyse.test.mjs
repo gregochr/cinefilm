@@ -734,6 +734,15 @@ describe('analyseRun on a run\'s files', () => {
     assert.ok(lines.includes(`${THIN}24:300/0`), 'minute 24 is named');
   });
 
+  test('a run that followed another record has no 12 November spells or totals, and says so', () => {
+    const heading = 'Replay of record minutes 24 to 24 (+00:24:00 to +00:25:00), sampled trace, record from outside the checkout, media padding';
+    const name = writeRun({ ...good, 'summary.txt': `${heading}\nrest\n` });
+    const lines = analyseRun(name, tmp);
+    assert.deepEqual(lines, describeRun({ name, heading, samples, requests, delivered: [1000], report, record: null, start: 24 }));
+    assert.ok(lines.includes('  not compared: the six spells are the 12 November record\'s, and this run follows another record'));
+    assert.equal(lines.some((line) => line.includes('12 Nov:') || line.startsWith('  minutes ')), false);
+  });
+
   test('a run in which the player started more than one viewing says so in section 1', () => {
     const name = writeRun({ ...good, 'health.json': JSON.stringify({ viewings: 2, final: { report } }) });
     const lines = analyseRun(name, tmp);

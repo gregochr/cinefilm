@@ -10,6 +10,11 @@
 // Java it mirrors): a segment is answered when the encoder has made it, a request far from the playhead restarts the
 // encoder there, and a segment not made within six seconds gets 503. Left out, every segment is there at once.
 //
+// With `sessionExpiryMs` set too, a session that no request has touched for that long is rebuilt as the real server
+// rebuilds one (SessionManager.expire, :550-553, and revive, :587-645): its segments are gone and the encoder is not
+// running, so the next playlist request is answered as usual and the next segment request restarts the encoder at that
+// segment and waits for it, up to six seconds, then 503 (the log says `rebuilt` on both).
+//
 // The link (link.mjs): every API answer, playlist, segment and the speed probe passes through one shared allowance
 // that is refilled at the trace's rate for the current replay minute (nothing at all when it is 0). Not even an
 // answer's headers leave before the allowance lets its first bytes go, and each answer waits the round-trip time
@@ -219,11 +224,12 @@ function methodOf(req) {
 
 // `ctx.arrival` is set for a request that was held before it was answered: its times and its readings run from the
 // moment it arrived, not from the moment the wait ended.
-function startAnswer({ env, req, res, arrival }, spec) {
+function startAnswer({ env, req, res, arrival, rebuilt, servedMs }, spec) {
   const record = {
     at: arrival?.at ?? Date.now(), ms: arrival ? arrival.ms : clockMs(env), minute: arrival ? arrival.minute : minuteNow(env),
     method: methodOf(req), kind: spec.kind,
-    status: spec.status, bytes: spec.size, sent: 0, firstByteMs: null, doneMs: null, aborted: false, ...spec.detail,
+    status: spec.status, bytes: spec.size, sent: 0, firstByteMs: null, doneMs: null, aborted: false,
+    ...(rebuilt ? { rebuilt: true } : {}), ...(servedMs === undefined ? {} : { servedMs }), ...spec.detail,
   };
   env.requests.push(record);
   if (res.destroyed) {
@@ -317,7 +323,7 @@ function replayState({ env, res }) {
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({
     clockMs: clockMs(env), minute: minuteNow(env), kbps: rateBps(env) / 1000, open: env.open,
-    active: env.link.size(), waiting: env.waiting, requests: env.requests.length, reports: env.healthReports.length,
+    active: env.link.size(), waiting: env.waiting, held: env.held.size, requests: env.requests.length, reports: env.healthReports.length,
   }));
 }
 
@@ -379,14 +385,28 @@ function sessionRefusal(body, rungs) {
   return qualityRefusal(body.quality, rungs) ?? probeRefusal(body.probeKbps);
 }
 
+// A session's encoder run, started now at `startSegment` (a new session, or a rebuilt one's first segment request).
+function newPlayhead(env, startSegment) {
+  return createPlayhead({
+    segmentCount: env.segmentCount, segmentMs: env.segmentMs, speed: env.encoderSpeed, now: () => Date.now(),
+    startSegment, startupMs: env.encoderStartMs,
+  });
+}
+
 async function createSession(ctx) {
-  const { env } = ctx;
   const body = await readJson(ctx.req);
   // A body that was cut off makes no session, whatever its first bytes said.
   if (body.tooLarge || body.cut || !isObject(body.value)) {
     refuse(ctx);
     return;
   }
+  // Sent into a dead link, it makes its session only when the link is back (see `holdUntilAlive`).
+  if (deadUplink(ctx.env)) holdUntilAlive(ctx, { kind: 'session' }, () => makeSession(ctx, body));
+  else makeSession(ctx, body);
+}
+
+function makeSession(ctx, body) {
+  const { env } = ctx;
   const refusal = sessionRefusal(body.value, env.rungs) ?? startRefusal(body.value.startMs, env);
   if (refusal) {
     sendJson(ctx, { error: refusal }, { status: 400, kind: 'session' });
@@ -396,11 +416,8 @@ async function createSession(ctx) {
   const probe = body.value.probeKbps ?? null;
   const start = pinned ?? startRung(env.rungs, probe);
   const id = randomUUID();
-  const encoder = env.encoderSpeed === null ? null : createPlayhead({
-    segmentCount: env.segmentCount, segmentMs: env.segmentMs, speed: env.encoderSpeed, now: () => Date.now(),
-    startSegment: Math.floor(startMsOf(body.value.startMs) / env.segmentMs), startupMs: env.encoderStartMs,
-  });
-  env.sessions.set(id, { start, pinned: pinned ? pinned.id : null, encoder });
+  const encoder = env.encoderSpeed === null ? null : newPlayhead(env, Math.floor(startMsOf(body.value.startMs) / env.segmentMs));
+  env.sessions.set(id, { start, pinned: pinned ? pinned.id : null, encoder, lastRequest: Date.now() });
   sendJson(ctx, {
     sessionId: id, masterUrl: `/api/sessions/${id}/master.m3u8`, startRung: start.id,
     renditions: env.rungs.map((r) => ({ id: r.id, height: r.height, bitrate: r.video, copy: r.copy })),
@@ -498,13 +515,21 @@ function sessionSegment(ctx, { session, match, id }) {
   const rung = env.rungs.find((r) => r.id === match[1]);
   const n = Number(match[2]);
   if (!rung || n >= env.segmentCount) return false;
-  if (!session.encoder) {
+  if (env.encoderSpeed === null) {
     sendSegment(ctx, rung, n, {});
     return true;
   }
+  // The wait for the segment counts from now, when the server takes the request up; a request that was sent into a dead
+  // link (`sessionRoute`) keeps the times it was sent at in the log.
   const arrived = Date.now();
-  ctx.arrival = { at: arrived, ms: clockMs(env), minute: minuteNow(env), began: performance.now() };
-  const { restart, deleted } = session.encoder.request(n);
+  ctx.arrival ??= { at: arrived, ms: clockMs(env), minute: minuteNow(env), began: performance.now() };
+  // A rebuilt session has no encoder run until its first segment request: SessionManager.ensureReaching stops the
+  // placeholder run and starts one at this segment (:448-470), so the first request is itself the restart.
+  const rebuilding = session.encoder === null;
+  if (rebuilding) session.encoder = newPlayhead(env, n);
+  const asked = session.encoder.request(n);
+  const restart = rebuilding ? 'rebuilt' : asked.restart;
+  const { deleted } = asked;
   waitForSegment(ctx, {
     encoder: session.encoder, rung, n, arrived, restart, deleted, live: () => env.sessions.get(id) === session,
   });
@@ -517,17 +542,112 @@ const SESSION_ROUTES = [
   { pattern: /^\/([a-z0-9]+)\/seg-(\d+)\.ts$/, handle: sessionSegment },
 ];
 
+// Every request but an end counts as the session's last (SessionManager.require, :411). One that finds the session
+// quiet for the expiry or longer finds it deleted and rebuilt (the sweep, every two seconds, expires it; the model is
+// brought up to date when the request is taken up): its encoder is gone, and the request is logged as `rebuilt`.
+function touch(ctx, session) {
+  const now = Date.now();
+  const { sessionExpiryMs } = ctx.env;
+  if (sessionExpiryMs !== null && now - session.lastRequest >= sessionExpiryMs) {
+    session.encoder = null;
+    ctx.rebuilt = true;
+  }
+  session.lastRequest = now;
+}
+
+// With the server's state modelled (`--encoder`), a request sent while the trace's rate is 0 does not reach the server
+// on a real train, whose uplink is as dead as its downlink. `deadUplink` says whether that is so now; the link is first
+// brought up to date, so that what it has just woken is served before the request in hand, never after it.
+function deadUplink(env) {
+  if (env.encoderSpeed === null || env.t0 === null || env.open) return false;
+  env.link.advance(0);
+  return rateBps(env) === 0;
+}
+
+// What an aborted request's log entry says it was, from words of our own lists: never the address.
+function infoOf(ctx, match) {
+  if (ctx.req.method === 'DELETE') return { kind: 'session-end' };
+  const rest = match[2] ?? '';
+  const rungOf = (id) => ctx.env.rungs.find((r) => r.id === id)?.id;
+  if (/^\/master\.m3u8$/.test(rest)) return { kind: 'master' };
+  const playlist = /^\/([a-z0-9]+)\/index\.m3u8$/.exec(rest);
+  if (playlist) return { kind: 'playlist', rung: rungOf(playlist[1]) };
+  const segment = /^\/([a-z0-9]+)\/seg-(\d+)\.ts$/.exec(rest);
+  if (segment) {
+    const n = Number(segment[2]);
+    return { kind: 'segment', rung: rungOf(segment[1]), segment: n < ctx.env.segmentCount ? n : undefined };
+  }
+  return { kind: 'other' };
+}
+
+// The log entry of a request that was held and never taken up (its client went, or the stand-in stopped): as a request
+// the player cut short is logged, from when it was sent, and with no `servedMs`.
+function abortedRecord(ctx, info) {
+  const a = ctx.arrival;
+  const record = {
+    at: a.at, ms: a.ms, minute: a.minute, method: methodOf(ctx.req), kind: info.kind, status: null, bytes: 0, sent: 0,
+    firstByteMs: null, doneMs: null, aborted: true, cutMs: Math.round(performance.now() - a.began), deferred: true,
+  };
+  if (info.rung !== undefined) record.rung = info.rung;
+  if (info.segment !== undefined) record.segment = info.segment;
+  return record;
+}
+
+// Holds a request that was sent into a dead link and runs `serve` for it when the link is back, in the order they were
+// sent. Until then it moves no playhead, restarts no encoder, makes no session and counts for no expiry. When it is
+// taken up it does all of these and its wait for a segment starts then; its log entry keeps the times it was sent at
+// and adds `servedMs`, the clock when it was taken up. If its client goes first, or the stand-in stops, it is never
+// taken up and is logged as `aborted` with `deferred`.
+function holdUntilAlive(ctx, info, serve) {
+  const { env, res } = ctx;
+  ctx.arrival = { at: Date.now(), ms: clockMs(env), minute: minuteNow(env), began: performance.now() };
+  if (res.destroyed) {
+    env.requests.push(abortedRecord(ctx, info));
+    return;
+  }
+  const entry = { done: false, cancel: () => {}, abandon: null };
+  const leave = () => {
+    if (entry.done) return false;
+    entry.done = true;
+    env.held.delete(entry);
+    res.off('close', entry.abandon);
+    entry.cancel();
+    return true;
+  };
+  entry.abandon = () => {
+    if (leave()) env.requests.push(abortedRecord(ctx, info));
+  };
+  env.held.add(entry);
+  res.once('close', entry.abandon);
+  entry.cancel = env.link.whenAlive(() => {
+    if (!leave()) return;
+    try {
+      ctx.servedMs = clockMs(env);
+      serve();
+    } catch {
+      fail(res); // from the link's timer, nothing above catches it
+    }
+  });
+}
+
 function sessionRoute(ctx, match) {
-  const session = ctx.env.sessions.get(match[1]);
+  const serve = () => serveSession(ctx, match);
+  if (deadUplink(ctx.env)) holdUntilAlive(ctx, infoOf(ctx, match), serve);
+  else serve();
+}
+
+function serveSession(ctx, match) {
   if (ctx.req.method === 'DELETE') {
     ctx.env.sessions.delete(match[1]);
     noContent(ctx, 'session-end');
     return;
   }
+  const session = ctx.env.sessions.get(match[1]);
   if (!session) {
     sendJson(ctx, { error: 'No such session' }, { status: 404 });
     return;
   }
+  touch(ctx, session);
   const rest = match[2] ?? '';
   for (const route of SESSION_ROUTES) {
     const found = route.pattern.exec(rest);
@@ -796,7 +916,9 @@ function listen(server, port) {
  * assumes when it turns a stalled minute's film into kbit/s, so film and trace then weigh the same. `port: 0` takes
  * any free port; the answer says which. `encoderSpeed` (how many times faster than real time the server's encoder
  * runs; null leaves it out) models the server's one playhead per session (playhead.mjs); `encoderStartMs` is the time from an encoder run's start to its first segment (default 0); `waitMaxMs` is how long a
- * request waits for a segment before 503, the server's six seconds unless a test shortens it.
+ * request waits for a segment before 503, the server's six seconds unless a test shortens it. `sessionExpiryMs` (null
+ * leaves it out; needs `encoderSpeed`) is how long a session may go with no request before it is rebuilt (the server's
+ * is ten minutes): see the top of this file.
  *
  * `linkMap` (a link-map answer the player reads whole, see `parseMap`) makes `GET /api/journeys/link-map` answer it,
  * through the link; left out, that route is not there. `feed` (`{ key, cert, path, positions }`: a private key and
@@ -806,7 +928,7 @@ function listen(server, port) {
  */
 export async function startStandIn({
   port, distDir, filmPath, template, trace, startMinute = 0, rttMs = 115, sourceBitrate = 10_000_000, fill = 'media',
-  wire = WIRE, encoderSpeed = null, encoderStartMs = 0, waitMaxMs = WAIT_MAX_MS, linkMap, feed,
+  wire = WIRE, encoderSpeed = null, encoderStartMs = 0, waitMaxMs = WAIT_MAX_MS, linkMap, feed, sessionExpiryMs = null,
 }) {
   if (!validWire(wire)) throw new Error('wire is a number from 1 to 1.5');
   if (encoderSpeed !== null && !(Number.isFinite(encoderSpeed) && encoderSpeed > 0)) {
@@ -814,6 +936,9 @@ export async function startStandIn({
   }
   if (!(Number.isFinite(encoderStartMs) && encoderStartMs >= 0)) throw new Error('encoderStartMs is a number from 0');
   if (!(Number.isFinite(waitMaxMs) && waitMaxMs > 0)) throw new Error('waitMaxMs is a number above 0');
+  if (sessionExpiryMs !== null && !(Number.isFinite(sessionExpiryMs) && sessionExpiryMs > 0 && encoderSpeed !== null)) {
+    throw new Error('sessionExpiryMs is null or a number above 0, and needs encoderSpeed');
+  }
   if (linkMap !== undefined && !Array.isArray(linkMap?.tracks)) throw new Error('linkMap is an answer with a list of tracks');
   if (feed !== undefined && !(typeof feed?.key === 'string' && typeof feed.cert === 'string'
     && typeof feed.path === 'string' && feed.path.startsWith('/') && Array.isArray(feed.positions))) {
@@ -827,8 +952,8 @@ export async function startStandIn({
   const segmentMs = Math.round(template.seconds * 1000);
   const env = {
     rungs, segmentMs, segmentCount: Math.floor(film.editions[0].runtimeMs / segmentMs), film, template, trace,
-    startMinute, rttMs, fill, wire, encoderSpeed, encoderStartMs, waitMaxMs, files, index, t0: null, open: false, link: null, waiting: 0,
-    sessions: new Map(), viewings: new Map(), requests: [], healthReports: [], counter: createByteCounter(),
+    startMinute, rttMs, fill, wire, encoderSpeed, encoderStartMs, waitMaxMs, sessionExpiryMs, files, index, t0: null, open: false, link: null, waiting: 0,
+    sessions: new Map(), held: new Set(), viewings: new Map(), requests: [], healthReports: [], counter: createByteCounter(),
     linkMap, feedAnswers: { fixes: 0, none: 0 }, feedErrors: 0,
   };
   env.link = createLink(() => rateBps(env));
@@ -889,6 +1014,7 @@ export async function startStandIn({
     },
     async stop() {
       clearInterval(ticker);
+      for (const entry of [...env.held]) entry.abandon(); // held and never taken up: logged as cut
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       if (feedServer) {
