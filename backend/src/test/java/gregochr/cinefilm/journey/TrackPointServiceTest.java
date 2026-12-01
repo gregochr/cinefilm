@@ -1,6 +1,9 @@
 package gregochr.cinefilm.journey;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.TestData;
@@ -14,6 +17,7 @@ import gregochr.cinefilm.health.PlaybackHealthRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -108,8 +112,10 @@ class TrackPointServiceTest {
         when(samples.findByJourneyIdOrderByRoundNo(JOURNEY)).thenReturn(rounds);
         when(links.findByJourneyId(JOURNEY)).thenReturn(linked);
         when(health.findAllById(ids)).thenReturn(healths);
-        when(editions.findAllById(healths.stream().map(PlaybackHealth::getEditionId).distinct().toList()))
-            .thenReturn(eds);
+        if (!healths.isEmpty()) {
+            when(editions.findWithFilesByIdIn(healths.stream().map(PlaybackHealth::getEditionId).distinct().toList()))
+                .thenReturn(eds);
+        }
     }
 
     /** One decidable part on a 100 minute film, minutes 0 and 1 as given. */
@@ -406,9 +412,9 @@ class TrackPointServiceTest {
         when(samples.findByJourneyIdOrderByRoundNo(JOURNEY)).thenReturn(List.of(round(1, 90, 5_000)));
         when(links.findByJourneyId(JOURNEY)).thenReturn(List.of(link));
         when(health.findAllById(List.of(10L))).thenReturn(List.of());
-        when(editions.findAllById(List.of())).thenReturn(List.of());
 
         assertThat(service.pointsOf(JOURNEY)).extracting(TrackPoint::state).containsExactly(PointState.BAD);
+        verify(editions, never()).findWithFilesByIdIn(any());
     }
 
     @Test
@@ -432,5 +438,49 @@ class TrackPointServiceTest {
 
         assertThat(stateOfOnlyPoint(List.of(round(1, 90, 5_000)), List.of(part), List.of(edition(5, RUNTIME))))
             .isEqualTo(PointState.BAD);
+    }
+
+    private JourneySample roundOf(long journeyId, JourneySample round) {
+        round.setJourneyId(journeyId);
+        return round;
+    }
+
+    private static JourneyPlayback link(long journeyId, long healthId) {
+        JourneyPlayback link = new JourneyPlayback();
+        link.setJourneyId(journeyId);
+        link.setPlaybackHealthId(healthId);
+        return link;
+    }
+
+    @Test
+    void theBatchedReadGivesEachJourneyItsOwnPoints() {
+        PlaybackHealth good = stored(10, 5, T0, report(0L, 3_000_000L, List.of(GOOD_MINUTE)));
+        PlaybackHealth garbled = stored(11, 5, T0, "not json");
+        List<Long> ids = List.of(1L, 2L, 3L, 4L, 5L);
+        // 1 and 5 watched the same good viewing, 2 none, 3 has no rounds, 4 watched one that is unreadable.
+        when(samples.findByJourneyIdInOrderByJourneyIdAscRoundNoAsc(ids)).thenReturn(List.of(
+            roundOf(1, round(1, 30, 5_000)), roundOf(2, round(1, 30, 5_000)), roundOf(2, round(2, 60, 100)),
+            roundOf(4, round(1, 30, 5_000)), roundOf(5, round(1, 30, 5_000))));
+        when(links.findByJourneyIdIn(ids)).thenReturn(List.of(link(1, 10), link(4, 11), link(5, 10)));
+        when(health.findAllById(List.of(10L, 11L))).thenReturn(List.of(good, garbled));
+        when(editions.findWithFilesByIdIn(List.of(5L))).thenReturn(List.of(edition(5, RUNTIME)));
+
+        Map<Long, List<TrackPoint>> points = service.pointsOfAll(ids);
+
+        assertThat(points.keySet()).containsExactly(1L, 2L, 3L, 4L, 5L);
+        TrackPoint goodPoint = new TrackPoint(0.5 + 1 / 1000.0, -20.0 - 1 / 1000.0, null, null, 0, PointState.GOOD);
+        assertThat(points.get(1L)).containsExactly(goodPoint);
+        assertThat(points.get(5L)).containsExactly(goodPoint);
+        assertThat(points.get(2L)).containsExactly(
+            new TrackPoint(0.5 + 1 / 1000.0, -20.0 - 1 / 1000.0, null, null, 0, PointState.BAD),
+            new TrackPoint(0.5 + 2 / 1000.0, -20.0 - 2 / 1000.0, null, null, 30, PointState.GOOD));
+        assertThat(points.get(3L)).isEmpty();
+        assertThat(points.get(4L)).containsExactly(new TrackPoint(0.5 + 1 / 1000.0, -20.0 - 1 / 1000.0, null, null, 0,
+            PointState.BAD));
+    }
+
+    @Test
+    void theBatchedReadOfNoJourneysIsEmpty() {
+        assertThat(service.pointsOfAll(List.of())).isEmpty();
     }
 }
