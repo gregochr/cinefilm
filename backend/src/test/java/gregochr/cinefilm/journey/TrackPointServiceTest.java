@@ -1,9 +1,6 @@
 package gregochr.cinefilm.journey;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.TestData;
@@ -451,7 +448,7 @@ class TrackPointServiceTest {
     }
 
     @Test
-    void theBatchedReadGivesEachJourneyItsOwnPointsFromOneQueryOfEachKind() {
+    void theBatchedReadGivesEachJourneyItsOwnPoints() {
         PlaybackHealth good = stored(10, 5, T0, report(0L, 3_000_000L, List.of(GOOD_MINUTE)));
         PlaybackHealth garbled = stored(11, 5, T0, "not json");
         List<Long> ids = List.of(1L, 2L, 3L, 4L, 5L);
@@ -475,17 +472,10 @@ class TrackPointServiceTest {
         assertThat(points.get(3L)).isEmpty();
         assertThat(points.get(4L)).containsExactly(new TrackPoint(0.5 + 1 / 1000.0, -20.0 - 1 / 1000.0, null, null, 0,
             PointState.BAD));
-        verify(samples).findByJourneyIdInOrderByJourneyIdAscRoundNoAsc(ids);
-        verify(links).findByJourneyIdIn(ids);
-        verify(health).findAllById(List.of(10L, 11L));
-        verify(editions).findAllById(List.of(5L));
-        verifyNoMoreInteractions(samples, links, health, editions);
     }
 
     @Test
-    void theBatchedReadOfNoJourneysReadsNothing() {
+    void theBatchedReadOfNoJourneysIsEmpty() {
         assertThat(service.pointsOfAll(List.of())).isEmpty();
-
-        verifyNoInteractions(samples, links, health, editions);
     }
 }

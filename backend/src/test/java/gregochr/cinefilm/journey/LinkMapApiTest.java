@@ -9,7 +9,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import gregochr.cinefilm.ApiTestBase;
 import gregochr.cinefilm.health.PlaybackHealth;
 import gregochr.cinefilm.health.PlaybackHealthRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import java.util.List;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +37,10 @@ class LinkMapApiTest extends ApiTestBase {
     private PlaybackHealthRepository playbacks;
     @Autowired
     private TrackPointService trackPoints;
+    @Autowired
+    private EntityManager entityManager;
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
 
     private Long withABadRound;
 
@@ -136,6 +144,38 @@ class LinkMapApiTest extends ApiTestBase {
         assertThat(trackPoints.pointsOfAll(List.of(watchedJourney, unwatched)))
             .containsEntry(watchedJourney, trackPoints.pointsOf(watchedJourney))
             .containsEntry(unwatched, trackPoints.pointsOf(unwatched));
+    }
+
+    /** The statements Hibernate prepares to read the points of these journeys, from a cleared session. */
+    private long statementsToRead(List<Long> journeyIds) {
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean wasEnabled = statistics.isStatisticsEnabled();
+        try {
+            entityManager.flush();
+            entityManager.clear();
+            statistics.setStatisticsEnabled(true);
+            statistics.clear();
+            trackPoints.pointsOfAll(journeyIds);
+            return statistics.getPrepareStatementCount();
+        } finally {
+            statistics.setStatisticsEnabled(wasEnabled);
+            statistics.clear();
+        }
+    }
+
+    @Test
+    void theBatchedReadPreparesTheSameFourStatementsForOneJourneyAsForThree() {
+        Long first = journey(3_000L, 0.7, 100, 5_000, 100);
+        Long second = journey(4_000L, 0.8, 100, 5_000, 100);
+        Long third = journey(5_000L, 0.9, 100, 5_000, 100);
+        watched(first, "00000000-0000-4000-8000-000000000001");
+        watched(second, "00000000-0000-4000-8000-000000000002");
+        watched(third, "00000000-0000-4000-8000-000000000003");
+
+        // The rounds, the links, the viewings and the editions: one each, however many journeys, and no read for
+        // any journey on its own (a lazy load would add one per journey).
+        assertThat(statementsToRead(List.of(first))).isEqualTo(4);
+        assertThat(statementsToRead(List.of(first, second, third))).isEqualTo(4);
     }
 
     @Test
