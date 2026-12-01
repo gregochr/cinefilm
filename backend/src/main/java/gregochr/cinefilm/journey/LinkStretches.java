@@ -28,11 +28,10 @@ import java.util.function.LongConsumer;
  * <p>Duration is the longest any track took through the whole extent, from the joined point just before its run on
  * the extent to the joined point just after it (a crossing: the two points of its segments). A track went through
  * the whole extent only when it has such points and its path between them comes within {@value #OVERLAP_M} m of
- * every point of the extent. With no such track, it is the length of the extent, taken as the sum of the runs' own
- * path lengths plus {@value #OVERLAP_M} m for each run after the first (see {@link #extentLength}: never below the
- * extent, the safe direction), at the slowest speed of
- * {@value #MIN_MOVING_MPS} m/s or more recorded at its points; with no such speed the stretch is left out. Need is
- * the duration x {@value #GROWTH} + {@value #MARGIN_S} s.
+ * every point of the extent. With no such track, it is the length of the whole merged extent (a sampled cover of
+ * its runs' own paths, see {@link #extentLength}) at the slowest speed of {@value #MIN_MOVING_MPS} m/s or more
+ * recorded at its points; with no such speed the stretch is left out. Need is the duration x {@value #GROWTH} +
+ * {@value #MARGIN_S} s.
  *
  * <p>Every "within {@value #OVERLAP_M} m" question goes through a grid of cells over a flat projection, so the work
  * grows with the points near a stretch, not with all points times all stretches. The grid only finds candidates; the
@@ -52,6 +51,16 @@ final class LinkStretches {
     private static final double EPSILON_M = 1e-6;
     private static final double LIMIT_M = OVERLAP_M + EPSILON_M;
     private static final double CELL_M = 400;
+    /** The length of a step of the cover, in metres, and the distance within which a counted step hides another. */
+    private static final double STEP_M = 25;
+    private static final double COVER_M = 100;
+    private static final double COVER_CELL_M = 2 * COVER_M;
+    /** A step's projection may fall this far, in metres, outside the step it is beside (the lines are only flat). */
+    private static final double ALONG_TOLERANCE_M = 0.01;
+    /** A piece covers a step only when the two are within 45 degrees of parallel: |cos| at least this. */
+    private static final double PARALLEL = Math.sqrt(0.5);
+    /** How far from a run a counted piece is looked for to join it by a connector. */
+    private static final double CONNECT_M = OVERLAP_M + 2 * COVER_M;
     /** Steps of the searches along a segment (a third is lost per ternary step, a half per bisection). */
     private static final int SEARCH_STEPS = 60;
     private static final double SECONDS_EPSILON = 1e-6;
@@ -597,19 +606,411 @@ final class LinkStretches {
         return slowest;
     }
 
+    /** The counted pieces of one kind, with a grid over their midpoints and the piece that last covered a step. */
+    private static final class Pieces {
+        private final List<double[]> list = new ArrayList<>();
+        private final Map<Long, IntList> cells = new HashMap<>();
+        private int hint;
+    }
+
+    /** The box, in grid metres, round the midpoints of every counted piece of both kinds. */
+    private static final class Box {
+        private double minX = Double.MAX_VALUE;
+        private double maxX = -Double.MAX_VALUE;
+        private double minY = Double.MAX_VALUE;
+        private double maxY = -Double.MAX_VALUE;
+
+        private void add(double x, double y) {
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+        }
+
+        /** How far the place is outside the box, in grid metres: 0 or less inside it. */
+        private double gap(double x, double y) {
+            return Math.max(Math.max(minX - x, x - maxX), Math.max(minY - y, y - maxY));
+        }
+    }
+
     /**
-     * The length, in metres, of the merged extent, taken as the sum of its runs' own path lengths plus
-     * {@value #OVERLAP_M} m for each run after the first. Merging joined the runs along a tree of one link fewer than
-     * there are runs, each at most {@value #OVERLAP_M} m, and runs that overlap or lie side by side are counted more
-     * than once, so it is never below the extent: the safe direction.
+     * The length, in metres, of the whole merged extent: a sampled cover. Each member run's own path is walked in
+     * steps of {@value #STEP_M} m (exact distances, flat around each point). The longest run is taken first; then,
+     * each time, the next is the first (by id) whose end lies within {@value #COVER_M} m of what is counted, or else
+     * the one whose end lies nearest to it, so that no run is bridged across ground another could cover.
+     *
+     * <p>A step counts only when it is not beside a counted step of an earlier run: both its ends within
+     * {@value #COVER_M} m of that step's segment, each over the segment's length and within 45 degrees of parallel
+     * with it. So a run that carries on past another's end is counted from that end, and two journeys of one line
+     * (scatter well under {@value #COVER_M} m) count once; a run's own steps never hide each other. Where two runs
+     * cross at under 45 degrees the part within {@value #COVER_M} m of both is shared ground and counts once, so
+     * the extent is never below any single run's own path. Every run after the first also has a connector, a
+     * straight line from a point of the run near the counted steps to the nearest of them, which is sampled and
+     * counted too, before the run's own steps. Connectors are checked only against the steps of runs and other
+     * connectors, and never hide a run's own steps; a lone bad point is only its connector. Bends, detours and runs
+     * that touch the others only sideways all count. Parallel runs {@value #COVER_M} m to {@value #OVERLAP_M} m
+     * apart count twice, and their connectors add the width between them: an overstatement, the safe direction.
+     * Steps hidden by others can leave the cover shorter than the ground the runs span, so it is never taken as
+     * less than the largest distance between two points of the runs.
      */
     private double extentLength(int c) {
-        double length = OVERLAP_M * (members.get(c).size() - 1);
-        for (int r : members.get(c)) {
-            Bad run = bad.get(r);
-            length += pathLength(tracks.get(run.track()).subList(run.first(), run.last() + 1));
+        Pieces runs = new Pieces();
+        Pieces links = new Pieces();
+        Box box = new Box();
+        List<Integer> pending = new ArrayList<>(members.get(c));
+        int longest = pending.get(0);
+        for (int r : pending) {
+            if (pathLength(pathOf(r)) > pathLength(pathOf(longest)) + EPSILON_M) {
+                longest = r;
+            }
         }
+        pending.remove(Integer.valueOf(longest));
+        Map<Integer, List<double[]>> stepsOf = new HashMap<>();
+        double length = take(pathOf(longest), stepsOf(longest, stepsOf), runs, links, box);
+        stepsOf.remove(longest);
+        while (!pending.isEmpty()) {
+            int pick = 0;
+            double reach = Double.MAX_VALUE;
+            for (int i = 0; i < pending.size() && reach > COVER_M; i++) {
+                double distance = endDistance(pathOf(pending.get(i)), runs, links);
+                if (distance < reach) {
+                    reach = distance;
+                    pick = i;
+                }
+            }
+            if (reach > COVER_M) {
+                // No run ends beside what is counted: the one with a point or step end nearest to it, looking no
+                // further than the reach of a connector or the best so far. One is always found: every run is
+                // within 300 m of another run; a step hidden by counted ones lies within 100 m of a counted step
+                // that ends within 12.5 m of a step end; so a pick is never over 300 + 100 + 12.5 + 12.5 = 425 m
+                // from what is counted. (Equal distances, none found, would take the lowest id.)
+                reach = Double.MAX_VALUE;
+                for (int i = 0; i < pending.size() && reach > EPSILON_M; i++) {
+                    double distance = stepEndDistance(pathOf(pending.get(i)), stepsOf(pending.get(i), stepsOf),
+                        Math.min(CONNECT_M, reach), runs, links, box);
+                    if (distance < reach) {
+                        reach = distance;
+                        pick = i;
+                    }
+                }
+            }
+            int next = pending.remove(pick);
+            length += take(pathOf(next), stepsOf(next, stepsOf), runs, links, box);
+            stepsOf.remove(next);
+        }
+        return Math.max(length, diameter(c));
+    }
+
+    /**
+     * The largest distance, in metres, between two points of the merged runs (flat around the pair): the extent is
+     * never shorter, though hidden steps can make the cover so. Only the corners of the points' convex hull can be
+     * the farthest pair, so only those are paired.
+     */
+    private double diameter(int c) {
+        List<double[]> points = new ArrayList<>();
+        for (int r : members.get(c)) {
+            Bad member = bad.get(r);
+            for (int i = member.first(); i <= member.last(); i++) {
+                points.add(new double[] {x[member.track()][i], y[member.track()][i], member.track(), i});
+            }
+        }
+        List<double[]> corners = hull(points);
+        double widest = 0;
+        for (int i = 0; i < corners.size(); i++) {
+            TrackPoint a = tracks.get((int) corners.get(i)[2]).get((int) corners.get(i)[3]);
+            for (int j = i + 1; j < corners.size(); j++) {
+                TrackPoint b = tracks.get((int) corners.get(j)[2]).get((int) corners.get(j)[3]);
+                double cosLat = Math.cos(Math.toRadians((a.latitude() + b.latitude()) / 2));
+                widest = Math.max(widest, Math.hypot(east(b, a, cosLat), north(b, a)));
+            }
+        }
+        return widest;
+    }
+
+    /**
+     * The corners of the convex hull of the points ({@code x}, {@code y} first), by Andrew's monotone chain: fewer
+     * than three points are their own hull, and points on a line or repeated are dropped from the corners.
+     */
+    static List<double[]> hull(List<double[]> points) {
+        List<double[]> sorted = points.stream().sorted(Comparator.<double[]>comparingDouble(p -> p[0])
+            .thenComparingDouble(p -> p[1])).toList();
+        if (sorted.size() < 3) {
+            return sorted;
+        }
+        List<double[]> chain = new ArrayList<>();
+        for (double[] p : sorted) {
+            extend(chain, 2, p);
+        }
+        int lower = chain.size() + 1;
+        for (int i = sorted.size() - 2; i >= 0; i--) {
+            extend(chain, lower, sorted.get(i));
+        }
+        chain.remove(chain.size() - 1);
+        return chain;
+    }
+
+    /** Adds the point to the chain after dropping the last corners (past the first {@code keep}) it turns away from. */
+    private static void extend(List<double[]> chain, int keep, double[] p) {
+        while (chain.size() >= keep && turn(chain.get(chain.size() - 2), chain.get(chain.size() - 1), p) <= 0) {
+            chain.remove(chain.size() - 1);
+        }
+        chain.add(p);
+    }
+
+    /** Positive when {@code c} is left of the line from {@code a} to {@code b}. */
+    private static double turn(double[] a, double[] b, double[] c) {
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    }
+
+    /** The steps along the run's path, worked out once. */
+    private List<double[]> stepsOf(int run, Map<Integer, List<double[]>> known) {
+        return known.computeIfAbsent(run,
+            r -> steps(pathOf(r).stream().map(p -> new double[] {p.latitude(), p.longitude()}).toList()));
+    }
+
+    private List<TrackPoint> pathOf(int run) {
+        Bad member = bad.get(run);
+        return tracks.get(member.track()).subList(member.first(), member.last() + 1);
+    }
+
+    /** Counts the run's connector and steps against what is counted, adds them, and returns the metres counted. */
+    private double take(List<TrackPoint> path, List<double[]> own, Pieces runs, Pieces links, Box box) {
+        double length = 0;
+        List<double[]> keptLinks = new ArrayList<>();
+        for (double[] step : steps(connector(path, own, runs, links))) {
+            if (!covered(step, runs, links)) {
+                length += step[4];
+                keptLinks.add(step);
+            }
+        }
+        List<double[]> keptSteps = new ArrayList<>();
+        for (double[] step : own) {
+            if (!covered(step, runs)) {
+                length += step[4];
+                keptSteps.add(step);
+            }
+        }
+        keptLinks.forEach(piece -> add(links, box, piece));
+        keptSteps.forEach(piece -> add(runs, box, piece));
+        add(runs, box, point(path.get(0)));
+        add(runs, box, point(path.get(path.size() - 1)));
         return length;
+    }
+
+    private void add(Pieces pieces, Box box, double[] piece) {
+        int id = pieces.list.size();
+        pieces.list.add(piece);
+        double pieceX = Math.toRadians((piece[1] + piece[3]) / 2) * EARTH_RADIUS_M * cosRef;
+        double pieceY = Math.toRadians((piece[0] + piece[2]) / 2) * EARTH_RADIUS_M;
+        box.add(pieceX, pieceY);
+        forCells(COVER_CELL_M, pieceX, pieceY, pieceX, pieceY,
+            key -> pieces.cells.computeIfAbsent(key, k -> new IntList()).add(id));
+    }
+
+    /** A piece of no length at the point: it is only ever something to be bridged to. */
+    private static double[] point(TrackPoint p) {
+        return new double[] {p.latitude(), p.longitude(), p.latitude(), p.longitude(), 0, 0, 0, 0, 0};
+    }
+
+    /** How far the nearer end of the path is from what is counted: {@link Double#MAX_VALUE} beyond the reach. */
+    private double endDistance(List<TrackPoint> path, Pieces runs, Pieces links) {
+        double distance = Double.MAX_VALUE;
+        for (TrackPoint end : List.of(path.get(0), path.get(path.size() - 1))) {
+            distance = Math.min(distance, nearest(end.latitude(), end.longitude(), CONNECT_M, runs, links)[0]);
+        }
+        return distance;
+    }
+
+    /**
+     * How far the run's first point or nearest step end is from what is counted, looking no further than
+     * {@code cap}: {@link Double#MAX_VALUE} when there is none. It stops at the first within a micrometre.
+     */
+    private double stepEndDistance(List<TrackPoint> path, List<double[]> steps, double cap, Pieces runs,
+                                   Pieces links, Box box) {
+        double distance = nearest(path.get(0).latitude(), path.get(0).longitude(), cap, runs, links)[0];
+        double reach = (cap + STEP_M) * scale;
+        for (int k = 0; k < steps.size() && distance > EPSILON_M; k++) {
+            double x = Math.toRadians(steps.get(k)[3]) * EARTH_RADIUS_M * cosRef;
+            double y = Math.toRadians(steps.get(k)[2]) * EARTH_RADIUS_M;
+            // A step end outside the box round every counted piece, by the reach, has none within the cap.
+            if (box.gap(x, y) <= reach) {
+                distance = Math.min(distance, nearest(steps.get(k)[2], steps.get(k)[3], cap, runs, links)[0]);
+            }
+        }
+        return distance;
+    }
+
+    /**
+     * The straight line from a point of the run near the counted pieces to the nearest point on them, as
+     * {latitude, longitude} pairs; a single point when nothing is counted yet (the first run). The points looked
+     * at are the run's own, then the ends of its steps next to the best of them, or all of them when none of the
+     * points is within reach of a counted piece (a crossing between sparse points). The point chosen is a nearby
+     * one, not always the nearest: the error is a longer connector, the safe direction.
+     */
+    private List<double[]> connector(List<TrackPoint> path, List<double[]> own, Pieces runs, Pieces links) {
+        TrackPoint first = path.get(0);
+        if (runs.list.isEmpty()) {
+            return List.of(new double[] {first.latitude(), first.longitude()});
+        }
+        double[] best = {Double.MAX_VALUE, first.latitude(), first.longitude(), first.latitude(), first.longitude()};
+        int at = -1;
+        for (int i = 0; i < path.size(); i++) {
+            double[] found = nearest(path.get(i).latitude(), path.get(i).longitude(), CONNECT_M, runs, links);
+            if (found[0] < best[0]) {
+                best = new double[] {found[0], found[1], found[2], path.get(i).latitude(), path.get(i).longitude()};
+                at = i;
+            }
+        }
+        int fromStep = 0;
+        int toStep = own.size() - 1;
+        if (at >= 0) {
+            fromStep = (int) Math.floor(pathLength(path.subList(0, Math.max(at - 1, 0) + 1)) / STEP_M);
+            toStep = Math.min(toStep, (int) Math.ceil(pathLength(path.subList(0, Math.min(at + 1, path.size() - 1) + 1))
+                / STEP_M));
+        }
+        for (int k = fromStep; k <= toStep; k++) {
+            double[] found = nearest(own.get(k)[2], own.get(k)[3], CONNECT_M, runs, links);
+            if (found[0] < best[0]) {
+                best = new double[] {found[0], found[1], found[2], own.get(k)[2], own.get(k)[3]};
+            }
+        }
+        return List.of(new double[] {best[3], best[4]}, new double[] {best[1], best[2]});
+    }
+
+    /**
+     * The nearest counted piece to the place: {metres, latitude, longitude of its nearest point}, with
+     * {@link Double#MAX_VALUE} metres when none is within {@code maxRadius}. The search widens until a piece is found
+     * within its radius.
+     */
+    private double[] nearest(double latitude, double longitude, double maxRadius, Pieces... all) {
+        double cosLat = Math.cos(Math.toRadians(latitude));
+        double pointX = Math.toRadians(longitude) * EARTH_RADIUS_M * cosRef;
+        double pointY = Math.toRadians(latitude) * EARTH_RADIUS_M;
+        double[] best = {Double.MAX_VALUE, 0, 0};
+        double radius = Math.min(COVER_M + STEP_M, maxRadius);
+        while (true) {
+            double reach = (radius + STEP_M) * scale;
+            for (Pieces pieces : all) {
+                forCells(COVER_CELL_M, pointX - reach, pointY - reach, pointX + reach, pointY + reach, key -> {
+                    IntList ids = pieces.cells.get(key);
+                    for (int k = 0; ids != null && k < ids.size; k++) {
+                        double[] piece = pieces.list.get(ids.values[k]);
+                        double ax = east(piece[1], longitude, cosLat);
+                        double ay = north(piece[0], latitude);
+                        double dx = east(piece[3], longitude, cosLat) - ax;
+                        double dy = north(piece[2], latitude) - ay;
+                        double length2 = dx * dx + dy * dy;
+                        double along = length2 == 0 ? 0 : Math.min(1, Math.max(0, -(ax * dx + ay * dy) / length2));
+                        double metres = Math.sqrt((ax + along * dx) * (ax + along * dx)
+                            + (ay + along * dy) * (ay + along * dy));
+                        if (metres < best[0]) {
+                            best[0] = metres;
+                            best[1] = piece[0] + along * (piece[2] - piece[0]);
+                            best[2] = piece[1] + along * (piece[3] - piece[1]);
+                        }
+                    }
+                });
+            }
+            if (best[0] <= radius) {
+                return best;
+            }
+            if (radius >= maxRadius) {
+                return new double[] {Double.MAX_VALUE, 0, 0};
+            }
+            radius = Math.min(radius * 2, maxRadius);
+        }
+    }
+
+    /**
+     * The steps along a polyline of {latitude, longitude} pairs: {from latitude, from longitude, to latitude, to
+     * longitude, metres} for each {@value #STEP_M} m, the last the partial remainder.
+     */
+    private static List<double[]> steps(List<double[]> line) {
+        double[] cumulative = new double[line.size()];
+        for (int i = 1; i < line.size(); i++) {
+            double[] to = line.get(i);
+            double[] from = line.get(i - 1);
+            double eastward = east(to[1], from[1], Math.cos(Math.toRadians(to[0])));
+            double northward = north(to[0], from[0]);
+            cumulative[i] = cumulative[i - 1] + Math.sqrt(eastward * eastward + northward * northward);
+        }
+        double total = cumulative[line.size() - 1];
+        List<double[]> steps = new ArrayList<>();
+        double[] start = line.get(0);
+        int segment = 0;
+        double[] cosines = line.stream().mapToDouble(p -> Math.cos(Math.toRadians(p[0]))).toArray();
+        for (int k = 0; k * STEP_M < total; k++) {
+            double from = k * STEP_M;
+            double to = Math.min(total, from + STEP_M);
+            while (segment < line.size() - 2 && cumulative[segment + 1] < to) {
+                segment++;
+            }
+            double along = (to - cumulative[segment]) / Math.max(cumulative[segment + 1] - cumulative[segment], 1e-9);
+            double[] a = line.get(segment);
+            double[] b = line.get(segment + 1);
+            double[] end = {a[0] + along * (b[0] - a[0]), a[1] + along * (b[1] - a[1])};
+            // The cosine of the latitude, taken at the segment's end: the step is a few metres of it.
+            double cosine = cosines[segment + 1];
+            double eastward = east(end[1], start[1], cosine);
+            double northward = north(end[0], start[0]);
+            steps.add(new double[] {start[0], start[1], end[0], end[1], to - from, eastward, northward,
+                Math.sqrt(eastward * eastward + northward * northward), cosine});
+            start = end;
+        }
+        return steps;
+    }
+
+    /**
+     * Whether the step lies beside counted steps: both its ends, each within the cover distance of a counted step's
+     * segment, over its length, and within 45 degrees of parallel with it. The {@code hint} of each kind of pieces
+     * is the piece that last covered an end: the pieces of one run are next to each other, so the pieces round it
+     * are tried before the grid.
+     */
+    private boolean covered(double[] step, Pieces pieces) {
+        return besideCounted(step[0], step[1], step, pieces) && besideCounted(step[2], step[3], step, pieces);
+    }
+
+    private boolean covered(double[] step, Pieces pieces, Pieces more) {
+        return (besideCounted(step[0], step[1], step, pieces) || besideCounted(step[0], step[1], step, more))
+            && (besideCounted(step[2], step[3], step, pieces) || besideCounted(step[2], step[3], step, more));
+    }
+
+    private boolean besideCounted(double latitude, double longitude, double[] step, Pieces pieces) {
+        double cosLat = step[8];
+        for (int id = pieces.hint; id < Math.min(pieces.hint + 3, pieces.list.size()); id++) {
+            if (beside(pieces.list.get(id), latitude, longitude, cosLat, step)) {
+                pieces.hint = id;
+                return true;
+            }
+        }
+        double pointX = Math.toRadians(longitude) * EARTH_RADIUS_M * cosRef;
+        double pointY = Math.toRadians(latitude) * EARTH_RADIUS_M;
+        double reach = (COVER_M + STEP_M) * scale;
+        int[] found = {-1};
+        forCells(COVER_CELL_M, pointX - reach, pointY - reach, pointX + reach, pointY + reach, key -> {
+            IntList ids = pieces.cells.get(key);
+            for (int k = 0; ids != null && found[0] < 0 && k < ids.size; k++) {
+                if (beside(pieces.list.get(ids.values[k]), latitude, longitude, cosLat, step)) {
+                    found[0] = ids.values[k];
+                }
+            }
+        });
+        if (found[0] >= 0) {
+            pieces.hint = found[0];
+        }
+        return found[0] >= 0;
+    }
+
+    private static boolean beside(double[] piece, double latitude, double longitude, double cosLat, double[] step) {
+        double length = piece[7];
+        if (length == 0 || Math.abs(step[5] * piece[5] + step[6] * piece[6]) < PARALLEL * step[7] * length) {
+            return false;
+        }
+        double ax = east(piece[1], longitude, cosLat);
+        double ay = north(piece[0], latitude);
+        double along = -(ax * piece[5] + ay * piece[6]) / length;
+        double across = Math.abs(ax * piece[6] - ay * piece[5]) / length;
+        return along >= -ALONG_TOLERANCE_M && along <= length + ALONG_TOLERANCE_M && across <= COVER_M + EPSILON_M;
     }
 
     private static double pathLength(List<TrackPoint> points) {
@@ -744,6 +1145,14 @@ final class LinkStretches {
             }
         }
         return new double[] {entry, exit};
+    }
+
+    private static double east(double longitude, double originLongitude, double cosLat) {
+        return Math.toRadians(longitude - originLongitude) * EARTH_RADIUS_M * cosLat;
+    }
+
+    private static double north(double latitude, double originLatitude) {
+        return Math.toRadians(latitude - originLatitude) * EARTH_RADIUS_M;
     }
 
     private static double east(TrackPoint q, TrackPoint origin, double cosLat) {

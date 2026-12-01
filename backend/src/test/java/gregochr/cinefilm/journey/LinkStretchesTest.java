@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -17,11 +19,9 @@ import org.junit.jupiter.api.Test;
 class LinkStretchesTest {
 
     private static final double METRES_PER_DEGREE = 6_371_000 * Math.PI / 180;
-
     private static final double SPEED = 50.0;
 
     private static final double EARTH_RADIUS_M = 6_371_000;
-
     private static final double TOLERANCE = 1e-9;
 
     private static TrackPoint pt(double northM, long t, PointState state, Double speed) {
@@ -95,9 +95,8 @@ class LinkStretchesTest {
         List<LinkMap.Stretch> stretches = build(track).get(0).stretches();
 
         assertThat(stretches).hasSize(2);
-        // The two runs are single points 0 m apart: the 300 m added for the second run, at 50 m/s.
-        assertStretch(stretches.get(0), 10, 10, 300.0 / 50 * 1.25 + 60);
-        assertStretch(stretches.get(1), 100, 100, 300.0 / 50 * 1.25 + 60);
+        assertStretch(stretches.get(0), 10, 10, 60);
+        assertStretch(stretches.get(1), 100, 100, 60);
     }
 
     @Test
@@ -136,9 +135,8 @@ class LinkStretchesTest {
         List<LinkMap.Track> merged = build(a, atTheLimit);
         List<LinkMap.Track> apart = build(a, justOver);
 
-        // Merged: neither track went through the whole extent. Its length is the sum of the runs' own paths, a's
-        // 500 m (the lone bad point has none), plus 300 m for the second run: 800 m at the slowest moving speed
-        // inside it (25): 32 s, 100.
+        // Merged: neither track went through the whole extent. Its length is a's 500 m run and the 300 m connector
+        // that bridges to the lone bad point: 800 m at the slowest moving speed inside it (25): 32 s, 100.
         assertThat(merged.get(0).stretches()).hasSize(1);
         assertStretch(merged.get(0).stretches().get(0), 10, 30, 100);
         assertThat(merged.get(1).stretches()).hasSize(1);
@@ -241,9 +239,9 @@ class LinkStretchesTest {
         List<LinkMap.Track> map = build(through, leaves);
 
         // The other run is a spur 400 m east, past the 300 m the first track's path covers, so it did not go through
-        // all of the extent. The sum of the runs' paths, 1,000 m of the line and the spur's 400 m, and 300 m for the
-        // second run: 1,700 m at 50 m/s.
-        assertNear(map.get(0).stretches().get(0), 10, 30, 1700.0 / 50 * 1.25 + 60);
+        // all of the extent. The cover: 1,000 m of the line, and the spur's 400 m, none of it beside the line's
+        // steps, which it crosses at a right angle: 1,400 m at 50 m/s.
+        assertNear(map.get(0).stretches().get(0), 10, 30, 1400.0 / 50 * 1.25 + 60);
     }
 
     @Test
@@ -254,39 +252,74 @@ class LinkStretchesTest {
 
         List<LinkMap.Track> map = build(first, second);
 
-        // The two runs' 1,000 m each and 300 m for the second run, not the 1,000 m of either run: 2,300 m at 50 m/s.
-        assertStretch(map.get(0).stretches().get(0), 0, 20, 2300.0 / 50 * 1.25 + 60);
-        assertStretch(map.get(1).stretches().get(0), 0, 20, 2300.0 / 50 * 1.25 + 60);
+        // The second run starts where the first ends and none of its steps lies beside the first's: all 2,000 m
+        // count, not the 1,000 m of either run, at 50 m/s.
+        assertStretch(map.get(0).stretches().get(0), 0, 20, 2000.0 / 50 * 1.25 + 60);
+        assertStretch(map.get(1).stretches().get(0), 0, 20, 2000.0 / 50 * 1.25 + 60);
     }
 
     @Test
-    void aChainOfOverlappingPartialTracksIsTheSumOfTheirPaths() {
+    void aChainOfOverlappingPartialTracksIsMeasuredOnceAcrossTheWholeExtent() {
         List<TrackPoint> a = List.of(pt(0, 0, BAD, 50.0), pt(500, 10, BAD, 50.0), pt(1000, 20, BAD, 50.0));
         List<TrackPoint> b = List.of(pt(800, 0, BAD, 50.0), pt(1300, 10, BAD, 25.0), pt(1800, 20, BAD, 50.0));
         List<TrackPoint> c = List.of(pt(1600, 0, BAD, 50.0), pt(2100, 10, BAD, 50.0), pt(2600, 20, BAD, 50.0));
 
         List<LinkMap.Track> map = build(a, b, c);
 
-        // The sum of the three 1,000 m runs, the overlaps counted twice (the hull is 2,600 m), and 300 m for each of
-        // the two runs after the first: 3,600 m at the slowest 25 m/s is 144 s: 144 x 1.25 + 60 on every track.
-        assertStretch(map.get(0).stretches().get(0), 0, 20, 240);
-        assertStretch(map.get(1).stretches().get(0), 0, 20, 240);
-        assertStretch(map.get(2).stretches().get(0), 0, 20, 240);
+        // 2,600 m, the overlaps counted once and nothing lost at the carry-ons, at the slowest 25 m/s is 104 s:
+        // 104 x 1.25 + 60 on every track.
+        assertStretch(map.get(0).stretches().get(0), 0, 20, 190);
+        assertStretch(map.get(1).stretches().get(0), 0, 20, 190);
+        assertStretch(map.get(2).stretches().get(0), 0, 20, 190);
     }
 
     @Test
-    void aTrackThatOnlyTouchesTheExtentThroughALaterOneStillHasItsStretch() {
+    void aTrackThatOnlyTouchesTheExtentThroughALaterOneIsStillMeasured() {
         List<TrackPoint> a = List.of(pt(0, 0, BAD, 50.0), pt(500, 10, BAD, 50.0), pt(1000, 20, BAD, 50.0));
         List<TrackPoint> b = List.of(pt(800, 0, BAD, 50.0), pt(1300, 10, BAD, 25.0), pt(1800, 20, BAD, 50.0));
         List<TrackPoint> c = List.of(pt(1600, 0, BAD, 50.0), pt(2100, 10, BAD, 50.0), pt(2600, 20, BAD, 50.0));
 
-        // C is listed before B, which it can only reach through: the merge joins them all, and the sum of the three
-        // runs and 600 m for two more is 3,600 m at 25 m/s on every track.
+        // C is listed before B, which it can only reach through: the runs are taken in along the joins (A, B, C), not
+        // in the order of the tracks, so the same 2,600 m at 25 m/s on every track.
         List<LinkMap.Track> map = build(a, c, b);
 
-        assertStretch(map.get(0).stretches().get(0), 0, 20, 240);
-        assertStretch(map.get(1).stretches().get(0), 0, 20, 240);
-        assertStretch(map.get(2).stretches().get(0), 0, 20, 240);
+        assertStretch(map.get(0).stretches().get(0), 0, 20, 190);
+        assertStretch(map.get(1).stretches().get(0), 0, 20, 190);
+        assertStretch(map.get(2).stretches().get(0), 0, 20, 190);
+    }
+
+    @Test
+    void twoSparseSegmentsThatCrossAreOneStretchWhateverTheDistanceBetweenTheirPoints() {
+        // 40 s between points: every end of one segment is over 300 m from the other, yet they cross.
+        List<TrackPoint> a = List.of(at(0, -1000, 0, BAD), at(0, 1000, 40, BAD));
+        List<TrackPoint> b = List.of(at(-400, -1000, 0, BAD), at(400, 1000, 40, BAD));
+
+        List<LinkMap.Track> map = build(a, b);
+
+        // One stretch per track. The longer segment (2,154.07 m) counts in full. The shorter one crosses it, so its
+        // nearest point is 0 m from it and the connector is nothing. Its own steps count except the 20 (500 m) whose
+        // both ends, from -250 m to 250 m, are within 100 m of the longer one and nearly parallel to it: 1,500 m.
+        // 3,654.07 m at 50 m/s.
+        double need = (Math.hypot(2000, 800) + 1500) / 50 * 1.25 + 60;
+        assertThat(map.get(0).stretches()).hasSize(1);
+        assertThat(map.get(1).stretches()).hasSize(1);
+        assertNear(map.get(0).stretches().get(0), 0, 40, need);
+        assertNear(map.get(1).stretches().get(0), 0, 40, need);
+    }
+
+    @Test
+    void parallelSegmentsAt299MetresAreMergedAndCountedTwiceTheSafeDirectionAndAt301AreNotMerged() {
+        List<TrackPoint> a = List.of(at(0, 0, 0, BAD, 50.0), at(1000, 0, 40, BAD, 50.0));
+
+        List<LinkMap.Track> near = build(a, List.of(at(0, 299, 0, BAD, 20.0), at(1000, 299, 40, BAD, 20.0)));
+        List<LinkMap.Track> apart = build(a, List.of(at(0, 301, 0, BAD, 20.0), at(1000, 301, 40, BAD, 20.0)));
+
+        // Merged: the slowest speed of either, 20 m/s. Over 100 m apart, so both 1,000 m runs count, and the
+        // 299 m connector between them, which runs across them: 2,299 m, an overstatement of the 1,000 m line, in
+        // the safe direction. Apart: 1,000 m at 50 m/s.
+        assertNear(near.get(0).stretches().get(0), 0, 40, 2299.0 / 20 * 1.25 + 60);
+        assertStretch(apart.get(0).stretches().get(0), 0, 40, 1000.0 / 50 * 1.25 + 60);
+        assertStretch(apart.get(1).stretches().get(0), 0, 40, 1000.0 / 20 * 1.25 + 60);
     }
 
     @Test
@@ -296,10 +329,10 @@ class LinkStretchesTest {
 
         List<LinkMap.Track> map = build(eastWest, northSouth);
 
-        // Every point is 1,500 m from the other line, but the segments cross: one stretch. The two 3,000 m paths and
-        // 300 m for the second run, 6,300 m at 50 m/s.
-        assertNear(map.get(0).stretches().get(0), 0, 50, 6300.0 / 50 * 1.25 + 60);
-        assertNear(map.get(1).stretches().get(0), 0, 50, 6300.0 / 50 * 1.25 + 60);
+        // Every point is 1,500 m from the other line, but the segments cross: one stretch. The two 3,000 m paths
+        // cross at a right angle, so none of either is beside the other: 6,000 m at 50 m/s.
+        assertNear(map.get(0).stretches().get(0), 0, 50, 6000.0 / 50 * 1.25 + 60);
+        assertNear(map.get(1).stretches().get(0), 0, 50, 6000.0 / 50 * 1.25 + 60);
         assertThat(map.get(0).stretches()).hasSize(1);
         assertThat(map.get(1).stretches()).hasSize(1);
     }
@@ -540,9 +573,8 @@ class LinkStretchesTest {
         List<TrackPoint> upperBackwards = List.of(pt(2000, 0, BAD), pt(1500, 10, BAD), pt(1000, 20, BAD));
         List<TrackPoint> lowerBackwards = List.of(pt(1000, 0, BAD), pt(500, 10, BAD), pt(0, 20, BAD));
 
-        // Each pair is 2,000 m of path and 300 m for the second run, at 50 m/s whichever comes first and whichever way
-        // a run is read.
-        double need = 2300.0 / 50 * 1.25 + 60;
+        // Each pair is 2,000 m at 50 m/s whichever comes first and whichever way a run is read.
+        double need = 2000.0 / 50 * 1.25 + 60;
         assertStretch(build(upper, lower).get(0).stretches().get(0), 0, 20, need);
         assertStretch(build(lower, upperBackwards).get(1).stretches().get(0), 0, 20, need);
         assertStretch(build(upper, lowerBackwards).get(1).stretches().get(0), 0, 20, need);
@@ -550,30 +582,54 @@ class LinkStretchesTest {
     }
 
     @Test
-    void singleBadPointsHaveNoPathSoTheyAddNoLength() {
+    void runsJoinedAcrossAGapOf300MetresAreMeasuredFromEndToEnd() {
+        List<TrackPoint> a = List.of(pt(0, 0, BAD, 5.0), pt(500, 50, BAD, 5.0), pt(1000, 100, BAD, 5.0));
+        List<TrackPoint> b = List.of(pt(1300, 0, BAD, 5.0), pt(1800, 50, BAD, 5.0), pt(2300, 100, BAD, 5.0));
+
+        List<LinkMap.Track> map = build(a, b);
+
+        // The extent runs 0 m to 2,300 m: each run's 1,000 m and the 300 m connector between them, at 5 m/s, 460 s,
+        // so 635 s.
+        assertStretch(map.get(0).stretches().get(0), 0, 100, 2300.0 / 5 * 1.25 + 60);
+        assertStretch(map.get(1).stretches().get(0), 0, 100, 2300.0 / 5 * 1.25 + 60);
+    }
+
+    @Test
+    void singleBadPointsAreBridgedByTheirConnectorsOneToTheNext() {
         List<TrackPoint> a = List.of(pt(0, 0, BAD), pt(2000, 10, GOOD));
         List<TrackPoint> b = List.of(pt(250, 0, BAD), pt(2250, 10, GOOD));
         List<TrackPoint> c = List.of(pt(500, 0, BAD), pt(2500, 10, GOOD));
 
         List<LinkMap.Track> map = build(a, b, c);
 
-        // 0 m, 250 m and 500 m, each a single point with no path of its own: the two links of up to 300 m that
-        // joined them are the whole length, 600 m at 50 m/s.
-        assertStretch(map.get(0).stretches().get(0), 0, 0, 600.0 / 50 * 1.25 + 60);
-        assertStretch(map.get(2).stretches().get(0), 0, 0, 600.0 / 50 * 1.25 + 60);
+        // 0 m, 250 m and 500 m, each a single point: each connects to the one before, 500 m at 50 m/s.
+        assertStretch(map.get(0).stretches().get(0), 0, 0, 72.5);
+        assertStretch(map.get(2).stretches().get(0), 0, 0, 72.5);
     }
 
     @Test
-    void theFallbackLengthIsNeverBelowTheExtentWhenRunsAreJoinedAcrossGapsOf300Metres() {
-        List<TrackPoint> a = List.of(pt(0, 0, BAD, 5.0), pt(500, 50, BAD, 5.0), pt(1000, 100, BAD, 5.0));
-        List<TrackPoint> b = List.of(pt(1300, 0, BAD, 5.0), pt(1800, 50, BAD, 5.0), pt(2300, 100, BAD, 5.0));
+    void twoPartialTracksRoundABendAreMeasuredAlongTheirPaths() {
+        // The first goes 1,000 m north, then 500 m east round the corner; the second starts 250 m along the east leg
+        // and carries on east to 1,250 m.
+        List<TrackPoint> first = List.of(at(0, 0, 0, BAD), at(1000, 0, 40, BAD), at(1000, 500, 60, BAD));
+        List<TrackPoint> second = List.of(at(1000, 250, 0, BAD), at(1000, 750, 40, BAD), at(1000, 1250, 80, BAD));
 
-        List<LinkMap.Track> map = build(a, b);
+        List<LinkMap.Track> map = build(first, second);
 
-        // The extent runs 0 m to 2,300 m. The runs' own paths are 1,000 m each and the gap between them is 300 m: the
-        // 300 m added for the second run makes 2,300 m at 5 m/s, 460 s, so 635 s: exactly the extent's.
-        assertStretch(map.get(0).stretches().get(0), 0, 100, 2300.0 / 5 * 1.25 + 60);
-        assertStretch(map.get(1).stretches().get(0), 0, 100, 2300.0 / 5 * 1.25 + 60);
+        // 1,500 m for the first; the second's first 10 steps (250 m to 500 m) are beside the first's east leg, its
+        // other 750 m count from the first's end: 2,250 m, not the 1,600 m straight line from start to end.
+        assertNear(map.get(0).stretches().get(0), 0, 60, 2250.0 / 50 * 1.25 + 60);
+        assertNear(map.get(1).stretches().get(0), 0, 80, 2250.0 / 50 * 1.25 + 60);
+    }
+
+    /** Like {@link #path}, every point moved {@code k} times 10 m north and 7 m east, to fall in other grid cells. */
+    private static List<TrackPoint> pathShifted(int k, double... northEast) {
+        double[] moved = northEast.clone();
+        for (int i = 0; i < moved.length; i += 2) {
+            moved[i] += 10.0 * k;
+            moved[i + 1] += 7.0 * k;
+        }
+        return path(moved);
     }
 
     private static List<TrackPoint> path(double... northEast) {
@@ -585,12 +641,55 @@ class LinkStretchesTest {
     }
 
     @Test
+    void aBaseEndingInAStoppedTrainsJitterStillHasTheNextRunsExtensionCounted() {
+        List<TrackPoint> backJitter = path(0, 0, 500, 0, 1000, 0, 1500, 0, 1495, 0);
+        List<TrackPoint> sideJitter = path(0, 0, 500, 0, 1000, 0, 1500, 0, 1500, 10);
+        List<TrackPoint> onward = path(1000, 0, 1500, 0, 2000, 0, 2500, 0);
+
+        // The base is 1,505 m (1,510 m). The onward run's 20 steps up to 1,500 m are beside the base's steps and its
+        // other 1,000 m count: a step is hidden only where both its ends are beside a step that runs nearly the same
+        // way, so the base's last step (south by 5 m, or east by 10 m) hides none of the steps past 1,500 m. 2,505 m
+        // with the 5 m of backing, 2,510 m with the 10 m sideways.
+        assertNear(build(backJitter, onward).get(1).stretches().get(0), 0, 30, 2505.0 / 50 * 1.25 + 60);
+        assertNear(build(sideJitter, onward).get(1).stretches().get(0), 0, 30, 2510.0 / 50 * 1.25 + 60);
+    }
+
+    @Test
+    void aBaseThatTurnsAtItsEndStillHasTheNextRunsExtensionCounted() {
+        List<TrackPoint> turns = path(0, 0, 500, 0, 1000, 0, 1500, 0, 1500, 400);
+        List<TrackPoint> onward = path(1000, 0, 1500, 0, 2000, 0, 2500, 0);
+
+        // The base is 1,900 m (1,500 m north, then 400 m east). The east leg runs across the onward run, so none of
+        // it hides any: the onward run's 20 steps up to 1,500 m are beside the north leg and its other 1,000 m
+        // count, 2,900 m in all, the 2,900 m the two cover.
+        assertNear(build(turns, onward).get(1).stretches().get(0), 0, 30, 2900.0 / 50 * 1.25 + 60);
+    }
+
+    @Test
+    void runsThatTouchTheExtentOnlyThroughAnotherRunStillCount() {
+        List<TrackPoint> a = path(0, 0, 500, 0, 1000, 0, 1500, 0, 2000, 0);
+        List<TrackPoint> b = path(0, 280, 500, 280, 1000, 280, 1500, 280, 2000, 280);
+        List<TrackPoint> c = path(0, 560, 500, 560, 1000, 560, 1500, 560, 2000, 560);
+
+        List<LinkMap.Track> map = build(a, c, b);
+
+        // A and C are 560 m apart (B within 300 m of both): over 100 m from each other, so all three runs count in
+        // full, 2,000 m each, and so do the connectors of B (to A) and of C (to B), 280 m each, which run across
+        // them. 6,560 m at 50 m/s, whatever order the tracks come in. A parallel run 100 to 300 m away counts twice,
+        // and the width between them too: the safe direction.
+        assertNear(map.get(0).stretches().get(0), 0, 40, 6560.0 / 50 * 1.25 + 60);
+        assertNear(map.get(1).stretches().get(0), 0, 40, 6560.0 / 50 * 1.25 + 60);
+        assertNear(map.get(2).stretches().get(0), 0, 40, 6560.0 / 50 * 1.25 + 60);
+    }
+
+    @Test
     void aDetourOffTheLineAddsItsOwnPath() {
         List<TrackPoint> line = path(0, 0, 500, 0, 1000, 0, 1500, 0, 2000, 0);
         List<TrackPoint> detour = path(800, 0, 800, 600, 1200, 600, 1200, 0);
 
-        // The line's 2,000 m, the detour's 1,600 m (600 m out, 400 m along, 600 m back) and 300 m for the second run.
-        assertNear(build(line, detour).get(0).stretches().get(0), 0, 40, 3900.0 / 50 * 1.25 + 60);
+        // The line's 2,000 m, and the detour's 1,600 m (600 m out, 400 m along, 600 m back): its legs run across the
+        // line, so none of them is beside the line's steps.
+        assertNear(build(line, detour).get(0).stretches().get(0), 0, 40, 3600.0 / 50 * 1.25 + 60);
     }
 
     /**
@@ -613,10 +712,11 @@ class LinkStretchesTest {
         // 100 m at 50 m/s is 2 s: 2 x 1.25 + 60. The runs to the east are 80 m wide and merge with each other, not
         // with the first.
         assertNear(map.get(0).stretches().get(0), 0, 10, 62.5);
-        // The four runs to the east are one stretch: 4 x 100 m and three links of 300 m, 1,300 m at 50 m/s.
+        // The four runs to the east are one stretch: the first run's 100 m, the other three lie side by side with it
+        // and add only the 20 m connector each (20 m apart) to the run before: 160 m at 50 m/s.
         for (int i = 1; i <= 4; i++) {
             assertThat(map.get(i).stretches()).hasSize(1);
-            assertNear(map.get(i).stretches().get(0), 0, 10, 1300.0 / 50 * 1.25 + 60);
+            assertNear(map.get(i).stretches().get(0), 0, 10, 160.0 / 50 * 1.25 + 60);
         }
     }
 
@@ -628,6 +728,19 @@ class LinkStretchesTest {
         for (int i = 1; i < map.size(); i++) {
             assertThat(map.get(i).stretches()).isEmpty();
         }
+    }
+
+    @Test
+    void parallelRunsAt50MetresCountOnceAndAt299MetresTwiceWhichIsTheSafeDirection() {
+        List<TrackPoint> a = List.of(at(0, 0, 0, BAD, 50.0), at(1000, 0, 40, BAD, 50.0));
+
+        List<LinkMap.Track> close = build(a, List.of(at(0, 50, 0, BAD, 50.0), at(1000, 50, 40, BAD, 50.0)));
+        List<LinkMap.Track> wide = build(a, List.of(at(0, 299, 0, BAD, 50.0), at(1000, 299, 40, BAD, 50.0)));
+
+        // The line, and the 50 m connector across to the run beside it (which runs across, so it counts): 1,050 m.
+        assertNear(close.get(0).stretches().get(0), 0, 40, 1050.0 / 50 * 1.25 + 60);
+        // 2,299 m: both runs, and the 299 m connector between them.
+        assertNear(wide.get(0).stretches().get(0), 0, 40, 2299.0 / 50 * 1.25 + 60);
     }
 
     @Test
@@ -644,6 +757,639 @@ class LinkStretchesTest {
         // 1,000 m at 50 m/s is 20 s: 20 x 1.25 + 60 on each.
         assertNear(map.get(0).stretches().get(0), 0, 10, 85);
         assertNear(map.get(1).stretches().get(0), 0, 10, 85);
+    }
+
+    /** The need of a track's first stretch is the length at 50 m/s: the metres it was measured as. */
+    private static void assertMetres(List<LinkMap.Track> map, int track, double metres) {
+        assertThat(map.get(track).stretches().get(0).need()).isCloseTo(metres / 50 * 1.25 + 60, within(1e-6));
+    }
+
+    /** A track of a single bad point, and a good one far off so that the track is a track. */
+    private static List<TrackPoint> lone(double northM) {
+        return List.of(at(northM, 0, 0, BAD), at(northM + 5000, 0, 10, GOOD));
+    }
+
+    @Test
+    void aRunThatCarriesOnPastAnother1300MetresOutIsBridgedFromTheEndWithNothingLost() {
+        List<TrackPoint> a = path(0, 0, 500, 0, 1000, 0);
+        List<TrackPoint> b = path(1300, 0, 1800, 0, 2300, 0);
+
+        // The 300 m connector from b's start to a's end, and b's own 1,000 m: 0 to 2,300 m.
+        assertMetres(build(a, b), 0, 2300);
+        assertMetres(build(b, a), 0, 2300);
+    }
+
+    @Test
+    void lonePointsBeyondARunAreBridgedOneToTheNext() {
+        List<TrackPoint> a = path(0, 0, 500, 0, 1000, 0);
+
+        // 0 to 1,600 m: the run's 1,000 m, then 300 m to the point at 1,300 m and 300 m on to the one at 1,600 m.
+        assertMetres(build(a, lone(1300), lone(1600)), 0, 1600);
+    }
+
+    @Test
+    void fiveShortRunsWith290MetreGapsAreMeasuredFromTheFirstToTheLast() {
+        List<List<TrackPoint>> runs = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            runs.add(path(i * 390, 0, i * 390 + 100, 0));
+        }
+
+        // Five runs of 100 m and four connectors of 290 m: 0 to 1,660 m.
+        assertMetres(LinkStretches.build(runs), 0, 1660);
+    }
+
+    @Test
+    void tenLonePoints280MetresApartAreMeasuredFromTheFirstToTheLast() {
+        List<List<TrackPoint>> points = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            points.add(lone(i * 280));
+        }
+
+        assertMetres(LinkStretches.build(points), 0, 2520);
+    }
+
+    @Test
+    void twentyDriftingRunsLoseNothingAtTheirCarryOns() {
+        List<List<TrackPoint>> runs = new ArrayList<>();
+        for (int j = 0; j < 20; j++) {
+            runs.add(path(j * 150, 0, j * 150 + 500, 0, j * 150 + 1000, 0, j * 150 + 1500, 0));
+        }
+
+        List<LinkMap.Track> map = LinkStretches.build(runs);
+
+        // Each run of 1,500 m starts 150 m after the last: 0 to 4,350 m, every step of the carry-ons counted.
+        assertMetres(map, 0, 4350);
+    }
+
+    @Test
+    void tenShortRunsEndToEndAreOneThousandMetresInEitherOrder() {
+        List<List<TrackPoint>> ascending = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            ascending.add(path(i * 100, 0, i * 100 + 100, 0));
+        }
+        List<List<TrackPoint>> descending = new ArrayList<>(ascending);
+        Collections.reverse(descending);
+
+        assertMetres(LinkStretches.build(ascending), 0, 1000);
+        assertMetres(LinkStretches.build(descending), 0, 1000);
+    }
+
+    /** A point north and east, in metres, of the place at the latitude and 20 W; one east offset is a straight line. */
+    private static TrackPoint atLatitude(double latitude, double northM, double eastM, long t) {
+        double lat = latitude + northM / METRES_PER_DEGREE;
+        return new TrackPoint(lat, -20.0 + eastM / (METRES_PER_DEGREE * Math.cos(Math.toRadians(latitude))), 0.0, SPEED,
+            t, BAD);
+    }
+
+    private static List<List<TrackPoint>> pairsBeside(double metres) {
+        return List.of(
+            List.of(atLatitude(0.5, 0, 0, 0), atLatitude(0.5, 1000, 0, 40)),
+            List.of(atLatitude(0.5, 0, metres, 0), atLatitude(0.5, 1000, metres, 40)),
+            List.of(atLatitude(50.0, 0, 0, 0), atLatitude(50.0, 1000, 0, 40)),
+            List.of(atLatitude(50.0, 0, metres, 0), atLatitude(50.0, 1000, metres, 40)));
+    }
+
+    @Test
+    void runs95MetresApartCountOnceAndRuns105CountTwiceAtAnyLatitudeWhateverTheMeanOfAllTheTracks() {
+        List<LinkMap.Track> near = LinkStretches.build(pairsBeside(95));
+        List<LinkMap.Track> wide = LinkStretches.build(pairsBeside(105));
+
+        // The pair at 50 N is 40 percent wider in the grid (centred on the mean latitude), and the pair at 0.5 N
+        // narrower: both are told apart by their own latitude. Once: the line and the connector across (95 m), twice:
+        // both runs and the connector (105 m).
+        assertNear(near.get(0).stretches().get(0), 0, 40, 1095.0 / 50 * 1.25 + 60);
+        assertNear(near.get(2).stretches().get(0), 0, 40, 1095.0 / 50 * 1.25 + 60);
+        assertNear(wide.get(0).stretches().get(0), 0, 40, 2105.0 / 50 * 1.25 + 60);
+        assertNear(wide.get(2).stretches().get(0), 0, 40, 2105.0 / 50 * 1.25 + 60);
+    }
+
+    @Test
+    void runs99MetresApartAt50NorthAreBesideEachOtherWhereverTheyFallInTheSearchGrid() {
+        // A long track at 0.5 N pulls the mean latitude down to 15 N, where a grid metre at 50 N is 1.5 true metres:
+        // 99 m apart there reads as 149 m, beyond the 125 m of the cover distance and a step. A hundred pairs, 1,013 m
+        // apart, fall at a hundred places against the grid's cells; each must still count once.
+        List<List<TrackPoint>> tracks = new ArrayList<>();
+        List<TrackPoint> filler = new ArrayList<>();
+        for (int i = 0; i < 1000; i++) {
+            filler.add(new TrackPoint(0.5 + i * 0.0001, -20.0, 0.0, SPEED, i * 10L, GOOD));
+        }
+        tracks.add(filler);
+        for (int pair = 0; pair < 100; pair++) {
+            double east = pair * 1013.0;
+            tracks.add(List.of(atLatitude(50.0, 0, east, 0), atLatitude(50.0, 1000, east, 40)));
+            tracks.add(List.of(atLatitude(50.0, 0, east + 99, 0), atLatitude(50.0, 1000, east + 99, 40)));
+        }
+
+        List<LinkMap.Track> map = LinkStretches.build(tracks);
+
+        for (int pair = 0; pair < 100; pair++) {
+            assertNear(map.get(1 + 2 * pair).stretches().get(0), 0, 40, 1099.0 / 50 * 1.25 + 60);
+        }
+    }
+
+    /** Like {@link #assertMetres}, for positions given east and north: flat distances differ a few parts in 10^9. */
+    private static void assertMetresNear(List<LinkMap.Track> map, int track, double metres) {
+        assertThat(map.get(track).stretches().get(0).need()).isCloseTo(metres / 50 * 1.25 + 60, within(1e-3));
+    }
+
+    /** The distance between two points, flat around the second. */
+    private static double metres(TrackPoint from, TrackPoint to) {
+        double north = Math.toRadians(to.latitude() - from.latitude()) * 6_371_000;
+        double east = Math.toRadians(to.longitude() - from.longitude()) * 6_371_000
+            * Math.cos(Math.toRadians(to.latitude()));
+        return Math.hypot(east, north);
+    }
+
+    /** A run of points from a place north, of a length, one every so many metres, a set distance east. */
+    private static List<TrackPoint> run(double from, double length, double spacing, double east) {
+        List<TrackPoint> points = new ArrayList<>();
+        int parts = Math.max(1, (int) Math.ceil(length / spacing));
+        for (int i = 0; i <= parts; i++) {
+            points.add(at(from + length * i / parts, east, i * 10L, BAD));
+        }
+        return points;
+    }
+
+    @Test
+    void aSidewaysLastFixDoesNotHideTheRunThatCarriesOnPastIt() {
+        for (int sideways : new int[] {20, 40, 80}) {
+            List<TrackPoint> a = path(0, 0, 1000, 0, 2000, 0, 2000, sideways);
+            List<TrackPoint> c = path(2000, 0, 2300, 0, 2600, 0);
+
+            // The fix across the line is a piece that runs across it, so it hides none of the run on to 2,600 m:
+            // 2,000 m, the sideways metres, and the run's 600 m.
+            assertMetres(build(a, c), 0, 2600 + sideways);
+        }
+    }
+
+    @Test
+    void aLonePointAndARunBesideTheLineAreBridgedAndNeverLeftShort() {
+        List<TrackPoint> a = run(1000, 2000, 500, 0);
+        List<TrackPoint> c = run(0, 880, 440, -15);
+        List<TrackPoint> lone = List.of(at(999, -30, 0, BAD), at(100_998, -30, 1000, GOOD));
+
+        // Without the lone point: the line's 2,000 m, the run's 880 m, and the connector from the run's end to the
+        // line's start, 120 m north and 15 m east.
+        assertMetresNear(build(a, c), 0, 2000 + 880 + Math.hypot(120, 15));
+        // With it: the connector of the point (30.02 m, across the line) and the run's, from its end to that
+        // connector's nearest point. The truth, 3,000 m, is never undercut.
+        double toConnector = distanceToSegment(880, -15, 999, -30, 1000, 0);
+        assertMetresNear(build(a, lone, c), 0, 2000 + Math.hypot(1, 30) + 880 + toConnector);
+    }
+
+    /** Metres from the point (n, e) to the segment (n1, e1) to (n2, e2), in a flat plane. */
+    private static double distanceToSegment(double n, double e, double n1, double e1, double n2, double e2) {
+        double along = Math.max(0, Math.min(1, ((n - n1) * (n2 - n1) + (e - e1) * (e2 - e1))
+            / ((n2 - n1) * (n2 - n1) + (e2 - e1) * (e2 - e1))));
+        return Math.hypot(n - (n1 + along * (n2 - n1)), e - (e1 + along * (e2 - e1)));
+    }
+
+    @Test
+    void aCarryOnStepThatStartsBesideTheEndOfAnotherIsCountedWhole() {
+        List<TrackPoint> a = path(0, 0, 500, 0, 1000, 0);
+        List<TrackPoint> b = path(987.5, 0, 1097.5, 0);
+
+        // The run's first step, 987.5 m to 1,012.5 m, starts beside the first run's last step but ends past it: it
+        // counts whole, 12.5 m of it twice. 1,000 m and 110 m, not the 1,097.5 m between the two ends.
+        assertMetres(build(a, b), 0, 1110);
+    }
+
+    @Test
+    void fiveRunsEachCarryingOnFromTheLastAreOverstatedByAStepAtEachJunctionAndNoMore() {
+        List<List<TrackPoint>> runs = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            runs.add(path(i * 187.5, 0, i * 187.5 + 200, 0));
+        }
+
+        // The line from 0 m to 950 m, five runs of 200 m, each starting 12.5 m before the last ends: the junction
+        // step counts whole, 12.5 m twice, at each of the four junctions.
+        assertMetres(LinkStretches.build(runs), 0, 1000);
+    }
+
+    @Test
+    void aSecondJourneyOverTheSameBendIsHiddenWhole() {
+        List<TrackPoint> first = path(0, 0, 1000, 0, 1000, 500);
+        List<TrackPoint> second = path(0, 0, 1000, 0, 1000, 500);
+
+        // 1,000 m north and 500 m east: the second journey's steps, across the corner too, are each beside a step of
+        // the first running the same way.
+        assertMetres(build(first, second), 0, 1500);
+    }
+
+    @Test
+    void aShortRunCrossingALongOneAtItsMiddleIsConnectedFromItsNearestPointNotItsEnd() {
+        List<TrackPoint> eastWest = path(0, -1500, 0, 0, 0, 1500);
+        List<TrackPoint> northSouth = path(-1000, 0, 1000, 0);
+
+        // Its points are 1,000 m from the line, but its steps cross it: the connector is nothing and the two lines'
+        // 3,000 m and 2,000 m are all there is, 5,000 m, not the 5,700 m a connector from its end gives.
+        assertMetres(build(eastWest, northSouth), 0, 5000);
+        assertMetres(build(northSouth, eastWest), 0, 5000);
+    }
+
+    /** A point round a bend of the radius: {@code angle} radians along, heading north to begin with. */
+    private static TrackPoint onCurve(double radius, double angle, long t) {
+        return at(radius * Math.sin(angle), radius * (1 - Math.cos(angle)), t, BAD);
+    }
+
+    @Test
+    void runsAreTakenInAlongTheirJoinsNotInTheOrderOfTheTracks() {
+        double radius = 400;
+        List<TrackPoint> a = new ArrayList<>();
+        for (int i = 0; i <= 40; i++) {
+            a.add(onCurve(radius, Math.PI / 2 * i / 40 * 0.9, i * 5L));
+        }
+        List<TrackPoint> b = new ArrayList<>();
+        for (int i = 0; i <= 20; i++) {
+            b.add(onCurve(radius, Math.PI / 2 * 0.9 + Math.PI / 2 * i / 40 * 0.6, i * 5L));
+        }
+        List<TrackPoint> c = new ArrayList<>();
+        for (int i = 0; i <= 20; i++) {
+            c.add(onCurve(radius, Math.PI / 2 * 1.2 + 0.4 + Math.PI / 2 * i / 40 * 0.8, i * 5L));
+        }
+
+        // Listed A, C, B. A is the longest; B carries on from its end and C lies 160 m beyond B's, joined to B and not
+        // to A. Taken in A, B, C: the three arcs as polylines and the 160 m between B's end and C's start. (Taken in
+        // the order listed, C would be bridged to A's end across B's length, and B hidden beside both: 1,154.35 m.)
+        double expected = 0;
+        for (List<TrackPoint> arc : List.of(a, b, c)) {
+            for (int i = 1; i < arc.size(); i++) {
+                expected += metres(arc.get(i - 1), arc.get(i));
+            }
+        }
+        expected += metres(b.get(b.size() - 1), c.get(0));
+        assertMetresNear(build(a, c, b), 0, expected);
+        assertThat(expected).isBetween(1164.2, 1164.21);
+    }
+
+    @Test
+    void aConnectorNeverHidesTheRealPathOfARunThatBowsAcrossTheGapItBridges() {
+        List<TrackPoint> a = path(-2000, 0, -1000, 0, 0, 0);
+        List<TrackPoint> b = path(290, 0, 1000, 0);
+        List<TrackPoint> c = path(0, 0, 145, 95, 290, 0);
+
+        // The line 2,000 m, the bow 2 x hypot(145, 95) = 346.70 m, and the run on from 290 m, 710 m: 3,056.70 m,
+        // whichever order the tracks are listed in (the bow, not a straight 290 m link, is the ground between).
+        double expected = 2000 + 2 * Math.hypot(145, 95) + 710;
+        assertMetresNear(build(a, b, c), 0, expected);
+        assertMetresNear(build(a, c, b), 0, expected);
+    }
+
+    /** A run of the length through the point, {@code degrees} east of north. */
+    private static List<TrackPoint> angled(double centreNorth, double degrees, double half) {
+        double radians = Math.toRadians(degrees);
+        return List.of(at(centreNorth - half * Math.cos(radians), -half * Math.sin(radians), 0, BAD),
+            at(centreNorth + half * Math.cos(radians), half * Math.sin(radians), 20, BAD));
+    }
+
+    @Test
+    void aRunCrossingAnotherAt44DegreesSharesGroundOnceAndAt46DegreesIsCountedInFull() {
+        List<TrackPoint> line = path(0, 0, 1000, 0, 2000, 0);
+
+        // A 1,000 m run through the middle of the 2,000 m line. At 44 degrees its steps within 100 m of the line and
+        // nearly parallel to it hide: 10 steps (250 m) from -125 m to 125 m about the crossing, so 750 m count, 2,750
+        // m in all. At 46 degrees none are parallel enough: 1,000 m and 2,000 m, 3,000 m.
+        assertMetresNear(build(line, angled(1000, 44, 500)), 0, 2750);
+        assertMetresNear(build(line, angled(1000, 46, 500)), 0, 3000);
+    }
+
+    @Test
+    void aRunsBridgeReachesAStretch380MetresAwayThatOnlyAnotherRunTouches() {
+        List<TrackPoint> line = path(0, 0, 500, 0, 1000, 0);
+        List<TrackPoint> beside = path(0, 90, 1000, 90);
+        List<TrackPoint> far = path(400, 380, 600, 380);
+
+        // The run 90 m beside the line is hidden by it (and costs its 90 m connector); the one 290 m beyond that is
+        // 380 m from the line, past a 300 m reach but within 500 m: its 380 m connector and its 200 m count.
+        assertMetresNear(build(line, beside, far), 0, 1000 + 90 + 380 + 200);
+    }
+
+    @Test
+    void aShortRunCrossingALongOneBetweenItsPointsIsConnectedAtTheCrossingNotAtItsNearestPoint() {
+        List<TrackPoint> eastWest = List.of(at(0, -2500, 0, BAD), at(0, 0, 20, BAD), at(0, 2500, 40, BAD));
+        List<TrackPoint> northSouth = List.of(at(-1500, 0, 0, BAD), at(-400, 0, 20, BAD), at(400, 0, 40, BAD));
+
+        // The run's points are 1,500 m, 400 m and 400 m from the line; it crosses between the second and the third.
+        // The step ends round its best point include the crossing: no connector. 5,000 m and 1,900 m.
+        assertMetresNear(build(eastWest, northSouth), 0, 6900);
+    }
+
+    @Test
+    void manyScatteredRunsAroundALineAreNeverMeasuredShorterThanTheirFarthestPoints() {
+        Random random = new Random(42);
+        int beyondTheLine = 0;
+        for (int scenario = 0; scenario < 400; scenario++) {
+            List<List<TrackPoint>> tracks = new ArrayList<>();
+            List<double[]> places = new ArrayList<>();
+            tracks.add(List.of(at(0, 0, 0, BAD), at(1000, 0, 20, BAD)));
+            int others = 2 + random.nextInt(3);
+            for (int k = 0; k < others; k++) {
+                int points = 1 + random.nextInt(3);
+                double north = 600 + random.nextInt(1200);
+                double east = random.nextInt(240) - 120;
+                List<TrackPoint> run = new ArrayList<>();
+                for (int i = 0; i < points; i++) {
+                    double[] place = {north + i * (20 + random.nextInt(250)), east + random.nextInt(120) - 60};
+                    places.add(place);
+                    run.add(at(place[0], place[1], i * 10L, BAD));
+                }
+                if (points == 1) {
+                    run.add(at(north + 90_000, east, 1000, GOOD));
+                }
+                tracks.add(run);
+            }
+            places.add(new double[] {0, 0});
+            places.add(new double[] {1000, 0});
+
+            // The runs that share the line's stretch (they share its need) all lie in it: it is at least as long as
+            // the distance between its two farthest points, whatever the order in which the runs are counted.
+            List<LinkMap.Track> map = LinkStretches.build(tracks);
+            double need = map.get(0).stretches().get(0).need();
+            double farthest = 0;
+            for (double[] one : places) {
+                for (double[] other : places) {
+                    farthest = Math.max(farthest, Math.hypot(one[0] - other[0], one[1] - other[1]));
+                }
+            }
+            boolean allMerged = true;
+            for (LinkMap.Track track : map) {
+                allMerged &= track.stretches().size() == 1 && track.stretches().get(0).need() == need;
+            }
+            if (allMerged) {
+                assertThat((need - 60) / 1.25 * 50).isGreaterThanOrEqualTo(farthest - 1e-6);
+                beyondTheLine += farthest > 1000 ? 1 : 0;
+            }
+        }
+        // Enough scenarios were merged into one stretch reaching beyond the line for the check to have teeth.
+        assertThat(beyondTheLine).isGreaterThan(50);
+    }
+
+    @Test
+    void runsWhoseHiddenStepsLeaveTheCoverShortAreNeverMeasuredUnderTheirFarthestPoints() {
+        // The cover of these three runs is 200 m (the two short ones are beside the long one and their connectors
+        // are nothing), yet their ends (0, -99) and (200, 99) are hypot(200, 198) = 281.42 m apart.
+        List<TrackPoint> long200 = List.of(at(0, 0, 0, BAD, 5.0), at(200, 0, 10, BAD, 5.0));
+        List<TrackPoint> left = List.of(at(100, 0, 0, BAD, 5.0), at(0, -99, 10, BAD, 5.0));
+        List<TrackPoint> right = List.of(at(100, 0, 0, BAD, 5.0), at(200, 99, 10, BAD, 5.0));
+
+        List<LinkMap.Track> map = build(long200, left, right);
+
+        // 281.42 m at 5 m/s is 56.28 s: 56.28 x 1.25 + 60 = 130.36, not the 200 m of 110.
+        double need = Math.hypot(200, 198) / 5 * 1.25 + 60;
+        for (LinkMap.Track track : map) {
+            assertNear(track.stretches().get(0), 0, 10, need);
+        }
+    }
+
+    @Test
+    void aBentRunLongerThanItsFarthestPointsKeepsItsOwnLength() {
+        List<TrackPoint> bent = List.of(at(0, 0, 0, BAD), at(1000, 0, 20, BAD), at(1000, 1000, 40, BAD));
+
+        // 2,000 m along the bend at 50 m/s, not the 1,414 m between its ends: 40 s, 110.
+        assertNear(build(bent).get(0).stretches().get(0), 0, 40, 110);
+    }
+
+    @Test
+    void collinearRepeatedAndSinglePointsHaveTheirOwnDiameter() {
+        List<TrackPoint> line = List.of(at(0, 0, 0, BAD), at(0, 500, 10, BAD), at(0, 1000, 20, BAD),
+            at(0, 1500, 30, BAD));
+
+        // Collinear, and repeated by a second track: 1,500 m at 50 m/s is 30 s, 97.5; a lone point has none: 60.
+        assertNear(build(line, line).get(0).stretches().get(0), 0, 30, 97.5);
+        assertNear(build(List.of(at(0, 0, 0, BAD), at(5000, 0, 10, GOOD))).get(0).stretches().get(0), 0, 0, 60);
+    }
+
+    @Test
+    void theHullKeepsOnlyTheCornersOfTheConvexOutline() {
+        double[] a = {0, 0};
+        double[] b = {4, 0};
+        double[] c = {4, 4};
+        double[] d = {0, 4};
+
+        assertThat(LinkStretches.hull(List.of(new double[] {2, 2}, c, a, new double[] {2, 0}, d, b, a)))
+            .containsExactly(a, b, c, d);
+        assertThat(LinkStretches.hull(List.of(a, new double[] {1, 1}, new double[] {2, 2}, new double[] {3, 3})))
+            .containsExactly(a, new double[] {3, 3});
+        assertThat(LinkStretches.hull(List.of(a, a, a))).hasSize(2).allMatch(p -> p[0] == 0 && p[1] == 0);
+        assertThat(LinkStretches.hull(List.of(a))).containsExactly(a);
+        assertThat(LinkStretches.hull(List.of(b, a))).containsExactly(a, b);
+    }
+
+    @Test
+    void manyTightRunsAreNeverMeasuredShorterThanTheirFarthestPoints() {
+        Random random = new Random(7);
+        int checked = 0;
+        for (int scenario = 0; scenario < 400; scenario++) {
+            List<List<TrackPoint>> tracks = new ArrayList<>();
+            List<double[]> places = new ArrayList<>();
+            for (int k = 0; k < 3; k++) {
+                double[] first = {random.nextInt(300), random.nextInt(300)};
+                double[] second = {random.nextInt(300), random.nextInt(300)};
+                places.add(first);
+                places.add(second);
+                tracks.add(List.of(at(first[0], first[1], 0, BAD, 5.0), at(second[0], second[1], 10, BAD, 5.0)));
+            }
+            List<LinkMap.Track> map = LinkStretches.build(tracks);
+            double farthest = 0;
+            for (double[] one : places) {
+                for (double[] other : places) {
+                    farthest = Math.max(farthest, Math.hypot(one[0] - other[0], one[1] - other[1]));
+                }
+            }
+            double need = map.get(0).stretches().get(0).need();
+            boolean oneStretch = map.stream().allMatch(t -> t.stretches().size() == 1
+                && t.stretches().get(0).need() == need);
+            if (oneStretch) {
+                checked++;
+                assertThat((need - 60) / 1.25 * 5).isGreaterThanOrEqualTo(farthest - 1e-3);
+            }
+        }
+        assertThat(checked).isGreaterThan(300);
+    }
+
+    /** Like {@link #assertMetresNear}, for a figure that holds to within {@code tolerance} metres. */
+    private static void assertMetresAbout(List<LinkMap.Track> map, int track, double metres, double tolerance) {
+        assertThat((map.get(track).stretches().get(0).need() - 60) / 1.25 * 50)
+            .isCloseTo(metres, within(tolerance));
+    }
+
+    @Test
+    void aRunThatBridgesTwoFarOnesIsTakenInFirstWhateverTheOrderOfTheTracks() {
+        for (int k = 0; k < 40; k++) {
+            assertBridgeWhereverItFalls(k);
+        }
+    }
+
+    private void assertBridgeWhereverItFalls(int k) {
+        List<TrackPoint> line = pathShifted(k, 0, 0, 0, 3000);
+        List<TrackPoint> across = pathShifted(k, 700, 1500, -700, 1500);
+        List<TrackPoint> beyond = pathShifted(k, 600, 1700, 600, 2500);
+        List<TrackPoint> further = pathShifted(k, 600, 2700, 600, 2900);
+
+        // The run across crosses the line (the ends of both others are 600 m or 700 m from it), so it is taken in
+        // first: the line 3,000 m, the run across 1,400 m, then the 200 m from its end to the next run, which is
+        // 800 m, and so on: 5,400 m, and 200 m + 200 m more for the one beyond that. Never the 5,200 m of a run
+        // taken in first with no way back to the line.
+        assertMetresNear(build(line, across, beyond), 0, 5400);
+        assertMetresNear(build(line, beyond, across), 0, 5400);
+        assertMetresNear(build(line, across, beyond, further), 0, 5800);
+        assertMetresNear(build(line, beyond, further, across), 0, 5800);
+    }
+
+    @Test
+    void aBridgeJustWithin600MetresOfTheLineIsTakenInBeforeTheRunsBeyondIt() {
+        List<TrackPoint> line = path(0, 0, 0, 3000);
+        List<TrackPoint> across = path(600, 1500, -600, 1500);
+        List<TrackPoint> beyond = path(600, 1700, 600, 2500);
+
+        // Line 3,000 m, the run across 1,200 m, the 200 m from its end to the run beyond and its 800 m: 5,200 m.
+        assertMetresNear(build(line, beyond, across), 0, 5200);
+        assertMetresNear(build(line, across, beyond), 0, 5200);
+    }
+
+    @Test
+    void aRunOnAnEarlierConnectorLineIsCountedInFullAndItsOwnConnectorIsNothing() {
+        List<TrackPoint> line = path(0, 0, 0, 2000);
+        List<TrackPoint> up = path(80, 1000, 1080, 1000);
+        List<TrackPoint> forward = path(10, 1000, 60, 1000);
+        List<TrackPoint> backward = path(60, 1000, 10, 1000);
+
+        // The run up starts 80 m off the line: its connector (80 m) runs along the line of the 50 m run, which is
+        // not hidden by it, and is joined to it by a connector of nothing: 2,000 + 80 + 1,000 + 50 = 3,130 m,
+        // whichever way the short run is read.
+        assertMetresNear(build(line, up, forward), 0, 3130);
+        assertMetresNear(build(line, up, backward), 0, 3130);
+    }
+
+    @Test
+    void aConnectorBesideAnEarlierConnectorIsHiddenAndRunsAreTakenInByTheirNearerEndFirstByIdWithin100Metres() {
+        List<TrackPoint> line = path(0, 0, 0, 2000);
+        List<TrackPoint> up = path(99, 1000, 1099, 1000);
+        List<TrackPoint> upBackwards = path(1099, 1000, 99, 1000);
+        List<TrackPoint> beside = path(90, 1095, 90, 1595);
+
+        // The run up (99 m off the line) is taken in first, though the run beside is nearer (90 m): the first by id
+        // that ends within 100 m. Its connector counts (99 m), the run beside the line is hidden by the line, and
+        // its connector, 95 m beside the earlier one and running the same way, is hidden by that: 2,000 + 99 +
+        // 1,000 = 3,099 m. Reading the run up from its other end changes nothing.
+        assertMetresNear(build(line, up, beside), 0, 3099);
+        assertMetresNear(build(line, upBackwards, beside), 0, 3099);
+    }
+
+    @Test
+    void aBridgingStepEndFarFromEveryPointOfARunIsFoundAndTheNearestPointWinsWhenOneIsWithin500Metres() {
+        for (int k = 0; k < 40; k++) {
+            assertCrossingWhereverItFalls(k);
+        }
+    }
+
+    private void assertCrossingWhereverItFalls(int k) {
+        List<TrackPoint> line = pathShifted(k, 0, -1000, 0, 4000);
+        List<TrackPoint> far = pathShifted(k, 600, 1500, 1200, 2500, -700, 2600);
+        List<TrackPoint> near = pathShifted(k, 450, 1500, 1200, 2500, -700, 2600);
+
+        // The run's points are all over 500 m from the line, but its second segment crosses it: the connector is
+        // from the step end nearest the crossing (7.14 m off it), not from a point (600 m). 5,000 m and 3,068.82 m.
+        assertMetresAbout(build(line, far), 0, 5000 + Math.hypot(600, 1000) + Math.hypot(1900, 100) + 7.14, 0.5);
+        // Its first point is 450 m from the line, within 500 m: the connector is from there, 450 m, and the crossing
+        // further on is not looked for. 5,000 m, 3,152.63 m and 450 m.
+        assertMetresAbout(build(line, near), 0, 5000 + Math.hypot(750, 1000) + Math.hypot(1900, 100) + 450, 0.5);
+    }
+
+    @Test
+    void parallelRunsExactly100MetresApartCountOnceAndAt101TwiceWhichPinsTheCoverDistance() {
+        List<TrackPoint> line = List.of(at(0, 0, 0, BAD), at(1000, 0, 40, BAD));
+
+        // The run 100 m beside the line is within the cover distance, so it is hidden: the line's 1,000 m and the
+        // 100 m connector across to it, 1,100 m. At 101 m it is not: 1,000 m, 1,000 m and a 101 m connector.
+        assertMetresNear(build(line, List.of(at(0, 100, 0, BAD), at(1000, 100, 40, BAD))), 0, 1100);
+        assertMetresNear(build(line, List.of(at(0, 101, 0, BAD), at(1000, 101, 40, BAD))), 0, 2101);
+    }
+
+    @Test
+    void theRunWithTheNearestStepEndIsTakenInFirstEvenWhenAnotherHasANearerFirstPoint() {
+        for (int k = 0; k < 40; k++) {
+            // The line runs south, so the last piece added to the search box is at its south end.
+            List<TrackPoint> line = pathShifted(k, 3000, 0, 0, 0);
+            List<TrackPoint> across = pathShifted(k, 1500, -700, 1500, 700);
+            List<TrackPoint> beside = pathShifted(k, 1380, 250, 1380, 900);
+
+            // No run ends within 100 m of the line. The run across has no point within 500 m of it, but a step end
+            // on it (0 m), so it is taken in first: 3,000 m and 1,400 m, then the run beside it, 120 m from the
+            // run across and not 250 m from the line, whose connector is 120 m: 3,000 + 1,400 + 120 + 650 = 5,170 m.
+            // Taken in first, the run beside would be bridged to the line (250 m): 5,300 m.
+            assertMetresNear(build(line, beside, across), 0, 5170);
+            assertMetresNear(build(line, across, beside), 0, 5170);
+        }
+    }
+
+    @Test
+    void theNearestApproachOfARunDecidesWhichIsTakenInFirstWhetherItIsAtTheFirstPointOrTheLast() {
+        for (int k = 0; k < 40; k++) {
+            List<TrackPoint> line = pathShifted(k, 0, 0, 0, 3000);
+            List<TrackPoint> other = pathShifted(k, 203, 1150, 203, 1750);
+            List<TrackPoint> awayFromIt = pathShifted(k, 200, 1000, 705, 1000);
+            List<TrackPoint> towardIt = pathShifted(k, 705, 1000, 200, 1000);
+
+            // No run ends within 100 m of the line: the run that starts (or ends) 200 m from it is nearer than the
+            // other (203 m), so it is taken in first, and the other is bridged to it, 150 m, not to the line (203 m):
+            // 3,000 + 200 + 505 + 150 + 600 = 4,455 m. Taken in the other order it would be 4,458 m. The nearest
+            // point is the first point or the last, never a step end (the next is 25 m further, or 5 m further for
+            // the last step end of a run 505 m long, whose step ends fall at 5 m past each 25 m).
+            assertMetresNear(build(line, other, awayFromIt), 0, 4455);
+            assertMetresNear(build(line, other, towardIt), 0, 4455);
+        }
+    }
+
+    @Test
+    void aRunNearestToTheLineAtAStepEndFarBeyondItsFirstOnesIsFoundWhereverItIs() {
+        for (int k = 0; k < 40; k++) {
+            List<TrackPoint> line = pathShifted(k, 0, 0, 0, 3000);
+            List<TrackPoint> crossing = pathShifted(k, 150, 1000, -150, 1000);
+            List<TrackPoint> doubling = pathShifted(k, 200, 1030, 50, 1030, 200, 1030);
+
+            // The run across the line has a step end on it (0 m) after step ends at 125 m and 100 m; the run that
+            // goes down to 50 m and back has 50 m. The first is taken in first, though the second is listed first:
+            // 3,000 m, 300 m, and then 100 m of the second (50 m of each end, the rest beside the first run, its
+            // connector hidden by the line): 3,400 m, not the 3,550 m of the second taken in first.
+            assertMetresNear(build(line, crossing, doubling), 0, 3400);
+            assertMetresNear(build(line, doubling, crossing), 0, 3400);
+        }
+    }
+
+    @Test
+    void theRunNearestAtAStepEndIsTakenInBeforeOneWhoseEndsAreNearerButWhichIsFartherAtItsNearestEnd() {
+        for (int k = 0; k < 40; k++) {
+            List<TrackPoint> line = pathShifted(k, 0, 0, 0, 3000);
+            List<TrackPoint> dips = pathShifted(k, 300, 1000, 200, 1100, 300, 1200);
+            List<TrackPoint> beyond = pathShifted(k, 260, 1350, 260, 1950);
+
+            // Neither run has a point within 100 m of the line, and the run beyond has the nearer end (260 m, not
+            // 300 m); but the run that dips to 200 m is nearer by a step end, so it is taken in first: the reach
+            // of the pick is more than the 125 m of a run ending nearly beside the line. 3,000 m, the dip's 2 x
+            // hypot(100, 100), a 200 m connector, the run beyond's 600 m and its 155.24 m connector to the dip.
+            double expected = 3000 + 2 * Math.hypot(100, 100) + 200 + 600 + Math.hypot(40, 150);
+            assertMetresNear(build(line, beyond, dips), 0, expected);
+            assertMetresNear(build(line, dips, beyond), 0, expected);
+        }
+    }
+
+    @Test
+    void aRunNearestAtAStepEndBetween300And500MetresIsStillTakenInFirst() {
+        for (int k = 0; k < 40; k++) {
+            List<TrackPoint> line = pathShifted(k, 0, 0, 0, 3000);
+            List<TrackPoint> dips = pathShifted(k, 395, 1000, 295, 1100, 395, 1200);
+            List<TrackPoint> beyond = pathShifted(k, 350, 1350, 350, 1950);
+
+            // The run beyond has the nearer end (350 m, not 395 m); the dip is nearer by a step end (301.07 m, its
+            // point at 295 m falling between two step ends), more than the 300 m the runs merge within but less
+            // than the 500 m reach of the pick: it is taken in first. 3,000 m, a 295 m connector, the dip's
+            // 2 x hypot(100, 100), the run beyond's 600 m and its connector to the dip, hypot(45, 150) = 156.60 m:
+            // 4,334.45 m. Taken in the other order it would be 4,389.45 m.
+            double expected = 3000 + 295 + 2 * Math.hypot(100, 100) + Math.hypot(45, 150) + 600;
+            assertMetresNear(build(line, beyond, dips), 0, expected);
+            assertMetresNear(build(line, dips, beyond), 0, expected);
+        }
     }
 
     /** A vertical extent, 600 m north from (0, 0), of two bad points that start it: none went through it. */
@@ -956,10 +1702,10 @@ class LinkStretchesTest {
         List<LinkMap.Track> map = build(eastRun(), alongside, lone);
 
         // The track is 100 m from the run but 390 m from the bad point (290 m north of the run): not through, so the
-        // runs' 2,000 m and 300 m for the point's run, at 50 m/s: 46 s, not the track's 55 s (128.75).
-        assertStretch(map.get(0).stretches().get(0), 0, 40, 117.5);
-        assertStretch(map.get(1).stretches().get(0), 10, 40, 117.5);
-        assertStretch(map.get(2).stretches().get(0), 0, 0, 117.5);
+        // run's 2,000 m and the 290 m connector to the point, at 50 m/s: 45.8 s, not the track's 55 s (128.75).
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 117.25);
+        assertStretch(map.get(1).stretches().get(0), 10, 40, 117.25);
+        assertStretch(map.get(2).stretches().get(0), 0, 0, 117.25);
     }
 
     private static TrackPoint geo(double latitude, double longitude, long t, PointState state) {
