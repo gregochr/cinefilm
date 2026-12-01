@@ -88,7 +88,9 @@ Both threshold fixes (`fix/bank-rung-at-f` and that branch) stay unpushed. This 
    touch are merged into one:
    - start: the earliest start;
    - end: the latest end;
-   - need: the largest of each member's `F − (start_i − start)`.
+   - need: the largest of each member's `F + (start_i − start)`. The merged interval is dead from its start, so a
+     member starting `start_i − start` seconds later needs that much more film at the merged start: it is played
+     before the member's own stretch begins.
 
    A begun stretch has start 0, and its need is `F − elapsed`, where elapsed is the stretch's track duration less
    its seconds to the end. So inside a stretch, film ahead is still required for what is left of it.
@@ -105,9 +107,12 @@ Both threshold fixes (`fix/bank-rung-at-f` and that branch) stay unpushed. This 
    `R` is the least film ahead that still meets every stretch if from then on the player does the best it can.
    Far from any stretch, `R` is 0.
 
-4. **Safe rung: one minute ahead, not to the stretch.** Rung c is **safe** when film ahead after `H` = 60 s at c is
-   at least `R(now + H)`. (`H` is the step gate's minute: the shortest time the player holds a rung once it climbs
-   to it.)
+4. **Safe rung: one minute ahead, not to the stretch.** Rung c is **safe** when, at every moment of the next `H`
+   = 60 s at c, the projected film ahead is at least `R` at that moment, not only at the end of the minute. A
+   stretch that begins and ends inside the minute would otherwise be passed over: playback could run out during it
+   while the end point looked fine. (`H` is the step gate's minute: the shortest time the player holds a rung once
+   it climbs to it.) The projection is piecewise linear, so the test needs only its corners: now, each stretch's
+   start and end inside the minute, each point where growth stops at the limit, and `now + H`.
    - In the projection, film already buffered above c's limit drains at 1 s per second with no fetch until it is
      below the limit. Growth stops at the limit. Inside a merged stretch the projection is dead (no growth),
      whatever the rung.
@@ -225,6 +230,10 @@ Each PR leaves the player working: no PR breaks a caller another PR fixes.
 
    Tests, by hand arithmetic:
    - one stretch at, just under and just over the need;
+   - overlapping stretches with different starts (e.g. `[0, 100]` and `[90, 190]`, each F 185: the merged need is
+     275, not 185 − 90);
+   - a stretch that starts and ends inside the minute, with the end point safe but playback running out during it
+     (unsafe);
    - two stretches whose gap cannot refill;
    - duplicate stretches from two tracks merged (not counted twice);
    - a stretch an hour away that asks nothing of the rung;
