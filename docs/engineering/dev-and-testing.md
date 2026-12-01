@@ -337,10 +337,11 @@ Network panel open (filter `link-map`), and the Elements panel to watch for the 
    runs: with the film direct-playing, or on Safari's native player, nothing is asked, as there is no engine to
    hand an input to). Once the latency measurement ends (a second or so), one `train-feed-frame` appears, then goes
    (the answer is null, off the train). No `link-map` request, ever: the map is asked for only after a feed answer
-   that parses. Until a fix has parsed nothing repeats: one ask per trigger. (On a train, after the first parsed
-   fix, the asks go on every 30 s whatever an answer is; the tests cover that.)
-3. **A network change**: set Offline, then the 150 ms profile again: one more frame
-   per `online` or `offline` event, never two at once.
+   that parses. Away from a train, a `train-feed-frame` appears every 30 s for 10 minutes from the first ask after
+   playback starts or the network changes, then stops. (On a train, after the first parsed fix, the asks go on
+   every 30 s whatever an answer is; the tests cover that.)
+3. **A network change**: set Offline, then the 150 ms profile again: a frame
+   at once, then every 30 s for a fresh 10 minutes, never two at once.
    An Admin Stop or a switch to direct play ends the asking until an engine is back.
 4. Leave the player (Back): no frame is left in the page and no timer keeps asking.
 

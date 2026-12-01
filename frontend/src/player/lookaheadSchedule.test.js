@@ -3,6 +3,7 @@ import { feedText, inputAtStart, northTrack } from '../test/lookaheadFixtures.js
 import {
   ASK_EVERY_MS,
   FEED_ENGINE_EVERY_MS,
+  FIRST_FIX_WINDOW_MS,
   createLookaheadSchedule,
 } from './lookaheadSchedule.js';
 
@@ -42,6 +43,17 @@ function build({ honour = true, maps = [[northTrack()]], attached = true } = {})
   if (attached) schedule.attach(engine);
   return { schedule, ask, asks, loadMap, mapCalls, engine };
 }
+
+// Answers null to each ask in turn until no further ask comes; returns how many asks were made in all.
+const drain = async (asks) => {
+  for (let i = 0; i < 100; i += 1) {
+    const made = asks.length;
+    await answer(asks[made - 1], null);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    if (asks.length === made) return made;
+  }
+  throw new Error('never stopped');
+};
 
 const answer = async (entry, text) => {
   entry.resolve(text);
@@ -87,28 +99,27 @@ describe('when it asks', () => {
     ['null', () => null],
     ['text that is not a fix', () => 'cb({"latitude":"oops"});'],
     ['text that is not text', () => 42],
-  ])('stops the cycle after %s and asks again only on a trigger', async (_name, value) => {
-    const { schedule, ask, asks } = build();
-    const engine = engineOf();
-    schedule.attach(engine);
+  ])('retries after %s before any fix, exactly 30 s later', async (_name, value) => {
+    const { schedule, ask, asks, engine } = build();
     schedule.begin();
     await answer(asks[0], value());
-    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 5);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS - 1);
     expect(ask).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(engine.bankInput).not.toHaveBeenCalled(); // nothing was known, so nothing is handed over
-    schedule.trigger();
+    await vi.advanceTimersByTimeAsync(1);
     expect(ask).toHaveBeenCalledTimes(2);
+    expect(engine.bankInput).not.toHaveBeenCalled(); // nothing was known, so nothing is handed over
   });
 
-  it('treats a rejected ask as no answer', async () => {
+  it('treats a rejected ask as no answer and retries it the same way', async () => {
     const { schedule, ask, asks } = build();
     schedule.begin();
     asks[0].reject(new Error('refused'));
     await settle();
-    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 2);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS - 1);
     expect(ask).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 
   it('asks on a trigger at once, and the 30 s count starts again from that answer', async () => {
@@ -508,23 +519,25 @@ describe('once the train is known', () => {
     expect(ask).toHaveBeenCalledTimes(3);
   });
 
-  it('still ends the cycle at a null when no fix has parsed in this playback', async () => {
+  it('retries a null while no fix has parsed in this playback, as the first-fix window allows', async () => {
     const { schedule, ask, asks } = build();
     schedule.begin();
     await answer(asks[0], null);
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 3);
-    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledTimes(2); // the second ask is in flight, unanswered
+    expect(asks).toHaveLength(2);
   });
 
-  it('forgets that a fix parsed when the playback begins again', async () => {
-    const { schedule, ask, asks } = build();
+  it('forgets that a fix parsed when the playback begins again: the new playback gets only its window', async () => {
+    const { schedule, asks } = build();
     schedule.begin();
     await answer(asks[0], feedText());
     schedule.stop();
     schedule.begin();
-    await answer(asks[1], null);
-    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 3);
-    expect(ask).toHaveBeenCalledTimes(2);
+    const rebuilt = engineOf();
+    schedule.attach(rebuilt); // no fix yet in this playback: nothing is handed over
+    expect(await drain(asks)).toBe(1 + FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
+    expect(rebuilt.bankInput).not.toHaveBeenCalled();
   });
 });
 
@@ -717,6 +730,155 @@ describe('only with an engine that can take the input', () => {
     schedule.detach(engineOf());
     schedule.detach(null);
     await answer(asks[0], feedText());
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('before the first fix: the 10-minute window', () => {
+  // Answers each ask with null as it is made; returns when the schedule is next idle.
+  const nullUntil = async (asks, count) => {
+    while (asks.length < count) {
+      await answer(asks[asks.length - 1], null);
+      await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    }
+  };
+
+  it('retries every 30 s while the next ask stays inside the window, the last one exactly at 10 minutes', async () => {
+    const { schedule, ask, asks } = build();
+    schedule.begin();
+    await settle();
+    const lastAsk = FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1; // at 0, 30 s, ..., 600 s
+    await nullUntil(asks, lastAsk);
+    expect(ask).toHaveBeenCalledTimes(lastAsk);
+  });
+
+  it('makes the ask at 10:00 and no ask after it', async () => {
+    const { schedule, ask, asks } = build();
+    schedule.begin();
+    const t0 = Date.now();
+    await nullUntil(asks, FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
+    expect(Date.now() - t0).toBe(FIRST_FIX_WINDOW_MS);
+    await answer(asks[asks.length - 1], null); // the answer at 10:00: 10:30 would be outside
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 10);
+    expect(ask).toHaveBeenCalledTimes(FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
+  });
+
+  it('retries at 10:00 from an answer at 9:30, and not from one 1 ms later', async () => {
+    const early = build();
+    early.schedule.begin();
+    await vi.advanceTimersByTimeAsync(FIRST_FIX_WINDOW_MS - ASK_EVERY_MS);
+    await answer(early.asks[0], null); // answered at 9:30: the next ask, at 10:00, is inside
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    expect(early.ask).toHaveBeenCalledTimes(2);
+
+    const late = build();
+    late.schedule.begin();
+    await vi.advanceTimersByTimeAsync(FIRST_FIX_WINDOW_MS - ASK_EVERY_MS + 1);
+    await answer(late.asks[0], null); // answered at 9:30.001: the next would be at 10:00.001, outside
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 3);
+    expect(late.ask).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('goes on with the ordinary cycle past 10 minutes once a fix has parsed inside the window', async () => {
+    const { schedule, ask, asks } = build();
+    schedule.begin();
+    await nullUntil(asks, 5);
+    await answer(asks[4], feedText());
+    for (let i = 0; i < FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 5; i += 1) {
+      await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+      await answer(asks[asks.length - 1], null);
+    }
+    expect(ask.mock.calls.length).toBe(5 + FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 5);
+  });
+
+  it('opens a fresh window on a trigger after the first had run out', async () => {
+    const { schedule, ask, asks } = build();
+    schedule.begin();
+    const first = await drain(asks);
+    expect(first).toBe(FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
+    schedule.trigger();
+    expect(ask).toHaveBeenCalledTimes(first + 1);
+    expect((await drain(asks)) - first).toBe(FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
+  });
+
+  it('opens the window at the first ask after a begin with no engine, not at the begin', async () => {
+    const { schedule, asks } = build({ attached: false });
+    schedule.begin();
+    await vi.advanceTimersByTimeAsync(12 * 60_000);
+    schedule.attach(engineOf());
+    expect(await drain(asks)).toBe(FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1); // 12:00 to 22:00, nothing after
+  });
+
+  it('opens a fresh window at the attach that follows a trigger made while no engine was attached', async () => {
+    const { schedule, asks, engine } = build();
+    schedule.begin();
+    const first = await drain(asks);
+    schedule.detach(engine);
+    await vi.advanceTimersByTimeAsync(12 * 60_000);
+    schedule.trigger(); // no engine: nothing is asked, but the next ask opens a window
+    expect(asks).toHaveLength(first);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    schedule.attach(engineOf());
+    expect((await drain(asks)) - first).toBe(FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1); // 12:05 to 22:05
+  });
+
+  it('opens the window at the re-ask of a trigger that came while an ask was in flight at 9:45', async () => {
+    const { schedule, asks } = build();
+    schedule.begin();
+    await vi.advanceTimersByTimeAsync(FIRST_FIX_WINDOW_MS - 15_000); // the first ask is still unanswered
+    schedule.trigger(); // aborts it; the re-ask follows once it has settled
+    await settle();
+    expect(asks).toHaveLength(2);
+    expect(await drain(asks)).toBe(1 + FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1); // 9:45 to 19:45, nothing after
+  });
+
+  it('does not restart the window on an attach after a rebuild with no trigger: it asks once', async () => {
+    const { schedule, ask, asks } = build();
+    schedule.begin();
+    await nullUntil(asks, FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
+    await answer(asks[asks.length - 1], null);
+    const before = ask.mock.calls.length;
+    schedule.attach(engineOf());
+    expect(ask).toHaveBeenCalledTimes(before + 1);
+    await answer(asks[asks.length - 1], null);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 3);
+    expect(ask).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it('clears a pending retry on a detach and on a stop, and asks nothing afterwards', async () => {
+    const detached = build();
+    detached.schedule.begin();
+    await answer(detached.asks[0], null);
+    expect(vi.getTimerCount()).toBe(1);
+    detached.schedule.detach(detached.engine);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 3);
+    expect(detached.ask).toHaveBeenCalledTimes(1);
+
+    const stopped = build();
+    stopped.schedule.begin();
+    await answer(stopped.asks[0], null);
+    stopped.schedule.stop();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 3);
+    expect(stopped.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats an ask that throws as it starts as null and retries it', async () => {
+    const asks = [];
+    const ask = vi.fn(() => {
+      if (asks.push(1) === 1) throw new Error('boom');
+      return Promise.resolve(null);
+    });
+    const schedule = createLookaheadSchedule({ ask, loadMap: vi.fn(() => Promise.resolve([])) });
+    schedule.attach(engineOf());
+    schedule.begin();
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
     expect(ask).toHaveBeenCalledTimes(2);
   });
