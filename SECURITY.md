@@ -69,7 +69,7 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    held in memory (the key is made in Node and written once, mode 0600, to a private temporary folder for openssl, removed at once; the certificate comes from openssl's standard output) and gone when the run ends. The positions (`--positions`) and
    the link map (`--map`) are read from files the owner names, which may be outside the checkout (real ones are kept
    under `~/train-feed-logger/`, never in git): they are never copied or written into the repository, `out/` or the
-   summary, which holds only counts. What the rig reads from the page (what the screen says, an error) is kept and
+   summary, which holds only counts. The results of a run that follows a journey (given `--positions`, `--map` or `--record`, a journey's own playback-health record from outside the checkout, whose clock the rig never prints) depend on those positions, so they are written only to a folder outside any checkout (`--out-dir`, required for such a run and refused inside a checkout), and `scripts/replay/out/` keeps position-free results only; `make-positions.mjs`, which makes a positions file from the logger's log, writes outside the checkout too (mode 0600, never over an existing file) and prints counts only. What the rig reads from the page (what the screen says, an error) is kept and
    printed only as printable ASCII of limited length. The train record it replays is in the repository cut down to its
    timings (`docs/engineering/home-replay.md`).
    **The train viewer** (`scripts/replay/viewer.mjs`) is not the app: the owner runs it by hand on the laptop, and it
