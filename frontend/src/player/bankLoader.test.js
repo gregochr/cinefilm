@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createBankLoaders } from './bankLoader.js';
+import { CARRY_MS, createBankLoaders } from './bankLoader.js';
 
 function newStats() {
   return {
@@ -331,6 +331,218 @@ describe('bank fLoader waits', () => {
     delete cb.onAbort;
     loader.load(fragContext(7), {}, cb);
     expect(() => loader.abort()).not.toThrow();
+  });
+});
+
+describe('bank fLoader timing of its own fragments', () => {
+  function timed(decide = () => ({ action: 'pass' })) {
+    const clock = { ms: 1_000 };
+    const onFetched = vi.fn();
+    const bank = {
+      armed: vi.fn(() => false),
+      fragmentRequest: vi.fn((request, reply) => decide(request, reply)),
+      fragmentLoaded: vi.fn(),
+      playlistText: vi.fn(() => null),
+    };
+    const { fLoader: F, pLoader: P } = createBankLoaders({
+      InnerF: FakeInner,
+      InnerP: FakeInner,
+      bank,
+      now: () => clock.ms,
+      onFetched,
+    });
+    const callbacks = () => ({
+      onSuccess: vi.fn(),
+      onError: vi.fn(),
+      onTimeout: vi.fn(),
+      onAbort: vi.fn(),
+    });
+    // One attempt: a new loader each time, as hls.js does, on the same `Fragment` object.
+    const attempt = (frag) => {
+      const loader = new F({});
+      const cb = callbacks();
+      const ctx = { url: 'u', type: 'media-fragment', frag };
+      loader.load(ctx, {}, cb);
+      return { loader, cb, ctx };
+    };
+    const succeed = ({ loader, ctx }, first, end) => {
+      loader.stats.loading = { start: 0, first, end };
+      loader.inner.callbacks.onSuccess({ url: 'u', data: bytesOf(1) }, loader.stats, ctx, null);
+    };
+    return { clock, onFetched, bank, F, P, callbacks, attempt, succeed };
+  }
+  const frag = (over = {}) => ({ sn: 7, level: 2, duration: 4, ...over });
+
+  it('reports a normal load: d first byte to end, w the rest since the start, in seconds', () => {
+    const t = timed();
+    const a = t.attempt(frag());
+    t.succeed(a, 3_000, 5_000); // start 1,000: wall 4 s, d 2 s
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 2, d: 2 });
+    expect(a.cb.onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries the first attempt through an error retry: w holds the gap', () => {
+    const t = timed();
+    const f = frag();
+    const a = t.attempt(f);
+    a.loader.inner.callbacks.onError({ code: 503, text: 'busy' }, a.ctx, null, a.loader.stats);
+    t.clock.ms = 11_000;
+    t.succeed(t.attempt(f), 13_000, 14_000); // wall 13 s from 1,000, d 1 s
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 12, d: 1 });
+  });
+
+  it('carries the first attempt through a timeout retry', () => {
+    const t = timed();
+    const f = frag();
+    const a = t.attempt(f);
+    a.loader.inner.callbacks.onTimeout(a.loader.stats, a.ctx, null);
+    t.clock.ms = 1_000 + CARRY_MS; // exactly CARRY_MS after the failure: still the same wait
+    t.succeed(t.attempt(f), t.clock.ms + 500, t.clock.ms + 1_000); // wall 13 + 1 s, d 0.5 s
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 13.5, d: 0.5 });
+  });
+
+  it('starts afresh when the retry starts just after CARRY_MS from the failure', () => {
+    const t = timed();
+    const f = frag();
+    const a = t.attempt(f);
+    a.loader.inner.callbacks.onError({ code: 503, text: 'busy' }, a.ctx, null, a.loader.stats);
+    t.clock.ms = 1_000 + CARRY_MS + 1;
+    t.succeed(t.attempt(f), t.clock.ms + 500, t.clock.ms + 1_000);
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 0.5, d: 0.5 });
+  });
+
+  it('is 8 s of retry delay plus the 5 s reconnect', () => {
+    expect(CARRY_MS).toBe(13_000);
+  });
+
+  it('starts afresh when the same Fragment is loaded minutes after a seek in the retry wait', () => {
+    const t = timed();
+    const f = frag();
+    const a = t.attempt(f);
+    a.loader.inner.callbacks.onTimeout(a.loader.stats, a.ctx, null);
+    // hls.js dropped its loader after the error: the seek's abort never reaches this one.
+    t.clock.ms = 300_000;
+    t.succeed(t.attempt(f), 300_500, 301_000);
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 0.5, d: 0.5 });
+  });
+
+  it('forgets the first attempt when a retry is answered by the bank', async () => {
+    let asked = 0;
+    const t = timed(() => {
+      asked += 1;
+      return asked === 2 ? ANSWER() : { action: 'pass' };
+    });
+    const f = frag();
+    const a = t.attempt(f);
+    a.loader.inner.callbacks.onError({ code: 503, text: 'busy' }, a.ctx, null, a.loader.stats);
+    t.clock.ms = 3_000;
+    t.attempt(f);
+    await flush();
+    t.clock.ms = 5_000;
+    t.succeed(t.attempt(f), 5_500, 6_000);
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 0.5, d: 0.5 });
+  });
+
+  it('forgets the first attempt when a bank-served attempt is aborted', () => {
+    let asked = 0;
+    const t = timed(() => {
+      asked += 1;
+      return asked === 2 ? { action: 'wait' } : { action: 'pass' };
+    });
+    const f = frag();
+    const a = t.attempt(f);
+    a.loader.inner.callbacks.onError({ code: 503, text: 'busy' }, a.ctx, null, a.loader.stats);
+    t.clock.ms = 3_000;
+    t.attempt(f).loader.abort();
+    t.clock.ms = 5_000;
+    t.succeed(t.attempt(f), 5_500, 6_000);
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 0.5, d: 0.5 });
+  });
+
+  it('starts again after a completion: the same fragment loaded later is a new wait', () => {
+    const t = timed();
+    const f = frag();
+    t.succeed(t.attempt(f), 2_000, 3_000);
+    t.clock.ms = 500_000;
+    t.succeed(t.attempt(f), 500_500, 501_000);
+    expect(t.onFetched.mock.calls[1][0]).toEqual({ rung: 2, film: 4, w: 0.5, d: 0.5 });
+  });
+
+  it('resets on an abort: a load minutes later is not one long wait', () => {
+    const t = timed();
+    const f = frag();
+    const a = t.attempt(f);
+    a.loader.abort(); // the inner loader reports onAbort
+    t.clock.ms = 300_000;
+    t.succeed(t.attempt(f), 300_500, 301_000);
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 0.5, d: 0.5 });
+  });
+
+  it('resets on abort() of a loader whose inner loader reports nothing', () => {
+    const t = timed();
+    const f = frag();
+    const a = t.attempt(f);
+    a.loader.inner.abort = vi.fn();
+    a.loader.abort();
+    t.clock.ms = 300_000;
+    t.succeed(t.attempt(f), 300_500, 301_000);
+    expect(t.onFetched.mock.calls[0][0].w).toBe(0.5);
+  });
+
+  it('abort() of a loader that timed nothing is safe', () => {
+    const t = timed();
+    expect(() => new t.F({}).abort()).not.toThrow();
+    const init = new t.F({});
+    const ctx = { url: 'i', type: 'media-fragment', frag: { sn: 'initSegment', level: 2 } };
+    init.load(ctx, {}, t.callbacks());
+    expect(() => init.abort()).not.toThrow();
+  });
+
+  it("does not count the bank's own bank-rung answer as a wait", () => {
+    let asked = 0;
+    const t = timed(() => {
+      asked += 1;
+      return asked === 1 ? { action: 'wait', cancel: () => {} } : { action: 'pass' };
+    });
+    const f = frag();
+    const waiting = new t.F({});
+    const cb = t.callbacks();
+    waiting.load({ url: 'u', type: 'media-fragment', frag: f }, {}, cb);
+    t.bank.fragmentRequest.mock.calls[0][1].error({ code: 503, text: 'bank-rung' });
+    expect(cb.onError).toHaveBeenCalledTimes(1);
+    t.clock.ms = 21_000;
+    t.succeed(t.attempt(f), 21_500, 22_000);
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 0.5, d: 0.5 });
+  });
+
+  it('does not report a load answered from held film, nor one marked bank-answered', async () => {
+    const answering = timed(() => ANSWER());
+    answering.attempt(frag());
+    await flush();
+    expect(answering.onFetched).not.toHaveBeenCalled();
+
+    const t = timed();
+    const a = t.attempt(frag());
+    a.loader.stats.bankAnswered = true;
+    t.succeed(a, 2_000, 3_000);
+    expect(t.onFetched).not.toHaveBeenCalled();
+    expect(a.cb.onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('times only media fragments with a number: not the init segment, a playlist or a manifest', () => {
+    const t = timed();
+    const init = new t.F({});
+    const cb = t.callbacks();
+    init.load({ url: 'i', type: 'media-fragment', frag: { sn: 'initSegment', level: 2 } }, {}, cb);
+    expect(init.inner.callbacks).toBe(cb);
+    const manifest = new t.F({});
+    const cb2 = t.callbacks();
+    manifest.load({ url: 'm', type: 'manifest', responseType: 'text' }, {}, cb2);
+    expect(manifest.inner.callbacks).toBe(cb2);
+    const playlist = new t.P({});
+    const cb3 = t.callbacks();
+    playlist.load({ url: 'p', type: 'level', level: 2 }, {}, cb3);
+    expect(playlist.inner.callbacks).toBe(cb3);
   });
 });
 

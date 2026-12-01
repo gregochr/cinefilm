@@ -8,6 +8,8 @@
 // `onAbort(stats, context, details)`. The bandwidth estimate is taken from `stats.loading` (start, first, end), so
 // replaying a real fetch's own durations repeats its sample. A version bump must re-read them.
 
+import { MAX_RETRY_DELAY_MS, RECONNECT_MS } from './reconnect.js';
+
 /**
  * The bank decider B2b implements (the loaders only ask it things):
  *
@@ -28,6 +30,12 @@
  * An answer is marked on the stats as `stats.bankAnswered = true`: the engine takes no throughput sample from it.
  */
 
+/**
+ * How long after an attempt failed a retry of the same fragment still counts as the same wait, in ms: hls.js's
+ * longest retry delay plus the engine's reconnect after a fatal error.
+ */
+export const CARRY_MS = MAX_RETRY_DELAY_MS + RECONNECT_MS;
+
 const LEVEL_PLAYLIST = 'level';
 const MEDIA_FRAGMENT = 'media-fragment';
 
@@ -41,13 +49,14 @@ class OwnLoad {
   }
 }
 
-function createBankLoader(Inner, bank, now, beginLoad, onPass) {
+function createBankLoader(Inner, bank, now, beginLoad, onPass, timing) {
   return class BankLoader {
     constructor(config) {
       // In the constructor: hls.js reads and writes `loader.stats` before it calls `load`.
       this.inner = new Inner(config);
       this.own = null;
       this.callbacks = null;
+      this.timedFrag = null; // the fragment whose first attempt `timing` is keeping, while the inner loader has it
     }
 
     get stats() {
@@ -88,14 +97,19 @@ function createBankLoader(Inner, bank, now, beginLoad, onPass) {
       // loaders stamp `loading.start` at load time (a wait counts from here; an inner load stamps it itself).
       this.own = own;
       this.callbacks = callbacks;
-      this.inner.stats.loading.start = now();
+      const start = now();
+      this.inner.stats.loading.start = start;
       const handed = beginLoad({ loader: this, context, callbacks, own, done });
       if (own.cancelled) return; // aborted or destroyed inside the decider: nothing more to start
       if (handed === 'pass') {
         this.own = null;
         this.inner.stats.loading.start = 0;
         onPass?.(context);
-        this.inner.load(context, config, this.armedCallbacks(context, callbacks));
+        this.inner.load(
+          context,
+          config,
+          this.timedCallbacks(context, this.armedCallbacks(context, callbacks), start),
+        );
       }
     }
 
@@ -127,9 +141,61 @@ function createBankLoader(Inner, bank, now, beginLoad, onPass) {
       };
     }
 
+    // Times a media fragment the inner loader loads (buffer-curve-plan.md, decision 1). hls.js builds a new loader for
+    // each attempt, so the first attempt's start is kept by the `Fragment` object, and only through error and
+    // timeout retries: an attempt that failed at `failedAt` is carried by one that starts within CARRY_MS of it.
+    // Identity alone is not enough: after an error hls.js drops its loader (`frag.loader = null`), so an abort, a
+    // seek, a flush or a level switch during the retry wait never reaches this loader, and the same `Fragment` is
+    // loaded again minutes later. A completion or an abort ends the key too.
+    timedCallbacks(context, callbacks, start) {
+      const frag = context.frag;
+      if (
+        timing?.onFetched === undefined ||
+        context.type !== MEDIA_FRAGMENT ||
+        typeof frag?.sn !== 'number'
+      ) {
+        return callbacks;
+      }
+      const kept = timing.first.get(frag);
+      const first = kept !== undefined && start - kept.failedAt <= CARRY_MS ? kept.first : start;
+      timing.first.set(frag, { first, failedAt: Number.POSITIVE_INFINITY });
+      const failed =
+        (deliver) =>
+        (...args) => {
+          timing.first.set(frag, { first, failedAt: now() });
+          deliver(...args);
+        };
+      this.timedFrag = frag;
+      return {
+        ...callbacks,
+        onSuccess: (response, stats, ctx, details) => {
+          timing.first.delete(frag);
+          if (!stats.bankAnswered) {
+            const { first: firstByte, end } = stats.loading;
+            const d = Math.max(0, end - firstByte) / 1000;
+            const wall = Math.max(0, end - first) / 1000;
+            timing.onFetched({
+              rung: frag.level,
+              film: frag.duration,
+              w: Math.max(0, wall - d),
+              d,
+            });
+          }
+          callbacks.onSuccess(response, stats, ctx, details);
+        },
+        onError: failed(callbacks.onError),
+        onTimeout: failed(callbacks.onTimeout),
+        onAbort: (...args) => {
+          timing.first.delete(frag);
+          callbacks.onAbort?.(...args);
+        },
+      };
+    }
+
     abort() {
       const own = this.own;
       if (own === null) {
+        if (this.timedFrag !== null) timing?.first.delete(this.timedFrag);
         this.inner.abort();
         return;
       }
@@ -137,6 +203,7 @@ function createBankLoader(Inner, bank, now, beginLoad, onPass) {
       own.done = own.cancelled = true;
       own.cancel?.();
       own.cancel = null;
+      timing?.first.delete(own.context.frag);
       const stats = this.inner.stats;
       stats.aborted = true;
       this.callbacks?.onAbort?.(stats, own.context, null);
@@ -172,11 +239,22 @@ function fillStats(stats, timings, size, now) {
  * decider described above. `now` is the clock `stats` are written in (hls.js's own is `performance.now()`).
  * `onPass(context)`, optional, is called for each media request the fLoader hands to `InnerF` (the request goes
  * to the server through hls.js's own loader, not answered by the bank); never for a playlist.
+ * `onFetched({ rung, film, w, d })`, optional, is called when a media fragment loaded through `InnerF` succeeds:
+ * `rung` the fragment's hls.js level, `film` its seconds, `d` first byte to end and `w` the rest of the time since
+ * its first attempt, both in seconds. A fragment answered from held film, and the bank's own errors, are not timed.
  */
-export function createBankLoaders({ InnerF, InnerP, bank, now = () => performance.now(), onPass }) {
+export function createBankLoaders({
+  InnerF,
+  InnerP,
+  bank,
+  now = () => performance.now(),
+  onPass,
+  onFetched,
+}) {
   const deliverAnswer = (loader, context, callbacks, bytes, timings) => {
     const stats = loader.inner.stats;
     fillStats(stats, timings, bytes.byteLength, now);
+    timing.first.delete(context.frag);
     callbacks.onSuccess({ url: context.url, data: bytes.slice(0) }, stats, context, null);
   };
 
@@ -224,8 +302,9 @@ export function createBankLoaders({ InnerF, InnerP, bank, now = () => performanc
     return 'own';
   };
 
+  const timing = { first: new WeakMap(), onFetched };
   return {
-    fLoader: createBankLoader(InnerF, bank, now, fragmentStart, onPass),
+    fLoader: createBankLoader(InnerF, bank, now, fragmentStart, onPass, timing),
     pLoader: createBankLoader(InnerP, bank, now, playlistStart),
   };
 }

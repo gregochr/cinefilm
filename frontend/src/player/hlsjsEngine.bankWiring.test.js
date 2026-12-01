@@ -9,6 +9,7 @@ const made = vi.hoisted(() => ({
   fronts: [],
   requests: [],
   stores: [],
+  links: [],
   recording: (key, list) => async (original) => {
     const real = await original();
     return {
@@ -24,6 +25,18 @@ const made = vi.hoisted(() => ({
 vi.mock('./bankFront.js', made.recording('createBankFront', made.fronts));
 vi.mock('./bankRequests.js', made.recording('createBankRequests', made.requests));
 vi.mock('./segmentBank.js', made.recording('createSegmentBank', made.stores));
+vi.mock('./linkWindow.js', async (original) => {
+  const real = await original();
+  return {
+    ...real,
+    createLinkWindow: (options) => {
+      const built = real.createLinkWindow(options);
+      vi.spyOn(built, 'add');
+      made.links.push(built);
+      return built;
+    },
+  };
+});
 vi.mock('./bankRung.js', async (original) => {
   const real = await original();
   return { ...real, chooseBankRung: vi.fn(real.chooseBankRung) };
@@ -143,6 +156,7 @@ beforeEach(() => {
   made.fronts.length = 0;
   made.requests.length = 0;
   made.stores.length = 0;
+  made.links.length = 0;
   chooseBankRung.mockClear();
 });
 afterEach(() => {
@@ -1262,5 +1276,34 @@ describe('the record of what the look-ahead and the bank did', () => {
       delete env.handlers.onBankBypass;
       expect(() => initRequest(env)).not.toThrow();
     });
+  });
+});
+
+describe('the link window', () => {
+  it('is one per engine, fed by hls.js’s own fragments and by the bank front’s', async () => {
+    const env = world();
+    expect(made.links).toHaveLength(1);
+    const [link] = made.links;
+    loadThroughInner(env, 1);
+    expect(link.add).toHaveBeenCalledTimes(1);
+    const fromHls = link.add.mock.calls[0][0];
+    expect(fromHls).toMatchObject({ rung: '480p', rate: 1328, film: 4 });
+    expect(fromHls.d).toBeCloseTo(0.15);
+    expect(fromHls.w).toBeCloseTo(0.05);
+
+    await turnedOn(env, { held: 1 });
+    await answerSegment(env.server.calls.at(-1), 1000, 400);
+    expect(made.links).toHaveLength(1);
+    const added = link.add.mock.calls.slice(1).map((c) => c[0]);
+    expect(added.length).toBeGreaterThan(0);
+    expect(added[0]).toMatchObject({ rung: '480p', rate: 1328, film: 4 });
+  });
+
+  it('ignores a fragment of a level hls.js no longer has', () => {
+    const env = world();
+    const handled = request(env, 0, 2);
+    handled.frag.level = 9;
+    InnerLoader.last.succeed();
+    expect(made.links[0].add).not.toHaveBeenCalled();
   });
 });
