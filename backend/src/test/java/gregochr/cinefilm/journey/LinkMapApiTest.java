@@ -7,6 +7,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.ApiTestBase;
+import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.film.Edition;
+import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.health.PlaybackHealth;
 import gregochr.cinefilm.health.PlaybackHealthRepository;
 import jakarta.persistence.EntityManager;
@@ -163,19 +166,44 @@ class LinkMapApiTest extends ApiTestBase {
         }
     }
 
-    @Test
-    void theBatchedReadPreparesTheSameFourStatementsForOneJourneyAsForThree() {
-        Long first = journey(3_000L, 0.7, 100, 5_000, 100);
-        Long second = journey(4_000L, 0.8, 100, 5_000, 100);
-        Long third = journey(5_000L, 0.9, 100, 5_000, 100);
-        watched(first, "00000000-0000-4000-8000-000000000001");
-        watched(second, "00000000-0000-4000-8000-000000000002");
-        watched(third, "00000000-0000-4000-8000-000000000003");
+    /** A made-up film with one edition of a made-up 100 minute file, saved: the edition's id. */
+    private Long editionWithAFile(int number) {
+        Film film = TestData.film(null, "Made Up " + number, 2000, TestData.NOW);
+        Edition edition = TestData.edition(film, null, "Cut " + number, 6_000_000L, null);
+        TestData.file(edition, "made-up-" + number + ".mp4");
+        return save(film).getEditions().iterator().next().getId();
+    }
 
-        // The rounds, the links, the viewings and the editions: one each, however many journeys, and no read for
-        // any journey on its own (a lazy load would add one per journey).
+    /**
+     * A journey whose viewing of the edition played minutes 1 and 2 with no fragment fetched, its bank ending
+     * 50 minutes in on a film of 100: bad whatever the checks say, but only when the edition's runtime is known.
+     */
+    private Long watchedAtTheEnd(long runStartedMs, double latitude, Long editionId, String playbackId) {
+        Long id = journey(runStartedMs, latitude, 100, 100, 100);
+        PlaybackHealth viewing = JourneyTestData.playback(playbackId);
+        viewing.setEditionId(editionId);
+        viewing.setSummary("{\"seekCount\":0,\"endPositionMs\":3000000,"
+            + "\"minutes\":[[1,0,3,60000,0,30,3],[2,0,3,60000,0,30,3]]}");
+        links.saveAndFlush(JourneyTestData.link(id, playbacks.saveAndFlush(viewing).getId()));
+        return id;
+    }
+
+    @Test
+    void theBatchedReadPreparesTheSameFourStatementsForOneJourneyAsForThreeEditionsWithFiles() {
+        Long first = watchedAtTheEnd(3_000L, 0.7, editionWithAFile(1), "00000000-0000-4000-8000-000000000001");
+        Long second = watchedAtTheEnd(4_000L, 0.8, editionWithAFile(2), "00000000-0000-4000-8000-000000000002");
+        Long third = watchedAtTheEnd(5_000L, 0.9, editionWithAFile(3), "00000000-0000-4000-8000-000000000003");
+
+        // The rounds, the links, the viewings and the editions with their files: one each, however many journeys
+        // and editions. A lazy read of an edition's files would add one for each.
         assertThat(statementsToRead(List.of(first))).isEqualTo(4);
         assertThat(statementsToRead(List.of(first, second, third))).isEqualTo(4);
+        // The runtime of each edition was known (100 minutes, from its file): the bank ending at 50 is bad, though
+        // every check was good.
+        entityManager.clear();
+        assertThat(trackPoints.pointsOfAll(List.of(first, second, third)).values())
+            .allSatisfy(points -> assertThat(points).hasSize(3).extracting(TrackPoint::state)
+                .containsOnly(PointState.BAD));
     }
 
     @Test

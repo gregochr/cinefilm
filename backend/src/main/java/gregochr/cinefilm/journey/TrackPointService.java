@@ -146,8 +146,10 @@ public class TrackPointService {
         return parts;
     }
 
+    /** The editions of the viewings with their files, in one query: the known runtime reads the files. */
     private Map<Long, Edition> editionsOf(List<PlaybackHealth> stored) {
-        return editions.findAllById(stored.stream().map(PlaybackHealth::getEditionId).distinct().toList()).stream()
+        List<Long> ids = stored.stream().map(PlaybackHealth::getEditionId).distinct().toList();
+        return ids.isEmpty() ? Map.of() : editions.findWithFilesByIdIn(ids).stream()
             .collect(Collectors.toMap(Edition::getId, Function.identity()));
     }
 

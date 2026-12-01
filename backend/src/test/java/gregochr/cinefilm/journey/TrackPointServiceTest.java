@@ -109,8 +109,10 @@ class TrackPointServiceTest {
         when(samples.findByJourneyIdOrderByRoundNo(JOURNEY)).thenReturn(rounds);
         when(links.findByJourneyId(JOURNEY)).thenReturn(linked);
         when(health.findAllById(ids)).thenReturn(healths);
-        when(editions.findAllById(healths.stream().map(PlaybackHealth::getEditionId).distinct().toList()))
-            .thenReturn(eds);
+        if (!healths.isEmpty()) {
+            when(editions.findWithFilesByIdIn(healths.stream().map(PlaybackHealth::getEditionId).distinct().toList()))
+                .thenReturn(eds);
+        }
     }
 
     /** One decidable part on a 100 minute film, minutes 0 and 1 as given. */
@@ -407,7 +409,6 @@ class TrackPointServiceTest {
         when(samples.findByJourneyIdOrderByRoundNo(JOURNEY)).thenReturn(List.of(round(1, 90, 5_000)));
         when(links.findByJourneyId(JOURNEY)).thenReturn(List.of(link));
         when(health.findAllById(List.of(10L))).thenReturn(List.of());
-        when(editions.findAllById(List.of())).thenReturn(List.of());
 
         assertThat(service.pointsOf(JOURNEY)).extracting(TrackPoint::state).containsExactly(PointState.BAD);
     }
@@ -458,7 +459,7 @@ class TrackPointServiceTest {
             roundOf(4, round(1, 30, 5_000)), roundOf(5, round(1, 30, 5_000))));
         when(links.findByJourneyIdIn(ids)).thenReturn(List.of(link(1, 10), link(4, 11), link(5, 10)));
         when(health.findAllById(List.of(10L, 11L))).thenReturn(List.of(good, garbled));
-        when(editions.findAllById(List.of(5L))).thenReturn(List.of(edition(5, RUNTIME)));
+        when(editions.findWithFilesByIdIn(List.of(5L))).thenReturn(List.of(edition(5, RUNTIME)));
 
         Map<Long, List<TrackPoint>> points = service.pointsOfAll(ids);
 
