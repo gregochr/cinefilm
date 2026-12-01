@@ -6,6 +6,9 @@ extra location sensitivity, we're not moving when we're there." Then: "Yes, plan
 
 Builds on the stuck-rung fix (#357, merged): without it a lost fragment pinned Auto to 240p.
 
+**Replaced in part (2026-12-01):** `buffer-curve-plan.md` replaces decision 7's single-stretch input
+(`ARM_WITHIN_S`, `NEXT_WITHIN_S`).
+
 **Scope.** Four review rounds of a fuller design kept finding faults in one place: sums that pick the best rung from
 the link's measured speed before each stretch, and how such a cap moves the step gate and the re-bank. This plan
 is therefore the first version only: **bank deep enough before each known stretch, at no rung whose film the
