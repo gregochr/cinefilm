@@ -534,12 +534,18 @@ const SESSION_ROUTES = [
   { pattern: /^\/([a-z0-9]+)\/seg-(\d+)\.ts$/, handle: sessionSegment },
 ];
 
-// Every request but an end counts as the session's last (SessionManager.require, :411). One that finds the session
-// quiet for the expiry or longer finds it deleted and rebuilt (the sweep, every two seconds, expires it; the model is
-// brought up to date when the request arrives): its encoder is gone, and the request is logged as `rebuilt`.
+// Every request but an end counts as the session's last (SessionManager.require, :411), if it reached the server. One
+// that finds the session quiet for the expiry or longer finds it deleted and rebuilt (the sweep, every two seconds,
+// expires it; the model is brought up to date when the request arrives): its encoder is gone, and the request is logged
+// as `rebuilt`. A request that arrives while the trace's rate is 0 did not reach the server on a real train: it neither
+// counts as the session's last request nor finds it expired, so a dead link long enough lets the session expire, and the
+// first request after the link is back finds it rebuilt. The stand-in still holds that request as before (the link
+// answers it when it is alive again), against the session as it stood: only the expiry clock differs.
 function touch(ctx, session) {
   const now = Date.now();
-  const { sessionExpiryMs } = ctx.env;
+  const { env } = ctx;
+  const { sessionExpiryMs } = env;
+  if (sessionExpiryMs !== null && env.t0 !== null && rateBps(env) === 0) return;
   if (sessionExpiryMs !== null && now - session.lastRequest >= sessionExpiryMs) {
     session.encoder = null;
     ctx.rebuilt = true;

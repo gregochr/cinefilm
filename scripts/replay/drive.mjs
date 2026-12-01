@@ -400,7 +400,7 @@ function encoderLines(opt, requests) {
   const why = (reason) => segments.filter((r) => r.restart === reason).length;
   const restarts = segments.filter((r) => r.restart).length;
   const lines = [`the encoder at ${opt.encoder} times real time: ${restarts} restarts (${why('ahead')} ahead, ${why('behind')} behind, `
-    + `${why('stopped')} after it stopped, ${why('lost-stop')} after a stop with a lost segment, ${why('rebuilt')} after a rebuild), `
+    + `${why('stopped')} after it stopped, ${why('lost-stop')} after a stop with a lost segment${opt.sessionExpiry ? `, ${why('rebuilt')} after a rebuild` : ''}), `
     + `${segments.filter((r) => r.waitMs).length} segments waited for, ${segments.filter((r) => r.status === 503).length} answered 503; `
     + `segments lost and asked again: deleted ${segments.filter((r) => r.deleted).length}, lost-stop ${why('lost-stop')}`];
   if (opt.sessionExpiry) {

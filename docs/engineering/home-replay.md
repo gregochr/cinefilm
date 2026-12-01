@@ -210,7 +210,13 @@ each session:
   modelled). A playlist request is then answered as ever. The first segment request starts the encoder at that segment
   (`ensureReaching` finds the placeholder run stopped) and waits for it up to six seconds counted from its arrival,
   then 503 with `Retry-After: 1`. The stand-in is brought up to date when a request arrives, not by the sweep, so
-  "quiet for the expiry or more" is judged on arrival; a request to an ended session is a 404 as before. The log marks
+  "quiet for the expiry or more" is judged on arrival; a request to an ended session is a 404 as before. **A dead
+  link counts**: a request that arrives while the trace's rate for that moment is 0 did not reach the server on a real
+  train, so it neither counts as the session's last request nor finds the session expired. A spell at 0 of ten minutes
+  or more therefore expires the session however often the player retries, and the first request after the link is back
+  is the one logged `rebuilt`. The stand-in still holds the dead request as before (the link answers it when it is
+  alive), against the session as it stood; only the expiry clock changes. A rate above 0, however low, keeps the
+  session alive. The log marks
   the request that found the session rebuilt with `rebuilt`, and the segment request that restarted the encoder with
   `restart: 'rebuilt'`; `summary.txt` counts the sessions rebuilt, the restarts after them and those answered 503, and
   counts the restarts `after a rebuild` among the others. A rebuilt session's playhead is that segment's (the real one's

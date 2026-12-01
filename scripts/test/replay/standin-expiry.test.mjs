@@ -171,6 +171,49 @@ describe('a session that went quiet', () => {
   });
 });
 
+describe('a dead link', () => {
+  // The clock has started on a trace of a live minute, `dead` minutes at 0 and a live one after: a request that arrives in
+  // the dead minutes did not reach the server, so it is not the session's last.
+  async function ride(t, dead, rate = 0) {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const standIn = await start({ trace: [4000, ...new Array(dead).fill(rate), 4000] });
+    const id = await newSession(standIn);
+    standIn.startClock();
+    const ask = asker(t, standIn);
+    await ask(playlistPath(id), 59000); // the last request that gets through before the spell
+    // Sent in the middle of the spell and left to the link: it is held, and never answered before the test ends.
+    t.mock.timers.setTime(Date.now() + 5 * MINUTE);
+    const sent = standIn.requests.length;
+    request(standIn.port, { path: playlistPath(id) }).catch(() => {});
+    for (let i = 0; i < 2000 && standIn.requests.length === sent; i += 1) await nextTurn(); // it has arrived once it is logged
+    return { standIn, id, ask };
+  }
+
+  test('11 minutes at 0 with a 10-minute expiry: one rebuild, and the first segment after it restarts the encoder there', async (t) => {
+    const { standIn, id, ask } = await ride(t, 11);
+    await ask(segmentPath(id, 9), 12 * MINUTE + 1000); // the link is back: 722 s since the last request that got through
+    const rebuilt = standIn.requests.filter((r) => r.rebuilt);
+    assert.equal(rebuilt.length, 1);
+    assert.equal(rebuilt[0].kind, 'segment');
+    assert.equal(rebuilt[0].restart, 'rebuilt');
+    assert.equal(segments(standIn).length, 1);
+  });
+
+  test('9 minutes at 0: no rebuild, though a request was sent in the spell', async (t) => {
+    const { standIn, id, ask } = await ride(t, 9);
+    await ask(segmentPath(id, 9), 10 * MINUTE + 1000);
+    assert.equal(standIn.requests.some((r) => r.rebuilt), false);
+    assert.equal(segments(standIn)[0].restart, undefined);
+  });
+
+  test('a rate above 0 keeps the session alive: a request every 6 minutes through 11 slow minutes rebuilds nothing', async (t) => {
+    const { standIn, id, ask } = await ride(t, 11, 50); // that request of the 5th minute was counted
+    await ask(playlistPath(id), 10 * MINUTE + 59000);
+    await ask(segmentPath(id, 9), 12 * MINUTE + 1000);
+    assert.equal(standIn.requests.some((r) => r.rebuilt), false);
+  });
+});
+
 describe('the expiry setting', () => {
   test('is null or a number above 0, and needs the encoder\'s model', async () => {
     const message = 'sessionExpiryMs is null or a number above 0, and needs encoderSpeed';

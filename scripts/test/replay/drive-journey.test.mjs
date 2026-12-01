@@ -113,6 +113,13 @@ describe('summarise: sessions that went quiet', () => {
     assert.ok(lines(OPT, REQUESTS).some((l) => l.includes('2 after a rebuild)')));
   });
 
+  test('the encoder line has the clause about rebuilds only when --session-expiry was given', () => {
+    const line = (opt) => lines(opt, REQUESTS).find((l) => l.startsWith('the encoder'));
+    assert.ok(line(OPT).includes('after a stop with a lost segment, 2 after a rebuild), '));
+    assert.ok(line({ ...OPT, sessionExpiry: null }).includes('after a stop with a lost segment), '));
+    assert.equal(line({ ...OPT, sessionExpiry: null }).includes('rebuild'), false);
+  });
+
   test('says nothing about it when it was off', () => {
     assert.equal(lines({ ...OPT, sessionExpiry: null }, REQUESTS).some((l) => l.startsWith('sessions quiet')), false);
   });
