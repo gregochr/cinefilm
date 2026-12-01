@@ -70,6 +70,13 @@ final class LinkStretches {
     private record Run(int track, int first, int last, boolean crossing, long from, long to) {
     }
 
+    /**
+     * One passage of a track past a merged extent: the points {@code from} to {@code to}, the window of its path,
+     * from the first run of the track in a joined section to the last (see {@code passagesOf}).
+     */
+    private record Passage(int track, int from, int to) {
+    }
+
     /** A growing list of ints. */
     private static final class IntList {
         private int[] values = new int[4];
@@ -97,6 +104,8 @@ final class LinkStretches {
     private final double[][] x;
     private final double[][] y;
     private final double[][] cos;
+    /** The joined section of each point of each track: one more at each link too long to join. */
+    private final int[][] section;
     private final double margin;
     private final double scale;
     private final double cosRef;
@@ -123,12 +132,17 @@ final class LinkStretches {
         this.x = new double[tracks.size()][];
         this.y = new double[tracks.size()][];
         this.cos = new double[tracks.size()][];
+        this.section = new int[tracks.size()][];
         for (int t = 0; t < tracks.size(); t++) {
             List<TrackPoint> points = tracks.get(t);
             double ref = cosRef;
             x[t] = points.stream().mapToDouble(p -> Math.toRadians(p.longitude()) * EARTH_RADIUS_M * ref).toArray();
             y[t] = points.stream().mapToDouble(p -> Math.toRadians(p.latitude()) * EARTH_RADIUS_M).toArray();
             cos[t] = points.stream().mapToDouble(p -> Math.cos(Math.toRadians(p.latitude()))).toArray();
+            section[t] = new int[points.size()];
+            for (int i = 1; i < points.size(); i++) {
+                section[t][i] = section[t][i - 1] + (TrackPoint.joins(points.get(i - 1), points.get(i)) ? 0 : 1);
+            }
         }
     }
 
@@ -441,10 +455,10 @@ final class LinkStretches {
     private Double need(int c, List<Run> runs) {
         double duration = -1;
         // The longest span that went through is the answer: the longest first, and the first through ends it.
-        for (Run run : runs.stream().filter(this::joinedOutside)
-            .sorted(Comparator.comparingLong(this::span).reversed()).toList()) {
-            if (wentThrough(c, run)) {
-                duration = span(run);
+        for (Passage passage : passagesOf(runs).stream().sorted(Comparator.comparingLong(this::span).reversed())
+            .toList()) {
+            if (wentThrough(c, passage)) {
+                duration = span(passage);
                 break;
             }
         }
@@ -458,26 +472,76 @@ final class LinkStretches {
         return duration * GROWTH + MARGIN_S;
     }
 
-    private long span(Run run) {
-        List<TrackPoint> points = tracks.get(run.track());
-        return run.crossing()
-            ? points.get(run.last()).secondsFromStart() - points.get(run.first()).secondsFromStart()
-            : points.get(run.last() + 1).secondsFromStart() - points.get(run.first() - 1).secondsFromStart();
+    private long span(Passage passage) {
+        List<TrackPoint> points = tracks.get(passage.track());
+        return points.get(passage.to()).secondsFromStart() - points.get(passage.from()).secondsFromStart();
     }
 
-    /** Whether the track, on this run, came in after a joined point and left before another (a crossing is its own). */
-    private boolean joinedOutside(Run run) {
+    /**
+     * The passages of the runs that came in after a joined point and left before another (a crossing is its own
+     * end). All the runs of a track in one joined section of it (every link between its points joins, none is over
+     * the gap) are one passage, from the first run's window to the last's: the window of a crossing is its points, of
+     * a run of points they and the joined point either side. When the track leaves the extent and comes back within
+     * the section, the time away is counted: it overstates, the safe direction. A first run with no joined point
+     * before it (the section starts on the extent), or a last run with none after it, is left out of the window and
+     * the passage starts after it or ends before it: a smaller window only loses coverage, so nothing is accepted
+     * that the whole section would reject.
+     */
+    private List<Passage> passagesOf(List<Run> runs) {
+        List<Passage> passages = new ArrayList<>();
+        Comparator<Run> inOrder = Comparator.comparingInt(Run::track).thenComparingInt(LinkStretches::windowStart);
+        List<Run> sorted = runs.stream().sorted(inOrder).toList();
+        int start = 0;
+        for (int i = 1; i <= sorted.size(); i++) {
+            if (i == sorted.size() || !sameSection(sorted.get(start), sorted.get(i))) {
+                close(passages, sorted.subList(start, i));
+                start = i;
+            }
+        }
+        return passages;
+    }
+
+    private boolean sameSection(Run one, Run other) {
+        return one.track() == other.track()
+            && section[one.track()][one.first()] == section[other.track()][other.first()];
+    }
+
+    private void close(List<Passage> passages, List<Run> section) {
+        int first = joinedBefore(section.get(0)) ? 0 : 1;
+        int last = section.size() - (joinedAfter(section.get(section.size() - 1)) ? 1 : 2);
+        if (first <= last) {
+            passages.add(new Passage(section.get(0).track(), windowStart(section.get(first)),
+                windowEnd(section.get(last))));
+        }
+    }
+
+    private static int windowStart(Run run) {
+        return run.crossing() ? run.first() : run.first() - 1;
+    }
+
+    private static int windowEnd(Run run) {
+        return run.crossing() ? run.last() : run.last() + 1;
+    }
+
+    /** Whether the run is entered by a joined point: a crossing is its own, points need one before them. */
+    private boolean joinedBefore(Run run) {
         List<TrackPoint> points = tracks.get(run.track());
-        return run.crossing() || run.first() > 0 && run.last() < points.size() - 1
-            && TrackPoint.joins(points.get(run.first() - 1), points.get(run.first()))
+        return run.crossing()
+            || run.first() > 0 && TrackPoint.joins(points.get(run.first() - 1), points.get(run.first()));
+    }
+
+    /** Whether the run is left by a joined point: a crossing is its own, points need one after them. */
+    private boolean joinedAfter(Run run) {
+        List<TrackPoint> points = tracks.get(run.track());
+        return run.crossing() || run.last() < points.size() - 1
             && TrackPoint.joins(points.get(run.last()), points.get(run.last() + 1));
     }
 
-    /** Whether the track, on this run (which {@link #joinedOutside}), covers all of the extent. */
-    private boolean wentThrough(int c, Run run) {
-        List<TrackPoint> points = tracks.get(run.track());
-        int from = run.crossing() ? run.first() : run.first() - 1;
-        int to = run.crossing() ? run.last() : run.last() + 1;
+    /** Whether the track, on this passage, covers all of the extent. */
+    private boolean wentThrough(int c, Passage passage) {
+        List<TrackPoint> points = tracks.get(passage.track());
+        int from = passage.from();
+        int to = passage.to();
         int[] hint = {0};
         for (int r : members.get(c)) {
             Bad member = bad.get(r);

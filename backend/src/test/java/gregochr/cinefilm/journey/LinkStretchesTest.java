@@ -170,9 +170,27 @@ class LinkStretchesTest {
 
         List<LinkMap.Stretch> stretches = build(doubledBack).get(0).stretches();
 
+        // The two passes are one passage of the track, all its links joined: its 60 s from first point to last, the
+        // time away between them counted (an overstatement, the safe direction): 60 x 1.25 + 60.
         assertThat(stretches).hasSize(2);
-        assertStretch(stretches.get(0), 10, 10, 85);
-        assertStretch(stretches.get(1), 50, 50, 85);
+        assertStretch(stretches.get(0), 10, 10, 135);
+        assertStretch(stretches.get(1), 50, 50, 135);
+    }
+
+    @Test
+    void aTrackThatPassesTheStretchLeavesAndComesBackWithinOneJoinedSectionCountsTheTimeAway() {
+        List<TrackPoint> through = List.of(pt(0, 0, GOOD), pt(500, 10, BAD), pt(1000, 20, GOOD));
+        List<TrackPoint> returns = List.of(pt(0, 0, GOOD), pt(500, 10, GOOD), pt(1000, 20, GOOD), pt(500, 30, GOOD),
+            pt(0, 40, GOOD));
+
+        List<LinkMap.Track> map = build(through, returns);
+
+        // The return track's passes are one passage of 40 s, longer than the 20 s of the first track: 40 x 1.25 + 60
+        // (110), not 85 for either pass alone.
+        assertStretch(map.get(0).stretches().get(0), 10, 10, 110);
+        assertThat(map.get(1).stretches()).hasSize(2);
+        assertStretch(map.get(1).stretches().get(0), 10, 10, 110);
+        assertStretch(map.get(1).stretches().get(1), 30, 30, 110);
     }
 
     @Test
@@ -441,9 +459,11 @@ class LinkStretchesTest {
 
         List<LinkMap.Stretch> stretches = build(a, b).get(1).stretches();
 
+        // Both crossings are one passage, as all its links join: 70 s from its first point to its last, which counts
+        // the 28 s away from the stretch between them (it overstates, the safe direction): 70 x 1.25 + 60.
         assertThat(stretches).hasSize(2);
-        assertStretch(stretches.get(0), 9, 21, 135);
-        assertStretch(stretches.get(1), 49, 61, 135);
+        assertStretch(stretches.get(0), 9, 21, 147.5);
+        assertStretch(stretches.get(1), 49, 61, 147.5);
     }
 
     @Test
@@ -763,6 +783,156 @@ class LinkStretchesTest {
         // 5.26 s (rounded down) to 55.19 s (rounded up).
         assertStretch(map.get(0).stretches().get(0), 0, 40, 110);
         assertStretch(map.get(1).stretches().get(0), 5, 56, 110);
+    }
+
+    /** A bad run 2,000 m north, from (0, 0) to (2000, 0), with no good point before it: it went through nothing. */
+    private static List<TrackPoint> northRun() {
+        return List.of(at(0, 0, 0, BAD), at(2000, 0, 40, BAD));
+    }
+
+    @Test
+    void aCrossingAndThePointsBesideItAreOnePassageForTheTimeThroughTheRun() {
+        // Its first segment crosses the run, its point 305 m east is off it, and it ends on and past the run's end:
+        // a crossing and a run of points that touch at the second point, whose path covers the whole run (it comes
+        // within 299 m of the run's middle) though neither does alone.
+        List<TrackPoint> passage = List.of(at(-500, 0, 0, GOOD), at(1000, 305, 60, GOOD), at(2000, 0, 100, GOOD),
+            at(2500, 0, 120, GOOD));
+
+        List<LinkMap.Track> map = build(northRun(), passage);
+
+        // Through, in 120 s: 120 x 1.25 + 60, not the 2,000 m at 50 m/s of 110. The crossing is within 300 m of the
+        // run from 8.11 s (8) to 59.02 s (60); the point on the run's end is at 100 s.
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 210);
+        assertThat(map.get(1).stretches()).hasSize(2);
+        assertStretch(map.get(1).stretches().get(0), 8, 60, 210);
+        assertStretch(map.get(1).stretches().get(1), 100, 100, 210);
+    }
+
+    @Test
+    void aCrossingThenPointsThenACrossingAreOneChainedPassage() {
+        List<TrackPoint> chain = List.of(at(-500, 0, 0, GOOD), at(1000, 305, 60, GOOD), at(2000, 0, 100, GOOD),
+            at(2500, 0, 120, GOOD), at(1000, -305, 180, GOOD));
+
+        List<LinkMap.Track> map = build(northRun(), chain);
+
+        // The three runs touch end to end: 180 s, 180 x 1.25 + 60, not the 120 s of the first two (210).
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 285);
+        assertThat(map.get(1).stretches()).hasSize(3);
+        assertStretch(map.get(1).stretches().get(0), 8, 60, 285);
+        assertStretch(map.get(1).stretches().get(1), 100, 100, 285);
+        assertStretch(map.get(1).stretches().get(2), 128, 180, 285);
+    }
+
+    @Test
+    void aCrossingAndPointsWithGoodPointsOffTheRunBetweenThemAreTwoPassages() {
+        // The crossing ends at the second point; the next two points are off the run and not near it, so the run of
+        // points that follows starts two points on: their windows do not touch.
+        List<TrackPoint> apart = List.of(at(-500, 0, 0, GOOD), at(1000, 305, 60, GOOD), at(1500, 400, 90, GOOD),
+            at(2300, 400, 120, GOOD), at(2000, 0, 150, GOOD), at(2500, 0, 170, GOOD));
+
+        List<LinkMap.Track> map = build(northRun(), apart);
+
+        // Neither passage covers the run: 2,000 m at 50 m/s, 110.
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 110);
+        assertThat(map.get(1).stretches()).hasSize(2);
+        assertStretch(map.get(1).stretches().get(0), 8, 60, 110);
+        assertStretch(map.get(1).stretches().get(1), 150, 150, 110);
+    }
+
+    @Test
+    void runsWhoseWindowsTouchAcrossAGapTooLongToJoinAreNotOnePassage() {
+        List<TrackPoint> pointsThenGap = List.of(at(-500, 0, 0, GOOD), at(0, 0, 10, GOOD), at(-500, 0, 100, GOOD),
+            at(1000, 305, 130, GOOD));
+        List<TrackPoint> crossingThenGap = List.of(at(-500, 0, 0, GOOD), at(1000, 305, 60, GOOD),
+            at(2000, 0, 150, GOOD), at(2500, 0, 170, GOOD));
+
+        List<LinkMap.Track> first = build(northRun(), pointsThenGap);
+        List<LinkMap.Track> second = build(northRun(), crossingThenGap);
+
+        // The 90 s between the second and third points is no passage: each part alone leaves the run uncovered, and
+        // the first has no joined point after its points. 2,000 m at 50 m/s: 110.
+        assertStretch(first.get(1).stretches().get(0), 10, 10, 110);
+        assertStretch(first.get(1).stretches().get(1), 104, 130, 110);
+        assertStretch(second.get(1).stretches().get(0), 8, 60, 110);
+        assertStretch(second.get(1).stretches().get(1), 150, 150, 110);
+    }
+
+    @Test
+    void twoCrossingsWithAPointOffTheRunBetweenThemAreOnePassageWhoseWholePathCoversIt() {
+        // Neither crossing covers the run alone, and the 310 m between the points in the middle is off it; the
+        // path as a whole is within 300 m of every point of it (290 m at the closest to the middle).
+        List<TrackPoint> wander = List.of(at(-300, -300, 0, GOOD), at(1000, 310, 30, GOOD), at(1040, 310, 31, GOOD),
+            at(2300, -300, 61, GOOD));
+
+        List<LinkMap.Track> map = build(northRun(), wander);
+
+        // One passage of 61 s, all its links joined: 61 x 1.25 + 60, not 2,000 m at 50 m/s (110).
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 136.25);
+        assertThat(map.get(1).stretches()).hasSize(2);
+        assertStretch(map.get(1).stretches().get(0), 2, 30, 136.25);
+        assertStretch(map.get(1).stretches().get(1), 31, 59, 136.25);
+    }
+
+    /** The same point with no speed recorded. */
+    private static TrackPoint unmeasured(TrackPoint p) {
+        return new TrackPoint(p.latitude(), p.longitude(), p.courseDeg(), null, p.secondsFromStart(), p.state());
+    }
+
+    private static List<TrackPoint> startsOnTheRun() {
+        return List.of(at(1000, 0, 0, GOOD), at(1000, 2000, 50, GOOD), at(-500, 2000, 100, GOOD),
+            at(-500, 0, 140, GOOD), at(2500, 0, 200, GOOD));
+    }
+
+    @Test
+    void aPassageThatStartsOnTheRunStillCountsItsLaterRunsThatWentThrough() {
+        List<LinkMap.Track> map = build(northRun(), startsOnTheRun());
+
+        // The first point is on the run with no point before it, but the last segment, 60 s, crosses all of it: 60 x
+        // 1.25 + 60, not 2,000 m at 50 m/s (110). The segment is within 300 m of the run from 4 s in to 56 s in.
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 135);
+        assertThat(map.get(1).stretches()).hasSize(2);
+        assertStretch(map.get(1).stretches().get(0), 0, 0, 135);
+        assertStretch(map.get(1).stretches().get(1), 144, 196, 135);
+    }
+
+    @Test
+    void aPassageThatEndsOnTheRunStillCountsItsEarlierRunsThatWentThrough() {
+        List<TrackPoint> endsOnTheRun = List.of(at(-500, 0, 0, GOOD), at(2500, 0, 60, GOOD),
+            at(2500, 2000, 110, GOOD), at(1000, 2000, 160, GOOD), at(1000, 0, 210, GOOD));
+
+        List<LinkMap.Track> map = build(northRun(), endsOnTheRun);
+
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 135);
+        assertThat(map.get(1).stretches()).hasSize(2);
+        assertStretch(map.get(1).stretches().get(0), 4, 56, 135);
+        assertStretch(map.get(1).stretches().get(1), 210, 210, 135);
+    }
+
+    @Test
+    void aPassageThatStartsOnTheRunCountsWhenNoSpeedWasRecordedAnywhere() {
+        List<TrackPoint> run = northRun().stream().map(LinkStretchesTest::unmeasured).toList();
+        List<TrackPoint> track = startsOnTheRun().stream().map(LinkStretchesTest::unmeasured).toList();
+
+        List<LinkMap.Track> map = build(run, track);
+
+        // With no speed the length cannot be used, but the passage's own time does not need one.
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 135);
+        assertStretch(map.get(1).stretches().get(1), 144, 196, 135);
+    }
+
+    @Test
+    void aGapTooLongToJoinSplitsTheTrackIntoPassagesThatAreNotChained() {
+        List<TrackPoint> split = List.of(at(-500, 0, 0, GOOD), at(0, 0, 10, GOOD), at(-500, 0, 100, GOOD),
+            at(2500, 0, 130, GOOD));
+
+        List<LinkMap.Track> map = build(northRun(), split);
+
+        // The points before the 90 s gap have no joined point after them, so the passage after it alone counts: its
+        // 30 s, 30 x 1.25 + 60, not the 130 s across the gap (222.5).
+        assertStretch(map.get(0).stretches().get(0), 0, 40, 97.5);
+        assertThat(map.get(1).stretches()).hasSize(2);
+        assertStretch(map.get(1).stretches().get(0), 10, 10, 97.5);
+        assertStretch(map.get(1).stretches().get(1), 102, 128, 97.5);
     }
 
     @Test
