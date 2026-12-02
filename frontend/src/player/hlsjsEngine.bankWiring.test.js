@@ -923,6 +923,23 @@ describe('a seek inside held film while hls.js waits on the bank', () => {
     expect(env.server.calls.slice(before).map((c) => c.url)).toEqual([segUrl('480p', 20)]);
   });
 
+  it('applies a lower ceiling before the settled seek restarts the front, so the first fetch is at the new rung', async () => {
+    const env = world();
+    await turnedOn(env, { held: 20, time: 60 });
+    const gap = request(env, 3);
+    await flush();
+    const gapCall = env.server.calls.at(-1);
+    env.seekTo(50); // inside held film while hls.js waits: pending
+    await needBank(); // a step runs, the seek stays pending
+    chooseCurve.mockReturnValue({ ...NEEDED, ceiling: '240p' });
+    await vi.advanceTimersByTimeAsync(4000); // no step yet
+    await answerSegment(gapCall);
+    expect(gap.callbacks.onSuccess).toHaveBeenCalledTimes(1);
+    const before = env.server.calls.length;
+    await vi.advanceTimersByTimeAsync(1000); // the step that settles the seek lowers the ceiling
+    expect(env.server.calls.slice(before).map((c) => c.url)).toEqual([segUrl('240p', 20)]);
+  });
+
   it.each([
     ['abandoned', (gap) => gap.loader.abort()], // hls.js abandons it on the seek
     ['timed out', () => vi.advanceTimersByTimeAsync(10_000)], // hls.js's first-byte limit
@@ -1524,6 +1541,24 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
     expect(chooseCurve.mock.lastCall[0].link).toBeNull(); // armed: no stand-in
     expect(env.levelWrites()).toEqual([]); // the last answer (not needed) stands
+  });
+
+  it('applies a lower ceiling before a raised need, so the fetch it starts is at the new rung', async () => {
+    const env = world();
+    await onWithRun(env, 33); // the real front, idle at 480p
+    const calls = env.server.calls.length;
+    await needBank({ ...NEEDED, ceiling: '240p', frontNeed: 600 });
+    expect(env.server.calls.slice(calls).map((c) => c.url)).toEqual([segUrl('240p', 34)]);
+  });
+
+  it('does the same when it is needed again during a release', async () => {
+    const env = world();
+    await onWithRun(env, 34); // the release point is not reached
+    await quiet(12);
+    expect(needOfLastUpdate(env)).toBe(0);
+    const calls = env.server.calls.length;
+    await needBank({ ...NEEDED, ceiling: '240p', frontNeed: 600 });
+    expect(env.server.calls.slice(calls).map((c) => c.url)).toEqual([segUrl('240p', 35)]);
   });
 
   it('never enters the turning-off state: the front is not finished while it can come back', async () => {

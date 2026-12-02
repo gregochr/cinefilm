@@ -1191,7 +1191,6 @@ export function startHlsJs({
         phase = 'turningOff';
         return;
       }
-      if (pendingSeek && waiting.size === 0) settleSeek();
       if (offDecided && answer.needed) {
         // Needed again before the release: it simply stays on (the front was never finished).
         offDecided = false;
@@ -1202,11 +1201,14 @@ export function startHlsJs({
         offDecided = true;
         episode.requests.setMode('releasing');
       }
+      // The rung first: an update that raises the need can start a fetch at once, and it must lock the new rung.
+      if (!offDecided) steerFront();
+      // A settled seek restarts the front and pumps at once: after the steer, so it fetches at the new rung.
+      if (pendingSeek && waiting.size === 0) settleSeek();
       episode.requests.update({
         filmAhead: filmAheadNow(),
         need: offDecided ? 0 : answer.frontNeed,
       });
-      if (!offDecided) steerFront();
     }
   };
 
