@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chooseCurve,
+  G_BANK_MIN,
   growth,
   H_S,
   mergeStretches,
@@ -43,9 +44,9 @@ describe('bufferCurve', () => {
     });
 
     it('draws R from now to the stretch end', () => {
-      // The chosen rung is 480p (g 1), so the curve is its own: R(0) = 200 - 60 * 1 = 140, not 240p's 20.
+      // The chart is R, the lowest rung's (g 3): R(0) = 200 - 60 * 3 = 20, whatever the ceiling (480p, g 1, gives 140).
       expect(at(140).curve).toEqual([
-        { t: 0, r: 140 },
+        { t: 0, r: 20 },
         { t: 60, r: 200 },
         { t: 160, r: 100 },
         { t: 160, r: 0 },
@@ -98,7 +99,8 @@ describe('bufferCurve', () => {
     // [100, 150] need 80 and [170, 220] need 200. R(170) = 200; the 20 s gap refills 3 * 20 = 60, so
     // R(150) = 140 and R(100) = max(80, 140 + 50) = 190: more than the first's own need.
     const r = run({ stretches: [stretch(100, 150, 80), stretch(170, 220, 200)], filmAhead: 0 });
-    expect(r.frontNeed).toBe(190);
+    // The front asks b = 480p (g 1): R_480(150) = 180 and R_480(100) = max(80, 180 + 50) = 230; the chart stays R's.
+    expect(r.frontNeed).toBe(230);
     expect(r.curve.map((p) => p.t)).toEqual([
       0,
       expect.closeTo(100 - 190 / 3),
@@ -123,12 +125,10 @@ describe('bufferCurve', () => {
   });
 
   it('asks nothing of the rung for a stretch an hour away', () => {
-    // 480p (g 1) and 240p (g 3) have R = max(0, 200 - 3540 * g) = 0 over the minute, so with 100 ahead 480p
-    // holds and nothing is needed. 720p (g 0) has its own curve, flat at 200 until the stretch, so 100 ahead is
-    // short for it (amendment 1): it is safe only while the film held covers the need.
+    // R is the lowest rung's (g 3): max(0, 200 - 3540 * 3) = 0 over the minute, so every rung is safe, 720p
+    // too (it holds 100 flat, above 0), and with b = 480p (R_480(160) = 0) nothing is needed (Amendment 2).
     const r = run({ stretches: [stretch(3600, 3700, 200)], filmAhead: 100 });
-    expect(r).toMatchObject({ ceiling: '480p', needed: false });
-    expect(run({ stretches: [stretch(3600, 3700, 200)], filmAhead: 200 }).ceiling).toBe('720p');
+    expect(r).toMatchObject({ ceiling: '720p', needed: false });
   });
 
   it('leaves the top rung and the bank off for the 26 Nov case', () => {
@@ -187,15 +187,17 @@ describe('bufferCurve', () => {
     // [0, 20] need 20 and [30, 50] need 40, 30 s ahead. R(30) = 40, R(20) = 40 - 10 * 3 = 10, R(0) = max(20,
     // 10 + 20) = 30. 480p reaches 30 - 20 = 10 at 20 s (enough) then 20 at 30 s, short of 40; with growth
     // through the stretch it would wrongly reach 50. 240p reaches 10 + 30 = 40 at 30 s, exactly enough.
+    // b = 480p is behind its own R_480(0) = max(20, 30 + 20) = 50 > 30: the bank is needed.
     const r = run({ stretches: [stretch(0, 20, 20), stretch(30, 50, 40)], filmAhead: 30 });
-    expect(r).toMatchObject({ ceiling: '240p', needed: false });
+    expect(r).toMatchObject({ ceiling: '240p', needed: true });
   });
 
   it('marks a stretch that starts and ends inside the minute unsafe when playback runs out in it', () => {
     // [10, 40] need 55 with 30 s ahead: R(10) = 55, R(40) = 0. 240p reaches 30 + 30 = 60 at 10 s (safe, and
     // 30 at 40 s); 480p only 40 at 10 s (short, though it ends the minute at 10 + 20 = 30 above R = 0).
+    // b = 480p is behind R_480(10) = 55 (30 + 10 = 40 at 10 s): the bank is needed.
     const r = run({ stretches: [stretch(10, 40, 55, 30)], filmAhead: 30 });
-    expect(r).toMatchObject({ ceiling: '240p', needed: false });
+    expect(r).toMatchObject({ ceiling: '240p', needed: true });
   });
 
   it('holds R flat when the lowest rung cannot gain', () => {
@@ -353,7 +355,7 @@ describe('rungSafe', () => {
   });
 });
 
-describe('one curve per rung (amendment 1)', () => {
+describe('safety on the lowest rung’s curve, the bank on b’s (amendment 2)', () => {
   // Four rungs on a link of 0.5 s per film second at 1000 kbit/s: g is 7 (240p, 250), 3 (360p, 500), 1 (480p,
   // 1000) and 0 (720p, 2000). 240p to 480p are banked (hls.js holds 480 s, the bank 1800 s); 720p is not.
   const RUNGS4 = [
@@ -364,26 +366,62 @@ describe('one curve per rung (amendment 1)', () => {
   ];
   const go = (o) => chooseCurve({ link: LINK, rungs: RUNGS4, bankOn: false, leadS: 100, ...o });
 
-  it('keeps 480p and turns the bank on early for a long stretch 380 s away (the 23 Nov shape)', () => {
-    // [380, 980] need 640, 480 ahead, bank off, L 250 so the window is 310 s. R_480 (g 1): R(380) = 640,
-    // R(310) = 640 - 70 = 570 above 480, so the bank is needed. R_240 (g 7) is 640 - 70 * 7 = 150 at 310:
-    // judged on 240p's curve alone (the shared R) the bank is not needed and 720p is allowed. 480p holds its
-    // 480 s over the minute against R_480(60) = 640 - 320 = 320; 720p is skipped while needed.
-    const r = go({ stretches: [stretch(380, 980, 640)], filmAhead: 480, leadS: 250 });
-    expect(r).toMatchObject({ ceiling: '480p', needed: true, frontNeed: 640 });
-    expect(r.curve[0]).toEqual({ t: 0, r: 260 }); // R_480(0) = 640 - 380; R_240(0) would be 0
+  it('exports the growth floor for b', () => {
+    expect(G_BANK_MIN).toBe(0.25);
   });
 
-  it('goes 480p, 360p, 240p, then the lowest with the bank needed as the film ahead falls short', () => {
-    // [100, 740] need 640, bank on (limit 1800). R_480(0) = 540, R_360(0) = 640 - 300 = 340, R_240(0) = 0;
-    // each rung gains g a second from f, so it needs f >= its R(0): 540, 340 and 0.
+  describe('the 23 Nov shape: a long stretch 380 s away, 480 ahead', () => {
+    // [380, 980] need 640. R_240 (g 7): R(380) = 640, R(0) = max(0, 640 - 380 * 7) = 0, so R is 0 over the minute.
+    // R_480 (g 1): R(380) = 640, R(310) = 570, R(0) = 260.
+    const stretches = [stretch(380, 980, 640)];
+
+    it('keeps 480p, turns the bank on and asks R_480 at the stretch', () => {
+      // Bank off, L 250 (window 310). 480p holds its 480 s against R = 0: safe; 720p is skipped while the bank is
+      // needed. b = 480p (g 1); R_480(310) = 570 > 480.
+      const r = go({ stretches, filmAhead: 480, leadS: 250 });
+      expect(r).toMatchObject({ ceiling: '480p', needed: true, frontNeed: 640 });
+      // The chart is R_240, which is 0 at 0 (R_480 would be 260) and climbs from 380 - 640 / 7.
+      expect(r.curve[0]).toEqual({ t: 0, r: 0 });
+      expect(r.curve[1].t).toBeCloseTo(380 - 640 / 7);
+    });
+
+    it('stays at 480p all the way to the stretch while the film ahead grows past 480', () => {
+      // Bank on, 480p gaining 1 s a second: the stretch is 380, 180 and 30 s away with 480, 680 and 830 ahead.
+      // R_480(0) is 260, 460 and 610 there (the film ahead covers it); R = R_240 is 0 at the first two and
+      // 640 - 30 * 7 = 430 at the last, under the 830 - 60 held.
+      for (const [start, filmAhead] of [
+        [380, 480],
+        [180, 680],
+        [30, 830],
+      ]) {
+        const r = go({
+          stretches: [stretch(start, start + 600, 640)],
+          filmAhead,
+          bankOn: true,
+          leadS: start,
+        });
+        expect(r).toMatchObject({ ceiling: '480p', needed: true, frontNeed: 640 });
+      }
+    });
+  });
+
+  it('keeps 480p where Amendment 1 lowered it: R_480 above the film ahead, R_lowest not', () => {
+    // [100, 740] need 640, bank on, 400 ahead. R_240(0) = 0 and R_240(60) = 640 - 40 * 7 = 360: 480p reaches
+    // 400 + 60 = 460, safe. R_480(0) = 540 is above 400 (Amendment 1 chose 360p). b = 480p, behind its own curve
+    // and reaching 640 within the window: the bank is needed.
+    const r = go({ stretches: [stretch(100, 740, 640)], filmAhead: 400, bankOn: true });
+    expect(r).toMatchObject({ ceiling: '480p', needed: true, frontNeed: 640 });
+  });
+
+  it('goes 480p, 360p, 240p as the film ahead falls short of R, then the lowest with the bank needed', () => {
+    // [100, 740] need 640, bank on: R_240(0) = 0, R_240(60) = 360. Each rung gains g a second from f: 480p needs
+    // f + 60 >= 360 (f >= 300), 360p f + 180 >= 360 (f >= 180), 240p f >= 0.
     const at = (filmAhead) => go({ stretches: [stretch(100, 740, 640)], filmAhead, bankOn: true });
-    expect(at(540)).toMatchObject({ ceiling: '480p', needed: true });
-    expect(at(539.9).ceiling).toBe('360p');
-    expect(at(340).ceiling).toBe('360p');
-    expect(at(339.9).ceiling).toBe('240p');
-    // [10, 650] need 640: R_240(0) = 640 - 70 = 570, above 100 ahead for every rung: the lowest rung, needed,
-    // with its own curve: R_240(0) = 570 and R(10) = 640.
+    expect(at(300)).toMatchObject({ ceiling: '480p', needed: true });
+    expect(at(299.9).ceiling).toBe('360p');
+    expect(at(180).ceiling).toBe('360p');
+    expect(at(179.9).ceiling).toBe('240p');
+    // [10, 650] need 640: R_240(0) = 570 and R(10) = 640, above 100 ahead for every rung: the lowest, needed.
     const none = go({ stretches: [stretch(10, 650, 640)], filmAhead: 100, bankOn: true });
     expect(none).toMatchObject({ ceiling: '240p', needed: true, frontNeed: 640 });
     expect(none.curve.slice(0, 2)).toEqual([
@@ -392,28 +430,95 @@ describe('one curve per rung (amendment 1)', () => {
     ]);
   });
 
-  it("draws the chosen rung's curve", () => {
-    // 360p is chosen at 400 ahead (the case above): R_360(0) = 340, not 480p's 540 or 240p's 0.
-    const r = go({ stretches: [stretch(100, 740, 640)], filmAhead: 400, bankOn: true });
-    expect(r.ceiling).toBe('360p');
-    expect(r.curve[0]).toEqual({ t: 0, r: 340 });
+  describe('the front and the chart with two stretches', () => {
+    // [100, 150] need 80 and [170, 220] need 200. 480p (g 1): R(170) = 200, R(150) = 180, R(100) = 230.
+    // 240p (g 7): R(150) = 60, R(100) = max(80, 110) = 110, R(0) = 0.
+    const stretches = [stretch(100, 150, 80), stretch(170, 220, 200)];
+
+    it('takes frontNeed from R_b, b = 480p here (230), not from R (110)', () => {
+      // 300 ahead, bank on: R_480 over the window peaks at 230 < 480 and b holds it (R_480(0) = 130 and
+      // R_480(60) = 190 under 300 and 360): no bank needed, so 720p holds (300 drains to 240 against R = 0).
+      const r = go({ stretches, filmAhead: 300, bankOn: true });
+      expect(r).toMatchObject({ ceiling: '720p', needed: false, frontNeed: 230 });
+    });
+
+    it('draws R, the lowest rung’s curve, from its own first point, not R_b’s', () => {
+      // R_240(0) = max(0, 110 - 100 * 7) = 0; R_480(0) would be 130.
+      const r = go({ stretches, filmAhead: 300, bankOn: true });
+      expect(r.curve[0]).toEqual({ t: 0, r: 0 });
+      expect(r.curve.find((p) => p.t === 100)).toEqual({ t: 100, r: 110 });
+    });
   });
 
-  it('judges the bank on the highest banked rung, so 480p turns safe once the bank counts', () => {
-    // [150, 790] need 640, 500 ahead, L 100 (the bank does not count yet). R_480(t) = 490 + t is above 480 from t = 0,
-    // so the bank is needed; 480p drains to its 480 s and stays there: unsafe. 360p (R = 190 + 3t, at most
-    // 370 by 60 s) holds 480: the ceiling is 360p with the bank needed. With the bank on, 480p reaches 500 + t.
-    const stretches = [stretch(150, 790, 640)];
-    expect(go({ stretches, filmAhead: 500 })).toMatchObject({ ceiling: '360p', needed: true });
-    expect(go({ stretches, filmAhead: 500, bankOn: true })).toMatchObject({
-      ceiling: '480p',
-      needed: true,
+  it('takes frontNeed from b with several stretches, larger than R’s', () => {
+    // [10, 50] need 300 and [60, 90] need 400, nothing ahead. R_240 (g 7): R(60) = 400, R(50) = 330,
+    // R(10) = max(300, 330 + 40) = 370. R_480 (g 1): R(50) = 390, R(10) = max(300, 390 + 40) = 430. No rung is
+    // safe, so the lowest is the ceiling and the bank is needed; the front asks b's 430, the chart R's 370.
+    const r = go({ stretches: [stretch(10, 50, 300), stretch(60, 90, 400)], filmAhead: 0 });
+    expect(r).toMatchObject({ ceiling: '240p', needed: true, frontNeed: 430 });
+    expect(r.curve.find((p) => p.t === 10)).toEqual({ t: 10, r: 370 });
+  });
+
+  describe('b is the highest banked rung with growth of at least 0.25', () => {
+    // w 0.4090909: 480p's denominator is 0.9090909, so g 0.1; 360p's 0.6590909, g 0.517; 240p's 0.5340909, g 0.87.
+    const slow = { w: 0.4090909, d: 0.5, rate: 1000 };
+
+    it('skips 480p at g 0.1 and takes 360p', () => {
+      // [3000, 3100] need 1000, 600 ahead, L 100 (window 160). R_360(160) = 1000 - 2840 * 0.517 < 0: no bank.
+      // With 480p as b (a floor of 0) R_480(160) = 1000 - 2840 * 0.1 = 716 > 480 and the bank is needed.
+      const r = go({ stretches: [stretch(3000, 3100, 1000)], filmAhead: 600, link: slow });
+      expect(r.needed).toBe(false);
+    });
+
+    it('takes 360p when 480p cannot gain (g 0), whatever the need', () => {
+      // w 0.5: g is 0.6 (240p), 1/3 (360p), 0 (480p). [3000, 3100] need 1000, 600 ahead: R_480 would be flat at
+      // 1000; b = 360p, R_360(160) = 1000 - 2840 / 3 = 53, under 480: not needed.
+      const link = { w: 0.5, d: 0.5, rate: 1000 };
+      const r = go({ stretches: [stretch(3000, 3100, 1000)], filmAhead: 600, link });
+      expect(r.needed).toBe(false);
+    });
+
+    it('falls back to the lowest banked rung when none gains that much, using its depth', () => {
+      // w 1: g is -0.11 (240p), -1/3 (480p): b is 240p, depth 600. [3000, 3100] need 400, 1000 ahead: R_240 is
+      // flat 400, under 600, and 1000 ahead holds it: no bank. 480p (depth 300) as b would need it (400 > 300).
+      // 720p drains 1000 to 940 over the minute, above R's flat 400.
+      const rungs = [
+        { id: '240p', rate: 250, depthS: 600, bankS: 1800 },
+        { id: '480p', rate: 1000, depthS: 300, bankS: 1800 },
+        { id: '720p', rate: 2000, depthS: 256, bankS: null },
+      ];
+      const link = { w: 1, d: 0.5, rate: 1000 };
+      expect(
+        go({ stretches: [stretch(3000, 3100, 400)], filmAhead: 1000, rungs, link }),
+      ).toMatchObject({ ceiling: '720p', needed: false });
+    });
+  });
+
+  describe('the bank is needed when b is behind its own curve', () => {
+    // [100, 200] need 450, L 100 (window 160). b = 480p (g 1): R_480(100) = 450, R_480(0) = 350, R_480(60) = 410:
+    // under its depth 480 throughout, so only the unsafe clause can say needed.
+    const at = (filmAhead) => go({ stretches: [stretch(100, 200, 450)], filmAhead });
+
+    it('is needed just under R_480(0) and not at it', () => {
+      expect(at(349.9).needed).toBe(true);
+      expect(at(350).needed).toBe(false);
+    });
+
+    it('stays needed while g(480p) dips but stays at 0.25 or more (no step down to 360p)', () => {
+      // w 0.26923: g(480p) 0.3, g(360p) 0.926. [400, 500] need 600, L 100. R_480(160) = 600 - 240 * 0.3 = 528 > 480.
+      // 500 ahead is ahead of R_480(0) = 480; 470 is behind it. Under Amendment 1, with 480p behind, b stepped
+      // down to 360p (R_360(160) = 378) and the bank went off. Here b stays 480p and it is needed either way.
+      const link = { w: 0.26923, d: 0.5, rate: 1000 };
+      for (const filmAhead of [500, 470]) {
+        const r = go({ stretches: [stretch(400, 500, 600)], filmAhead, link });
+        expect(r.needed).toBe(true);
+      }
     });
   });
 
   it('allows a rung above 480p only while the bank is not needed', () => {
-    // [100, 200] need 200 and 480 ahead: R_480 peaks at 200, under 480, so not needed; 720p (g 0, flat 200)
-    // drains from 480 to its 256 and holds the need. With need 600 and 500 ahead (bank on, R_480(0) = 500) it is skipped.
+    // [100, 200] need 200 and 480 ahead: R_480 peaks at 200, under 480, and b holds it: not needed; 720p (g 0)
+    // drains from 480 to its 256 and holds R = 0. With need 600 and 500 ahead (bank on) the bank is needed.
     expect(go({ stretches: [stretch(100, 200, 200)], filmAhead: 480 })).toMatchObject({
       ceiling: '720p',
       needed: false,
@@ -423,106 +528,55 @@ describe('one curve per rung (amendment 1)', () => {
     );
   });
 
-  it('holds a rung that cannot gain flat at R(start): safe only while the film held covers it', () => {
-    // w 0.5: g(480p) = 1 / 1 - 1 = 0 and g(720p) = 1 / 1.5 - 1 = -1/3. [100, 200] need 200: R_c is 200 flat before
-    // the stretch. 720p falls by 20 over the minute, so it needs 220 ahead; 480p stays at f, so 200 is enough.
+  it('tests every rung on R, so a rung that cannot gain is safe while the film held covers R', () => {
+    // w 0.5: g is 0.6 (240p), 1/3 (360p), 0 (480p), -1/3 (720p). [100, 200] need 200: R = R_240, R(100) = 200,
+    // R(60) = 200 - 40 * 0.6 = 176, R(0) = 140. Over the minute 720p ends at f - 20 (f >= 196), 480p at f
+    // (f >= 176), 360p at f + 20 (f >= 156), 240p at f + 36 (f >= 140).
     const link = { w: 0.5, d: 0.5, rate: 1000 };
     const at = (filmAhead) => go({ stretches: [stretch(100, 200, 200)], filmAhead, link });
-    expect(at(220).ceiling).toBe('720p');
-    expect(at(219.9).ceiling).toBe('480p');
-    expect(at(200).ceiling).toBe('480p');
-    expect(at(199.9).ceiling).toBe('360p');
-    expect(at(220).curve[0]).toEqual({ t: 0, r: 200 });
-  });
-
-  it('takes b from 360p when 480p, flat at the need, is unsafe at 600 ahead', () => {
-    // w 0.5: g is 0.6 for 240p (1 / (0.5 + 0.125) - 1), 1/3 for 360p, 0 for 480p and negative for 720p. [3000, 3100]
-    // need 1000, 600 ahead, L 100 (window 160). R_480 is flat 1000 (g 0) all the way back to now, so judged on it
-    // the bank would be needed; b is the highest banked rung that gains and is safe with the bank's limit, 360p
-    // (R_360(160) = 1000 - 2840 / 3 = 53, under its 480 s), so it is not.
-    const link = { w: 0.5, d: 0.5, rate: 1000 };
-    const r = go({ stretches: [stretch(3000, 3100, 1000)], filmAhead: 600, link });
-    expect(r.needed).toBe(false);
-  });
-
-  it('needs the lowest banked rung when no gaining rung is safe', () => {
-    // [100, 740] need 640, 100 ahead, bank on: no banked rung is safe, so b is 240p (R_240(160) = 640).
-    expect(go({ stretches: [stretch(100, 740, 640)], filmAhead: 100, bankOn: true }).needed).toBe(
-      true,
-    );
-  });
-
-  it('skips a banked rung that cannot gain when choosing b (the growth filter)', () => {
-    // w 0.5: g is 0.6 (240p), 1/3 (360p), 0 (480p), -1/3 (720p). [3000, 3100] need 500, 600 ahead, L 100.
-    // b is 360p (safe: R_360 = 0 over the minute); R_360 over the window is 0, under 480: no bank. Without the
-    // filter b is 480p, flat at 500 back to now, above 480: the bank would be needed and 720p skipped.
-    // 720p holds: 600 drains to 540 by 60 s, above its flat 500.
-    const link = { w: 0.5, d: 0.5, rate: 1000 };
-    expect(go({ stretches: [stretch(3000, 3100, 500)], filmAhead: 600, link })).toMatchObject({
-      ceiling: '720p',
-      needed: false,
-    });
-  });
-
-  it("tests b with the bank's limit, not hls.js's depth", () => {
-    // [190, 290] need 640, 500 ahead, L 70 (the bank does not count). 480p (g 1): R(t) = 450 + t. With the bank's
-    // 1800 limit it holds 500 + t: safe, so b is 480p and R_480(130) = 580 is above 480: the bank is needed.
-    // With the depth 480 it drains to 480 and falls short of R(60) = 510, so b would be 360p (R_360(130) = 460):
-    // not needed. The ceiling is 360p: 480p is unsafe on hls.js's depth, 360p holds R_360(60) = 250.
-    expect(go({ stretches: [stretch(190, 290, 640)], filmAhead: 500, leadS: 70 })).toMatchObject({
-      ceiling: '360p',
-      needed: true,
-    });
-  });
-
-  it('falls back to the lowest banked rung for b when no banked rung gains, using its depth', () => {
-    // w 1: g is -0.11 (240p), -1/3 (480p), -0.5 (720p): no banked rung gains, so b is the lowest banked, 240p, with
-    // depth 600. [3000, 3100] need 400, 1000 ahead, L 100: R_240 is flat 400, under 600, so no bank. The highest
-    // banked rung (480p, depth 300) as b would need the bank (400 > 300) and skip 720p. 720p drains 1000 to 940
-    // over the minute, above its flat 400.
-    const rungs = [
-      { id: '240p', rate: 250, depthS: 600, bankS: 1800 },
-      { id: '480p', rate: 1000, depthS: 300, bankS: 1800 },
-      { id: '720p', rate: 2000, depthS: 256, bankS: null },
-    ];
-    const link = { w: 1, d: 0.5, rate: 1000 };
-    expect(
-      go({ stretches: [stretch(3000, 3100, 400)], filmAhead: 1000, rungs, link }),
-    ).toMatchObject({ ceiling: '720p', needed: false });
+    expect(at(196).ceiling).toBe('720p');
+    expect(at(195.9).ceiling).toBe('480p');
+    expect(at(176).ceiling).toBe('480p');
+    expect(at(175.9).ceiling).toBe('360p');
+    expect(at(156).ceiling).toBe('360p');
+    expect(at(155.9).ceiling).toBe('240p');
+    expect(at(196).curve[0]).toEqual({ t: 0, r: 140 });
   });
 
   it('applies no margin when the last ceiling is not a known rung', () => {
-    // 550 ahead meets R_480(0) = 540 but not 570.
+    // [100, 740] need 640, bank on: 320 ahead meets R(60) = 360 for 480p (320 + 60 = 380) but not R + 30.
     const at = (lastCeiling) =>
-      go({ stretches: [stretch(100, 740, 640)], filmAhead: 550, bankOn: true, lastCeiling });
+      go({ stretches: [stretch(100, 740, 640)], filmAhead: 320, bankOn: true, lastCeiling });
     expect(at('1080p').ceiling).toBe('480p');
+    expect(at('360p').ceiling).toBe('360p');
   });
 
-  describe('the margin above the last ceiling', () => {
-    // [100, 740] need 640, bank on: 480p needs 540 ahead, 480p with the margin 570; 360p needs 340.
+  describe('the margin above the last ceiling, on R', () => {
+    // [100, 740] need 640, bank on: R(60) = 360. 480p needs f + 60 >= 360 (f >= 300), with the margin 390 (f >=
+    // 330); 360p needs f + 180 >= 360 (f >= 180).
     const at = (filmAhead, lastCeiling) =>
       go({ stretches: [stretch(100, 740, 640)], filmAhead, bankOn: true, lastCeiling });
 
     it('refuses a rung above the last ceiling that is safe against R but not R + 30', () => {
-      expect(at(550, '360p').ceiling).toBe('360p'); // 550 >= 540 but < 570
-      expect(at(570, '360p').ceiling).toBe('480p');
-      expect(at(569.9, '360p').ceiling).toBe('360p');
+      expect(at(320, '360p').ceiling).toBe('360p'); // 320 >= 300 but < 330
+      expect(at(330, '360p').ceiling).toBe('480p');
+      expect(at(329.9, '360p').ceiling).toBe('360p');
     });
 
     it('keeps the last ceiling on R itself, and applies no margin with none', () => {
-      expect(at(550, '480p').ceiling).toBe('480p');
-      expect(at(550, null).ceiling).toBe('480p');
-      expect(at(550, undefined).ceiling).toBe('480p');
-      expect(at(539.9, '480p').ceiling).toBe('360p');
+      expect(at(320, '480p').ceiling).toBe('480p');
+      expect(at(320, null).ceiling).toBe('480p');
+      expect(at(320, undefined).ceiling).toBe('480p');
+      expect(at(299.9, '480p').ceiling).toBe('360p');
     });
   });
 
-  it('takes frontNeed and the curve from the highest banked rung at or below the ceiling', () => {
-    // [100, 200] need 200, 480 ahead, not needed: 720p is the ceiling, the front fetches 480p: R_480(100) = 200,
-    // R_480(0) = 100 (R_720 is flat at 200 from 0).
+  it('draws R from the lowest rung whatever the ceiling, and takes frontNeed from b', () => {
+    // [100, 200] need 200, 480 ahead, not needed: 720p is the ceiling; b = 480p, R_480(100) = 200. The chart is
+    // R_240, 0 at the start (R_480(0) would be 100).
     const r = go({ stretches: [stretch(100, 200, 200)], filmAhead: 480 });
     expect(r.ceiling).toBe('720p');
-    expect(r.curve[0]).toEqual({ t: 0, r: 100 });
+    expect(r.curve[0]).toEqual({ t: 0, r: 0 });
     expect(r.frontNeed).toBe(200);
   });
 
@@ -534,11 +588,10 @@ describe('one curve per rung (amendment 1)', () => {
     expect(requiredCurve(merged, 7).stretches.map((x) => x.rs)).toEqual([110, 200]);
   });
 
-  describe('the re-bank test', () => {
-    // [100, 740] need 640, bank on: 480p needs 540 ahead, 360p 340, 240p none (R_240(0) = 0).
-    const safe = (index, filmAhead) =>
+  describe('the re-bank test, on R', () => {
+    const safe = (index, filmAhead, stretches = [stretch(100, 740, 640)]) =>
       rungSafe({
-        stretches: [stretch(100, 740, 640)],
+        stretches,
         filmAhead,
         link: LINK,
         rungs: RUNGS4,
@@ -547,13 +600,19 @@ describe('one curve per rung (amendment 1)', () => {
         leadS: 100,
       });
 
-    it("uses the tested rung's own curve, not the lowest rung's", () => {
-      // 400 ahead passes R_240 (0 at the start) but fails R_480 (540): the lowest rung's curve would say yes.
-      expect(safe(0, 400)).toBe(true);
-      expect(safe(1, 400)).toBe(true);
-      expect(safe(2, 400)).toBe(false);
-      expect(safe(1, 339.9)).toBe(false);
-      expect(safe(2, 540)).toBe(true);
+    it("uses the lowest rung's curve, not the tested rung's", () => {
+      // [100, 740] need 640: R_480(0) = 540 would fail 400 ahead; R (0 at the start, 360 at 60) passes.
+      expect(safe(2, 400)).toBe(true);
+      expect(safe(1, 339.9)).toBe(true);
+      expect(safe(2, 300)).toBe(true);
+      expect(safe(2, 299.9)).toBe(false); // 299.9 + 60 < R(60) = 360
+    });
+
+    it('stays false where even R is not met', () => {
+      // [10, 650] need 640: R(0) = 570.
+      const near = [stretch(10, 650, 640)];
+      expect(safe(0, 570, near)).toBe(true);
+      expect(safe(0, 569.9, near)).toBe(false);
     });
   });
 });

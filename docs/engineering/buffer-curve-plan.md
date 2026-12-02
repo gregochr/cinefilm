@@ -246,6 +246,58 @@ the timer look-ahead, and 480p and above at least the better of the timer look-a
 share of the time watched. Also report 240p on screen with the link at 2 Mbit/s or more, which should fall toward the
 no-look-ahead run's.
 
+## Amendment 2 (2026-12-02): the lowest rung's curve for safety, the bank's rung for the bank
+
+**Why.** Amendment 1 (#400) made each rung safe only against its own curve `R_c`. The replays from `e8bc09e5`
+were worse than the shared curve on both journeys: 480p and above fell from 917 s to 208 s on 26 Nov and from 70% to
+61% of the time watched on 23 Nov. Two causes:
+- `R_c` asks a rung to fetch the *whole* need at that rung. With stretches a few minutes apart (26 Nov) and a small
+  buffer early in the film, 480p was almost never safe, so the ceiling fell early, and the film fetched then was
+  watched at 360p or 240p.
+- `R_c(now)` moves by the time to the stretch times the change in the measured `g(c)`, so the ceiling flapped (13
+  changes in 32 minutes on 26 Nov) even with the 30 s margin.
+
+Amendment 1 also showed what *was* wrong on 23 Nov. Staying at a high rung until `R_lowest` forces the lowest one
+already fetches the least film at the lowest rung, *as long as the film ahead keeps growing at the high rung*. On 23
+Nov it could not: the film ahead sat at hls.js's limit (480 s) because the bank only turned on when `R_lowest`
+asked for more than 480 s, which was the moment it rose steeply. The film that the high rung could have fetched over
+the minutes before was never fetched, so the whole excess came at 240p in a burst. The fix is to turn the bank on
+in time for the high rung to fetch the excess, not to test every rung against its own curve.
+
+**Decisions 3 and 4: back to the plan as first written.** One `R`, built with `max(0, g(lowest))`; every rung is
+safe or not against that `R`. Amendment 1's "Decision 3, amended", "Decision 4, amended" and "Decision 8, amended"
+are withdrawn: the re-bank test is decision 8's, against `R`, with the bank counted as today.
+
+**Decision 6, amended again.** `b` is the highest banked rung with `g(b) >= 0.25` (`G_BANK_MIN`); when none
+gains that much, the lowest banked rung. `R_b` is built as decision 3 builds `R`, with `max(0, g(b))`. The bank is
+**needed** when either
+- `R_b` rises above `b`'s depth anywhere in `[now, now + L + H]`, or
+- `b` is unsafe against `R_b` (decision 4's test, the bank's limit, no margin): `b` is already behind its own
+  curve, and the bank is the best help there is.
+
+This is now the only use of a rung's own curve. It turns the bank on early enough that the film ahead can grow past
+hls.js's limit at `b`, so `R` is not reached and the ceiling need not fall. Amendment 1 let `b` step down to a lower
+rung when the higher one was unsafe, and a lower rung's curve could then say "not needed" while the higher one was
+behind: the bank went off and on every minute or two (23 Nov, `perrung`: nine changes between minutes 21 and 31).
+Here `b` moves only as `g` crosses `G_BANK_MIN`, and being behind counts as needed. The floor keeps a rung that barely
+gains (`g` 0.05 reaches back hours) from holding the bank on for a stretch far away.
+
+The bank turns on only as fast as decision 6's `L` allows. On 23 Nov the bank was armed without a break from minute
+15, so `L` was about 30 s when the long stretch came into view; a journey where arming begins only as a stretch
+appears gets less of the early fill.
+
+**The front's need** is `R_b` at the next merged stretch's start: the bank fills to what `b` needs, which is never
+less than what `R` needs there (with several stretches, more, because `b` carries more back between them). **The chart's `R`** is `R` (the lowest rung's), as first written, so charts compare with the first curve
+runs.
+
+**The margin stays**: a rung above the last ceiling must be safe against `R + 30 s`.
+
+**Unchanged:** decisions 1, 2, 5, 7 and 9; the off minute and prompt release; the 5 s step; `H`.
+
+**Proof.** Replay 26 and 23 Nov again against the keep criterion. Also report 240p on screen with the link at 2
+Mbit/s or more, and the ceiling's changes per hour, against the shared-curve runs (`curve`) and Amendment 1's
+(`perrung`).
+
 ## The chart
 
 Each replay draws a chart into its out-dir, outside the checkout. One series per 5 s step:

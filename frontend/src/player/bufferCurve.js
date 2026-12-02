@@ -1,11 +1,14 @@
-// The buffer curve (docs/engineering/buffer-curve-plan.md, decisions 2, 3, 4 and 6, amended by Amendment 1): the
+// The buffer curve (docs/engineering/buffer-curve-plan.md, decisions 2, 3, 4 and 6, amended by Amendment 2): the
 // film ahead the player must hold from now on to meet every dead stretch, and the highest rung that keeps the
-// projected film ahead at or above it over the next minute. The curve is per rung: R_c is built with that rung's
-// own growth, so a higher rung's curve starts climbing earlier and less steeply. Pure.
+// projected film ahead at or above it over the next minute. Safety is tested on one curve R, built with the lowest
+// rung's growth; only the bank's need is judged on the curve R_b of `b`, the rung the bank fetches. Pure.
 
 export const H_S = 60;
-/** Amendment 1: a rung above the last ceiling must be safe against R + this many film seconds (hysteresis). */
+/** A rung above the last ceiling must be safe against R + this many film seconds (hysteresis; Amendment 1). */
 export const MARGIN_S = 30;
+
+/** The least growth at which a banked rung is the bank's rung `b` (Amendment 2); below it the lowest banked rung is. */
+export const G_BANK_MIN = 0.25;
 
 const EPS = 1e-9;
 const G_MAX = 1e6;
@@ -41,7 +44,7 @@ export function mergeStretches(stretches) {
 
 /**
  * Decision 3: R worked backwards from the last merged stretch. `rs` is R at a stretch's start, from which it falls 1 s per second to `rs - len` at the end, where it steps down to `re` (R after the stretch);
- * `gpos` is the growth of the rung the curve is for (never below 0; Amendment 1: one curve per rung). Returns `{ at(t), stretches }`.
+ * `gpos` is the growth of the rung the curve is for (never below 0: the lowest rung's for R, `b`'s for R_b). Returns `{ at(t), stretches }`.
  */
 export function requiredCurve(merged, gpos) {
   const stretches = new Array(merged.length);
@@ -133,7 +136,7 @@ const maxRequired = (req, window) =>
     ...req.stretches.filter((s) => s.start <= window).map((s) => s.rs),
   );
 
-// The merged stretches and, per rung, its own curve R_c with its growth (never below 0), built when first asked.
+// The merged stretches and, per rung, a curve with that rung's growth (never below 0), built when first asked.
 function model(stretches, link) {
   const merged = mergeStretches(stretches);
   const cache = new Map();
@@ -152,15 +155,16 @@ const limitOf = (rung, bankCounts) =>
   bankCounts && rung.bankS !== null ? rung.bankS : rung.depthS;
 
 /**
- * Decision 8: is `rungs[index]` safe from `filmAhead` seconds of film (the re-bank's 300 s), by decision 4's test,
- * with the bank counted as `bankOn` / `leadS` say? True when there is nothing to protect (no stretch, or no link).
+ * Decision 8: is `rungs[index]` safe from `filmAhead` seconds of film (the re-bank's 300 s), by decision 4's test
+ * against R (the lowest rung's curve), with the bank counted as `bankOn` / `leadS` say? True when there is nothing
+ * to protect (no stretch, or no link).
  */
 export function rungSafe({ stretches, filmAhead, link, rungs, index, bankOn, leadS }) {
   if (!link || !stretches || stretches.length === 0) return true;
   const { merged, curveOf } = model(stretches, link);
   const rung = rungs[index];
   return projectionSafe({
-    req: curveOf(rung).req,
+    req: curveOf(rungs[0]).req,
     merged,
     filmAhead,
     link,
@@ -173,11 +177,11 @@ export function rungSafe({ stretches, filmAhead, link, rungs, index, bankOn, lea
  * `stretches` `{ start, end, need, duration }` (seconds from now) or `null`; `filmAhead` seconds; `link`
  * `{ w, d, rate }` or `null`; `rungs` ascending `{ id, rate, depthS, bankS }` (`bankS` `null` above 480p);
  * `bankOn`; `leadS` (decision 6's L); `lastCeiling` the previous answer's ceiling id or null (hysteresis: a rung
- * above it must be safe against R_c + MARGIN_S). Returns `null` when the link is unusable (keep the last
- * answer), else `{ ceiling, needed, frontNeed, curve }`: `ceiling` the highest safe rung id (`null` for no cap),
- * `needed` whether the bank is needed (judged on R_b, b the highest banked rung that can gain and is safe with the
- * bank's limit, else the lowest banked), `frontNeed` and `curve` the R of the ceiling clamped to the banked rungs
- * (R_lowest when none is safe). Each rung is tested against its own curve.
+ * above it must be safe against R + MARGIN_S). Returns `null` when the link is unusable (keep the last
+ * answer), else `{ ceiling, needed, frontNeed, curve }`: `ceiling` the highest rung safe against R, the lowest
+ * rung's curve (`null` for no cap); `needed` whether the bank is needed: R_b rises above b's depth within L + H, or
+ * b is unsafe against R_b (b the highest banked rung with growth >= G_BANK_MIN, else the lowest banked);
+ * `frontNeed` R_b at the next stretch's start; `curve` R, always.
  */
 export function chooseCurve({
   stretches,
@@ -193,26 +197,33 @@ export function chooseCurve({
     return { ceiling: null, needed: false, frontNeed: 0, curve: [] };
   }
   const { merged, curveOf } = model(stretches, link);
-  const safeAt = (rung, limit, margin = 0) =>
-    projectionSafe({ req: curveOf(rung).req, merged, filmAhead, link, rung, limit, margin });
+  const lowest = curveOf(rungs[0]);
+  const safeOn = (req, rung, limit, margin = 0) =>
+    projectionSafe({ req, merged, filmAhead, link, rung, limit, margin });
   const banked = rungs.filter((r) => r.bankS !== null);
-  const b =
-    banked.findLast((r) => growth(link, r) > 0 && safeAt(r, r.bankS)) ?? banked[0] ?? rungs[0];
-  const needed = banked.length === 0 || maxRequired(curveOf(b).req, leadS + H_S) > b.depthS;
+  const b = banked.findLast((r) => growth(link, r) >= G_BANK_MIN) ?? banked[0] ?? rungs[0];
+  const bCurve = curveOf(b);
+  const needed =
+    banked.length === 0 ||
+    maxRequired(bCurve.req, leadS + H_S) > b.depthS ||
+    !safeOn(bCurve.req, b, b.bankS);
   const bankCounts = bankOn || leadS <= H_S;
   const lastIndex = rungs.findIndex((r) => r.id === lastCeiling);
   const index = rungs.findLastIndex(
     (rung, i) =>
       (rung.bankS !== null || !needed) &&
-      safeAt(rung, limitOf(rung, bankCounts), lastIndex >= 0 && i > lastIndex ? MARGIN_S : 0),
+      safeOn(
+        lowest.req,
+        rung,
+        limitOf(rung, bankCounts),
+        lastIndex >= 0 && i > lastIndex ? MARGIN_S : 0,
+      ),
   );
   const chosen = index < 0 ? null : rungs[index];
-  const front = chosen ? (banked.findLast((r) => rungs.indexOf(r) <= index) ?? rungs[0]) : rungs[0];
-  const { req, gpos } = curveOf(front);
   return {
     ceiling: (chosen ?? rungs[0]).id,
     needed: needed || !chosen,
-    frontNeed: req.stretches[0].rs,
-    curve: curvePoints(req, gpos),
+    frontNeed: bCurve.req.stretches[0].rs,
+    curve: curvePoints(lowest.req, lowest.gpos),
   };
 }
