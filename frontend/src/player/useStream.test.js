@@ -469,6 +469,20 @@ describe('what the running engine reports', () => {
     expect(hook.health.bankBypassed).toHaveBeenCalledTimes(1);
   });
 
+  it('hands each curve step to the page’s binding only when it has one', async () => {
+    await running();
+    const step = { atMs: 5000, rung: 1, bankState: 'off', stretches: [] };
+    expect(() => handlersOf().onCurve(step)).not.toThrow(); // no binding: nothing happens
+    const binding = vi.fn();
+    globalThis.__cinefilmCurve = binding;
+    try {
+      handlersOf().onCurve(step);
+    } finally {
+      delete globalThis.__cinefilmCurve;
+    }
+    expect(binding).toHaveBeenCalledExactlyOnceWith(JSON.stringify(step));
+  });
+
   it('keeps the throughput it is told of, and forgets it when the network changes', async () => {
     const { hook } = await running();
 

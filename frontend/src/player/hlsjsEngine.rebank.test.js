@@ -3,9 +3,22 @@ import { FakeHls } from '../test/fakeHls.js';
 import { RECONNECT_MS, startHlsJs } from './hlsjsEngine.js';
 import { HEALTHY_MS } from './stepGate.js';
 
+// The curve itself is tested in bufferCurve.test.js: here a test gives its answer (null: no usable window).
+// The re-bank's safety test (`rungSafe`) is tested there too: here it answers as the test says (safe by default).
+vi.mock('./bufferCurve.js', async (original) => ({
+  ...(await original()),
+  chooseCurve: vi.fn(),
+  rungSafe: vi.fn(),
+}));
+const { chooseCurve, rungSafe } = await import('./bufferCurve.js');
+
 beforeEach(() => {
   FakeHls.reset();
   vi.useFakeTimers();
+  chooseCurve.mockReset();
+  chooseCurve.mockReturnValue(null);
+  rungSafe.mockReset();
+  rungSafe.mockReturnValue(true);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -67,6 +80,8 @@ function world(rungs, { auto = true } = {}) {
     startSeconds: 0,
     handlers,
     now: () => t,
+    clock: () => t,
+    fetch: () => new Promise(() => {}), // the bank's front, once armed, waits for ever
   });
   const hls = FakeHls.last;
   hls.manifest(levelsOf(rungs), 0);
@@ -122,6 +137,17 @@ function recover(env) {
     env.advance(HEALTHY_MS);
     env.hls.fragLoaded(stats(FAST));
   }
+}
+
+// The look-ahead has a stretch (far ahead, unless given): the bank is armed and the curve steps; then `ready`.
+function armedReady(
+  rungs,
+  stretch = { start: 5000, end: 5100, need: 300, duration: 100, begun: false },
+) {
+  const env = world(rungs);
+  env.engine.bankStretches([stretch]);
+  ready(env, 0);
+  return env;
 }
 
 const trouble = (hls) =>
@@ -399,6 +425,124 @@ describe('re-banking one rung up', () => {
       env.advance(ms);
       env.tick();
       expect(env.flushes).toHaveLength(flushes);
+    });
+  });
+
+  describe('hls.js falling to the buffer curve’s ceiling', () => {
+    // The bank armed, the gate at level 2, the curve saying `ceiling` at the next tick; hls.js then falls to `fallTo`.
+    function afterFall(ceiling, fallTo) {
+      const env = armedReady(held);
+      env.hls.fragLoaded(stats(FAST));
+      env.advance(HEALTHY_MS);
+      env.hls.fragLoaded(stats(FAST)); // the cap is at level 2
+      env.hls.fetchLevel(2);
+      chooseCurve.mockReturnValue({ ceiling, needed: false, frontNeed: 0, curve: [] });
+      env.setAhead(400); // short of the 470 s a re-bank needs, so this tick (the curve's step) starts none
+      env.tick(); // the curve's step: the ceiling is written
+      env.setAhead(480);
+      env.hls.fetchLevel(fallTo);
+      return env;
+    }
+
+    it('is no step down: the quiet time is not started, so the re-bank may start at once', () => {
+      const env = afterFall('360p', 1);
+      expect(env.hls.autoLevelCapping).toBe(1);
+      env.tick();
+      expect(env.flushes).toHaveLength(1);
+    });
+
+    it.each([
+      [119_999, 0],
+      [120_000, 1],
+    ])('a fall below it is one: the quiet time is 120 s, %i ms after', (ms, flushes) => {
+      const env = afterFall('480p', 1);
+      env.advance(ms);
+      env.tick();
+      expect(env.flushes).toHaveLength(flushes);
+    });
+  });
+
+  describe('a fall of the buffer curve’s ceiling during a re-bank', () => {
+    // No 360p rung, so the floor hold plays no part: only the curve can end this re-bank.
+    const noHold = [held[0], held[2], held[3]];
+    it('undoes the re-bank when the ceiling falls below its rung, so hls.js is not held above the ceiling', () => {
+      const env = armedReady(noHold);
+      env.tick(); // the re-bank to 480p starts
+      expect(env.flushes).toHaveLength(1);
+      expect(env.handlers.onRebank).toHaveBeenLastCalledWith('started');
+      expect(env.hls.config.minAutoBitrate).toBeGreaterThan(0);
+      chooseCurve.mockReturnValue({ ceiling: '240p', needed: false, frontNeed: 0, curve: [] });
+      env.advance(5000);
+      env.tick(); // the curve's next step
+      expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
+      expect(env.hls.config.minAutoBitrate).toBe(0);
+      expect(env.hls.autoLevelCapping).toBe(0);
+    });
+
+    it('starts no cool-down for a ceiling that falls after the re-bank is done: the next re-bank may start', () => {
+      const env = armedReady(noHold);
+      env.tick(); // the re-bank to 480p starts
+      env.setAhead(300);
+      env.hls.bufferFlushed(OWN_FLUSH);
+      env.setAhead(460);
+      env.tick();
+      expect(env.handlers.onRebank).toHaveBeenLastCalledWith('done');
+      chooseCurve.mockReturnValue({ ceiling: '240p', needed: false, frontNeed: 0, curve: [] });
+      env.advance(5000);
+      env.tick(); // the ceiling falls below the rung that was re-banked: nothing is under way to undo
+      expect(env.hls.autoLevelCapping).toBe(0);
+      expect(env.handlers.onRebank).not.toHaveBeenCalledWith('undone');
+      env.hls.fetchLevel(0); // hls.js obeys: no step down, and it fetches the film again at 240p
+      for (let sn = 30; sn < 48; sn += 1) {
+        env.hls.fragBuffered({ sn, start: sn * 10, duration: 10, level: 0, type: 'main' });
+      }
+      chooseCurve.mockReturnValue({ ceiling: '720p', needed: false, frontNeed: 0, curve: [] });
+      env.advance(5000);
+      env.tick(); // the ceiling lifts: the gate starts again one above hls.js
+      env.hls.fetchLevel(1);
+      for (let i = 0; i < 3; i += 1) env.hls.fragLoaded(stats(FAST));
+      env.setAhead(480);
+      env.advance(130_000); // past the 120 s quiet time, far short of a 10 minute cool-down
+      env.tick();
+      expect(env.flushes).toHaveLength(2);
+    });
+
+    it('keeps the re-bank when the ceiling stays at its rung', () => {
+      const env = armedReady(noHold);
+      env.tick();
+      chooseCurve.mockReturnValue({ ceiling: '480p', needed: false, frontNeed: 0, curve: [] });
+      env.advance(5000);
+      env.tick();
+      expect(env.handlers.onRebank).not.toHaveBeenCalledWith('undone');
+      expect(env.hls.config.minAutoBitrate).toBeGreaterThan(0);
+    });
+  });
+
+  describe('the buffer curve’s safety (decision 8)', () => {
+    const STRETCH = { start: 30, end: 130, need: 800, duration: 100, begun: false };
+
+    it('is asked about the new rung from the 300 s that stay, and refuses one the curve calls unsafe', () => {
+      rungSafe.mockReturnValue(false);
+      const env = armedReady(held, STRETCH);
+      env.tick();
+      expect(env.flushes).toHaveLength(0);
+      expect(rungSafe).toHaveBeenCalledWith(
+        expect.objectContaining({ stretches: [STRETCH], filmAhead: 300, index: 1, bankOn: false }),
+      );
+    });
+
+    it('starts when it is safe', () => {
+      const env = armedReady(held, STRETCH);
+      env.tick();
+      expect(env.flushes).toHaveLength(1);
+    });
+
+    it('is asked with no stretches when no look-ahead is running, where the curve has nothing to protect', () => {
+      const env = world(held);
+      ready(env, 0);
+      env.tick();
+      expect(rungSafe).toHaveBeenCalledWith(expect.objectContaining({ stretches: null }));
+      expect(env.flushes).toHaveLength(1);
     });
   });
 

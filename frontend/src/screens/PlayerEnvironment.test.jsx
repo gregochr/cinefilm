@@ -18,9 +18,8 @@ import { resetThroughputState } from '../player/throughput.js';
 vi.mock('hls.js/light', async () => ({ default: (await import('../test/fakeHls.js')).FakeHls }));
 vi.mock('../player/probe.js', () => ({ measureThroughput: vi.fn() }));
 
-// The real hls.js engine, with `bankInput` and `bankStretches` replaced by spies that do nothing, so a test sees what the look-ahead
+// The real hls.js engine, with `bankStretches` replaced by a spy that does nothing, so a test sees what the look-ahead
 // hands the engine without the bank acting on it.
-const bankInputs = vi.hoisted(() => []);
 const bankStretchLists = vi.hoisted(() => []);
 vi.mock('../player/hlsjsEngine.js', async (importOriginal) => {
   const original = await importOriginal();
@@ -28,8 +27,6 @@ vi.mock('../player/hlsjsEngine.js', async (importOriginal) => {
     ...original,
     startHlsJs(options) {
       const engine = original.startHlsJs(options);
-      engine.bankInput = vi.fn();
-      bankInputs.push(engine.bankInput);
       engine.bankStretches = vi.fn();
       bankStretchLists.push(engine.bankStretches);
       return engine;
@@ -58,7 +55,6 @@ let storage;
 beforeEach(() => {
   FakeHls.reset();
   FakeObserver.instances = [];
-  bankInputs.length = 0;
   bankStretchLists.length = 0;
   latency = 48;
   window.MediaSource = class {};
@@ -600,7 +596,6 @@ describe('the train look-ahead: only away from home, only with an engine', () =>
     await inAct(() => window.dispatchEvent(new Event('online')));
     expect(screen.queryByTestId(FEED_FRAME)).not.toBeInTheDocument();
     expect(mapRequests(fetchMock)).toHaveLength(0);
-    expect(bankInputs[0]).not.toHaveBeenCalled();
     expect(bankStretchLists[0]).not.toHaveBeenCalled();
   });
 
@@ -611,7 +606,7 @@ describe('the train look-ahead: only away from home, only with an engine', () =>
     expect(mapRequests(fetchMock)).toHaveLength(0);
   });
 
-  it('hands the engine the input once the train answers and the map is matched', async () => {
+  it('hands the engine the stretch list once the train answers and the map is matched', async () => {
     const { fetchMock } = await openOnAuto();
     const frame = await screen.findByTestId(FEED_FRAME);
     await inAct(() =>
@@ -625,18 +620,15 @@ describe('the train look-ahead: only away from home, only with an engine', () =>
     );
     await vi.waitFor(() => expect(mapRequests(fetchMock)).toHaveLength(1));
     await vi.waitFor(() => {
-      const [input] = bankInputs[0].mock.calls.at(-1);
-      expect(input).toMatchObject({ need: 300, stretchBegun: false });
-      expect(input.timeToStretch).toBeGreaterThan(590);
-      expect(input.timeToStretch).toBeLessThanOrEqual(600);
       const [list] = bankStretchLists[0].mock.calls.at(-1);
       expect(list).toHaveLength(1);
       expect(list[0]).toMatchObject({ need: 300, duration: 100, begun: false });
       expect(list[0].start).toBeGreaterThan(590);
+      expect(list[0].start).toBeLessThanOrEqual(600);
     });
   });
 
-  it('asks nothing when the film direct-plays: there is no engine to hand an input to', async () => {
+  it('asks nothing when the film direct-plays: there is no engine to hand a list to', async () => {
     const { fetchMock, video } = await open();
     await startFilm(video);
     // The environment has settled as away (a latency that calls for a lookup, no network named): the look-ahead

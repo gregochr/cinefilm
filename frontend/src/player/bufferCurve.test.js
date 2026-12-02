@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { chooseCurve, H_S, mergeStretches, requiredCurve } from './bufferCurve.js';
+import {
+  chooseCurve,
+  growth,
+  H_S,
+  mergeStretches,
+  requiredCurve,
+  rungSafe,
+} from './bufferCurve.js';
 
 // Rungs: 240p and 480p are banked (hls.js holds 480 s, the bank 1800 s); 720p is not (256 s, no bank).
 const RUNGS = [
@@ -271,5 +278,73 @@ describe('bufferCurve', () => {
     const none = { ceiling: null, needed: false, frontNeed: 0, curve: [] };
     expect(run({ stretches: null, filmAhead: 0 })).toEqual(none);
     expect(run({ stretches: [], filmAhead: 0 })).toEqual(none);
+  });
+});
+
+describe('growth', () => {
+  it('is the film gained per second at the rung, less the second played', () => {
+    // d 0.5 at 1000 kbit/s: 240p fetches in 0.25 s per film second (g 3), 480p 0.5 (g 1), 720p 1 (g 0).
+    expect(RUNGS.map((r) => growth(LINK, r))).toEqual([3, 1, 0]);
+    expect(growth({ w: 1, d: 0.5, rate: 1000 }, RUNGS[1])).toBeCloseTo(1 / 1.5 - 1, 12);
+  });
+});
+
+describe('rungSafe', () => {
+  // The same stretch as above, [60, 160] with need 200: 480p needs film ahead 140, 720p 200.
+  const safe = (index, filmAhead, o = {}) =>
+    rungSafe({
+      stretches: [stretch(60, 160, 200)],
+      filmAhead,
+      link: LINK,
+      rungs: RUNGS,
+      index,
+      bankOn: false,
+      leadS: 100,
+      ...o,
+    });
+
+  it('is safe at the boundary and not just under it', () => {
+    expect(safe(1, 140)).toBe(true);
+    expect(safe(1, 139.9)).toBe(false);
+    expect(safe(2, 200)).toBe(true);
+    expect(safe(2, 199.9)).toBe(false);
+  });
+
+  it('agrees with the ceiling chooseCurve picks from the same film ahead', () => {
+    for (const filmAhead of [100, 139.9, 140, 199.9, 200]) {
+      const ceiling = run({ stretches: [stretch(60, 160, 200)], filmAhead }).ceiling;
+      const highestSafe = RUNGS.findLastIndex((_, i) => safe(i, filmAhead));
+      expect(RUNGS[highestSafe].id).toBe(ceiling);
+    }
+  });
+
+  it('counts the bank’s deeper limit when it is on, or within H, and only when the rung is banked', () => {
+    // 500 s ahead: without the bank 480p stops at its 480 s depth, short of the need 520; with it, 500 + 60 = 560.
+    const ahead = { stretches: [stretch(60, 160, 520)], filmAhead: 500 };
+    expect(safe(1, 500, { ...ahead, bankOn: false, leadS: 100 })).toBe(false);
+    expect(safe(1, 500, { ...ahead, bankOn: true, leadS: 100 })).toBe(true);
+    expect(safe(1, 500, { ...ahead, bankOn: false, leadS: H_S })).toBe(true); // on within H counts
+    expect(safe(1, 500, { ...ahead, bankOn: false, leadS: H_S + 1 })).toBe(false);
+    // 720p is not banked, so the bank changes nothing for it.
+    expect(safe(2, 500, { ...ahead, bankOn: true })).toBe(
+      safe(2, 500, { ...ahead, bankOn: false }),
+    );
+  });
+
+  it('gives a rung the bank does not keep its own depth, even while the bank counts', () => {
+    // 720p (depth 256, not banked) gains 1 s a second here: 200 s ahead reaches 256, enough for 250; no limit drains.
+    const link = { w: 0, d: 0.25, rate: 1000 };
+    const ahead = { stretches: [stretch(60, 160, 250)], filmAhead: 200, link };
+    expect(safe(2, 200, { ...ahead, bankOn: true })).toBe(true);
+    expect(safe(2, 200, { ...ahead, bankOn: false, leadS: 100 })).toBe(true);
+    expect(safe(2, 200, { ...ahead, stretches: [stretch(60, 160, 257)], bankOn: true })).toBe(
+      false,
+    );
+  });
+
+  it('has nothing to protect with no stretch ahead, or with no link measure', () => {
+    expect(safe(2, 0, { stretches: [] })).toBe(true);
+    expect(safe(2, 0, { stretches: null })).toBe(true);
+    expect(safe(2, 0, { link: null })).toBe(true);
   });
 });

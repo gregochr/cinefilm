@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { feedText, inputAtStart, northTrack, stretchesAtStart } from '../test/lookaheadFixtures.js';
+import { feedText, northTrack, stretchesAtStart } from '../test/lookaheadFixtures.js';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import { createLookaheadSchedule } from './lookaheadSchedule.js';
 import { measureThroughput } from './probe.js';
@@ -8,7 +8,7 @@ import { startStream } from './streamSource.js';
 import { resetThroughputState } from './throughput.js';
 import { useStream } from './useStream.js';
 
-// `useStream` with the real scheduler, matcher and input: the engine, the probe, the sessions API's `fetch` and the
+// `useStream` with the real scheduler, matcher and stretch list: the engine, the probe, the sessions API's `fetch` and the
 // timers are the fakes (a timer here only runs when the test fires it).
 vi.mock('./streamSource.js', () => ({ startStream: vi.fn() }));
 vi.mock('./probe.js', () => ({ measureThroughput: vi.fn() }));
@@ -19,7 +19,6 @@ let engines;
 const newEngine = () => ({
   destroy: vi.fn(),
   kind: 'hlsjs',
-  bankInput: vi.fn(),
   bankStretches: vi.fn(),
 });
 
@@ -90,25 +89,23 @@ const engineCount = (n) => vi.waitFor(() => expect(engines).toHaveLength(n));
 const flush = () => act(async () => {});
 
 describe('the engine the stream builds and the look-ahead', () => {
-  it('receives the look-ahead input, counted down by the clock, once the schedule has an answer', async () => {
+  it('receives the look-ahead stretch list, counted down by the clock, once the schedule has an answer', async () => {
     const s = schedule();
     s.real.begin();
     await flush();
     await flush();
     const hook = mount(s.real);
     await engineCount(1);
-    // The input already stood when the engine arrived: it was handed over at once.
-    expect(engines[0].bankInput).toHaveBeenCalledTimes(1);
-    expect(engines[0].bankInput).toHaveBeenLastCalledWith(inputAtStart(0));
+    // The list already stood when the engine arrived: it was handed over at once.
+    expect(engines[0].bankStretches).toHaveBeenCalledTimes(1);
     expect(engines[0].bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(0));
     s.clock.ms += 4000;
     s.fire();
-    expect(engines[0].bankInput).toHaveBeenLastCalledWith(inputAtStart(4));
     expect(engines[0].bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(4));
     hook.unmount();
   });
 
-  it('hands the next engine, built for another quality, the current input at once', async () => {
+  it('hands the next engine, built for another quality, the current list at once', async () => {
     const s = schedule();
     s.real.begin();
     await flush();
@@ -118,15 +115,15 @@ describe('the engine the stream builds and the look-ahead', () => {
     s.clock.ms += 7000;
     hook.rerender({ ...hook.props, quality: '480p' });
     await engineCount(2);
-    expect(engines[1].bankInput.mock.calls[0]).toEqual([inputAtStart(7)]);
+    expect(engines[1].bankStretches.mock.calls[0]).toEqual([stretchesAtStart(7)]);
     expect(engines[1].bankStretches.mock.calls[0]).toEqual([stretchesAtStart(7)]);
     // The old engine is not fed again.
-    engines[0].bankInput.mockClear();
+    engines[0].bankStretches.mockClear();
     await flush();
     s.fire();
-    expect(engines[0].bankInput).not.toHaveBeenCalled();
+    expect(engines[0].bankStretches).not.toHaveBeenCalled();
     // The new engine's own ask was answered meanwhile: the train is placed afresh.
-    expect(engines[1].bankInput).toHaveBeenLastCalledWith(inputAtStart(0));
+    expect(engines[1].bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(0));
     hook.unmount();
   });
 
@@ -162,10 +159,10 @@ describe('the engine the stream builds and the look-ahead', () => {
     await flush();
     expect(s.ask).toHaveBeenCalledTimes(1);
     act(() => startStream.mock.calls[0][0].handlers.onStopped());
-    engines[0].bankInput.mockClear();
+    engines[0].bankStretches.mockClear();
     s.fire();
     await flush();
-    expect(engines[0].bankInput).not.toHaveBeenCalled();
+    expect(engines[0].bankStretches).not.toHaveBeenCalled();
     expect(s.ask).toHaveBeenCalledTimes(1);
 
     act(() => hook.result.current.resume(0));
@@ -179,6 +176,6 @@ describe('the engine the stream builds and the look-ahead', () => {
     await engineCount(1);
     hook.unmount();
     expect(engines[0].destroy).toHaveBeenCalledTimes(1);
-    expect(engines[0].bankInput).not.toHaveBeenCalled();
+    expect(engines[0].bankStretches).not.toHaveBeenCalled();
   });
 });

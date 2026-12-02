@@ -5,6 +5,7 @@ import { REACH_TIMEOUT_MS, createSession } from './createSession.js';
 import { measureThroughput } from './probe.js';
 import { leaveNativeFullscreen } from './fullscreen.js';
 import { createWaiter, reachable } from './retry.js';
+import { reportCurve } from './curveBinding.js';
 import { startStream } from './streamSource.js';
 import {
   addSample,
@@ -356,6 +357,7 @@ export function useStream({
             latest.current.health.lookaheadHeld(begun, describe),
           onBankRungChange: () => latest.current.health.bankRungChanged(),
           onBankBypass: () => latest.current.health.bankBypassed(),
+          onCurve: reportCurve,
         },
       });
       if (cancelled) {
@@ -364,7 +366,7 @@ export function useStream({
       }
       if (engine) {
         latest.current.health.engine(engine.kind);
-        // The look-ahead hands this engine its input at once (the bank's rule, `outside-bank-plan.md`).
+        // The look-ahead hands this engine its stretch list at once (the bank's rule, `outside-bank-plan.md`).
         latest.current.lookahead?.attach(engine);
       } else {
         forget();

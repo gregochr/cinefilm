@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeHls } from '../test/fakeHls.js';
 import { chooseCurve } from './bufferCurve.js';
 import { CURVE_EVERY_MS, RECONNECT_MS, startHlsJs } from './hlsjsEngine.js';
+import { HEALTHY_MS } from './stepGate.js';
+import { parseStep } from '../../../scripts/replay/curve.mjs';
 
 // The real bank wired by the engine over a fake hls.js, server and inner loader; the modules are wrapped only to
 // capture what the engine builds.
@@ -10,6 +12,7 @@ const made = vi.hoisted(() => ({
   requests: [],
   stores: [],
   links: [],
+  gates: [],
   recording: (key, list) => async (original) => {
     const real = await original();
     return {
@@ -25,6 +28,18 @@ const made = vi.hoisted(() => ({
 vi.mock('./bankFront.js', made.recording('createBankFront', made.fronts));
 vi.mock('./bankRequests.js', made.recording('createBankRequests', made.requests));
 vi.mock('./segmentBank.js', made.recording('createSegmentBank', made.stores));
+vi.mock('./stepGate.js', async (original) => {
+  const real = await original();
+  return {
+    ...real,
+    createStepGate: (options) => {
+      const built = real.createStepGate(options);
+      for (const name of ['start', 'switched', 'tick', 'arrived']) vi.spyOn(built, name);
+      made.gates.push(built);
+      return built;
+    },
+  };
+});
 vi.mock('./linkWindow.js', async (original) => {
   const real = await original();
   return {
@@ -135,6 +150,13 @@ function makeServer() {
   return server;
 }
 
+// The replay rig's reader (scripts/replay/curve.mjs) accepts every step emitted, as JSON text, and keeps its numbers.
+const readerAccepts = (env) => {
+  const steps = env.handlers.onCurve.mock.calls.map(([step]) => step);
+  expect(steps.length).toBeGreaterThan(0);
+  for (const step of steps) expect(parseStep(JSON.parse(JSON.stringify(step)))).toEqual(step);
+};
+
 const flush = () => vi.advanceTimersByTimeAsync(0);
 const answerPlaylist = async (call) => {
   call.respond(new TextEncoder().encode(playlistText()));
@@ -160,6 +182,7 @@ beforeEach(() => {
   made.requests.length = 0;
   made.stores.length = 0;
   made.links.length = 0;
+  made.gates.length = 0;
   chooseCurve.mockReset();
   chooseCurve.mockReturnValue(NEEDED);
 });
@@ -174,9 +197,8 @@ const NOT_NEEDED = { ceiling: null, needed: false, frontNeed: 0, curve: [] };
 const ARM = { need: 600, timeToStretch: 1500, stretchBegun: false }; // a stretch ahead: armed
 const NEAR = { need: 600, timeToStretch: 900, stretchBegun: false }; // 15 minutes
 
-// The look-ahead's two inputs for a single-stretch `input` (or null): the record's, and the merged-stretch list.
+// The stretch list for a one-stretch description `{ need, timeToStretch, stretchBegun }` (null: lapsed).
 function feed(env, input) {
-  env.engine.bankInput(input);
   env.engine.bankStretches(
     input === null
       ? null
@@ -214,10 +236,14 @@ function world({ auto = true, fetched = 2, ladder = rungs } = {}) {
     'onFatal',
   ];
   const handlers = Object.fromEntries(
-    [...names, 'onNetworkError', 'onLookaheadHeld', 'onBankRungChange', 'onBankBypass'].map((n) => [
-      n,
-      vi.fn(),
-    ]),
+    [
+      ...names,
+      'onNetworkError',
+      'onLookaheadHeld',
+      'onBankRungChange',
+      'onBankBypass',
+      'onCurve',
+    ].map((n) => [n, vi.fn()]),
   );
   // What each input handed the record, described at once as the record does.
   const seen = [];
@@ -1361,6 +1387,20 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     expect(needOfLastUpdate(env)).toBe(0); // off: the front's need is 0
   });
 
+  it('is reported to the chart as on while releasing, and as turningOff once the look-ahead has lapsed', async () => {
+    const env = world();
+    await onWithRun(env, 33);
+    await quiet(12); // off decided: the front's need is 0 until the prompt release
+    expect(needOfLastUpdate(env)).toBe(0);
+    expect(env.handlers.onCurve.mock.lastCall[0].bankState).toBe('on');
+    readerAccepts(env); // the releasing step, reported as on
+    feed(env, null); // the look-ahead lapses: held film plays out through the old turning-off state
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    env.setTime(6);
+    expect(env.handlers.onCurve.mock.lastCall[0].bankState).toBe('turningOff');
+    readerAccepts(env);
+  });
+
   it('is not off by one step that needs it in between: the minute starts again', async () => {
     const env = world();
     await onWithRun(env, 33);
@@ -1655,5 +1695,286 @@ describe('the link window', () => {
     handled.frag.level = 9;
     InnerLoader.last.succeed();
     expect(made.links[0].add).not.toHaveBeenCalled();
+  });
+});
+
+describe('the curve’s ceiling on Auto (buffer-curve-plan.md, decision 5)', () => {
+  // Levels 0 to 3 are 240p to 720p; hls.js starts at 480p (the gate and the cap at 2). `ceiling` is a rung id or null.
+  const armedWorld = async (options) => {
+    const env = world(options);
+    await armed(env);
+    return env;
+  };
+  const ceilingAt = async (ceiling) => {
+    chooseCurve.mockReturnValue({ ...NOT_NEEDED, ceiling });
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+  };
+  const timeout = (env) =>
+    env.hls.error({ fatal: false, type: 'networkError', details: 'fragLoadTimeOut' });
+
+  it('writes a falling ceiling and a lifted one, and leaves hls.js’s cap as it was with none', async () => {
+    const env = await armedWorld();
+    expect(env.hls.autoLevelCapping).toBe(2);
+    await ceilingAt('360p');
+    expect(env.hls.autoLevelCapping).toBe(1);
+    await ceilingAt('240p');
+    expect(env.hls.autoLevelCapping).toBe(0);
+    await ceilingAt('480p'); // a lift, with hls.js still fetching 480p: the gate starts again there
+    expect(env.hls.autoLevelCapping).toBe(2);
+    await ceilingAt(null);
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('obeys a fall at the next step, not before', async () => {
+    const env = await armedWorld();
+    chooseCurve.mockReturnValue({ ...NOT_NEEDED, ceiling: '360p' });
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS - 1000);
+    expect(env.hls.autoLevelCapping).toBe(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(env.hls.autoLevelCapping).toBe(1);
+  });
+
+  it('sets no ceiling before the first usable window, and keeps the last one through an unusable step', async () => {
+    const env = await armedWorld();
+    chooseCurve.mockReturnValue(null); // no usable window yet
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 3);
+    expect(env.hls.autoLevelCapping).toBe(2);
+    await ceilingAt('360p');
+    expect(env.hls.autoLevelCapping).toBe(1);
+    chooseCurve.mockReturnValue(null);
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 3);
+    expect(env.hls.autoLevelCapping).toBe(1);
+  });
+
+  it('takes the ceiling off when no stretch is left, and when the look-ahead lapses', async () => {
+    const env = await armedWorld();
+    await ceilingAt('360p');
+    expect(env.hls.autoLevelCapping).toBe(1);
+    env.engine.bankStretches([]);
+    expect(env.hls.autoLevelCapping).toBe(2);
+    feed(env, ARM);
+    await flush();
+    await ceilingAt('240p');
+    expect(env.hls.autoLevelCapping).toBe(0);
+    feed(env, null);
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('does not move the gate when hls.js falls to the ceiling, so a lift goes on from one level above', async () => {
+    const env = await armedWorld();
+    await ceilingAt('360p');
+    env.hls.fetchLevel(1); // hls.js obeys: not a step down
+    await ceilingAt(null);
+    expect(env.hls.autoLevelCapping).toBe(2); // the gate was still at 480p: min(2, 1 + 1)
+  });
+
+  it('moves the gate when hls.js falls below the ceiling: a lift starts one above where it is', async () => {
+    const env = await armedWorld();
+    await ceilingAt('360p');
+    env.hls.fetchLevel(0); // below the ceiling: a real step down
+    expect(env.hls.autoLevelCapping).toBe(0);
+    await ceilingAt(null);
+    expect(env.hls.autoLevelCapping).toBe(0); // the gate fell to 0: min(0, 0 + 1)
+  });
+
+  it('starts the lift one level above what hls.js fetches, the gate climbing a level a minute from there', async () => {
+    const env = await armedWorld();
+    await ceilingAt('240p');
+    env.hls.fetchLevel(0);
+    expect(env.hls.autoLevelCapping).toBe(0);
+    await ceilingAt(null); // the gate was at 480p: one level above hls.js, not all the way
+    expect(env.hls.autoLevelCapping).toBe(1);
+  });
+
+  it('leaves the gate alone on fragment trouble at the ceiling, and moves it on trouble below it', async () => {
+    const at = await armedWorld();
+    await ceilingAt('360p');
+    at.hls.fetchLevel(1);
+    timeout(at); // hls.js is fetching at the ceiling: no step down
+    await ceilingAt(null);
+    expect(at.hls.autoLevelCapping).toBe(2);
+
+    const below = await armedWorld();
+    await ceilingAt('480p');
+    below.hls.fetchLevel(1); // below the ceiling: the gate follows at once
+    timeout(below);
+    await ceilingAt(null);
+    expect(below.hls.autoLevelCapping).toBe(1); // the gate fell to 360p: min(1, 1 + 1)
+  });
+
+  const loaded = (env) =>
+    env.hls.fragLoaded({ loaded: 125_000, retry: 0, loading: { start: 0, first: 0, end: 1000 } });
+
+  it('restarts the gate only when a cap that was holding it down lifts: a ceiling above it flapping does not', async () => {
+    const env = world({ fetched: 1 }); // the gate and the cap at 360p; the champagne ceiling at 480p
+    await armed(env);
+    const [gate] = made.gates;
+    expect(gate.start).toHaveBeenCalledTimes(1); // the manifest's
+    await ceilingAt('480p'); // above the gate: nothing holds it down
+    for (let i = 0; i < 13; i += 1) await ceilingAt(i % 2 === 0 ? '720p' : '480p'); // 65 s of flapping
+    expect(gate.start).toHaveBeenCalledTimes(1);
+    loaded(env); // a healthy minute has passed: the gate climbs a level
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('does not restart the gate for a rise from exactly its own level: 360p to 480p with the gate at 360p', async () => {
+    const env = await armedWorld({ fetched: 1 });
+    const [gate] = made.gates;
+    await ceilingAt('360p'); // a fall to the gate's own level
+    for (let i = 0; i < 13; i += 1) await ceilingAt(i % 2 === 0 ? '480p' : '360p');
+    expect(gate.start).toHaveBeenCalledTimes(1);
+    loaded(env);
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('restarts the gate at the lower of its level and one above hls.js when a cap below it lifts', async () => {
+    const env = await armedWorld();
+    await ceilingAt('360p');
+    env.hls.fetchLevel(1);
+    await ceilingAt(null);
+    expect(made.gates[0].start).toHaveBeenLastCalledWith(2);
+    expect(made.gates[0].start).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not let the gate climb unseen under a lower ceiling', async () => {
+    const env = world({ fetched: 1 }); // gate at 360p, champagne ceiling above it
+    await armed(env);
+    const [gate] = made.gates;
+    await ceilingAt('240p');
+    env.hls.fetchLevel(0); // hls.js obeys: it is fetching at the ceiling, below the gate
+    gate.tick.mockClear(); // what loading the armed copies did is not this test's
+    await vi.advanceTimersByTimeAsync(HEALTHY_MS + 1000);
+    loaded(env); // over a minute healthy
+    expect(gate.tick).not.toHaveBeenCalled();
+    expect(env.hls.autoLevelCapping).toBe(0);
+  });
+
+  it('leaves the gate alone when the champagne ceiling pulls it down but the curve already holds Auto lower', async () => {
+    const env = await armedWorld();
+    await ceilingAt('360p');
+    made.gates[0].switched.mockClear();
+    env.hls.manifest(env.hls.levels, 3); // a new manifest starts the gate at 720p, above the champagne ceiling
+    expect(made.gates[0].switched).not.toHaveBeenCalledWith(2);
+    expect(env.hls.autoLevelCapping).toBe(1);
+  });
+
+  it('pulls the gate down to the champagne ceiling when that is the lower cap', async () => {
+    const env = await armedWorld();
+    made.gates[0].switched.mockClear();
+    env.hls.manifest(env.hls.levels, 3);
+    expect(made.gates[0].switched).toHaveBeenCalledWith(2);
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('does nothing with the rung pinned', async () => {
+    const env = world({ auto: false });
+    feed(env, NEAR);
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 3);
+    expect(env.hls.autoLevelCapping).toBe(-1);
+    expect(env.handlers.onCurve).not.toHaveBeenCalled();
+  });
+});
+
+describe('onCurve: the replay chart’s step (scripts/replay/curve.mjs)', () => {
+  const notNeededWorld = () => {
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+    return world();
+  };
+  const STRETCH = [{ start: 30, end: 130, need: 200, duration: 100, begun: false }];
+
+  it('hands over numbers only, once a step, from the first list: armed, with no ceiling or growth yet', async () => {
+    const env = notNeededWorld();
+    env.engine.bankStretches(STRETCH);
+    expect(env.handlers.onCurve).toHaveBeenCalledTimes(1);
+    expect(env.handlers.onCurve).toHaveBeenLastCalledWith({
+      atMs: 0,
+      filmAheadS: 0,
+      requiredS: 0,
+      ceiling: null,
+      rung: 2,
+      bankState: 'armed',
+      growth: null,
+      stretches: [{ startS: 30, endS: 130 }],
+    });
+    env.engine.bankStretches(STRETCH); // the same step: no second call before 5 s
+    expect(env.handlers.onCurve).toHaveBeenCalledTimes(1);
+    readerAccepts(env); // a null ceiling and a null growth are accepted
+  });
+
+  it('carries the step’s own numbers: R now, the ceiling level, the net growth at the fetched rung', async () => {
+    const env = notNeededWorld();
+    env.engine.bankStretches(STRETCH);
+    env.state.ranges = [[0, 40]]; // 35 s of film ahead of the playhead at 5
+    env.setTime(5);
+    // A window of 20 s of wall time at 480p: w 0.25 and d 0.25 per film second, so g = 1 / 0.5 - 1 = 1.
+    made.links[0].add({ rung: '480p', rate: 1328, film: 40, w: 10, d: 10 });
+    env.hls.switchTo(1); // the level on screen: 360p
+    chooseCurve.mockReturnValue({
+      ...NOT_NEEDED,
+      ceiling: '360p',
+      curve: [
+        { t: 0, r: 20 },
+        { t: 30, r: 200 },
+      ],
+    });
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    expect(env.handlers.onCurve).toHaveBeenLastCalledWith({
+      atMs: 5000,
+      filmAheadS: 35,
+      requiredS: 20,
+      ceiling: 1,
+      rung: 1,
+      bankState: 'armed',
+      growth: 1,
+      stretches: [{ startS: 30, endS: 130 }],
+    });
+    readerAccepts(env);
+  });
+
+  it('merges overlapping stretches and lists none once the look-ahead has lapsed', async () => {
+    const env = notNeededWorld();
+    env.engine.bankStretches([
+      { start: 0, end: 100, need: 185, duration: 100, begun: true },
+      { start: 90, end: 190, need: 185, duration: 100, begun: false },
+    ]);
+    expect(env.handlers.onCurve.mock.lastCall[0].stretches).toEqual([{ startS: 0, endS: 190 }]);
+    env.engine.bankStretches(null);
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    env.setTime(1); // the next step is made on the video's own time update
+    expect(env.handlers.onCurve.mock.lastCall[0]).toMatchObject({
+      bankState: 'off',
+      stretches: [],
+    });
+  });
+
+  it('is optional: an engine without the handler runs the same', async () => {
+    const env = world();
+    delete env.handlers.onCurve;
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+    expect(() => env.engine.bankStretches(STRETCH)).not.toThrow();
+  });
+});
+
+describe('the record of the stretch list (onLookaheadHeld)', () => {
+  const entry = (start, need, begun) => ({ start, end: start + 100, need, duration: 100, begun });
+
+  it('says no stretch has begun while all are ahead, and which need the first merged stretch has', () => {
+    const env = world();
+    env.engine.bankStretches([entry(30, 200, false), entry(500, 900, false)]);
+    expect(env.seen).toEqual([{ begun: false, stretch: { needS: 200, aheadS: 0, rung: '480p' } }]);
+  });
+
+  it('says one has begun, with what is left of it as the need', () => {
+    const env = world();
+    env.engine.bankStretches([{ start: 0, end: 60, need: 200, duration: 100, begun: true }]);
+    expect(env.seen[0].begun).toBe(true);
+    expect(env.seen[0].stretch.needS).toBe(160); // 200 less the 40 s already played
+  });
+
+  it('records nothing for a null or an empty list', () => {
+    const env = world();
+    env.engine.bankStretches(null);
+    env.engine.bankStretches([]);
+    expect(env.seen).toEqual([]);
   });
 });

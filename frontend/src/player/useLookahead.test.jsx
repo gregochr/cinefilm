@@ -2,12 +2,12 @@ import { StrictMode } from 'react';
 import { act, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFetch, respond } from '../test/mockApi.jsx';
-import { feedText, inputAtStart, northTrack } from '../test/lookaheadFixtures.js';
+import { feedText, northTrack, stretchesAtStart } from '../test/lookaheadFixtures.js';
 import { ASK_EVERY_MS } from './lookaheadSchedule.js';
 import { FRAME_TEST_ID } from './trainFeedFrame.js';
 import { useLookahead } from './useLookahead.js';
 
-// The real hook, scheduler, matcher, input and map client: only the edges are fakes (the frame's answer, `fetch`
+// The real hook, scheduler, matcher, stretch list and map client: only the edges are fakes (the frame's answer, `fetch`
 // and the clock).
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -18,8 +18,8 @@ afterEach(() => {
 
 const flush = () => act(async () => vi.advanceTimersByTimeAsync(0));
 const tick = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
-const engineOf = () => ({ bankInput: vi.fn() });
-const lastInput = (engine) => engine.bankInput.mock.calls.at(-1)?.[0];
+const engineOf = () => ({ bankStretches: vi.fn() });
+const lastInput = (engine) => engine.bankStretches.mock.calls.at(-1)?.[0];
 
 function serveMap(tracks = [northTrack()]) {
   const fetchMock = installFetch((method, url) =>
@@ -34,7 +34,7 @@ const mount = (props, options) =>
   renderHook((p) => useLookahead(p), { initialProps: props, ...options });
 
 describe('the hook with the real modules', () => {
-  it('hands an attached engine the input the matched answer gives, and counts it down', async () => {
+  it('hands an attached engine the stretch list the matched answer gives, and counts it down', async () => {
     const { mapRequests } = serveMap();
     const ask = vi.fn(() => Promise.resolve(feedText()));
     const engine = engineOf();
@@ -43,9 +43,9 @@ describe('the hook with the real modules', () => {
     await flush();
     await flush();
     expect(mapRequests()).toHaveLength(1);
-    expect(lastInput(engine)).toEqual(inputAtStart(0));
+    expect(lastInput(engine)).toEqual(stretchesAtStart(0));
     await tick(3000);
-    expect(lastInput(engine)).toEqual(inputAtStart(3));
+    expect(lastInput(engine)).toEqual(stretchesAtStart(3));
   });
 
   it('asks nothing and loads no map while not active (at home)', async () => {
@@ -58,7 +58,7 @@ describe('the hook with the real modules', () => {
     await tick(ASK_EVERY_MS * 2);
     expect(ask).not.toHaveBeenCalled();
     expect(mapRequests()).toHaveLength(0);
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
   });
 
   it('starts when it becomes active and stops, sending null, when it stops being so', async () => {

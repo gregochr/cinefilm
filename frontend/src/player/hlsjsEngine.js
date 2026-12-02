@@ -20,13 +20,15 @@
 // `bankOn`, `bankWrongRung` and `bankRelease` are how the bank drives that. `bankStretches` is the look-ahead's
 // merged-stretch list (buffer-curve-plan.md): it arms the bank while a stretch is ahead, and a 5 s step of the buffer curve
 // (`chooseCurve`, from the list, the film ahead and the link window) turns it on and off (a quiet minute, then a
-// prompt release) and sets the front's rung; `bankInput`, today's single input, only feeds the look-ahead's record. With the
-// rung pinned, or while no stretch is ahead, none of it runs and the loaders pass everything through.
+// prompt release) and sets the front's rung. The curve's ceiling also caps Auto as its own term of `applyCap`, apart
+// from the step gate (decision 5), and a re-bank starts only on a rung the curve calls safe (decision 8). Each step
+// goes to the optional `onCurve` for the replay's chart. With the rung pinned, or while no stretch is ahead, none of
+// it runs and the loaders pass everything through.
 import { FRONT_MAX_HEIGHT, createBankFront } from './bankFront.js';
 import { createBankLoaders } from './bankLoader.js';
 import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
 import { bankedAhead } from './buffered.js';
-import { chooseCurve } from './bufferCurve.js';
+import { chooseCurve, growth, mergeStretches, rungSafe } from './bufferCurve.js';
 import { champagneBase, champagneCeiling } from './champagne.js';
 import { createLinkWindow } from './linkWindow.js';
 import { createFloorHold } from './floorHold.js';
@@ -60,6 +62,8 @@ export const RISE_EVERY_MS = 60000;
 // Off is a prompt release once the held run ends less than this many seconds past hls.js's buffered end.
 export const RELEASE_WITHIN_S = 100;
 // A stretch list with nothing in it needs nothing: the answer when no stretch is left.
+// The chart's bank state for each phase of the engine's own.
+const BANK_STATE_OF = { idle: 'off', armed: 'armed', on: 'on', turningOff: 'turningOff' };
 const NO_STRETCH = { ceiling: null, needed: false, frontNeed: 0, curve: [] };
 // While an episode runs the engine steps the bank this often, in ms, on the last `bankStretches`: the front has no
 // timer of its own, so this tick hands it the film ahead and the need (`update`) as the film plays.
@@ -146,16 +150,18 @@ export function hlsConfig(startSeconds) {
  * onRebank('started' | 'done' | 'undone') (once for each, at the one place it happens; 'undone' only for a re-bank
  * that was under way and only while the record is still open: one under way when the playback ends is neither
  * done nor undone, so started may exceed done + undone by one), onMarksForgotten(n) (n hls.js fragment-error marks forgotten in one sweep),
+ * the optional onCurve(step) (once per 5 s step of the buffer curve, for the replay's chart: numbers only, never a
+ * position; see scripts/replay/curve.mjs for the shape),
  * and the look-ahead's record (train-lookahead-plan.md, 5b; no position is ever in it): onLookaheadHeld() (each
- * `bankInput` that is not null, with whether its stretch has begun and a function describing the stretch as
+ * `bankStretches` list that holds a stretch, with whether one of them has begun and a function describing the stretch as
  * { needS, aheadS, rung } in whole seconds, `rung` the bank's rung id or null; the record calls it once per
- * stretch, at the first input saying it has begun after one that did not),
+ * stretch, at the first list saying it has begun after one that did not),
  * onBankRungChange() (the bank chose another rung while on) and onBankBypass() (a media request went to the
  * server through hls.js's own loader while the bank was on or turning off, or while a closed episode's front still
  * had a segment fetch in flight; the release and the bank's own fetcher are never counted). In Auto, on a ladder
  * with a 240p bottom and a 360p level, a deep buffer holds Auto at 360p or above while it is fetching there
  * and has had no fragment trouble; the cap never climbs above the level being fetched by more than one.
- * `fetch` is the film bank's (default: the browser's). Returns { destroy, bankInput, bankStretches } and the bank's own
+ * `fetch` is the film bank's (default: the browser's). Returns { destroy, bankStretches } and the bank's own
  * `bankOn`, `bankWrongRung` and `bankRelease`.
  */
 export function startHlsJs({
@@ -259,6 +265,9 @@ export function startHlsJs({
   let applied = null; // the cap on hls.js: the lower of the step gate's level and the champagne ceiling
   let gateCap = null; // the step gate's own level
   let ceiling = 0; // the champagne ceiling last worked out
+  let curveCeiling = null; // the buffer curve's ceiling as a level index, null for none (its own term, never the champagne's)
+  let shownLevel = null; // the level on screen (LEVEL_SWITCHED), for the chart
+  const startedAt = clock();
   let initial = true;
   let lost = false;
   // Admin stopped this playback (410), or the session is gone (404): once, whichever of hls.js's requests or the
@@ -280,6 +289,7 @@ export function startHlsJs({
   let floorSet = 0; // what `minAutoBitrate` was last set to
   let holdFloor = 0; // the floor hold's share of it (bit/s)
   let rebankFloor = 0; // the re-bank's share: the new rung's bitrate while a re-bank is under way
+  let rebankLevel = null; // the level that re-bank fetches at
   let flushed = false; // BUFFER_FLUSHED has come for the re-bank's own flush
   let flushFrom = null; // where that flush starts: hls.js's own flushes (back buffer) are not it
   let banked = []; // the fragments in the buffer, { start, end, level }, from FRAG_BUFFERED
@@ -312,6 +322,8 @@ export function startHlsJs({
   let quietSteps = 0; // usable steps in a row that did not need the bank
   let lastRiseAt = null; // when the front's rung last rose (clock ms)
   let lastLink = null; // the last usable link measure: the bank's own held answers starve the window while on
+  let stepGrowth = null; // the last step's net growth at the fetched rung, null when its window was unusable
+  let lastEmitAt = null; // when `onCurve` was last called (clock ms)
   let offDecided = false; // the bank is on but off by the curve's rule: need 0 until the prompt release
   // Where loading resumes: the playhead as last seen with media loaded (-1: from the start), else the start asked
   // for. hls.js reloads from `config.startPosition` when it reattaches the media on its own (after a reset), and the
@@ -338,6 +350,7 @@ export function startHlsJs({
     // Only a re-bank under way is undone: most callers run whether or not there is one, and count once.
     if (rebankFloor > 0) handlers.onRebank?.('undone');
     rebankFloor = 0;
+    rebankLevel = null;
     writeFloor();
     lastUndoAt = now();
   };
@@ -428,7 +441,8 @@ export function startHlsJs({
         undoRebank();
       } else if (flushed && aheadS >= REBANK_DONE_AT_S) {
         handlers.onRebank?.('done');
-        rebankFloor = 0; // no cool-down: the next rung can come after the quiet time
+        rebankFloor = 0;
+        rebankLevel = null; // no cool-down: the next rung can come after the quiet time
         lastRebankAt = now();
         writeFloor();
       }
@@ -450,10 +464,21 @@ export function startHlsJs({
       lastStepDownAt,
       lastRebankAt,
       lastUndoAt,
+      curveSafe: (level, filmAheadS) =>
+        rungSafe({
+          stretches: stretchList,
+          filmAhead: filmAheadS,
+          link: currentLink() ?? lastLink,
+          rungs: curveRungs(),
+          index: level,
+          bankOn: false,
+          leadS: leadS(),
+        }),
     });
     if (!decision) return;
     handlers.onRebank?.('started');
     rebankFloor = hls.levels[decision.level].bitrate;
+    rebankLevel = decision.level;
     flushed = false;
     flushFrom = decision.from;
     writeFloor();
@@ -464,8 +489,12 @@ export function startHlsJs({
     });
   };
 
-  // The one place the cap is worked out: the step gate's level, never above the champagne ceiling. A gate level
-  // above the ceiling is pulled down to it, so a ceiling that comes back climbs a rung at a time.
+  // The buffer curve's cap as a number: no ceiling is no cap.
+  const curveCap = () => curveCeiling ?? Infinity;
+
+  // The one place the cap is worked out: the step gate's level, never above the champagne ceiling or the curve's.
+  // A gate level above the champagne ceiling is pulled down to it, so a ceiling that comes back climbs a rung at a
+  // time. The curve's ceiling is its own term, kept apart from the gate.
   const applyCap = () => {
     if (bank) return; // the bank's manual level is in charge
     if (auto && gateCap !== null) {
@@ -485,8 +514,9 @@ export function startHlsJs({
       });
       // While the last fragments needed a retry (until a clean one loads) the ceiling never rises.
       ceiling = retriedRun > 0 ? Math.min(raised, ceiling) : raised;
-      if (gateCap > ceiling) gateCap = gate.switched(ceiling);
-      const level = Math.min(gateCap, ceiling);
+      // A pull down to the champagne ceiling is a step down for the gate only below the curve's cap.
+      if (gateCap > ceiling && ceiling < curveCap()) gateCap = gate.switched(ceiling);
+      const level = Math.min(gateCap, ceiling, curveCap());
       if (level !== applied) {
         applied = level;
         hls.autoLevelCapping = level;
@@ -499,6 +529,21 @@ export function startHlsJs({
   const cap = (level) => {
     gateCap = level;
     applyCap();
+  };
+
+  // The curve's ceiling (a level index, or null) is written and the cap follows. A fall is obeyed at once (it is
+  // only set at a step); a lift starts the gate again one level above what hls.js fetches. While the bank is on the
+  // cap is not in play: the release starts the gate itself.
+  const setCurveCeiling = (level) => {
+    const before = curveCap();
+    curveCeiling = level;
+    if (!auto || gateCap === null) return;
+    // A re-bank holds `minAutoBitrate` at its rung, so hls.js would keep fetching it: undo it under a lower ceiling.
+    if (rebankLevel !== null && curveCap() < rebankLevel) undoRebank();
+    // The gate restarts only when a cap that was holding it down is lifted (train-lookahead-plan.md, decision 10).
+    if (curveCap() > before && before < gateCap && !bank && fetched !== null)
+      cap(gate.start(Math.min(gateCap, fetched + 1)));
+    else applyCap();
   };
 
   // The hole hls.js plays across when it picks its next fragment (`getFwdBufferInfo`): `maxBufferHole`, none
@@ -665,6 +710,7 @@ export function startHlsJs({
 
   hls.on(Events.LEVEL_SWITCHED, (_event, data) => {
     const rung = rungForLevel(session.renditions, hls.levels[data.level]);
+    shownLevel = data.level;
     if (!rung) return;
     handlers.onLevel(rung, { initial });
     initial = false;
@@ -673,14 +719,20 @@ export function startHlsJs({
   // The level hls.js now fetches: the gate follows it, so a step down lowers the cap at once.
   hls.on(Events.LEVEL_SWITCHING, (_event, data) => {
     // hls.js has come up from a lower level to the cap: the healthy minute starts now.
-    const arrived = auto && fetched !== null && fetched < data.level && data.level === applied;
-    if (fetched !== null && data.level < fetched) lastStepDownAt = now();
+    // The gate's own level, not the curve's lower cap: reaching that is not arriving.
+    const arrived = auto && fetched !== null && fetched < data.level && data.level === gateCap;
+    // A switch down to the curve's cap (or above it) is hls.js obeying the ceiling, not a step down.
+    const below = data.level < curveCap();
+    if (fetched !== null && data.level < fetched && below) lastStepDownAt = now();
     fetched = data.level;
     const rung = rungForLevel(session.renditions, hls.levels[data.level]);
     if (!rung) return;
     handlers.onFetching?.(rung);
     if (arrived) gate.arrived();
-    if (auto) cap(gate.switched(data.level));
+    if (auto) {
+      if (below) cap(gate.switched(data.level));
+      else applyCap();
+    }
     reevaluateHold();
   });
 
@@ -786,7 +838,7 @@ export function startHlsJs({
     applyCap();
     // The cap rises only while hls.js is fetching at it, so it is never more than a level above the fetch, and
     // the step gate never runs ahead of the ceiling.
-    if (auto && (fetched === null || fetched >= applied) && gateCap < ceiling) cap(gate.tick(top));
+    if (auto && (fetched === null || fetched >= gateCap) && gateCap < ceiling) cap(gate.tick(top));
   });
 
   hls.on(Events.ERROR, (_event, data) => {
@@ -816,7 +868,7 @@ export function startHlsJs({
       marks.trouble();
       lastTroubleAt = now();
       undoRebank();
-      if (auto && fetched !== null) gateCap = gate.switched(fetched);
+      if (auto && fetched !== null && fetched < curveCap()) gateCap = gate.switched(fetched);
       troubled = true;
       samples = []; // what was measured before the trouble says nothing about the link now
       headroom = [];
@@ -895,7 +947,6 @@ export function startHlsJs({
         : [];
     });
   const filmAheadNow = () => Math.max(bankedAhead(video), store.filmAheadHeld(video.currentTime));
-  const needOf = (input) => (input.need > 0 ? input.need : 0);
 
   // The bank's rung id: the front's while an episode runs, else the rung hls.js is fetching; null when unknown.
   const bankRungNow = () => {
@@ -904,16 +955,19 @@ export function startHlsJs({
     return fetched === null ? null : (rungOfLevelIndex(fetched) ?? null);
   };
 
-  // The look-ahead's record of one input: handed to the record with whether the stretch has begun, which keeps
-  // the begun state across engines (a rebuilt engine is handed the same input again) and takes a description of
+  // The look-ahead's record of one stretch list: handed to the record with whether a stretch has begun, which keeps
+  // the begun state across engines (a rebuilt engine is handed the same list again) and takes a description of
   // the stretch only when it is reached. Nothing positional is described.
-  const recordInput = (input) => {
-    if (input === null) return;
-    handlers.onLookaheadHeld?.(input.stretchBegun === true, () => ({
-      needS: Math.round(needOf(input)),
-      aheadS: Math.round(filmAheadNow()),
-      rung: bankRungNow(),
-    }));
+  const recordStretches = (list) => {
+    if (list === null || list.length === 0) return;
+    handlers.onLookaheadHeld?.(
+      list.some((entry) => entry.begun === true),
+      () => ({
+        needS: Math.round(Math.max(0, mergeStretches(list)[0].need)),
+        aheadS: Math.round(filmAheadNow()),
+        rung: bankRungNow(),
+      }),
+    );
   };
 
   // The rung the bank last fetched at, as the level hls.js falls back to on a release.
@@ -931,6 +985,7 @@ export function startHlsJs({
     phase = 'idle';
     offDecided = false;
     answer = null;
+    stepGrowth = null;
     lastLink = null;
     quietSteps = 0;
     lastCurveAt = null;
@@ -941,6 +996,7 @@ export function startHlsJs({
     done.front.finish();
     if (!done.front.isFinished()) finishing.add(done.front);
     done.requests.setMode('off');
+    setCurveCeiling(null); // before the release, which starts the gate (the answer is gone, so is the cap)
     engine.bankRelease(level);
     store.clear();
   };
@@ -1066,20 +1122,27 @@ export function startHlsJs({
       bankS: bankRungOfLevel(index) === null ? null : (BANK_LIMIT_BYTES * 8) / level.bitrate,
     }));
 
+  // The link window measured at the rung hls.js fetches, null when it is unusable (or nothing is fetched yet).
+  const currentLink = () => {
+    const level = fetched === null ? null : hls.levels[fetched];
+    return level ? linkWindow.measure(rungForLevel(renditions, level), level.bitrate / 1000) : null;
+  };
+
   // One step of the curve (decisions 1 and 6): the stretches, the film ahead, the link at the rung hls.js fetches.
   // An unusable link answers null: the last answer stands and the step counts for nothing.
   const curveStep = () => {
     lastCurveAt = clock();
     let result = NO_STRETCH;
+    let link = currentLink();
+    // On (or releasing) the held answers are not counted, so the window starves while the link is as it was:
+    // the last usable measure stands. Armed, an unusable window keeps the last answer.
+    if (link !== null) lastLink = link;
+    else if (phase === 'on') link = lastLink;
+    stepGrowth =
+      link === null || fetched === null
+        ? null
+        : growth(link, { rate: hls.levels[fetched].bitrate / 1000 });
     if (stretchList.length > 0) {
-      const level = fetched === null ? null : hls.levels[fetched];
-      let link = level
-        ? linkWindow.measure(rungForLevel(renditions, level), level.bitrate / 1000)
-        : null;
-      // On (or releasing) the held answers are not counted, so the window starves while the link is as it was:
-      // the last usable measure stands. Armed, an unusable window keeps the last answer.
-      if (link !== null) lastLink = link;
-      else if (phase === 'on') link = lastLink;
       result = chooseCurve({
         stretches: stretchList,
         filmAhead: filmAheadNow(),
@@ -1092,6 +1155,28 @@ export function startHlsJs({
     if (result === null) return;
     answer = result;
     quietSteps = result.needed ? 0 : quietSteps + 1;
+    // The ceiling caps Auto from this step on (a fall is obeyed now, a lift starts the gate again).
+    const index = result.ceiling === null ? -1 : bankLevelOfRung(result.ceiling);
+    setCurveCeiling(index < 0 ? null : index);
+  };
+
+  // The chart's step (scripts/replay/curve.mjs): numbers only, every CURVE_EVERY_MS, whatever the bank does.
+  const emitCurve = () => {
+    if (!handlers.onCurve || (lastEmitAt !== null && clock() - lastEmitAt < CURVE_EVERY_MS)) return;
+    lastEmitAt = clock();
+    handlers.onCurve({
+      atMs: Math.round(clock() - startedAt),
+      filmAheadS: filmAheadNow(),
+      requiredS: answer?.curve[0]?.r ?? 0,
+      ceiling: curveCeiling,
+      rung: shownLevel ?? fetched ?? 0,
+      bankState: BANK_STATE_OF[phase],
+      growth: stepGrowth,
+      stretches: mergeStretches(stretchList ?? []).map(({ start, end }) => ({
+        startS: start,
+        endS: end,
+      })),
+    });
   };
 
   // The rung id the front fetches at by the curve: the ceiling, clamped to the banked rungs (null: no cap, the top).
@@ -1161,8 +1246,13 @@ export function startHlsJs({
 
   // Moves the bank along its phases; run on the look-ahead's input, the playhead, and every fragment event.
   const bankStep = () => {
+    stepBank();
+    if (!destroyed && store !== null) emitCurve();
+  };
+  const stepBank = () => {
     if (destroyed || store === null) return;
     const ahead = stretchList !== null && stretchList.length > 0;
+    if (!ahead && curveCeiling !== null) setCurveCeiling(null); // no stretch left, or the look-ahead has lapsed: no cap
     for (const front of finishing) if (front.isFinished()) finishing.delete(front);
     if (phase === 'idle') {
       if (ahead) startEpisode(); // armed whenever a stretch is ahead, with no window
@@ -1239,15 +1329,7 @@ export function startHlsJs({
 
   const engine = {
     /**
-     * The look-ahead's single-stretch input, `{ need, timeToStretch, stretchBegun }` or null (outside-bank-plan.md,
-     * decision 2). It feeds only the look-ahead's record (`onLookaheadHeld`); the bank no longer runs on it
-     * (buffer-curve-plan.md, C4a), and it goes when C4b deletes the record's use of it.
-     */
-    bankInput(input) {
-      if (!destroyed && store !== null) recordInput(input);
-    },
-    /**
-     * The look-ahead's merged-stretch list, beside `bankInput` (buffer-curve-plan.md; `lookaheadInput.stretches`):
+     * The look-ahead's merged-stretch list (buffer-curve-plan.md; `lookaheadInput.stretches`):
      * `{ start, end, need, duration, begun }` in seconds from now, `null` when there is no answer or the rule has
      * lapsed. Call it whenever it changes and about once a second. The bank is armed whenever the list holds a
      * stretch (disarmed when it holds none, or on null); every 5 s (`CURVE_EVERY_MS`) the curve is worked out from
@@ -1261,6 +1343,7 @@ export function startHlsJs({
      * state (held film plays out, the first request for film not held releases). Does nothing with the rung pinned.
      */
     bankStretches(list) {
+      if (!destroyed && store !== null) recordStretches(list);
       stretchList = list;
       bankStep();
     },
