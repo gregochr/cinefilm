@@ -1,11 +1,12 @@
 // The look-ahead's input to the film bank (train look-ahead plan, 2b; outside-bank plan, decision 2). Pure: the
 // clock is passed in, nothing is stored beyond the last fresh match held in the object, nothing is sent.
-// Output contract is `bankInput` in hlsjsEngine.js: `{ need, timeToStretch, stretchBegun }` or null.
+// Output contracts, in hlsjsEngine.js: `input` is `bankInput` (`{ need, timeToStretch, stretchBegun }` or null; the
+// look-ahead's record only, until C4b of buffer-curve-plan.md deletes it) and `stretches` is `bankStretches`.
 import { stretchesAhead, MAX_FIX_AGE_S, MIN_SPEED_MPS } from './trackMatch.js';
 
 /** The rule lapses when the feed has not answered for longer than this (exactly this long still counts). */
 export const LAPSE_MS = 300_000;
-/** A stretch further away than this (and not begun) gives no input. Same as the engine's `BANK_ARM_WITHIN_S`. */
+/** A stretch further away than this (and not begun) gives no single-stretch input (it feeds only the look-ahead's record). */
 export const ARM_WITHIN_S = 1800;
 /** Inside a stretch, a stretch starting within this many seconds raises the need (decision 7). */
 export const NEXT_WITHIN_S = 1200;

@@ -81,6 +81,10 @@ Both threshold fixes (`fix/bank-rung-at-f` and that branch) stay unpushed. This 
    **keeps its last answer** (the ceiling and the bank state stand) until it is usable again. **Before the first
    usable window** of a playback there is no ceiling (Auto as today) and the bank is armed but not on.
 
+   **While the bank is on** (or releasing), the window starves because the bank's held answers are not counted,
+   not because the link failed: the last usable measure then stands in for an unusable window. Armed or off, an
+   unusable window keeps the last answer as above.
+
    This one measure replaces both `bankFront`'s `window()` for the choice and any use of `headroom` kbit/s for it.
    First-byte-to-end kbit/s ignores the waiting that dominates on the train.
 

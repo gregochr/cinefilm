@@ -308,3 +308,46 @@ describe('the segment bank: boundary copies', () => {
     expect(bank.heldBytes()).toBe(0);
   });
 });
+
+describe('dropAfter and unheldEnd (buffer-curve-plan.md, decision 6)', () => {
+  it('drops each segment that starts at or after the time, with its boundary copy, and keeps the one straddling it', () => {
+    const bank = bankWith(range(0, 6)); // film 0 to 24 s
+    bank.putBoundary(5, 'r360', new ArrayBuffer(4), TIMINGS);
+    bank.putBoundary(1, 'r360', new ArrayBuffer(4), TIMINGS);
+    bank.dropAfter(14); // seg 3 (12 to 16) straddles it: kept; seg 4 starts at 16: dropped
+    expect(range(0, 6).filter((n) => bank.hasSegment(n))).toEqual([0, 1, 2, 3]);
+    expect(bank.heldBytes()).toBe(44); // four segments of 10 and the copy of 1
+    expect(bank.boundaryRungOf(1)).toBe('r360');
+    bank.dropAfter(12); // exactly at a start: that segment goes too
+    expect(range(0, 6).filter((n) => bank.hasSegment(n))).toEqual([0, 1, 2]);
+    bank.dropAfter(0);
+    expect(bank.heldBytes()).toBe(0);
+    bank.dropAfter(0); // nothing held: nothing happens
+    expect(bank.heldBytes()).toBe(0);
+  });
+
+  it('puts the end of the last unheld film at `to` when the film just before it is not held', () => {
+    const bank = bankWith([0, 1, 2]); // 0 to 12 s
+    expect(bank.unheldEnd(0, 20)).toBe(20); // nothing holds 20
+    expect(bank.unheldEnd(0, 40)).toBe(40);
+    expect(createSegmentBank().unheldEnd(5, 30)).toBe(30);
+  });
+
+  it('puts it at the start of the held run that reaches `to`, or at `from` when held film covers all of it', () => {
+    const bank = bankWith([5, 6, 7, 9, 10]); // 20 to 32 s, then 36 to 44 s
+    expect(bank.unheldEnd(0, 44)).toBe(36); // 9 and 10 hold the end, a gap before them
+    expect(bank.unheldEnd(0, 32)).toBe(20); // the run 5 to 7 reaches 32, with nothing held before it
+    expect(bank.unheldEnd(24, 32)).toBe(24); // from inside the run: all of it is held
+    expect(bank.unheldEnd(20, 32)).toBe(20); // from the run's own start
+    expect(bank.unheldEnd(0, 20)).toBe(20); // 20 is the run's start: the film just before is not held
+  });
+
+  it('stops at a gap between two held runs, and treats edges within a millisecond as one', () => {
+    const bank = createSegmentBank();
+    bank.putSegment(seg(0, { start: 0, end: 4 }));
+    bank.putSegment(seg(1, { start: 4.0005, end: 8 })); // joins within the edge tolerance
+    bank.putSegment(seg(2, { start: 9, end: 13 })); // a 1 s hole before it
+    expect(bank.unheldEnd(0, 8)).toBe(0);
+    expect(bank.unheldEnd(0, 13)).toBe(9);
+  });
+});

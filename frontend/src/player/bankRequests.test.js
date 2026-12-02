@@ -1028,6 +1028,90 @@ describe('the bank decider: turning off and the playlists', () => {
   });
 });
 
+describe('the bank decider: the releasing mode (buffer-curve-plan.md, decision 6)', () => {
+  it('answers like on, forwards updates and keeps the playlists until the release point', async () => {
+    let ready = false;
+    const { requests, bank, front, server, seen } = await setup({
+      seq: 4,
+      releaseReady: () => ready,
+      onPromptRelease: () => seen.release.push('prompt') && null,
+    });
+    put(bank, 4);
+    requests.setMode('releasing');
+    expect(requests.armed()).toBe(true);
+    expect(requests.playlistText({ level: L480 })).toBe(playlistText());
+    vi.spyOn(front, 'update');
+    requests.update({ filmAhead: 5, need: 0 });
+    expect(front.update).toHaveBeenCalledWith({ filmAhead: 5, need: 0 });
+    expect(ask(requests, 4).decision.action).toBe('answer'); // held film is answered
+    expect(ask(requests, 40).decision.action).toBe('wait'); // film not held: the front's one fetch, as on
+    expect(segmentCalls(server)).toEqual(urls('r480', 40));
+    expect(seen.release).toEqual([]);
+    requests.setMode('on'); // needed again: back on, the same front
+    expect(ask(requests, 4).decision.action).toBe('answer');
+    expect(seen.release).toEqual([]);
+  });
+
+  it('passes the first request once ready, held or not, takes the new front and keeps the request’s copy', async () => {
+    const replacement = createBankFront({
+      rungs: RUNGS,
+      bank: createSegmentBank(),
+      fetch: () => {},
+    });
+    vi.spyOn(replacement, 'update');
+    let ready = false;
+    const { requests, bank, seen } = await setup({
+      seq: 4,
+      releaseReady: () => ready,
+      onPromptRelease: () => {
+        seen.release.push('prompt');
+        return replacement;
+      },
+    });
+    put(bank, 4);
+    requests.setMode('releasing');
+    ready = true;
+    const { decision } = ask(requests, 4); // held, and still the one that releases
+    expect(decision).toEqual({ action: 'pass' });
+    expect(seen.release).toEqual(['prompt']); // the plain release hook is not called
+    expect(requests.armed()).toBe(true); // armed again: copies of what hls.js loads
+    expect(ask(requests, 9).decision).toEqual({ action: 'pass' });
+    requests.fragmentLoaded({
+      sn: 9,
+      level: L480,
+      bytes: new Uint8Array(10).buffer,
+      timings: { start: 1, first: 2, end: 3 },
+    });
+    expect(bank.hasSegment(9)).toBe(true);
+    requests.update({ filmAhead: 1, need: 600 }); // goes to the new front
+    expect(replacement.update).toHaveBeenCalledWith({ filmAhead: 1, need: 600 });
+    expect(seen.release).toEqual(['prompt']);
+  });
+
+  it('forgets the gap and the last update of the front it replaces, and never goes back to it', async () => {
+    const replacement = createBankFront({
+      rungs: RUNGS,
+      bank: createSegmentBank(),
+      fetch: () => {},
+    });
+    vi.spyOn(replacement, 'update');
+    const { requests, bank, front } = await setup({
+      seq: 20,
+      need: 600,
+      releaseReady: () => true,
+      onPromptRelease: () => replacement,
+    });
+    put(bank, 25);
+    ask(requests, 3); // a gap behind held film: the front goes there, its need 0
+    vi.spyOn(front, 'start');
+    requests.setMode('releasing');
+    ask(requests, 4); // the release
+    requests.endGap(); // nothing to restore: the new front is not sent the old update
+    expect(replacement.update).not.toHaveBeenCalled();
+    expect(front.start).not.toHaveBeenCalled();
+  });
+});
+
 describe('the bank decider: optional hooks', () => {
   it('runs without a wrongRung or onRelease hook', () => {
     const bank = createSegmentBank();

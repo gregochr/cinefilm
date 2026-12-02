@@ -28,3 +28,8 @@ export const inputAtStart = (elapsedS = 0) => ({
   timeToStretch: 600 - elapsedS,
   stretchBegun: false,
 });
+
+/** The merged-stretch list (`lookaheadInput.stretches`) for the same moment: the one stretch, `elapsedS` closer. */
+export const stretchesAtStart = (elapsedS = 0) => [
+  { start: 600 - elapsedS, end: 700 - elapsedS, need: 300, duration: 100, begun: false },
+];

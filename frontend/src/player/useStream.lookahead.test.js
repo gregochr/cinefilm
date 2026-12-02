@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { feedText, inputAtStart, northTrack } from '../test/lookaheadFixtures.js';
+import { feedText, inputAtStart, northTrack, stretchesAtStart } from '../test/lookaheadFixtures.js';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import { createLookaheadSchedule } from './lookaheadSchedule.js';
 import { measureThroughput } from './probe.js';
@@ -16,7 +16,12 @@ vi.mock('./probe.js', () => ({ measureThroughput: vi.fn() }));
 const SESSION = fixtures.session;
 let engines;
 
-const newEngine = () => ({ destroy: vi.fn(), kind: 'hlsjs', bankInput: vi.fn() });
+const newEngine = () => ({
+  destroy: vi.fn(),
+  kind: 'hlsjs',
+  bankInput: vi.fn(),
+  bankStretches: vi.fn(),
+});
 
 beforeEach(() => {
   engines = [];
@@ -95,9 +100,11 @@ describe('the engine the stream builds and the look-ahead', () => {
     // The input already stood when the engine arrived: it was handed over at once.
     expect(engines[0].bankInput).toHaveBeenCalledTimes(1);
     expect(engines[0].bankInput).toHaveBeenLastCalledWith(inputAtStart(0));
+    expect(engines[0].bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(0));
     s.clock.ms += 4000;
     s.fire();
     expect(engines[0].bankInput).toHaveBeenLastCalledWith(inputAtStart(4));
+    expect(engines[0].bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(4));
     hook.unmount();
   });
 
@@ -112,6 +119,7 @@ describe('the engine the stream builds and the look-ahead', () => {
     hook.rerender({ ...hook.props, quality: '480p' });
     await engineCount(2);
     expect(engines[1].bankInput.mock.calls[0]).toEqual([inputAtStart(7)]);
+    expect(engines[1].bankStretches.mock.calls[0]).toEqual([stretchesAtStart(7)]);
     // The old engine is not fed again.
     engines[0].bankInput.mockClear();
     await flush();

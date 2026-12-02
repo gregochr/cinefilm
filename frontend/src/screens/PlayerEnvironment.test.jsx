@@ -18,9 +18,10 @@ import { resetThroughputState } from '../player/throughput.js';
 vi.mock('hls.js/light', async () => ({ default: (await import('../test/fakeHls.js')).FakeHls }));
 vi.mock('../player/probe.js', () => ({ measureThroughput: vi.fn() }));
 
-// The real hls.js engine, with `bankInput` replaced by a spy that does nothing, so a test sees what the look-ahead
+// The real hls.js engine, with `bankInput` and `bankStretches` replaced by spies that do nothing, so a test sees what the look-ahead
 // hands the engine without the bank acting on it.
 const bankInputs = vi.hoisted(() => []);
+const bankStretchLists = vi.hoisted(() => []);
 vi.mock('../player/hlsjsEngine.js', async (importOriginal) => {
   const original = await importOriginal();
   return {
@@ -29,6 +30,8 @@ vi.mock('../player/hlsjsEngine.js', async (importOriginal) => {
       const engine = original.startHlsJs(options);
       engine.bankInput = vi.fn();
       bankInputs.push(engine.bankInput);
+      engine.bankStretches = vi.fn();
+      bankStretchLists.push(engine.bankStretches);
       return engine;
     },
   };
@@ -56,6 +59,7 @@ beforeEach(() => {
   FakeHls.reset();
   FakeObserver.instances = [];
   bankInputs.length = 0;
+  bankStretchLists.length = 0;
   latency = 48;
   window.MediaSource = class {};
   measureThroughput.mockReset().mockResolvedValue(null);
@@ -597,6 +601,7 @@ describe('the train look-ahead: only away from home, only with an engine', () =>
     expect(screen.queryByTestId(FEED_FRAME)).not.toBeInTheDocument();
     expect(mapRequests(fetchMock)).toHaveLength(0);
     expect(bankInputs[0]).not.toHaveBeenCalled();
+    expect(bankStretchLists[0]).not.toHaveBeenCalled();
   });
 
   it('asks the train once away from home (48 ms), through one frame, and not for the map before an answer', async () => {
@@ -624,6 +629,10 @@ describe('the train look-ahead: only away from home, only with an engine', () =>
       expect(input).toMatchObject({ need: 300, stretchBegun: false });
       expect(input.timeToStretch).toBeGreaterThan(590);
       expect(input.timeToStretch).toBeLessThanOrEqual(600);
+      const [list] = bankStretchLists[0].mock.calls.at(-1);
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ need: 300, duration: 100, begun: false });
+      expect(list[0].start).toBeGreaterThan(590);
     });
   });
 

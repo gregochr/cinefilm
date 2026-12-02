@@ -17,14 +17,16 @@
 // loads, so in Auto a mark that has stood a minute without trouble on a level not being fetched is forgotten
 // (rungMarks.js, stuck-rung-plan.md). While the film bank is on (outside-bank-plan.md, decision 3) hls.js plays
 // on a manual level, the rung the bank holds its next fragment at, and every rule above is suspended: the engine's
-// `bankOn`, `bankWrongRung` and `bankRelease` are how the bank drives that. `bankInput` is the look-ahead's input:
-// it arms the bank, turns it on and off and times the front's rung choice (decisions 2, 6, 7 and 8); with the
-// rung pinned, or while no stretch is near, none of it runs and the loaders pass everything through.
+// `bankOn`, `bankWrongRung` and `bankRelease` are how the bank drives that. `bankStretches` is the look-ahead's
+// merged-stretch list (buffer-curve-plan.md): it arms the bank while a stretch is ahead, and a 5 s step of the buffer curve
+// (`chooseCurve`, from the list, the film ahead and the link window) turns it on and off (a quiet minute, then a
+// prompt release) and sets the front's rung; `bankInput`, today's single input, only feeds the look-ahead's record. With the
+// rung pinned, or while no stretch is ahead, none of it runs and the loaders pass everything through.
 import { FRONT_MAX_HEIGHT, createBankFront } from './bankFront.js';
 import { createBankLoaders } from './bankLoader.js';
 import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
-import { MIN_MEASURED_S, chooseBankRung } from './bankRung.js';
 import { bankedAhead } from './buffered.js';
+import { chooseCurve } from './bufferCurve.js';
 import { champagneBase, champagneCeiling } from './champagne.js';
 import { createLinkWindow } from './linkWindow.js';
 import { createFloorHold } from './floorHold.js';
@@ -33,7 +35,7 @@ import { MAX_RETRY_DELAY_MS, RECONNECT_MS } from './reconnect.js';
 import { createNoProgressLoader } from './noProgressLoader.js';
 import { REBANK_DONE_AT_S, REBANK_UNDO_BELOW_S, rebankDecision } from './rebank.js';
 import { createRungMarks } from './rungMarks.js';
-import { KEEP_BEHIND_S, createSegmentBank } from './segmentBank.js';
+import { BANK_LIMIT_BYTES, KEEP_BEHIND_S, createSegmentBank } from './segmentBank.js';
 import { createStepGate } from './stepGate.js';
 import { addSample, fragmentKbps, lowerMiddle, networkGeneration } from './throughput.js';
 
@@ -50,12 +52,16 @@ const RELEASE_SAMPLES = 3;
 // hls.js 1.7.4's `ErrorActionFlags.ResetMediaSource`: its error controller has already run `recoverMediaError` for
 // an error carrying it (a const enum there, so no run-time export).
 const RESET_MEDIA_SOURCE = 16;
-// The bank is armed with a stretch this near (the 20 minutes of the rule plus hls.js's 480 s and the back buffer)
-// and turned on with one this near, in seconds; the front's rung is chosen once a minute, in ms.
-export const BANK_ARM_WITHIN_S = 1800;
-export const BANK_ON_WITHIN_S = 1200;
-export const BANK_CHOICE_EVERY_MS = 60000;
-// While an episode runs the engine steps the bank this often, in ms, on the last `bankInput`: the front has no
+// The buffer curve (buffer-curve-plan.md) is worked out once a step, in ms; the bank is off after this many steps
+// in a row that do not need it (a quiet minute), and the front's rung rises at most once in RISE_EVERY_MS.
+export const CURVE_EVERY_MS = 5000;
+export const QUIET_STEPS = 12;
+export const RISE_EVERY_MS = 60000;
+// Off is a prompt release once the held run ends less than this many seconds past hls.js's buffered end.
+export const RELEASE_WITHIN_S = 100;
+// A stretch list with nothing in it needs nothing: the answer when no stretch is left.
+const NO_STRETCH = { ceiling: null, needed: false, frontNeed: 0, curve: [] };
+// While an episode runs the engine steps the bank this often, in ms, on the last `bankStretches`: the front has no
 // timer of its own, so this tick hands it the film ahead and the need (`update`) as the film plays.
 export const BANK_TICK_MS = 1000;
 
@@ -149,7 +155,7 @@ export function hlsConfig(startSeconds) {
  * had a segment fetch in flight; the release and the bank's own fetcher are never counted). In Auto, on a ladder
  * with a 240p bottom and a 360p level, a deep buffer holds Auto at 360p or above while it is fetching there
  * and has had no fragment trouble; the cap never climbs above the level being fetched by more than one.
- * `fetch` is the film bank's (default: the browser's). Returns { destroy, bankInput } and the bank's own
+ * `fetch` is the film bank's (default: the browser's). Returns { destroy, bankInput, bankStretches } and the bank's own
  * `bankOn`, `bankWrongRung` and `bankRelease`.
  */
 export function startHlsJs({
@@ -300,8 +306,13 @@ export function startHlsJs({
   // says so, and an armed front has fetched no segment.
   const frontBusy = () =>
     [...finishing].some((front) => front.fetching() !== null || front.boundaryFetching() !== null);
-  let lookahead = null; // the last bankInput
-  let lastChoiceAt = null; // when the front's rung was last chosen (clock ms), null: not yet for this stretch
+  let stretchList = null; // the last bankStretches: the merged-stretch list, null when lapsed or unknown
+  let answer = null; // the last usable `chooseCurve` answer (an unusable step keeps it)
+  let lastCurveAt = null; // when the curve was last worked out (clock ms)
+  let quietSteps = 0; // usable steps in a row that did not need the bank
+  let lastRiseAt = null; // when the front's rung last rose (clock ms)
+  let lastLink = null; // the last usable link measure: the bank's own held answers starve the window while on
+  let offDecided = false; // the bank is on but off by the curve's rule: need 0 until the prompt release
   // Where loading resumes: the playhead as last seen with media loaded (-1: from the start), else the start asked
   // for. hls.js reloads from `config.startPosition` when it reattaches the media on its own (after a reset), and the
   // playhead reads 0 by then, so that setting follows the playhead too and never takes the film back to where it began.
@@ -885,7 +896,6 @@ export function startHlsJs({
     });
   const filmAheadNow = () => Math.max(bankedAhead(video), store.filmAheadHeld(video.currentTime));
   const needOf = (input) => (input.need > 0 ? input.need : 0);
-  const within = (input, seconds) => input !== null && input.timeToStretch <= seconds;
 
   // The bank's rung id: the front's while an episode runs, else the rung hls.js is fetching; null when unknown.
   const bankRungNow = () => {
@@ -919,6 +929,11 @@ export function startHlsJs({
     const level = fetchedBankLevel();
     episode = null;
     phase = 'idle';
+    offDecided = false;
+    answer = null;
+    lastLink = null;
+    quietSteps = 0;
+    lastCurveAt = null;
     pendingSeek = false;
     waiting.clear();
     clearInterval(done.tick);
@@ -930,12 +945,9 @@ export function startHlsJs({
     store.clear();
   };
 
-  const startEpisode = () => {
-    const rungs = bankRungs();
-    if (rungs.length === 0) return;
-    const policy = config.fragLoadPolicy.default;
-    // The episode's own view of the store: once sealed (the episode closed and the store cleared) a finishing
-    // front's puts are kept for its subscribers (`getSegment`) and dropped from the store.
+  // One front with its own view of the store: once sealed (its episode closed or released) a finishing front's puts
+  // are kept for its subscribers (`getSegment`) and dropped from the store, so they never reach the kept copies.
+  const makeFront = (rungs) => {
     let sealed = false;
     const shadow = new Map();
     const view = {
@@ -964,9 +976,22 @@ export function startHlsJs({
       onStopped: endStopped,
       onSessionLost: endLost,
     });
-    const requests = createBankRequests({
-      bank: view,
+    return {
       front,
+      seal: () => {
+        sealed = true;
+      },
+    };
+  };
+
+  const startEpisode = () => {
+    const rungs = bankRungs();
+    if (rungs.length === 0) return;
+    const policy = config.fragLoadPolicy.default;
+    const first = makeFront(rungs);
+    const requests = createBankRequests({
+      bank: store, // never sealed: armed copies go to the store whatever front is finishing
+      front: first.front,
       levelOfRung: bankLevelOfRung,
       rungOfLevel: bankRungOfLevel,
       wrongRung: (level) => engine.bankWrongRung(level),
@@ -974,39 +999,138 @@ export function startHlsJs({
         releasing = true; // the pass that follows is the release, not a bypass
         closeEpisode();
       }, // before the inner loader's `load`: the decider calls it first
+      releaseReady: () => heldRunEndsNearBuffer(),
+      onPromptRelease: () => promptRelease(rungs),
       firstByteMs: policy.maxTimeToFirstByteMs,
       loadMs: policy.maxLoadTimeMs,
     });
     episode = {
-      front,
+      front: first.front,
       requests,
       tick: setInterval(bankStep, BANK_TICK_MS),
-      seal: () => {
-        sealed = true;
-      },
+      seal: first.seal,
       rungIds: rungs.map((r) => r.id),
       candidates: rungs.map((r) => ({ id: r.id, rate: r.kbps })),
     };
     requests.setMode('armed');
-    front.arm();
+    first.front.arm();
     phase = 'armed';
   };
 
-  // Every condition of decision 2 but the stretch's time: the playlists are held, film ahead is below F, hls.js
-  // has no media request in flight, and the bank covers playhead − 30 s to the end of the buffered range.
-  const readyToTurnOn = (input) =>
+  // Decision 6's prompt release, called by the decider on the first request once the held run ends near the
+  // buffer: hls.js is back on Auto, only held film beyond its buffered end is dropped, the old front finishes what
+  // it has in flight (sealed: its landing never reaches the kept copies), and a new armed front takes its place.
+  const promptRelease = (rungs) => {
+    const old = episode;
+    const level = fetchedBankLevel();
+    releasing = true; // the pass that follows is the release, not a bypass
+    pendingSeek = false;
+    offDecided = false;
+    waiting.clear();
+    old.seal();
+    old.front.finish();
+    if (!old.front.isFinished()) finishing.add(old.front);
+    engine.bankRelease(level);
+    store.dropAfter(bufferEnd(video.currentTime, pending));
+    const next = makeFront(rungs);
+    episode.front = next.front;
+    episode.seal = next.seal;
+    phase = 'armed';
+    next.front.arm();
+    return next.front;
+  };
+
+  // The held run ends less than RELEASE_WITHIN_S past hls.js's buffered end: nothing hls.js asks for can be far
+  // behind the server's playhead once it loads for itself.
+  const heldRunEndsNearBuffer = () => {
+    const t = video.currentTime;
+    return t + store.filmAheadHeld(t) - bufferEnd(t, pending) < RELEASE_WITHIN_S;
+  };
+
+  // Decision 6's L: seconds before the bank can cover hls.js's buffer, from the end of the last buffered film the
+  // store does not hold, plus the 30 s behind the playhead.
+  const leadS = () => {
+    const t = video.currentTime;
+    return store.unheldEnd(t, bufferEnd(t, pending)) - t + KEEP_BEHIND_S;
+  };
+
+  // The ladder as the curve takes it, ascending: hls.js's depth at each rung and the bank's (null above 480p).
+  const curveRungs = () =>
+    hls.levels.map((level, index) => ({
+      id: rungForLevel(renditions, level),
+      rate: level.bitrate / 1000,
+      depthS: Math.min(
+        MAX_BUFFER_AHEAD_S,
+        Math.max(MIN_BUFFER_AHEAD_S, (BUFFER_BUDGET_BYTES * 8) / level.bitrate),
+      ),
+      bankS: bankRungOfLevel(index) === null ? null : (BANK_LIMIT_BYTES * 8) / level.bitrate,
+    }));
+
+  // One step of the curve (decisions 1 and 6): the stretches, the film ahead, the link at the rung hls.js fetches.
+  // An unusable link answers null: the last answer stands and the step counts for nothing.
+  const curveStep = () => {
+    lastCurveAt = clock();
+    let result = NO_STRETCH;
+    if (stretchList.length > 0) {
+      const level = fetched === null ? null : hls.levels[fetched];
+      let link = level
+        ? linkWindow.measure(rungForLevel(renditions, level), level.bitrate / 1000)
+        : null;
+      // On (or releasing) the held answers are not counted, so the window starves while the link is as it was:
+      // the last usable measure stands. Armed, an unusable window keeps the last answer.
+      if (link !== null) lastLink = link;
+      else if (phase === 'on') link = lastLink;
+      result = chooseCurve({
+        stretches: stretchList,
+        filmAhead: filmAheadNow(),
+        link,
+        rungs: curveRungs(),
+        bankOn: phase === 'on',
+        leadS: leadS(),
+      });
+    }
+    if (result === null) return;
+    answer = result;
+    quietSteps = result.needed ? 0 : quietSteps + 1;
+  };
+
+  // The rung id the front fetches at by the curve: the ceiling, clamped to the banked rungs (null: no cap, the top).
+  const frontRungOf = (ceilingId) => {
+    const all = curveRungs();
+    const at = ceilingId === null ? all.length - 1 : all.findIndex((r) => r.id === ceilingId);
+    const kept = new Set(episode.rungIds);
+    return all.slice(0, at + 1).findLast((r) => kept.has(r.id))?.id ?? episode.rungIds[0];
+  };
+
+  // Decision 7: a fall applies at the next fetch, a rise at most once a minute (each change costs a boundary copy).
+  const steerFront = () => {
+    const { requests, rungIds } = episode;
+    const target = frontRungOf(answer?.ceiling ?? null);
+    const current = requests.chosenRung();
+    if (target === current) return;
+    if (rungIds.indexOf(target) > rungIds.indexOf(current)) {
+      if (lastRiseAt !== null && clock() - lastRiseAt < RISE_EVERY_MS) return;
+      lastRiseAt = clock();
+    }
+    handlers.onBankRungChange?.();
+    requests.setRung(target);
+  };
+
+  // Every condition of decision 2 but the need: the playlists are held, hls.js has no media request in flight,
+  // and the bank covers playhead − 30 s to the end of the buffered range.
+  const readyToTurnOn = () =>
     store.allPlaylistsHeld(episode.rungIds) &&
-    filmAheadNow() < needOf(input) &&
     loadingFrag === null &&
     store.covers(video.currentTime, bufferEnd(video.currentTime, pending));
 
-  const turnOn = (input) => {
+  // The armed episode's own front is the one this turn-on starts (a released one is replaced, never restarted):
+  // at the curve's rung.
+  const turnOn = () => {
     const { front, requests } = episode;
-    requests.update({ filmAhead: filmAheadNow(), need: needOf(input) });
-    // At the first film after the held run, at hls.js's rung (the front's own choice when that is above 480p).
+    requests.update({ filmAhead: filmAheadNow(), need: answer.frontNeed });
     front.start({
       seq: store.nextAfterRun(Math.max(0, video.currentTime - KEEP_BEHIND_S)),
-      rung: rungOfLevelIndex(fetched),
+      rung: frontRungOf(answer.ceiling),
     });
     engine.bankOn({
       levelAt: (seconds) => {
@@ -1017,38 +1141,8 @@ export function startHlsJs({
     });
     requests.setMode('on');
     phase = 'on';
-    lastChoiceAt = null;
-  };
-
-  // Decision 7's timing: the first choice after MIN_MEASURED_S of measured fetching, then once a minute, never
-  // inside a stretch, at F or at the limit; the next stretch is chosen afresh.
-  const chooseFrontRung = (input) => {
-    if (input.stretchBegun) {
-      lastChoiceAt = null;
-      return;
-    }
-    const { front, requests, candidates } = episode;
-    const filmAhead = filmAheadNow();
-    const need = needOf(input);
-    const measured = front.window();
-    if (store.atLimit() || filmAhead >= need || measured.measuredWallS < MIN_MEASURED_S) return;
-    if (lastChoiceAt !== null && clock() - lastChoiceAt < BANK_CHOICE_EVERY_MS) return;
-    lastChoiceAt = clock();
-    const choice = chooseBankRung({
-      filmAhead,
-      timeToStretch: input.timeToStretch,
-      need,
-      stretchBegun: false,
-      atLimit: false,
-      w: measured.w,
-      d: measured.d,
-      measuredWallS: measured.measuredWallS,
-      rate: measured.rate,
-      candidates,
-    });
-    if (choice === null) return;
-    if (choice.id !== requests.chosenRung()) handlers.onBankRungChange?.();
-    requests.setRung(choice.id);
+    offDecided = false;
+    lastRiseAt = clock();
   };
 
   // A seek inside held film moves the front past the run holding the target, so a gap it was filling is left. The
@@ -1068,30 +1162,53 @@ export function startHlsJs({
   // Moves the bank along its phases; run on the look-ahead's input, the playhead, and every fragment event.
   const bankStep = () => {
     if (destroyed || store === null) return;
-    const input = lookahead;
+    const ahead = stretchList !== null && stretchList.length > 0;
     for (const front of finishing) if (front.isFinished()) finishing.delete(front);
     if (phase === 'idle') {
-      if (within(input, BANK_ARM_WITHIN_S)) startEpisode();
+      if (ahead) startEpisode(); // armed whenever a stretch is ahead, with no window
       return;
     }
     store.dropBehind(video.currentTime); // keeps playhead − 30 s, so a refused append fetched again is answered
+    if (
+      stretchList !== null &&
+      (phase === 'armed' || phase === 'on') &&
+      (lastCurveAt === null || clock() - lastCurveAt >= CURVE_EVERY_MS)
+    ) {
+      curveStep();
+    }
     if (phase === 'armed') {
-      if (!within(input, BANK_ARM_WITHIN_S)) closeEpisode();
-      else if (within(input, BANK_ON_WITHIN_S) && readyToTurnOn(input)) turnOn(input);
+      if (!ahead)
+        closeEpisode(); // no stretch left, or the look-ahead has lapsed
+      else if (answer?.needed && readyToTurnOn()) turnOn();
     } else if (phase === 'on') {
-      // Off when the stretch is passed and none is within 20 minutes, or when the look-ahead lapses: the front
-      // finishes the fetch in flight (answering whoever waits on it) and starts nothing new, held film is still
-      // answered, and the first request for film not held releases (the decider).
-      if (input === null || (!input.stretchBegun && input.timeToStretch > BANK_ON_WITHIN_S)) {
+      if (stretchList === null) {
+        // The look-ahead lapses: the front finishes the fetch in flight (answering whoever waits on it) and starts
+        // nothing new, held film is still answered, and the first request for film not held releases (the decider).
         episode.requests.update({ filmAhead: filmAheadNow(), need: 0 });
         episode.front.finish();
         episode.requests.setMode('turningOff');
+        offDecided = false;
         phase = 'turningOff';
-      } else {
-        if (pendingSeek && waiting.size === 0) settleSeek();
-        episode.requests.update({ filmAhead: filmAheadNow(), need: needOf(input) });
-        chooseFrontRung(input);
+        return;
       }
+      if (offDecided && answer.needed) {
+        // Needed again before the release: it simply stays on (the front was never finished).
+        offDecided = false;
+        episode.requests.setMode('on');
+      } else if (!offDecided && quietSteps >= QUIET_STEPS) {
+        // Off: need 0 shrinks the held run towards hls.js's buffered end, and the first request once it ends near
+        // that releases (the decider).
+        offDecided = true;
+        episode.requests.setMode('releasing');
+      }
+      // The rung first: an update that raises the need can start a fetch at once, and it must lock the new rung.
+      if (!offDecided) steerFront();
+      // A settled seek restarts the front and pumps at once: after the steer, so it fetches at the new rung.
+      if (pendingSeek && waiting.size === 0) settleSeek();
+      episode.requests.update({
+        filmAhead: filmAheadNow(),
+        need: offDecided ? 0 : answer.frontNeed,
+      });
     }
   };
 
@@ -1122,17 +1239,29 @@ export function startHlsJs({
 
   const engine = {
     /**
-     * The look-ahead's input (outside-bank-plan.md, decision 2): `{ need, timeToStretch, stretchBegun }`, or null
-     * when no stretch is near or the look-ahead has lapsed. `need` is F, the film ahead wanted before the
-     * stretch, in seconds; `timeToStretch` is the seconds to the stretch (0 or less once it has begun);
-     * `stretchBegun` says it has. Call it whenever it changes and about once a second: the bank is armed with a
-     * stretch within 30 minutes, turned on within 20 (when every playlist up to 480p is held, film ahead is
-     * below F, no fragment is in flight and the bank covers the buffer), and turned off when the stretch is
-     * passed with none within 20 minutes, or on null. Does nothing with the rung pinned (Auto off).
+     * The look-ahead's single-stretch input, `{ need, timeToStretch, stretchBegun }` or null (outside-bank-plan.md,
+     * decision 2). It feeds only the look-ahead's record (`onLookaheadHeld`); the bank no longer runs on it
+     * (buffer-curve-plan.md, C4a), and it goes when C4b deletes the record's use of it.
      */
     bankInput(input) {
-      lookahead = input;
       if (!destroyed && store !== null) recordInput(input);
+    },
+    /**
+     * The look-ahead's merged-stretch list, beside `bankInput` (buffer-curve-plan.md; `lookaheadInput.stretches`):
+     * `{ start, end, need, duration, begun }` in seconds from now, `null` when there is no answer or the rule has
+     * lapsed. Call it whenever it changes and about once a second. The bank is armed whenever the list holds a
+     * stretch (disarmed when it holds none, or on null); every 5 s (`CURVE_EVERY_MS`) the curve is worked out from
+     * it, the film ahead and the link window, and the bank is turned on when the curve needs it and decision 2's
+     * other conditions hold (every playlist up to 480p held, the bank covers the buffer, no hls.js media request
+     * in flight). After `QUIET_STEPS` usable steps in a row that do not need it, it is off: the front's need is 0 and
+     * the first hls.js request once the held run ends less than `RELEASE_WITHIN_S` past the buffer's end releases
+     * (the bank stays armed, with the copies that cover the buffer); needed again before that, it stays on. A
+     * step with no usable link window keeps the last answer and counts for nothing, and before the first usable
+     * window the bank is armed but never on. A null list turns a bank that is on off through the old turning-off
+     * state (held film plays out, the first request for film not held releases). Does nothing with the rung pinned.
+     */
+    bankStretches(list) {
+      stretchList = list;
       bankStep();
     },
     /**
