@@ -1142,6 +1142,7 @@ export function startHlsJs({
         rungs: curveRungs(),
         bankOn: phase === 'on',
         leadS: leadS(),
+        lastCeiling: answer?.ceiling ?? null,
       });
     }
     if (result === null) return;

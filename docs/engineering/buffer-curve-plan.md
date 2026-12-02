@@ -193,6 +193,59 @@ Both threshold fixes (`fix/bank-rung-at-f` and that branch) stay unpushed. This 
    - `lookaheadInput`'s `ARM_WITHIN_S` and `NEXT_WITHIN_S`;
    - the "never at F" rule.
 
+## Amendment 1 (2026-12-02): one curve per rung
+
+**Why.** The 23 Nov replay (curve run, main `e25233b0`) held 240p on screen for ten minutes on a 2–4 Mbit/s link.
+Decision 3 builds `R` before a stretch with `g(lowest)`, about 8 film seconds a second at 240p, while 480p gains
+1–2. Decision 4 then tests every rung against that `R` for a minute. As soon as `R` begins to climb toward a long
+stretch, it climbs faster than any rung but the lowest can follow, so every higher rung is unsafe and the whole
+need is fetched at 240p in one burst: 156 segments, ten minutes of film, fetched in a minute, then played. The
+26 Nov run did the same three times. `R` is the least film for the *lowest* rung; it is the wrong deadline for a
+higher one, which must start earlier.
+
+**Decision 3, amended.** For each rung `c`, `R_c` is built exactly as decision 3 builds `R`, with
+`max(0, g(c))` in place of `max(0, g(lowest))` everywhere decision 3 uses it: before a stretch, and in the `R` carried
+back from one stretch to the end of the one before (`re`). `growth` falls as the
+rung's rate rises, so `R_c` is never below `R_lowest`: a higher rung's curve starts climbing earlier and less
+steeply. `R_lowest` is today's `R`. When `g(c) ≤ 0`, `R_c` stays at `R_c(start)` before the stretch, as decision 3
+already says for the lowest rung: that rung cannot gain, so it is safe only while the film already held covers
+the need.
+
+**Decision 4, amended.** Rung `c` is safe when its projection meets **its own** `R_c` at every corner of the next
+`H`. The projection, the limit and the corners are unchanged.
+
+**Decision 6, amended.** The bank is **needed** when `R_b`, anywhere in `[now, now + L + H]`, rises above `b`'s
+depth (what hls.js alone holds at `b`), where `b` is the highest banked rung with `g(b) > 0` that is safe against
+`R_b` with the bank's limit; when there is none, the lowest banked rung. `b` is tested with the bank's limit, not
+hls.js's depth, so a ceiling held low because 480p is unsafe *until the bank counts* still turns the bank on, and
+480p then becomes safe. A rung that cannot gain is never `b`: with `g(c) <= 0`, `R_c` is flat at the need all the
+way back to now, and judging the bank on it would keep the bank on for a stretch forty minutes away, or flap it on
+and off as `g` hovers around 0.
+
+**The choice.** From the highest rung down, the ceiling is the first rung `c` that
+- is banked, or the bank is not needed (as today: above 480p only while the bank is not needed), and
+- is safe against `R_c` (limit as decision 4: the bank's when the bank counts and `c` is banked), with a margin:
+  a rung **above the last ceiling** must be safe against `R_c + 30 s`; the last ceiling and the rungs below it are
+  tested against `R_c` itself. Every rung's `R_c` moves with the measured `g` (by the time to the stretch times the
+  change in `g`), so without the margin a ceiling would fall and rise with each small change in the link, costing a
+  boundary copy and a re-bank undo each time. With no last ceiling (the first usable answer, or no cap), no margin.
+
+The front's need is `R_f` at the next merged stretch's start, where `f` is the ceiling clamped to the banked rungs
+(the rung the front fetches, decision 7). The chart's `R` is that same `R_f`. When no rung qualifies, the ceiling is
+the lowest rung, the bank is needed and the curve is `R_lowest`, as today.
+
+**Decision 8, amended.** The re-bank's test uses the new rung's own `R_c`.
+
+**Unchanged:** decisions 1, 2, 5, 7 and 9; the off minute and prompt release; the 5 s step; `H`.
+
+**Cost.** More of the film before a stretch is fetched at 480p or 360p rather than 240p: more bytes on a Wi-Fi that
+counts them, for the picture on screen. The bank may turn on earlier and stay on longer.
+
+**Proof.** Replay 26 and 23 Nov again from the merged code, against the same keep criterion: no more stalls than
+the timer look-ahead, and 480p and above at least the better of the timer look-ahead and no look-ahead, judged as a
+share of the time watched. Also report 240p on screen with the link at 2 Mbit/s or more, which should fall toward the
+no-look-ahead run's.
+
 ## The chart
 
 Each replay draws a chart into its out-dir, outside the checkout. One series per 5 s step:
