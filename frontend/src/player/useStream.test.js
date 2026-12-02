@@ -483,6 +483,28 @@ describe('what the running engine reports', () => {
     expect(binding).toHaveBeenCalledExactlyOnceWith(JSON.stringify(step));
   });
 
+  it('keeps the chart’s time rising across a rebuilt engine: its steps carry on from the first engine’s origin', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const binding = vi.fn();
+    globalThis.__cinefilmCurve = binding;
+    try {
+      const { hook } = await running();
+      handlersOf(0).onCurve({ atMs: 5000 });
+      now.mockReturnValue(61_000); // the session expired a minute later: a new engine, counting from its own start
+      act(() => handlersOf(0).onSessionLost());
+      await vi.waitFor(() => expect(startStream).toHaveBeenCalledTimes(2));
+      expect(hook.health.recovered).toHaveBeenCalledTimes(1);
+      handlersOf(1).onCurve({ atMs: 0 });
+      handlersOf(1).onCurve({ atMs: 5000 });
+    } finally {
+      delete globalThis.__cinefilmCurve;
+      now.mockRestore();
+    }
+    expect(binding.mock.calls.map(([text]) => JSON.parse(text).atMs)).toEqual([
+      5000, 60_000, 65_000,
+    ]);
+  });
+
   it('keeps the throughput it is told of, and forgets it when the network changes', async () => {
     const { hook } = await running();
 

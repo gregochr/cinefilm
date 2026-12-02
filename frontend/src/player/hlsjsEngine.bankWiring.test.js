@@ -1804,27 +1804,26 @@ describe('the curve’s ceiling on Auto (buffer-curve-plan.md, decision 5)', () 
 
   const loaded = (env) =>
     env.hls.fragLoaded({ loaded: 125_000, retry: 0, loading: { start: 0, first: 0, end: 1000 } });
+  // 65 s of the ceiling flapping between `a` and `b` restarts no gate (only the manifest's start); one healthy
+  // fragment after that minute then climbs a level.
+  const flapThenLoad = async (env, a, b) => {
+    expect(made.gates[0].start).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 13; i += 1) await ceilingAt(i % 2 === 0 ? a : b);
+    expect(made.gates[0].start).toHaveBeenCalledTimes(1);
+    loaded(env);
+    expect(env.hls.autoLevelCapping).toBe(2);
+  };
 
   it('restarts the gate only when a cap that was holding it down lifts: a ceiling above it flapping does not', async () => {
-    const env = world({ fetched: 1 }); // the gate and the cap at 360p; the champagne ceiling at 480p
-    await armed(env);
-    const [gate] = made.gates;
-    expect(gate.start).toHaveBeenCalledTimes(1); // the manifest's
+    const env = await armedWorld({ fetched: 1 }); // the gate and the cap at 360p; the champagne ceiling at 480p
     await ceilingAt('480p'); // above the gate: nothing holds it down
-    for (let i = 0; i < 13; i += 1) await ceilingAt(i % 2 === 0 ? '720p' : '480p'); // 65 s of flapping
-    expect(gate.start).toHaveBeenCalledTimes(1);
-    loaded(env); // a healthy minute has passed: the gate climbs a level
-    expect(env.hls.autoLevelCapping).toBe(2);
+    await flapThenLoad(env, '720p', '480p');
   });
 
   it('does not restart the gate for a rise from exactly its own level: 360p to 480p with the gate at 360p', async () => {
     const env = await armedWorld({ fetched: 1 });
-    const [gate] = made.gates;
     await ceilingAt('360p'); // a fall to the gate's own level
-    for (let i = 0; i < 13; i += 1) await ceilingAt(i % 2 === 0 ? '480p' : '360p');
-    expect(gate.start).toHaveBeenCalledTimes(1);
-    loaded(env);
-    expect(env.hls.autoLevelCapping).toBe(2);
+    await flapThenLoad(env, '480p', '360p');
   });
 
   it('restarts the gate at the lower of its level and one above hls.js when a cap below it lifts', async () => {
@@ -1837,8 +1836,7 @@ describe('the curve’s ceiling on Auto (buffer-curve-plan.md, decision 5)', () 
   });
 
   it('does not let the gate climb unseen under a lower ceiling', async () => {
-    const env = world({ fetched: 1 }); // gate at 360p, champagne ceiling above it
-    await armed(env);
+    const env = await armedWorld({ fetched: 1 }); // gate at 360p, champagne ceiling above it
     const [gate] = made.gates;
     await ceilingAt('240p');
     env.hls.fetchLevel(0); // hls.js obeys: it is fetching at the ceiling, below the gate
@@ -1945,6 +1943,19 @@ describe('onCurve: the replay chart’s step (scripts/replay/curve.mjs)', () => 
       bankState: 'off',
       stretches: [],
     });
+  });
+
+  it('reports the link’s growth with no stretch ahead, and null when the window is unusable', () => {
+    const none = notNeededWorld();
+    none.engine.bankStretches([]);
+    expect(none.handlers.onCurve.mock.lastCall[0]).toMatchObject({
+      growth: null,
+      bankState: 'off',
+    });
+    const env = notNeededWorld();
+    made.links.at(-1).add({ rung: '480p', rate: 1328, film: 40, w: 10, d: 10 }); // w = d = 0.25: g = 1
+    env.engine.bankStretches([]);
+    expect(env.handlers.onCurve.mock.lastCall[0]).toMatchObject({ growth: 1, bankState: 'off' });
   });
 
   it('is optional: an engine without the handler runs the same', async () => {

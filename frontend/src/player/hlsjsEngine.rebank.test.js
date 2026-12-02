@@ -465,15 +465,19 @@ describe('re-banking one rung up', () => {
   describe('a fall of the buffer curve’s ceiling during a re-bank', () => {
     // No 360p rung, so the floor hold plays no part: only the curve can end this re-bank.
     const noHold = [held[0], held[2], held[3]];
+    // The curve's next step, 5 s on, says `ceiling`.
+    const curveStep = (env, ceiling) => {
+      chooseCurve.mockReturnValue({ ceiling, needed: false, frontNeed: 0, curve: [] });
+      env.advance(5000);
+      env.tick();
+    };
     it('undoes the re-bank when the ceiling falls below its rung, so hls.js is not held above the ceiling', () => {
       const env = armedReady(noHold);
       env.tick(); // the re-bank to 480p starts
       expect(env.flushes).toHaveLength(1);
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('started');
       expect(env.hls.config.minAutoBitrate).toBeGreaterThan(0);
-      chooseCurve.mockReturnValue({ ceiling: '240p', needed: false, frontNeed: 0, curve: [] });
-      env.advance(5000);
-      env.tick(); // the curve's next step
+      curveStep(env, '240p'); // the curve's next step
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
       expect(env.hls.config.minAutoBitrate).toBe(0);
       expect(env.hls.autoLevelCapping).toBe(0);
@@ -487,18 +491,14 @@ describe('re-banking one rung up', () => {
       env.setAhead(460);
       env.tick();
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('done');
-      chooseCurve.mockReturnValue({ ceiling: '240p', needed: false, frontNeed: 0, curve: [] });
-      env.advance(5000);
-      env.tick(); // the ceiling falls below the rung that was re-banked: nothing is under way to undo
+      curveStep(env, '240p'); // the ceiling falls below the rung that was re-banked: nothing is under way to undo
       expect(env.hls.autoLevelCapping).toBe(0);
       expect(env.handlers.onRebank).not.toHaveBeenCalledWith('undone');
       env.hls.fetchLevel(0); // hls.js obeys: no step down, and it fetches the film again at 240p
       for (let sn = 30; sn < 48; sn += 1) {
         env.hls.fragBuffered({ sn, start: sn * 10, duration: 10, level: 0, type: 'main' });
       }
-      chooseCurve.mockReturnValue({ ceiling: '720p', needed: false, frontNeed: 0, curve: [] });
-      env.advance(5000);
-      env.tick(); // the ceiling lifts: the gate starts again one above hls.js
+      curveStep(env, '720p'); // the ceiling lifts: the gate starts again one above hls.js
       env.hls.fetchLevel(1);
       for (let i = 0; i < 3; i += 1) env.hls.fragLoaded(stats(FAST));
       env.setAhead(480);
@@ -510,9 +510,7 @@ describe('re-banking one rung up', () => {
     it('keeps the re-bank when the ceiling stays at its rung', () => {
       const env = armedReady(noHold);
       env.tick();
-      chooseCurve.mockReturnValue({ ceiling: '480p', needed: false, frontNeed: 0, curve: [] });
-      env.advance(5000);
-      env.tick();
+      curveStep(env, '480p');
       expect(env.handlers.onRebank).not.toHaveBeenCalledWith('undone');
       expect(env.hls.config.minAutoBitrate).toBeGreaterThan(0);
     });

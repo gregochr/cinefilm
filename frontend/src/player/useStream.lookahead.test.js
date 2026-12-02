@@ -8,7 +8,7 @@ import { startStream } from './streamSource.js';
 import { resetThroughputState } from './throughput.js';
 import { useStream } from './useStream.js';
 
-// `useStream` with the real scheduler, matcher and stretch list: the engine, the probe, the sessions API's `fetch` and the
+// `useStream` with the real scheduler, matcher and input: the engine, the probe, the sessions API's `fetch` and the
 // timers are the fakes (a timer here only runs when the test fires it).
 vi.mock('./streamSource.js', () => ({ startStream: vi.fn() }));
 vi.mock('./probe.js', () => ({ measureThroughput: vi.fn() }));
@@ -89,14 +89,14 @@ const engineCount = (n) => vi.waitFor(() => expect(engines).toHaveLength(n));
 const flush = () => act(async () => {});
 
 describe('the engine the stream builds and the look-ahead', () => {
-  it('receives the look-ahead stretch list, counted down by the clock, once the schedule has an answer', async () => {
+  it('receives the look-ahead input, counted down by the clock, once the schedule has an answer', async () => {
     const s = schedule();
     s.real.begin();
     await flush();
     await flush();
     const hook = mount(s.real);
     await engineCount(1);
-    // The list already stood when the engine arrived: it was handed over at once.
+    // The input already stood when the engine arrived: it was handed over at once.
     expect(engines[0].bankStretches).toHaveBeenCalledTimes(1);
     expect(engines[0].bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(0));
     s.clock.ms += 4000;
@@ -105,7 +105,7 @@ describe('the engine the stream builds and the look-ahead', () => {
     hook.unmount();
   });
 
-  it('hands the next engine, built for another quality, the current list at once', async () => {
+  it('hands the next engine, built for another quality, the current input at once', async () => {
     const s = schedule();
     s.real.begin();
     await flush();

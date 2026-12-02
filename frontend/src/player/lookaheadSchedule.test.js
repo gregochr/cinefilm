@@ -12,7 +12,7 @@ afterEach(() => vi.useRealTimers());
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
 const engineOf = () => ({ bankStretches: vi.fn() });
-const listsOf = (engine) => engine.bankStretches.mock.calls.map(([input]) => input);
+const inputsOf = (engine) => engine.bankStretches.mock.calls.map(([input]) => input);
 
 /**
  * A schedule on fakes, with an engine attached. Each ask is a promise the test settles; `honour` makes an abort settle it with null, as the
@@ -203,14 +203,14 @@ describe('the map', () => {
     schedule.begin();
     await answer(asks[0], feedText());
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS * 3);
-    expect(new Set(listsOf(engine))).toEqual(new Set([null])); // no map, so no list yet
+    expect(new Set(inputsOf(engine))).toEqual(new Set([null])); // no map, so no input yet
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
     await answer(asks[1], feedText()); // the cycle's own answer does not try again
     expect(loadMap).toHaveBeenCalledTimes(1);
     schedule.trigger();
     await answer(asks[2], feedText());
     expect(loadMap).toHaveBeenCalledTimes(2);
-    expect(listsOf(engine).at(-1)).toMatchObject([{ need: 300 }]);
+    expect(inputsOf(engine).at(-1)).toMatchObject([{ need: 300 }]);
   });
 
   it('is tried again on a trigger after a load that rejects', async () => {
@@ -259,14 +259,14 @@ describe('the map', () => {
     schedule.begin();
     await answer(asks[0], feedText(0, { speed: 10 }));
     await vi.advanceTimersByTimeAsync(10_000); // the map is slow
-    expect(new Set(listsOf(engine))).toEqual(new Set([null]));
+    expect(new Set(inputsOf(engine))).toEqual(new Set([null]));
     finish([northTrack()]);
     await settle();
     // The fix is 10 s old by now and the train does 10 m/s: 100 m on, one point, 10 s further along the track.
-    expect(listsOf(engine).at(-1)).toEqual(stretchesAtStart(10));
+    expect(inputsOf(engine).at(-1)).toEqual(stretchesAtStart(10));
   });
 
-  it('gives no list when the map arrives after the last fix has gone out of date', async () => {
+  it('gives no input when the map arrives after the last fix has gone out of date', async () => {
     let finish;
     const slow = new Promise((resolve) => {
       finish = resolve;
@@ -281,7 +281,7 @@ describe('the map', () => {
     await vi.advanceTimersByTimeAsync(40_000);
     finish([northTrack()]);
     await settle();
-    expect(listsOf(engine).at(-1)).toBeNull();
+    expect(inputsOf(engine).at(-1)).toBeNull();
   });
 
   it('is cancelled by a stop, and a map that arrives later changes nothing', async () => {
@@ -304,17 +304,17 @@ describe('the map', () => {
 });
 
 describe('feeding the engine', () => {
-  it('hands it the list about once a second, counting down to the stretch', async () => {
+  it('hands it the input about once a second, counting down to the stretch', async () => {
     const { schedule, asks } = build();
     const engine = engineOf();
     schedule.attach(engine);
     schedule.begin();
     await answer(asks[0], feedText());
-    expect(listsOf(engine)).toEqual([stretchesAtStart(0)]); // placed at once
+    expect(inputsOf(engine)).toEqual([stretchesAtStart(0)]); // placed at once
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS);
-    expect(listsOf(engine).at(-1)).toEqual(stretchesAtStart(1));
+    expect(inputsOf(engine).at(-1)).toEqual(stretchesAtStart(1));
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS * 4);
-    expect(listsOf(engine).at(-1)).toEqual(stretchesAtStart(5));
+    expect(inputsOf(engine).at(-1)).toEqual(stretchesAtStart(5));
     expect(engine.bankStretches).toHaveBeenCalledTimes(6);
   });
 
@@ -331,7 +331,7 @@ describe('feeding the engine', () => {
     expect(engine.bankStretches).toHaveBeenLastCalledWith(null);
   });
 
-  it('gives a rebuilt engine the current list at once, and the old one nothing more', async () => {
+  it('gives a rebuilt engine the current input at once, and the old one nothing more', async () => {
     const { schedule, asks } = build();
     const first = engineOf();
     schedule.attach(first);
@@ -387,7 +387,7 @@ describe('feeding the engine', () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
-  it('hands the list null once the feed has been silent for 5 minutes', async () => {
+  it('hands the input null once the feed has been silent for 5 minutes', async () => {
     const { schedule, asks } = build();
     const engine = engineOf();
     schedule.attach(engine);
@@ -396,7 +396,7 @@ describe('feeding the engine', () => {
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
     await answer(asks[1], null);
     await vi.advanceTimersByTimeAsync(300_000);
-    expect(listsOf(engine).at(-1)).toBeNull();
+    expect(inputsOf(engine).at(-1)).toBeNull();
   });
 });
 
@@ -498,7 +498,7 @@ describe('once the train is known', () => {
     engine.bankStretches.mockClear();
     await answer(asks[2], feedText(300));
     // 300 m on at 10 m/s: 30 s further along the track.
-    expect(listsOf(engine)[0][0].start).toBeCloseTo(570, 2);
+    expect(inputsOf(engine)[0][0].start).toBeCloseTo(570, 2);
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
     expect(ask).toHaveBeenCalledTimes(4);
   });
@@ -647,7 +647,7 @@ describe('a handler that throws', () => {
   });
 });
 
-describe('only with an engine that can take the list', () => {
+describe('only with an engine that can take the input', () => {
   it('ignores an engine without bankStretches (the native player): no ask, no map, no throw', async () => {
     const { schedule, ask, loadMap } = build({ attached: false });
     schedule.begin();
@@ -701,7 +701,7 @@ describe('only with an engine that can take the list', () => {
     expect(engine.bankStretches).not.toHaveBeenCalled();
   });
 
-  it('on a re-attach asks at once and hands the current list at once, then goes on', async () => {
+  it('on a re-attach asks at once and hands the current input at once, then goes on', async () => {
     const { schedule, ask, asks, engine } = build();
     schedule.begin();
     await answer(asks[0], feedText());

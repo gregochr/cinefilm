@@ -3,11 +3,8 @@ import { CURVE_BINDING, reportCurve } from './curveBinding.js';
 
 const STEP = {
   atMs: 5000,
-  filmAheadS: 120,
-  requiredS: 90,
-  ceiling: 1,
+  ceiling: null,
   rung: 2,
-  bankState: 'armed',
   growth: -0.25,
   stretches: [{ startS: 30, endS: 70 }],
 };

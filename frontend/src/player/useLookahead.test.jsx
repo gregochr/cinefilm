@@ -7,7 +7,7 @@ import { ASK_EVERY_MS } from './lookaheadSchedule.js';
 import { FRAME_TEST_ID } from './trainFeedFrame.js';
 import { useLookahead } from './useLookahead.js';
 
-// The real hook, scheduler, matcher, stretch list and map client: only the edges are fakes (the frame's answer, `fetch`
+// The real hook, scheduler, matcher, input and map client: only the edges are fakes (the frame's answer, `fetch`
 // and the clock).
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -34,7 +34,7 @@ const mount = (props, options) =>
   renderHook((p) => useLookahead(p), { initialProps: props, ...options });
 
 describe('the hook with the real modules', () => {
-  it('hands an attached engine the stretch list the matched answer gives, and counts it down', async () => {
+  it('hands an attached engine the input the matched answer gives, and counts it down', async () => {
     const { mapRequests } = serveMap();
     const ask = vi.fn(() => Promise.resolve(feedText()));
     const engine = engineOf();

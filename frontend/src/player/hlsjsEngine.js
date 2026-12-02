@@ -150,8 +150,7 @@ export function hlsConfig(startSeconds) {
  * onRebank('started' | 'done' | 'undone') (once for each, at the one place it happens; 'undone' only for a re-bank
  * that was under way and only while the record is still open: one under way when the playback ends is neither
  * done nor undone, so started may exceed done + undone by one), onMarksForgotten(n) (n hls.js fragment-error marks forgotten in one sweep),
- * the optional onCurve(step) (once per 5 s step of the buffer curve, for the replay's chart: numbers only, never a
- * position; see scripts/replay/curve.mjs for the shape),
+ * the optional onCurve(step) (every 5 s, for the replay's chart: numbers only; scripts/replay/curve.mjs has the shape),
  * and the look-ahead's record (train-lookahead-plan.md, 5b; no position is ever in it): onLookaheadHeld() (each
  * `bankStretches` list that holds a stretch, with whether one of them has begun and a function describing the stretch as
  * { needS, aheadS, rung } in whole seconds, `rung` the bank's rung id or null; the record calls it once per
@@ -322,7 +321,6 @@ export function startHlsJs({
   let quietSteps = 0; // usable steps in a row that did not need the bank
   let lastRiseAt = null; // when the front's rung last rose (clock ms)
   let lastLink = null; // the last usable link measure: the bank's own held answers starve the window while on
-  let stepGrowth = null; // the last step's net growth at the fetched rung, null when its window was unusable
   let lastEmitAt = null; // when `onCurve` was last called (clock ms)
   let offDecided = false; // the bank is on but off by the curve's rule: need 0 until the prompt release
   // Where loading resumes: the playhead as last seen with media loaded (-1: from the start), else the start asked
@@ -955,9 +953,8 @@ export function startHlsJs({
     return fetched === null ? null : (rungOfLevelIndex(fetched) ?? null);
   };
 
-  // The look-ahead's record of one stretch list: handed to the record with whether a stretch has begun, which keeps
-  // the begun state across engines (a rebuilt engine is handed the same list again) and takes a description of
-  // the stretch only when it is reached. Nothing positional is described.
+  // The look-ahead's record of one stretch list: whether a stretch has begun (the record keeps that across engines) and
+  // a description taken only when one is reached. Nothing positional is described.
   const recordStretches = (list) => {
     if (list === null || list.length === 0) return;
     handlers.onLookaheadHeld?.(
@@ -985,7 +982,6 @@ export function startHlsJs({
     phase = 'idle';
     offDecided = false;
     answer = null;
-    stepGrowth = null;
     lastLink = null;
     quietSteps = 0;
     lastCurveAt = null;
@@ -1134,14 +1130,10 @@ export function startHlsJs({
     lastCurveAt = clock();
     let result = NO_STRETCH;
     let link = currentLink();
-    // On (or releasing) the held answers are not counted, so the window starves while the link is as it was:
-    // the last usable measure stands. Armed, an unusable window keeps the last answer.
+    // On, the held answers are not counted and starve the window: the last usable measure stands. Armed, an unusable
+    // window keeps the last answer.
     if (link !== null) lastLink = link;
     else if (phase === 'on') link = lastLink;
-    stepGrowth =
-      link === null || fetched === null
-        ? null
-        : growth(link, { rate: hls.levels[fetched].bitrate / 1000 });
     if (stretchList.length > 0) {
       result = chooseCurve({
         stretches: stretchList,
@@ -1164,6 +1156,7 @@ export function startHlsJs({
   const emitCurve = () => {
     if (!handlers.onCurve || (lastEmitAt !== null && clock() - lastEmitAt < CURVE_EVERY_MS)) return;
     lastEmitAt = clock();
+    const link = currentLink(); // read here, so a run with no look-ahead reports it too
     handlers.onCurve({
       atMs: Math.round(clock() - startedAt),
       filmAheadS: filmAheadNow(),
@@ -1171,7 +1164,7 @@ export function startHlsJs({
       ceiling: curveCeiling,
       rung: shownLevel ?? fetched ?? 0,
       bankState: BANK_STATE_OF[phase],
-      growth: stepGrowth,
+      growth: link === null ? null : growth(link, { rate: hls.levels[fetched].bitrate / 1000 }),
       stretches: mergeStretches(stretchList ?? []).map(({ start, end }) => ({
         startS: start,
         endS: end,
