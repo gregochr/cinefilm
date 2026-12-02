@@ -1734,6 +1734,19 @@ describe('the curve’s ceiling on Auto (buffer-curve-plan.md, decision 5)', () 
     expect(env.hls.autoLevelCapping).toBe(1);
   });
 
+  it('gives each step the ceiling of the last usable answer, none before the first', async () => {
+    await armedWorld();
+    expect(chooseCurve.mock.calls.at(-1)[0].lastCeiling).toBeNull();
+    await ceilingAt('360p');
+    await ceilingAt('480p'); // this step was asked with 360p, the answer before it
+    expect(chooseCurve.mock.calls.at(-1)[0].lastCeiling).toBe('360p');
+    await ceilingAt('240p');
+    expect(chooseCurve.mock.calls.at(-1)[0].lastCeiling).toBe('480p');
+    chooseCurve.mockReturnValue(null); // an unusable step keeps the last answer
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 2);
+    expect(chooseCurve.mock.calls.at(-1)[0].lastCeiling).toBe('240p');
+  });
+
   it('sets no ceiling before the first usable window, and keeps the last one through an unusable step', async () => {
     const env = await armedWorld();
     chooseCurve.mockReturnValue(null); // no usable window yet
