@@ -206,7 +206,7 @@ export function chooseCurve({
   const needed =
     banked.length === 0 ||
     maxRequired(bCurve.req, leadS + H_S) > b.depthS ||
-    !safeOn(bCurve.req, b, b.bankS);
+    (merged[0].start <= leadS + H_S && !safeOn(bCurve.req, b, b.bankS));
   const bankCounts = bankOn || leadS <= H_S;
   const lastIndex = rungs.findIndex((r) => r.id === lastCeiling);
   const index = rungs.findLastIndex(

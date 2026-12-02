@@ -504,6 +504,40 @@ describe('safety on the lowest rung’s curve, the bank on b’s (amendment 2)',
       expect(at(350).needed).toBe(false);
     });
 
+    it('counts only when the next stretch starts within L + H', () => {
+      // w 0.3: g(480p) = 0.25 exactly. [2000, 2100] need 600, 60 ahead: R_480(0) = 600 - 2000 * 0.25 = 100 is
+      // above 60 (b is behind), and R_480(160) = 140 is under 480; the stretch is 2000 s away, beyond L + H =
+      // 160, so the bank is not needed yet. Without the bound it would be on ~33 minutes early.
+      const link = { w: 0.3, d: 0.5, rate: 1000 };
+      expect(go({ stretches: [stretch(2000, 2100, 600)], filmAhead: 60, link }).needed).toBe(false);
+      // With the stretch at 160 s (= L + H) and need 450 it fires: 300 ahead is short of R_480(0) = 450 - 40 =
+      // 410, and R_480 peaks at 450, under 480, so only the unsafe clause can say needed. (240p, g 1.35, is safe:
+      // R_240(0) = 234, so the lowest-rung fallback does not set needed.) At 160.1 s it does not.
+      const near = (start) => go({ stretches: [stretch(start, 260, 450)], filmAhead: 300, link });
+      expect(near(160).needed).toBe(true);
+      expect(near(160.1).needed).toBe(false);
+    });
+
+    it('takes 480p as b at exactly g 0.25', () => {
+      // w 0.3: g(480p) = 1 / 0.8 - 1 = 0.25, g(360p) = 1 / 0.55 - 1 = 0.82. [1000, 1100] need 700, 600 ahead,
+      // L 100 (window 160): R_480(160) = 700 - 840 * 0.25 = 490 > 480, so the bank is needed. With a strict
+      // floor b would be 360p, R_360(160) = 700 - 840 * 0.82 < 0 and the bank would not be.
+      const link = { w: 0.3, d: 0.5, rate: 1000 };
+      const r = go({ stretches: [stretch(1000, 1100, 700)], filmAhead: 600, link });
+      expect(r).toMatchObject({ needed: true, frontNeed: 700 });
+    });
+
+    it('tests b with the bank’s limit, not hls.js’s depth, in the unsafe clause', () => {
+      // w 0.98611: g(240p) = -0.1 and no banked rung gains 0.25, so b is 240p (depth 480, bank 1800) and R_240
+      // is flat at 480 (g 0). [100, 200] need 480, 490 ahead, L 100. R_240 stays at 480, not above the depth.
+      // On the bank's limit 490 falls 0.1 a second: 484 at 60 s, safe. On the depth, 490 drains to 480 in 10 s
+      // and then falls 0.1 a second: 475 at 60 s, short of 480. The bank is on, so the ceiling is judged on the
+      // bank's limit too and 240p is safe: only the clause can say needed.
+      const link = { w: 1 / 0.9 - 0.125, d: 0.5, rate: 1000 };
+      const r = go({ stretches: [stretch(100, 200, 480)], filmAhead: 490, link, bankOn: true });
+      expect(r.needed).toBe(false);
+    });
+
     it('stays needed while g(480p) dips but stays at 0.25 or more (no step down to 360p)', () => {
       // w 0.26923: g(480p) 0.3, g(360p) 0.926. [400, 500] need 600, L 100. R_480(160) = 600 - 240 * 0.3 = 528 > 480.
       // 500 ahead is ahead of R_480(0) = 480; 470 is behind it. Under Amendment 1, with 480p behind, b stepped

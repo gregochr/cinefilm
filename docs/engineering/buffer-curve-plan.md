@@ -272,8 +272,9 @@ are withdrawn: the re-bank test is decision 8's, against `R`, with the bank coun
 gains that much, the lowest banked rung. `R_b` is built as decision 3 builds `R`, with `max(0, g(b))`. The bank is
 **needed** when either
 - `R_b` rises above `b`'s depth anywhere in `[now, now + L + H]`, or
-- `b` is unsafe against `R_b` (decision 4's test, the bank's limit, no margin): `b` is already behind its own
-  curve, and the bank is the best help there is.
+- `b` is unsafe against `R_b` (decision 4's test, the bank's limit, no margin) and the next merged stretch starts
+  within `L + H` (or has begun): `b` is already behind its own curve for a stretch close enough for the bank to
+  matter.
 
 This is now the only use of a rung's own curve. It turns the bank on early enough that the film ahead can grow past
 hls.js's limit at `b`, so `R` is not reached and the ceiling need not fall. Amendment 1 let `b` step down to a lower
@@ -281,6 +282,8 @@ rung when the higher one was unsafe, and a lower rung's curve could then say "no
 behind: the bank went off and on every minute or two (23 Nov, `perrung`: nine changes between minutes 21 and 31).
 Here `b` moves only as `g` crosses `G_BANK_MIN`, and being behind counts as needed. The floor keeps a rung that barely
 gains (`g` 0.05 reaches back hours) from holding the bank on for a stretch far away.
+Inside a stretch that has begun, the bank stays needed until it ends (the film ahead and `R_b` fall together), and
+the off minute starts after it: the bank cannot fetch while the link is dead, so this costs nothing.
 
 The bank turns on only as fast as decision 6's `L` allows. On 23 Nov the bank was armed without a break from minute
 15, so `L` was about 30 s when the long stretch came into view; a journey where arming begins only as a stretch
