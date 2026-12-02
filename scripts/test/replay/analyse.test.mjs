@@ -2,7 +2,7 @@
 // made-up figures; and `analyseRun` over small runs written to a temporary folder (no test reads what is in
 // scripts/replay/out).
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -871,5 +871,18 @@ describe('analyseRun on a run\'s files', () => {
 
   test('a run that has no folder is a missing file', () => {
     assert.throws(() => analyseRun('no-such-run', tmp), { message: 'requests.json is not in this run\'s folder' });
+  });
+
+  test('a run with a curve.jsonl gets a chart.html and its path as the last line; one without gets neither', () => {
+    const step = {
+      atMs: 5000, filmAheadS: 20, requiredS: 15, ceiling: 3, rung: 3, bankState: 'on', growth: 1.2, stretches: [],
+    };
+    const withCurve = writeRun({ ...good, 'curve.jsonl': `${JSON.stringify(step)}\n` });
+    const lines = analyseRun(withCurve, tmp);
+    assert.equal(lines[lines.length - 1], `chart: ${join(tmp, withCurve, 'chart.html')}`);
+    assert.ok(existsSync(join(tmp, withCurve, 'chart.html')));
+    const without = writeRun(good);
+    assert.equal(analyseRun(without, tmp).some((l) => l.startsWith('chart:')), false);
+    assert.equal(existsSync(join(tmp, without, 'chart.html')), false);
   });
 });

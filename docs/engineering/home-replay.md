@@ -269,6 +269,14 @@ the checkout: see "Riding a journey"):
   short and when.
 - `delivered.json`: the bytes the stand-in let through its link in each minute of the replay, counted as they
   were sent.
+- `curve.jsonl`: only when the player emitted the buffer curve's steps (one per 5 s, numbers only, never a
+  position: the contract is at the top of `scripts/replay/curve.mjs`); the driver reads them from the page binding
+  `__cinefilmCurve`. A player that emits none leaves no file.
+
+`analyse.mjs` turns `curve.jsonl` into `chart.html` beside it (and skips it when there is none): inline SVG, no
+library, opens from `file://`, light and dark. The top panel is film ahead (solid) and R (dashed) in seconds with
+the stretches ahead shaded; below it, on the same time axis, the ceiling and the rung on screen as levels, the bank
+state as a labelled strip, and the link growth at the fetched rung (dotted line: real time). Hover for the values.
 
 ## Reading a run
 

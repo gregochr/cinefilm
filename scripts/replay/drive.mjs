@@ -58,6 +58,7 @@
 // Chrome and the build, cannot run in CI and is checked by hand (docs/engineering/home-replay.md).
 import { spawn, spawnSync } from 'node:child_process';
 import { accessSync, mkdirSync, writeFileSync } from 'node:fs';
+import { collectCurve, writeCurve } from './curve.mjs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -800,6 +801,7 @@ async function replay({ opt, record, standIn, stop, run, held, secure, target })
   await page.send('Page.enable');
   await page.send('Runtime.enable');
   listenToPage(page, run);
+  await collectCurve(page, run.curve);
   const last = opt.start + opt.minutes;
   say(`replaying record minutes ${opt.start} to ${last - 1} (${momentOf(opt, record, opt.start)} to `
     + `${momentOf(opt, record, last)}), ${opt.trace} trace, ${opt.minutes} minutes of real time`);
@@ -860,6 +862,7 @@ function writeResults({ outDir, picked, standIn, run, summary }) {
   writeFileSync(join(outDir, 'requests.json'), JSON.stringify(standIn.requests));
   writeFileSync(join(outDir, 'delivered.json'), JSON.stringify(standIn.delivered));
   writeFileSync(join(outDir, 'summary.txt'), summary);
+  writeCurve(outDir, run.curve);
 }
 
 // Runs one replay and, if the driver looked at the film at least once, writes its results. Returns the exit code
@@ -881,7 +884,7 @@ async function main(argv, stop, held) {
   const target = feedTarget();
   const secure = fixes ? makeCertificate({ host: target.host }) : null;
   keepAwake();
-  const run = { samples: [], pageErrors: [], warnings: [], cardDismissed: false };
+  const run = { samples: [], pageErrors: [], warnings: [], cardDismissed: false, curve: [] };
   await new Promise((resolve) => claim.close(resolve));
   const standIn = await startOnPort({
     port: PORT, distDir: DIST, filmPath: FILM, template, trace, startMinute: opt.start, fill: opt.fill, wire: opt.wire,
