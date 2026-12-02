@@ -39,6 +39,8 @@ function parsePlaylist(text, playlistUrl) {
 /**
  * `rungs` are `{ id, height, kbps, playlistUrl }`; the front uses those up to 480p. `bank` is a segment bank.
  * `onThroughput(kbps)` follows each completed fetch; `onStopped()` a 410, `onSessionLost()` a 404.
+ * `onFetched({ rung, rate, film, w, d })`, optional, follows each completed in-order fetch with the window's own
+ * entry (`rate` the rung's kbit/s).
  * Calls: `arm()` fetches the playlists; `start({ seq, rung })` begins fetching at `seq`; `movePast(seq)` says
  * film up to and including `seq` is held or asked for elsewhere; `update({ filmAhead, need })` tells it the film
  * ahead of the playhead and the need F (call it again as the bank drops film, for the limit); `setRung(id)`
@@ -81,6 +83,7 @@ export function createBankFront({
   onThroughput = () => {},
   onStopped = () => {},
   onSessionLost = () => {},
+  onFetched,
 }) {
   const eligible = rungs.filter((r) => r.height <= FRONT_MAX_HEIGHT);
   const byId = new Map(eligible.map((r) => [r.id, r]));
@@ -417,7 +420,9 @@ export function createBankFront({
     // at WINDOW_S of wall time, so nothing here changes a measurement. Entries go only once the newer ones hold
     // WINDOW_S (no count cap: a fast link can fit many entries in the window).
     if (entries.at(-1)?.rung !== rung) entries.length = 0;
-    entries.push({ rung, film: segment.end - segment.start, w: wall - d, d });
+    const film = segment.end - segment.start;
+    entries.push({ rung, film, w: wall - d, d });
+    onFetched?.({ rung, rate: byId.get(rung)?.kbps, film, w: wall - d, d });
     let held = 0;
     let oldest = entries.length;
     while (oldest > 0 && held < WINDOW_S) {

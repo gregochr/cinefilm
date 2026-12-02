@@ -26,9 +26,10 @@ import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
 import { MIN_MEASURED_S, chooseBankRung } from './bankRung.js';
 import { bankedAhead } from './buffered.js';
 import { champagneBase, champagneCeiling } from './champagne.js';
+import { createLinkWindow } from './linkWindow.js';
 import { createFloorHold } from './floorHold.js';
 import { rungForLevel } from './ladder.js';
-import { RECONNECT_MS } from './reconnect.js';
+import { MAX_RETRY_DELAY_MS, RECONNECT_MS } from './reconnect.js';
 import { createNoProgressLoader } from './noProgressLoader.js';
 import { REBANK_DONE_AT_S, REBANK_UNDO_BELOW_S, rebankDecision } from './rebank.js';
 import { createRungMarks } from './rungMarks.js';
@@ -71,7 +72,7 @@ function loadedKbps(stats) {
 const retries = (max) => ({
   maxNumRetry: max,
   retryDelayMs: 1000,
-  maxRetryDelayMs: 8000,
+  maxRetryDelayMs: MAX_RETRY_DELAY_MS,
   backoff: 'exponential',
 });
 
@@ -207,6 +208,9 @@ export function startHlsJs({
     fragmentLoaded: (loaded) => episode?.requests.fragmentLoaded(loaded),
     playlistText: (context) => episode?.requests.playlistText(context) ?? null,
   };
+  // The link window (buffer-curve-plan.md, decision 1), fed by hls.js's own fragment loads and by the bank front's.
+  // Nothing reads it yet.
+  const linkWindow = createLinkWindow({ now });
   const innerF = createNoProgressLoader(Hls.DefaultConfig.loader);
   const loaders = auto
     ? createBankLoaders({
@@ -214,6 +218,18 @@ export function startHlsJs({
         InnerP: Hls.DefaultConfig.loader,
         bank: decider,
         now: clock,
+        onFetched: ({ rung: level, film, w, d }) => {
+          const l = hls.levels[level];
+          if (l) {
+            linkWindow.add({
+              rung: rungForLevel(renditions, l),
+              rate: l.bitrate / 1000,
+              film,
+              w,
+              d,
+            });
+          }
+        },
         onPass: () => {
           // A release is the bank handing hls.js back its own loading, not a bypass.
           if (releasing) {
@@ -944,6 +960,7 @@ export function startHlsJs({
       now: clock,
       reconnectMs,
       onThroughput: (kbps) => handlers.onThroughput(kbps),
+      onFetched: (entry) => linkWindow.add(entry),
       onStopped: endStopped,
       onSessionLost: endLost,
     });

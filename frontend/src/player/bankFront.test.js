@@ -283,6 +283,23 @@ describe('the bank front: reports and the 60 s window', () => {
     expect(seen.kbps).toEqual([100]);
   });
 
+  it('reports each completed in-order fetch to onFetched with the window entry and the rung rate', async () => {
+    const onFetched = vi.fn();
+    const { server } = await running({ onFetched });
+    await complete(server.calls.at(-1), { firstMs: 1000, bodyMs: 1000 });
+    server.calls.at(-1).status(503, '1');
+    await vi.advanceTimersByTimeAsync(1000);
+    await complete(server.calls.at(-1), { firstMs: 500, bodyMs: 500 });
+    expect(onFetched).toHaveBeenCalledTimes(2);
+    expect(onFetched.mock.calls[1][0]).toEqual({
+      rung: 'r480',
+      rate: 1800,
+      film: 4,
+      w: 1.5,
+      d: 0.5,
+    });
+  });
+
   it('is empty before anything is fetched', async () => {
     const { front } = setup();
     expect(front.window()).toEqual({
