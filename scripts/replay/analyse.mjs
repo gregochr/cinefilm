@@ -18,6 +18,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeChart } from './curve.mjs';
 import { isRunName, printable } from './text.mjs';
 import { SPELLS, loadRecord, rowsByMinute } from './trace.mjs';
 
@@ -497,7 +498,10 @@ export function analyseRun(name, root) {
     name, heading, samples, requests, delivered, report, start: start ?? 0, viewings,
     record: OTHER_RECORD.test(heading) ? null : loadRecord(),
   });
-  return start === null ? [NO_SUMMARY, ...lines] : lines;
+  // The curve's chart, when the player emitted steps (see curve.mjs); a run without them has none.
+  const chart = writeChart(dir, (path) => readFileSync(path, 'utf8'));
+  const all = chart ? [...lines, `chart: ${chart}`] : lines;
+  return start === null ? [NO_SUMMARY, ...all] : all;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
