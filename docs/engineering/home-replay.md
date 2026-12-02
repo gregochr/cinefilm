@@ -276,7 +276,7 @@ the checkout: see "Riding a journey"):
 `analyse.mjs` turns `curve.jsonl` into `chart.html` beside it (and skips it when there is none): inline SVG, no
 library, opens from `file://`, light and dark. The top panel is film ahead (solid) and R (dashed) in seconds with
 the stretches ahead shaded; below it, on the same time axis, the ceiling and the rung on screen as levels, the bank
-state as a labelled strip, and the link growth at the fetched rung (dotted line: real time). Hover for the values.
+state as a labelled strip, and the link growth at the fetched rung, net (dotted line: 0, just keeping up). Hover for the values.
 
 ## Reading a run
 

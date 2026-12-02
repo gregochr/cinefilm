@@ -11,10 +11,11 @@
 //   ceiling    a level index, or null for no ceiling
 //   rung       the level index on screen
 //   bankState  'off' | 'armed' | 'on' | 'turningOff'
-//   growth     film seconds gained per second at the fetched rung, or null when the link window is unusable
+//   growth     net film seconds gained per second at the fetched rung (gained less the second played, so negative
+//              on a poor link and 0 when it just keeps up), or null when the link window is unusable
 //   stretches  the merged stretches ahead, in seconds from now
 // Each stretch's absolute time is atMs / 1000 + startS.
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The page binding the player calls. */
@@ -66,9 +67,15 @@ export async function collectCurve(page, steps) {
   await page.send('Runtime.addBinding', { name: CURVE_BINDING });
 }
 
-/** Writes `curve.jsonl` into `dir` when there is any step; returns whether it did. */
+/**
+ * Writes `curve.jsonl` into `dir` when there is any step and returns true. With none it removes a `curve.jsonl` an
+ * earlier run of the same name left (a missing file is fine) and returns false, so a run never shows another's curve.
+ */
 export function writeCurve(dir, steps) {
-  if (steps.length === 0) return false;
+  if (steps.length === 0) {
+    rmSync(join(dir, CURVE_FILE), { force: true });
+    return false;
+  }
   writeFileSync(join(dir, CURVE_FILE), steps.map((s) => JSON.stringify(s)).join('\n') + '\n');
   return true;
 }
@@ -147,10 +154,13 @@ export function renderChart(steps) {
   const scale = (p, max) => (v) => (v === null ? null : bottom(p) - (v / max) * PANELS[p].h);
   const filmMax = Math.max(10, ...steps.map((s) => Math.max(s.filmAheadS, s.requiredS))) * 1.08;
   const levelMax = Math.max(1, ...steps.flatMap((s) => [s.rung, s.ceiling ?? 0]));
-  const growthMax = Math.max(1.5, ...steps.map((s) => s.growth ?? 0)) * 1.08;
+  // Growth is net, so the panel runs from the least to the greatest of it and 0 (never a span of nothing).
+  const growthMin = Math.min(0, ...steps.map((s) => s.growth ?? 0));
+  const growthMax = Math.max(0, ...steps.map((s) => s.growth ?? 0)) || (growthMin === 0 ? 1 : 0);
   const yFilm = scale('film', filmMax);
   const yLevel = scale('levels', levelMax);
-  const yGrowth = scale('growth', growthMax);
+  const yGrowth = (v) => (v === null ? null
+    : bottom('growth') - ((v - growthMin) / (growthMax - growthMin)) * PANELS.growth.h);
   const at = (s) => x(s.atMs / 1000);
   const series = (fn) => steps.map((s) => [at(s), fn(s)]);
 
@@ -179,8 +189,8 @@ export function renderChart(steps) {
   }
   parts.push(`<text class="tick" x="4" y="${top('levels') + 12}">level</text>`);
   parts.push(`<text class="tick" x="${LEFT - 6}" y="${bottom('bank') - 6}" text-anchor="end">bank</text>`);
-  parts.push(`<line class="real" x1="${LEFT}" x2="${W - RIGHT}" y1="${r(yGrowth(1))}" y2="${r(yGrowth(1))}"/>`);
-  parts.push(`<text class="tick" x="${LEFT - 6}" y="${r(yGrowth(1) + 4)}" text-anchor="end">1.0</text>`);
+  parts.push(`<line class="real" x1="${LEFT}" x2="${W - RIGHT}" y1="${r(yGrowth(0))}" y2="${r(yGrowth(0))}"/>`);
+  parts.push(`<text class="tick" x="${LEFT - 6}" y="${r(yGrowth(0) + 4)}" text-anchor="end">0</text>`);
   parts.push(`<text class="tick" x="4" y="${top('growth') + 12}">growth</text>`);
 
   parts.push(`<path class="s-ahead" d="${linePath(series((s) => yFilm(s.filmAheadS)))}"/>`);
@@ -237,7 +247,7 @@ path { fill:none; stroke-width:2; } .real { stroke:var(--grid); stroke-dasharray
 <li><svg viewBox="0 0 34 10"><path d="M0 5H34" stroke="var(--rung)" stroke-dasharray="2 3"/></svg>rung on screen (dotted)</li>
 <li><svg viewBox="0 0 34 10"><rect width="34" height="10" fill="var(--band)"/></svg>a stretch ahead (shaded band)</li>
 <li>bank strip: off, armed, on, turningOff, labelled where it changes</li>
-<li>growth: film seconds gained per second (dotted line is 1.0, real time)</li>
+<li>growth: net film seconds gained per second (dotted line is 0: just keeping up)</li>
 </ul>
 <svg id="chart" viewBox="0 0 {{W}} {{H}}" role="img" aria-label="Buffer curve: film ahead, film required, ceiling, rung, bank state and link growth against time">
 {{SVG}}
@@ -268,15 +278,17 @@ path { fill:none; stroke-width:2; } .real { stroke:var(--grid); stroke-dasharray
  * path (it throws when there is no file). Returns the chart's path, or null when none was written.
  */
 export function writeChart(dir, readText) {
-  let text;
+  const path = join(dir, CHART_FILE);
+  let steps = [];
   try {
-    text = readText(join(dir, CURVE_FILE));
+    steps = readSteps(readText(join(dir, CURVE_FILE)));
   } catch {
+    // No curve file: no steps.
+  }
+  if (steps.length === 0) {
+    rmSync(path, { force: true }); // a chart of an earlier run of the same name is not this run's
     return null;
   }
-  const steps = readSteps(text);
-  if (steps.length === 0) return null;
-  const path = join(dir, CHART_FILE);
   writeFileSync(path, renderChart(steps));
   return path;
 }

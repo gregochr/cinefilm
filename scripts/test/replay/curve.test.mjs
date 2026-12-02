@@ -83,6 +83,18 @@ describe('collectCurve and writeCurve', () => {
     }
   });
 
+  test('saved again with no steps, a folder that held an earlier run\'s curve.jsonl and chart.html ends with neither', () => {
+    const dir = mkdtempSync(join(tmp, 's-'));
+    writeCurve(dir, [step(0), step(5000)]);
+    const read = (path) => readFileSync(path, 'utf8');
+    assert.ok(writeChart(dir, read));
+    assert.equal(writeCurve(dir, []), false);
+    assert.equal(existsSync(join(dir, 'curve.jsonl')), false);
+    assert.equal(writeChart(dir, read), null);
+    assert.equal(existsSync(join(dir, 'chart.html')), false);
+    assert.equal(writeCurve(dir, []), false); // nothing there: no error
+  });
+
   test('curve.jsonl is one step a line; with no steps there is no file', () => {
     const dir = mkdtempSync(join(tmp, 'w-'));
     assert.equal(writeCurve(dir, []), false);
@@ -189,6 +201,25 @@ describe('renderChart and writeChart', () => {
     assert.equal(count(renderChart(pair({}, { stretches: [{ startS: 5, endS: 9 }] })), '<rect class="band"'), 0);
     assert.equal(count(renderChart(pair({}, { stretches: [{ startS: 0, endS: 9 }] })), '<rect class="band"'), 0);
     assert.equal(count(renderChart(pair({ stretches: [{ startS: 9, endS: 12 }] })), '<rect class="band"'), 1);
+  });
+
+  test('growth is net: -0.9 and 0.5 fill the growth panel exactly, and the dotted line is at 0', () => {
+    const html = renderChart(pair({ growth: -0.9 }, { growth: 0.5 }));
+    // Growth panel: y 446 to 516, from -0.9 (bottom) to 0.5 (top): 0 is at 516 - 45.
+    assert.equal(attr(html, 's-growth', 'd'), 'M56 516L946 446');
+    assert.equal(attr(html, 'real', 'y1'), '471');
+    assert.equal(attr(html, 'real', 'y2'), '471');
+    for (const y of /class="s-growth" d="([^"]*)"/.exec(html)[1].match(/[\d.]+ ([\d.]+)/g).map((p) => Number(p.split(' ')[1]))) {
+      assert.ok(y >= 446 && y <= 516, String(y));
+    }
+  });
+
+  test('growth that is never above 0, or never below it, or always 0, still has a panel with the zero line in it', () => {
+    assert.equal(attr(renderChart(pair({ growth: -1 }, { growth: -0.5 })), 'real', 'y1'), '446');
+    assert.equal(attr(renderChart(pair({ growth: 1 }, { growth: 2 })), 'real', 'y1'), '516');
+    const flat = renderChart(pair({ growth: 0 }, { growth: null }));
+    assert.equal(attr(flat, 'real', 'y1'), '516');
+    assert.doesNotMatch(flat, /NaN|Infinity/);
   });
 
   test('a single step is drawn', () => {

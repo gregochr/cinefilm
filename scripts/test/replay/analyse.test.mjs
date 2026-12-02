@@ -885,4 +885,10 @@ describe('analyseRun on a run\'s files', () => {
     assert.equal(analyseRun(without, tmp).some((l) => l.startsWith('chart:')), false);
     assert.equal(existsSync(join(tmp, without, 'chart.html')), false);
   });
+
+  test('a chart.html left by an earlier run of the same name is removed when there is no curve', () => {
+    const name = writeRun({ ...good, 'chart.html': 'old' });
+    analyseRun(name, tmp);
+    assert.equal(existsSync(join(tmp, name, 'chart.html')), false);
+  });
 });
