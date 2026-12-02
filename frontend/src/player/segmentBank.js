@@ -147,6 +147,33 @@ export function createSegmentBank({ limitBytes = BANK_LIMIT_BYTES } = {}) {
       heldBytes = 0;
     },
     /**
+     * Drops each segment that starts at or after film second `t` (the bank's prompt release: hls.js's buffered
+     * end), boundary copies with it. A segment that starts before `t` is kept, so what covers the buffer stays.
+     */
+    dropAfter(t) {
+      for (const s of [...segments.values()]) {
+        if (s.start >= t - EDGE_EPSILON_S) drop(s.seq);
+      }
+    },
+    /**
+     * The end of the last film in `from` to `to` that is not held (buffer-curve-plan.md, decision 6's L): `to`
+     * when the film just before it is not held; the start of the held run that reaches `to` otherwise; `from`
+     * when held film covers the whole of it.
+     */
+    unheldEnd(from, to) {
+      let at = null;
+      for (const s of segments.values()) {
+        if (s.start < to - EDGE_EPSILON_S && to <= s.end + EDGE_EPSILON_S) at = s;
+      }
+      if (at === null) return to;
+      while (at.start > from + EDGE_EPSILON_S) {
+        const before = segments.get(at.seq - 1);
+        if (before === undefined || before.end < at.start - EDGE_EPSILON_S) return at.start;
+        at = before;
+      }
+      return from;
+    },
+    /**
      * True only when held segments cover film without a gap from `playhead` − KEEP_BEHIND_S (not below 0) to
      * `bufferedEnd`, hls.js's buffered end.
      */

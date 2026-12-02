@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { BANK_ARM_WITHIN_S } from './hlsjsEngine.js';
 import { matchFix } from './trackMatch.js';
 import { ARM_WITHIN_S, LAPSE_MS, NEXT_WITHIN_S, createLookaheadInput } from './lookaheadInput.js';
 
@@ -41,9 +40,9 @@ const begun = (need, timeToStretch) => ({ need, timeToStretch, stretchBegun: tru
 const ahead = (need, timeToStretch) => ({ need, timeToStretch, stretchBegun: false });
 
 describe('constants', () => {
-  it('pin the plan and the engine', () => {
+  it('pin the plan', () => {
     expect(LAPSE_MS).toBe(300_000);
-    expect(ARM_WITHIN_S).toBe(BANK_ARM_WITHIN_S);
+    expect(ARM_WITHIN_S).toBe(1800);
     expect(NEXT_WITHIN_S).toBe(1200);
   });
 });

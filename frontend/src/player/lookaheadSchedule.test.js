@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { feedText, inputAtStart, northTrack } from '../test/lookaheadFixtures.js';
+import { feedText, inputAtStart, northTrack, stretchesAtStart } from '../test/lookaheadFixtures.js';
 import {
   ASK_EVERY_MS,
   FEED_ENGINE_EVERY_MS,
@@ -11,7 +11,7 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
-const engineOf = () => ({ bankInput: vi.fn() });
+const engineOf = () => ({ bankInput: vi.fn(), bankStretches: vi.fn() });
 const inputsOf = (engine) => engine.bankInput.mock.calls.map(([input]) => input);
 
 /**
@@ -316,6 +316,20 @@ describe('feeding the engine', () => {
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS * 4);
     expect(inputsOf(engine).at(-1)).toEqual(inputAtStart(5));
     expect(engine.bankInput).toHaveBeenCalledTimes(6);
+  });
+
+  it('hands it the merged-stretch list beside the input, and null when it stops', async () => {
+    const { schedule, asks } = build();
+    const engine = engineOf();
+    schedule.attach(engine);
+    schedule.begin();
+    await answer(asks[0], feedText());
+    expect(engine.bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(0));
+    await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS * 3);
+    expect(engine.bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(3));
+    expect(engine.bankStretches).toHaveBeenCalledTimes(engine.bankInput.mock.calls.length);
+    schedule.stop();
+    expect(engine.bankStretches).toHaveBeenLastCalledWith(null);
   });
 
   it('gives a rebuilt engine the current input at once, and the old one nothing more', async () => {

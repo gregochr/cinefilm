@@ -50,7 +50,7 @@ const started = (fn, signal) => new Promise((resolve) => resolve(fn(signal)));
  *   begin: () => void,
  *   trigger: () => void,
  *   stop: () => void,
- *   attach: (engine: { bankInput: (input: object|null) => void }) => void,
+ *   attach: (engine: { bankInput: (input: object|null) => void, bankStretches?: (list: object[]|null) => void }) => void,
  *   detach: (engine: object) => void,
  * }}
  */
@@ -81,7 +81,9 @@ export function createLookaheadSchedule({
   const pushInput = () => {
     if (engine === null) return;
     try {
-      engine.bankInput(input.input(now()));
+      const nowMs = now();
+      engine.bankInput(input.input(nowMs));
+      engine.bankStretches?.(input.stretches(nowMs)); // the merged-stretch list for the buffer curve
     } catch {
       // The engine's business: nothing here may break playback.
     }
@@ -214,6 +216,7 @@ export function createLookaheadSchedule({
       if (engine !== null) {
         try {
           engine.bankInput(null);
+          engine.bankStretches?.(null);
         } catch {
           // The engine may be on its way out.
         }

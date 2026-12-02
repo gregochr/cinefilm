@@ -17,6 +17,7 @@ const STATUS_TEXT = { 503: 'Service Unavailable', 404: 'Not Found', 410: 'Gone' 
  * - `onRelease()`: called once, synchronously, when the bank is turning off and hls.js asks for a fragment it does
  *   not hold, before that request goes to the inner loader (B5b releases the manual level there; the decider then
  *   goes to mode 'off').
+ * - `releaseReady()` and `onPromptRelease()`: see mode 'releasing'; `onPromptRelease` returns the new front.
  * - `firstByteMs` (10 s) and `loadMs` (120 s): hls.js's own first-byte and load limits for a fragment, counted
  *   from hls.js's request; past them the request gets `timeout` and the front's fetch carries on.
  * - `setTimer(fn, ms)` and `clearTimer(id)`.
@@ -30,6 +31,13 @@ const STATUS_TEXT = { 503: 'Service Unavailable', 404: 'Not Found', 410: 'Gone' 
  *   update then): the fetch in flight finishes and a request for that fragment waits on it as usual; held film is
  *   still answered, any other request for a fragment not held calls `onRelease()` and passes, and the mode
  *   becomes 'off'.
+ * - 'releasing' (buffer-curve-plan.md, decision 6): the bank is off by the curve's rule. Everything is as in 'on'
+ *   (held film answered, the front's fetch in flight served; the engine hands the front a need of 0) until
+ *   `releaseReady()` says the held run ends less than 100 s past hls.js's buffered end. The next request, held or
+ *   not, then calls `onPromptRelease()` and passes. That call hands back a new front (the old one is finished and
+ *   final), which replaces it here, and the mode becomes 'armed' with the request's copy kept: the bank stays
+ *   armed with what it holds. Never entered from 'turningOff', and `setMode('on')` goes back when the bank is
+ *   needed again.
  *
  * Rules for a request while 'on' (`pos` is `front.position().seq`):
  * - held at the requested rung: answered from the bank; held at another rung: `wrongRung(heldLevel)`, then the
@@ -67,16 +75,19 @@ const STATUS_TEXT = { 503: 'Service Unavailable', 404: 'Not Found', 410: 'Gone' 
  */
 export function createBankRequests({
   bank,
-  front,
+  front: firstFront,
   levelOfRung,
   rungOfLevel,
   wrongRung = () => {},
   onRelease = () => {},
+  releaseReady = () => false,
+  onPromptRelease = () => null,
   firstByteMs = 10000,
   loadMs = 120000,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
 }) {
+  let front = firstFront; // replaced by a prompt release: a finished front never starts again
   let mode = 'off';
   let gap = false;
   let gapHighest = -1;
@@ -214,7 +225,7 @@ export function createBankRequests({
     setMode(next) {
       if (next === mode) return;
       mode = next;
-      if (next !== 'on') clearGap(); // B5b stops the front; no update is sent to it
+      if (next !== 'on' && next !== 'releasing') clearGap(); // B5b stops the front; no update is sent to it
       if (next === 'off') passed.clear();
     },
     armed: isArmed,
@@ -239,6 +250,15 @@ export function createBankRequests({
       const { sn, frag } = request;
       if (mode === 'off' || mode === 'armed') {
         if (mode === 'armed') passed.set(sn, frag);
+        return { action: 'pass' };
+      }
+      if (mode === 'releasing' && releaseReady()) {
+        // The release point: this request goes to hls.js's own loader, held or not, and its copy is kept.
+        front = onPromptRelease();
+        clearGap();
+        lastUpdate = null;
+        mode = 'armed';
+        passed.set(sn, frag);
         return { action: 'pass' };
       }
       const held = bank.getSegment(sn);
@@ -295,7 +315,7 @@ export function createBankRequests({
     },
 
     playlistText(context) {
-      if (mode !== 'on' && mode !== 'turningOff') return null;
+      if (mode === 'off' || mode === 'armed') return null;
       const rung = rungOfLevel(context.level);
       return rung === null ? null : bank.getPlaylist(rung);
     },
