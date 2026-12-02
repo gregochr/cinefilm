@@ -28,6 +28,7 @@ export const NEXT_WITHIN_S = 1200;
  * @returns {{
  *   noteMatch: (result: { match: object|null, fresh: boolean }, fix: object, tracks: object[], nowMs: number) => void,
  *   input: (nowMs: number) => BankInput|null,
+ *   stretches: (nowMs: number) => {start: number, end: number, need: number, duration: number, begun: boolean}[]|null,
  * }}
  */
 export function createLookaheadInput() {
@@ -76,6 +77,26 @@ export function createLookaheadInput() {
         stoppedAtMs = baseMs;
         frozen = false;
       }
+    },
+
+    /**
+     * Every stretch not yet passed on the matched tracks, one entry per (track, stretch), for the buffer curve:
+     * `start` and `end` in seconds from `nowMs` (start 0 once begun), `need`, the stretch's full `duration`, and
+     * `begun`. Sorted by start, no window, no merging. Null when there is no answer or the rule has lapsed.
+     */
+    stretches(nowMs) {
+      if (answeredMs === null || nowMs - answeredMs > LAPSE_MS) return null;
+      const e = elapsedS(nowMs);
+      return stretchesAhead(tracks, match)
+        .map((s) => ({
+          start: Math.max(0, s.secondsTo - e),
+          end: s.secondsToEnd - e,
+          need: s.need,
+          duration: s.duration,
+          begun: s.secondsTo - e <= 0,
+        }))
+        .filter((s) => s.end >= 0)
+        .sort((a, b) => a.start - b.start);
     },
 
     /** The bank's input at `nowMs`, or null (no recent answer, no stretch ahead, or none within 30 minutes). */

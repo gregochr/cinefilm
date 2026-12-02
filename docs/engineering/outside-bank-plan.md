@@ -4,6 +4,9 @@ Owner, 2026-11-27, choosing between a lower train audio rate and this: "Bank out
 decisions 7 to 10 and PRs 2b, 3b-1 and 3b-2 of `train-lookahead-plan.md`; that plan's map, matching, feed frame,
 records and replay stay as they are.
 
+**Replaced in part (2026-12-01):** `buffer-curve-plan.md` replaces decision 2's windows, decision 7's once-a-minute
+rung choice and decision 8's turn-off causes other than the lapse.
+
 ## Why
 
 Step 0.2 of the look-ahead plan measured Chrome 158's media buffers in the home replay rig (the real player,

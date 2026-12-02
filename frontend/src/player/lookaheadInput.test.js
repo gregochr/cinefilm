@@ -436,3 +436,99 @@ describe('the advance, over random fixes', () => {
     }
   });
 });
+
+describe('stretches', () => {
+  const tracks = [
+    track([
+      { from: 1000, to: 1500, need: 600 },
+      { from: 3000, to: 3200, need: 900 },
+    ]),
+  ];
+  const entry = (start, end, need, duration, isBegun = false) => ({
+    start,
+    end,
+    need,
+    duration,
+    begun: isBegun,
+  });
+
+  it('is null with no answer ever, and with only a result with no match', () => {
+    const li = createLookaheadInput();
+    expect(li.stretches(T0)).toBeNull();
+    li.noteMatch({ match: null, fresh: false }, fixAt(500), tracks, T0);
+    expect(li.stretches(T0)).toBeNull();
+  });
+
+  it('lists every stretch ahead, including ones far beyond 30 minutes, falling with time', () => {
+    const li = matched(tracks, 500);
+    expect(li.stretches(T0)).toEqual([entry(500, 1000, 600, 500), entry(2500, 2700, 900, 200)]);
+    expect(li.stretches(sec(100))).toEqual([
+      entry(400, 900, 600, 500),
+      entry(2400, 2600, 900, 200),
+    ]);
+  });
+
+  it('marks a stretch begun with start 0, and drops it once passed', () => {
+    const near = [
+      track([
+        { from: 1000, to: 1100, need: 600 },
+        { from: 1500, to: 1600, need: 900 },
+      ]),
+    ];
+    const li = matched(near, 900);
+    expect(li.stretches(sec(150))[0]).toEqual(entry(0, 50, 600, 100, true));
+    expect(li.stretches(sec(250)).map((s) => s.need)).toEqual([900]);
+  });
+
+  describe('at the edges', () => {
+    const li = () => matched([track([{ from: 1000, to: 1100, need: 600 }])], 900); // start 100 s, end 200 s
+
+    it('is not begun just before the start, begun at it and just after', () => {
+      const before = li().stretches(sec(99.999))[0];
+      expect(before.begun).toBe(false);
+      expect(before.start).toBeCloseTo(0.001, 6);
+      expect(li().stretches(sec(100))).toEqual([entry(0, 100, 600, 100, true)]);
+      expect(li().stretches(sec(100.001))[0]).toMatchObject({ start: 0, begun: true });
+    });
+
+    it('keeps a stretch just before and at its end, and drops it just after', () => {
+      expect(li().stretches(sec(199.999))).toHaveLength(1);
+      expect(li().stretches(sec(200))).toEqual([entry(0, 0, 600, 100, true)]);
+      expect(li().stretches(sec(200.001))).toEqual([]);
+    });
+  });
+
+  it('is empty when answering with none ahead', () => {
+    const li = matched([track([{ from: 100, to: 200, need: 1 }])], 500);
+    expect(li.stretches(T0)).toEqual([]);
+  });
+
+  it('freezes while the train is stopped and moves on again', () => {
+    const li = matched(tracks, 500);
+    feed(li, tracks, slowFix(500), sec(20));
+    expect(li.stretches(sec(200))[0]).toEqual(entry(480, 980, 600, 500));
+    feed(li, tracks, fixAt(500, 0), sec(200));
+    expect(li.stretches(sec(210))[0]).toEqual(entry(470, 970, 600, 500));
+  });
+
+  it('lapses just after LAPSE_MS and not at it', () => {
+    const li = matched(tracks, 500);
+    expect(li.stretches(T0 + LAPSE_MS)).not.toBeNull();
+    expect(li.stretches(T0 + LAPSE_MS + 1)).toBeNull();
+  });
+
+  it('lists the entries of two tracks, sorted by start', () => {
+    const two = [
+      track([{ from: 2000, to: 2100, need: 300 }]),
+      track([{ from: 1000, to: 1100, need: 400 }]),
+    ];
+    const li = matched(two, 500);
+    expect(li.stretches(T0)).toEqual([entry(500, 600, 400, 100), entry(1500, 1600, 300, 100)]);
+  });
+
+  it('leaves input() as it was', () => {
+    const li = matched(tracks, 500);
+    li.stretches(T0);
+    expect(li.input(T0)).toEqual(ahead(600, 500));
+  });
+});
