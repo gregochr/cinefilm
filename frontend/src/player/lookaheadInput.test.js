@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { matchFix } from './trackMatch.js';
-import { ARM_WITHIN_S, LAPSE_MS, NEXT_WITHIN_S, createLookaheadInput } from './lookaheadInput.js';
+import { LAPSE_MS, createLookaheadInput as createStretchLookahead } from './lookaheadInput.js';
+
+// The clock rules below (lapse, stop, advance) are read through the first stretch of the list: `input` is that
+// entry as `{ need, timeToStretch, stretchBegun }` (0 for a stretch that has begun), null when the list is null or empty.
+const createLookaheadInput = () => {
+  const li = createStretchLookahead();
+  return {
+    ...li,
+    input(nowMs) {
+      const first = li.stretches(nowMs)?.[0];
+      return first
+        ? { need: first.need, timeToStretch: first.start, stretchBegun: first.begun }
+        : null;
+    },
+  };
+};
 
 // Made-up track due east along 0.5 N, a point every 10 s and 0.001 degrees (about 111 m) apart.
 const points = Array.from({ length: 400 }, (_, k) => ({
@@ -36,14 +51,13 @@ function matched(tracks, along, courseDeg = 90) {
   return li;
 }
 
-const begun = (need, timeToStretch) => ({ need, timeToStretch, stretchBegun: true });
+// A begun stretch has start 0 however long ago it began.
+const begun = (need) => ({ need, timeToStretch: 0, stretchBegun: true });
 const ahead = (need, timeToStretch) => ({ need, timeToStretch, stretchBegun: false });
 
 describe('constants', () => {
-  it('pin the plan', () => {
+  it('pins the lapse', () => {
     expect(LAPSE_MS).toBe(300_000);
-    expect(ARM_WITHIN_S).toBe(1800);
-    expect(NEXT_WITHIN_S).toBe(1200);
   });
 });
 
@@ -292,7 +306,7 @@ describe('the stretch passing', () => {
 
   it('still holds when its end is reached, and is passed just below', () => {
     const li = matched(tracks, 1000);
-    expect(li.input(sec(100))).toEqual(begun(900, -100));
+    expect(li.input(sec(100))).toEqual(begun(600));
     expect(li.input(sec(100) + 1)).toEqual(ahead(900, expect.closeTo(899.999, 6)));
   });
 
@@ -306,59 +320,6 @@ describe('the stretch passing', () => {
   it('is null when there is no stretch ahead at all', () => {
     const none = [track([])];
     expect(matched(none, 500).input(T0)).toBeNull();
-  });
-});
-
-describe('the need inside a stretch', () => {
-  const two = (fromB) => [
-    track([
-      { from: 1000, to: 1100, need: 600 },
-      { from: fromB, to: fromB + 100, need: 900 },
-    ]),
-  ];
-
-  it('is the larger of the stretch and one starting at exactly 1200 s', () => {
-    const tracks = two(2250);
-    expect(matched(tracks, 1050).input(T0)).toEqual(begun(900, 0));
-  });
-
-  it('leaves out one starting at 1201 s', () => {
-    const tracks = two(2251);
-    expect(matched(tracks, 1050).input(T0)).toEqual(begun(600, 0));
-  });
-
-  it('counts the next stretch from now, as time passes', () => {
-    const tracks = two(2260);
-    const li = matched(tracks, 1050);
-    expect(li.input(sec(10) - 1)).toEqual(begun(600, expect.closeTo(-9.999, 6)));
-    expect(li.input(sec(10))).toEqual(begun(900, -10));
-  });
-
-  it('keeps the smaller need when the next stretch asks for less', () => {
-    const tracks = [
-      track([
-        { from: 1000, to: 1100, need: 600 },
-        { from: 1500, to: 1600, need: 300 },
-      ]),
-    ];
-    expect(matched(tracks, 1050).input(T0)).toEqual(begun(600, 0));
-  });
-
-  it('is the stretch own need before it begins, whatever follows', () => {
-    const tracks = two(1200);
-    expect(matched(tracks, 500).input(T0)).toEqual(ahead(600, 500));
-  });
-});
-
-describe('the 30 minute window', () => {
-  it('gives input at 1800 s away', () => {
-    const tracks = [track([{ from: 2300, to: 2500, need: 600 }])];
-    expect(matched(tracks, 500).input(T0)).toEqual(ahead(600, 1800));
-  });
-
-  it('gives none at 1801 s away', () => {
-    const tracks = [track([{ from: 2301, to: 2500, need: 600 }])];
-    expect(matched(tracks, 500).input(T0)).toBeNull();
   });
 });
 
@@ -523,11 +484,5 @@ describe('stretches', () => {
     ];
     const li = matched(two, 500);
     expect(li.stretches(T0)).toEqual([entry(500, 600, 400, 100), entry(1500, 1600, 300, 100)]);
-  });
-
-  it('leaves input() as it was', () => {
-    const li = matched(tracks, 500);
-    li.stretches(T0);
-    expect(li.input(T0)).toEqual(ahead(600, 500));
   });
 });

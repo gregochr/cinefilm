@@ -2,7 +2,7 @@
 // each answer on the map, keeps `lookaheadInput`'s state and hands the engine its input about once a second. Pure
 // of the page: the ask, the map's loader, the clock and the timers are all passed in. It runs only between `begin`
 // and `stop`, which the caller ties to "away from home"; at home it is never begun, so nothing is asked. It also
-// works only while an engine that can take the input (`bankInput`) is attached: with none (Safari's native
+// works only while an engine that can take the input (`bankStretches`) is attached: with none (Safari's native
 // player, an Admin stop, direct play, a rebuild in between) nothing is asked, loaded or sent.
 //
 // When it asks (with an engine attached): at once on `begin`, on each `trigger` (a network change) and when a
@@ -50,7 +50,7 @@ const started = (fn, signal) => new Promise((resolve) => resolve(fn(signal)));
  *   begin: () => void,
  *   trigger: () => void,
  *   stop: () => void,
- *   attach: (engine: { bankInput: (input: object|null) => void, bankStretches?: (list: object[]|null) => void }) => void,
+ *   attach: (engine: { bankStretches: (list: object[]|null) => void }) => void,
  *   detach: (engine: object) => void,
  * }}
  */
@@ -82,8 +82,7 @@ export function createLookaheadSchedule({
     if (engine === null) return;
     try {
       const nowMs = now();
-      engine.bankInput(input.input(nowMs));
-      engine.bankStretches?.(input.stretches(nowMs)); // the merged-stretch list for the buffer curve
+      engine.bankStretches(input.stretches(nowMs));
     } catch {
       // The engine's business: nothing here may break playback.
     }
@@ -215,8 +214,7 @@ export function createLookaheadSchedule({
       pause();
       if (engine !== null) {
         try {
-          engine.bankInput(null);
-          engine.bankStretches?.(null);
+          engine.bankStretches(null);
         } catch {
           // The engine may be on its way out.
         }
@@ -224,12 +222,12 @@ export function createLookaheadSchedule({
     },
 
     /**
-     * A new engine (`useStream` builds one per session). One without `bankInput` (the native player) is ignored.
+     * A new engine (`useStream` builds one per session). One without `bankStretches` (the native player) is ignored.
      * While running, a capable one is a trigger: it asks at once (no ask is in flight, or the one in flight stands)
      * and gets the current input at once, then about once a second.
      */
     attach(next) {
-      if (typeof next?.bankInput !== 'function') return;
+      if (typeof next?.bankStretches !== 'function') return;
       engine = next;
       if (!running) return;
       if (hasFix) {

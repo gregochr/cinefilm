@@ -5,6 +5,7 @@ import { REACH_TIMEOUT_MS, createSession } from './createSession.js';
 import { measureThroughput } from './probe.js';
 import { leaveNativeFullscreen } from './fullscreen.js';
 import { createWaiter, reachable } from './retry.js';
+import { reportCurve } from './curveBinding.js';
 import { startStream } from './streamSource.js';
 import {
   addSample,
@@ -83,6 +84,7 @@ export function useStream({
   // The film position (ms) a stop caught, or null: set before the engine is destroyed (which resets the element to 0),
   // so "Play again" and the scrubber keep it.
   const stoppedAtRef = useRef(null);
+  const curveOriginRef = useRef(null); // when this playback's first engine was built: the chart's time origin
   // Whether the new source should start playing once it has metadata: true for the first load (autoplay), and
   // after a restart or reload whatever the viewer had at that moment (a paused film stays paused).
   const resumeRef = useRef({ play: true, held: false });
@@ -315,6 +317,11 @@ export function useStream({
       rung = created.startRung;
       setStream({ mode: 'hls', rung, renditions: created.renditions });
       latest.current.health.rung(rung, heightOf(created.renditions, rung));
+      // Each engine counts its own time from its start: the chart's is the playback's, so a rebuilt engine's steps
+      // carry on from the first one's.
+      const builtAt = performance.now();
+      curveOriginRef.current ??= builtAt;
+      const curveOffsetMs = builtAt - curveOriginRef.current;
       engine = await startStream({
         video,
         session: created,
@@ -356,6 +363,7 @@ export function useStream({
             latest.current.health.lookaheadHeld(begun, describe),
           onBankRungChange: () => latest.current.health.bankRungChanged(),
           onBankBypass: () => latest.current.health.bankBypassed(),
+          onCurve: (step) => reportCurve({ ...step, atMs: step.atMs + curveOffsetMs }),
         },
       });
       if (cancelled) {
@@ -364,7 +372,7 @@ export function useStream({
       }
       if (engine) {
         latest.current.health.engine(engine.kind);
-        // The look-ahead hands this engine its input at once (the bank's rule, `outside-bank-plan.md`).
+        // The look-ahead hands this engine its stretch list at once (the bank's rule, `outside-bank-plan.md`).
         latest.current.lookahead?.attach(engine);
       } else {
         forget();

@@ -22,13 +22,6 @@ export const feedText = (northM = 0, { age = 0, speed = 20 } = {}) =>
   `cb({"latitude":"${metresNorth(northM).toFixed(7)}","longitude":"${LON0}","cmg":"0","speed":"${speed}",` +
   `"age":"${age}","time":"1800000000","mode":"1",});`;
 
-/** What the engine is handed with the train at the start of the track, `elapsedS` seconds after the answer. */
-export const inputAtStart = (elapsedS = 0) => ({
-  need: 300,
-  timeToStretch: 600 - elapsedS,
-  stretchBegun: false,
-});
-
 /** The merged-stretch list (`lookaheadInput.stretches`) for the same moment: the one stretch, `elapsedS` closer. */
 export const stretchesAtStart = (elapsedS = 0) => [
   { start: 600 - elapsedS, end: 700 - elapsedS, need: 300, duration: 100, begun: false },

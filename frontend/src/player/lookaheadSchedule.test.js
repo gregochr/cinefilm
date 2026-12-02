@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { feedText, inputAtStart, northTrack, stretchesAtStart } from '../test/lookaheadFixtures.js';
+import { feedText, northTrack, stretchesAtStart } from '../test/lookaheadFixtures.js';
 import {
   ASK_EVERY_MS,
   FEED_ENGINE_EVERY_MS,
@@ -11,8 +11,8 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
-const engineOf = () => ({ bankInput: vi.fn(), bankStretches: vi.fn() });
-const inputsOf = (engine) => engine.bankInput.mock.calls.map(([input]) => input);
+const engineOf = () => ({ bankStretches: vi.fn() });
+const inputsOf = (engine) => engine.bankStretches.mock.calls.map(([input]) => input);
 
 /**
  * A schedule on fakes, with an engine attached. Each ask is a promise the test settles; `honour` makes an abort settle it with null, as the
@@ -69,7 +69,7 @@ describe('when it asks', () => {
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 3);
     expect(ask).not.toHaveBeenCalled();
     expect(loadMap).not.toHaveBeenCalled();
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -108,7 +108,7 @@ describe('when it asks', () => {
     expect(ask).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(ask).toHaveBeenCalledTimes(2);
-    expect(engine.bankInput).not.toHaveBeenCalled(); // nothing was known, so nothing is handed over
+    expect(engine.bankStretches).not.toHaveBeenCalled(); // nothing was known, so nothing is handed over
   });
 
   it('treats a rejected ask as no answer and retries it the same way', async () => {
@@ -156,7 +156,7 @@ describe('one ask at a time', () => {
     schedule.trigger();
     await answer(asks[0], feedText()); // from the old network
     expect(loadMap).not.toHaveBeenCalled();
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
     expect(ask).toHaveBeenCalledTimes(2);
     await answer(asks[1], feedText());
     expect(loadMap).toHaveBeenCalledTimes(1);
@@ -210,7 +210,7 @@ describe('the map', () => {
     schedule.trigger();
     await answer(asks[2], feedText());
     expect(loadMap).toHaveBeenCalledTimes(2);
-    expect(inputsOf(engine).at(-1)).toMatchObject({ need: 300 });
+    expect(inputsOf(engine).at(-1)).toMatchObject([{ need: 300 }]);
   });
 
   it('is tried again on a trigger after a load that rejects', async () => {
@@ -263,7 +263,7 @@ describe('the map', () => {
     finish([northTrack()]);
     await settle();
     // The fix is 10 s old by now and the train does 10 m/s: 100 m on, one point, 10 s further along the track.
-    expect(inputsOf(engine).at(-1)).toEqual(inputAtStart(10));
+    expect(inputsOf(engine).at(-1)).toEqual(stretchesAtStart(10));
   });
 
   it('gives no input when the map arrives after the last fix has gone out of date', async () => {
@@ -296,10 +296,10 @@ describe('the map', () => {
     await answer(asks[0], feedText());
     schedule.stop();
     expect(mapCalls[0].signal.aborted).toBe(true);
-    engine.bankInput.mockClear();
+    engine.bankStretches.mockClear();
     finish([northTrack()]);
     await settle();
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
   });
 });
 
@@ -310,15 +310,15 @@ describe('feeding the engine', () => {
     schedule.attach(engine);
     schedule.begin();
     await answer(asks[0], feedText());
-    expect(inputsOf(engine)).toEqual([inputAtStart(0)]); // placed at once
+    expect(inputsOf(engine)).toEqual([stretchesAtStart(0)]); // placed at once
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS);
-    expect(inputsOf(engine).at(-1)).toEqual(inputAtStart(1));
+    expect(inputsOf(engine).at(-1)).toEqual(stretchesAtStart(1));
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS * 4);
-    expect(inputsOf(engine).at(-1)).toEqual(inputAtStart(5));
-    expect(engine.bankInput).toHaveBeenCalledTimes(6);
+    expect(inputsOf(engine).at(-1)).toEqual(stretchesAtStart(5));
+    expect(engine.bankStretches).toHaveBeenCalledTimes(6);
   });
 
-  it('hands it the merged-stretch list beside the input, and null when it stops', async () => {
+  it('hands it the stretch list, and null when it stops', async () => {
     const { schedule, asks } = build();
     const engine = engineOf();
     schedule.attach(engine);
@@ -327,7 +327,6 @@ describe('feeding the engine', () => {
     expect(engine.bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(0));
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS * 3);
     expect(engine.bankStretches).toHaveBeenLastCalledWith(stretchesAtStart(3));
-    expect(engine.bankStretches).toHaveBeenCalledTimes(engine.bankInput.mock.calls.length);
     schedule.stop();
     expect(engine.bankStretches).toHaveBeenLastCalledWith(null);
   });
@@ -342,12 +341,12 @@ describe('feeding the engine', () => {
     schedule.detach(first);
     const second = engineOf();
     schedule.attach(second);
-    expect(second.bankInput).toHaveBeenCalledTimes(1);
-    expect(second.bankInput).toHaveBeenCalledWith(inputAtStart(3));
-    first.bankInput.mockClear();
+    expect(second.bankStretches).toHaveBeenCalledTimes(1);
+    expect(second.bankStretches).toHaveBeenCalledWith(stretchesAtStart(3));
+    first.bankStretches.mockClear();
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS);
-    expect(first.bankInput).not.toHaveBeenCalled();
-    expect(second.bankInput).toHaveBeenCalledTimes(2);
+    expect(first.bankStretches).not.toHaveBeenCalled();
+    expect(second.bankStretches).toHaveBeenCalledTimes(2);
   });
 
   it('hands a new engine nothing before the first answer', async () => {
@@ -356,7 +355,7 @@ describe('feeding the engine', () => {
     const engine = engineOf();
     schedule.attach(engine);
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS * 3);
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
   });
 
   it('keeps the engine it has when another, older one is detached late', async () => {
@@ -368,13 +367,13 @@ describe('feeding the engine', () => {
     schedule.detach(old);
     schedule.begin();
     await answer(asks[0], feedText());
-    expect(current.bankInput).toHaveBeenCalledTimes(1);
+    expect(current.bankStretches).toHaveBeenCalledTimes(1);
   });
 
   it('lets the engine fail without breaking the schedule', async () => {
     const { schedule, asks, ask } = build();
     const engine = {
-      bankInput: vi.fn(() => {
+      bankStretches: vi.fn(() => {
         throw new Error('engine gone');
       }),
     };
@@ -382,9 +381,9 @@ describe('feeding the engine', () => {
     schedule.begin();
     await answer(asks[0], feedText());
     await vi.advanceTimersByTimeAsync(FEED_ENGINE_EVERY_MS * 2);
-    expect(engine.bankInput).toHaveBeenCalledTimes(3);
+    expect(engine.bankStretches).toHaveBeenCalledTimes(3);
     schedule.stop();
-    expect(engine.bankInput).toHaveBeenLastCalledWith(null);
+    expect(engine.bankStretches).toHaveBeenLastCalledWith(null);
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
@@ -409,8 +408,8 @@ describe('stopping', () => {
     schedule.begin();
     schedule.stop();
     expect(asks[0].signal.aborted).toBe(true);
-    expect(engine.bankInput).toHaveBeenCalledOnce();
-    expect(engine.bankInput).toHaveBeenCalledWith(null);
+    expect(engine.bankStretches).toHaveBeenCalledOnce();
+    expect(engine.bankStretches).toHaveBeenCalledWith(null);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -423,9 +422,9 @@ describe('stopping', () => {
     expect(vi.getTimerCount()).toBe(2);
     schedule.stop();
     expect(vi.getTimerCount()).toBe(0);
-    engine.bankInput.mockClear();
+    engine.bankStretches.mockClear();
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 2);
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
   });
 
   it('changes nothing when a late answer arrives after the stop', async () => {
@@ -434,11 +433,11 @@ describe('stopping', () => {
     schedule.attach(engine);
     schedule.begin();
     schedule.stop();
-    engine.bankInput.mockClear();
+    engine.bankStretches.mockClear();
     await answer(asks[0], feedText());
     expect(loadMap).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
@@ -457,13 +456,13 @@ describe('stopping', () => {
     schedule.attach(engine);
     schedule.stop();
     schedule.stop();
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
   });
 
   it('survives a stop whose engine is already gone, and sends nothing to a detached one', async () => {
     const { schedule, asks } = build();
     const gone = engineOf();
-    gone.bankInput.mockImplementation(() => {
+    gone.bankStretches.mockImplementation(() => {
       throw new Error('destroyed');
     });
     schedule.attach(gone);
@@ -474,7 +473,7 @@ describe('stopping', () => {
     schedule.attach(other);
     schedule.detach(other);
     schedule.stop();
-    expect(other.bankInput).not.toHaveBeenCalled();
+    expect(other.bankStretches).not.toHaveBeenCalled();
     expect(asks).toHaveLength(2);
   });
 
@@ -496,10 +495,10 @@ describe('once the train is known', () => {
     await answer(asks[1], null);
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
     expect(ask).toHaveBeenCalledTimes(3);
-    engine.bankInput.mockClear();
+    engine.bankStretches.mockClear();
     await answer(asks[2], feedText(300));
     // 300 m on at 10 m/s: 30 s further along the track.
-    expect(inputsOf(engine)[0].timeToStretch).toBeCloseTo(570, 2);
+    expect(inputsOf(engine)[0][0].start).toBeCloseTo(570, 2);
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
     expect(ask).toHaveBeenCalledTimes(4);
   });
@@ -551,7 +550,7 @@ describe('once the train is known', () => {
     const rebuilt = engineOf();
     schedule.attach(rebuilt); // no fix yet in this playback: nothing is handed over
     expect(await drain(asks)).toBe(1 + FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
-    expect(rebuilt.bankInput).not.toHaveBeenCalled();
+    expect(rebuilt.bankStretches).not.toHaveBeenCalled();
   });
 });
 
@@ -560,7 +559,7 @@ describe('a handler that throws', () => {
     noteMatch: () => {
       throw new Error('broken');
     },
-    input: () => null,
+    stretches: () => null,
   });
   const unhandled = vi.fn();
   beforeEach(() => {
@@ -622,7 +621,7 @@ describe('a handler that throws', () => {
     await settle();
     await settle();
     expect(loadMap).toHaveBeenCalledTimes(2);
-    expect(engine.bankInput).toHaveBeenLastCalledWith(expect.objectContaining({ need: 300 }));
+    expect(engine.bankStretches).toHaveBeenLastCalledWith([expect.objectContaining({ need: 300 })]);
     expect(unhandled).not.toHaveBeenCalled();
   });
 
@@ -649,7 +648,7 @@ describe('a handler that throws', () => {
 });
 
 describe('only with an engine that can take the input', () => {
-  it('ignores an engine without bankInput (the native player): no ask, no map, no throw', async () => {
+  it('ignores an engine without bankStretches (the native player): no ask, no map, no throw', async () => {
     const { schedule, ask, loadMap } = build({ attached: false });
     schedule.begin();
     expect(() => schedule.attach({ destroy: vi.fn(), kind: 'native' })).not.toThrow();
@@ -679,11 +678,11 @@ describe('only with an engine that can take the input', () => {
     schedule.detach(engine);
     expect(asks[1].signal.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
-    engine.bankInput.mockClear();
+    engine.bankStretches.mockClear();
     await answer(asks[1], feedText()); // late: changes nothing
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 3);
     expect(ask).toHaveBeenCalledTimes(2);
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
   });
 
   it('pauses a map load on a detach', async () => {
@@ -696,10 +695,10 @@ describe('only with an engine that can take the input', () => {
     await answer(asks[0], feedText());
     schedule.detach(engine);
     expect(mapCalls[0].signal.aborted).toBe(true);
-    engine.bankInput.mockClear();
+    engine.bankStretches.mockClear();
     finish([northTrack()]);
     await settle();
-    expect(engine.bankInput).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
   });
 
   it('on a re-attach asks at once and hands the current input at once, then goes on', async () => {
@@ -712,8 +711,8 @@ describe('only with an engine that can take the input', () => {
     const next = engineOf();
     schedule.attach(next);
     expect(ask).toHaveBeenCalledTimes(2);
-    expect(next.bankInput).toHaveBeenCalledTimes(1);
-    expect(next.bankInput).toHaveBeenCalledWith(inputAtStart(25));
+    expect(next.bankStretches).toHaveBeenCalledTimes(1);
+    expect(next.bankStretches).toHaveBeenCalledWith(stretchesAtStart(25));
     await answer(asks[1], feedText(250));
     await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
     expect(ask).toHaveBeenCalledTimes(3);

@@ -1,6 +1,6 @@
 // The buffer curve (docs/engineering/buffer-curve-plan.md, decisions 2, 3, 4 and 6): the film ahead the player
 // must hold from now on to meet every dead stretch, R(t), and the highest rung that keeps the projected film
-// ahead at or above R over the next minute. Pure: nothing calls it yet.
+// ahead at or above R over the next minute. Pure.
 
 export const H_S = 60;
 
@@ -8,7 +8,7 @@ const EPS = 1e-9;
 const G_MAX = 1e6;
 
 /** Film seconds gained per second of wall time fetching at `rung`, less the second played (decision 3). */
-const growth = (link, rung) =>
+export const growth = (link, rung) =>
   1 / Math.max(link.w + (link.d * rung.rate) / link.rate, 1 / (G_MAX + 1)) - 1;
 
 // A stretch that has begun (start 0) needs only what is left of it: its need less the part already played.
@@ -130,6 +130,35 @@ const maxRequired = (req, window) =>
     ...req.stretches.filter((s) => s.start <= window).map((s) => s.rs),
   );
 
+// The merged stretches, R, and the best growth the lowest rung can make.
+function model(stretches, link, rungs) {
+  const merged = mergeStretches(stretches);
+  const gpos = Math.max(0, growth(link, rungs[0]));
+  return { merged, req: requiredCurve(merged, gpos), gpos };
+}
+
+// Decision 4's limit for a rung: the bank's when it counts (on, or on within H) and the rung is banked.
+const limitOf = (rung, bankCounts) =>
+  bankCounts && rung.bankS !== null ? rung.bankS : rung.depthS;
+
+/**
+ * Decision 8: is `rungs[index]` safe from `filmAhead` seconds of film (the re-bank's 300 s), by decision 4's test,
+ * with the bank counted as `bankOn` / `leadS` say? True when there is nothing to protect (no stretch, or no link).
+ */
+export function rungSafe({ stretches, filmAhead, link, rungs, index, bankOn, leadS }) {
+  if (!link || !stretches || stretches.length === 0) return true;
+  const { merged, req } = model(stretches, link, rungs);
+  const rung = rungs[index];
+  return projectionSafe({
+    req,
+    merged,
+    filmAhead,
+    link,
+    rung,
+    limit: limitOf(rung, bankOn || leadS <= H_S),
+  });
+}
+
 /**
  * `stretches` `{ start, end, need, duration }` (seconds from now) or `null`; `filmAhead` seconds; `link`
  * `{ w, d, rate }` or `null`; `rungs` ascending `{ id, rate, depthS, bankS }` (`bankS` `null` above 480p);
@@ -142,9 +171,7 @@ export function chooseCurve({ stretches, filmAhead, link, rungs, bankOn, leadS }
   if (!stretches || stretches.length === 0) {
     return { ceiling: null, needed: false, frontNeed: 0, curve: [] };
   }
-  const merged = mergeStretches(stretches);
-  const gpos = Math.max(0, growth(link, rungs[0]));
-  const req = requiredCurve(merged, gpos);
+  const { merged, req, gpos } = model(stretches, link, rungs);
   const banked = rungs.filter((r) => r.bankS !== null);
   const bankDepth = Math.max(-Infinity, ...banked.map((r) => r.depthS));
   const needed = maxRequired(req, leadS + H_S) > bankDepth;
@@ -156,7 +183,7 @@ export function chooseCurve({ stretches, filmAhead, link, rungs, bankOn, leadS }
       filmAhead,
       link,
       rung,
-      limit: bankCounts && rung.bankS !== null ? rung.bankS : rung.depthS,
+      limit: limitOf(rung, bankCounts),
     }),
   );
   const top = safe.at(-1);

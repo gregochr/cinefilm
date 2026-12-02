@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { rungSafe } from './bufferCurve.js';
 import {
   REBANK_COOLDOWN_MS,
   REBANK_DONE_AT_S,
@@ -214,5 +215,45 @@ describe('rebankDecision', () => {
     ])('is 10 minutes: %i ms since', (ms, expected) => {
       expect(decide({ lastUndoAt: base.now - ms })).toEqual(expected);
     });
+  });
+});
+
+describe('the buffer curve’s safety (buffer-curve-plan.md, decision 8)', () => {
+  it('refuses when the new rung is not safe, and asks about that rung from the film that stays', () => {
+    const curveSafe = vi.fn(() => false);
+    expect(decide({ curveSafe })).toBeNull();
+    expect(curveSafe).toHaveBeenCalledExactlyOnceWith(1, REBANK_KEEP_S);
+  });
+
+  it('goes ahead when it is safe', () => {
+    expect(decide({ curveSafe: () => true })).toEqual({ level: 1, from: 300 });
+  });
+
+  it('is not asked when another condition already refuses', () => {
+    const curveSafe = vi.fn(() => true);
+    expect(decide({ curveSafe, aheadS: 400 })).toBeNull();
+    expect(curveSafe).not.toHaveBeenCalled();
+  });
+
+  it('is the curve’s own test at the boundary: safe from 300 s at need 360, not at 360.1', () => {
+    // 360p gains 1 s a second (g 1): from 300 s ahead it reaches the stretch at 60 s with 360. 240p gains 3.48.
+    const rungs = levels.map((l, i) => ({
+      id: `r${i}`,
+      rate: l.bitrate / 1000,
+      depthS: 480,
+      bankS: i < 3 ? 1800 : null,
+    }));
+    const at = (need) => (level, filmAheadS) =>
+      rungSafe({
+        stretches: [{ start: 60, end: 160, need, duration: 100 }],
+        filmAhead: filmAheadS,
+        link: { w: 0, d: 0.5, rate: 816 },
+        rungs,
+        index: level,
+        bankOn: false,
+        leadS: 100,
+      });
+    expect(decide({ curveSafe: at(360) })).toEqual({ level: 1, from: 300 });
+    expect(decide({ curveSafe: at(360.1) })).toBeNull();
   });
 });
