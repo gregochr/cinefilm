@@ -795,7 +795,6 @@ describe('undoing the re-bank', () => {
 });
 
 describe('the floor hold and the re-bank share one floor', () => {
-  const PEAK_360 = 816_000;
   const PEAK_480 = 1_328_000;
 
   // 360p banked with the hold engaged at 360p, then the re-bank to 480p on top of it.
@@ -820,19 +819,19 @@ describe('the floor hold and the re-bank share one floor', () => {
     expect(env.hls.config.minAutoBitrate).toBe(PEAK_480);
   });
 
-  it('leaves the hold’s floor when the re-bank is undone', () => {
+  it('leaves the 480p tier’s floor when the re-bank is undone', () => {
     const env = holdAndRebank();
     env.tick();
     env.video.dispatchEvent(new Event('seeking'));
-    expect(env.hls.config.minAutoBitrate).toBe(PEAK_360);
+    expect(env.hls.config.minAutoBitrate).toBe(PEAK_480); // hls.js fetches 480p: the 480p tier holds it
   });
 
-  it('leaves the hold’s floor when the re-bank is done', () => {
+  it('leaves the 480p tier’s floor when the re-bank is done', () => {
     const env = holdAndRebank();
     env.tick();
     env.hls.bufferFlushed(OWN_FLUSH);
     env.tick(); // the bank is back to 480 s
-    expect(env.hls.config.minAutoBitrate).toBe(PEAK_360);
+    expect(env.hls.config.minAutoBitrate).toBe(PEAK_480); // hls.js fetches 480p: the 480p tier holds it
   });
 
   it('undoes the re-bank when the hold lets go, whatever else is true of the bank', () => {

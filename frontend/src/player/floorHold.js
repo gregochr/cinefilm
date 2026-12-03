@@ -9,7 +9,7 @@ export const ARM_MIN_AHEAD_S = 240; // never arm with less than this in hand
 export const RELEASE_MIN_AHEAD_S = 180;
 
 /**
- * How long `aheadS` seconds of film last when the film is fetched at `rateKbps` (the 360p level's peak bitrate)
+ * How long `aheadS` seconds of film last when the film is fetched at `rateKbps` (the held level's peak bitrate)
  * over a link of `kbps`: the bank drains at the rate the film is consumed minus the rate it is filled.
  * Unbounded when the link is at least as fast as the film.
  */
@@ -23,7 +23,7 @@ const known = (kbps) => (Number.isFinite(kbps) && kbps >= 0 ? kbps : null);
 /**
  * `update({ aheadS, armKbps, releaseKbps, rateKbps })` returns whether the hold is armed. `aheadS` is the
  * seconds buffered ahead, `armKbps` the link speed the arming reads (null when there are no samples),
- * `releaseKbps` the lowest recent speed the release reads (null when there is none), `rateKbps` the 360p
+ * `releaseKbps` the lowest recent speed the release reads (null when there is none), `rateKbps` the held
  * level's bitrate. It arms when `aheadS` is at least ARM_MIN_AHEAD_S and the bank would last ARM_LASTS_S at
  * `armKbps`; it releases when `aheadS` is under RELEASE_MIN_AHEAD_S or the bank would last under
  * RELEASE_LASTS_S at `releaseKbps` (the release wins when both hold); otherwise it is as it was. It starts

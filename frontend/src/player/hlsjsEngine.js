@@ -283,8 +283,13 @@ export function startHlsJs({
   };
   let reconnecting = false;
   let timer = null; // the one pending restart, if any
-  const hold = createFloorHold();
+  const hold = createFloorHold(); // the 360p tier
+  const hold480 = createFloorHold(); // the 480p tier (hold-480p-plan.md), read at the 480p level's peak
   let holdLevel = null; // the 360p level of a ladder with a 240p bottom (the only kind that is held)
+  let hold480Level = null; // the 480p level above it, when the ladder has one (else no 480p tier)
+  let ok360 = false; // as of the last evaluation: the 360p tier armed, the cap and the fetch at or above its level
+  let ok480 = false; // the same for the 480p tier (a re-bank to that level needs, and keeps, it)
+  let engaged360 = false; // ok360 and no trouble: the tier writes its floor
   let floorSet = 0; // what `minAutoBitrate` was last set to
   let holdFloor = 0; // the floor hold's share of it (bit/s)
   let rebankFloor = 0; // the re-bank's share: the new rung's bitrate while a re-bank is under way
@@ -356,6 +361,15 @@ export function startHlsJs({
     if (rebankFloor > 0) undoRebank();
   };
 
+  // Both tiers let go at once, as fragment trouble, a new network and the bank turning on do.
+  const resetHolds = () => {
+    hold.reset();
+    hold480.reset();
+    ok360 = false;
+    ok480 = false;
+    engaged360 = false;
+  };
+
   // The samples, emptied first when the network has changed since they were taken.
   const currentSamples = () => {
     if (samplesNetwork !== networkGeneration()) {
@@ -365,7 +379,7 @@ export function startHlsJs({
       retriedRun = 0;
       ceiling = champagneBase(hls.levels); // nothing measured on this link has earned a rung above 480p
       samplesNetwork = networkGeneration();
-      hold.reset(); // the link it was armed on is gone
+      resetHolds(); // the link it was armed on is gone
     }
     return samples;
   };
@@ -389,30 +403,39 @@ export function startHlsJs({
     inFlight = null;
   };
 
-  // Raises hls.js's minimum bitrate to the 360p level while the buffer is deep, the cap allows 360p, hls.js is
-  // already fetching at 360p or above and no fragment is in trouble.
+  // Raises hls.js's minimum bitrate to the 480p level, or the 360p one, while the buffer is deep, the cap allows
+  // it, hls.js is already fetching at or above it and no fragment is in trouble. Two tiers, each its own hold read
+  // at its level's peak; the higher engaged tier writes the floor (hold-480p-plan.md).
   const reevaluateHold = () => {
     if (bank || holdLevel === null) return;
-    const bitrate = hls.levels[holdLevel]?.bitrate ?? 0; // bit/s, the variant's peak
-    const rateKbps = bitrate / 1000;
     const recent = currentSamples();
     const flying = inFlightKbps();
-    const armed = hold.update({
+    const reading = {
       aheadS: bankedAhead(video),
       armKbps: lowerMiddle(recent),
       releaseKbps: Math.min(...recent.slice(-RELEASE_SAMPLES), flying ?? Infinity),
-      rateKbps,
-    });
-    const engaged =
-      armed &&
-      !troubled &&
-      applied !== null &&
-      applied >= holdLevel &&
-      fetched !== null &&
-      fetched >= holdLevel;
-    const wasEngaged = holdFloor > 0;
-    holdFloor = engaged ? bitrate : 0;
-    if (wasEngaged && !engaged) undoIfRebanking(); // the hold let go: the bank is no longer deep and safe
+    };
+    const bitrate = hls.levels[holdLevel]?.bitrate ?? 0; // bit/s, the variant's peak
+    const bitrate480 = hold480Level === null ? 0 : (hls.levels[hold480Level]?.bitrate ?? 0);
+    const reached = (level) =>
+      applied !== null && applied >= level && fetched !== null && fetched >= level;
+    const wasEngaged360 = engaged360;
+    const armed360 = hold.update({ ...reading, rateKbps: bitrate / 1000 });
+    const armed480 =
+      hold480Level !== null && hold480.update({ ...reading, rateKbps: bitrate480 / 1000 });
+    ok360 = armed360 && reached(holdLevel);
+    ok480 = armed480 && reached(hold480Level);
+    engaged360 = ok360 && !troubled;
+    const engaged480 = ok480 && !troubled;
+    holdFloor = engaged480 ? bitrate480 : engaged360 ? bitrate : 0;
+    // A re-bank needs its own level's tier: undone when that tier lets go (`troubled` undoes on its own). A level
+    // with no tier of its own keeps the 360p tier's rule: the hold let go, the bank is no longer deep and safe.
+    if (rebankFloor > 0) {
+      let lost = wasEngaged360 && !engaged360;
+      if (rebankLevel === hold480Level) lost = !ok480;
+      else if (rebankLevel === holdLevel) lost = !ok360;
+      if (lost) undoRebank();
+    }
     writeFloor();
   };
 
@@ -462,6 +485,8 @@ export function startHlsJs({
       lastStepDownAt,
       lastRebankAt,
       lastUndoAt,
+      // A level with a tier starts only when that tier is engaged; one with none has no such condition.
+      tierEngaged: (level) => (level === hold480Level ? ok480 : level === holdLevel ? ok360 : true),
       curveSafe: (level, filmAheadS) =>
         rungSafe({
           stretches: stretchList,
@@ -698,6 +723,11 @@ export function startHlsJs({
     const qualifies =
       auto && index > 0 && rungForLevel(session.renditions, data.levels[0]) === '240p';
     holdLevel = qualifies ? index : null;
+    // The 480p tier: the level whose rung is 480p, above the held 360p level, on a ladder that has the hold.
+    const index480 = qualifies
+      ? data.levels.findIndex((l) => rungForLevel(session.renditions, l) === '480p')
+      : -1;
+    hold480Level = index480 > index ? index480 : null;
     if (auto) {
       // The playlist lists the session's start rung first, and a remembered fast speed could start at 720p or
       // above with an empty bank: `applyCap` clamps the start to the ceiling, which starts at the 480p level.
@@ -871,7 +901,7 @@ export function startHlsJs({
       samples = []; // what was measured before the trouble says nothing about the link now
       headroom = [];
       retriedRun = 0;
-      hold.reset();
+      resetHolds();
       stopHoldTimer();
       applyCap();
     }
@@ -1356,6 +1386,10 @@ export function startHlsJs({
       if (wasOn) return;
       pending = null;
       undoIfRebanking(); // the floor is written before the manual level
+      // What was measured before the bad stretch must not arm the tiers again in `bankRelease`'s first evaluation:
+      // the bank's own fragments are not samples, so they arm again only on new fragments.
+      resetHolds();
+      samples = [];
       holdBankLevelAtPlayhead();
     },
     /**

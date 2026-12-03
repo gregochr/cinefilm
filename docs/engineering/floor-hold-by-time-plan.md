@@ -1,5 +1,7 @@
 # Floor hold by time — plan
 
+> Extended by `hold-480p-plan.md`: a 480p tier on the same rule, read at 480p's peak.
+
 Owner, 2026-11-23: "First lets try to get rid of the 240p", then "I'd prefer 240p and zero buffering though …
 That's better than 480p and even occasional buffering." So the order is fixed: **no stall first, then no 240p.**
 240p stays as the last resort; it goes only where the bank can afford 360p.
