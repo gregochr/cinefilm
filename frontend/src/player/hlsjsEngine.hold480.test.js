@@ -385,6 +385,46 @@ describe('a re-bank and its own level’s tier', () => {
     expect(env.floor()).toBe(PEAK_480);
   });
 
+  // 480 s in hand, first-byte rates fast (headroom passes). From loading.start the bank lasts 1,240 s at 360p's peak
+  // and 770 s at 480p's peak at 500 kbit/s (the 360p tier arms, the 480p one does not), 900 s at 620 kbit/s.
+  const lateByte = (kbps) => ({
+    loaded: kbps * 125,
+    retry: 0,
+    loading: { start: 0, first: 900, end: 1000 },
+  });
+  it('does not start a re-bank to 480p when only the 360p tier is armed (500 kbit/s)', () => {
+    const env = world(held);
+    ready(env, 1, { rates: lateByte(500) });
+    env.tick();
+    expect(env.floor()).toBe(PEAK_360);
+    expect(env.flushes).toHaveLength(0);
+    expect(env.handlers.onRebank).not.toHaveBeenCalled();
+  });
+
+  it('starts a re-bank to 480p once the 480p tier arms (620 kbit/s)', () => {
+    const env = world(held);
+    ready(env, 1, { rates: lateByte(620) });
+    env.tick();
+    expect(env.flushes).toHaveLength(1);
+    expect(env.handlers.onRebank).toHaveBeenLastCalledWith('started');
+  });
+
+  it('does not start a re-bank to 360p while the 360p tier is not armed', () => {
+    const env = world(held);
+    ready(env, 0, { rates: lateFirstByte });
+    env.tick();
+    expect(env.flushes).toHaveLength(0);
+    expect(env.handlers.onRebank).not.toHaveBeenCalled();
+  });
+
+  it('starts a re-bank to 360p when the 360p tier is armed', () => {
+    const env = world(held);
+    ready(env, 0);
+    env.tick();
+    expect(env.flushes).toHaveLength(1);
+    expect(env.handlers.onRebank).toHaveBeenLastCalledWith('started');
+  });
+
   it('does not start, nor flush, when the headroom passes but the 480p tier is not armed', () => {
     const env = world(held);
     ready(env, 1, { rates: lateFirstByte });

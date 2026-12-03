@@ -762,7 +762,7 @@ describe('the engine holds hls.js on the bank’s level', () => {
       env.setRanges([[0, 300]]); // the flush from 300 s has finished
       env.hls.bufferFlushed({ start: 300, end: Infinity });
       expect(env.lookup.levelAt).toHaveBeenLastCalledWith(300);
-      // The 480p tier holds 480p, the level of the re-bank the bank cut short.
+      // The floor the hold had before the bank (the 480p tier's), written again by the release before any evaluation.
       expect(env.log).toEqual([{ write: 'loadLevel', value: 3, floor: 1_328_000 }]);
     });
 
@@ -882,7 +882,7 @@ describe('the engine holds hls.js on the bank’s level', () => {
       expect(env.handlers.onNetworkError).not.toHaveBeenCalled();
     });
 
-    it('leaves the floor hold standing at the release', () => {
+    it('writes the floor the hold had at the release, then 0: the samples were emptied', () => {
       const env = world({ first: 1 });
       engageHold(env);
       env.engine.bankOn(env.lookup);
