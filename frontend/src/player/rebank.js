@@ -39,7 +39,8 @@ const since = (now, at) => (Number.isFinite(at) ? now - at : Infinity);
  * first-byte fragment rates in kbit/s, `inFlight` whether a fragment is loading, `troubled` fragment trouble
  * since the last load, and `lastTroubleAt`, `lastStepDownAt`, `lastRebankAt`, `lastUndoAt` times in ms (null
  * when it never happened) read against `now`, and `curveSafe(level, filmAheadS)` whether `level` is safe by the buffer
- * curve from that much film ahead (null: no curve). Every condition must hold.
+ * curve from that much film ahead (null: no curve), and `tierEngaged(level)` whether the floor hold's tier at `level`
+ * is engaged (true when it has none; null: no condition). Every condition must hold.
  */
 export function rebankDecision({
   levels,
@@ -57,6 +58,7 @@ export function rebankDecision({
   lastRebankAt = null,
   lastUndoAt = null,
   curveSafe = null,
+  tierEngaged = null,
 }) {
   if (!(aheadS >= REBANK_MIN_AHEAD_S) || inFlight || troubled) return null;
   if (since(now, lastUndoAt) < REBANK_COOLDOWN_MS) return null;
@@ -78,6 +80,8 @@ export function rebankDecision({
   const next = n + 1;
   if (!levels[next] || next > champagneBase(levels) || (applied ?? 0) < next) return null;
   if (fetched == null || fetched < next) return null;
+  // The floor hold's tier at the new rung, if it has one, must be engaged: else the flush would be undone at once.
+  if (tierEngaged !== null && !tierEngaged(next)) return null;
   // The new rung must keep the buffer curve (buffer-curve-plan.md, decision 8) from the film that stays: 300 s ahead.
   if (curveSafe !== null && !curveSafe(next, REBANK_KEEP_S)) return null;
   if (headroom.length < REBANK_MIN_RATES) return null;

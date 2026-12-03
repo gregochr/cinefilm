@@ -218,6 +218,36 @@ describe('rebankDecision', () => {
   });
 });
 
+describe('the floor hold’s tier at the new rung (hold-480p-plan.md)', () => {
+  it('refuses when the new rung’s tier is not engaged, though the headroom passes', () => {
+    const tierEngaged = vi.fn(() => false);
+    expect(decide({ tierEngaged })).toBeNull();
+    expect(tierEngaged).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('goes ahead when the new rung’s tier is engaged', () => {
+    const tierEngaged = vi.fn(() => true);
+    expect(decide({ tierEngaged })).toEqual({ level: 1, from: 300 });
+    expect(tierEngaged).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('has no such condition when none is given', () => {
+    expect(decide({ tierEngaged: null })).toEqual({ level: 1, from: 300 });
+  });
+
+  it('is not asked when another condition already refuses', () => {
+    const tierEngaged = vi.fn(() => true);
+    expect(decide({ tierEngaged, aheadS: 400 })).toBeNull();
+    expect(tierEngaged).not.toHaveBeenCalled();
+  });
+
+  it('still needs the headroom when the tier is engaged', () => {
+    expect(
+      decide({ tierEngaged: () => true, headroom: [NEED_360 - 1, NEED_360 - 1, NEED_360 - 1] }),
+    ).toBeNull();
+  });
+});
+
 describe('the buffer curve’s safety (buffer-curve-plan.md, decision 8)', () => {
   it('refuses when the new rung is not safe, and asks about that rung from the film that stays', () => {
     const curveSafe = vi.fn(() => false);

@@ -762,7 +762,8 @@ describe('the engine holds hls.js on the bank’s level', () => {
       env.setRanges([[0, 300]]); // the flush from 300 s has finished
       env.hls.bufferFlushed({ start: 300, end: Infinity });
       expect(env.lookup.levelAt).toHaveBeenLastCalledWith(300);
-      expect(env.log).toEqual([{ write: 'loadLevel', value: 3, floor: 816_000 }]);
+      // The 480p tier holds 480p, the level of the re-bank the bank cut short.
+      expect(env.log).toEqual([{ write: 'loadLevel', value: 3, floor: 1_328_000 }]);
     });
 
     it('writes nothing while the bank is off', () => {
@@ -892,6 +893,7 @@ describe('the engine holds hls.js on the bank’s level', () => {
         { write: 'loadLevel', value: -1, floor: 816_000 },
         { write: 'floor', value: 816_000 },
         { write: 'cap', value: 2 },
+        { write: 'floor', value: 0 }, // the bank's own fragments armed nothing: the tiers start empty
       ]);
     });
 
@@ -1004,6 +1006,7 @@ describe('the engine holds hls.js on the bank’s level', () => {
         { write: 'loadLevel', value: -1, floor: 816_000 },
         { write: 'floor', value: 816_000 }, // written again though it did not change
         { write: 'cap', value: 2 }, // above the 360p level of the floor
+        { write: 'floor', value: 0 }, // the samples were emptied when the bank came on: nothing arms yet
       ]);
     });
 

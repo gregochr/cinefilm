@@ -935,7 +935,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
   it('takes the floor off at once on a fragment timeout and sets it again after the next fragment', () => {
     const { hls, video, setAhead } = holdStart();
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     hls.fragLoaded(stats);
     setAhead(480);
     video.dispatchEvent(new Event('timeupdate'));
@@ -952,7 +952,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
   it('gives 0 and does not throw when the level at the hold index has gone', () => {
     const { hls, video, setAhead } = holdStart();
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     hls.fragLoaded(stats);
     hls.levels = [l240];
     setAhead(480);
@@ -963,7 +963,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
   it('is not released by a 0.3 s hole in the buffer, nor by a waiting at that hole', () => {
     const { hls, video, setAhead, setRanges } = holdStart();
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     hls.fragLoaded(stats);
     setAhead(500);
     video.dispatchEvent(new Event('timeupdate'));
@@ -981,7 +981,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
   it('raises the minimum to the 360p level at 240 s ahead, on timeupdate', () => {
     const { hls, video, setAhead } = holdStart();
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     hls.fragLoaded(stats);
     expect(hls.config.minAutoBitrate).toBe(0);
     setAhead(239);
@@ -995,7 +995,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
   it('keeps it down to 180 s ahead and drops it at 179 s, from timeupdate alone', () => {
     const { hls, video, setAhead } = holdStart();
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     hls.fragLoaded(stats);
     setAhead(420);
     video.dispatchEvent(new Event('timeupdate'));
@@ -1010,7 +1010,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
   it.each(['waiting', 'seeking'])('re-evaluates on %s', (type) => {
     const { hls, video, setAhead } = holdStart();
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     hls.fragLoaded(stats);
     setAhead(500);
     video.dispatchEvent(new Event(type));
@@ -1023,7 +1023,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
   it('re-evaluates when a fragment has loaded', () => {
     const { hls, setAhead } = holdStart();
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     setAhead(500);
     hls.fragLoaded(stats);
     expect(hls.config.minAutoBitrate).toBe(PEAK_360);
@@ -1054,7 +1054,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
   it('does not write the minimum when the value has not changed', () => {
     const { hls, video, setAhead } = holdStart();
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     hls.fragLoaded(stats);
     let writes = 0;
     let value = hls.config.minAutoBitrate;
@@ -1075,7 +1075,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
   it('never writes the minimum for a pinned quality', () => {
     const { hls, video, setAhead } = holdStart({ auto: false });
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     setAhead(500);
     video.dispatchEvent(new Event('timeupdate'));
     hls.fragLoaded(stats);
@@ -1108,7 +1108,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
     const removed = vi.spyOn(video, 'removeEventListener');
     const { engine, hls, setAhead } = holdStart({ video });
     hls.manifest(ladder, 3);
-    hls.fetchLevel(3);
+    hls.fetchLevel(1);
     hls.fragLoaded(stats);
     engine.destroy();
     setAhead(500);
@@ -1127,7 +1127,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
       const started = holdStart({ clock: () => clockMs, ...over });
       const { hls, video, setAhead } = started;
       hls.manifest(ladder, 3);
-      hls.fetchLevel(3);
+      hls.fetchLevel(1);
       hls.fragLoaded(stats);
       setAhead(300);
       video.dispatchEvent(new Event('timeupdate'));
@@ -1246,7 +1246,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
     it('arms on the lower middle of nine samples, though the newest four are slow', () => {
       const { hls, video, setAhead } = holdStart();
       hls.manifest(ladder, 3);
-      hls.fetchLevel(3);
+      hls.fetchLevel(1);
       for (let i = 0; i < 5; i += 1) hls.fragLoaded(stats); // 10,000 kbit/s
       // 400 kbit/s: 300 s in hand last about 588 s, so each slow sample alone would not arm it, yet it would
       // not release it either at 400 s in hand (784 s).
@@ -1261,7 +1261,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
     it('times a sample from loading.start, so the wait for the first byte counts', () => {
       const { hls, video, setAhead } = holdStart();
       hls.manifest(ladder, 3);
-      hls.fetchLevel(3);
+      hls.fetchLevel(1);
       // 50,000 bytes over 1,000 ms from the start is 400 kbit/s; timed from the first byte (900 ms in) the same
       // fragment would read 4,000. The engine must read 400.
       hls.fragLoaded({ loaded: 50_000, loading: { start: 0, first: 900, end: 1000 } });
@@ -1295,7 +1295,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
     it('ignores an init segment: no sample, no timer', () => {
       const { hls, video } = holdStart();
       hls.manifest(ladder, 3);
-      hls.fetchLevel(3);
+      hls.fetchLevel(1);
       hls.fragLoading({ sn: 'initSegment', ...loadingFrag() });
       expect(vi.getTimerCount()).toBe(0);
       hls.emit(FakeHls.Events.FRAG_LOADED, { frag: { sn: 'initSegment', stats } });
