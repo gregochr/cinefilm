@@ -1075,6 +1075,7 @@ describe('the tick’s life', () => {
 describe('the fill margin (bank-fill-margin-plan.md)', () => {
   // The front's last update, exactly. The held film at the turn-on is segments 0–9: 40 s, the playhead at 5 s.
   const AHEAD = 35;
+  const GAP_AHEAD = 20; // held to 80 s, the playhead at 60 s
   const lastUpdate = (env) => env.front().update.mock.lastCall[0];
   const turnedOnSpied = async (env, answer, level = 2) => {
     await turnedOn(env, { answer, level });
@@ -1085,15 +1086,18 @@ describe('the fill margin (bank-fill-margin-plan.md)', () => {
     expect(FILL_MARGIN_S).toBe(150);
   });
 
-  it('adds the margin to the front need at the top banked rung, and not at the rung below', async () => {
-    const top = world();
-    await turnedOnSpied(top, NEEDED); // no ceiling: 480p, the top banked rung
+  it('adds the margin to the front need at the top banked rung', async () => {
+    const env = world();
+    await turnedOnSpied(env, NEEDED); // no ceiling: 480p, the top banked rung
     await needBank(NEEDED);
-    expect(lastUpdate(top)).toEqual({ filmAhead: AHEAD, need: 600 + FILL_MARGIN_S });
-    const below = world();
-    await turnedOnSpied(below, { ...NEEDED, ceiling: '360p' });
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 600 + FILL_MARGIN_S });
+  });
+
+  it('adds no margin to the front need at the rung below the top banked rung', async () => {
+    const env = world();
+    await turnedOnSpied(env, { ...NEEDED, ceiling: '360p' });
     await needBank({ ...NEEDED, ceiling: '360p' });
-    expect(lastUpdate(below)).toEqual({ filmAhead: AHEAD, need: 600 });
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 600 });
   });
 
   it('uses the option when one is given', async () => {
@@ -1103,22 +1107,28 @@ describe('the fill margin (bank-fill-margin-plan.md)', () => {
     expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 640 });
   });
 
-  it('is in the turn-on’s first update when the front starts at the top banked rung, and not when lower', async () => {
-    const top = world();
-    await armed(top);
-    vi.spyOn(top.requests(), 'update');
-    feed(top, NEAR);
-    await needBank(NEEDED);
-    expect(top.requests().update.mock.calls[0][0]).toEqual({
+  // The turn-on's own first update, taken from the requests the engine built while armed.
+  const firstUpdateAtTurnOn = async (answer) => {
+    const env = world();
+    await armed(env);
+    vi.spyOn(env.requests(), 'update');
+    feed(env, NEAR);
+    await needBank(answer);
+    return env.requests().update.mock.calls[0][0];
+  };
+
+  it('is in the turn-on’s first update when the front starts at the top banked rung', async () => {
+    expect(await firstUpdateAtTurnOn(NEEDED)).toEqual({
       filmAhead: AHEAD,
       need: 600 + FILL_MARGIN_S,
     });
-    const below = world();
-    await armed(below);
-    vi.spyOn(below.requests(), 'update');
-    feed(below, NEAR);
-    await needBank({ ...NEEDED, ceiling: '360p' });
-    expect(below.requests().update.mock.calls[0][0]).toEqual({ filmAhead: AHEAD, need: 600 });
+  });
+
+  it('is not in the turn-on’s first update when the front starts at a lower rung', async () => {
+    expect(await firstUpdateAtTurnOn({ ...NEEDED, ceiling: '360p' })).toEqual({
+      filmAhead: AHEAD,
+      need: 600,
+    });
   });
 
   it('drops when the ceiling falls from the top banked rung to the one below', async () => {
@@ -1141,33 +1151,54 @@ describe('the fill margin (bank-fill-margin-plan.md)', () => {
     expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 600 + FILL_MARGIN_S });
   });
 
-  it('follows the highest banked rung on a ladder with no 480p', async () => {
-    const ladder = [rungs[0], rungs[1], rungs[3]]; // 240p, 360p, 720p: the top banked rung is 360p
-    const top = world({ ladder, fetched: 1 });
-    await turnedOnSpied(top, NEEDED, 1);
+  // A ladder with no 480p (240p, 360p, 720p): the top banked rung is 360p.
+  const noFourEighty = () => world({ ladder: [rungs[0], rungs[1], rungs[3]], fetched: 1 });
+
+  it('adds the margin at the highest banked rung on a ladder with no 480p', async () => {
+    const env = noFourEighty();
+    await turnedOnSpied(env, NEEDED, 1);
     await needBank(NEEDED);
-    expect(top.front().chosenRung()).toBe('360p');
-    expect(lastUpdate(top)).toEqual({ filmAhead: AHEAD, need: 600 + FILL_MARGIN_S });
-    const low = world({ ladder, fetched: 1 });
-    await turnedOnSpied(low, { ...NEEDED, ceiling: '240p' }, 1);
-    await needBank({ ...NEEDED, ceiling: '240p' });
-    expect(lastUpdate(low)).toEqual({ filmAhead: AHEAD, need: 600 });
+    expect(env.front().chosenRung()).toBe('360p');
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 600 + FILL_MARGIN_S });
   });
 
-  it('never adds to a need of 0: the front need itself, the off decision, the lapsing look-ahead', async () => {
-    const zero = world();
-    await turnedOnSpied(zero, { ...NEEDED, frontNeed: 0 });
+  it('adds no margin below the highest banked rung on a ladder with no 480p', async () => {
+    const env = noFourEighty();
+    await turnedOnSpied(env, { ...NEEDED, ceiling: '240p' }, 1);
+    await needBank({ ...NEEDED, ceiling: '240p' });
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 600 });
+  });
+
+  it('adds nothing to a front need of 0', async () => {
+    const env = world();
+    await turnedOnSpied(env, { ...NEEDED, frontNeed: 0 });
     await needBank({ ...NEEDED, frontNeed: 0 });
-    expect(lastUpdate(zero)).toEqual({ filmAhead: AHEAD, need: 0 });
-    const off = world();
-    await turnedOnSpied(off, NEEDED);
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 0 });
+  });
+
+  it('hands the front 0, not the margin, once the off decision is made', async () => {
+    const env = world();
+    await turnedOnSpied(env, NEEDED);
     for (let i = 0; i < 12; i += 1) await needBank({ ...NOT_NEEDED, frontNeed: 38 }); // a quiet minute
-    expect(lastUpdate(off)).toEqual({ filmAhead: AHEAD, need: 0 });
-    const lapse = world();
-    await turnedOnSpied(lapse, NEEDED);
-    feed(lapse, null);
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 0 });
+  });
+
+  it('hands the front 0, not the margin, when the look-ahead lapses', async () => {
+    const env = world();
+    await turnedOnSpied(env, NEEDED);
+    feed(env, null);
     await flush();
-    expect(lastUpdate(lapse)).toEqual({ filmAhead: AHEAD, need: 0 });
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 0 });
+  });
+
+  it('hands the front 0, not the margin, while a gap is held', async () => {
+    const env = world();
+    await turnedOn(env, { held: 20, time: 60 });
+    request(env, 3); // film not held: the decider holds a gap
+    await flush();
+    vi.spyOn(env.front(), 'update');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(lastUpdate(env)).toEqual({ filmAhead: GAP_AHEAD, need: 0 });
   });
 });
 
