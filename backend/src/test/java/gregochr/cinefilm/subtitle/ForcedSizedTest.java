@@ -112,10 +112,10 @@ class ForcedSizedTest {
         // Moana: English only on TMDB.
         assertThat(ForcedSized.isForcedSized(323, facts(104, "en", "en"))).isFalse();
         // Dense files: Willy Wonka, The Holdovers, 28 Years Later, The Revenant (the plan gives no spoken lists for
-        // them; a foreign spoken language is given to the Revenant, whose file is dense, to test the density alone).
-        assertThat(ForcedSized.isForcedSized(1_579, facts(100, "en", "en"))).isFalse();
-        assertThat(ForcedSized.isForcedSized(2_489, facts(133, "en", "en"))).isFalse();
-        assertThat(ForcedSized.isForcedSized(1_108, facts(109, "en", "en"))).isFalse();
+        // them; each is given a foreign spoken language, so that the density alone turns it down).
+        assertThat(ForcedSized.isForcedSized(1_579, facts(100, "en", "en", "de"))).isFalse();
+        assertThat(ForcedSized.isForcedSized(2_489, facts(133, "en", "en", "fr"))).isFalse();
+        assertThat(ForcedSized.isForcedSized(1_108, facts(109, "en", "en", "es"))).isFalse();
         assertThat(ForcedSized.isForcedSized(834, facts(157, "en", "en", "fr"))).isFalse();
     }
 
