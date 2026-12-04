@@ -260,11 +260,12 @@ describe('re-banking one rung up', () => {
       expect(env.flushes[0].floor).toBe(1_000_000);
     });
 
+    // A stray entry is at level 2, above T (level 1): were it kept, it would refuse the re-bank.
     it('ignores init segments and other tracks', () => {
       const env = world(plain);
       ready(env, 0);
-      env.hls.fragBuffered({ sn: 'initSegment', start: 400, duration: 10, level: 1 });
-      env.hls.fragBuffered({ sn: 41, start: 410, duration: 10, level: 1, type: 'audio' });
+      env.hls.fragBuffered({ sn: 'initSegment', start: 400, duration: 10, level: 2 });
+      env.hls.fragBuffered({ sn: 41, start: 410, duration: 10, level: 2, type: 'audio' });
       env.tick();
       expect(env.flushes).toHaveLength(1);
     });
@@ -272,7 +273,7 @@ describe('re-banking one rung up', () => {
     it('drops an entry that is no longer in the buffer before it decides', () => {
       const env = world(plain);
       ready(env, 0);
-      env.hls.fragBuffered({ sn: 60, start: 600, duration: 10, level: 1, type: 'main' }); // not in 0-480
+      env.hls.fragBuffered({ sn: 60, start: 600, duration: 10, level: 2, type: 'main' }); // not in 0-480
       env.tick();
       expect(env.flushes).toHaveLength(1);
     });
@@ -280,12 +281,16 @@ describe('re-banking one rung up', () => {
     it('forgets the fragments a flush removed', () => {
       const env = world(plain);
       ready(env, 0);
-      env.hls.fragBuffered({ sn: 40, start: 400, duration: 10, level: 1, type: 'main' });
+      env.hls.fragBuffered({ sn: 40, start: 400, duration: 10, level: 2, type: 'main' });
+      expect(env.flushes).toHaveLength(0); // the level-2 entry refuses
       env.setRanges([[0, 300]]);
       env.hls.bufferFlushed();
       env.setRanges(null);
-      bank(env, 0); // the film is fetched again, all at one rung; the level-1 entry must not linger
       env.setAhead(480);
+      // The film is fetched again at one rung, but never at 400 s: only the flush can have cleared that entry.
+      for (let s = 300; s < 400; s += 10) {
+        env.hls.fragBuffered({ sn: s / 10, start: s, duration: 10, level: 0, type: 'main' });
+      }
       env.tick();
       expect(env.flushes).toHaveLength(1);
     });
@@ -293,7 +298,7 @@ describe('re-banking one rung up', () => {
     it('replaces an entry buffered again at the same start', () => {
       const env = world(plain);
       ready(env, 0);
-      env.hls.fragBuffered({ sn: 40, start: 400, duration: 10, level: 1, type: 'main' });
+      env.hls.fragBuffered({ sn: 40, start: 400, duration: 10, level: 2, type: 'main' });
       env.hls.fragBuffered({ sn: 40, start: 400, duration: 10, level: 0, type: 'main' });
       env.tick();
       expect(env.flushes).toHaveLength(1);

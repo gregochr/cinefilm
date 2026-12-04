@@ -203,7 +203,7 @@ describe('rebankDecision', () => {
       expect(decide({ levels: ladder, banked: frags(1), fetched: 2, ...high })).toBeNull();
     });
 
-    it('says no when hls.js is on a level past the end of the ladder', () => {
+    it('says no when hls.js is on a level past the end of the ladder: the 480p limit refuses it', () => {
       const high = { applied: 4, fetched: 4, headroom: [20_000, 20_000, 20_000] };
       expect(decide({ banked: frags(0), ...high })).toBeNull();
     });

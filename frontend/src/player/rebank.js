@@ -74,7 +74,8 @@ export function rebankDecision({
   if (quiet < REBANK_QUIET_MS) return null;
   const keepFrom = playhead + REBANK_KEEP_S;
   const t = fetched;
-  // No level (null before the first LEVEL_SWITCHING, or past the ladder), above 480p, or above the cap: refused.
+  // Above 480p or above the cap: refused. `!levels[t]` only keeps `peakOf` below from reading an undefined level
+  // (defensive: a null `fetched` lands here, and the 480p limit already refuses a level past the ladder).
   if (!levels[t] || t > champagneBase(levels) || (applied ?? -1) < t) return null;
   let from = null;
   for (const f of banked) {
