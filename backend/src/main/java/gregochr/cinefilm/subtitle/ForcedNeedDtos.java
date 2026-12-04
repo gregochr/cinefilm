@@ -35,12 +35,14 @@ public final class ForcedNeedDtos {
      *     for a film with no present edition
      * @param editionName that edition's name when the film has more than one present edition (the dialog says which
      *     cut it searches), else null
+     * @param openSubtitlesOnlyInParts true when OpenSubtitles' count is above 0 but the search kept no single-file
+     *     candidate, so every forced file it has comes in parts (an old multi-CD release), which CineFilm cannot use
      */
     public record FilmNeedDto(Long filmId, String title, Integer year, String need, String reason,
                               String ownerChoice, String originalLanguage, List<String> spokenLanguages,
                               boolean hasForcedSubtitle, Integer openSubtitlesForcedCount,
                               Instant openSubtitlesSearchedAt, boolean unresolved, boolean beingChecked,
-                              Long editionId, String editionName) {
+                              Long editionId, String editionName, boolean openSubtitlesOnlyInParts) {
     }
 
     /**

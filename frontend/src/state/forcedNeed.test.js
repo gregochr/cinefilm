@@ -147,6 +147,18 @@ describe('OpenSubtitles evidence', () => {
     expect(reasonText(os(1))).toBe('OpenSubtitles has 1 foreign-parts-only file');
   });
 
+  it('says it is only in parts, whatever the count, when the server flags it', () => {
+    const parts = "OpenSubtitles has it only in parts, which CineFilm can't use";
+    const flagged = (n) =>
+      row({ reason: 'OPENSUBTITLES', openSubtitlesForcedCount: n, openSubtitlesOnlyInParts: true });
+    expect(reasonText(flagged(1))).toBe(parts);
+    expect(reasonText(flagged(3))).toBe(parts);
+    const unflagged = { reason: 'OPENSUBTITLES', openSubtitlesForcedCount: 1 };
+    expect(reasonText(row({ ...unflagged, openSubtitlesOnlyInParts: false }))).toBe(
+      'OpenSubtitles has 1 foreign-parts-only file',
+    );
+  });
+
   it('falls back to the plain reason when the count is not known or is none', () => {
     const plain = 'OpenSubtitles has foreign-parts-only subtitles';
     expect(reasonText(row({ reason: 'OPENSUBTITLES' }))).toBe(plain);

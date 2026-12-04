@@ -223,9 +223,9 @@ class ForcedNeedQueriesTest extends SubtitleTestBase {
 
         assertThat(rows).extracting(NeedRow::title).containsExactly("Alien", "Zulu");
         assertThat(rows.get(0)).isEqualTo(new NeedRow(alien.getId(), "Alien", 2000, 348L, "en", "en,es", LATER,
-            ForcedNeedChoice.NEEDED, null, null, null, null, true));
+            ForcedNeedChoice.NEEDED, null, null, null, null, true, false));
         assertThat(rows.get(1)).isEqualTo(new NeedRow(zulu.getId(), "Zulu", 2000, null, null, null, null, null,
-            null, null, null, null, true));
+            null, null, null, null, true, false));
     }
 
     @Test
@@ -253,10 +253,10 @@ class ForcedNeedQueriesTest extends SubtitleTestBase {
 
         List<NeedRow> rows = films.findNeedRows();
 
-        assertThat(rows).extracting(NeedRow::title, NeedRow::osCandidatesMissing)
-            .containsExactly(org.assertj.core.api.Assertions.tuple("A none", true),
-                org.assertj.core.api.Assertions.tuple("B empty", false),
-                org.assertj.core.api.Assertions.tuple("C full", false));
+        assertThat(rows).extracting(NeedRow::title, NeedRow::osCandidatesMissing, NeedRow::osCandidatesEmpty)
+            .containsExactly(org.assertj.core.api.Assertions.tuple("A none", true, false),
+                org.assertj.core.api.Assertions.tuple("B empty", false, true),
+                org.assertj.core.api.Assertions.tuple("C full", false, false));
         // The search scheduler's own query picks the film with no stored candidates and not the others.
         assertThat(films.findOpenSubtitlesDue(NOW.minusSeconds(86_400L * 30)).stream()
             .map(ref -> ref.imdbId())).contains("tt0000001").doesNotContain("tt0000002", "tt0000003");

@@ -6,9 +6,11 @@ import java.util.List;
 
 /**
  * Whether a film needs forced subtitles, worked out from what is known about it. The first rule that matches wins:
- * the owner's choice, an attached forced subtitle file, an embedded forced English track, OpenSubtitles' evidence,
- * then TMDB's languages and what OpenSubtitles said when asked. The owner never has to decide: only a film
- * OpenSubtitles has not been asked about yet is left {@code UNSURE}. Pure: nothing here reads or writes anything.
+ * the owner's choice, an attached forced subtitle file, an embedded forced English track, a known original language
+ * that is not English (such a film gets full subtitles, so an OpenSubtitles "forced" file never makes it need
+ * forced ones), OpenSubtitles' evidence, then TMDB's languages and what OpenSubtitles said when asked. The owner
+ * never has to decide: only a film OpenSubtitles has not been asked about yet is left {@code UNSURE}. Pure: nothing
+ * here reads or writes anything.
  */
 public final class ForcedNeed {
 
@@ -96,15 +98,17 @@ public final class ForcedNeed {
         if (hasEmbeddedForced) {
             return new Decision(Need.NEEDED, Reason.EMBEDDED_FORCED);
         }
+        if (languages != null) {
+            String original = SpokenLanguages.code(languages.originalLanguage());
+            if (original != null && !ENGLISH.equals(original) && !NO_LANGUAGE.equals(original)) {
+                return new Decision(Need.NOT_NEEDED, Reason.FOREIGN_LANGUAGE_FILM);
+            }
+        }
         if (openSubtitlesForcedCount != null && openSubtitlesForcedCount > 0) {
             return new Decision(Need.NEEDED, Reason.OPENSUBTITLES);
         }
         if (languages == null) {
             return new Decision(Need.UNKNOWN, Reason.NO_LANGUAGES);
-        }
-        String original = SpokenLanguages.code(languages.originalLanguage());
-        if (original != null && !ENGLISH.equals(original) && !NO_LANGUAGE.equals(original)) {
-            return new Decision(Need.NOT_NEEDED, Reason.FOREIGN_LANGUAGE_FILM);
         }
         List<String> spoken = SpokenLanguages.codes(languages.spokenLanguages()).stream()
             .filter(code -> !NO_LANGUAGE.equals(code)).toList();

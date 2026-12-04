@@ -104,7 +104,8 @@ class ForcedNeedServiceTest {
 
     private static NeedRow row(long id, String title, Long tmdbId, String original, String spoken, Instant asked,
                                ForcedNeedChoice owner) {
-        return new NeedRow(id, title, 2000, tmdbId, original, spoken, asked, owner, null, null, null, null, false);
+        return new NeedRow(id, title, 2000, tmdbId, original, spoken, asked, owner, null, null, null, null, false,
+            false);
     }
 
     private static NeedRow english(long id, String title) {
@@ -175,7 +176,7 @@ class ForcedNeedServiceTest {
         FilmNeedDto dto = service.list().films().get(0);
 
         assertThat(dto).isEqualTo(new FilmNeedDto(1L, "Taken", 2000, "NOT_NEEDED", "OWNER", "NOT_NEEDED", "en",
-            List.of("en", "fr", "sq"), true, null, null, false, false, null, null));
+            List.of("en", "fr", "sq"), true, null, null, false, false, null, null, false));
     }
 
     @Test
@@ -420,12 +421,13 @@ class ForcedNeedServiceTest {
 
     /** An English-only film (rule 7 says NOT_NEEDED) with an OpenSubtitles search of {@code searchedFor}. */
     private static NeedRow searched(String imdbId, Integer count, String searchedFor) {
-        return new NeedRow(1L, "Taken", 2008, 8681L, "en", "en", ASKED, null, imdbId, count, NOW, searchedFor, false);
+        return new NeedRow(1L, "Taken", 2008, 8681L, "en", "en", ASKED, null, imdbId, count, NOW, searchedFor, false,
+            false);
     }
 
     private static NeedRow otherLanguages(String imdbId, Integer count, String searchedFor) {
         return new NeedRow(1L, "Taken", 2008, 8681L, "en", "en,fr", ASKED, null, imdbId, count, NOW, searchedFor,
-            false);
+            false, false);
     }
 
     @Test
@@ -463,6 +465,37 @@ class ForcedNeedServiceTest {
         assertThat(dto.reason()).isEqualTo("OPENSUBTITLES");
         assertThat(dto.openSubtitlesForcedCount()).isEqualTo(7);
         assertThat(dto.openSubtitlesSearchedAt()).isEqualTo(NOW);
+    }
+
+    private static NeedRow inParts(String imdbId, Integer count, String searchedFor) {
+        return new NeedRow(1L, "Taken", 2008, 8681L, "en", "en", ASKED, null, imdbId, count, NOW, searchedFor, false,
+            true);
+    }
+
+    @Test
+    void aCountAboveZeroWithNoSingleFileCandidateMeansOpenSubtitlesHasItOnlyInParts() {
+        when(pending.forced(Map.of(1L, "tt0936501"))).thenReturn(Pending.NONE);
+
+        FilmNeedDto dto = listed(inParts("tt0936501", 1, "tt0936501"));
+
+        assertThat(dto.need()).isEqualTo("NEEDED");
+        assertThat(dto.openSubtitlesOnlyInParts()).isTrue();
+    }
+
+    @Test
+    void theOnlyInPartsFlagIsOffWhenASingleFileCandidateIsStoredOrTheCandidatesAreNotStoredYet() {
+        when(pending.forced(Map.of(1L, "tt0936501"))).thenReturn(Pending.NONE);
+        when(pending.forced(Map.of(1L, "tt1"))).thenReturn(Pending.NONE);
+
+        assertThat(listed(searched("tt0936501", 7, "tt0936501")).openSubtitlesOnlyInParts()).isFalse();
+        assertThat(listed(legacy()).openSubtitlesOnlyInParts()).isFalse();
+    }
+
+    @Test
+    void theOnlyInPartsFlagIsOffWhenTheCountIsZeroNullOrFromASearchOfAnotherImdbId() {
+        assertThat(listed(inParts("tt0936501", 0, "tt0936501")).openSubtitlesOnlyInParts()).isFalse();
+        assertThat(listed(inParts("tt0936501", null, null)).openSubtitlesOnlyInParts()).isFalse();
+        assertThat(listed(inParts("tt0936501", 7, "tt0000001")).openSubtitlesOnlyInParts()).isFalse();
     }
 
     @Test
@@ -513,7 +546,7 @@ class ForcedNeedServiceTest {
     @Test
     void theOwnersChoiceAndAFileStillBeatAnOpenSubtitlesCount() {
         NeedRow owner = new NeedRow(1L, "Taken", 2008, 8681L, "en", "en", ASKED, ForcedNeedChoice.NOT_NEEDED,
-            "tt0936501", 7, NOW, "tt0936501", false);
+            "tt0936501", 7, NOW, "tt0936501", false, false);
 
         FilmNeedDto dto = listed(owner);
 
@@ -555,7 +588,7 @@ class ForcedNeedServiceTest {
 
         assertThat(taken.getForcedNeedOwner()).isEqualTo(ForcedNeedChoice.NOT_NEEDED);
         assertThat(dto).isEqualTo(new FilmNeedDto(7L, "Taken", 2008, "NOT_NEEDED", "OWNER", "NOT_NEEDED", "en",
-            List.of("en", "fr"), true, null, null, false, false, null, null));
+            List.of("en", "fr"), true, null, null, false, false, null, null, false));
         assertThat(events).containsExactly("begin, lock subtitle", "commit, lock subtitle");
         assertThat(lock.holder()).isNull();
     }
@@ -685,7 +718,7 @@ class ForcedNeedServiceTest {
 
     private static NeedRow needed(long id, String title, String imdbId, Integer count, String searchedFor) {
         return new NeedRow(id, title, 2000, id * 10, "en", "en", ASKED, ForcedNeedChoice.NEEDED, imdbId, count, NOW,
-            searchedFor, false);
+            searchedFor, false, false);
     }
 
     /** Seven films in every state the rule tells apart; film 6 has a forced subtitle served. */
@@ -698,7 +731,7 @@ class ForcedNeedServiceTest {
             needed(5, "Stuck", "tt5", 5, "tt5"),
             needed(6, "Plays", "tt6", 5, "tt6"),
             new NeedRow(7L, "Heat", 2000, 70L, "en", "en", ASKED, ForcedNeedChoice.NOT_NEEDED, "tt7", 5, NOW, "tt7",
-                false)));
+                false, false)));
         when(sidecars.findFilmIdsWithPresentSidecar(SubtitleKind.FORCED)).thenReturn(List.of(6L));
         when(sidecars.findFilmIdsWithPresentSubtitle(SubtitleKind.FORCED)).thenReturn(List.of(6L));
         when(files.findFilmIdsWithEmbeddedForced()).thenReturn(List.of());
@@ -899,7 +932,7 @@ class ForcedNeedServiceTest {
 
     private static NeedRow legacy() {
         // Searched under the current IMDb id with files found, but from before the candidates were kept.
-        return new NeedRow(1L, "Taken", 2008, 8681L, "en", "en,fr", ASKED, null, "tt1", 3, NOW, "tt1", true);
+        return new NeedRow(1L, "Taken", 2008, 8681L, "en", "en,fr", ASKED, null, "tt1", 3, NOW, "tt1", true, false);
     }
 
     @Test

@@ -60,6 +60,13 @@ class ForcedNeedTest {
     }
 
     @Test
+    void aFilmWithNoLanguagesYetReachesTheCountBeforeUnknown() {
+        assertThat(of(null, false, false, 3, null)).isEqualTo(decision(Need.NEEDED, Reason.OPENSUBTITLES));
+        assertThat(of(null, false, false, 0, null)).isEqualTo(decision(Need.UNKNOWN, Reason.NO_LANGUAGES));
+        assertThat(of(null, false, false, null, null)).isEqualTo(decision(Need.UNKNOWN, Reason.NO_LANGUAGES));
+    }
+
+    @Test
     void ruleFiveNothingFromTmdbIsUnknown() {
         assertThat(byLanguages(null)).isEqualTo(decision(Need.UNKNOWN, Reason.NO_LANGUAGES));
         assertThat(of(null, false, false, 0, null)).isEqualTo(decision(Need.UNKNOWN, Reason.NO_LANGUAGES));
@@ -83,8 +90,15 @@ class ForcedNeedTest {
     }
 
     @Test
-    void ruleSixAForeignFilmWithForcedFilesOnlineSidecarOrEmbeddedTrackStillNeedsThem() {
-        assertThat(of(null, false, false, 2, FRENCH_FILM)).isEqualTo(decision(Need.NEEDED, Reason.OPENSUBTITLES));
+    void aForeignFilmWithOpenSubtitlesForcedFilesIsStillNotNeeded() {
+        assertThat(of(null, false, false, 2, FRENCH_FILM))
+            .isEqualTo(decision(Need.NOT_NEEDED, Reason.FOREIGN_LANGUAGE_FILM));
+        assertThat(of(null, false, false, 1, new Languages("ko", List.of("ko"))))
+            .isEqualTo(decision(Need.NOT_NEEDED, Reason.FOREIGN_LANGUAGE_FILM));
+    }
+
+    @Test
+    void aForeignFilmWithAnOwnersFileAnEmbeddedTrackOrTheOwnersChoiceStillNeedsForcedSubtitles() {
         assertThat(of(null, true, false, 0, FRENCH_FILM)).isEqualTo(decision(Need.NEEDED, Reason.SIDECAR));
         assertThat(of(null, false, true, 0, FRENCH_FILM)).isEqualTo(decision(Need.NEEDED, Reason.EMBEDDED_FORCED));
         assertThat(of(ForcedNeedChoice.NEEDED, false, false, 0, FRENCH_FILM))
@@ -137,6 +151,20 @@ class ForcedNeedTest {
             decision(Need.NOT_NEEDED, Reason.ENGLISH_ONLY));
         assertThat(byLanguages(new Languages("en", List.of("xx", "en")))).isEqualTo(
             decision(Need.NOT_NEEDED, Reason.ENGLISH_ONLY));
+    }
+
+    @Test
+    void xxAsTheOriginalLanguageDoesNotMakeAFilmForeignSoTheCountStillCounts() {
+        assertThat(of(null, false, false, 2, new Languages("xx", List.of("fr"))))
+            .isEqualTo(decision(Need.NEEDED, Reason.OPENSUBTITLES));
+        assertThat(of(null, false, false, 2, new Languages("XX", List.of())))
+            .isEqualTo(decision(Need.NEEDED, Reason.OPENSUBTITLES));
+    }
+
+    @Test
+    void aMissingOriginalLanguageDoesNotMakeAFilmForeignSoTheCountStillCounts() {
+        assertThat(of(null, false, false, 2, new Languages(null, List.of("fr"))))
+            .isEqualTo(decision(Need.NEEDED, Reason.OPENSUBTITLES));
     }
 
     @Test
@@ -194,8 +222,10 @@ class ForcedNeedTest {
         // embedded over OpenSubtitles and TMDB
         assertThat(of(null, false, true, 3, null).reason()).isEqualTo(Reason.EMBEDDED_FORCED);
         assertThat(of(null, false, true, null, foreign).reason()).isEqualTo(Reason.EMBEDDED_FORCED);
-        // OpenSubtitles over TMDB
-        assertThat(of(null, false, false, 3, foreign).reason()).isEqualTo(Reason.OPENSUBTITLES);
+        // a foreign original language over OpenSubtitles' count
+        assertThat(of(null, false, false, 3, foreign).reason()).isEqualTo(Reason.FOREIGN_LANGUAGE_FILM);
+        assertThat(of(null, false, false, 3, new Languages("xx", List.of("fr"))).reason())
+            .isEqualTo(Reason.OPENSUBTITLES);
         // no languages over nothing else; foreign over English-only
         assertThat(of(null, false, false, null, new Languages("fr", List.of("en"))).reason())
             .isEqualTo(Reason.FOREIGN_LANGUAGE_FILM);

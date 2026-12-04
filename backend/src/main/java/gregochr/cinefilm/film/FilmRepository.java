@@ -190,11 +190,13 @@ public interface FilmRepository extends JpaRepository<Film, Long> {
      * @param osSearchedImdbId the IMDb id that search was for, or null
      * @param osCandidatesMissing true when no candidates are stored ({@code os_candidates} null): the search
      *     scheduler ({@link #findOpenSubtitlesDue}) fills them in whatever the count
+     * @param osCandidatesEmpty true when the search stored no single-file candidate ({@code os_candidates} is
+     *     {@code '[]'}); false when some are stored and when none are stored yet
      */
     record NeedRow(Long id, String title, Integer year, Long tmdbId, String originalLanguage, String spokenLanguages,
                    java.time.Instant languagesFetchedAt, ForcedNeedChoice owner, String imdbId,
                    Integer osForcedCount, java.time.Instant osSearchedAt, String osSearchedImdbId,
-                   boolean osCandidatesMissing) {
+                   boolean osCandidatesMissing, boolean osCandidatesEmpty) {
     }
 
     /**
@@ -358,7 +360,8 @@ public interface FilmRepository extends JpaRepository<Film, Long> {
         "select new gregochr.cinefilm.film.FilmRepository$NeedRow(f.id, f.title, f.year, f.tmdbId, "
             + "f.originalLanguage, f.spokenLanguages, f.languagesFetchedAt, f.forcedNeedOwner, "
             + "f.imdbId, f.osForcedCount, f.osSearchedAt, f.osSearchedImdbId, "
-            + "case when f.osCandidates is null then true else false end) from Film f "
+            + "case when f.osCandidates is null then true else false end, "
+            + "case when f.osCandidates = '[]' then true else false end) from Film f "
             + "order by f.sortTitle, f.id")
     List<NeedRow> findNeedRows();
 
