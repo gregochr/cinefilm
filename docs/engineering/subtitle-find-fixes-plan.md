@@ -202,14 +202,14 @@ The query is run before, and again after the re-judging has finished. Per film i
 A web-searching Claude call per film was tried as a check of the need. Nothing from it is built, and this plan does
 not depend on it.
 
-- **Known answers (62 films: 38 with an `AGREES` forced check, 24 without a forced file).** Opus with web search
+- **Known answers (62 films: 38 whose forced file had agreed with an OpenSubtitles reference, 24 without a forced file).** Opus with web search
   through the Batch API found 29 of the 38 and gave no false "yes", at about 18p a film. Sonnet and Haiku with fewer
   searches found 10 and 12. Sonnet researchers in a Claude Code session, at 5 searches a film, found 20 of the 26 they
   could search fully, again with no false "yes".
 - **The owner's rule for deliberately unsubtitled dialogue (2026-12-04).** Where a film's cinema release left foreign
   lines unsubtitled (Die Hard's German), CineFilm still plays a forced file for them when one exists: "let's play the
   subtitles if we find them. Die Hard is better for having them."
-- **The library (2026-12-04).** A read-only query sorted the 1,080 films: 13 with an `AGREES` check, 19 not made in
+- **The library (2026-12-04).** A read-only query sorted the 1,080 films: 13 whose served forced file has a current `AGREES` row in `forced_subtitle_check`, 19 not made in
   English, 608 English only with no forced file anywhere, 440 others. The first 35 of the 440 (TMDB lists another
   language, OpenSubtitles has no forced file) gave 15 "yes", 11 "unsure" and 9 "no". Every "yes" was foreign dialogue
   left unsubtitled, for which no forced file exists, so under the owner's rule none of them would play differently.
