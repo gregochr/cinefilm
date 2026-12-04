@@ -134,7 +134,8 @@ minute of the film's runtime, and by a sample of their lines. Each film has one 
    edition's runtime for their own rules; those uses are unchanged.
 
    Both rules versions are raised, `DownloadedFit.RULES_VERSION` and `SubtitleCheckBase.RULES_VERSION`, so every
-   stored fit and check is judged again under the new test.
+   stored check, and every fit against stored OpenSubtitles files, is judged again under the new test. Fits against
+   a film's own English track are keyed without a rules version and are not re-run; they must stay that way.
 
    **Settled decisions this narrows** (`forced-subtitles-plan.md`; PR 2 adds a note to each): 34 (at least 300 cues
    is full, in comparisons), 48 (300 lines or more is never made a download), 49 (a promoted reference has fewer than
@@ -158,15 +159,16 @@ PR 1 and PR 2 are released together (no tag between their PRs). Then:
   and Man of Tai Chi (rule 2). The daily budget has room: 6 to 20 of 20 used.
 - **Stay listed with the new reason:** the 5 films in parts (rule 3).
 - **Stay listed as now:** Moana, The Holdovers, 28 Years Later and Willy Wonka, plus the 3 with failed own files.
-- **Judged again:** every stored fit and check, the owner's files' checks included (both rules versions are
-  raised). A verdict may change either way where a long forced file was used as a full reference. An owner's file
+- **Judged again:** every forced-file check, the owner's files' included (`SubtitleCheckBase.RULES_VERSION` is
+  raised), and every fit against stored OpenSubtitles files (`DownloadedFit.RULES_VERSION`). Fits against a film's
+  own English track are not re-run: their key carries no rules version, and the test never reaches them. A verdict may change either way where a long forced file was used as a full reference. An owner's file
   newly judged CHECK becomes due a replacement download, which then plays instead; one newly judged AGREES stops
   being due one. Every film whose verdict changed is listed, with what now plays.
 - **Any newly played download may gain an offset:** the three gained downloads and any replacement are timed like
   any served file, so on a film with its own English track one may gain an automatic offset. The query shows it.
   For The Equalizer 3 the 348-line file stops being a full reference, so its verdicts may change. No file already
-  in use changes offset: OpenSubtitles fits never set one (`SidecarTimingService.shouldApply` applies one only for an
-  `EMBEDDED` reference).
+  in use changes offset: its fit against the film's own track is not re-run, and the OpenSubtitles fits that are
+  re-run never set one (`SidecarTimingService.shouldApply` applies one only for an `EMBEDDED` reference).
 - **Nothing else moves:** apart from the films above, no film gains or loses a forced need, no forced or full
   download in use changes, no owner's file starts or stops playing, and no forced file in use changes offset.
 
