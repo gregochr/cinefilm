@@ -5,8 +5,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import * as stepFile from '../../../frontend/src/player/curveStep.js';
 import {
-  absoluteStretches, collectCurve, CURVE_BINDING, MAX_STEPS, MAX_STRETCHES, parseCall, parseStep, readSteps, renderChart, writeChart, writeCurve,
+  absoluteStretches, collectCurve, CURVE_BINDING, BANK_STATES, MAX_STEPS, MAX_STRETCHES, parseCall, parseStep, readSteps, renderChart, writeChart, writeCurve,
 } from '../../replay/curve.mjs';
 
 const step = (atMs, more = {}) => ({
@@ -17,29 +18,10 @@ const tmp = mkdtempSync(join(tmpdir(), 'curve-test-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe('parseStep and parseCall', () => {
-  test('a whole step is kept as it is, with null ceiling and growth allowed', () => {
-    const whole = step(5000, { stretches: [{ startS: 10, endS: 20 }] });
-    assert.deepEqual(parseStep(whole), whole);
-    const bare = step(0, { ceiling: null, growth: null });
-    assert.deepEqual(parseStep(bare), bare);
-  });
-
-  test('extra fields are dropped; a wrong or missing field makes it no step', () => {
-    assert.deepEqual(parseStep({ ...step(1), extra: 'x' }), step(1));
-    const bad = [
-      null, [], 'x', { ...step(1), atMs: -1 }, { ...step(1), atMs: '1' }, { ...step(1), filmAheadS: NaN },
-      { ...step(1), rung: undefined }, { ...step(1), ceiling: 'x' }, { ...step(1), growth: undefined },
-      { ...step(1), bankState: 'maybe' }, { ...step(1), stretches: null },
-      { ...step(1), stretches: [{ startS: 5, endS: 4 }] }, { ...step(1), stretches: [null] },
-      { ...step(1), stretches: [{ startS: 1 }] },
-    ];
-    for (const b of bad) assert.equal(parseStep(b), null, JSON.stringify(b));
-  });
-
-  test('1,000 stretches are kept, 1,001 make it no step', () => {
-    const many = (n) => Array.from({ length: n }, (_, i) => ({ startS: i, endS: i + 0.5 }));
-    assert.equal(parseStep(step(1, { stretches: many(MAX_STRETCHES) })).stretches.length, MAX_STRETCHES);
-    assert.equal(parseStep(step(1, { stretches: many(MAX_STRETCHES + 1) })), null);
+  test('the step reader and its limits are the very ones in the frontend (curveStep.js)', () => {
+    assert.equal(parseStep, stepFile.parseStep);
+    assert.equal(BANK_STATES, stepFile.BANK_STATES);
+    assert.equal(MAX_STRETCHES, stepFile.MAX_STRETCHES);
   });
 
   test('a call is the step as JSON text; text that is not JSON is no step', () => {

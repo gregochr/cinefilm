@@ -1,0 +1,44 @@
+// The buffer curve's step: its shape and its reader (the replay rig, scripts/replay/curve.mjs, re-exports them). The
+// player emits one per 5 s through `window.__cinefilmCurve(JSON.stringify(step))`.
+//
+// The step, numbers only, never a position:
+//   { atMs, filmAheadS, requiredS, ceiling, rung, bankState, growth, stretches: [{ startS, endS }] }
+//   atMs       milliseconds since playback start
+//   filmAheadS film ahead of the playhead, in seconds
+//   requiredS  R now, in seconds
+//   ceiling    a level index, or null for no ceiling
+//   rung       the level index on screen
+//   bankState  'off' | 'armed' | 'on' | 'turningOff'
+//   growth     net film seconds gained per second at the fetched rung (gained less the second played, so negative
+//              on a poor link and 0 when it just keeps up), or null when the link window is unusable
+//   stretches  the merged stretches ahead, in seconds from now
+// Each stretch's absolute time is atMs / 1000 + startS.
+
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+const finiteOrNull = (v) => v === null || finite(v);
+
+export const BANK_STATES = ['off', 'armed', 'on', 'turningOff'];
+export const MAX_STRETCHES = 1000;
+
+/** The step as kept (only its own fields), or null when it is not a step. */
+export function parseStep(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { atMs, filmAheadS, requiredS, ceiling, rung, bankState, growth, stretches } = value;
+  if (![atMs, filmAheadS, requiredS, rung].every(finite) || atMs < 0) return null;
+  if (!finiteOrNull(ceiling) || !finiteOrNull(growth) || !BANK_STATES.includes(bankState))
+    return null;
+  if (!Array.isArray(stretches) || stretches.length > MAX_STRETCHES) return null;
+  const kept = [];
+  for (const s of stretches) {
+    if (
+      s === null ||
+      typeof s !== 'object' ||
+      !finite(s.startS) ||
+      !finite(s.endS) ||
+      s.endS < s.startS
+    )
+      return null;
+    kept.push({ startS: s.startS, endS: s.endS });
+  }
+  return { atMs, filmAheadS, requiredS, ceiling, rung, bankState, growth, stretches: kept };
+}

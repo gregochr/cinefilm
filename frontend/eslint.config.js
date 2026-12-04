@@ -67,9 +67,9 @@ export default [
         },
         {
           // The two forms that broke the Stryker dry run: an import, or a path string, that climbs out of frontend/.
-          selector: 'Literal[value=/^(\\.\\.\\/)+(backend|docs)\\//]',
+          selector: 'Literal[value=/^((\\.\\.\\/){3,}|(\\.\\.\\/)+(backend|docs|scripts)\\/)/]',
           message:
-            'No relative path out of frontend/ in tests: load the file with readRepoJson (src/test/repoFile.js), or the Stryker run fails (test-standards.md, "A table both suites run").',
+            'No relative path out of frontend/ in tests (three or more ../ from src/<dir>/, or ../ to backend, docs or scripts): load the file with readRepoJson (src/test/repoFile.js), or the Stryker run fails (test-standards.md, "A table both suites run").',
         },
         {
           selector:

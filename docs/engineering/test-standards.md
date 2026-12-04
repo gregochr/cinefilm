@@ -235,7 +235,7 @@ do not hand-write a second whole payload.
 the backend reads the same file, so a rule cannot drift). Load it with `readRepoJson('<path from the repo root>')`
 from `src/test/repoFile.js`, never with a relative import or `process.cwd()`: Stryker runs the suite from a copy of
 `frontend/`, where those lead nowhere and the weekly run fails before it tests a mutant (`dev-and-testing.md`
-"Mutation testing"). ESLint fails a `../…/backend/` or `../…/docs/` path in a test or a `src/test/` helper.
+"Mutation testing"). ESLint fails, in a test or a `src/test/` helper, any path that climbs three or more `../` (out of `frontend/` from `src/<dir>/`) or goes `../` to `backend/`, `docs/` or `scripts/`. A shape both sides need lives in `frontend/src` (the curve step's reader is `src/player/curveStep.js`, which the replay script imports).
 
 **A wall-clock budget widens under Stryker.** Its instrumentation slows hot loops many times over and its dry run fails
 on any failing test, so a test with a time bound reads `process.env.STRYKER_MUTATOR_WORKER` (set only in Stryker's
