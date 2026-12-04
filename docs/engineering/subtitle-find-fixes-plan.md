@@ -82,8 +82,10 @@ minute of the film's runtime, and by a sample of their lines. Each film has one 
    foreign-language rule "so a real forced file or track still wins". The owner's own file and an embedded forced
    track still win. An OpenSubtitles "forced" file for a foreign-language film was full subtitles in every case seen
    (Oldboy 1,008–1,035 lines, The Girl Who Played with Fire 870–885, The Way of the Dragon 490–663), and the UK
-   theatrical experience gives such a film full subtitles. PR 1 updates that plan's rule table (rows 4 and 6) and adds
-   a note to decision 69.
+   theatrical experience gives such a film full subtitles. PR 1 reorders that plan's rule table: rows 4 to 6 become
+   "original language known and not `en`" (old row 6), then the OpenSubtitles count (old row 4), then "TMDB not asked
+   yet" (old row 5), so a film with no languages still reaches the count before `UNKNOWN`. It adds a note to decision
+   69 and points decision 63's "Rule 6" at the new row number.
 2. **One test for "forced-sized".** A file of under 300 lines is forced-sized, as now. A file of 300 lines or more
    is forced-sized only when all three hold:
    - the film's original language is English (so no foreign-language film's sparse full subtitles are affected: The
@@ -118,6 +120,17 @@ minute of the film's runtime, and by a sample of their lines. Each film has one 
      the facts and apply the test to the forced kind only;
    - the owner's own files in `ForcedChoice`: a failed own file of 300 lines or more is still dropped.
 
+   **`DownloadedFit`'s 600-line guard stays.** `FORCED_SIZED_REFERENCE_LINES` (600) protects a fit against a
+   reference of 300 to 599 lines that may be a mislabelled forced file. Under this test a long forced file that is
+   forced-sized is no longer a full reference at all, so it never reaches that guard; the guard still covers the rest.
+   PR 2b keeps the constant and its use in `looksFull`, and rewrites its Javadoc, whose example (The Equalizer 3's 348
+   lines) becomes a forced-sized file. The constant's name is older than this plan's term and keeps its meaning: a
+   reference size, not this test.
+
+   **Which runtime.** The test always uses the longest edition's runtime, from the film's facts, so a file is judged
+   the same for every edition. `TimingReferenceRule.qualifies` and its stored-reference check already take an
+   edition's runtime for their own rules; those uses are unchanged.
+
    Both rules versions are raised, `DownloadedFit.RULES_VERSION` and `SubtitleCheckBase.RULES_VERSION`, so every
    stored fit and check is judged again under the new test.
 
@@ -144,12 +157,13 @@ PR 1 and PR 2 are released together (no tag between their PRs). Then:
 - **Stay listed with the new reason:** the 5 films in parts (rule 3).
 - **Stay listed as now:** Moana, The Holdovers, 28 Years Later and Willy Wonka, plus the 3 with failed own files.
 - **Judged again:** every stored fit and check, the owner's files' checks included (both rules versions are
-  raised). An owner's file that agreed only against a long forced file taken for full subtitles may now be judged
-  CHECK and replaced; any such film is listed. For The Equalizer 3 the 348-line
-  file stops being a full reference, so its verdicts, and the automatic offset of its forced file, may change; the
-  file in use does not.
-- **Nothing else moves:** no other film gains or loses a forced need, no forced or full download in use changes, no
-  owner's file starts or stops playing, and no forced file's offset changes except where a verdict changed.
+  raised). A verdict may change either way where a long forced file was used as a full reference. An owner's file
+  newly judged CHECK becomes due a replacement download, which then plays instead; one newly judged AGREES stops
+  being due one. Every film whose verdict changed is listed, with what now plays. For The Equalizer 3 the 348-line
+  file stops being a full reference, so its verdicts may change. No offset changes: OpenSubtitles fits never set an
+  offset (`SidecarTimingService.shouldApply` applies one only for an `EMBEDDED` reference).
+- **Nothing else moves:** apart from the films above, no film gains or loses a forced need, no forced or full
+  download in use changes, no owner's file starts or stops playing, and no forced file's offset changes.
 
 The query is run before, and again after the re-judging has finished. Per film it records:
 - the forced need and its reason;
@@ -159,18 +173,21 @@ The query is run before, and again after the re-judging has finished. Per film i
 ## Build (each PR at most 1,500 changed lines; split in the brief if estimated over 1,200)
 
 1. **Need order and the parts reason.** Backend `ForcedNeed`, the forced-need DTO and service, the Admin row's
-   copy, and the rule-table note in `forced-subtitles-plan.md`. Estimate about 400 lines. Tests:
+   copy, the rule-table reorder and notes in `forced-subtitles-plan.md`, and the API contract in `foundation-plan.md`
+   (the `FilmNeedDto` field list gains the parts flag, and the stated need order changes). Estimate about 400 lines.
+   Tests:
    - each order case, including a foreign-language film with an OpenSubtitles count, and a film with no languages;
    - the multi-part flag, set only when the count is above 0 and no single-file candidate is stored;
    - the frontend test for the new copy.
-2. **The forced-sized test.** None of the sites has the film's runtime or languages today. They pass through
+2. **The forced-sized test.** None of the sites has the film's languages or the longest edition's runtime today
+   (`TimingReferenceRule` has one edition's). They pass through
    `ForcedResolver`, `ForcedDownloadService`, `SidecarTimingService`, `TimingReferenceService` and
    `TimingReferenceFetch`, and `SubtitleComparison.compare` is passed as a function into `RateComparison.judge`. So
    PR 2 is split:
    - **2a: the helper and the forced download side.**
      - A pure helper takes the cue count and a small record of the film's facts: the longest edition's runtime, the
        original language and the spoken languages. It is built once per film by the caller.
-     - It is used in `DownloadPlan` (forced kind), `ForcedDownloadService` and `ForcedDownloadRefresher` (with
+     - It is used in `DownloadPlan.promotable` (forced kind), `ForcedDownloadService` and `ForcedDownloadRefresher` (with
        `DueDownload` or a small carrier holding the facts). The full kind keeps its fact-free overload for
        `FullFitProbe`.
      - Tests: the boundary cases (299/300 lines; 4.5 and 4.6 a minute; English only; foreign original; no runtime; no
@@ -178,8 +195,11 @@ The query is run before, and again after the re-judging has finished. Per film i
      - Estimate about 1,000 lines.
    - **2b: the timing sites and the rules version.**
      - The same facts are passed to `TimingReferenceRule`, `TimingReferenceService`, `SidecarTimingService`,
-       `TimingReferenceFetch`, `SubtitleComparison`, `ReferenceWalk`, `DownloadedFit` and `SidecarCheckRefresher`, and
-       both rules versions are raised. The notes on decisions 34, 48 and 49 and the full-download rules go in here.
+       `TimingReferenceFetch`, `SubtitleComparison`, `ReferenceWalk`, `DownloadedFit` and `SidecarCheckRefresher`; into
+       `DownloadPlan.promotion`'s comparison (the function it passes to `RateComparison.judge`); and into the `FitJob`
+       that `SidecarTimingRefresher` hands to `DownloadedFit.choose`. Both rules versions are raised. The notes on
+       decisions 34, 48 and 49 and the full-download rules go in here, and `foundation-plan.md`'s statement of the
+       300-line and 600-line alignment rules gains "unless the file is forced-sized".
      - Tests: a Godfather-like case (two forced-sized siblings of 300+ lines: neither is a full reference), and the
        Equalizer-like case.
      - Estimate about 1,300 lines, so the brief splits it in two (comparison and check sites first, then the timing
