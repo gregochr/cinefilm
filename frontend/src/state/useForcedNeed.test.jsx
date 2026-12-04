@@ -168,17 +168,17 @@ describe('useForcedNeed', () => {
     let b;
     act(() => {
       a = result.current.choose(2, 'NOT_NEEDED');
-      b = result.current.choose(3, 'NOT_NEEDED');
+      b = result.current.choose(90, 'NOT_NEEDED');
     });
-    expect(result.current.saving).toEqual({ 2: true, 3: true });
+    expect(result.current.saving).toEqual({ 2: true, 90: true });
     expect(puts).toHaveLength(2); // another film's click goes straight through
     await act(async () => {
       puts[0].resolve(answered(2, 'NOT_NEEDED'));
-      puts[1].resolve(answered(3, 'NOT_NEEDED'));
+      puts[1].resolve(answered(90, 'NOT_NEEDED'));
       await Promise.all([a, b]);
     });
     expect(rowOf(result, 2).ownerChoice).toBe('NOT_NEEDED');
-    expect(rowOf(result, 3).ownerChoice).toBe('NOT_NEEDED');
+    expect(rowOf(result, 90).ownerChoice).toBe('NOT_NEEDED');
   });
 
   it('keeps the row and says a scan is running for a 409, then clears the message on the next click', async () => {

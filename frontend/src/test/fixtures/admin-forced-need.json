@@ -37,9 +37,9 @@
       "openSubtitlesOnlyInParts": false
     },
     {
-      "filmId": 3,
-      "title": "Dances with Wolves",
-      "year": 1990,
+      "filmId": 90,
+      "title": "Subtitle film 8",
+      "year": 2008,
       "need": "NEEDED",
       "reason": "OPENSUBTITLES",
       "ownerChoice": null,
@@ -50,7 +50,7 @@
       "openSubtitlesSearchedAt": "2026-11-12T06:00:00Z",
       "unresolved": false,
       "beingChecked": true,
-      "editionId": 31,
+      "editionId": 901,
       "editionName": null,
       "openSubtitlesOnlyInParts": false
     },

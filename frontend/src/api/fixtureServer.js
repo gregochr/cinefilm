@@ -591,7 +591,7 @@ const NOT_IN_PLAY = { unresolved: false, beingChecked: false };
 const FORCED_IF_NEEDED = {
   1: { unresolved: true, beingChecked: false, editionId: 11 },
   2: { unresolved: true, beingChecked: false, editionId: 101 },
-  3: { unresolved: false, beingChecked: true, editionId: 31 },
+  90: { unresolved: false, beingChecked: true, editionId: 901 },
   4: NOT_IN_PLAY,
   5: { unresolved: false, beingChecked: true, editionId: 51 },
   6: { unresolved: true, beingChecked: false, editionId: 61 },
