@@ -234,12 +234,30 @@ describe('re-banking one rung up', () => {
   });
 
   describe('the fragments', () => {
-    it('says no when a fragment past the start is at another rung', () => {
+    it('says no when a fragment past the start is above the level hls.js fetches', () => {
+      const env = world(plain);
+      ready(env, 0); // hls.js fetches level 1
+      env.hls.fragBuffered({ sn: 40, start: 400, duration: 10, level: 2, type: 'main' });
+      env.tick();
+      expect(env.flushes).toHaveLength(0);
+    });
+
+    it('goes on when a fragment past the start is already at the level hls.js fetches', () => {
       const env = world(plain);
       ready(env, 0);
       env.hls.fragBuffered({ sn: 40, start: 400, duration: 10, level: 1, type: 'main' });
       env.tick();
-      expect(env.flushes).toHaveLength(0);
+      expect(env.flushes).toHaveLength(1);
+      expect(env.flushes[0].data.startOffset).toBe(300);
+    });
+
+    it('cuts at the first fragment below the level hls.js fetches, film at that level before it staying', () => {
+      const env = world(plain);
+      ready(env, 0);
+      env.hls.fragBuffered({ sn: 30, start: 300, duration: 10, level: 1, type: 'main' });
+      expect(env.flushes).toHaveLength(1); // each FRAG_BUFFERED decides
+      expect(env.flushes[0].data.startOffset).toBe(310);
+      expect(env.flushes[0].floor).toBe(1_000_000);
     });
 
     it('ignores init segments and other tracks', () => {
@@ -642,6 +660,40 @@ describe('the re-bank waits for hls.js to be fetching the new rung', () => {
     fail503(env.hls, newFirst);
     env.tick();
     expect(env.flushes).toHaveLength(0);
+  });
+});
+
+describe('a patch re-banked at the level hls.js is back on', () => {
+  it('flushes from the patch’s first fragment, the floor up first, after the dip and the recovery', () => {
+    const env = world(plain);
+    env.hls.manifest(env.hls.levels, 1);
+    env.hls.fetchLevel(1);
+    for (let i = 0; i < 3; i += 1) env.hls.fragLoaded(stats(FAST));
+    // The film banked before the dip: level 1 up to 400 s.
+    for (let s = 0; s < 400; s += 10) {
+      env.setAhead(Math.min(s + 10, 460));
+      env.hls.fragBuffered({ sn: s / 10, start: s, duration: 10, level: 1, type: 'main' });
+    }
+    env.hls.fetchLevel(0); // LEVEL_SWITCHING down: the dip
+    for (let s = 400; s < 430; s += 10) {
+      env.setAhead(Math.min(s + 10, 460));
+      env.hls.fragBuffered({ sn: s / 10, start: s, duration: 10, level: 0, type: 'main' });
+    }
+    env.hls.fetchLevel(1); // LEVEL_SWITCHING up: the link is back
+    for (let s = 430; s < 480; s += 10) {
+      env.setAhead(Math.min(s + 10, 460));
+      env.hls.fragBuffered({ sn: s / 10, start: s, duration: 10, level: 1, type: 'main' });
+    }
+    env.setAhead(480);
+    recover(env); // fast rates, the cap climbed again, the quiet time past
+    env.tick();
+    expect(env.flushes).toEqual([
+      {
+        event: FakeHls.Events.BUFFER_FLUSHING,
+        data: { startOffset: 400, endOffset: Infinity, type: null },
+        floor: 1_000_000, // T is level 1, the floor was up before the flush
+      },
+    ]);
   });
 });
 

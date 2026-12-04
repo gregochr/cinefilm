@@ -29,10 +29,15 @@ const frags = (level, offset = 0) =>
     level,
   }));
 
+// Fragments at `level` with the ones `isLow` picks at `low`. A grid at `offset` puts a start 0.1 s short of a boundary.
+const patched = (level, isLow, low = 0, offset = 0) =>
+  frags(level, offset).map((f) => (isLow(f.start) ? { ...f, level: low } : f));
+const NEED_480 = 3984; // 3 x the 480p level's peak, kbit/s
+
 const base = {
   levels,
   applied: 2,
-  fetched: 2, // hls.js is already fetching at or above every rung these tests re-bank to
+  fetched: 1, // T: the level hls.js is fetching, the one every re-bank here goes to unless a test says otherwise
   banked: frags(0),
   playhead: 0,
   aheadS: 480,
@@ -55,7 +60,7 @@ describe('rebankDecision', () => {
     expect(REBANK_MIN_RATES).toBe(3);
   });
 
-  it('goes one rung up from the first fragment 300 s ahead', () => {
+  it('goes to the level hls.js fetches, from the first fragment 300 s ahead', () => {
     expect(decide()).toEqual({ level: 1, from: 300 });
   });
 
@@ -66,42 +71,104 @@ describe('rebankDecision', () => {
     expect(decide({ aheadS })).toEqual(expected);
   });
 
-  describe('the film kept in front of the playhead', () => {
-    it('starts at a fragment that begins 300 s ahead', () => {
-      expect(decide({ banked: frags(0) }).from).toBe(300);
+  describe('the patch: the first fragment below T at or after playhead + 300 s', () => {
+    it.each([
+      ['a fragment starting 0.1 s inside 300 s does not', 299.9, null],
+      ['a fragment starting exactly at 300 s does', 300, { level: 1, from: 300 }],
+    ])('%s', (_name, start, expected) => {
+      const banked = patched(1, (s) => s === start, 0, start === 300 ? 0 : 9.9);
+      expect(decide({ banked })).toEqual(expected);
     });
 
-    it('skips a fragment that begins 0.1 s short of 300 s ahead', () => {
-      // Starts at 9.9, 19.9 ... 299.9, 309.9: the fragment at 299.9 is inside the kept film.
-      expect(decide({ banked: frags(0, 9.9) }).from).toBe(309.9);
+    it('starts a patch that straddles 300 s at its first fragment past 300 s', () => {
+      // Starts 9.9 ... 299.9, 309.9: the low fragments at 289.9 and 299.9 are in the kept film.
+      const banked = patched(1, (s) => s >= 289.9 && s <= 319.9, 0, 9.9);
+      expect(decide({ banked })).toEqual({ level: 1, from: 309.9 });
     });
 
-    it('never starts mid-fragment: the start is the next fragment start after playhead + 300', () => {
-      expect(decide({ playhead: 5.5 }).from).toBe(310);
+    it('takes the start from the playhead plus 300 s, not from 300 s', () => {
+      const banked = patched(1, (s) => s >= 300 && s < 320);
+      expect(decide({ banked, playhead: 5.5 })).toEqual({ level: 1, from: 310 });
     });
 
     it('does nothing when no fragment begins 300 s ahead', () => {
       expect(decide({ banked: frags(0).slice(0, 30) })).toBeNull();
     });
-  });
 
-  describe('every fragment past the start is at one rung', () => {
-    it('says no when one fragment past the start is at another rung', () => {
-      const banked = frags(0).map((f) => (f.start === 400 ? { ...f, level: 1 } : f));
+    it('does nothing for a bank wholly at T', () => {
+      expect(decide({ banked: frags(1) })).toBeNull();
+    });
+
+    it('does nothing when the only fragments below T are in the kept film', () => {
+      expect(decide({ banked: patched(1, (s) => s < 300) })).toBeNull();
+    });
+
+    it('leaves film at T or above between the kept film and the patch, and is not blocked by it', () => {
+      const banked = patched(1, (s) => s >= 300 && s < 340, 2).map((f) =>
+        f.start >= 340 && f.start < 360 ? { ...f, level: 0 } : f,
+      );
+      expect(decide({ banked })).toEqual({ level: 1, from: 340 });
+    });
+
+    it('is the earliest low fragment when the fragments are out of start order', () => {
+      const banked = patched(1, (s) => s >= 380 && s < 400).reverse();
+      expect(decide({ banked })).toEqual({ level: 1, from: 380 });
+    });
+
+    it('is the first fragment below T wherever the lowest rung sits in a mixed patch', () => {
+      const high = { fetched: 2, headroom: [NEED_480, NEED_480, NEED_480] };
+      const lowAfter = frags(2).map((f) =>
+        f.start === 360 ? { ...f, level: 1 } : f.start === 370 ? { ...f, level: 0 } : f,
+      );
+      expect(decide({ banked: lowAfter, ...high })).toEqual({ level: 2, from: 360 });
+      const lowBefore = frags(2).map((f) =>
+        f.start === 360 ? { ...f, level: 0 } : f.start === 370 ? { ...f, level: 1 } : f,
+      );
+      expect(decide({ banked: lowBefore, ...high })).toEqual({ level: 2, from: 360 });
+    });
+
+    it('says no when a fragment after the start is above T', () => {
+      const banked = patched(1, (s) => s >= 300 && s < 320).map((f) =>
+        f.start === 450 ? { ...f, level: 2 } : f,
+      );
       expect(decide({ banked })).toBeNull();
     });
 
-    it('does not mind another rung in the kept film in front of the start', () => {
-      const banked = frags(0).map((f) => (f.start < 300 ? { ...f, level: 1 } : f));
+    it('does not mind film above T in the kept film in front of the patch', () => {
+      const banked = patched(1, (s) => s >= 300 && s < 320).map((f) =>
+        f.start < 300 ? { ...f, level: 2 } : f,
+      );
       expect(decide({ banked })).toEqual({ level: 1, from: 300 });
     });
+  });
 
-    it('takes the rung after the one banked, whichever it is', () => {
-      expect(decide({ banked: frags(1) })).toBeNull(); // 480p would need 3 x 1,328 kbit/s
-      expect(decide({ banked: frags(1), headroom: [3984, 3984, 3984] })).toEqual({
-        level: 2,
-        from: 300,
-      });
+  describe('straight to T', () => {
+    const high = { applied: 2, headroom: [NEED_480, NEED_480, NEED_480] };
+    // A 240p patch from 300 s, 480p after it to the end.
+    const behind = patched(2, (s) => s >= 300 && s < 340);
+
+    it('goes to 480p, not one rung up, when hls.js is back on 480p', () => {
+      expect(decide({ banked: behind, fetched: 2, ...high })).toEqual({ level: 2, from: 300 });
+    });
+
+    it('says no when hls.js is on 360p: the 480p after the patch is above T', () => {
+      expect(decide({ banked: behind, fetched: 1, ...high })).toBeNull();
+    });
+  });
+
+  describe('where the cut falls', () => {
+    it.each([
+      [459.9, { level: 1, from: 459.9 }],
+      [460, null],
+    ])('is under 460 s ahead of the playhead: the patch starts %f s ahead', (start, expected) => {
+      const banked = patched(1, (s) => s === start, 0, start === 460 ? 0 : 9.9);
+      expect(decide({ banked })).toEqual(expected);
+    });
+
+    it('counts from the playhead', () => {
+      const banked = patched(1, (s) => s === 480);
+      expect(decide({ banked, playhead: 20 })).toBeNull(); // 460 s exactly
+      expect(decide({ banked, playhead: 20.5 })).toEqual({ level: 1, from: 480 }); // 459.5 s
     });
   });
 
@@ -114,57 +181,62 @@ describe('rebankDecision', () => {
   });
 
   describe('never above 480p', () => {
-    it('says no when the next rung is above the 480p level', () => {
+    it('says no when T is above the 480p level', () => {
       const banked = frags(2);
-      // hls.js is already on the next rung (3), so only the 480p limit can refuse.
+      // hls.js is on rung 3 and the cap allows it, so only the 480p limit can refuse.
       const high = { applied: 3, fetched: 3, headroom: [20_000, 20_000, 20_000] };
       expect(decide({ banked, ...high })).toBeNull();
+    });
+
+    it('allows T at the 480p level', () => {
+      const high = { applied: 2, fetched: 2, headroom: [NEED_480, NEED_480, NEED_480] };
+      expect(decide({ banked: frags(1), ...high })).toEqual({ level: 2, from: 300 });
     });
 
     it('stops at the 360p level of a ladder with no 480p rung', () => {
       const ladder = [levels[0], levels[1], levels[3]];
       const high = { headroom: [20_000, 20_000, 20_000], applied: 2 };
-      expect(decide({ levels: ladder, banked: frags(0), ...high })).toEqual({
+      expect(decide({ levels: ladder, banked: frags(0), fetched: 1, ...high })).toEqual({
         level: 1,
         from: 300,
       });
-      expect(decide({ levels: ladder, banked: frags(1), ...high })).toBeNull();
+      expect(decide({ levels: ladder, banked: frags(1), fetched: 2, ...high })).toBeNull();
     });
 
-    it('says no when there is no rung above', () => {
-      const ladder = [levels[0]];
-      expect(decide({ levels: ladder, applied: 1 })).toBeNull();
+    it('says no when hls.js is on a level past the end of the ladder', () => {
+      const high = { applied: 4, fetched: 4, headroom: [20_000, 20_000, 20_000] };
+      expect(decide({ banked: frags(0), ...high })).toBeNull();
     });
   });
 
   describe('the cap Auto is under', () => {
-    it('must already allow the next rung', () => {
-      expect(decide({ applied: 0 })).toBeNull();
-      expect(decide({ applied: 1 })).toEqual({ level: 1, from: 300 });
+    it.each([
+      [0, null],
+      [1, { level: 1, from: 300 }],
+      [2, { level: 1, from: 300 }],
+    ])('must allow T: the cap is %i', (applied, expected) => {
+      expect(decide({ applied })).toEqual(expected);
     });
 
-    it('counts as the lowest level before it is known', () => {
+    it('says no when the cap is not known', () => {
       expect(decide({ applied: null })).toBeNull();
     });
   });
 
-  describe('the level hls.js is fetching', () => {
-    // The banked rung is 0, so the new rung is 1.
-    it.each([
-      ['not known yet (null)', null, null],
-      ['one below the new rung', 0, null],
-      ['the new rung', 1, { level: 1, from: 300 }],
-      ['above the new rung', 2, { level: 1, from: 300 }],
-    ])('is %s', (_name, fetched, expected) => {
-      expect(decide({ fetched })).toEqual(expected);
+  describe('the level hls.js is fetching (T)', () => {
+    it('says no when it is not known yet (null)', () => {
+      expect(decide({ fetched: null })).toBeNull();
     });
 
-    it('is read against whichever rung is banked: banked at 1, the next rung is 2', () => {
-      expect(decide({ banked: frags(1), headroom: [3984, 3984, 3984], fetched: 1 })).toBeNull();
-      expect(decide({ banked: frags(1), headroom: [3984, 3984, 3984], fetched: 2 })).toEqual({
-        level: 2,
-        from: 300,
-      });
+    it('says no when it is the lowest level: nothing is below it', () => {
+      expect(decide({ fetched: 0 })).toBeNull();
+    });
+
+    it('is the level asked for, whichever it is: 480p needs 3 x its peak', () => {
+      const banked = frags(1);
+      const high = { applied: 2, headroom: [NEED_480, NEED_480, NEED_480] };
+      expect(decide({ banked, fetched: 2, ...high })).toEqual({ level: 2, from: 300 });
+      expect(decide({ banked, fetched: 1, ...high })).toBeNull(); // nothing below 360p in the bank
     });
   });
 
@@ -172,8 +244,18 @@ describe('rebankDecision', () => {
     it.each([
       [NEED_360 - 0.01, null],
       [NEED_360, { level: 1, from: 300 }],
-    ])('needs 3 x the next rung’s peak: the lower middle is %f kbit/s', (kbps, expected) => {
+    ])('needs 3 x T’s peak: the lower middle is %f kbit/s', (kbps, expected) => {
       expect(decide({ headroom: [kbps, kbps, kbps] })).toEqual(expected);
+    });
+
+    it('reads T’s peak, not the patch’s', () => {
+      const need = [NEED_480 - 0.01, NEED_480 - 0.01, NEED_480 - 0.01];
+      const high = { applied: 2, fetched: 2, banked: patched(2, (s) => s === 300) };
+      expect(decide({ ...high, headroom: need })).toBeNull();
+      expect(decide({ ...high, headroom: [NEED_480, NEED_480, NEED_480] })).toEqual({
+        level: 2,
+        from: 300,
+      });
     });
 
     it('reads the peak (maxBitrate) of the rung when the level has one', () => {
@@ -218,17 +300,27 @@ describe('rebankDecision', () => {
   });
 });
 
-describe('the floor hold’s tier at the new rung (hold-480p-plan.md)', () => {
-  it('refuses when the new rung’s tier is not engaged, though the headroom passes', () => {
+describe('the floor hold’s tier at T (hold-480p-plan.md)', () => {
+  it('refuses when T’s tier is not engaged, though the headroom passes', () => {
     const tierEngaged = vi.fn(() => false);
     expect(decide({ tierEngaged })).toBeNull();
     expect(tierEngaged).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it('goes ahead when the new rung’s tier is engaged', () => {
+  it('goes ahead when T’s tier is engaged', () => {
     const tierEngaged = vi.fn(() => true);
     expect(decide({ tierEngaged })).toEqual({ level: 1, from: 300 });
     expect(tierEngaged).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('is asked about T, not the rung after the patch’s', () => {
+    const tierEngaged = vi.fn(() => true);
+    const high = { fetched: 2, applied: 2, headroom: [NEED_480, NEED_480, NEED_480] };
+    expect(decide({ tierEngaged, banked: patched(2, (s) => s === 300), ...high })).toEqual({
+      level: 2,
+      from: 300,
+    });
+    expect(tierEngaged).toHaveBeenCalledExactlyOnceWith(2);
   });
 
   it('has no such condition when none is given', () => {
@@ -249,10 +341,17 @@ describe('the floor hold’s tier at the new rung (hold-480p-plan.md)', () => {
 });
 
 describe('the buffer curve’s safety (buffer-curve-plan.md, decision 8)', () => {
-  it('refuses when the new rung is not safe, and asks about that rung from the film that stays', () => {
+  it('refuses when T is not safe, and asks about T from the film that stays', () => {
     const curveSafe = vi.fn(() => false);
     expect(decide({ curveSafe })).toBeNull();
     expect(curveSafe).toHaveBeenCalledExactlyOnceWith(1, REBANK_KEEP_S);
+  });
+
+  it('is asked about T, not the rung after the patch’s', () => {
+    const curveSafe = vi.fn(() => true);
+    const high = { fetched: 2, applied: 2, headroom: [NEED_480, NEED_480, NEED_480] };
+    decide({ curveSafe, banked: patched(2, (s) => s === 300), ...high });
+    expect(curveSafe).toHaveBeenCalledExactlyOnceWith(2, REBANK_KEEP_S);
   });
 
   it('goes ahead when it is safe', () => {
