@@ -2,6 +2,9 @@
 
 Status: plan, 2026-11-26, written at the owner's request ("Yes, find first"). The causes below were proved first on the
 production database (read-only queries the owner ran, 2026-11-26).
+Held on 2026-11-26 while a per-film Claude check of the need was tried. Resumed unchanged on 2026-12-04, when that
+check was paused ("Need from the web: tried and paused" below). No subtitle code has changed on `main` since the data
+was taken.
 
 ## Why
 
@@ -188,9 +191,29 @@ The query is run before, and again after the re-judging has finished. Per film i
 ## Decisions taken in this plan
 
 1. **The narrowest rules that get every film in the data right.** Moana is the one the data cannot settle, so it is
-   left to the owner. A web-aware Claude call per unsettled film is the owner's plan B (2026-11-26: "spending 5p on a
-   claude api call … seems worthwhile"), planned after this, proved first on films with known answers.
+   left to the owner. A web-aware Claude call per film was tried as plan B and paused (next section).
 2. **No owner taps added.** The owner's existing "No foreign scenes" stays the only control.
 3. **Decision 69 is narrowed** (rule 1): an OpenSubtitles file no longer outranks "not made in English".
 4. **No joining of multi-part files.** There is no safe join point; it is named, not guessed.
 5. **No Plex input** (`no-plex-baselines`).
+
+## Need from the web: tried and paused (2026-11-26 to 2026-12-04)
+
+A web-searching Claude call per film was tried as a check of the need. Nothing from it is built, and this plan does
+not depend on it.
+
+- **Known answers (62 films: 38 with an `AGREES` forced check, 24 without a forced file).** Opus with web search
+  through the Batch API found 29 of the 38 and gave no false "yes", at about 18p a film. Sonnet and Haiku with fewer
+  searches found 10 and 12. Sonnet researchers in a Claude Code session, at 5 searches a film, found 20 of the 26 they
+  could search fully, again with no false "yes".
+- **The owner's rule for deliberately unsubtitled dialogue (2026-12-04).** Where a film's cinema release left foreign
+  lines unsubtitled (Die Hard's German), CineFilm still plays a forced file for them when one exists: "let's play the
+  subtitles if we find them. Die Hard is better for having them."
+- **The library (2026-12-04).** A read-only query sorted the 1,080 films: 13 with an `AGREES` check, 19 not made in
+  English, 608 English only with no forced file anywhere, 440 others. The first 35 of the 440 (TMDB lists another
+  language, OpenSubtitles has no forced file) gave 15 "yes", 11 "unsure" and 9 "no". Every "yes" was foreign dialogue
+  left unsubtitled, for which no forced file exists, so under the owner's rule none of them would play differently.
+- **Paused (owner, 2026-12-04: "Yes, pause it").** With the owner's rule, the need mostly settles itself: a film
+  plays a forced file when it has foreign dialogue and a genuine file exists. The open problems are whether a file is
+  genuine (this plan) and whether it lines up (`subtitle-drift-check-plan.md` and the timing work after it). A
+  per-film call may come back for films added later, or aimed only at films that play a forced file.
