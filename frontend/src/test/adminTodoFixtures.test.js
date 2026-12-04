@@ -128,7 +128,9 @@ describe('the Admin To do fixtures', () => {
 
     it('has a row in each state, and being checked means files are online', () => {
       expect(rows.filter((r) => r.unresolved).map((r) => r.title)).toEqual(['Taken']);
-      expect(rows.filter((r) => r.beingChecked).map((r) => r.title)).toEqual(['Das Boot']);
+      expect(rows.filter((r) => r.beingChecked).map((r) => r.title)).toEqual([
+        'Dances with Wolves',
+      ]);
       expect(rows.filter((r) => r.need === 'NEEDED' && r.hasForcedSubtitle)).toHaveLength(1);
       for (const row of rows.filter((r) => r.beingChecked)) {
         expect(row.openSubtitlesForcedCount).toBeGreaterThan(0);

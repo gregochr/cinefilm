@@ -978,7 +978,8 @@ downloads, 5e finishes Admin. Migrations take the **next free number at build ti
   - every edition's audio is labelled English → `NOT_NEEDED` (`ENGLISH_AUDIO`: a dub, or an English co-production
     such as *Léon*);
   - otherwise → `UNSURE` (`UNLABELLED_AUDIO`), and the owner taps.
-- **Rule 4 of `ForcedNeed` is not changed** (decision 63).
+- **Rule 4 of `ForcedNeed` is not changed** by this phase (decision 63); from 2026-12-04 it outranks the OpenSubtitles
+  count (`subtitle-find-fixes-plan.md` rule 1).
 - **API** mirrors the forced-need routes and DTOs (`ForcedNeedController`, `ForcedNeedDtos`):
   - `GET /api/admin/subtitles/full-need`: films with a non-English original language, or an owner choice. Each with
     the need, the reason, its editions' audio labels and the owner's choice.
@@ -1094,6 +1095,8 @@ links to each film's rows.
     English. Alternative: guess `NEEDED` for unlabelled audio (that downloads for English dubs).
 63. **Rule 4 of forced need is left alone.** Full subtitles include the foreign film's forced lines. Alternative:
     mark foreign films `NOT_NEEDED` for forced. That would hide a real forced file the owner may have.
+    **Note (2026-12-04):** the rule's content is unchanged, but it now outranks the OpenSubtitles count (see
+    `subtitle-find-fixes-plan.md` rule 1); the owner's choice, own file and embedded track still win.
 64. **One table with a `kind` column.** Repository methods take the kind explicitly, blocks and ledger are per kind,
     and a test proves a `FULL` row is invisible to the forced paths. Alternative: a separate `full_subtitle` table.
     That is safer by construction, but duplicates the check, timing, download and Admin code.
