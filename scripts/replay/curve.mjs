@@ -3,47 +3,19 @@
 // `onCurve`); the driver binds that name on the page, collects the steps and writes them to `curve.jsonl`;
 // `analyse.mjs` draws `chart.html` from that file. A player that never emits a step leaves no file and no error.
 //
-// The step, numbers only, never a position:
-//   { atMs, filmAheadS, requiredS, ceiling, rung, bankState, growth, stretches: [{ startS, endS }] }
-//   atMs       milliseconds since playback start
-//   filmAheadS film ahead of the playhead, in seconds
-//   requiredS  R now, in seconds
-//   ceiling    a level index, or null for no ceiling
-//   rung       the level index on screen
-//   bankState  'off' | 'armed' | 'on' | 'turningOff'
-//   growth     net film seconds gained per second at the fetched rung (gained less the second played, so negative
-//              on a poor link and 0 when it just keeps up), or null when the link window is unusable
-//   stretches  the merged stretches ahead, in seconds from now
-// Each stretch's absolute time is atMs / 1000 + startS.
+// The step's shape and reader live in frontend/src/player/curveStep.js (the engine that emits it is there too).
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { BANK_STATES, MAX_STRETCHES, parseStep } from '../../frontend/src/player/curveStep.js';
+
+export { BANK_STATES, MAX_STRETCHES, parseStep };
 
 /** The page binding the player calls. */
 export const CURVE_BINDING = '__cinefilmCurve';
 export const CURVE_FILE = 'curve.jsonl';
 export const CHART_FILE = 'chart.html';
-export const BANK_STATES = ['off', 'armed', 'on', 'turningOff'];
 // A run of hours at one step per 5 s is under 10,000 steps: more is a runaway page, and is not kept.
 export const MAX_STEPS = 100000;
-export const MAX_STRETCHES = 1000;
-
-const finite = (v) => typeof v === 'number' && Number.isFinite(v);
-const finiteOrNull = (v) => v === null || finite(v);
-
-/** The step as kept (only its own fields), or null when it is not a step. */
-export function parseStep(value) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-  const { atMs, filmAheadS, requiredS, ceiling, rung, bankState, growth, stretches } = value;
-  if (![atMs, filmAheadS, requiredS, rung].every(finite) || atMs < 0) return null;
-  if (!finiteOrNull(ceiling) || !finiteOrNull(growth) || !BANK_STATES.includes(bankState)) return null;
-  if (!Array.isArray(stretches) || stretches.length > MAX_STRETCHES) return null;
-  const kept = [];
-  for (const s of stretches) {
-    if (s === null || typeof s !== 'object' || !finite(s.startS) || !finite(s.endS) || s.endS < s.startS) return null;
-    kept.push({ startS: s.startS, endS: s.endS });
-  }
-  return { atMs, filmAheadS, requiredS, ceiling, rung, bankState, growth, stretches: kept };
-}
 
 /** Parses the payload of one binding call (text); null when it is not a step. */
 export function parseCall(payload) {

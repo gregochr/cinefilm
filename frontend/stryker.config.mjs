@@ -17,10 +17,11 @@ function breakFloor() {
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {
   testRunner: 'vitest',
-  // 'forks', not the runner's default 'threads': the suite may pin process.env, which a worker thread
+  // vitest.stryker.config.js is vite.config.js with longer test, hook and async-wait limits for the instrumented
+  // run (the dry run failed on a different slow test each week). 'forks', not the runner's default 'threads': the suite may pin process.env, which a worker thread
   // (with a copy of it) might not honour. Do not set coverageAnalysis: the vitest runner ignores it and
   // always uses per-test coverage.
-  vitest: { configFile: 'vite.config.js', pool: 'forks' },
+  vitest: { configFile: 'vitest.stryker.config.js', pool: 'forks' },
   // The non-JSX logic. fixtureServer.js is the dev-only fake API (no production path imports it).
   mutate: [
     'src/player/*.js',

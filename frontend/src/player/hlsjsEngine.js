@@ -154,7 +154,7 @@ export function hlsConfig(startSeconds) {
  * onRebank('started' | 'done' | 'undone') (once for each, at the one place it happens; 'undone' only for a re-bank
  * that was under way and only while the record is still open: one under way when the playback ends is neither
  * done nor undone, so started may exceed done + undone by one), onMarksForgotten(n) (n hls.js fragment-error marks forgotten in one sweep),
- * the optional onCurve(step) (every 5 s, for the replay's chart: numbers only; scripts/replay/curve.mjs has the shape),
+ * the optional onCurve(step) (every 5 s, for the replay's chart: numbers only; curveStep.js has the shape),
  * and the look-ahead's record (train-lookahead-plan.md, 5b; no position is ever in it): onLookaheadHeld() (each
  * `bankStretches` list that holds a stretch, with whether one of them has begun and a function describing the stretch as
  * { needS, aheadS, rung } in whole seconds, `rung` the bank's rung id or null; the record calls it once per
@@ -1190,7 +1190,7 @@ export function startHlsJs({
     setCurveCeiling(index < 0 ? null : index);
   };
 
-  // The chart's step (scripts/replay/curve.mjs): numbers only, every CURVE_EVERY_MS, whatever the bank does.
+  // The chart's step (curveStep.js): numbers only, every CURVE_EVERY_MS, whatever the bank does.
   const emitCurve = () => {
     if (!handlers.onCurve || (lastEmitAt !== null && clock() - lastEmitAt < CURVE_EVERY_MS)) return;
     lastEmitAt = clock();

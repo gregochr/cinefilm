@@ -3,7 +3,7 @@ import { FakeHls } from '../test/fakeHls.js';
 import { chooseCurve } from './bufferCurve.js';
 import { CURVE_EVERY_MS, FILL_MARGIN_S, RECONNECT_MS, startHlsJs } from './hlsjsEngine.js';
 import { HEALTHY_MS } from './stepGate.js';
-import { parseStep } from '../../../scripts/replay/curve.mjs';
+import { parseStep } from './curveStep.js';
 
 // The real bank wired by the engine over a fake hls.js, server and inner loader; the modules are wrapped only to
 // capture what the engine builds.
@@ -150,7 +150,7 @@ function makeServer() {
   return server;
 }
 
-// The replay rig's reader (scripts/replay/curve.mjs) accepts every step emitted, as JSON text, and keeps its numbers.
+// The step's reader (curveStep.js, which the replay rig uses too) accepts every step emitted, as JSON text, and keeps its numbers.
 const readerAccepts = (env) => {
   const steps = env.handlers.onCurve.mock.calls.map(([step]) => step);
   expect(steps.length).toBeGreaterThan(0);
@@ -2025,7 +2025,7 @@ describe('the curve’s ceiling on Auto (buffer-curve-plan.md, decision 5)', () 
   });
 });
 
-describe('onCurve: the replay chart’s step (scripts/replay/curve.mjs)', () => {
+describe('onCurve: the replay chart’s step (curveStep.js)', () => {
   const notNeededWorld = () => {
     chooseCurve.mockReturnValue(NOT_NEEDED);
     return world();
