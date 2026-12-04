@@ -122,6 +122,18 @@ class DownloadPlanTest {
     }
 
     @Test
+    void aLongStoredForcedReferenceIsPromotedOnlyWhenTheFilmsFactsMakeItForcedSized() {
+        // 312 lines over 195 minutes: The Godfather Part II's Italian scenes. Its first ten cues are the owner's.
+        OpenSubtitlesReference long312 = reference(5001, spaced(312, 100_000));
+        Facts godfather = new Facts(195 * 60_000L, "en", List.of("en", "it"));
+
+        assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(long312), Set.of(5001L), Set.of(),
+            SERVED, () -> null, godfather)).containsSame(long312);
+        assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(long312), Set.of(5001L), Set.of(),
+            SERVED, () -> null, Facts.NONE)).isEmpty();
+    }
+
+    @Test
     void aRetimedReferenceOfUnknownRateAgainstTheOwnersFileOnAnUnknownFilmRateIsNotPromoted() {
         OpenSubtitlesReference retimed = reference(5001, SERVED);
         retimed.setRetimedBy(0.959);

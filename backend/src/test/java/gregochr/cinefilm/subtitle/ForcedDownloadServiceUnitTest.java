@@ -448,6 +448,27 @@ class ForcedDownloadServiceUnitTest {
     }
 
     @Test
+    void aLongStoredReferenceIsPromotedForAReplacementWhenTheFilmsFactsAllowIt() {
+        needed(true);
+        searchedWithLanguages("en", "en,it");
+        Resolution failed = resolution(FAILED, false, false);
+        resolves(new Resolution(failed.edition(), failed.partIds(), failed.filePick(), failed.fileVersion(),
+            failed.fileAssessment(), null, 5011L, Map.of(), List.of(), false, failed.decision(), Map.of()));
+        OpenSubtitlesReference long312 = stored(5011, 312);
+        when(references.findByFilmIdIn(Set.of(1L))).thenReturn(List.of(long312));
+        ForcedCheckCandidate compared = new ForcedCheckCandidate();
+        compared.setEditionId(40L);
+        compared.setImdbId(IMDB);
+        compared.setOsFileId(5011);
+        compared.setTriedAt(NOW);
+        when(ledger.findByEditionIdInAndKind(List.of(40L), SubtitleKind.FORCED)).thenReturn(List.of(compared));
+
+        DueDownload due = service.due().get(0);
+
+        assertThat(due.promotion()).isSameAs(long312);
+    }
+
+    @Test
     void anAddIsRefusedWithTheLockTakenAndTheOneItDidTakeIsAlwaysGivenBack() {
         DueDownload due = new DueDownload(Kind.MISSING, 1L, 40L, IMDB, "Original", null, List.of(), 3, null);
         assertThat(lock.tryAcquire(LibraryLock.SCAN)).isTrue();
