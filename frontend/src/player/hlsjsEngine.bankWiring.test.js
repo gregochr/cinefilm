@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeHls } from '../test/fakeHls.js';
 import { chooseCurve } from './bufferCurve.js';
-import { CURVE_EVERY_MS, RECONNECT_MS, startHlsJs } from './hlsjsEngine.js';
+import { CURVE_EVERY_MS, FILL_MARGIN_S, RECONNECT_MS, startHlsJs } from './hlsjsEngine.js';
 import { HEALTHY_MS } from './stepGate.js';
 import { parseStep } from '../../../scripts/replay/curve.mjs';
 
@@ -215,7 +215,7 @@ function feed(env, input) {
 }
 
 // A <video> whose playhead and buffered ranges the test sets, over a fake hls.js on level `fetched` (480p).
-function world({ auto = true, fetched = 2, ladder = rungs } = {}) {
+function world({ auto = true, fetched = 2, ladder = rungs, fillMarginS } = {}) {
   const video = document.createElement('video');
   const state = { time: 0, ranges: [] };
   Object.defineProperty(video, 'currentTime', { get: () => state.time });
@@ -258,6 +258,7 @@ function world({ auto = true, fetched = 2, ladder = rungs } = {}) {
     handlers,
     fetch: server.fetch,
     clock: () => Date.now(),
+    fillMarginS, // undefined: the engine's default
   });
   engines.push(engine);
   const hls = FakeHls.last;
@@ -347,12 +348,12 @@ async function answerPlaylists(env, count = 3) {
   }
 }
 
-async function armed(env, { held = 10, input = ARM, time = 5 } = {}) {
+async function armed(env, { held = 10, input = ARM, time = 5, level = 2 } = {}) {
   chooseCurve.mockReturnValue(NOT_NEEDED); // armed, and the curve says the bank is not needed yet
   feed(env, input);
   await flush();
   await answerPlaylists(env);
-  loadThroughInner(env, held);
+  loadThroughInner(env, held, level);
   env.setTime(time);
 }
 
@@ -669,6 +670,7 @@ describe('the front’s answers from the server', () => {
 });
 
 describe('pausing', () => {
+  // These test the pause, not the fill: no fill margin, so the front still goes idle at a small need.
   const fatal = (env) =>
     env.hls.error({ fatal: true, type: 'networkError', details: 'fragLoadError' });
   async function idleFront(env) {
@@ -685,7 +687,7 @@ describe('pausing', () => {
   };
 
   it('pauses on a fatal network error and resumes with exactly one request RECONNECT_MS after the first', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await idleFront(env);
     fatal(env);
     expect(env.front().isPaused()).toBe(true);
@@ -700,7 +702,7 @@ describe('pausing', () => {
   });
 
   it('resumes at once on a successful server answer to a request elsewhere, not on held film', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await idleFront(env);
     fatal(env);
     await wantMore(env);
@@ -718,7 +720,7 @@ describe('pausing', () => {
   });
 
   it('leaves the front running on a media error', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await turnedOn(env);
     vi.spyOn(env.front(), 'stop');
     vi.spyOn(env.front(), 'pause');
@@ -1070,6 +1072,105 @@ describe('the tick’s life', () => {
   });
 });
 
+describe('the fill margin (bank-fill-margin-plan.md)', () => {
+  // The front's last update, exactly. The held film at the turn-on is segments 0–9: 40 s, the playhead at 5 s.
+  const AHEAD = 35;
+  const lastUpdate = (env) => env.front().update.mock.lastCall[0];
+  const turnedOnSpied = async (env, answer, level = 2) => {
+    await turnedOn(env, { answer, level });
+    vi.spyOn(env.front(), 'update');
+  };
+
+  it('is 150 s', () => {
+    expect(FILL_MARGIN_S).toBe(150);
+  });
+
+  it('adds the margin to the front need at the top banked rung, and not at the rung below', async () => {
+    const top = world();
+    await turnedOnSpied(top, NEEDED); // no ceiling: 480p, the top banked rung
+    await needBank(NEEDED);
+    expect(lastUpdate(top)).toEqual({ filmAhead: AHEAD, need: 600 + FILL_MARGIN_S });
+    const below = world();
+    await turnedOnSpied(below, { ...NEEDED, ceiling: '360p' });
+    await needBank({ ...NEEDED, ceiling: '360p' });
+    expect(lastUpdate(below)).toEqual({ filmAhead: AHEAD, need: 600 });
+  });
+
+  it('uses the option when one is given', async () => {
+    const env = world({ fillMarginS: 40 });
+    await turnedOnSpied(env, NEEDED);
+    await needBank(NEEDED);
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 640 });
+  });
+
+  it('is in the turn-on’s first update when the front starts at the top banked rung, and not when lower', async () => {
+    const top = world();
+    await armed(top);
+    vi.spyOn(top.requests(), 'update');
+    feed(top, NEAR);
+    await needBank(NEEDED);
+    expect(top.requests().update.mock.calls[0][0]).toEqual({
+      filmAhead: AHEAD,
+      need: 600 + FILL_MARGIN_S,
+    });
+    const below = world();
+    await armed(below);
+    vi.spyOn(below.requests(), 'update');
+    feed(below, NEAR);
+    await needBank({ ...NEEDED, ceiling: '360p' });
+    expect(below.requests().update.mock.calls[0][0]).toEqual({ filmAhead: AHEAD, need: 600 });
+  });
+
+  it('drops when the ceiling falls from the top banked rung to the one below', async () => {
+    const env = world();
+    await turnedOnSpied(env, NEEDED);
+    await needBank(NEEDED);
+    expect(lastUpdate(env).need).toBe(600 + FILL_MARGIN_S);
+    await needBank({ ...NEEDED, ceiling: '360p' });
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 600 });
+  });
+
+  it('follows the rung the front fetches: held below the ceiling by the rise gate, no margin until it rises', async () => {
+    const env = world();
+    await turnedOnSpied(env, { ...NEEDED, ceiling: '360p' });
+    for (let i = 0; i < 11; i += 1) await needBank(NEEDED); // the ceiling is back at 480p: 55 s since the turn-on
+    expect(env.front().chosenRung()).toBe('360p');
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 600 });
+    await needBank(NEEDED); // 60 s: the front moves up
+    expect(env.front().chosenRung()).toBe('480p');
+    expect(lastUpdate(env)).toEqual({ filmAhead: AHEAD, need: 600 + FILL_MARGIN_S });
+  });
+
+  it('follows the highest banked rung on a ladder with no 480p', async () => {
+    const ladder = [rungs[0], rungs[1], rungs[3]]; // 240p, 360p, 720p: the top banked rung is 360p
+    const top = world({ ladder, fetched: 1 });
+    await turnedOnSpied(top, NEEDED, 1);
+    await needBank(NEEDED);
+    expect(top.front().chosenRung()).toBe('360p');
+    expect(lastUpdate(top)).toEqual({ filmAhead: AHEAD, need: 600 + FILL_MARGIN_S });
+    const low = world({ ladder, fetched: 1 });
+    await turnedOnSpied(low, { ...NEEDED, ceiling: '240p' }, 1);
+    await needBank({ ...NEEDED, ceiling: '240p' });
+    expect(lastUpdate(low)).toEqual({ filmAhead: AHEAD, need: 600 });
+  });
+
+  it('never adds to a need of 0: the front need itself, the off decision, the lapsing look-ahead', async () => {
+    const zero = world();
+    await turnedOnSpied(zero, { ...NEEDED, frontNeed: 0 });
+    await needBank({ ...NEEDED, frontNeed: 0 });
+    expect(lastUpdate(zero)).toEqual({ filmAhead: AHEAD, need: 0 });
+    const off = world();
+    await turnedOnSpied(off, NEEDED);
+    for (let i = 0; i < 12; i += 1) await needBank({ ...NOT_NEEDED, frontNeed: 38 }); // a quiet minute
+    expect(lastUpdate(off)).toEqual({ filmAhead: AHEAD, need: 0 });
+    const lapse = world();
+    await turnedOnSpied(lapse, NEEDED);
+    feed(lapse, null);
+    await flush();
+    expect(lastUpdate(lapse)).toEqual({ filmAhead: AHEAD, need: 0 });
+  });
+});
+
 describe('the engine’s tick', () => {
   it('hands the front the film ahead and the need every second while the bank is on', async () => {
     const env = world();
@@ -1078,11 +1179,17 @@ describe('the engine’s tick', () => {
     env.state.time = 20; // the film plays: no event of the video is sent
     await vi.advanceTimersByTimeAsync(1000);
     expect(env.front().update).toHaveBeenCalledTimes(1);
-    expect(env.front().update).toHaveBeenLastCalledWith({ filmAhead: 20, need: 600 });
+    expect(env.front().update).toHaveBeenLastCalledWith({
+      filmAhead: 20,
+      need: 600 + FILL_MARGIN_S,
+    });
     env.state.time = 25;
     await vi.advanceTimersByTimeAsync(2000);
     expect(env.front().update).toHaveBeenCalledTimes(3);
-    expect(env.front().update).toHaveBeenLastCalledWith({ filmAhead: 15, need: 600 });
+    expect(env.front().update).toHaveBeenLastCalledWith({
+      filmAhead: 15,
+      need: 600 + FILL_MARGIN_S,
+    });
     env.engine.destroy(); // the tick stops with the episode
     await vi.advanceTimersByTimeAsync(5000);
     expect(env.front().update).toHaveBeenCalledTimes(3);
@@ -1359,6 +1466,7 @@ describe('the record of what the look-ahead and the bank did', () => {
 });
 
 describe('off by the curve: a quiet minute, then a prompt release', () => {
+  // These test the off decision and the release, not the fill: no fill margin (`world({ fillMarginS: 0 })`).
   const LOW_NEED = { ...NEEDED, frontNeed: 38 }; // the front goes idle once the held run is long enough
   const QUIET = { ...NOT_NEEDED, frontNeed: 38 }; // not needed, though R at the next stretch is still 38
   const quiet = async (steps, answer = QUIET) => {
@@ -1379,7 +1487,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   const needOfLastUpdate = (env) => env.front().update.mock.lastCall[0].need;
 
   it('is off only after 12 steps (60 s) in a row that do not need the bank: 11 do not', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
     await quiet(11);
     expect(needOfLastUpdate(env)).toBe(38); // still on
@@ -1388,7 +1496,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('is reported to the chart as on while releasing, and as turningOff once the look-ahead has lapsed', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
     await quiet(12); // off decided: the front's need is 0 until the prompt release
     expect(needOfLastUpdate(env)).toBe(0);
@@ -1402,7 +1510,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('is not off by one step that needs it in between: the minute starts again', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
     await quiet(8);
     await needBank(LOW_NEED);
@@ -1413,7 +1521,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('counts a step with no usable link window for nothing: it neither counts nor resets', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
     await quiet(6);
     await quiet(4, null); // unusable: the last answer stands
@@ -1426,7 +1534,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('answers held film until the held run ends within 100 s of the buffer, then releases on the next request', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 34); // the run ends at 140: exactly 100 s past the buffer's end (40)
     await quiet(12);
     InnerLoader.order.length = 0;
@@ -1448,7 +1556,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('releases at once on the next request when the run ends just under 100 s past the buffer', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33); // the run ends at 136: 96 s past the buffer's end
     await quiet(12);
     const loads = InnerLoader.loads.length;
@@ -1458,7 +1566,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('drops only held film beyond the buffer, stays armed with the copies covering it, and turns on again at once', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
     await quiet(12);
     const first = env.front();
@@ -1484,7 +1592,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('completes a fetch in flight through the old front, and keeps it out of the kept copies', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 34);
     await quiet(12);
     const waiter = request(env, 35); // film not held: the front fetches it, and hls.js waits on that
@@ -1500,7 +1608,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('stays on when the bank is needed again before the release, with the same front', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 34); // the release point is not reached
     await quiet(12);
     expect(needOfLastUpdate(env)).toBe(0);
@@ -1525,7 +1633,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   };
 
   it('keeps writing hls.js’s copies to the store after a release, so the bank turns on again for a later stretch', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
     await quiet(12);
     request(env, 3);
@@ -1547,7 +1655,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('goes back to on in the middle of a long release: the last usable link stands in for the starved window', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 34); // the release point is never reached
     for (let i = 0; i < 25; i += 1) {
       made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 1 });
@@ -1567,7 +1675,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('keeps the last answer when the window is unusable while only armed', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await armed(env);
     feed(env, NEAR);
     for (let i = 0; i < 25; i += 1) {
@@ -1584,7 +1692,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('applies a lower ceiling before a raised need, so the fetch it starts is at the new rung', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33); // the real front, idle at 480p
     const calls = env.server.calls.length;
     await needBank({ ...NEEDED, ceiling: '240p', frontNeed: 600 });
@@ -1592,7 +1700,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('does the same when it is needed again during a release', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 34); // the release point is not reached
     await quiet(12);
     expect(needOfLastUpdate(env)).toBe(0);
@@ -1602,7 +1710,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('never enters the turning-off state: the front is not finished while it can come back', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 34);
     vi.spyOn(env.front(), 'finish');
     await quiet(12);
@@ -1611,7 +1719,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
   });
 
   it('is not released while a stretch list says nothing is left, until the quiet minute: then the armed bank closes', async () => {
-    const env = world();
+    const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
     env.engine.bankStretches([]); // no stretch left: nothing is needed
     await quiet(12, null); // the empty list needs no link: each step is a quiet one

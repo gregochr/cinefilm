@@ -42,6 +42,10 @@ import { createStepGate } from './stepGate.js';
 import { addSample, fragmentKbps, lowerMiddle, networkGeneration } from './throughput.js';
 
 export { RECONNECT_MS };
+// Seconds of film the bank's front fetches beyond the curve's front need while it fetches at the highest banked
+// rung (bank-fill-margin-plan.md): a dip in the link just before a stretch then cannot drop the ceiling to the
+// lowest rung for want of film ahead.
+export const FILL_MARGIN_S = 150;
 // How often the rate of the fragment in flight is read for the floor hold, in ms.
 export const HOLD_CHECK_MS = 2000;
 // A fragment in flight counts for the release only once it has been receiving this long, in ms, counted from
@@ -160,6 +164,8 @@ export function hlsConfig(startSeconds) {
  * had a segment fetch in flight; the release and the bank's own fetcher are never counted). In Auto, on a ladder
  * with a 240p bottom and a 360p level, a deep buffer holds Auto at 360p or above while it is fetching there
  * and has had no fragment trouble; the cap never climbs above the level being fetched by more than one.
+ * While the bank is on, the need handed to its front is the curve's front need plus `fillMarginS` (default
+ * `FILL_MARGIN_S`) when the front fetches at the highest banked rung, and never when that need is 0.
  * `fetch` is the film bank's (default: the browser's). Returns { destroy, bankStretches } and the bank's own
  * `bankOn`, `bankWrongRung` and `bankRelease`.
  */
@@ -173,6 +179,7 @@ export function startHlsJs({
   now = () => Date.now(),
   clock = () => performance.now(), // the clock hls.js stamps `loading.start` with
   reconnectMs = RECONNECT_MS,
+  fillMarginS = FILL_MARGIN_S,
   fetch: fetchFn,
 }) {
   const config = hlsConfig(startSeconds);
@@ -1211,6 +1218,11 @@ export function startHlsJs({
     return all.slice(0, at + 1).findLast((r) => kept.has(r.id))?.id ?? episode.rungIds[0];
   };
 
+  // The need handed to the front: the front need, plus the fill margin when the front fetches at the highest
+  // banked rung of the episode; 0 stays 0 (the off decision, a gap, a lapsed look-ahead).
+  const frontNeedFor = (rung, need) =>
+    need > 0 && rung === episode.rungIds.at(-1) ? need + fillMarginS : need;
+
   // Decision 7: a fall applies at the next fetch, a rise at most once a minute (each change costs a boundary copy).
   const steerFront = () => {
     const { requests, rungIds } = episode;
@@ -1236,10 +1248,11 @@ export function startHlsJs({
   // at the curve's rung.
   const turnOn = () => {
     const { front, requests } = episode;
-    requests.update({ filmAhead: filmAheadNow(), need: answer.frontNeed });
+    const rung = frontRungOf(answer.ceiling);
+    requests.update({ filmAhead: filmAheadNow(), need: frontNeedFor(rung, answer.frontNeed) });
     front.start({
       seq: store.nextAfterRun(Math.max(0, video.currentTime - KEEP_BEHIND_S)),
-      rung: frontRungOf(answer.ceiling),
+      rung,
     });
     engine.bankOn({
       levelAt: (seconds) => {
@@ -1321,7 +1334,7 @@ export function startHlsJs({
       if (pendingSeek && waiting.size === 0) settleSeek();
       episode.requests.update({
         filmAhead: filmAheadNow(),
-        need: offDecided ? 0 : answer.frontNeed,
+        need: offDecided ? 0 : frontNeedFor(episode.requests.chosenRung(), answer.frontNeed),
       });
     }
   };
