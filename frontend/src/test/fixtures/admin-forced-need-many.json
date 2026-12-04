@@ -15,7 +15,8 @@
       "unresolved": true,
       "beingChecked": false,
       "editionId": 3000,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 301,
@@ -32,7 +33,8 @@
       "unresolved": true,
       "beingChecked": false,
       "editionId": 3010,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 302,
@@ -49,7 +51,8 @@
       "unresolved": true,
       "beingChecked": false,
       "editionId": 3020,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 303,
@@ -66,7 +69,8 @@
       "unresolved": true,
       "beingChecked": false,
       "editionId": 3030,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 304,
@@ -83,7 +87,8 @@
       "unresolved": true,
       "beingChecked": false,
       "editionId": 3040,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 305,
@@ -100,7 +105,8 @@
       "unresolved": true,
       "beingChecked": false,
       "editionId": 3050,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 306,
@@ -117,7 +123,8 @@
       "unresolved": true,
       "beingChecked": false,
       "editionId": 3060,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": true
     },
     {
       "filmId": 310,
@@ -134,7 +141,8 @@
       "unresolved": false,
       "beingChecked": false,
       "editionId": null,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     }
   ],
   "counts": {

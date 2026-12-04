@@ -31,7 +31,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class ForcedNeedControllerTest {
 
     private static final FilmNeedDto TAKEN = new FilmNeedDto(7L, "Taken", 2008, "NEEDED", "OWNER", "NEEDED", "en",
-        List.of("en", "fr", "sq"), true, 7, Instant.parse("2024-03-31T23:30:00Z"), true, false, 71L, "Theatrical");
+        List.of("en", "fr", "sq"), true, 7, Instant.parse("2024-03-31T23:30:00Z"), true, false, 71L, "Theatrical",
+        false);
 
     @Autowired
     private MockMvc mvc;
@@ -64,6 +65,7 @@ class ForcedNeedControllerTest {
             .andExpect(jsonPath("$.films[0].hasForcedSubtitle").value(true))
             .andExpect(jsonPath("$.films[0].openSubtitlesForcedCount").value(7))
             .andExpect(jsonPath("$.films[0].openSubtitlesSearchedAt").value("2024-03-31T23:30:00Z"))
+            .andExpect(jsonPath("$.films[0].openSubtitlesOnlyInParts").value(false))
             .andExpect(jsonPath("$.counts.needed").value(1))
             .andExpect(jsonPath("$.counts.neededMissing").value(0))
             .andExpect(jsonPath("$.counts.unsure").value(2))

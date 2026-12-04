@@ -76,12 +76,12 @@ class ForcedNeedServiceUnresolvedUnitTest {
     private static NeedRow needed(long id, String imdbId, Integer count, String searchedImdbId,
                                   boolean candidatesMissing) {
         return new NeedRow(id, "Film " + id, 2000, id * 10, "fr", "fr", ASKED, ForcedNeedChoice.NEEDED, imdbId, count,
-            count == null ? null : ASKED, searchedImdbId, candidatesMissing);
+            count == null ? null : ASKED, searchedImdbId, candidatesMissing, false);
     }
 
     private static NeedRow notNeeded(long id) {
         return new NeedRow(id, "Film " + id, 2000, id * 10, "fr", "fr", ASKED, ForcedNeedChoice.NOT_NEEDED, "tt" + id,
-            null, null, null, false);
+            null, null, null, false, false);
     }
 
     private static Edition editionOf(long film) {

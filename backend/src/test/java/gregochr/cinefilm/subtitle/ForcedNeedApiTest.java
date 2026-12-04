@@ -87,6 +87,8 @@ class ForcedNeedApiTest extends SubtitleTestBase {
             .andExpect(jsonPath("$.films[0].reason").value("OPENSUBTITLES"))
             .andExpect(jsonPath("$.films[0].openSubtitlesForcedCount").value(7))
             .andExpect(jsonPath("$.films[0].openSubtitlesSearchedAt").value("2024-03-31T23:30:00Z"))
+            .andExpect(jsonPath("$.films[0].openSubtitlesOnlyInParts").value(true))
+            .andExpect(jsonPath("$.films[1].openSubtitlesOnlyInParts").value(false))
             .andExpect(jsonPath("$.films[1].need").value("NOT_NEEDED"))
             .andExpect(jsonPath("$.films[1].openSubtitlesForcedCount").value(0))
             .andExpect(jsonPath("$.films[2].openSubtitlesForcedCount").value((Object) null))

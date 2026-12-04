@@ -849,18 +849,22 @@ describe('fixture server: Admin settings', () => {
 
     it('settles a forced row once a file is downloaded for the edition it names, and drops its edition', async () => {
       const before = (await call('GET', '/api/admin/forced-subtitles/films')).films.find(
-        (f) => f.filmId === 3,
+        (f) => f.filmId === 90,
       );
-      expect(before).toMatchObject({ editionId: 31, beingChecked: true, hasForcedSubtitle: false });
-      await call('GET', '/api/admin/editions/31/opensubtitles?kind=forced');
+      expect(before).toMatchObject({
+        editionId: 901,
+        beingChecked: true,
+        hasForcedSubtitle: false,
+      });
+      await call('GET', '/api/admin/editions/901/opensubtitles?kind=forced');
 
-      await call('POST', '/api/admin/editions/31/opensubtitles/download', {
+      await call('POST', '/api/admin/editions/901/opensubtitles/download', {
         fileId: 5012,
         kind: 'forced',
       });
 
       const list = await call('GET', '/api/admin/forced-subtitles/films');
-      expect(list.films.find((f) => f.filmId === 3)).toMatchObject({
+      expect(list.films.find((f) => f.filmId === 90)).toMatchObject({
         editionId: null,
         beingChecked: false,
         unresolved: false,

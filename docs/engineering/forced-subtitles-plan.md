@@ -621,14 +621,14 @@ of `forced_need` + `forced_need_source`.
 | 1 | Owner chose | that | `OWNER` |
 | 2 | A `PRESENT` sidecar with at least one cue is attached to a `PRESENT` file of the film (a file with no cues is no evidence; a conflicting pair still is, though playback serves neither) | `NEEDED` | `SIDECAR` |
 | 3 | A file of the film has an embedded forced track in English (`eng`, `en`) or with no language (null, `und`) | `NEEDED` | `EMBEDDED_FORCED` (pictures: cannot be shown yet) |
-| 4 | (2c) OpenSubtitles has English foreign-parts-only results | `NEEDED` | `OPENSUBTITLES` |
-| 5 | TMDB not asked yet, or no TMDB match | `UNKNOWN` | `NO_LANGUAGES` |
-| 6 | `original_language` is not `en` (changed by decision 69; was `UNSURE`) | `NOT_NEEDED` | `FOREIGN_LANGUAGE_FILM` (full subtitles cover it) |
+| 4 | `original_language` is known and not `en` or `xx` (changed by decision 69; was `UNSURE`; moved above the OpenSubtitles count by the find-fixes plan) | `NOT_NEEDED` | `FOREIGN_LANGUAGE_FILM` (full subtitles cover it) |
+| 5 | (2c) OpenSubtitles has English foreign-parts-only results | `NEEDED` | `OPENSUBTITLES` |
+| 6 | TMDB not asked yet, or no TMDB match | `UNKNOWN` | `NO_LANGUAGES` |
 | 7 | Spoken languages are exactly English | `NOT_NEEDED` | `ENGLISH_ONLY` |
 | 8 | Anything else (other spoken languages, or none listed), OpenSubtitles asked for the current IMDb id with 0 forced files (decision 69) | `NOT_NEEDED` | `NO_FORCED_ONLINE` |
 | 9 | Anything else, OpenSubtitles not asked yet | `UNSURE` ("Checking online", transient) | `OTHER_LANGUAGES` / `NO_SPOKEN_LANGUAGES` |
 
-TMDB's `xx` ("no language") is ignored in the spoken list and as the original language (a film whose original language is `xx` falls through to the spoken-language rules, not rule 6). `hasForcedSubtitle` (the Admin "has a forced subtitle"
+TMDB's `xx` ("no language") is ignored in the spoken list and as the original language (a film whose original language is `xx` falls through to the spoken-language rules, not rule 4). `hasForcedSubtitle` (the Admin "has a forced subtitle"
 filter, and `neededMissing`) is stricter than rule 2: at least one edition has a forced subtitle that playback would
 serve (`ForcedSubtitleService.forEditions`, so `SidecarPrecedence` decides: empty files and conflicting files are not
 served). Only the films with rule-2 evidence are evaluated.
@@ -683,14 +683,14 @@ served). Only the films with rule-2 evidence are evaluated.
   again even while the old list is shown, and a list read that began before a save cannot undo it.
 - Shown 100 rows at a time with "Show more" (the All filter has 1,077 rows).
 
-**2c — backend: OpenSubtitles search (evidence for rule 4)**
+**2c — backend: OpenSubtitles search (evidence for rule 5)**
 - `OpenSubtitlesClient` (search only; no login, no download): key from `OPENSUBTITLES_API_KEY`, `User-Agent`
   `CineFilm v<version>`, never logged. Paced under 5 a second, retries 429 with `Retry-After`, a timeout, and a
   response-size cap. Off when the key is absent (as OMDb is).
 - `film.os_forced_count int`, `film.os_searched_at timestamptz`, `film.os_best json` (the top-ranked result's id,
   file id, release, fps, download count; ≤ 2 KB). Searched for films with an IMDb id whose need is not settled by rules
   1–3, never searched before or searched more than 30 days ago with no result, after each scan and daily.
-- Rule 4 switches on. Admin rows show "OpenSubtitles: 7 foreign-parts-only files" (2c includes that small frontend
+- Rule 5 switches on. Admin rows show "OpenSubtitles: 7 foreign-parts-only files" (2c includes that small frontend
   change, or it rides with 2d's).
 - `SECURITY.md` gains OpenSubtitles as an outbound service.
 - **Built (2026-11-12)**, with these differences from the plan above:
@@ -704,7 +704,7 @@ served). Only the films with rule-2 evidence are evaluated.
     oldest).
   - `os_best` is `varchar(2000)` holding JSON `{id, fileId, release, fps, downloadCount, fromTrusted,
     hearingImpaired}` (not a `json` column); `film.os_searched_imdb_id` was added. A count only counts while
-    `os_searched_imdb_id = imdb_id` (rule 4 and the DTO ignore a stale one), and a change of IMDb id resets all four
+    `os_searched_imdb_id = imdb_id` (rule 5 and the DTO ignore a stale one), and a change of IMDb id resets all four
     columns (`Film.setImdbId` in the entity, `FilmRepository.clearOpenSubtitles` on the row, flushed after the id).
   - The reply is read from `attributes` (`files[0].file_id`, `feature_details.imdb_id`); `id` may be a number or a
     digit string (OpenSubtitles writes a string). A result with no usable id or file id is dropped. A reply that is not
@@ -925,10 +925,10 @@ defaults and a check on `subtitle_sidecar`, two new tables). Decisions 41 to 57 
 ### Phase 5 — full English subtitles for foreign-language films
 
 Forced subtitles cover English-language films with some foreign dialogue. A film made in another language needs
-**full** English subtitles from start to finish, which phases 1–4 deliberately leave out (rule 6 marks it
+**full** English subtitles from start to finish, which phases 1–4 deliberately leave out (rule 4 marks it
 `FOREIGN_LANGUAGE_FILM`). Plex handles these today; CineFilm must too before the owner can leave Plex.
 
-- **Which films:** rule 6's films (TMDB `original_language` not English), plus any the owner marks. Admin lists them
+- **Which films:** rule 4's films (TMDB `original_language` not English), plus any the owner marks. Admin lists them
   with the same filters as phase 2b ("Full subtitles: needed, none yet").
 - **The audio in the owner's copy decides, not only TMDB.** A survey on 2026-11-12 found 19 of 1,074 films with a
   non-English original language, and several are English for the owner:
@@ -978,7 +978,8 @@ downloads, 5e finishes Admin. Migrations take the **next free number at build ti
   - every edition's audio is labelled English → `NOT_NEEDED` (`ENGLISH_AUDIO`: a dub, or an English co-production
     such as *Léon*);
   - otherwise → `UNSURE` (`UNLABELLED_AUDIO`), and the owner taps.
-- **Rule 6 of `ForcedNeed` is not changed** (decision 63).
+- **Rule 4 of `ForcedNeed` is not changed** by this phase (decision 63); from 2026-12-04 it outranks the OpenSubtitles
+  count (`subtitle-find-fixes-plan.md` rule 1).
 - **API** mirrors the forced-need routes and DTOs (`ForcedNeedController`, `ForcedNeedDtos`):
   - `GET /api/admin/subtitles/full-need`: films with a non-English original language, or an owner choice. Each with
     the need, the reason, its editions' audio labels and the owner's choice.
@@ -1092,8 +1093,10 @@ links to each film's rows.
 62. **Unlabelled audio is `UNSURE`. Any edition with foreign-labelled audio is `NEEDED`.** An English dub in one
     edition does not cancel the original in another, and 5c turns subtitles on only when the selected audio is not
     English. Alternative: guess `NEEDED` for unlabelled audio (that downloads for English dubs).
-63. **Rule 6 of forced need is left alone.** Full subtitles include the foreign film's forced lines. Alternative:
+63. **Rule 4 of forced need is left alone.** Full subtitles include the foreign film's forced lines. Alternative:
     mark foreign films `NOT_NEEDED` for forced. That would hide a real forced file the owner may have.
+    **Note (2026-12-04):** the rule's content is unchanged, but it now outranks the OpenSubtitles count (see
+    `subtitle-find-fixes-plan.md` rule 1); the owner's choice, own file and embedded track still win.
 64. **One table with a `kind` column.** Repository methods take the kind explicitly, blocks and ledger are per kind,
     and a test proves a `FULL` row is invisible to the forced paths. Alternative: a separate `full_subtitle` table.
     That is safer by construction, but duplicates the check, timing, download and Admin code.
@@ -1111,7 +1114,10 @@ links to each film's rows.
     `subtitle_chosen` flag (more state for the same fact).
 69. **Forced need settles itself: a film searched online with 0 forced files is `NOT_NEEDED` (`NO_FORCED_ONLINE`), and a
     film not made in English is `NOT_NEEDED` (`FOREIGN_LANGUAGE_FILM`).** Both rules sit after the owner, a sidecar, an
-    embedded forced track and OpenSubtitles files, so a real forced file or track still wins. "Unsure" now only means
+    embedded forced track and OpenSubtitles files, so a real forced file or track still wins. **Note (2026-12-04):
+    the foreign-language rule now sits above the OpenSubtitles files; see `subtitle-find-fixes-plan.md` rule 1.** An
+    OpenSubtitles "forced" file for a foreign-language film was full subtitles in every case seen, so only the owner's
+    choice, the owner's own file and an embedded forced track still win over it. "Unsure" now only means
     "not checked online yet" (the film has other or no spoken languages and the daily search has not run for its
     current IMDb id). The owner's choice still overrides but is optional. Owner, 2026-11-13: "I've not seen these films
     and I don't have time to watch them... Surely this info is available online for us to choose? ... The software

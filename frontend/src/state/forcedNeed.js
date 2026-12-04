@@ -55,6 +55,9 @@ export function reasonText(row) {
     case 'OWNER':
       return 'Your choice';
     case 'OPENSUBTITLES': {
+      if (row.openSubtitlesOnlyInParts) {
+        return "OpenSubtitles has it only in parts, which CineFilm can't use";
+      }
       const n = row.openSubtitlesForcedCount;
       if (!(n > 0)) return 'OpenSubtitles has foreign-parts-only subtitles';
       return `OpenSubtitles has ${n} foreign-parts-only ${n === 1 ? 'file' : 'files'}`;

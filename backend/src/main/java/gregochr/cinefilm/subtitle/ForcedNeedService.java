@@ -206,7 +206,7 @@ public class ForcedNeedService {
         return new NeedRow(film.getId(), film.getTitle(), film.getYear(), film.getTmdbId(),
             film.getOriginalLanguage(), film.getSpokenLanguages(), film.getLanguagesFetchedAt(), choice,
             film.getImdbId(), film.getOsForcedCount(), film.getOsSearchedAt(), film.getOsSearchedImdbId(),
-            film.getOsCandidates() == null);
+            film.getOsCandidates() == null, "[]".equals(film.getOsCandidates()));
     }
 
     private FilmNeedDto chooseLocked(Long filmId, ForcedNeedChoice choice) {
@@ -335,7 +335,16 @@ public class ForcedNeedService {
             eval.decision().reason().name(), row.owner() == null ? null : row.owner().name(), row.originalLanguage(),
             eval.spoken(), eval.served(), eval.openSubtitles(), eval.openSubtitlesAt(),
             AdminTodoRules.unresolvedForced(facts), AdminTodoRules.beingCheckedForced(facts),
-            picker == null ? null : picker.id(), picker == null ? null : picker.name());
+            picker == null ? null : picker.id(), picker == null ? null : picker.name(), onlyInParts(eval));
+    }
+
+    /**
+     * True when OpenSubtitles has forced files for the film (a count above 0 for its current IMDb id) but the search
+     * kept no single-file candidate: every file comes in parts, which CineFilm cannot use.
+     */
+    private static boolean onlyInParts(Eval eval) {
+        Integer count = eval.openSubtitles();
+        return count != null && count > 0 && eval.row().osCandidatesEmpty();
     }
 
     private static CountsDto counts(List<FilmNeedDto> rows) {

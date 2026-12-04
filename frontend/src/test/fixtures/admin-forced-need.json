@@ -15,7 +15,8 @@
       "unresolved": false,
       "beingChecked": false,
       "editionId": null,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 2,
@@ -32,24 +33,26 @@
       "unresolved": true,
       "beingChecked": false,
       "editionId": 101,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
-      "filmId": 3,
-      "title": "Das Boot",
-      "year": 1981,
+      "filmId": 90,
+      "title": "Subtitle film 8",
+      "year": 2008,
       "need": "NEEDED",
       "reason": "OPENSUBTITLES",
       "ownerChoice": null,
-      "originalLanguage": "de",
-      "spokenLanguages": ["de"],
+      "originalLanguage": "en",
+      "spokenLanguages": ["en"],
       "hasForcedSubtitle": false,
       "openSubtitlesForcedCount": 7,
       "openSubtitlesSearchedAt": "2026-11-12T06:00:00Z",
       "unresolved": false,
       "beingChecked": true,
-      "editionId": 31,
-      "editionName": null
+      "editionId": 901,
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 4,
@@ -66,7 +69,8 @@
       "unresolved": false,
       "beingChecked": false,
       "editionId": null,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 5,
@@ -83,7 +87,8 @@
       "unresolved": false,
       "beingChecked": false,
       "editionId": null,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 6,
@@ -100,7 +105,8 @@
       "unresolved": false,
       "beingChecked": false,
       "editionId": null,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     },
     {
       "filmId": 7,
@@ -117,7 +123,8 @@
       "unresolved": false,
       "beingChecked": false,
       "editionId": null,
-      "editionName": null
+      "editionName": null,
+      "openSubtitlesOnlyInParts": false
     }
   ],
   "counts": {

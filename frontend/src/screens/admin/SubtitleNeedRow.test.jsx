@@ -216,6 +216,18 @@ describe('SubtitleNeedRow: a foreign-language film', () => {
 });
 
 describe('SubtitleNeedRow: an English film with foreign scenes', () => {
+  it('says OpenSubtitles has the forced file only in parts when the server flags it', () => {
+    renderRow({
+      row: { ...forcedRow(), openSubtitlesForcedCount: 1, openSubtitlesOnlyInParts: true },
+      kind: 'forced',
+    });
+
+    expect(
+      screen.getByText("OpenSubtitles has it only in parts, which CineFilm can't use"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/foreign-parts-only/)).not.toBeInTheDocument();
+  });
+
   it('offers "Find forced subtitles…" and "No foreign scenes", and saves the second through onChoose', async () => {
     const row = forcedRow();
     const { onChoose, onFind } = renderRow({ row, kind: 'forced' });
