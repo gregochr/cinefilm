@@ -418,6 +418,37 @@ class ForcedDownloadRefresherTest {
     }
 
     @Test
+    void aLongFileIsMadeADownloadWhenTheDuesFactsSayTheFilmHasLongForeignScenes() {
+        // 300 lines at 10 s each: 3.3 a minute over a 90-minute film, an English film with Italian scenes.
+        DueDownload due = new DueDownload(Kind.MISSING, 1L, 10L, "tt1", "Original", null, List.of(candidate(5011)), 3,
+            null, new ForcedSized.Facts(90 * 60_000L, "en", List.of("en", "it")));
+        when(service.due()).thenReturn(List.of(due));
+        when(budget.take(DAY, LIMIT)).thenReturn(true);
+        when(api.download(5011)).thenReturn(downloaded(lines(300)));
+        storingReferences();
+        when(service.add(eq(due), any(OpenSubtitlesReference.class), eq(NOW))).thenReturn(AddOutcome.ADDED);
+
+        startAndRun();
+
+        verify(service).add(eq(due), argThat(r -> r.getOsFileId() == 5011 && r.getCueCount() == 300), eq(NOW));
+        assertThat(messages()).contains(
+            "Edition 10: downloaded OpenSubtitles file 5011 for a missing subtitle, ADDED");
+    }
+
+    @Test
+    void aLongFileIsSkippedAsFullSubtitlesWhenTheDueCarriesNoFacts() {
+        DueDownload due = due(Kind.MISSING, 1, 10, 5011);
+        when(service.due()).thenReturn(List.of(due));
+        when(budget.take(DAY, LIMIT)).thenReturn(true);
+        when(api.download(5011)).thenReturn(downloaded(lines(300)));
+        storingReferences();
+
+        startAndRun();
+
+        assertThat(messages()).contains("Edition 10: OpenSubtitles file 5011 skipped, it is full subtitles");
+    }
+
+    @Test
     void aStoredReferenceOfACandidateIsUsedWithNoDownload() {
         DueDownload due = due(Kind.MISSING, 1, 10, 5011);
         OpenSubtitlesReference kept = stored(1, 5011, CUES);
