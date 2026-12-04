@@ -85,8 +85,9 @@ minute of the film's runtime, and by a sample of their lines. Each film has one 
    theatrical experience gives such a film full subtitles. PR 1 reorders that plan's rule table: rows 4 to 6 become
    "original language known and not `en`" (old row 6), then the OpenSubtitles count (old row 4), then "TMDB not asked
    yet" (old row 5), so a film with no languages still reaches the count before `UNKNOWN`. It adds a note to decision
-   69, and updates every reference to the old row numbers in that plan (searched for "rule 4", "rule 5" and "rule 6",
-   any case: decision 63 and the rule notes after the table among them).
+   69, and updates every reference in that plan to a forced-need table row by its old number: the notes after the
+   table ("not rule 6"), the paragraphs that say "rule 4", the phase-5 paragraphs that say "rule 6", and decision 63.
+   References to other rules that share a number (AGENTS.md's rule 5, the security rules 4, 5 and 8) are left alone.
 2. **One test for "forced-sized".** A file of under 300 lines is forced-sized, as now. A file of 300 lines or more
    is forced-sized only when all three hold:
    - the film's original language is English (so no foreign-language film's sparse full subtitles are affected: The
@@ -160,8 +161,9 @@ PR 1 and PR 2 are released together (no tag between their PRs). Then:
 - **Judged again:** every stored fit and check, the owner's files' checks included (both rules versions are
   raised). A verdict may change either way where a long forced file was used as a full reference. An owner's file
   newly judged CHECK becomes due a replacement download, which then plays instead; one newly judged AGREES stops
-  being due one. Every film whose verdict changed is listed, with what now plays. A replacement download is timed
-  like any served file, so on a film with its own English track it may gain an automatic offset; the list shows it.
+  being due one. Every film whose verdict changed is listed, with what now plays.
+- **Any newly played download may gain an offset:** the three gained downloads and any replacement are timed like
+  any served file, so on a film with its own English track one may gain an automatic offset. The query shows it.
   For The Equalizer 3 the 348-line file stops being a full reference, so its verdicts may change. No file already
   in use changes offset: OpenSubtitles fits never set one (`SidecarTimingService.shouldApply` applies one only for an
   `EMBEDDED` reference).
