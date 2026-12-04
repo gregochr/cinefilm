@@ -201,7 +201,7 @@ Rules:
 - **Stryker runs the suite with `vitest.stryker.config.js`**, `vite.config.js` plus a 30 s test and hook timeout and a
   15 s testing-library `asyncUtilTimeout` (`src/test/strykerSetup.js`), because a different slow test missed its
   5 s limit under instrumentation each week. The normal suite and CI keep the shorter limits. A test must not import
-  from outside `frontend/` (the curve step's reader is `src/player/curveStep.js` for that reason).
+  from outside `frontend/`: ESLint fails three or more `../` and any `../` to `backend/`, `docs/` or `scripts/` in a test (the curve step's reader is `src/player/curveStep.js` for that reason).
 - **The dry run has a limit of its own**: `dryRunTimeoutMinutes` is 15 in `stryker.config.mjs` (Stryker's default is 5). The
   initial test run took 1 minute 27 seconds for 938 tests on the runner on 2026-11-10 and takes 3.5 to 5 minutes for
   1,500 on a loaded laptop; "Initial test run timed out" means the machine is too busy or the suite has outgrown it.

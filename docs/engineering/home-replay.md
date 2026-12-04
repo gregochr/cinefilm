@@ -270,7 +270,7 @@ the checkout: see "Riding a journey"):
 - `delivered.json`: the bytes the stand-in let through its link in each minute of the replay, counted as they
   were sent.
 - `curve.jsonl`: only when the player emitted the buffer curve's steps (one per 5 s, numbers only, never a
-  position: the contract is at the top of `scripts/replay/curve.mjs`); the driver reads them from the page binding
+  position: the contract is at the top of `frontend/src/player/curveStep.js`); the driver reads them from the page binding
   `__cinefilmCurve`. A player that emits none leaves no file.
 
 `analyse.mjs` turns `curve.jsonl` into `chart.html` beside it (and skips it when there is none): inline SVG, no
