@@ -156,7 +156,7 @@ function gateAhead(env) {
   expect(env.hls.autoLevelCapping).toBe(2);
 }
 
-// A deep buffer at level 1 with the gate at 2 and hls.js on level 2: a re-bank may start at the next tick.
+// A deep buffer at level 1 with the gate at 2 and hls.js on level 2 (T is 2): a re-bank may start at the next tick.
 function rebankReady(env) {
   env.hls.fetchLevel(1);
   for (let i = 0; i < 3; i += 1) env.hls.fragLoaded(stats(FAST));

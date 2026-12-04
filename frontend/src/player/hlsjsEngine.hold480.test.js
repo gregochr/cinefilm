@@ -483,20 +483,42 @@ describe('a re-bank and its own level’s tier', () => {
     expect(env.floor()).toBe(0);
   });
 
-  describe('to 360p', () => {
-    // Banked at 240p, hls.js fetching 480p (the 480p tier engaged too), the re-bank to 360p.
-    const rebankTo360 = () => {
+  describe('from a 240p bank with hls.js on 480p', () => {
+    it('starts at 480p, straight over 360p', () => {
       const env = world(held);
       ready(env, 0, { fetched: 2 });
       env.advance(HEALTHY_MS);
       env.hls.fragLoaded(stats(FAST)); // the cap is at 480p too
       env.tick();
+      expect(env.flushes).toHaveLength(1);
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('started');
       expect(env.floor()).toBe(PEAK_480);
+    });
+
+    it('is undone when the 480p tier lets go though the 360p tier holds', () => {
+      const env = world(held);
+      ready(env, 0, { fetched: 2 });
+      env.advance(HEALTHY_MS);
+      env.hls.fragLoaded(stats(FAST));
+      env.tick();
+      lose(env);
+      expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
+      expect(env.floor()).toBe(PEAK_360);
+    });
+  });
+
+  describe('to 360p', () => {
+    // Banked at 240p, hls.js fetching 360p (T is 360p), the re-bank to 360p.
+    const rebankTo360 = () => {
+      const env = world(held);
+      ready(env, 0, { fetched: 1 });
+      env.tick();
+      expect(env.handlers.onRebank).toHaveBeenLastCalledWith('started');
+      expect(env.floor()).toBe(PEAK_360);
       return env;
     };
 
-    it('is kept when only the 480p tier lets go', () => {
+    it('is kept while the 360p tier holds, though the 480p tier lets go', () => {
       const env = rebankTo360();
       lose(env);
       expect(env.handlers.onRebank).not.toHaveBeenCalledWith('undone');

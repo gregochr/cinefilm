@@ -9,11 +9,11 @@
 // hold reads the engine's own fragment rates, timed from `loading.start`, and the rate of the fragment in flight,
 // re-read every HOLD_CHECK_MS (floor-hold-by-time-plan.md). Above 480p Auto climbs only on headroom
 // (champagne.js, step-up-bank-plan.md): the cap is the lower of the step gate and that ceiling, worked out in
-// one place (`applyCap`) whatever the ladder. When the bank is full Auto may throw away the film from 300 s ahead
-// and fetch it again one rung higher, up to 480p (rebank.js, step-up-bank-plan.md): `minAutoBitrate` is raised to
-// that rung, then the buffer is flushed from a fragment start. `writeFloor` is the only writer of that setting:
+// one place (`applyCap`) whatever the ladder. When the bank is full Auto may throw away a low patch (the film from the first fragment
+// below the level being fetched, at least 300 s ahead, to the end) and fetch it again at the level hls.js fetches
+// now, up to 480p (rebank.js, patch-rebank-plan.md): `minAutoBitrate` is raised to that level, then the buffer is flushed from a fragment start. `writeFloor` is the only writer of that setting:
 // the larger of the hold's floor and the re-bank's, and the re-bank starts only once hls.js is fetching the new
-// rung. hls.js does not choose a level again after one of its fragments failed until a fragment of that level
+// level. hls.js does not choose a level again after one of its fragments failed until a fragment of that level
 // loads, so in Auto a mark that has stood a minute without trouble on a level not being fetched is forgotten
 // (rungMarks.js, stuck-rung-plan.md). While the film bank is on (outside-bank-plan.md, decision 3) hls.js plays
 // on a manual level, the rung the bank holds its next fragment at, and every rule above is suspended: the engine's

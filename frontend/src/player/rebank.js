@@ -1,10 +1,11 @@
-// Replace part of a full bank one rung up (docs/engineering/step-up-bank-plan.md, PR B). When the bank is full at
-// one rung below what the link could carry, the film from playhead + REBANK_KEEP_S onwards is thrown away and
-// fetched again a rung higher, never above 480p. Pure: the engine feeds it the levels, the banked fragments, the
-// playhead and the times of the last trouble, step down, re-bank and undo. It starts only once hls.js is already
-// fetching the new rung: a raised `minAutoBitrate` does not make hls.js step up (when no level between the floor
-// and the cap is eligible it keeps its load level), and in Auto hls.js names its level on every tick, so a level
-// below the new rung means it has refused it (docs/engineering/stuck-rung-plan.md).
+// Replace a low patch in a full bank with the level hls.js fetches now (docs/engineering/patch-rebank-plan.md,
+// after step-up-bank-plan.md, PR B). When the bank is full and the film from playhead + REBANK_KEEP_S onwards holds
+// fragments below that level T, the film from the first such fragment to the end is thrown away and fetched again
+// at T, straight up, never above 480p. Film above T after the patch refuses the re-bank (it is never thrown away).
+// Pure: the engine feeds it the levels, the banked fragments, the playhead and the times of the last trouble, step
+// down, re-bank and undo. It starts only when hls.js is already fetching T, which is what it means by T: a raised
+// `minAutoBitrate` does not make hls.js step up, and in Auto hls.js names its level on every tick
+// (docs/engineering/stuck-rung-plan.md).
 import { champagneBase } from './champagne.js';
 import { lowerMiddle } from './throughput.js';
 
@@ -30,17 +31,20 @@ const peakOf = (level) => level.maxBitrate || level.bitrate;
 const since = (now, at) => (Number.isFinite(at) ? now - at : Infinity);
 
 /**
- * Whether to re-bank now: null, or `{ level, from }`: fetch again at `level` (one above the banked one), the
- * flush starting at `from`, the start of the first banked fragment at or after playhead + REBANK_KEEP_S (a flush
- * that starts mid-fragment brings that fragment back at the old rung). `levels` are hls.js levels lowest first,
- * `applied` the cap Auto is under, `fetched` the level hls.js is fetching (null before the first LEVEL_SWITCHING;
- * it must already be at `level` or above: a raised floor does not make hls.js step up, so if it is not on the new
- * rung it has refused it and the film would come back at the old one), `banked` the fragments `{ start, end, level }`, `headroom` the recent
- * first-byte fragment rates in kbit/s, `inFlight` whether a fragment is loading, `troubled` fragment trouble
- * since the last load, and `lastTroubleAt`, `lastStepDownAt`, `lastRebankAt`, `lastUndoAt` times in ms (null
- * when it never happened) read against `now`, and `curveSafe(level, filmAheadS)` whether `level` is safe by the buffer
- * curve from that much film ahead (null: no curve), and `tierEngaged(level)` whether the floor hold's tier at `level`
- * is engaged (true when it has none; null: no condition). Every condition must hold.
+ * Whether to re-bank now: null, or `{ level, from }`: fetch again at `level` (T, the level hls.js fetches now,
+ * `fetched`), the flush starting at `from`, the start of the first banked fragment at or after playhead +
+ * REBANK_KEEP_S whose level is below T (a flush that starts mid-fragment brings that fragment back at the old
+ * rung). Film at T or above between the kept film and `from` stays. `levels` are hls.js levels lowest first,
+ * `applied` the cap Auto is under (T must be at or below it, and at or below the 480p level: refused, never
+ * clamped), `fetched` the level hls.js is fetching (null before the first LEVEL_SWITCHING), `banked` the fragments
+ * `{ start, end, level }` in any order (every one from `from` onward must be at T or below), `headroom` the recent
+ * first-byte fragment rates in kbit/s, `inFlight` whether a fragment is loading, `troubled` fragment trouble since
+ * the last load, and `lastTroubleAt`, `lastStepDownAt`, `lastRebankAt`, `lastUndoAt` times in ms (null when it
+ * never happened) read against `now`, and `curveSafe(level, filmAheadS)` whether `level` is safe by the buffer
+ * curve from that much film ahead (null: no curve), and `tierEngaged(level)` whether the floor hold's tier at
+ * `level` is engaged (true when it has none; null: no condition). `from` must be under REBANK_DONE_AT_S ahead of
+ * the playhead, else the next tick would call the re-bank done before anything was fetched again. Every condition
+ * must hold.
  */
 export function rebankDecision({
   levels,
@@ -69,23 +73,25 @@ export function rebankDecision({
   );
   if (quiet < REBANK_QUIET_MS) return null;
   const keepFrom = playhead + REBANK_KEEP_S;
+  const t = fetched;
+  // Above 480p or above the cap: refused. `!levels[t]` only keeps `peakOf` below from reading an undefined level
+  // (defensive: a null `fetched` lands here, and the 480p limit already refuses a level past the ladder).
+  if (!levels[t] || t > champagneBase(levels) || (applied ?? -1) < t) return null;
   let from = null;
   for (const f of banked) {
-    if (f.start >= keepFrom && (from === null || f.start < from)) from = f.start;
+    if (f.start >= keepFrom && f.level < t && (from === null || f.start < from)) from = f.start;
   }
   if (from === null) return null;
-  const past = banked.filter((f) => f.end > from);
-  const n = past[0].level;
-  if (!past.every((f) => f.level === n)) return null;
-  const next = n + 1;
-  if (!levels[next] || next > champagneBase(levels) || (applied ?? 0) < next) return null;
-  if (fetched == null || fetched < next) return null;
-  // The floor hold's tier at the new rung, if it has one, must be engaged: else the flush would be undone at once.
-  if (tierEngaged !== null && !tierEngaged(next)) return null;
-  // The new rung must keep the buffer curve (buffer-curve-plan.md, decision 8) from the film that stays: 300 s ahead.
-  if (curveSafe !== null && !curveSafe(next, REBANK_KEEP_S)) return null;
+  // Better film after the patch is never thrown away.
+  if (banked.some((f) => f.end > from && f.level > t)) return null;
+  // A cut further out would read as done on the next tick, before anything was fetched again.
+  if (!(from - playhead < REBANK_DONE_AT_S)) return null;
+  // The floor hold's tier at T, if it has one, must be engaged: else the flush would be undone at once.
+  if (tierEngaged !== null && !tierEngaged(t)) return null;
+  // T must keep the buffer curve (buffer-curve-plan.md, decision 8) from the film that stays: 300 s ahead.
+  if (curveSafe !== null && !curveSafe(t, REBANK_KEEP_S)) return null;
   if (headroom.length < REBANK_MIN_RATES) return null;
   const kbps = lowerMiddle(headroom);
-  if (!(kbps >= (REBANK_HEADROOM * peakOf(levels[next])) / 1000)) return null;
-  return { level: next, from };
+  if (!(kbps >= (REBANK_HEADROOM * peakOf(levels[t])) / 1000)) return null;
+  return { level: t, from };
 }
