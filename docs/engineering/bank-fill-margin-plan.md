@@ -106,14 +106,14 @@ The test-class check and one mutation run on the changed file cover the helper's
 ## Proof before release
 
 Replays of 23 Nov (1, 136 min) and 26 Nov (66, 32 min) on the build, against the 480p hold build's runs (`hold480`),
-and Monday 7 Dec's record on all three builds:
+and the next journey's record on all three builds:
 
 - **no more stalls** than the 480p hold build on each record (none so far);
 - on 23 Nov, **less 240p and 360p on screen with the link at 2 Mbit/s or more** and more 480p, and the ceiling not
   falling to 240p at minute 36; the bytes fetched, the 720p on screen and each episode's release time beside it;
 - on 26 Nov, the same as the 480p hold build within replay noise (the bank never turns on there).
 
-The release is the owner's; if Monday shows a stall or less 480p, the PR stays merged but unreleased.
+The release is the owner's; if the next journey shows a stall or less 480p, the PR stays merged but unreleased.
 
 ## Not in this change
 
