@@ -188,7 +188,7 @@ export function startHlsJs({
   const finishing = new Set(); // fronts of closed episodes still finishing a fetch; a destroy stops them
   let episode = null; // while the bank is armed, on or turning off: { front, requests, rungIds }
   const decider = {
-    // Stryker disable next-line BooleanLiteral: with no episode a fragment loaded through the inner loader is copied to fragmentLoaded, which does nothing with it but front.serverAnswered, and the FRAG_LOADED handler calls that for the same fragment
+    // Stryker disable next-line BooleanLiteral: `?? false` applies only with no episode, when `decider.fragmentLoaded` (`episode?.…`) does nothing with the copy: the mutant only costs a byte copy.
     armed: () => episode?.requests.armed() ?? false,
     fragmentRequest(request, reply) {
       if (episode === null) return { action: 'pass' };
@@ -299,7 +299,7 @@ export function startHlsJs({
   let ok360 = false; // as of the last evaluation: the 360p tier armed, the cap and the fetch at or above its level
   // Stryker disable next-line BooleanLiteral: set by the first reevaluateHold (at MANIFEST_PARSED) before a fragment can be buffered; a ladder with no 480p tier never reads it
   let ok480 = false; // the same for the 480p tier (a re-bank to that level needs, and keeps, it)
-  // Stryker disable next-line BooleanLiteral: set by the first reevaluateHold (at MANIFEST_PARSED) before it is read
+  // Stryker disable next-line BooleanLiteral: read first as `wasEngaged360`, used only with a re-bank under way, which starts only after a reevaluateHold has set it.
   let engaged360 = false; // ok360 and no trouble: the tier writes its floor
   let floorSet = 0; // what `minAutoBitrate` was last set to
   let holdFloor = 0; // the floor hold's share of it (bit/s)
@@ -308,7 +308,7 @@ export function startHlsJs({
   // Stryker disable next-line BooleanLiteral: set false when a re-bank starts, the only time it is read
   let flushed = false; // BUFFER_FLUSHED has come for the re-bank's own flush
   let flushFrom = null; // where that flush starts: hls.js's own flushes (back buffer) are not it
-  // Stryker disable next-line ArrayDeclaration: an entry with no start is dropped by pruneBanked, which runs before every decision, and nothing else reads the list
+  // Stryker disable next-line ArrayDeclaration: an entry with no start or end is kept by FRAG_BUFFERED's filter but dropped by `pruneBanked`, which runs before every reader of the list (`rebankDecision`).
   let banked = []; // the fragments in the buffer, { start, end, level }, from FRAG_BUFFERED
   let loadingFrag = null; // the newest media fragment asked for and not yet buffered (null: none in flight)
   let lastTroubleAt = null; // when fragment trouble or a stall was last seen (ms on `now`)
