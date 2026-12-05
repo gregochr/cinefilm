@@ -282,7 +282,7 @@ public class ForcedDownloadRefresher {
         // again) and the next one is tried at once, bounded by the candidate list and the day's quota.
         for (OpenSubtitlesResult candidate : due.candidates()) {
             OpenSubtitlesReference reference = fetcher.fetch(due.filmId(), due.imdbId(), candidate, limit);
-            if (!DownloadPlan.promotable(reference, kind)) {
+            if (!DownloadPlan.promotable(reference, kind, due.facts())) {
                 LOG.info("Edition {}: OpenSubtitles file {} skipped, {}", due.editionId(), candidate.fileId(),
                     !reference.isUsable() ? "it could not be read"
                         : kind == SubtitleKind.FULL ? "it is not full subtitles" : "it is full subtitles");

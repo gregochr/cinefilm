@@ -10,6 +10,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesApi;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReferenceRepository;
 import gregochr.cinefilm.subtitle.ForcedResolver.Resolution;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -142,12 +143,13 @@ public class PendingDownloads {
         List<SubtitleSidecar> downloads = sidecars.findByMediaFileIdInAndKind(partIds, SubtitleKind.FORCED).stream()
             .filter(SubtitleSidecar::isDownload).toList();
         Map<Long, Map<String, Map<Long, OpenSubtitlesReference>>> stored = storedByFilm(best.keySet());
+        Map<Long, Facts> facts = ForcedDownloadService.factsByFilm(best, fetched);
         Set<Long> due = new HashSet<>();
         for (Edition edition : fetched) {
             OsBestRef ref = best.get(edition.getFilm().getId());
             if (ForcedDownloadService.dueFor(edition, resolved.get(edition.getId()), ref, allBlocks, allLedger,
                 downloads, stored.getOrDefault(ref.id(), Map.of()).getOrDefault(ref.imdbId(), Map.of()),
-                filmRates) != null) {
+                filmRates, facts.get(ref.id())) != null) {
                 due.add(ref.id());
             }
         }

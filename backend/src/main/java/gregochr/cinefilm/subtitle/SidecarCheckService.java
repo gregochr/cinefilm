@@ -12,6 +12,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesReferenceRepository;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
 import gregochr.cinefilm.subtitle.ForcedResolver.DownloadState;
 import gregochr.cinefilm.subtitle.ForcedResolver.Resolution;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SidecarTrust.Trust;
 import java.time.Clock;
 import java.time.Duration;
@@ -24,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -143,6 +145,10 @@ public class SidecarCheckService {
             alignments.findBySidecarIdInAndStaleSinceIsNotNull(downloadIds)
                 .forEach(a -> staleFits.put(a.getSidecarId(), a.getStaleSince()));
         }
+        // The longest edition of a film counts, so a filtered run reads all editions of the asked-for films (only).
+        Map<Long, Facts> facts = ForcedDownloadService.factsByFilm(best, editionIds == null ? fetched
+            : editions.findWithFilesByFilmIdIn(fetched.stream().map(e -> e.getFilm().getId())
+                .collect(Collectors.toSet())));
         List<DueCheck> due = new ArrayList<>();
         for (Edition edition : fetched) {
             Resolution resolution = resolved.get(edition.getId());
@@ -157,10 +163,11 @@ public class SidecarCheckService {
             ledger.stream().filter(l -> key.equals(l.getEditionId() + "/" + l.getImdbId()))
                 .forEach(l -> tried.add(l.getOsFileId()));
             addFileCheck(due, edition, resolution, ref, filmCandidates, Set.copyOf(tried),
-                staleFiles.contains(edition.getId()));
+                staleFiles.contains(edition.getId()), facts.get(ref.id()));
             for (DownloadState download : resolution.downloads()) {
                 addDownloadCheck(due, edition, download, ref, filmCandidates, Set.copyOf(tried),
-                    staleDownloads.contains(download.sidecar().getId()), staleFits.get(download.sidecar().getId()));
+                    staleDownloads.contains(download.sidecar().getId()), staleFits.get(download.sidecar().getId()),
+                    facts.get(ref.id()));
             }
         }
         due.sort(Comparator.comparing(DueCheck::ownerVerified).thenComparing(DueCheck::filmId)
@@ -169,7 +176,8 @@ public class SidecarCheckService {
     }
 
     private void addFileCheck(List<DueCheck> due, Edition edition, Resolution resolution, OsBestRef ref,
-                              List<OpenSubtitlesResult> filmCandidates, Set<Long> tried, boolean stale) {
+                              List<OpenSubtitlesResult> filmCandidates, Set<Long> tried, boolean stale,
+                              Facts facts) {
         if (resolution.filePick().slots().isEmpty()) {
             return;
         }
@@ -182,13 +190,13 @@ public class SidecarCheckService {
         if (served != null) {
             due.add(new DueCheck(ref.id(), edition.getId(), ref.imdbId(), edition.getName(),
                 OpenSubtitlesRanking.rankFor(filmCandidates, edition.getName()), tried, served.version(),
-                served.ownerVerified(), served.cues()));
+                served.ownerVerified(), served.cues(), null, null, null, facts));
         }
     }
 
     private void addDownloadCheck(List<DueCheck> due, Edition edition, DownloadState download, OsBestRef ref,
                                   List<OpenSubtitlesResult> filmCandidates, Set<Long> tried, boolean stale,
-                                  Instant fitStaleSince) {
+                                  Instant fitStaleSince, Facts facts) {
         SubtitleSidecar sidecar = download.sidecar();
         // An outdated row is due whatever the file's trust or the row's verdict, and it still decides until replaced.
         if (download.assessment().trust() != Trust.UNCHECKED && !stale) {
@@ -214,7 +222,7 @@ public class SidecarCheckService {
                 ? ServedSubtitles.originalCues(edition, pick) : null;
             due.add(new DueCheck(ref.id(), edition.getId(), ref.imdbId(), edition.getName(),
                 OpenSubtitlesRanking.rankFor(others, edition.getName()), tried, served.version(), false,
-                served.cues(), sidecar.getId(), RateComparison.Side.of(sidecar), original));
+                served.cues(), sidecar.getId(), RateComparison.Side.of(sidecar), original, facts));
         }
     }
 

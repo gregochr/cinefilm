@@ -25,9 +25,10 @@ public abstract class SubtitleCheckBase {
 
     /**
      * The current version of the comparison rules: 1 was phase 2d (one reference, the film's best); 2 is phase 2e
-     * (full references judged by timing, the next candidates tried, cut-aware wording).
+     * (full references judged by timing, the next candidates tried, cut-aware wording); 3 is the forced-sized test
+     * ({@link ForcedSized}: a long forced file is not full).
      */
-    public static final int RULES_VERSION = 2;
+    public static final int RULES_VERSION = 3;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

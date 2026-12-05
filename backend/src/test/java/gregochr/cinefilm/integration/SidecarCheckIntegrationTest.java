@@ -165,6 +165,13 @@ class SidecarCheckIntegrationTest extends IntegrationTestBase {
         films.saveAndFlush(film);
 
         assertThat(films.findOpenSubtitlesBest()).hasSize(1);
+        film.setOriginalLanguage("en");
+        film.setSpokenLanguages("en,it");
+        films.saveAndFlush(film);
+        assertThat(films.findOpenSubtitlesBest()).singleElement().satisfies(ref -> {
+            assertThat(ref.originalLanguage()).isEqualTo("en");
+            assertThat(ref.spokenLanguages()).isEqualTo("en,it");
+        });
         film.setOsSearchedImdbId("tt9999999");
         films.saveAndFlush(film);
         assertThat(films.findOpenSubtitlesBest()).isEmpty();

@@ -16,6 +16,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
 import gregochr.cinefilm.subtitle.ForcedChoice.Source;
 import gregochr.cinefilm.subtitle.ForcedResolver.DownloadState;
 import gregochr.cinefilm.subtitle.ForcedResolver.Resolution;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SidecarPrecedence.Slot;
 import gregochr.cinefilm.subtitle.TimingReferenceRule.FileFacts;
 import java.util.ArrayList;
@@ -115,10 +116,11 @@ public class TimingReferenceService {
      *     current full search (it is then a target only for its stored files, with nothing to fetch)
      * @param referencesKept how many of the film's stored references are among its current full candidates
      * @param stored the film's stored references for this IMDb id by OpenSubtitles file id
+     * @param facts the film's facts for the forced-sized test (its longest edition's runtime, not this edition's)
      */
     record Target(Long filmId, Long editionId, String editionName, String imdbId, long runtimeMs, Long creditsStartMs,
                   boolean ownerPick, List<File> files, List<OpenSubtitlesResult> candidates, int referencesKept,
-                  Map<Long, OpenSubtitlesReference> stored) {
+                  Map<Long, OpenSubtitlesReference> stored, Facts facts) {
     }
 
     /** An edition that qualifies, before the film's candidates are looked at. */
@@ -139,7 +141,8 @@ public class TimingReferenceService {
     /**
      * The editions to find and measure a reference for, owner's picks first, then by film and edition: those whose
      * film has full candidates from a search of its current IMDb id, or, with no current search, a stored reference
-     * of 300 lines or more under its current IMDb id (the references are then the stored ones, nothing is fetched).
+     * of 300 lines or more (not forced-sized) under its current IMDb id (the references are then the stored ones,
+     * nothing is fetched).
      *
      * @return the targets
      */
@@ -152,9 +155,10 @@ public class TimingReferenceService {
         Map<Long, OsFullRef> candidates = new HashMap<>();
         films.findOpenSubtitlesFull().forEach(ref -> candidates.put(ref.id(), ref));
         Set<Long> filmIds = found.stream().map(q -> q.edition().getFilm().getId()).collect(Collectors.toSet());
+        Map<Long, Facts> factsByFilm = factsByFilm(found);
         Set<Long> eligible = new HashSet<>(filmIds);
         eligible.retainAll(candidates.keySet());
-        eligible.addAll(withStoredReference(found, candidates.keySet()));
+        eligible.addAll(withStoredReference(found, candidates.keySet(), factsByFilm));
         if (eligible.isEmpty()) {
             return List.of();
         }
@@ -172,7 +176,7 @@ public class TimingReferenceService {
             // No current full search: the candidates are empty, and the stored full files are all there is.
             OsFullRef used = ref != null ? ref : new OsFullRef(film.getId(), film.getImdbId(), null);
             targets.add(target(q, used, storedByFilm.getOrDefault(used.id(), Map.of())
-                .getOrDefault(used.imdbId(), Map.of())));
+                .getOrDefault(used.imdbId(), Map.of()), factsByFilm.get(film.getId())));
         }
         return targets;
     }
@@ -182,7 +186,7 @@ public class TimingReferenceService {
      * more under their current IMDb id (the facts only, no cue text): they are measured against it, with nothing to
      * fetch.
      */
-    private Set<Long> withStoredReference(List<Qualified> found, Set<Long> searched) {
+    private Set<Long> withStoredReference(List<Qualified> found, Set<Long> searched, Map<Long, Facts> factsByFilm) {
         Map<Long, String> imdbIds = new HashMap<>();
         found.forEach(q -> imdbIds.put(q.edition().getFilm().getId(), q.edition().getFilm().getImdbId()));
         imdbIds.keySet().removeAll(searched);
@@ -190,11 +194,23 @@ public class TimingReferenceService {
             return Set.of();
         }
         return references.findFactsByFilmIdIn(imdbIds.keySet()).stream()
-            .filter(r -> r.cueCount() >= TimingReferenceRule.FULL_LINES && r.imdbId().equals(imdbIds.get(r.filmId())))
+            .filter(r -> TimingReferenceRule.isFull(r.cueCount(), factsByFilm.get(r.filmId()))
+                && r.imdbId().equals(imdbIds.get(r.filmId())))
             .map(ReferenceFacts::filmId).collect(Collectors.toSet());
     }
 
-    private Target target(Qualified q, OsFullRef ref, Map<Long, OpenSubtitlesReference> stored) {
+    /** Each qualified film's facts: its stored languages and the longest of all its editions. */
+    private static Map<Long, Facts> factsByFilm(List<Qualified> found) {
+        Map<Long, Facts> facts = new HashMap<>();
+        for (Qualified q : found) {
+            Film film = q.edition().getFilm();
+            facts.computeIfAbsent(film.getId(),
+                id -> Facts.of(film.getOriginalLanguage(), film.getSpokenLanguages(), film.getEditions()));
+        }
+        return facts;
+    }
+
+    private Target target(Qualified q, OsFullRef ref, Map<Long, OpenSubtitlesReference> stored, Facts facts) {
         Edition edition = q.edition();
         List<OpenSubtitlesResult> all = ref.osFullCandidates() == null ? List.of()
             : OpenSubtitlesResult.listFromJson(ref.osFullCandidates());
@@ -203,7 +219,7 @@ public class TimingReferenceService {
         Set<Long> currentIds = all.stream().map(OpenSubtitlesResult::fileId).collect(Collectors.toSet());
         int kept = (int) stored.keySet().stream().filter(currentIds::contains).count();
         return new Target(ref.id(), edition.getId(), edition.getName(), ref.imdbId(), edition.getRuntimeMs(),
-            CreditsStarts.of(edition, credits), q.ownerPick(), q.files(), ranked, kept, stored);
+            CreditsStarts.of(edition, credits), q.ownerPick(), q.files(), ranked, kept, stored, facts);
     }
 
     /**
@@ -242,8 +258,10 @@ public class TimingReferenceService {
             served.addAll(resolution.downloads().stream().map(DownloadState::sidecar).toList());
             List<FileFacts> facts = served.stream().map(s -> new FileFacts(s.getCueCount(),
                 s.isVerifiedFor(resolution.partIds()), s.isWholeEdition())).toList();
+            Film film = edition.getFilm();
+            Facts filmFacts = Facts.of(film.getOriginalLanguage(), film.getSpokenLanguages(), film.getEditions());
             if (TimingReferenceRule.qualifies(facts, resolution.decision().source() == Source.EMBEDDED,
-                edition.getRuntimeMs(), edition.originalParts().size())) {
+                edition.getRuntimeMs(), edition.originalParts().size(), filmFacts)) {
                 List<File> files = served.stream().map(s -> new File(s.getId(), origin(s), s.getCueCount(),
                     s.getCuesText(), s.getOpenSubtitlesFileId(), RateComparison.Side.of(s))).toList();
                 qualified.add(new Qualified(edition, files, files.stream().anyMatch(f -> f.origin() == Origin.CHOSEN)));

@@ -30,6 +30,7 @@ import gregochr.cinefilm.subtitle.ForcedChoice.Source;
 import gregochr.cinefilm.subtitle.ForcedChoice.Step;
 import gregochr.cinefilm.subtitle.ForcedResolver.DownloadState;
 import gregochr.cinefilm.subtitle.ForcedResolver.Resolution;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SidecarPrecedence.Pick;
 import gregochr.cinefilm.subtitle.SidecarPrecedence.Slot;
 import gregochr.cinefilm.subtitle.TimingReferenceService.Origin;
@@ -363,6 +364,59 @@ class TimingReferenceServiceTest {
             facts(1_002, "tt0000002", 400)));
 
         assertThat(service.targets()).isEmpty();
+    }
+
+    /** The Godfather Part II's facts on the test film: English, Italian spoken, a 195-minute longest edition. */
+    private void godfatherLikeFilm() {
+        Film film = edition.getFilm();
+        film.setOriginalLanguage("en");
+        film.setSpokenLanguages("en,it");
+        edition(film, 41L, "Extended", 195 * MIN, null);
+    }
+
+    @Test
+    void aTargetCarriesTheFilmsFactsWithTheLongestEditionsRuntimeNotItsOwn() {
+        godfatherLikeFilm();
+        qualifying(List.of(sidecar(5, 10L, 20, false)), List.of());
+        candidates(result(1, 23.976, false, 1));
+        when(references.findByFilmIdIn(Set.of(1L))).thenReturn(List.of());
+
+        assertThat(service.targets()).singleElement().satisfies(target -> {
+            assertThat(target.runtimeMs()).isEqualTo(90 * MIN);
+            assertThat(target.facts()).isEqualTo(new Facts(195 * MIN, "en", List.of("en", "it")));
+        });
+    }
+
+    @Test
+    void a312LineDownloadOnAGodfatherLikeFilmMakesTheEditionATargetWithFactsAndNotWithNoFacts() {
+        qualifying(List.of(), List.of(sidecar(6, 10L, 312, true)));
+        candidates(result(1, 23.976, false, 1));
+        when(references.findByFilmIdIn(Set.of(1L))).thenReturn(List.of());
+
+        assertThat(service.targets()).as("no languages known: 312 lines is full, so no forced file").isEmpty();
+
+        // The target edition is 60 minutes (312 lines is 5.2 a minute of it, over 4.5); only the film's 195-minute
+        // longest edition makes the file forced-sized.
+        godfatherLikeFilm();
+        edition.setRuntimeMs(60 * MIN);
+
+        assertThat(service.targets()).singleElement().satisfies(target -> {
+            assertThat(target.runtimeMs()).isEqualTo(60 * MIN);
+            assertThat(target.files()).extracting(f -> f.lines()).containsExactly(312);
+            assertThat(target.facts()).isEqualTo(new Facts(195 * MIN, "en", List.of("en", "it")));
+        });
+    }
+
+    @Test
+    void aStoredForcedSizedFileDoesNotMakeAFilmWithNoCandidatesATargetButItDoesWithNoFacts() {
+        qualifying(List.of(sidecar(5, 10L, 20, false)), List.of());
+        when(films.findOpenSubtitlesFull()).thenReturn(List.of());
+        when(references.findFactsByFilmIdIn(Set.of(1L))).thenReturn(List.of(facts(1_001, IMDB, 308),
+            facts(1_002, IMDB, 312)));
+
+        assertThat(service.targets()).as("no languages known: 308 lines is full").hasSize(1);
+        godfatherLikeFilm();
+        assertThat(service.targets()).as("forced-sized for the film: nothing full is stored").isEmpty();
     }
 
     @Test

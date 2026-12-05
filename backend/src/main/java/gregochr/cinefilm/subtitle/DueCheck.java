@@ -1,6 +1,7 @@
 package gregochr.cinefilm.subtitle;
 
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import java.util.List;
 import java.util.Set;
 
@@ -24,11 +25,21 @@ import java.util.Set;
  * @param side what is checked, for the rate rule ({@link RateComparison}); null for the owner's file(s)
  * @param originalCues for a retimed download, its cues before they were retimed, on the edition's timeline with the
  *     same offset and part starts as {@code cues}; null when it is not retimed
+ * @param facts the film's facts for the forced-sized test ({@link Facts#NONE} when not given)
  */
 public record DueCheck(Long filmId, Long editionId, String imdbId, String editionName,
                        List<OpenSubtitlesResult> candidates, Set<Long> triedFileIds, String servedVersion,
                        boolean ownerVerified, List<SubtitleCue> cues, Long downloadSidecarId,
-                       RateComparison.Side side, List<SubtitleCue> originalCues) {
+                       RateComparison.Side side, List<SubtitleCue> originalCues, Facts facts) {
+
+    /** A check with no facts about the film: a file of 300 lines or more is full subtitles. */
+    public DueCheck(Long filmId, Long editionId, String imdbId, String editionName,
+                    List<OpenSubtitlesResult> candidates, Set<Long> triedFileIds, String servedVersion,
+                    boolean ownerVerified, List<SubtitleCue> cues, Long downloadSidecarId,
+                    RateComparison.Side side, List<SubtitleCue> originalCues) {
+        this(filmId, editionId, imdbId, editionName, candidates, triedFileIds, servedVersion, ownerVerified, cues,
+            downloadSidecarId, side, originalCues, Facts.NONE);
+    }
 
     /** A check of a download that is not retimed. */
     public DueCheck(Long filmId, Long editionId, String imdbId, String editionName,

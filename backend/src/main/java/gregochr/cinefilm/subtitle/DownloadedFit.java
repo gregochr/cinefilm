@@ -1,5 +1,6 @@
 package gregochr.cinefilm.subtitle;
 
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.TimingFit.Result;
 import gregochr.cinefilm.subtitle.TimingFit.Verdict;
 import java.util.ArrayList;
@@ -19,15 +20,16 @@ public final class DownloadedFit {
     static final int MAX_ALIGNED_OFFSET_MS = 1_000;
     /**
      * The version of {@link #judge}'s rules, part of the stored reference key. Bump it when the rules change, so
-     * stored OpenSubtitles fits are re-judged. 2 since 2026-11-20.
+     * stored OpenSubtitles fits are re-judged. 2 since 2026-11-20; 3 since the forced-sized test ({@link ForcedSized}).
      */
-    public static final int RULES_VERSION = 2;
+    public static final int RULES_VERSION = 3;
     /** A served file needs at least this many lines to be full subtitles rather than forced ones. */
     static final int FULL_LINES = SubtitleComparison.FULL_LINES;
     /**
-     * A reference under this many lines may itself be a foreign-parts file mislabelled as full (The Equalizer 3: 348
-     * lines), so against it only decision 38's "more than twice" counts; against a larger reference, a file of
-     * {@value #FULL_LINES} lines or more with more than half its lines is full subtitles.
+     * A reference under this many lines may itself be a foreign-parts file mislabelled as full, so against it only
+     * decision 38's "more than twice" counts; against a larger reference, a file of {@value #FULL_LINES} lines or more
+     * with more than half its lines is full subtitles. A long file that is forced-sized for the film (The Equalizer
+     * 3's 348 lines: {@link ForcedSized}) is never a full reference and never reaches this guard; it covers the rest.
      */
     static final int FORCED_SIZED_REFERENCE_LINES = 2 * FULL_LINES;
 
@@ -82,10 +84,23 @@ public final class DownloadedFit {
      * @return the verdict with reasons that name the file and do not blame the forced one
      */
     static Result judge(Result fit, Reference reference) {
+        return judge(fit, reference, Facts.NONE);
+    }
+
+    /**
+     * As {@link #judge(Result, Reference)}, where a served file, or a reference, of {@value #FULL_LINES} lines or more
+     * is full subtitles only when it is not forced-sized for the film.
+     *
+     * @param fit the raw fit of the served cue starts to the reference's
+     * @param reference the file fitted to
+     * @param facts the film's facts ({@link Facts#NONE} when unknown)
+     * @return the verdict with reasons that name the file and do not blame the forced one
+     */
+    static Result judge(Result fit, Reference reference, Facts facts) {
         if (fit.verdict() == Verdict.TOO_FEW || fit.verdict() == Verdict.NO_REFERENCE) {
             return fit;
         }
-        if (looksFull(fit.servedCount(), reference.cueCount())) {
+        if (looksFull(fit.servedCount(), reference.cueCount(), facts)) {
             return withVerdict(fit, Verdict.CHECK, "Looks like full subtitles, not forced");
         }
         if (fit.verdict() == Verdict.ALIGNED) {
@@ -106,8 +121,8 @@ public final class DownloadedFit {
             + "OpenSubtitles (" + reference.label() + ") to tell: it may be another cut or timed differently");
     }
 
-    private static boolean looksFull(int served, int referenceCount) {
-        return served >= FULL_LINES && served * 2L > referenceCount
+    private static boolean looksFull(int served, int referenceCount, Facts facts) {
+        return !ForcedSized.isForcedSized(served, facts) && served * 2L > referenceCount
             && (referenceCount >= FORCED_SIZED_REFERENCE_LINES || served > referenceCount * 2L);
     }
 
@@ -138,13 +153,14 @@ public final class DownloadedFit {
      *
      * @param served the forced file's cue starts
      * @param references the usable stored files (at least one)
+     * @param facts the film's facts for the forced-sized test ({@link Facts#NONE} when unknown)
      * @return the best fit
      */
-    public static Choice choose(List<Long> served, List<Reference> references) {
+    public static Choice choose(List<Long> served, List<Reference> references, Facts facts) {
         List<Choice> fits = new ArrayList<>();
         for (Reference reference : references) {
             List<Long> from = reference.servedStarts() != null ? reference.servedStarts() : served;
-            fits.add(new Choice(reference, judge(TimingFit.fit(from, reference.starts()), reference)));
+            fits.add(new Choice(reference, judge(TimingFit.fit(from, reference.starts()), reference, facts)));
         }
         return fits.stream().min(BEST_FIRST).orElseThrow();
     }

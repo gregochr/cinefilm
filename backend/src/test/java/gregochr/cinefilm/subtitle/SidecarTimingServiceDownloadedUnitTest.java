@@ -94,6 +94,8 @@ class SidecarTimingServiceDownloadedUnitTest {
     private Edition edition;
     private MediaFile part;
     private SubtitleSidecar sidecar;
+    /** A longer edition of the same film, when a test has one: the repository returns it with the served edition. */
+    private Edition longer;
 
     @BeforeEach
     void setUp() {
@@ -119,7 +121,8 @@ class SidecarTimingServiceDownloadedUnitTest {
 
     /** The film's served sidecar: the owner's file (or the download the test made of it). */
     private void served() {
-        when(editions.findWithFilesByFilmIdIn(Set.of(1L))).thenReturn(List.of(edition));
+        when(editions.findWithFilesByFilmIdIn(Set.of(1L))).thenReturn(
+            longer == null ? List.of(edition) : List.of(edition, longer));
         when(sidecars.findByMediaFileIdInAndKind(partIds(), SubtitleKind.FORCED)).thenReturn(List.of(sidecar));
     }
 
@@ -218,6 +221,151 @@ class SidecarTimingServiceDownloadedUnitTest {
         assertThat(job.referenceKey()).isEqualTo(BASE_KEY + OS_KEY + ":5012,5013");
         assertThat(job.osReferences()).extracting(DownloadedFit.Reference::servedStarts).containsOnlyNulls();
         verifyNoInteractions(filmRates);
+    }
+
+    @Test
+    void aFitToStoredFilesCarriesTheFilmsFactsFromItsLanguagesAndItsEditionsRuntime() {
+        edition.getFilm().setOriginalLanguage("en");
+        edition.getFilm().setSpokenLanguages("en,it");
+
+        // 500 lines is 5.6 a minute of the 90 minutes: a full file, so the fit is to it and carries the facts.
+        FitJob job = jobsAgainst(reference(5012, 500, IMDB)).get(0);
+
+        assertThat(job.facts()).isEqualTo(new ForcedSized.Facts(90 * MIN, "en", List.of("en", "it")));
+    }
+
+    @Test
+    void aRetimedForcedSizedDownloadOfThreeHundredFortyEightLinesIsJudgedWithTheFilmsFactsSoItsRateConflictShows() {
+        // English with Italian spoken, 90 minutes: 348 lines (3.9 a minute) is forced-sized. The reference has 600
+        // lines at 25 fps; the download was retimed from 23.976, so its cues on the film's timeline have drifted and
+        // do not fit, while its original cues do: a rate conflict, which is only seen when the fit is not "full".
+        edition.getFilm().setOriginalLanguage("en");
+        edition.getFilm().setSpokenLanguages("en,it");
+        retimed();
+        OpenSubtitlesReference raw = reference(5012, 600, IMDB);
+        raw.setTimedFps(25.0);
+        raw.setLastCueEndMs(85 * MIN);
+        List<SubtitleCue> original = SrtParser.cues(raw.getCuesText()).subList(0, 348);
+        sidecar.setOriginalCuesText(SrtParser.format(original));
+        sidecar.setCuesText(SrtParser.format(original.stream()
+            .map(c -> new SubtitleCue(Math.round(c.startMs() * 0.959), Math.round(c.startMs() * 0.959) + 1_000, "x"))
+            .toList()));
+        sidecar.setCueCount(348);
+
+        List<FitJob> jobs = jobsAgainst(raw);
+
+        assertThat(jobs).singleElement().satisfies(job -> {
+            assertThat(job.osReferences()).isEmpty();
+            assertThat(job.noReference()).isEqualTo(SidecarTimingService.RATE_CONFLICT_VERDICT);
+        });
+    }
+
+    /** English, Italian spoken, with a second edition of {@code longestMin} minutes beside the served one. */
+    private void englishFilmWithForeignScenes(long servedMin, long longestMin) {
+        Film film = edition.getFilm();
+        film.setOriginalLanguage("en");
+        film.setSpokenLanguages("en,it");
+        edition.setRuntimeMs(servedMin * MIN);
+        longer = edition(film, 41L, "Extended", longestMin * MIN, null);
+    }
+
+    @Test
+    void twoForcedSizedSiblingsOfAGodfatherLikeFilmAreNotFullReferencesSoTheFitIsToTheFilmsOwnTrackKeyedWithNoRules() {
+        englishFilmWithForeignScenes(90, 195);
+        read(EmbeddedCueStarts.Status.NO_REFERENCE);
+        stored(reference(5012, 308, IMDB), reference(5013, 312, IMDB));
+        served();
+        when(alignments.findBySidecarIdIn(List.of(5L))).thenReturn(List.of());
+
+        List<FitJob> jobs = service.fitJobs(1L);
+
+        assertThat(jobs).singleElement().satisfies(job -> {
+            assertThat(job.osReferences()).isEmpty();
+            assertThat(job.referenceKey()).isEqualTo(BASE_KEY);
+        });
+    }
+
+    @Test
+    void theSameTwoSiblingsWithNoLanguagesKnownAreFullReferencesAsTheyWereBeforeTheTest() {
+        read(EmbeddedCueStarts.Status.NO_REFERENCE);
+        stored(reference(5012, 308, IMDB), reference(5013, 312, IMDB));
+
+        FitJob job = onlyJob(5012L, 5013L);
+
+        assertThat(job.osReferences()).extracting(DownloadedFit.Reference::osFileId).containsExactly(5012L, 5013L);
+        assertThat(job.referenceKey()).isEqualTo(BASE_KEY + OS_KEY + ":5012,5013");
+    }
+
+    @Test
+    void anEqualizerLikeFileIsJudgedByTheLongestEditionSoItIsNotAReferenceBesideAFullOneEvenForAShorterEdition() {
+        // The served edition is 70 minutes: 348 lines is 5 a minute of it, but 3.2 a minute of the 109-minute
+        // longest edition, which is the runtime the test uses.
+        englishFilmWithForeignScenes(70, 109);
+        edition.getFilm().setSpokenLanguages("en,it,pt");
+        read(EmbeddedCueStarts.Status.NO_REFERENCE);
+        OpenSubtitlesReference full = reference(5013, 600, IMDB);
+        full.setLastCueEndMs(69 * MIN);
+        stored(reference(5012, 348, IMDB), full);
+        when(references.findAllById(List.of(5013L))).thenReturn(List.of(full));
+        served();
+        when(alignments.findBySidecarIdIn(List.of(5L))).thenReturn(List.of());
+
+        List<FitJob> jobs = service.fitJobs(1L);
+
+        assertThat(jobs).singleElement().satisfies(job -> {
+            assertThat(job.osReferences()).extracting(DownloadedFit.Reference::osFileId).containsExactly(5013L);
+            assertThat(job.referenceKey()).isEqualTo(BASE_KEY + OS_KEY + ":5013");
+        });
+    }
+
+    @Test
+    void aStoredForcedSizedFileWithNoLastCueEndMakesNoFilmDueForTheBackfillButTheSameFileOfAFilmWithNoFactsDoes() {
+        englishFilmWithForeignScenes(90, 195);
+        read(EmbeddedCueStarts.Status.NO_REFERENCE);
+        OpenSubtitlesReference sibling = reference(5012, 308, IMDB);
+        sibling.setLastCueEndMs(null);
+        stored(sibling);
+        served();
+        when(sidecars.findFilmIdsWithPresentSubtitle(SubtitleKind.FORCED)).thenReturn(List.of(1L));
+        when(alignments.findBySidecarIdIn(List.of(5L))).thenReturn(List.of(row(BASE_KEY)));
+
+        assertThat(service.dueFilmIds()).isEmpty();
+
+        edition.getFilm().setSpokenLanguages(null);
+
+        assertThat(service.dueFilmIds()).containsExactly(1L);
+    }
+
+    @Test
+    void theKeyOfAFitToOpenSubtitlesFilesNamesRulesVersionThreeAndAnOlderRowIsDueAgain() {
+        assertThat(DownloadedFit.RULES_VERSION).isEqualTo(3);
+        assertThat(SubtitleCheckBase.RULES_VERSION).isEqualTo(3);
+        read(EmbeddedCueStarts.Status.NO_REFERENCE);
+        served();
+        when(sidecars.findFilmIdsWithPresentSubtitle(SubtitleKind.FORCED)).thenReturn(List.of(1L));
+        stored(reference(5012, 300, IMDB));
+        when(alignments.findBySidecarIdIn(List.of(5L)))
+            .thenReturn(List.of(row(BASE_KEY + "|os2:" + IMDB + ":5012")));
+
+        assertThat(service.dueFilmIds()).containsExactly(1L);
+        FitJob job = onlyJob(5012L);
+        assertThat(job.referenceKey()).isEqualTo(BASE_KEY + "|os3:" + IMDB + ":5012");
+    }
+
+    @Test
+    void theKeyOfAFitToTheFilmsOwnEnglishTrackCarriesNoRulesVersionSoItIsNeverReRunByAVersionChange() {
+        read(EmbeddedCueStarts.Status.USABLE);
+        FitJob job = onlyJob();
+
+        assertThat(job.osReferences()).isEmpty();
+        assertThat(job.referenceKey()).isEqualTo(BASE_KEY).doesNotContain("|os");
+    }
+
+    @Test
+    void aFilmWithNoEditionsHasNothingToFitAndNoFacts() {
+        when(editions.findWithFilesByFilmIdIn(Set.of(1L))).thenReturn(List.of());
+
+        assertThat(service.fitJobs(1L)).isEmpty();
     }
 
     /** The served sidecar is a download of 23.976 that was retimed; its original cues start 90 s later. */

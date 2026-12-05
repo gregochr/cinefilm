@@ -496,7 +496,7 @@ public class SidecarCheckRefresher {
             RateComparison.Judged<Result> judged = RateComparison.judge(served, referenceSide,
                 () -> filmRates.forEdition(due.editionId()), due.cues(), () -> due.originalCues(),
                 SrtParser.cues(reference.getCuesText()), RateComparison.originalOf(referenceSide),
-                SubtitleComparison::compare, ReferenceWalk.FAILS, ReferenceWalk.AGREES);
+                (a, b) -> SubtitleComparison.compare(a, b, due.facts()), ReferenceWalk.FAILS, ReferenceWalk.AGREES);
             if (!judged.hasVerdict()) {
                 LOG.info("Edition {}: candidate {} (file {}) skipped, no verdict: {} (sidecar {}, reference {})",
                     due.editionId(), position, candidate.fileId(), judged.reason(), due.downloadSidecarId(),
@@ -510,7 +510,7 @@ public class SidecarCheckRefresher {
             }
             Result result = judged.result();
             attempts.add(new Attempt(reference, result));
-            if (!ReferenceWalk.moveOn(result)) {
+            if (!ReferenceWalk.moveOn(result, due.facts())) {
                 break;
             }
             LOG.info("Edition {}: candidate {} (file {}) was {}, trying the next", due.editionId(), position,
@@ -523,7 +523,7 @@ public class SidecarCheckRefresher {
         LOG.info("Edition {}: used OpenSubtitles file {} (compared {}), {}", due.editionId(),
             kept.reference().getOsFileId(), attempts.size(), kept.result().verdict());
         return new Walked(new Attempt(kept.reference(),
-            kept.result().withReasons(ReferenceWalk.reasons(attempts, kept))), unknownRate, rateConflict);
+            kept.result().withReasons(ReferenceWalk.reasons(attempts, kept, due.facts()))), unknownRate, rateConflict);
     }
 
     /**

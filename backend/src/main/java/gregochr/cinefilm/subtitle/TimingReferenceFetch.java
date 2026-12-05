@@ -214,13 +214,15 @@ final class TimingReferenceFetch {
     /**
      * True when every file that decides the walk for this candidate is retimed, so a file that states no rate judges
      * none of them. The deciding files are those {@link #judge} looks at: not the download's own file, and under
-     * {@value TimingReferenceRule#FULL_LINES} lines. With none of those, every file but the download's own is looked
+     * {@value TimingReferenceRule#FULL_LINES} lines or longer (unless forced-sized). With none of those, every file
+     * but the download's own is looked
      * at; with none at all (or all retimed) the candidate is passed over, as it could judge nothing.
      */
     private static boolean everyDecidingFileRetimed(Target target, OpenSubtitlesResult candidate) {
         List<File> others = target.files().stream()
             .filter(f -> !(f.osFileId() != null && f.osFileId() == candidate.fileId())).toList();
-        List<File> deciding = others.stream().filter(f -> f.lines() < TimingReferenceRule.FULL_LINES).toList();
+        List<File> deciding = others.stream()
+            .filter(f -> ForcedSized.isForcedSized(f.lines(), target.facts())).toList();
         return (deciding.isEmpty() ? others : deciding).stream().allMatch(f -> f.rateSide().retimed());
     }
 
@@ -230,10 +232,10 @@ final class TimingReferenceFetch {
     }
 
     private static boolean isUsable(Target target, OpenSubtitlesReference reference) {
-        return TimingReferenceRule.usable(reference, target.runtimeMs(), target.creditsStartMs());
+        return TimingReferenceRule.usable(reference, target.runtimeMs(), target.creditsStartMs(), target.facts());
     }
 
-    /** Whether a forced file under 300 lines (one under 8 is TOO_FEW and never matches) matches; the best share. */
+    /** Whether a forced-sized file (one under 8 is TOO_FEW and never matches) matches; the best share. */
     private Judgement judge(Target target, OpenSubtitlesReference reference) {
         if (!isUsable(target, reference)) {
             return new Judgement(false, 0);
@@ -245,8 +247,8 @@ final class TimingReferenceFetch {
             if (isOwnFile(file, reference)) {
                 continue;
             }
-            // Only a file under 300 lines decides the walk: a full-length one would match any full reference.
-            if (file.lines() >= TimingReferenceRule.FULL_LINES) {
+            // Only a forced-sized file decides the walk: a full-length one would match any full reference.
+            if (!ForcedSized.isForcedSized(file.lines(), target.facts())) {
                 continue;
             }
             Result fit = fit(target, file, reference, referenceSide);
@@ -269,7 +271,7 @@ final class TimingReferenceFetch {
         target.candidates().forEach(c -> candidates.putIfAbsent(c.fileId(), c));
         int written = 0;
         for (OpenSubtitlesReference reference : TimingReferenceRule.references(target.candidates(), stored,
-            OpenSubtitlesReference::getCueCount)) {
+            OpenSubtitlesReference::getCueCount, target.facts())) {
             if (isUsable(target, reference)) {
                 written += measure(target, candidates.get(reference.getOsFileId()), reference);
             }
