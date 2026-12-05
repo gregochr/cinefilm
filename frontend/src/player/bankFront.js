@@ -89,6 +89,7 @@ export function createBankFront({
   const byId = new Map(eligible.map((r) => [r.id, r]));
   const parsed = new Map();
   const listeners = new Map();
+  // Stryker disable next-line ArrayDeclaration: a first entry that is not a window entry is dropped by record()'s rung check and skipped by window()'s rung scan
   const entries = [];
   let armed = false;
   let running = false;
@@ -262,7 +263,7 @@ export function createBankFront({
   }
 
   // One request. Whatever its answer, an aborted one is reported as cancelled and nothing of it is used.
-  async function request(url, seq, boundary = false) {
+  async function request(url, seq, boundary) {
     const controller = new AbortController();
     const ctx = { aborted: false, segment: seq !== null, boundary };
     let timer = null;
@@ -326,8 +327,9 @@ export function createBankFront({
     retryTimer = setTimer(() => {
       retryTimer = null;
       lastAnswer = null;
-      // A forced retry goes ahead only while someone is waiting on the position; so does a retry while finishing.
-      if ((forced || finishing) && listeners.get(next)?.size > 0) {
+      // A forced retry goes ahead only while someone is waiting on the position; so does a retry of a segment
+      // fetch while finishing (a playlist's retry is not one: its fetch leaves no `lockedRung`).
+      if ((forced || (finishing && lockedRung !== null)) && listeners.get(next)?.size > 0) {
         fetchSegment();
       } else {
         forced = false; // nobody waits any more
@@ -507,6 +509,7 @@ export function createBankFront({
   // on-demand fetch covers a later re-ask. Its failure is `failedBoundary`'s.
   function fetchBoundary() {
     const { seq, rung } = boundaryDue;
+    // Stryker disable next-line OptionalChaining: the rung's playlist is held: it was fetched at that rung and boundaryNeeded runs only once every playlist is held
     const segment = segmentsOf(rung)?.get(seq);
     if (segment === undefined) {
       boundaryDue = null;
@@ -547,6 +550,7 @@ export function createBankFront({
     if (stopped || finishing || !armed || !running) return;
     if (!eligible.every((r) => bank.getPlaylist(r.id) !== null)) return;
     forced = true; // a retry of this position goes ahead whatever the wants and the pause say
+    // Stryker disable next-line OptionalChaining: busy is true only while current is set
     if (busy && current?.boundary && boundaryListeners.size === 0) {
       // A request waits on the position: the boundary copy gives way (it stays due), unless hls.js waits on it.
       current.cancel();
@@ -629,13 +633,14 @@ export function createBankFront({
     /**
      * Ends the front without cutting what is under way: no new fetch is started (no pump, no boundary copy, no
      * retry for a position nobody waits on), a fetch in flight runs to its end (its subscribers hear it as
-     * ever and a success is stored), and a retry of that same position (a 503 with Retry-After, a network error)
-     * goes ahead only while a subscriber still waits. `stop()` is the cut; only a destroy uses it.
+     * ever and a success is stored), and a retry of that same segment fetch (a 503 with Retry-After, a network
+     * error) goes ahead only while a subscriber still waits. A retry of anything else (a playlist) is dropped.
+     * `stop()` is the cut; only a destroy uses it.
      */
     finish() {
       if (stopped || finishing) return;
       finishing = true;
-      if (retryTimer !== null && !(listeners.get(next)?.size > 0)) {
+      if (retryTimer !== null && (lockedRung === null || !(listeners.get(next)?.size > 0))) {
         clearTimer(retryTimer);
         retryTimer = null;
         lastAnswer = null;
@@ -647,6 +652,7 @@ export function createBankFront({
     /** The sequence number of the segment fetch under way now (a retry wait included), or null. */
     fetching: () =>
       lockedRung !== null &&
+      // Stryker disable next-line OptionalChaining: busy is true only while current is set
       ((busy && current?.segment && !current.boundary) || retryTimer !== null)
         ? next
         : null,
@@ -698,6 +704,7 @@ export function createBankFront({
         from -= 1;
         wall += entries[from].w + entries[from].d;
       }
+      // Stryker disable next-line MethodExpression: window() has scanned back no further than the entries record() keeps, so from is 0 whenever it matters
       const held = entries.slice(from);
       const film = held.reduce((n, e) => n + e.film, 0);
       const sum = (key) => held.reduce((n, e) => n + e[key], 0);

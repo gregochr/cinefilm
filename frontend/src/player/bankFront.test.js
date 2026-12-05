@@ -122,13 +122,14 @@ async function running({
   filmAhead = 0,
   need = 1000,
   count = 40,
+  text = playlistText(count),
   ...options
 } = {}) {
   const t = setup(options);
   t.front.arm();
   for (let i = 0; i < 3; i += 1) {
     await flush();
-    await answerPlaylist(t.server.calls.at(-1), playlistText(count));
+    await answerPlaylist(t.server.calls.at(-1), text);
   }
   t.front.update({ filmAhead, need });
   t.front.start({ seq, rung });
@@ -142,6 +143,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -2388,5 +2390,848 @@ describe('the bank front: boundary copies, round two', () => {
     first(); // nobody waits any more: the retry is not made
     await vi.advanceTimersByTimeAsync(2000);
     expect(front.fetching()).toBeNull();
+  });
+});
+
+// Behaviour the mutation run found unpinned (stryker-survivors-plan.md, T1).
+const lastUrl = (server) => server.calls.at(-1).url;
+const TIMINGS = { start: 0, first: 1, end: 2 };
+const heldAt = (bank, seq, rung) =>
+  bank.putSegment({ seq, rung, start: 0, end: 4, bytes: new ArrayBuffer(10), timings: TIMINGS });
+const playlistFrom = (first, count) =>
+  `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${first}\n${Array.from(
+    { length: count },
+    (_, i) => `#EXTINF:4.000,\nseg-${first + i}.ts`,
+  ).join('\n')}\n#EXT-X-ENDLIST\n`;
+
+// Armed, the playlists of the three rungs up to 480p answered, nothing started.
+async function armedWithPlaylists(options) {
+  const t = setup(options);
+  t.front.arm();
+  for (let i = 0; i < 3; i += 1) {
+    await flush();
+    await answerPlaylist(t.server.calls.at(-1));
+  }
+  return t;
+}
+
+// Segment 0 at 240p and 1 at 360p fetched: the copy of 0 at 360p is in flight.
+async function copyInFlight(options) {
+  const t = await running({ rung: 'r240', ...options });
+  t.front.setRung('r360');
+  await complete(t.server.calls.at(-1));
+  await complete(t.server.calls.at(-1));
+  expect(lastUrl(t.server)).toBe(segUrl('r360', 0));
+  return t;
+}
+
+// The same, with the film no longer wanted, the copy not started: 0 held at 240p, 1 at 360p.
+async function copyDue() {
+  const t = await running({ rung: 'r240' });
+  t.front.setRung('r360');
+  await complete(t.server.calls.at(-1));
+  t.front.update({ filmAhead: 0, need: 0 });
+  await complete(t.server.calls.at(-1));
+  await flush();
+  expect(t.server.calls).toHaveLength(5);
+  return t;
+}
+
+describe('the bank front: reading a playlist', () => {
+  it('reads the media sequence and the durations through whitespace, blank lines, other tags and a stray line', async () => {
+    const text = [
+      '#EXTM3U',
+      '  #EXT-X-MEDIA-SEQUENCE:100  ',
+      'stray.ts',
+      ' #EXTINF:4.000, ',
+      '',
+      '#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z',
+      'seg-100.ts',
+      '#EXTINF:2.500,',
+      'seg-101.ts',
+      '#EXT-X-ENDLIST',
+    ].join('\r\n');
+    const { server, bank } = await running({ seq: 100, text });
+    expect(lastUrl(server)).toBe(segUrl('r480', 100));
+    await complete(server.calls.at(-1));
+    expect(lastUrl(server)).toBe(segUrl('r480', 101));
+    await complete(server.calls.at(-1));
+    expect(bank.getSegment(100)).toMatchObject({ start: 0, end: 4 });
+    expect(bank.getSegment(101)).toMatchObject({ start: 4, end: 6.5 });
+    expect(server.calls).toHaveLength(5); // nothing after the last segment
+  });
+});
+
+describe('the bank front: what it is given and starts with', () => {
+  it('fetches through the global fetch when none is passed', async () => {
+    const globalFetch = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal('fetch', globalFetch);
+    const front = createBankFront({ rungs: RUNGS, bank: createSegmentBank() });
+    front.arm();
+    await flush();
+    expect(globalFetch).toHaveBeenCalledTimes(1);
+    expect(globalFetch.mock.calls[0][0]).toBe(RUNGS[0].playlistUrl);
+    front.stop();
+  });
+
+  it('makes no request until it is armed, though started', async () => {
+    const { server, front } = setup();
+    front.update({ filmAhead: 0, need: 1000 });
+    front.start({ seq: 0, rung: 'r480' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(server.calls).toHaveLength(0);
+  });
+
+  it('retries a playlist for a subscriber at the first position like any other playlist', async () => {
+    const { server, front } = setup();
+    front.arm();
+    await flush();
+    server.calls[0].fail();
+    await flush();
+    front.subscribe(0, {});
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.calls.map((c) => c.url)).toEqual([RUNGS[0].playlistUrl, RUNGS[0].playlistUrl]);
+  });
+
+  it('leaves nothing of a fetch now before start for a later start at a subscribed position', async () => {
+    const { server, front } = await armedWithPlaylists();
+    front.update({ filmAhead: 0, need: 0 });
+    front.subscribe(0, {});
+    front.fetchNow();
+    await flush();
+    front.start({ seq: 0, rung: 'r480' });
+    await flush();
+    expect(server.calls).toHaveLength(3);
+  });
+
+  it('makes no request and throws nothing when finished before start with a playlist retry pending', async () => {
+    const { server, front } = setup();
+    front.arm();
+    await flush();
+    server.calls[0].fail();
+    await flush();
+    front.subscribe(0, {});
+    front.finish();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.calls).toHaveLength(1);
+  });
+
+  it('fetches no segment after finish for a playlist whose retry was pending, even with a subscriber waiting', async () => {
+    const onFetched = vi.fn();
+    const { server, front } = setup({ onFetched });
+    front.arm();
+    await flush();
+    await answerPlaylist(server.calls[0]); // r240
+    await flush();
+    server.calls[1].fail(); // r360: a network error, its retry pending
+    await flush();
+    front.setRung('r240');
+    front.subscribe(0, {});
+    front.finish();
+    expect(front.isFinished()).toBe(true); // the retry of a playlist is dropped at once
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.calls).toHaveLength(2);
+    expect(onFetched).not.toHaveBeenCalled();
+    expect(front.isFinished()).toBe(true);
+  });
+
+  it('fetches no segment after finish for a playlist that fails with a server error while finishing', async () => {
+    const onFetched = vi.fn();
+    const { server, front } = setup({ onFetched });
+    front.arm();
+    await flush();
+    await answerPlaylist(server.calls[0]); // r240
+    await flush(); // r360 in flight
+    front.setRung('r240');
+    front.subscribe(0, {});
+    front.finish();
+    server.calls[1].status(500);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(server.calls).toHaveLength(2);
+    expect(onFetched).not.toHaveBeenCalled();
+  });
+
+  it('takes the first of two rungs of the best height for a rung it does not use', async () => {
+    const rungs = [
+      { id: 'a', height: 480, kbps: 1000, playlistUrl: '/api/s/1/a/index.m3u8' },
+      { id: 'b', height: 480, kbps: 1100, playlistUrl: '/api/s/1/b/index.m3u8' },
+    ];
+    const { server, front } = setup({ rungs });
+    front.arm();
+    for (let i = 0; i < 2; i += 1) {
+      await flush();
+      await answerPlaylist(server.calls.at(-1));
+    }
+    front.update({ filmAhead: 0, need: 1000 });
+    front.start({ seq: 0, rung: 'none' });
+    await flush();
+    expect(lastUrl(server)).toBe(segUrl('a', 0));
+  });
+
+  it('starts without a rung to use when every rung is above 480p, and requests nothing', async () => {
+    const { server, front } = setup({ rungs: [RUNGS[3]] });
+    front.arm();
+    front.update({ filmAhead: 0, need: 1000 });
+    expect(() => front.start({ seq: 0, rung: 'r720' })).not.toThrow();
+    await flush();
+    expect(front.position().rung).toBeUndefined();
+    expect(server.calls).toHaveLength(0);
+  });
+});
+
+describe('the bank front: what the stopwatch counts', () => {
+  it('counts nothing of a playlist fetch while film is not wanted', async () => {
+    const { server, front } = setup();
+    front.update({ filmAhead: 0, need: 0 });
+    front.arm();
+    front.start({ seq: 0, rung: 'r480' });
+    await flush();
+    await vi.advanceTimersByTimeAsync(9000);
+    for (let i = 0; i < 3; i += 1) {
+      await answerPlaylist(server.calls.at(-1));
+      await flush();
+    }
+    front.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    await complete(server.calls.at(-1), { firstMs: 500, bodyMs: 500 });
+    expect(front.window()).toMatchObject({ w: 0.125, d: 0.125 });
+  });
+
+  it('counts a fetch now whole when film is not wanted', async () => {
+    const { server, front } = await running({ need: 0 });
+    front.fetchNow();
+    await flush();
+    await complete(server.calls.at(-1), { firstMs: 500, bodyMs: 500 });
+    expect(front.window()).toMatchObject({ measuredS: 4, w: 0.125, d: 0.125 });
+  });
+
+  it('counts the next fetch whole when a listener of the one that landed asks for it at once', async () => {
+    const { server, front } = await running();
+    front.subscribe(0, { onDone: () => front.fetchNow() });
+    await complete(server.calls.at(-1));
+    expect(lastUrl(server)).toBe(segUrl('r480', 1));
+    await complete(server.calls.at(-1), { firstMs: 500, bodyMs: 500 });
+    expect(front.window()).toMatchObject({ measuredS: 8, w: 0.5 / 8, d: 0.5 / 8 });
+  });
+
+  it('counts a pause before a start as waiting from the start', async () => {
+    const { server, front } = await armedWithPlaylists();
+    front.update({ filmAhead: 0, need: 1000 });
+    front.pause();
+    front.start({ seq: 0, rung: 'r480' });
+    await vi.advanceTimersByTimeAsync(RECONNECT_MS);
+    expect(server.calls).toHaveLength(4);
+    await complete(server.calls.at(-1));
+    expect(front.window().w).toBe(RECONNECT_MS / 1000 / 4);
+  });
+
+  it('keeps the time of a boundary copy that landed out of the next segment entry', async () => {
+    const onFetched = vi.fn();
+    const t = await copyInFlight({ onFetched });
+    await complete(t.server.calls.at(-1), { firstMs: 1000, bodyMs: 2000 });
+    await complete(t.server.calls.at(-1), { firstMs: 500, bodyMs: 500 });
+    expect(onFetched.mock.calls.at(-1)[0]).toMatchObject({ w: 0.5, d: 0.5 });
+  });
+});
+
+describe('the bank front: answers it reads', () => {
+  it('pauses on a 503 whose response has no headers, or no way to read them', async () => {
+    for (const headers of [undefined, {}]) {
+      const front = createBankFront({
+        rungs: RUNGS,
+        bank: createSegmentBank(),
+        fetch: () => Promise.resolve({ status: 503, headers }),
+      });
+      front.arm();
+      await flush();
+      expect(front.isPaused()).toBe(true);
+      front.stop();
+    }
+  });
+
+  it('asks again after 2 s, not after its Retry-After, for a status it does not know', async () => {
+    const { server } = await running();
+    server.calls.at(-1).status(500, '3');
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(server.calls).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(server.calls).toHaveLength(5);
+  });
+
+  it('stops for good on a 404: a later update fetches nothing', async () => {
+    const { server, front, seen } = await running();
+    server.calls.at(-1).status(404);
+    await flush();
+    expect(seen.lost).toBe(1);
+    front.update({ filmAhead: 0, need: 1000 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(server.calls).toHaveLength(4);
+  });
+
+  it('reports no throughput for a fetch that took no time', async () => {
+    const { server, seen } = await running();
+    await complete(server.calls.at(-1), { size: 1000, firstMs: 0, bodyMs: 0 });
+    expect(seen.kbps).toEqual([]);
+  });
+
+  it('hands a subscriber without an onServerAnswer handler no error during a Retry-After wait', async () => {
+    const { server, front } = await running();
+    server.calls.at(-1).status(503, '1');
+    await flush();
+    expect(() => front.subscribe(0, {})).not.toThrow();
+  });
+});
+
+describe('the bank front: pause timers and stopping', () => {
+  it('keeps a later pause for its own time when an earlier one ended early, a second pause restarting nothing', async () => {
+    const { front } = await running({ need: 0 });
+    front.pause(); // at 0: due at RECONNECT_MS
+    await vi.advanceTimersByTimeAsync(1000);
+    front.pause(); // during it: nothing restarts
+    await vi.advanceTimersByTimeAsync(1000);
+    front.serverAnswered(); // at 2 s: the pause ends early
+    expect(front.isPaused()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    front.pause(); // at 3 s: due at 3 s + RECONNECT_MS
+    await vi.advanceTimersByTimeAsync(RECONNECT_MS - 3000 + 1); // just past the first pause's due time
+    expect(front.isPaused()).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(front.isPaused()).toBe(false);
+  });
+
+  it('keeps the rung chosen, not the one a fetch was locked to, once stopped', async () => {
+    const { front } = await running();
+    front.setRung('r360');
+    front.stop();
+    expect(front.position().rung).toBe('r360');
+  });
+
+  it('keeps a subscription made after a drop when the stale unsubscribe of the dropped one is called', async () => {
+    const { front } = await running();
+    const abort = vi.fn();
+    const listener = { onAbort: abort };
+    const stale = front.subscribe(5, listener);
+    front.start({ seq: 9, rung: 'r480' }); // drops the subscription: it hears onAbort
+    front.subscribe(5, listener);
+    stale();
+    front.stop();
+    expect(abort).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a subscription made after its position was passed when the stale unsubscribe is called', async () => {
+    const { front, bank } = await running();
+    heldAt(bank, 5, 'r480');
+    const done = vi.fn();
+    const abort = vi.fn();
+    const listener = { onDone: done, onAbort: abort };
+    const stale = front.subscribe(5, listener);
+    front.start({ seq: 5, rung: 'r480' }); // 5 is held: the listener hears onDone
+    expect(done).toHaveBeenCalledTimes(1);
+    front.subscribe(5, listener);
+    stale();
+    front.stop();
+    expect(abort).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a second subscription when the first one is unsubscribed twice', async () => {
+    const { front } = await running();
+    const abort = vi.fn();
+    const listener = { onAbort: abort };
+    const first = front.subscribe(5, listener);
+    first();
+    front.subscribe(5, listener);
+    first();
+    front.stop();
+    expect(abort).toHaveBeenCalledTimes(1);
+  });
+
+  it('is finished after a stop that follows finish', async () => {
+    const { front } = await running();
+    front.finish();
+    front.stop();
+    expect(front.isFinished()).toBe(true);
+  });
+
+  it('cuts a boundary subscriber that an onAbort adds while it stops', async () => {
+    const t = await copyInFlight();
+    const abort = vi.fn();
+    t.front.subscribe(5, {
+      onAbort: () => t.front.subscribeBoundary(0, { onAbort: abort }),
+    });
+    t.front.stop();
+    expect(abort).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start, move or finish again once stopped, or start or move once finishing', async () => {
+    const stopped = await running();
+    stopped.front.stop();
+    stopped.front.start({ seq: 9, rung: 'r360' });
+    stopped.front.movePast(20);
+    stopped.front.finish();
+    expect(stopped.front.position().seq).toBe(0);
+    expect(stopped.front.isFinished()).toBe(false);
+    const finishing = await running();
+    finishing.front.finish();
+    finishing.front.start({ seq: 9, rung: 'r360' });
+    expect(finishing.front.position().seq).toBe(0);
+    finishing.front.movePast(20);
+    expect(finishing.front.position().seq).toBe(0);
+  });
+
+  it('moves past the position it is at', async () => {
+    const { front } = await running({ seq: 3 });
+    front.movePast(3);
+    expect(front.position().seq).toBe(4);
+  });
+
+  it('settles at once when finished with nobody waiting on a retry that is pending', async () => {
+    const { server, front } = await running();
+    server.calls.at(-1).status(503, '1');
+    await flush();
+    front.finish();
+    expect(front.isFinished()).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.calls).toHaveLength(4);
+  });
+
+  it('keeps the retry pending when finished with a subscriber waiting on it, and goes ahead with it', async () => {
+    const { server, front } = await running();
+    front.subscribe(0, {});
+    server.calls.at(-1).status(503, '1');
+    await flush();
+    front.finish();
+    expect(front.isFinished()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(server.calls).toHaveLength(5);
+    expect(lastUrl(server)).toBe(segUrl('r480', 0));
+  });
+
+  it('is finished at once when a fetch fails after finish with nobody waiting', async () => {
+    const network = await running();
+    network.front.finish();
+    network.server.calls.at(-1).fail();
+    await flush();
+    expect(network.front.isFinished()).toBe(true);
+    const throttled = await running();
+    throttled.front.finish();
+    throttled.server.calls.at(-1).status(503, '1');
+    await flush();
+    expect(throttled.front.isFinished()).toBe(true);
+  });
+});
+
+describe('the bank front: forced fetches that do not outlive their cause', () => {
+  it('keeps a start at the position of a fetch now that nobody waits on to the wants', async () => {
+    const { server, front } = await running({ need: 0 });
+    front.fetchNow();
+    await flush();
+    expect(server.calls).toHaveLength(4);
+    front.start({ seq: 0, rung: 'r480' });
+    await flush();
+    expect(server.calls).toHaveLength(4);
+    expect(server.calls.at(-1).aborted).toBe(true);
+  });
+
+  it('keeps a start at a subscribed position to the wants after a fetch now elsewhere was cut', async () => {
+    const { server, front } = await running({ need: 0 });
+    front.subscribe(0, {});
+    front.fetchNow();
+    await flush();
+    front.start({ seq: 7, rung: 'r480' });
+    front.subscribe(7, {});
+    front.start({ seq: 7, rung: 'r480' });
+    await flush();
+    expect(server.calls).toHaveLength(4);
+  });
+
+  it('keeps a start at the next position to the wants after a fetch now landed', async () => {
+    const { server, front } = await running({ need: 0 });
+    front.fetchNow();
+    await flush();
+    await complete(server.calls.at(-1));
+    front.subscribe(1, {});
+    front.start({ seq: 1, rung: 'r480' });
+    await flush();
+    expect(server.calls).toHaveLength(4);
+  });
+
+  it('keeps a subscriber at another position from ending the retries of a fetch now', async () => {
+    const { server, front } = await running({ need: 0 });
+    front.subscribe(0, {});
+    front.fetchNow();
+    await flush();
+    server.calls.at(-1).fail();
+    await flush();
+    front.subscribe(9, {})();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.calls).toHaveLength(5);
+  });
+
+  it('lets a later ordinary fetch obey the wants after a fetch now was left for a copy', async () => {
+    const t = await copyInFlight();
+    t.front.subscribeBoundary(0, {});
+    t.front.fetchNow(); // forced, with nobody waiting on the next position
+    await complete(t.server.calls.at(-1)); // the copy lands: the front goes on with 2
+    expect(lastUrl(t.server)).toBe(segUrl('r360', 2));
+    t.front.subscribe(2, {});
+    t.server.calls.at(-1).status(503, '1');
+    await flush();
+    t.front.update({ filmAhead: 0, need: 0 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.server.calls).toHaveLength(7);
+  });
+});
+
+describe('the bank front: a fetch now needs every playlist', () => {
+  it('requests no segment while a playlist is missing and the front is paused', async () => {
+    const { server, front } = setup();
+    front.arm();
+    for (let i = 0; i < 2; i += 1) {
+      await flush();
+      await answerPlaylist(server.calls.at(-1));
+    }
+    await flush();
+    server.calls.at(-1).status(503); // the third playlist: a plain 503 pauses
+    await flush();
+    expect(front.isPaused()).toBe(true);
+    front.update({ filmAhead: 0, need: 1000 });
+    front.start({ seq: 0, rung: 'r240' });
+    front.subscribe(0, {});
+    front.fetchNow();
+    await flush();
+    expect(server.calls).toHaveLength(3);
+  });
+
+  it('is not fetching a position while a playlist waits for its retry', async () => {
+    const { server, front } = setup();
+    front.arm();
+    await flush();
+    server.calls.at(-1).fail();
+    await flush();
+    expect(front.fetching()).toBeNull();
+  });
+});
+
+describe('the bank front: boundary copies, what a subscriber hears', () => {
+  it('hears the first byte, each progress and the end of the copy', async () => {
+    const t = await copyInFlight();
+    const events = [];
+    t.front.subscribeBoundary(0, {
+      onFirstByte: () => events.push('byte'),
+      onProgress: (n) => events.push(`progress ${n}`),
+      onDone: () => events.push('done'),
+    });
+    const r = t.server.calls.at(-1).respond();
+    r.send(new Uint8Array(7));
+    await flush();
+    r.send(new Uint8Array(5));
+    await flush();
+    r.end();
+    await flush();
+    expect(events).toEqual(['byte', 'progress 7', 'progress 12', 'done']);
+  });
+
+  it('hears a server answer and an error, then that the copy was dropped', async () => {
+    const answered = await copyInFlight();
+    const events = [];
+    const listener = {
+      onServerAnswer: (status) => events.push(`answer ${status}`),
+      onError: (kind) => events.push(`error ${kind}`),
+      onAbort: () => events.push('abort'),
+    };
+    answered.front.subscribeBoundary(0, listener);
+    answered.server.calls.at(-1).status(500);
+    await flush();
+    expect(events).toEqual(['answer 500', 'abort']);
+    events.length = 0;
+    const failed = await copyInFlight();
+    failed.front.subscribeBoundary(0, listener);
+    failed.server.calls.at(-1).fail();
+    await flush();
+    expect(events).toEqual(['error network', 'abort']);
+  });
+
+  it('gives an event to no listener that another one unsubscribed meanwhile', async () => {
+    const t = await copyInFlight();
+    const second = vi.fn();
+    let offSecond = () => {};
+    t.front.subscribeBoundary(0, { onProgress: () => offSecond() });
+    offSecond = t.front.subscribeBoundary(0, { onProgress: second });
+    const r = t.server.calls.at(-1).respond();
+    r.send(new Uint8Array(7));
+    await flush();
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('hands over the copy without an onDone handler, and to none that another onDone unsubscribed', async () => {
+    const t = await copyInFlight();
+    const third = vi.fn();
+    let offThird = () => {};
+    t.front.subscribeBoundary(0, {});
+    t.front.subscribeBoundary(0, { onDone: () => offThird() });
+    offThird = t.front.subscribeBoundary(0, { onDone: third });
+    t.front.subscribeBoundary(0, {});
+    await complete(t.server.calls.at(-1));
+    expect(third).not.toHaveBeenCalled();
+  });
+
+  it('stores the copy with its timings, reports its rate and ends a pause', async () => {
+    const t = await copyInFlight();
+    const done = vi.fn();
+    t.front.subscribeBoundary(0, { onDone: done });
+    t.front.pause();
+    const before = t.seen.kbps.length;
+    await complete(t.server.calls.at(-1), { size: 5000, firstMs: 100, bodyMs: 400 });
+    const timings = { start: T0, first: T0 + 100, end: T0 + 500 };
+    expect(t.bank.getBoundary(0, 'r360').timings).toEqual(timings);
+    expect(done.mock.calls[0][0].timings).toEqual(timings);
+    expect(t.seen.kbps.slice(before)).toEqual([100]);
+    expect(t.front.isPaused()).toBe(false);
+  });
+
+  it.each([
+    [404, 'lost'],
+    [410, 'stopped'],
+  ])('is told a %i at once, with no onAbort, and the front stops', async (status, key) => {
+    const t = await copyInFlight();
+    const events = [];
+    t.front.subscribeBoundary(0, {
+      onServerAnswer: (s) => events.push(`answer ${s}`),
+      onAbort: () => events.push('abort'),
+    });
+    t.server.calls.at(-1).status(status);
+    await flush();
+    expect(events).toEqual([`answer ${status}`]);
+    expect(t.seen[key]).toBe(1);
+    const calls = t.server.calls.length;
+    t.front.update({ filmAhead: 0, need: 1000 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.server.calls).toHaveLength(calls);
+  });
+
+  it('drops a copy that gets a status it does not know, and goes on at once with no retry wait', async () => {
+    const t = await copyInFlight();
+    t.server.calls.at(-1).status(500);
+    await flush();
+    expect(lastUrl(t.server)).toBe(segUrl('r360', 2));
+  });
+
+  it('goes on with the next position at once even when film is not wanted, for a request waiting on it', async () => {
+    const t = await copyInFlight();
+    t.front.update({ filmAhead: 0, need: 0 });
+    t.front.subscribe(2, {});
+    t.front.subscribeBoundary(0, {});
+    t.front.fetchNow(); // forced, the copy hls.js waits on is not cut
+    await complete(t.server.calls.at(-1));
+    expect(lastUrl(t.server)).toBe(segUrl('r360', 2));
+  });
+
+  it('makes no request after a copy landed when film is not wanted and nothing was forced', async () => {
+    const t = await copyInFlight();
+    t.front.update({ filmAhead: 0, need: 0 });
+    t.front.subscribe(2, {});
+    const calls = t.server.calls.length;
+    await complete(t.server.calls.at(-1));
+    expect(t.server.calls).toHaveLength(calls);
+  });
+
+  it('makes no request after a copy landed behind a fetch now nobody waits on, when film is not wanted', async () => {
+    const t = await copyInFlight();
+    t.front.update({ filmAhead: 0, need: 0 });
+    t.front.subscribeBoundary(0, {});
+    t.front.fetchNow();
+    const calls = t.server.calls.length;
+    await complete(t.server.calls.at(-1));
+    expect(t.server.calls).toHaveLength(calls);
+  });
+
+  it.each([['lands'], ['fails'], ['is unsubscribed']])(
+    'lets a request waiting on the next position cut a later copy once the subscriber of an earlier one %s',
+    async (how) => {
+      const t = await copyInFlight();
+      t.front.setRung('r480');
+      const off = t.front.subscribeBoundary(0, {});
+      if (how === 'is unsubscribed') {
+        off();
+        t.front.subscribe(2, {});
+        t.front.fetchNow();
+        await flush();
+        expect(t.server.calls.at(-2).aborted).toBe(true);
+        return;
+      }
+      if (how === 'lands') await complete(t.server.calls.at(-1));
+      else t.server.calls.at(-1).fail();
+      await flush();
+      await complete(t.server.calls.at(-1)); // 2 at 480p
+      expect(lastUrl(t.server)).toBe(segUrl('r480', 1)); // the copy of 1 at 480p
+      t.front.subscribe(3, {});
+      t.front.fetchNow();
+      await flush();
+      expect(t.server.calls.at(-2).aborted).toBe(true);
+    },
+  );
+
+  it('reports to a boundary subscriber that stayed, not to one that unsubscribed, and keeps the copy for the one left', async () => {
+    const t = await copyInFlight();
+    const kept = vi.fn();
+    const gone = vi.fn();
+    t.front.subscribeBoundary(0, { onProgress: kept });
+    const off = t.front.subscribeBoundary(0, { onProgress: gone });
+    off();
+    off();
+    const r = t.server.calls.at(-1).respond();
+    r.send(new Uint8Array(3));
+    await flush();
+    expect(kept).toHaveBeenCalledTimes(1);
+    expect(gone).not.toHaveBeenCalled();
+    t.front.subscribe(2, {});
+    t.front.fetchNow(); // one subscriber is left: the copy is not cut
+    await flush();
+    expect(t.server.calls.at(-1).aborted).toBe(false);
+  });
+});
+
+describe('the bank front: which boundary copies are fetched', () => {
+  const copyIsFetched = async (t) => {
+    t.front.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    return lastUrl(t.server) === segUrl('r360', 0);
+  };
+
+  it('fetches the copy when film is wanted again', async () => {
+    const t = await copyDue();
+    expect(await copyIsFetched(t)).toBe(true);
+  });
+
+  it('fetches it while the front is within three segments of it, and drops it beyond', async () => {
+    const near = await copyDue();
+    near.front.fetchNow();
+    await flush();
+    await complete(near.server.calls.at(-1)); // 2
+    expect(await copyIsFetched(near)).toBe(true);
+    const far = await copyDue();
+    for (let i = 0; i < 2; i += 1) {
+      far.front.fetchNow();
+      await flush();
+      await complete(far.server.calls.at(-1));
+    }
+    expect(await copyIsFetched(far)).toBe(false);
+    expect(lastUrl(far.server)).toBe(segUrl('r360', 4));
+  });
+
+  it('drops it when its segment is no longer held', async () => {
+    const t = await copyDue();
+    t.bank.dropBehind(10_000);
+    expect(await copyIsFetched(t)).toBe(false);
+    expect(lastUrl(t.server)).toBe(segUrl('r360', 2));
+  });
+
+  it('drops it when its segment is held at the new rung already', async () => {
+    const t = await copyDue();
+    heldAt(t.bank, 0, 'r360');
+    expect(await copyIsFetched(t)).toBe(false);
+    expect(lastUrl(t.server)).toBe(segUrl('r360', 2));
+  });
+
+  it('drops it when the store holds that copy already', async () => {
+    const t = await copyDue();
+    t.bank.putBoundary(0, 'r360', new ArrayBuffer(10), TIMINGS);
+    expect(await copyIsFetched(t)).toBe(false);
+    expect(lastUrl(t.server)).toBe(segUrl('r360', 2));
+  });
+
+  it('reports no copy being fetched while it is only due, or while a request waits for the next position', async () => {
+    const t = await copyDue();
+    expect(t.front.boundaryFetching()).toBeNull();
+    const gives = await copyInFlight();
+    gives.front.subscribe(2, {});
+    gives.front.fetchNow();
+    await flush();
+    expect(lastUrl(gives.server)).toBe(segUrl('r360', 2));
+    expect(gives.front.boundaryFetching()).toBeNull();
+  });
+
+  it('adds no copy for a fetch that was out of turn', async () => {
+    const { server, front, bank } = await running({ need: 0 });
+    heldAt(bank, 4, 'r240');
+    front.start({ seq: 5, rung: 'r360', outOfOrder: true });
+    front.subscribe(5, {});
+    front.fetchNow();
+    await flush();
+    await complete(server.calls.at(-1));
+    front.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    expect(lastUrl(server)).toBe(segUrl('r360', 6));
+  });
+
+  it('goes on with the next segment when the other rung has no such segment to copy', async () => {
+    const { server, front } = setup();
+    front.arm();
+    for (const text of [playlistText(), playlistFrom(1, 39), playlistText()]) {
+      await flush();
+      await answerPlaylist(server.calls.at(-1), text);
+    }
+    front.update({ filmAhead: 0, need: 1000 });
+    front.start({ seq: 0, rung: 'r240' });
+    front.setRung('r360');
+    await flush();
+    await complete(server.calls.at(-1)); // 0 at 240p
+    await complete(server.calls.at(-1)); // 1 at 360p: its rung has no 0 to copy
+    front.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    expect(lastUrl(server)).toBe(segUrl('r360', 2));
+    expect(server.calls.filter((c) => c.url === segUrl('r360', 0))).toHaveLength(0);
+  });
+});
+
+describe('the bank front: what an old fetch and an old wait no longer cause', () => {
+  it('tells a subscriber nothing of the error of a fetch that a start at its position cut', async () => {
+    const { server, front } = await running();
+    const onError = vi.fn();
+    front.subscribe(0, { onError });
+    front.start({ seq: 0, rung: 'r480' }); // the same position again: the subscriber stays
+    await flush();
+    expect(server.calls.at(-2).aborted).toBe(true);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('makes no second request when asked to go on during a retry wait', async () => {
+    const { server, front } = await running();
+    server.calls.at(-1).fail();
+    await flush();
+    front.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    expect(server.calls).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.calls).toHaveLength(5);
+  });
+
+  it('keeps a boundary subscriber that subscribes from inside its onDone, for a later cut', async () => {
+    const t = await copyInFlight();
+    const abort = vi.fn();
+    t.front.subscribeBoundary(0, {
+      onDone: () => t.front.subscribeBoundary(0, { onAbort: abort }),
+    });
+    await complete(t.server.calls.at(-1));
+    t.front.stop();
+    expect(abort).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not carry a fetch now on when an onAbort moved the front and subscribed again at the old position', async () => {
+    const { server, front } = await running({ need: 0 });
+    front.subscribe(0, {});
+    front.subscribe(5, {
+      onAbort: () => {
+        front.movePast(0);
+        front.subscribe(0, {});
+      },
+    });
+    front.fetchNow();
+    await flush();
+    expect(server.calls).toHaveLength(4);
+    front.start({ seq: 0, rung: 'r480' });
+    await flush();
+    expect(server.calls).toHaveLength(4);
   });
 });
