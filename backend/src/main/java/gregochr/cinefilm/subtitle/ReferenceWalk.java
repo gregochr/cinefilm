@@ -1,6 +1,7 @@
 package gregochr.cinefilm.subtitle;
 
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Result;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Verdict;
 import java.util.ArrayList;
@@ -17,7 +18,8 @@ import java.util.function.Predicate;
  * like another cut of the film: the best offset is more than {@value #OTHER_CUT_OFFSET_MS} ms either way, or fewer than
  * {@value #OTHER_CUT_PERCENT}% of the served lines line up while both files have at least {@value #OTHER_CUT_MIN_LINES}
  * lines. A served file that is itself full subtitles (at least {@value SubtitleComparison#FULL_LINES} lines and more
- * than twice the reference) never makes it move on: another candidate would not change that.
+ * than twice the reference, and not forced-sized for the film) never makes it move on: another candidate would not
+ * change that.
  */
 public final class ReferenceWalk {
 
@@ -51,7 +53,12 @@ public final class ReferenceWalk {
      * {@link Verdict#CHECK} can; a served file that is itself full subtitles is not another cut.
      */
     static boolean looksLikeOtherCut(Result r) {
-        if (r.verdict() != Verdict.CHECK || servedIsFull(r)) {
+        return looksLikeOtherCut(r, Facts.NONE);
+    }
+
+    /** As {@link #looksLikeOtherCut(Result)}, where a served file of 300 lines or more may be forced-sized. */
+    static boolean looksLikeOtherCut(Result r, Facts facts) {
+        if (r.verdict() != Verdict.CHECK || servedIsFull(r, facts)) {
             return false;
         }
         boolean farOff = Math.abs((long) r.bestOffsetMs()) > OTHER_CUT_OFFSET_MS;
@@ -60,17 +67,22 @@ public final class ReferenceWalk {
         return farOff || fewLineUp;
     }
 
-    private static boolean servedIsFull(Result r) {
-        return !r.fullReference() && r.servedCount() >= SubtitleComparison.FULL_LINES
+    private static boolean servedIsFull(Result r, Facts facts) {
+        return !r.fullReference() && !ForcedSized.isForcedSized(r.servedCount(), facts)
             && r.servedCount() > r.referenceCount() * 2L;
     }
 
     /** True when the walk should try the next candidate after this comparison. */
     public static boolean moveOn(Result r) {
+        return moveOn(r, Facts.NONE);
+    }
+
+    /** As {@link #moveOn(Result)}, where a served file of 300 lines or more may be forced-sized. */
+    public static boolean moveOn(Result r, Facts facts) {
         if (r.verdict() == Verdict.AGREES) {
             return false;
         }
-        return r.fullReference() || looksLikeOtherCut(r);
+        return r.fullReference() || looksLikeOtherCut(r, facts);
     }
 
     /**
@@ -103,9 +115,14 @@ public final class ReferenceWalk {
      * @return the reasons
      */
     public static List<String> reasons(List<Attempt> attempts, Attempt kept) {
+        return reasons(attempts, kept, Facts.NONE);
+    }
+
+    /** As {@link #reasons(List, Attempt)}, where a served file of 300 lines or more may be forced-sized. */
+    public static List<String> reasons(List<Attempt> attempts, Attempt kept, Facts facts) {
         List<String> reasons = new ArrayList<>();
         if (attempts.size() > 1 && kept.result().verdict() == Verdict.CHECK) {
-            boolean allOtherCut = attempts.stream().allMatch(a -> moveOn(a.result()));
+            boolean allOtherCut = attempts.stream().allMatch(a -> moveOn(a.result(), facts));
             reasons.add("Tried " + attempts.size() + " OpenSubtitles files; "
                 + (allOtherCut ? "they look like a different cut" : "none of them agreed with this file"));
         }

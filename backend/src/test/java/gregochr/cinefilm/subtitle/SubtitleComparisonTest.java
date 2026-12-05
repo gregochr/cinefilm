@@ -2,6 +2,7 @@ package gregochr.cinefilm.subtitle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Result;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Verdict;
 import java.util.ArrayList;
@@ -457,5 +458,54 @@ class SubtitleComparisonTest {
 
         assertThat(original.withReasons(List.of("b", "c")))
             .isEqualTo(new Result(5, 5, 1.0, 0, Verdict.AGREES, List.of("b", "c"), 5, false));
+    }
+
+    /** The Godfather Part II: English, Italian spoken, 195 minutes. */
+    private static final Facts GODFATHER = new Facts(195 * 60_000L, "en", List.of("en", "it"));
+    /** The Equalizer 3: English, Italian and Portuguese spoken, 109 minutes. */
+    private static final Facts EQUALIZER = new Facts(109 * 60_000L, "en", List.of("en", "it", "pt"));
+
+    @Test
+    void twoForcedSizedSiblingsOfThreeHundredLinesAreNotFullReferencesForEachOtherGivenTheFilmsFacts() {
+        List<SubtitleCue> sibling = cues(every(10_000, 30_000, 308));
+        List<SubtitleCue> served = cues(every(10_000, 30_000, 312));
+
+        Result withFacts = SubtitleComparison.compare(served, sibling, GODFATHER);
+        Result withNone = SubtitleComparison.compare(served, sibling, Facts.NONE);
+
+        assertThat(withFacts.fullReference()).isFalse();
+        assertThat(withFacts.verdict()).isEqualTo(Verdict.AGREES);
+        assertThat(withFacts.reasons()).isEmpty();
+        assertThat(withNone.fullReference()).isTrue();
+        assertThat(withNone.reasons()).containsExactly(SUBSET_AGREES);
+        assertThat(SubtitleComparison.compare(served, sibling)).isEqualTo(withNone);
+    }
+
+    @Test
+    void aReferenceOfThreeHundredFortyEightLinesIsCheckedForCompletenessNotAsFullSubtitlesGivenTheFilmsFacts() {
+        List<SubtitleCue> equalizer = cues(every(10_000, 15_000, 348));
+        List<SubtitleCue> served = cues(every(10_000, 15_000, 40));
+
+        Result withFacts = SubtitleComparison.compare(served, equalizer, EQUALIZER);
+
+        assertThat(withFacts.fullReference()).isFalse();
+        assertThat(withFacts.verdict()).isEqualTo(Verdict.CHECK);
+        assertThat(withFacts.reasons()).containsExactly("OpenSubtitles has 348 lines, this file has 40");
+        assertThat(SubtitleComparison.compare(served, equalizer, Facts.NONE).fullReference()).isTrue();
+    }
+
+    @Test
+    void aServedFileOfFourHundredLinesIsOnlyCalledProbablyFullSubtitlesWhenTheFilmsFactsDoNotMakeItForcedSized() {
+        List<SubtitleCue> reference = cues(every(10_000, 30_000, 100));
+        List<SubtitleCue> served = cues(every(10_000, 7_500, 400));
+        Facts foreignScenes = new Facts(120 * 60_000L, "en", List.of("en", "it"));
+
+        List<String> withNone = SubtitleComparison.compare(served, reference, Facts.NONE).reasons();
+        List<String> withFacts = SubtitleComparison.compare(served, reference, foreignScenes).reasons();
+
+        assertThat(withNone).contains("This file has 400 lines, OpenSubtitles has 100: probably full subtitles, "
+            + "not forced");
+        assertThat(withFacts).contains("This file has 400 lines, OpenSubtitles has 100")
+            .doesNotContain("This file has 400 lines, OpenSubtitles has 100: probably full subtitles, not forced");
     }
 }

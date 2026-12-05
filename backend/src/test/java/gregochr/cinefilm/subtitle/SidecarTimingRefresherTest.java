@@ -19,6 +19,7 @@ import gregochr.cinefilm.library.LibraryRoot;
 import gregochr.cinefilm.library.ScanFinished;
 import gregochr.cinefilm.subtitle.EmbeddedCueReader.ReadException;
 import gregochr.cinefilm.subtitle.EmbeddedCueReader.Reading;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SidecarTimingRefresher.Fit;
 import gregochr.cinefilm.subtitle.SidecarTimingService.FitJob;
 import gregochr.cinefilm.subtitle.SidecarTimingService.ReferenceRead;
@@ -31,6 +32,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.IntStream;
@@ -210,12 +212,34 @@ class SidecarTimingRefresherTest {
             TRACK.stream().map(start -> start + 3_100).toList());
         FitJob job = new FitJob(7L, 5L, "id", "key", STARTS, List.of(), null, List.of(misses, fits));
         when(service.fitJobs(7L)).thenReturn(List.of(job));
-        DownloadedFit.Choice best = DownloadedFit.choose(STARTS, List.of(misses, fits));
+        DownloadedFit.Choice best = DownloadedFit.choose(STARTS, List.of(misses, fits), Facts.NONE);
         when(service.save(job, best.result(), best.reference().osFileId(), NOW)).thenReturn(SaveOutcome.SAVED);
 
         startAndRun();
 
         assertThat(messages()).containsExactly(FINISHED.formatted(0, 1, 0, 0));
+    }
+
+    @Test
+    void theFitToStoredOpenSubtitlesFilesIsMadeWithTheFactsOfTheJobSoAForcedSizedFileIsNotJudgedAsFull() {
+        // The Equalizer 3: 348 forced lines against a stored file of 600, which only counts as full without the facts.
+        Facts equalizer = new Facts(109 * 60_000L, "en", List.of("en", "it", "pt"));
+        List<Long> reference = IntStream.rangeClosed(1, 600).mapToObj(i -> i * 7_000L + (long) i * i * 131 % 4_001)
+            .toList();
+        List<Long> served = reference.subList(0, 348);
+        DownloadedFit.Reference stored = new DownloadedFit.Reference(5013, "Right cut", 600, reference);
+        FitJob job = new FitJob(7L, 5L, "id", "key", served, List.of(), null, List.of(stored), Map.of(), equalizer);
+        when(service.dueFilmIds()).thenReturn(List.of(7L));
+        when(service.readsFor(7L)).thenReturn(List.of());
+        when(service.fitJobs(7L)).thenReturn(List.of(job));
+        DownloadedFit.Choice withFacts = DownloadedFit.choose(served, List.of(stored), equalizer);
+        assertThat(withFacts.result().verdict()).isEqualTo(TimingFit.Verdict.ALIGNED);
+        assertThat(DownloadedFit.choose(served, List.of(stored), Facts.NONE)).isNotEqualTo(withFacts);
+        when(service.save(job, withFacts.result(), 5013L, NOW)).thenReturn(SaveOutcome.SAVED);
+
+        startAndRun();
+
+        verify(service).save(job, withFacts.result(), 5013L, NOW);
     }
 
     @Test

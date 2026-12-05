@@ -313,7 +313,8 @@ public class SidecarTimingRefresher {
             SaveOutcome outcome;
             if (!job.osReferences().isEmpty()) {
                 // No track of its own: the best fit to the stored OpenSubtitles files, shown but never proof.
-                DownloadedFit.Choice choice = DownloadedFit.choose(job.servedStarts(), job.osReferences());
+                DownloadedFit.Choice choice = DownloadedFit.choose(job.servedStarts(), job.osReferences(),
+                    job.facts());
                 outcome = service.save(job, choice.result(), choice.reference().osFileId(), clock.instant());
             } else {
                 TimingFit.Result result = job.noReference() != null

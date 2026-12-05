@@ -220,6 +220,23 @@ class SidecarTimingServiceDownloadedUnitTest {
         verifyNoInteractions(filmRates);
     }
 
+    @Test
+    void aFitToStoredFilesCarriesTheFilmsFactsFromItsLanguagesAndItsEditionsRuntime() {
+        edition.getFilm().setOriginalLanguage("en");
+        edition.getFilm().setSpokenLanguages("en,it");
+
+        FitJob job = jobsAgainst(reference(5012, 300, IMDB)).get(0);
+
+        assertThat(job.facts()).isEqualTo(new ForcedSized.Facts(90 * MIN, "en", List.of("en", "it")));
+    }
+
+    @Test
+    void aFilmWithNoEditionsHasNothingToFitAndNoFacts() {
+        when(editions.findWithFilesByFilmIdIn(Set.of(1L))).thenReturn(List.of());
+
+        assertThat(service.fitJobs(1L)).isEmpty();
+    }
+
     /** The served sidecar is a download of 23.976 that was retimed; its original cues start 90 s later. */
     private void retimed() {
         retimed(true);

@@ -3,6 +3,7 @@ package gregochr.cinefilm.subtitle;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.ReferenceWalk.Attempt;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Result;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Verdict;
@@ -167,5 +168,38 @@ class ReferenceWalkTest {
 
         assertThat(ReferenceWalk.reasons(List.of(a, b), b)).containsExactly(
             "Tried 2 OpenSubtitles files; none of them agreed with this file", "a reason");
+    }
+
+    /** English with Italian spoken, 120 minutes: a file of up to 540 lines is forced-sized. */
+    private static final Facts FOREIGN_SCENES = new Facts(120 * 60_000L, "en", List.of("en", "it"));
+
+    @Test
+    void aServedFileOfFourHundredLinesIsAnotherCutOnlyWhenTheFilmsFactsMakeItForcedSized() {
+        Result served400 = check(400, 100, 20, 0, false);
+
+        assertThat(ReferenceWalk.looksLikeOtherCut(served400, Facts.NONE)).isFalse();
+        assertThat(ReferenceWalk.looksLikeOtherCut(served400, FOREIGN_SCENES)).isTrue();
+        assertThat(ReferenceWalk.moveOn(served400, Facts.NONE)).isFalse();
+        assertThat(ReferenceWalk.moveOn(served400, FOREIGN_SCENES)).isTrue();
+        assertThat(ReferenceWalk.looksLikeOtherCut(served400)).isFalse();
+        assertThat(ReferenceWalk.moveOn(served400)).isFalse();
+    }
+
+    @Test
+    void aServedFileTooDenseToBeForcedSizedStillNeverMovesOn() {
+        // 700 lines in 120 minutes is 5.8 a minute: full subtitles even for a film with foreign scenes.
+        assertThat(ReferenceWalk.moveOn(check(700, 100, 20, 0, false), FOREIGN_SCENES)).isFalse();
+    }
+
+    @Test
+    void theReasonsSayTheyLookLikeADifferentCutOnlyWhenEveryAttemptMovesOnGivenTheFilmsFacts() {
+        Attempt first = attempt(1, check(400, 100, 20, 0, false));
+        Attempt second = attempt(2, check(400, 120, 25, 0, false));
+        List<Attempt> attempts = List.of(first, second);
+
+        assertThat(ReferenceWalk.reasons(attempts, second, FOREIGN_SCENES))
+            .containsExactly("Tried 2 OpenSubtitles files; they look like a different cut", "a reason");
+        assertThat(ReferenceWalk.reasons(attempts, second, Facts.NONE))
+            .containsExactly("Tried 2 OpenSubtitles files; none of them agreed with this file", "a reason");
     }
 }

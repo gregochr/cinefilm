@@ -225,6 +225,48 @@ class SidecarCheckServiceUnitTest {
             .extracting(DueCheck::editionId).containsExactly(40L);
     }
 
+    /** The film's best result with its languages stored: English, with Italian spoken. */
+    private OsBestRef bestWithLanguages() {
+        return new OsBestRef(1L, "tt1", film.getOsBest(), film.getOsCandidates(), "en", "en,it");
+    }
+
+    @Test
+    void everyDueCheckCarriesTheFilmsFactsFromItsLanguagesAndItsLongestEdition() {
+        Edition longest = edition(film, 41L, "Director's Cut", 195 * MIN, null);
+        file(longest, "Taken.cut.m4v");
+        Resolution resolution = resolution(check("AGREES"), List.of(downloadState(Trust.UNCHECKED, Proof.NONE, null,
+            fit())));
+        when(films.findOpenSubtitlesBest()).thenReturn(List.of(bestWithLanguages()));
+        when(sidecars.findFilmIdsWithPresentSubtitle(SubtitleKind.FORCED)).thenReturn(List.of(1L));
+        when(editions.findWithFilesByFilmIdIn(Set.of(1L))).thenReturn(List.of(edition, longest));
+        when(resolver.resolve(List.of(edition, longest))).thenReturn(Map.of(40L, resolution, 41L,
+            resolution(null, List.of())));
+        when(candidates.findByEditionIdInAndKind(Set.of(40L, 41L), SubtitleKind.FORCED)).thenReturn(List.of());
+        when(checks.findByEditionIdInAndStaleSinceIsNotNull(Set.of(40L, 41L))).thenReturn(List.of(fileRow(STALE)));
+
+        List<DueCheck> due = service.due();
+
+        assertThat(due).extracting(DueCheck::isDownload).containsExactly(false, true);
+        assertThat(due).extracting(DueCheck::facts)
+            .containsOnly(new ForcedSized.Facts(195 * MIN, "en", List.of("en", "it")));
+    }
+
+    @Test
+    void aFilteredRunStillTakesTheLongestEditionOfTheFilmNotJustOfTheEditionsAskedFor() {
+        Edition longest = edition(film, 41L, "Director's Cut", 195 * MIN, null);
+        file(longest, "Taken.cut.m4v");
+        when(films.findOpenSubtitlesBest()).thenReturn(List.of(bestWithLanguages()));
+        when(sidecars.findFilmIdsWithPresentSubtitle(SubtitleKind.FORCED)).thenReturn(List.of(1L));
+        when(editions.findWithFilesByIdIn(List.of(40L))).thenReturn(List.of(edition));
+        when(editions.findWithFilesByFilmIdIn(Set.of(1L))).thenReturn(List.of(edition, longest));
+        when(resolver.resolve(List.of(edition))).thenReturn(Map.of(40L,
+            resolution(null, List.of(downloadState(Trust.UNCHECKED, Proof.NONE, null, fit())))));
+        when(candidates.findByEditionIdInAndKind(Set.of(40L), SubtitleKind.FORCED)).thenReturn(List.of());
+
+        assertThat(service.due(List.of(40L))).singleElement().extracting(DueCheck::facts)
+            .isEqualTo(new ForcedSized.Facts(195 * MIN, "en", List.of("en", "it")));
+    }
+
     @Test
     void aProvenDownloadWithNoStaleRowIsNotDue() {
         resolved(resolution(null, List.of(downloadState(Trust.PROVEN, Proof.AGREES, check("AGREES"), fit()))));

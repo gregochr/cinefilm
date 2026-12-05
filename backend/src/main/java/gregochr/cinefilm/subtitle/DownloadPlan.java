@@ -156,14 +156,14 @@ public final class DownloadPlan {
             RateComparison.Side referenceSide = RateComparison.Side.of(reference);
             RateComparison.Judged<Result> judged = RateComparison.judge(fileSide, referenceSide, filmFps, fileCues,
                 RateComparison.originalOf(fileSide), SrtParser.cues(reference.getCuesText()),
-                RateComparison.originalOf(referenceSide), SubtitleComparison::compare, ReferenceWalk.FAILS,
-                ReferenceWalk.AGREES);
+                RateComparison.originalOf(referenceSide), (a, b) -> SubtitleComparison.compare(a, b, facts),
+                ReferenceWalk.FAILS, ReferenceWalk.AGREES);
             if (!judged.hasVerdict()) {
                 LOG.info("Reference {} (file {}) is not promoted: no verdict, {}", reference.getId(), fileId,
                     judged.reason());
                 continue;
             }
-            if (!ReferenceWalk.looksLikeOtherCut(judged.result())) {
+            if (!ReferenceWalk.looksLikeOtherCut(judged.result(), facts)) {
                 return Optional.of(reference);
             }
         }
