@@ -12,7 +12,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { assignment } from './shard.mjs';
+import { assignment, compareCodeUnits } from './shard.mjs';
 
 const STATUSES = ['Killed', 'Timeout', 'Survived', 'NoCoverage', 'Ignored', 'RuntimeError', 'CompileError'];
 
@@ -132,7 +132,7 @@ export function evaluate(shards, floor) {
   if (!meetsFloor(counts, floor)) failures.push(`the score ${pct(score)} is under the floor of ${floor}%`);
 
   const durations = fileDurations(allFiles);
-  const slowest = Object.entries(durations).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const slowest = Object.entries(durations).sort((a, b) => b[1] - a[1] || compareCodeUnits(a[0], b[0]));
   const markdown = [
     '### Stryker mutation testing',
     '',

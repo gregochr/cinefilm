@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   assertEnoughFiles,
   assignment,
+  compareCodeUnits,
   dealFiles,
   expandMutate,
   fsGlob,
@@ -30,7 +31,7 @@ test('every file lands in exactly one of 16 shards for a fixture set', () => {
   const files = sized(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`src/f${String(i).padStart(2, '0')}.js`, 100 + ((i * 37) % 91)])));
   const shards = dealFiles(files, 16);
   assert.equal(shards.length, 16);
-  assert.deepEqual(allPaths(shards).sort(), files.map((f) => f.path).sort());
+  assert.deepEqual(allPaths(shards).sort(compareCodeUnits), files.map((f) => f.path).sort(compareCodeUnits));
   assert.ok(shards.every((s) => s.files.length >= 1));
 });
 
@@ -100,7 +101,7 @@ test('the real expansion of the config is dealt to 16 shards, each file once', a
   assert.ok(!paths.some((p) => p.endsWith('.test.js') || p.endsWith('fixtureServer.js') || p.endsWith('fixtureSearchIndex.js')));
   assert.ok(paths.includes('src/player/hlsjsEngine.js'));
   const shards = await assignment(16);
-  assert.deepEqual(allPaths(shards).sort(), [...paths].sort());
+  assert.deepEqual(allPaths(shards).sort(compareCodeUnits), [...paths].sort(compareCodeUnits));
   assert.ok(shards.every((s) => s.files.length >= 1));
 });
 

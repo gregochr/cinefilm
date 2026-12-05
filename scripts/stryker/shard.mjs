@@ -15,6 +15,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const FRONTEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../frontend');
 
+/** Orders strings by UTF-16 code unit (the default order, made explicit; never locale-dependent). */
+export function compareCodeUnits(a, b) {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
 /**
  * Expands a Stryker `mutate` list into the files it names. `glob(pattern, excludes)` returns the paths one pattern
  * matches, minus the paths matching any of `excludes`. A `!` entry is not a pattern of its own: it is stripped of
@@ -27,7 +33,7 @@ export function expandMutate(mutate, glob) {
   for (const pattern of mutate.filter((p) => !p.startsWith('!'))) {
     for (const file of glob(pattern, excludes)) found.add(file);
   }
-  return [...found].sort();
+  return [...found].sort(compareCodeUnits);
 }
 
 /** The real lister: fs.globSync from `cwd`. */
@@ -36,8 +42,7 @@ export function fsGlob(cwd) {
 }
 
 function byPath(a, b) {
-  if (a.path < b.path) return -1;
-  return a.path > b.path ? 1 : 0;
+  return compareCodeUnits(a.path, b.path);
 }
 
 /**
@@ -96,7 +101,7 @@ export async function main(argv) {
   try {
     const { shard, count } = parseArgs(argv);
     const shards = await assignment(count);
-    process.stdout.write(`${[...shards[shard - 1].files].sort().join(',')}\n`);
+    process.stdout.write(`${[...shards[shard - 1].files].sort(compareCodeUnits).join(',')}\n`);
   } catch (error) {
     process.stderr.write(`shard.mjs: ${error.message}\n`);
     process.exitCode = 2;

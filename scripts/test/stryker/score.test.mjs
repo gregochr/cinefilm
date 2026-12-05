@@ -18,7 +18,7 @@ import {
   shardLine,
   summaryFiles,
 } from '../../stryker/score.mjs';
-import { assignment } from '../../stryker/shard.mjs';
+import { assignment, compareCodeUnits } from '../../stryker/shard.mjs';
 
 function mutant(status, extra = {}) {
   return {
@@ -158,7 +158,7 @@ test('the summary JSON keeps status, location, mutator and duration and drops te
   const text = JSON.stringify(result.summary);
   for (const dropped of ['testFiles', 'killedBy', 'coveredBy']) assert.ok(!text.includes(dropped), dropped);
   const first = result.summary.files['src/a.js'].mutants[0];
-  assert.deepEqual(Object.keys(first).sort(), ['duration', 'id', 'location', 'mutatorName', 'replacement', 'status']);
+  assert.deepEqual(Object.keys(first).sort(compareCodeUnits), ['duration', 'id', 'location', 'mutatorName', 'replacement', 'status']);
   assert.equal(first.duration, 10);
   assert.deepEqual(Object.keys(summaryFiles({ 'x.js': {} })['x.js']), ['mutants']);
 });
