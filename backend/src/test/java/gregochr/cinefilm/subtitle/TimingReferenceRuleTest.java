@@ -18,7 +18,7 @@ class TimingReferenceRuleTest {
     private static final FileFacts GOOD = new FileFacts(20, false, false);
 
     private static boolean qualifies(List<FileFacts> files, boolean playsEmbedded, long runtime, int parts) {
-        return TimingReferenceRule.qualifies(files, playsEmbedded, runtime, parts);
+        return TimingReferenceRule.qualifies(files, playsEmbedded, runtime, parts, Facts.NONE);
     }
 
     @Test
@@ -199,6 +199,19 @@ class TimingReferenceRuleTest {
             .extracting(ReferenceFacts::osFileId).containsExactly(1002L);
         assertThat(TimingReferenceRule.usableReferences(List.of(), stored, 90_000L, null, Facts.NONE))
             .extracting(ReferenceFacts::osFileId).containsExactly(1002L);
+    }
+
+    @Test
+    void aForcedSizedFileOfThreeHundredLinesOrMoreQualifiesAnEditionOnlyWhenTheFilmsFactsSayForced() {
+        List<FileFacts> long312 = List.of(new FileFacts(312, false, false));
+        List<FileFacts> long348 = List.of(new FileFacts(348, false, false));
+
+        assertThat(TimingReferenceRule.qualifies(long312, false, RUNTIME, 1, GODFATHER)).isTrue();
+        assertThat(TimingReferenceRule.qualifies(long312, false, RUNTIME, 1, Facts.NONE)).isFalse();
+        assertThat(TimingReferenceRule.qualifies(long348, false, RUNTIME, 1, EQUALIZER)).isTrue();
+        assertThat(TimingReferenceRule.qualifies(long348, false, RUNTIME, 1, Facts.NONE)).isFalse();
+        assertThat(TimingReferenceRule.qualifies(List.of(new FileFacts(7, false, false)), false, RUNTIME, 1,
+            GODFATHER)).isFalse();
     }
 
     /** The Godfather Part II: English, with Italian spoken, 195 minutes. */

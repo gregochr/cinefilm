@@ -59,7 +59,8 @@ final class TimingReferenceRule {
 
     /**
      * Whether an edition's forced files get a timing reference. All must hold: it has covered files, one of them has
-     * at least {@value #MIN_FORCED_CUES} and fewer than {@value #FULL_LINES} cues, none is owner-verified, the
+     * at least {@value #MIN_FORCED_CUES} cues and is forced-sized ({@link ForcedSized}: fewer than {@value #FULL_LINES}
+     * cues, or more when the film's facts say so), none is owner-verified, the
      * edition does not play its embedded forced track, the runtime is known, and it is a single part or every file is
      * timed for the whole edition. (The caller has already required the embedded read to be {@code NO_REFERENCE} for
      * every part.)
@@ -68,11 +69,14 @@ final class TimingReferenceRule {
      * @param playsEmbedded true when the edition plays its embedded forced track
      * @param runtimeMs the edition's runtime, 0 when a part's length is unknown
      * @param partCount how many original parts the edition has
+     * @param facts the film's facts: a long file that is forced-sized for the film counts as a forced file
      * @return true when the edition qualifies
      */
-    static boolean qualifies(List<FileFacts> files, boolean playsEmbedded, long runtimeMs, int partCount) {
+    static boolean qualifies(List<FileFacts> files, boolean playsEmbedded, long runtimeMs, int partCount,
+                             Facts facts) {
         return !files.isEmpty()
-            && files.stream().anyMatch(f -> f.lines() >= MIN_FORCED_CUES && f.lines() < FULL_LINES)
+            && files.stream().anyMatch(f -> f.lines() >= MIN_FORCED_CUES
+                && ForcedSized.isForcedSized(f.lines(), facts))
             && files.stream().noneMatch(FileFacts::verified)
             && !playsEmbedded
             && runtimeMs > 0

@@ -388,6 +388,23 @@ class TimingReferenceServiceTest {
     }
 
     @Test
+    void a312LineDownloadOnAGodfatherLikeFilmMakesTheEditionATargetWithFactsAndNotWithNoFacts() {
+        qualifying(List.of(), List.of(sidecar(6, 10L, 312, true)));
+        candidates(result(1, 23.976, false, 1));
+        when(references.findByFilmIdIn(Set.of(1L))).thenReturn(List.of());
+
+        assertThat(service.targets()).as("no languages known: 312 lines is full, so no forced file").isEmpty();
+
+        godfatherLikeFilm();
+        edition.setRuntimeMs(195 * MIN);
+
+        assertThat(service.targets()).singleElement().satisfies(target -> {
+            assertThat(target.files()).extracting(f -> f.lines()).containsExactly(312);
+            assertThat(target.facts()).isEqualTo(new Facts(195 * MIN, "en", List.of("en", "it")));
+        });
+    }
+
+    @Test
     void aStoredForcedSizedFileDoesNotMakeAFilmWithNoCandidatesATargetButItDoesWithNoFacts() {
         qualifying(List.of(sidecar(5, 10L, 20, false)), List.of());
         when(films.findOpenSubtitlesFull()).thenReturn(List.of());

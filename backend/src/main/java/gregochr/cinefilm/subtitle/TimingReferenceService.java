@@ -258,8 +258,10 @@ public class TimingReferenceService {
             served.addAll(resolution.downloads().stream().map(DownloadState::sidecar).toList());
             List<FileFacts> facts = served.stream().map(s -> new FileFacts(s.getCueCount(),
                 s.isVerifiedFor(resolution.partIds()), s.isWholeEdition())).toList();
+            Film film = edition.getFilm();
+            Facts filmFacts = Facts.of(film.getOriginalLanguage(), film.getSpokenLanguages(), film.getEditions());
             if (TimingReferenceRule.qualifies(facts, resolution.decision().source() == Source.EMBEDDED,
-                edition.getRuntimeMs(), edition.originalParts().size())) {
+                edition.getRuntimeMs(), edition.originalParts().size(), filmFacts)) {
                 List<File> files = served.stream().map(s -> new File(s.getId(), origin(s), s.getCueCount(),
                     s.getCuesText(), s.getOpenSubtitlesFileId(), RateComparison.Side.of(s))).toList();
                 qualified.add(new Qualified(edition, files, files.stream().anyMatch(f -> f.origin() == Origin.CHOSEN)));
