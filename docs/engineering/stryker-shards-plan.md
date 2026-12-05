@@ -32,8 +32,9 @@ without either. Every artifact since 11 Nov is the 11 Nov file passed along unch
    `fs.globSync`, the `!` entries stripped of their `!` and passed as the `exclude` option (a `!` pattern in the
    pattern list is not honoured), on Node 24 (the job moves from 22 to the frontend CI job's version), sorts the files by size in bytes, largest first, ties by path, and deals them greedily to
    the shard with the fewest bytes so far (ties to the lowest number). It prints the shard's files comma-separated for
-   `--mutate`. Every file is in exactly one shard. Known gap: nothing proves `fs.globSync` picks the same files as
-   Stryker's own matcher; with today's plain globs they agree, and the score job's per-shard file counts show a gap. More shards than files is an error (exit 2), never an empty shard.
+   `--mutate`. Every file is in exactly one shard. Known gap, undetected: nothing proves `fs.globSync` picks the
+   same files as Stryker's own matcher would (in CI Stryker only sees the explicit paths). With today's plain globs
+   they agree. More shards than files is an error (exit 2), never an empty shard.
    A file bigger than a share gets a shard of its own: `hlsjsEngine.js` is 68.8 KB, about 1.5 shares of 47 KB at 16,
    so perhaps 65 minutes of mutants: a guess, because bytes are a weak proxy (Stryker's own progress weighs each
    mutant by its covering tests' time: on 4 Dec, 31% of the mutants were 12% of the work; `adminCopy.js`, the second
@@ -44,8 +45,9 @@ without either. Every artifact since 11 Nov is the 11 Nov file passed along unch
 3. **Stryker stops itself before the limit, and leaves what it tested.** The step runs
    `timeout --foreground -s INT -k 5m "${TIMEOUT_MIN}m" ./node_modules/.bin/stryker run --mutate "$files"
    --incrementalFile <per-shard path>` (not `npx`, so nothing sits between `timeout` and node; `--foreground` so only
-   Stryker gets the signal, once: a second SIGINT makes it exit at once without writing, and a signal to the whole
-   group kills its workers mid-write; `-k 5m` kills it if the write hangs). `TIMEOUT_MIN` is 150, or the dispatch
+   Stryker gets the signal, once: without it `timeout` signals Stryker and then its whole group, and a second SIGINT
+   makes Stryker exit at once without writing; `-k 5m` kills it if the write hangs). Stryker does not stop its test
+   workers on SIGINT; they are left to the runner's end-of-job cleanup, which is harmless. `TIMEOUT_MIN` is 150, or the dispatch
    input `timeout-minutes` (see Proof). It runs in a 160-minute step of a 170-minute job: GitHub allows 360, and the old 80 was this
    workflow's own choice. On SIGINT Stryker writes nothing but its incremental file
    (`mutation-test-report-helper.js`, the unexpected-exit handler; the JSON reporter runs only on a finished run), so
@@ -113,7 +115,8 @@ Workflow about 150 lines changed, config 5, two scripts about 180, tests about 2
 
 Before the full run, dispatch it once with `timeout-minutes: 15`: every shard is stopped early and must leave a
 partial file (its log says "Saved a partial incremental report"), whose mutants carry statuses, and the score job
-must show those partial counts, name every shard as not complete and fail. That proves the SIGINT path, which a full
+must show those partial counts, name every shard as not complete and fail (which opens a `ci-failure` issue, to be
+closed by hand). That proves the SIGINT path, which a full
 run that finishes never touches. Then dispatch it on `main` in the evening (16 jobs for up to 2.5 hours would queue PR CI
 behind them). It proves: every shard ends with `complete` inside 150 minutes (each shard's time is in its log; the
 engine's shard is the one to watch), the score job scores, and the summary names every shard. A shard of several
@@ -159,3 +162,8 @@ merged report's test ids would be wrong (so a summary without them); nothing pro
 Stryker's (a known gap, stated). Checked and right: `--incrementalFile` on the CLI, a missing incremental file means
 a full run with only this run's files, the full and partial writes and their contents, exit codes, the line-range
 rule, the Why section's numbers, the share sizes, the GitHub limits.
+
+A fix review of round 3's changes: the "per-shard file counts show a gap" claim could not work (now stated as an
+undetected gap); the reason given for `--foreground` was wrong (corrected: a second SIGINT, not the workers); the
+15-minute proof opens a failure issue (said). Checked and right: one SIGINT reaches Stryker, which writes before
+exiting; the 15-minute proof has results to write once the dry run ends.
