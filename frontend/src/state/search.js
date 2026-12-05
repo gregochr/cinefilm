@@ -22,11 +22,14 @@ function letterMask(word) {
 }
 
 /** How many of the term's letter-bits the word lacks: each needs at least one edit, so more than `limit` rules it out. */
+// Stryker disable next-line BlockStatement: the count only prunes (no count, or 0, prunes nothing), so the matches found are the same
 function missingBits(termMask, wordMask) {
   let bits = termMask & ~wordMask;
   let count = 0;
+  // Stryker disable next-line ConditionalExpression: the count only prunes (no count, or 0, prunes nothing), so the matches found are the same
   while (bits) {
     bits &= bits - 1;
+    // Stryker disable next-line UpdateOperator: a negative count prunes nothing, so the matches found are the same
     count++;
   }
   return count;
@@ -45,6 +48,7 @@ export function normalise(s) {
   let text = '';
   const map = [];
   const ends = [];
+  // Stryker disable next-line BooleanLiteral: before the first kept character, `gap` only decides `gapAt` (set again before it is read) and whether a mark stretches the letter before it (there is none yet)
   let gap = false;
   let gapAt = 0;
   let index = 0;
@@ -138,6 +142,7 @@ function assignEntry(norm, terms) {
   const words = norm.words;
   if (terms.length === 0 || words.length < terms.length) return null;
   const lead = leadWord(words, terms);
+  // Stryker disable next-line BlockStatement: without this fast path the general code below answers one term the same way (tier 0 on the lead word, else tier 1 on the first word it prefixes)
   if (terms.length === 1) {
     // The common case, kept free of allocation: most keystrokes test thousands of names.
     if (words[lead].text.startsWith(terms[0])) return { tier: 0, words: [lead] };
@@ -148,14 +153,17 @@ function assignEntry(norm, terms) {
   }
   if (words[lead].text.startsWith(terms[0])) {
     const used = words.map((_, i) => i === lead);
+    // Stryker disable next-line ArrayDeclaration: every slot of `rest` is assigned before `assign` succeeds, so a stand-in first element is overwritten
     const rest = [];
     if (assign(terms.slice(1), 0, words, used, rest)) return { tier: 0, words: [lead, ...rest] };
   }
+  // Stryker disable next-line ArrayDeclaration: every slot of `out` is assigned before `assign` succeeds, so a stand-in first element is overwritten
   const out = [];
   return assign(
     terms,
     0,
     words,
+    // Stryker disable next-line ArrowFunction: `assign` reads a slot as `!used[i]`, so undefined and false are the same
     words.map(() => false),
     out,
   )
@@ -224,7 +232,8 @@ function nearestPrefixDistance(term, word, limit) {
     for (let j = 1; j <= n; j++) {
       const w = word.charCodeAt(j - 1);
       let d = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (t === w ? 0 : 1));
-      if (i > 1 && j > 1 && t === word.charCodeAt(j - 2) && term.charCodeAt(i - 2) === w) {
+      // In the first row and column `charCodeAt(-1)` is NaN, which equals nothing, so no transposition is read from the rows before.
+      if (t === word.charCodeAt(j - 2) && term.charCodeAt(i - 2) === w) {
         d = Math.min(d, older[j - 2] + 1);
       }
       row[j] = d;
@@ -343,6 +352,7 @@ function roles(prepared) {
       actors: prepared.people.filter((p) => p.actorCount > 0),
       directors: prepared.people.filter((p) => p.directorCount > 0),
     };
+    // Stryker disable next-line CallExpression: the cache only saves filtering the people again; the lists are the same either way
     roleLists.set(prepared, lists);
   }
   return lists;

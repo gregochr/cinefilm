@@ -68,6 +68,30 @@ describe('normalise', () => {
     expect(ends[2]).toBe(4);
     expect(map[4]).toBe(7);
   });
+
+  it('maps the single space that stands for a run of separators to the first of them', () => {
+    const run = normalise('a--b');
+    expect(run.text).toBe('a b');
+    expect(run.map).toEqual([0, 1, 3]);
+    expect(run.ends).toEqual([1, 2, 4]);
+    const spaced = normalise('a - b');
+    expect(spaced.map).toEqual([0, 1, 4]);
+    expect(spaced.ends).toEqual([1, 2, 5]);
+  });
+
+  it('leaves no entry behind for a combining mark that has no letter before it', () => {
+    const leading = normalise('́a');
+    expect(leading.text).toBe('a');
+    expect(leading.map).toEqual([1]);
+    expect(leading.ends).toEqual([2]);
+  });
+
+  it('does not stretch the letter before a separator over a mark that follows the separator', () => {
+    const { text, map, ends } = normalise('a ́b');
+    expect(text).toBe('a b');
+    expect(map).toEqual([0, 1, 3]);
+    expect(ends).toEqual([1, 2, 4]);
+  });
 });
 
 describe('characters outside the BMP and final sigma', () => {
@@ -137,6 +161,22 @@ describe('matchEntry', () => {
     expect(hit('The', 'the').tier).toBe(0);
     expect(hit('The Hangover Ha', 'ha ha').tier).toBe(0);
     expect(hit('The Hangover Ha', 'ha han').tier).toBe(1);
+  });
+
+  it('needs the first term to match too: a later term cannot make up for it', () => {
+    expect(hit('Star Wars', 'zz wa')).toBeNull();
+    expect(hit('Star Wars', 'sta zz')).toBeNull();
+    expect(hit('The Hangover', 'zz han')).toBeNull();
+  });
+
+  it('does not take the single word "The" for a name with a word to skip', () => {
+    expect(hit('The', 'ha')).toBeNull();
+    expect(hit('The', 'th').tier).toBe(0);
+  });
+
+  it('lists the highlights in the order they appear in the name, whatever the order typed', () => {
+    expect(marked('Star Wars', 'wa star')).toEqual(['Star', 'Wa']);
+    expect(marked('Wars of the Star', 'star wa')).toEqual(['Wa', 'Star']);
   });
 
   it('maps the highlight ranges back onto the original name', () => {
@@ -215,6 +255,17 @@ describe('ranking', () => {
     });
     expect(search(index, 'dune').groups[0].items.map((i) => i.id)).toEqual([2, 9]);
     expect(titles(search(index, 'han'), 'collections')).toEqual(['Hancock', 'The Hangover']);
+  });
+
+  it('breaks a tie between people by lower-cased name, so punctuation sorts before letters', () => {
+    const index = prep({
+      people: [person(1, 'Ha a', 2), person(2, 'Ha _b', 2), person(3, 'Ha B', 2)],
+    });
+    expect(titles(search(index, 'ha'), 'actors')).toEqual(['Ha _b', 'Ha a', 'Ha B']);
+    const directors = prep({
+      people: [person(1, 'Ha a', 0, 2), person(2, 'Ha _b', 0, 2), person(3, 'Ha B', 0, 2)],
+    });
+    expect(titles(search(directors, 'ha'), 'directors')).toEqual(['Ha _b', 'Ha a', 'Ha B']);
   });
 
   it('orders people by film count in that role, then name', () => {
@@ -325,6 +376,36 @@ describe('typo distances', () => {
     expect(nearestPrefix('warriors', 'war', 1).distance).toBe(Infinity);
   });
 
+  it('measures a transposition as one edit, and only for two letters that really swap places', () => {
+    expect(nearestPrefix('acb', 'abc', 1)).toEqual({ distance: 1, length: 3 });
+    expect(nearestPrefix('bcb', 'bacab', 2)).toEqual({ distance: 2, length: 3 });
+    expect(nearestPrefix('bbca', 'caa', 2)).toEqual({ distance: 2, length: 2 });
+    expect(nearestPrefix('abx', 'bax', 1)).toEqual({ distance: 1, length: 3 });
+  });
+
+  it('reports the length of the nearest prefix, which may be shorter or longer than the term', () => {
+    expect(nearestPrefix('ba', 'b', 2)).toEqual({ distance: 1, length: 1 });
+    expect(nearestPrefix('acb', 'cb', 1)).toEqual({ distance: 1, length: 2 });
+    expect(nearestPrefix('abcd', 'ab', 2)).toEqual({ distance: 2, length: 2 });
+    expect(nearestPrefix('cab', 'bac', 2)).toEqual({ distance: 2, length: 3 });
+    expect(nearestPrefix('a', 'acaacaba', 1)).toEqual({ distance: 0, length: 1 });
+    expect(nearestPrefix('bbca', 'caa', 2)).toEqual({ distance: 2, length: 2 });
+  });
+
+  it('reports no length when nothing is near enough, however the last call ended', () => {
+    expect(nearestPrefix('warrior', 'warrior', 2)).toEqual({ distance: 0, length: 7 });
+    expect(nearestPrefix('zzzz', 'warrior', 1)).toEqual({ distance: Infinity, length: 0 });
+  });
+
+  it('measures terms and words of any length, including past the first table size', () => {
+    const run = (n) => 'a'.repeat(n);
+    expect(nearestPrefix(run(64), run(64), 1)).toEqual({ distance: 0, length: 64 });
+    expect(nearestPrefix(run(65), run(66), 2)).toEqual({ distance: 0, length: 65 });
+    expect(nearestPrefix(`${run(70)}b`, run(75), 2)).toEqual({ distance: 1, length: 71 });
+    expect(nearestPrefix(run(70), run(75), 2)).toEqual({ distance: 0, length: 70 });
+    expect(nearestPrefix('abc', 'abd', 1)).toEqual({ distance: 1, length: 3 });
+  });
+
   it('finds Warrior for a substitution, insertion, deletion and transposition', () => {
     for (const q of ['warripr', 'warrrior', 'warrir', 'wraror'.replace('wraror', 'wrarior')]) {
       const result = search(index, q);
@@ -366,6 +447,31 @@ describe('typo distances', () => {
     expect(lead.tier).toBe(0);
     const [later] = search(prep({ films: [film(1, 'Big Hangvoer')] }), 'hangover').groups[0].items;
     expect(later.tier).toBe(1);
+  });
+
+  describe('with a leading "The" and a tie between words', () => {
+    const shown = (name, query) => {
+      const [item] = search(prep({ films: [film(1, name)] }), query).groups[0]?.items ?? [];
+      return (
+        item && { tier: item.tier, marked: item.ranges.map((r) => name.slice(r.start, r.end)) }
+      );
+    };
+
+    it('prefers the word after "The" for the first term, so the film ranks as tier 0', () => {
+      expect(shown('The Then', 'thex')).toEqual({ tier: 0, marked: ['Then'] });
+    });
+
+    it('still finds the "The" itself when that is the closest word for the first term', () => {
+      expect(shown('The Zed', 'thee')).toEqual({ tier: 1, marked: ['The'] });
+    });
+
+    it('goes through the words in order for a later term, so a tie goes to the earlier word', () => {
+      expect(shown('The Then Zed', 'zxd thex')).toEqual({ tier: 1, marked: ['The', 'Zed'] });
+    });
+
+    it('is tier 1 when only a later term matches the first word', () => {
+      expect(shown('Star Wars', 'wxrs star')).toEqual({ tier: 1, marked: ['Star', 'Wars'] });
+    });
   });
 
   it('finds people and collections too', () => {

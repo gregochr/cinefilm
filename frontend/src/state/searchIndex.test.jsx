@@ -357,6 +357,79 @@ describe('the search index store', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('forgetting before anything has loaded is harmless and leaves the store ready to start', async () => {
+    const fetchMock = queueFetch(() => json(RAW, E1));
+
+    expect(() => forgetSearchIndex()).not.toThrow();
+    startSearchIndex();
+    await waitFor(() => expect(getSnapshot().status).toBe('ready'));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not run an extra request for a call that was made before the session ended', async () => {
+    const releases = [];
+    const fetchMock = vi.fn(
+      (url, init) =>
+        new Promise((resolve, reject) => {
+          init.signal.addEventListener('abort', () => reject(new DOMException('x', 'AbortError')));
+          releases.push(() => resolve(json(RAW, E1)));
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    startSearchIndex();
+    void revalidate();
+
+    forgetSearchIndex();
+    await act(async () => {});
+    void revalidate();
+    releases[1]();
+    await waitFor(() => expect(getSnapshot().status).toBe('ready'));
+    await act(async () => {});
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares a request started after the session ended, even when the aborted one settles meanwhile', async () => {
+    const releases = [];
+    const fetchMock = vi.fn(
+      (url, init) =>
+        new Promise((resolve) => {
+          releases.push(() => resolve(json(RAW, E1)));
+          init.signal.addEventListener('abort', () => resolve(json(RAW, E1)));
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    startSearchIndex();
+
+    forgetSearchIndex();
+    const second = revalidate();
+    await act(async () => {});
+    const third = revalidate();
+
+    expect(third).toBe(second);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    releases[1]();
+    await act(async () => {});
+  });
+
+  it('does not tell a subscriber about a load that comes after a reset', async () => {
+    queueFetch(
+      () => json(RAW, E1),
+      () => json(RAW_2, E2),
+    );
+    const listener = vi.fn();
+    subscribe(listener);
+    startSearchIndex();
+    await waitFor(() => expect(listener).toHaveBeenCalledTimes(1));
+
+    resetSearchIndexForTests();
+    startSearchIndex();
+    await waitFor(() => expect(getSnapshot().status).toBe('ready'));
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('reset forgets the held index', async () => {
     const fetchMock = queueFetch(() => json(RAW, E1));
     startSearchIndex();
@@ -444,6 +517,36 @@ describe('what the store trusts', () => {
     expect(clean.films).toEqual([{ id: 10, t: 'Kept', d: [] }]);
     expect(clean.collections).toEqual([{ id: 3, n: 'Kept', o: 2, of: 3, p: [] }]);
     expect(clean.people).toEqual([{ id: 2, n: 'Kept', a: 0, d: 0 }]);
+  });
+
+  it('drops a collection or a person whose own id or name is wrong, whatever its other fields', () => {
+    const clean = sanitizeRaw({
+      collections: [
+        null,
+        { id: '1', n: 'String id', o: 2, of: 3 },
+        { id: 2, n: 5, o: 2, of: 3 },
+        { id: 3, n: 'x'.repeat(301), o: 2, of: 3 },
+        { id: 4, n: 'Missing o', of: 3 },
+        { id: 5, n: 'Missing of', o: 2 },
+        { id: 6, n: 'Kept', o: 2, of: 3 },
+      ],
+      people: [null, { id: NaN, n: 'NaN id' }, { id: 1, n: 7 }, { id: 2, n: 'Kept' }],
+    });
+
+    expect(clean.collections.map((c) => c.id)).toEqual([6]);
+    expect(clean.people.map((p) => p.id)).toEqual([2]);
+  });
+
+  it('keeps a name of exactly 300 characters and drops one of 301', () => {
+    const edge = 'x'.repeat(300);
+    const clean = sanitizeRaw({
+      films: [
+        { id: 1, t: edge },
+        { id: 2, t: `${edge}y` },
+      ],
+    });
+
+    expect(clean.films).toEqual([{ id: 1, t: edge, d: [] }]);
   });
 
   it('leaves out optional fields of the wrong type and filters lists to strings with capped lengths', () => {

@@ -128,6 +128,7 @@ export function useSearchCombobox(index, idPrefix) {
   // Runs on every keystroke, undebounced; memoised so a hover or an active-row change never searches again.
   const result = useMemo(() => search(index, state.query), [index, state.query]);
   const rows = useMemo(() => flattenRows(result, idPrefix), [result, idPrefix]);
+  // Stryker disable next-line ArrayDeclaration: both lists are constant, and `dispatch` never changes, so `setQuery` is made once either way
   const setQuery = useCallback((query) => dispatch({ type: 'type', query }), []);
   return { state, result, rows, dispatch, setQuery };
 }
