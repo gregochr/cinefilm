@@ -195,7 +195,7 @@ function createBankLoader(Inner, bank, now, beginLoad, onPass, timing) {
     abort() {
       const own = this.own;
       if (own === null) {
-        if (this.timedFrag !== null) timing?.first.delete(this.timedFrag);
+        timing?.first.delete(this.timedFrag); // a WeakMap ignores the null of a load that was never timed
         this.inner.abort();
         return;
       }
@@ -278,8 +278,8 @@ export function createBankLoaders({
       );
     } else if (own.cancelled) {
       decision.cancel?.(); // aborted or destroyed from inside the decider's own reply
-    } else if (!own.done) {
-      own.cancel = decision.cancel ?? null;
+    } else {
+      own.cancel = decision.cancel ?? null; // read only while `!own.done`, and `done()` clears it
     }
     return 'own';
   };

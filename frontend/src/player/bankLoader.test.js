@@ -123,6 +123,7 @@ describe('bank fLoader answers', () => {
     expect(stats.loaded).toBe(4);
     expect(stats.total).toBe(4);
     expect(stats.bankAnswered).toBe(true);
+    expect(stats.aborted).toBe(false);
     expect(stats).toBe(loader.stats);
     expect(context).toBe(ctx);
     expect(context.resetIV).toBe(false);
@@ -224,12 +225,14 @@ describe('bank fLoader answers', () => {
   it('exposes the inner loader for hls.js: stats, context, cache age and headers', () => {
     const { F } = setup();
     const loader = new F({});
+    expect(loader.context).toBeNull();
     const fresh = newStats();
     loader.stats = fresh;
     expect(loader.inner.stats).toBe(fresh);
     const ctx = fragContext(1);
     loader.context = ctx;
     expect(loader.inner.context).toBe(ctx);
+    expect(loader.context).toBe(ctx);
     expect(loader.getCacheAge()).toBe(7);
     expect(loader.getResponseHeader('age')).toBe('h-age');
   });
@@ -473,6 +476,7 @@ describe('bank fLoader timing of its own fragments', () => {
     const f = frag();
     const a = t.attempt(f);
     a.loader.abort(); // the inner loader reports onAbort
+    expect(a.cb.onAbort).toHaveBeenCalledWith(a.loader.stats, a.ctx, null);
     t.clock.ms = 300_000;
     t.succeed(t.attempt(f), 300_500, 301_000);
     expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 0.5, d: 0.5 });
@@ -529,6 +533,59 @@ describe('bank fLoader timing of its own fragments', () => {
     expect(a.cb.onSuccess).toHaveBeenCalledTimes(1);
   });
 
+  it('hands an inner error and an inner timeout on to hls.js, as they come', () => {
+    const t = timed();
+    const a = t.attempt(frag());
+    a.loader.inner.callbacks.onError({ code: 503, text: 'busy' }, a.ctx, null, a.loader.stats);
+    expect(a.cb.onError).toHaveBeenCalledExactlyOnceWith(
+      { code: 503, text: 'busy' },
+      a.ctx,
+      null,
+      a.loader.stats,
+    );
+    const b = t.attempt(frag({ sn: 8 }));
+    b.loader.inner.callbacks.onTimeout(b.loader.stats, b.ctx, null);
+    expect(b.cb.onTimeout).toHaveBeenCalledExactlyOnceWith(b.loader.stats, b.ctx, null);
+  });
+
+  it('resets, and tells hls.js, when the inner loader reports an abort of its own', () => {
+    const t = timed();
+    const f = frag();
+    const a = t.attempt(f);
+    a.loader.inner.callbacks.onAbort(a.loader.stats, a.ctx, null);
+    expect(a.cb.onAbort).toHaveBeenCalledExactlyOnceWith(a.loader.stats, a.ctx, null);
+    t.clock.ms = 300_000;
+    t.succeed(t.attempt(f), 300_500, 301_000);
+    expect(t.onFetched).toHaveBeenCalledExactlyOnceWith({ rung: 2, film: 4, w: 0.5, d: 0.5 });
+  });
+
+  it('aborts a timed load for callbacks that have no onAbort', () => {
+    const t = timed();
+    const loader = new t.F({});
+    const cb = { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn() };
+    loader.load({ url: 'u', type: 'media-fragment', frag: frag() }, {}, cb);
+    expect(() => loader.abort()).not.toThrow();
+    expect(loader.inner.aborted).toBe(true);
+  });
+
+  it('passes on, untimed and unasked, a media request that carries no fragment', () => {
+    const t = timed();
+    const loader = new t.F({});
+    const cb = t.callbacks();
+    expect(() => loader.load({ url: 'u', type: 'media-fragment' }, {}, cb)).not.toThrow();
+    expect(t.bank.fragmentRequest).not.toHaveBeenCalled();
+    expect(loader.inner.callbacks).toBe(cb);
+  });
+
+  it('passes on, untimed and unasked, a request that is not a media fragment even with a fragment on it', () => {
+    const t = timed();
+    const loader = new t.F({});
+    const cb = t.callbacks();
+    loader.load({ url: 'u', type: 'level', frag: frag() }, {}, cb);
+    expect(t.bank.fragmentRequest).not.toHaveBeenCalled();
+    expect(loader.inner.callbacks).toBe(cb);
+  });
+
   it('times only media fragments with a number: not the init segment, a playlist or a manifest', () => {
     const t = timed();
     const init = new t.F({});
@@ -554,6 +611,7 @@ describe('bank fLoader passes through', () => {
     const ctx = fragContext(3);
     expect(() => loader.load(ctx, { timeout: 1 }, cb)).not.toThrow();
     expect(loader.inner.loads).toEqual([ctx]);
+    expect(loader.context).toBe(ctx);
     expect(loader.stats.loading.start).toBe(12_345);
     expect(loader.inner.callbacks).toBe(cb);
     loader.abort();
@@ -688,6 +746,7 @@ describe('bank pLoader', () => {
     expect(stats.loaded).toBe(8);
     expect(stats.total).toBe(8);
     expect(stats.bankAnswered).toBe(true);
+    expect(stats.aborted).toBe(false);
     expect(details).toBeNull();
     expect(loader.inner.loads).toHaveLength(0);
   });
@@ -715,6 +774,14 @@ describe('bank pLoader', () => {
     const cb = callbacks();
     loader.load({ ...levelContext }, {}, cb);
     expect(loader.inner.callbacks).toBe(cb);
+  });
+
+  it('aborts a playlist load that was passed through, which has no timing to clear', () => {
+    const { P, callbacks } = setup({ playlist: null });
+    const loader = new P({});
+    loader.load({ ...levelContext }, {}, callbacks());
+    expect(() => loader.abort()).not.toThrow();
+    expect(loader.inner.aborted).toBe(true);
   });
 
   it('passes through the master playlist without asking the bank', () => {
@@ -789,5 +856,52 @@ describe('abort or destroy from inside the decider', () => {
     expect(cb.onAbort).toHaveBeenCalledWith(loader.stats, ctx, null);
     expect(cb.onSuccess).not.toHaveBeenCalled();
     expect(loader.inner.loads).toEqual([]);
+  });
+});
+
+describe('bank loaders: destroying around the decider, and the default clock', () => {
+  it('destroys the inner loader of a load that was never started or was passed through', () => {
+    const { F, callbacks } = setup({ decision: { action: 'pass' } });
+    const unused = new F({});
+    expect(() => unused.destroy()).not.toThrow();
+    expect(unused.inner.destroyed).toBe(true);
+    const passed = new F({});
+    passed.load(fragContext(1), {}, callbacks());
+    expect(() => passed.destroy()).not.toThrow();
+    expect(passed.inner.destroyed).toBe(true);
+  });
+
+  it('is safe when the decider is aborted inside a wait it gave no cancel for', () => {
+    const { F, callbacks, bank } = setup();
+    const loader = new F({});
+    const cb = callbacks();
+    bank.fragmentRequest.mockImplementation(() => {
+      loader.abort();
+      return { action: 'wait' };
+    });
+    expect(() => loader.load(fragContext(1), {}, cb)).not.toThrow();
+    expect(cb.onAbort).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes the stats of an answer in performance.now() time when given no clock', async () => {
+    const spy = vi.spyOn(performance, 'now').mockReturnValue(5_000);
+    try {
+      const bank = {
+        armed: () => false,
+        fragmentRequest: () => ({
+          action: 'answer',
+          bytes: bytesOf(1),
+          timings: { start: 0, first: 1, end: 3 },
+        }),
+        playlistText: () => null,
+      };
+      const { fLoader: F } = createBankLoaders({ InnerF: FakeInner, InnerP: FakeInner, bank });
+      const loader = new F({});
+      loader.load(fragContext(1), {}, { onSuccess: vi.fn() });
+      await flush();
+      expect(loader.stats.loading).toEqual({ start: 4_997, first: 4_998, end: 5_000 });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

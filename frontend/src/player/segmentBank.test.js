@@ -351,3 +351,83 @@ describe('dropAfter and unheldEnd (buffer-curve-plan.md, decision 6)', () => {
     expect(bank.unheldEnd(0, 13)).toBe(9);
   });
 });
+
+describe('edges within a millisecond are the same edge (playlist times are summed floats)', () => {
+  const MS = 1e-3;
+
+  it('lets a segment starting a millisecond after a position hold it, and one ending a millisecond before it not', () => {
+    const late = createSegmentBank();
+    late.putSegment(seg(0, { start: MS, end: 4 }));
+    expect(late.rungAt(0)).toBe('r480');
+    const ended = createSegmentBank();
+    ended.putSegment(seg(0, { start: 0, end: 4 }));
+    expect(ended.rungAt(4 - MS)).toBeNull();
+    expect(ended.rungAt(4 - 2 * MS)).toBe('r480');
+  });
+
+  it('keeps a segment that ends a millisecond past the 30 s it keeps behind, and drops one beyond that', () => {
+    const bank = createSegmentBank();
+    bank.putSegment(seg(0, { start: 0, end: 40 - KEEP_BEHIND_S - MS }));
+    bank.dropBehind(40);
+    expect(bank.hasSegment(0)).toBe(true);
+    bank.dropBehind(40 + 2 * MS);
+    expect(bank.hasSegment(0)).toBe(false);
+  });
+
+  it('says a seek to a millisecond short of the end of everything held is beyond it', () => {
+    const bank = bankWith(range(0, 5));
+    expect(bank.seek(20 - MS)).toBe('beyond');
+    expect(bank.seek(20 - 2 * MS)).toBe('inside');
+  });
+
+  it('drops a segment starting a millisecond before the release time along with those after it', () => {
+    const bank = bankWith(range(0, 3));
+    bank.dropAfter(MS);
+    expect(bank.hasSegment(0)).toBe(false);
+    expect(bank.hasSegment(1)).toBe(false);
+  });
+
+  it('copies the bytes of a boundary copy on the way in, so a detached original changes nothing', () => {
+    const bank = bankWith([3]);
+    const original = new Uint8Array(7).fill(5).buffer;
+    bank.putBoundary(3, 'r360', original, TIMINGS);
+    structuredClone(original, { transfer: [original] });
+    const held = bank.getBoundary(3, 'r360');
+    expect(new Uint8Array(held.bytes)).toEqual(new Uint8Array(7).fill(5));
+  });
+
+  it('says a segment that is not held has no boundary copy', () => {
+    expect(createSegmentBank().boundaryRungOf(9)).toBeNull();
+  });
+
+  it('measures unheld film from a position a millisecond either side of a segment edge', () => {
+    const afterTo = createSegmentBank();
+    afterTo.putSegment(seg(5, { start: 20 + MS / 2, end: 24 }));
+    expect(afterTo.unheldEnd(0, 20)).toBe(20); // starts after `to`: nothing holds the film before it
+
+    const atTo = createSegmentBank();
+    atTo.putSegment(seg(0, { start: 0, end: 4 }));
+    expect(atTo.unheldEnd(0, MS)).toBe(MS); // starts a millisecond before `to`: its own start
+
+    const endsPast = createSegmentBank();
+    endsPast.putSegment(seg(0, { start: 0, end: 4 }));
+    expect(endsPast.unheldEnd(0, 4 + MS)).toBe(0); // ends a millisecond before `to`: still the film before it
+
+    const fromEdge = createSegmentBank();
+    fromEdge.putSegment(seg(0, { start: MS, end: 4 }));
+    expect(fromEdge.unheldEnd(0, 4)).toBe(0); // starts a millisecond after `from`: held from `from`
+    const nearFrom = createSegmentBank();
+    nearFrom.putSegment(seg(0, { start: MS / 2, end: 4 }));
+    expect(nearFrom.unheldEnd(0, 4)).toBe(0);
+
+    const joined = createSegmentBank();
+    joined.putSegment(seg(0, { start: 0, end: 4 }));
+    joined.putSegment(seg(1, { start: 4 + MS, end: 8 }));
+    expect(joined.unheldEnd(0, 8)).toBe(0); // a millisecond between two segments is no gap
+  });
+
+  it('covers up to a buffered end a millisecond past the last held segment', () => {
+    const bank = bankWith(range(0, 4));
+    expect(bank.covers(0, 16 + MS)).toBe(true);
+  });
+});

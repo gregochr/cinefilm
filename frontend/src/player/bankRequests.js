@@ -80,7 +80,9 @@ export function createBankRequests({
   rungOfLevel,
   wrongRung = () => {},
   onRelease = () => {},
+  // Stryker disable next-line ArrowFunction: the result is only tested for truth (`mode === 'releasing' && releaseReady()`), and undefined and false are both false
   releaseReady = () => false,
+  // Stryker disable next-line ArrowFunction: null and undefined leave `front` unusable alike: every later use of it is a property read that throws a TypeError for both, and nothing compares it to either
   onPromptRelease = () => null,
   firstByteMs = 10000,
   loadMs = 120000,
@@ -107,6 +109,7 @@ export function createBankRequests({
     if (!gap) {
       gap = true;
       // Before start(): it pumps at once, and a fetch of its own is not wanted while the gap is held.
+      // Stryker disable next-line ConditionalExpression,ObjectLiteral: the front reads need and filmAhead only in `wants()` (`filmAhead < need`, plus the `filmAhead +=` after a fetch that feeds it), which is false for need 0, for an undefined need and for an undefined filmAhead alike; the gap's end sends lastUpdate again
       frontUpdate(lastUpdate && { ...lastUpdate, need: 0 });
     }
     gapHighest = Math.max(gapHighest, sn);
@@ -316,8 +319,7 @@ export function createBankRequests({
 
     playlistText(context) {
       if (mode === 'off' || mode === 'armed') return null;
-      const rung = rungOfLevel(context.level);
-      return rung === null ? null : bank.getPlaylist(rung);
+      return bank.getPlaylist(rungOfLevel(context.level)); // a level the bank does not keep: no playlist is held under null
     },
   };
 }

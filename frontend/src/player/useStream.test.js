@@ -5,8 +5,8 @@ import { createHealth } from './health.js';
 import { AUTO, ORIGINAL } from './ladder.js';
 import { measureThroughput } from './probe.js';
 import { startStream } from './streamSource.js';
-import { resetThroughputState } from './throughput.js';
-import { MAX_RECOVERIES, useStream } from './useStream.js';
+import { REMEMBER_MS, recallSpeed, rememberSpeed, resetThroughputState } from './throughput.js';
+import { MAX_RECOVERIES, RECOVERY_WINDOW_MS, useStream } from './useStream.js';
 
 // The collaborators that would reach hls.js and the network probe are replaced; the sessions API runs for real
 // against a stubbed `fetch`, as in the screen tests.
@@ -624,5 +624,396 @@ describe('what the running engine reports', () => {
     act(() => hook.result.current.restart());
 
     await vi.waitFor(() => expect(calls.posted).toHaveLength(2));
+  });
+});
+
+describe('the first render and the start position', () => {
+  it('shows nothing yet on its first render: loading, no rung or renditions, not reconnecting, no speed', async () => {
+    serve();
+    const seen = [];
+    const hook = renderHook(() => {
+      const r = useStream({
+        videoRef: { current: document.createElement('video') },
+        edition: { id: 11, parts: 1, qualities: [], file: { height: 1080 } },
+        quality: '720p',
+        audioStreamId: null,
+        getPositionMs: () => 0,
+        initialSeekMs: 0,
+        onToast: vi.fn(),
+        health: makeHealth(),
+      });
+      seen.push({
+        mode: r.mode,
+        rung: r.rung,
+        renditions: r.renditions,
+        reconnecting: r.reconnecting,
+        kbps: r.kbps,
+      });
+      return r;
+    }, {});
+    expect(seen[0]).toEqual({
+      mode: 'loading',
+      rung: null,
+      renditions: [],
+      reconnecting: false,
+      kbps: null,
+    });
+    await vi.waitFor(() => expect(hook.result.current.mode).toBe('hls'));
+  });
+
+  it('has no seek pending for a start at the beginning', async () => {
+    serve();
+    const hook = mount({ initialSeekMs: 0 });
+    await hlsReady(hook);
+    expect(hook.result.current.pendingSeekRef.current).toBeNull();
+  });
+
+  it('starts at the given position, not at wherever the element reads on the first start', async () => {
+    const calls = serve();
+    const hook = mount({ initialSeekMs: 90000, getPositionMs: () => 5000 });
+    await hlsReady(hook);
+    expect(calls.posted[0].startMs).toBe(90000);
+  });
+
+  it('keeps the pending seek when it falls back to the file with the element at 0', async () => {
+    serve();
+    const hook = mount({
+      quality: ORIGINAL,
+      edition: {
+        id: 11,
+        parts: 1,
+        qualities: [{ id: AUTO, available: false }],
+        file: { height: 1080 },
+      },
+      getPositionMs: () => 0,
+      initialSeekMs: 30000,
+    });
+    await vi.waitFor(() => expect(hook.result.current.mode).toBe('direct'));
+    expect(hook.result.current.pendingSeekRef.current).toBe(30000);
+  });
+
+  it('says no height for the file of a film with none when it falls back to direct play', async () => {
+    serve({ create: () => respond({ error: 'No encoder' }, 400) });
+    const hook = mount({ edition: { id: 11, parts: 1, qualities: [], file: null } });
+    await vi.waitFor(() => expect(hook.result.current.mode).toBe('direct'));
+    expect(hook.health.rung).toHaveBeenCalledWith(ORIGINAL, null);
+  });
+
+  it('streams a quality other than Original even when the worker is offline or the server has no copy rung', async () => {
+    const offline = serve();
+    const first = mount({
+      edition: {
+        id: 11,
+        parts: 1,
+        qualities: [{ id: AUTO, available: false }],
+        file: { height: 1080 },
+      },
+    });
+    await hlsReady(first);
+    expect(offline.posted).toHaveLength(1);
+    first.unmount();
+    startStream.mockClear();
+
+    serve({ create: () => respond(NO_COPY, 201) });
+    const second = mount();
+    await hlsReady(second);
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(second.video.getAttribute('src')).toBeNull();
+  });
+
+  it('does not fall back to the file for a refusal that reaches it after it moved on', async () => {
+    let release;
+    const refused = new Promise((resolve) => {
+      release = resolve;
+    });
+    const calls = serve({ create: () => refused });
+    const hook = mount();
+    await vi.waitFor(() => expect(calls.posted).toHaveLength(1));
+    hook.unmount();
+    await act(async () => {
+      release(respond({ error: 'No encoder' }, 400));
+      await refused;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(hook.health.fellBack).not.toHaveBeenCalled();
+    expect(hook.video.getAttribute('src')).toBeNull();
+  });
+
+  it('says no height for a level that is not one of the session’s renditions', async () => {
+    const { hook } = await runningStream();
+    act(() => handlersOf().onLevel('mystery', { initial: true }));
+    expect(hook.health.rung).toHaveBeenLastCalledWith('mystery', null);
+  });
+});
+
+async function runningStream(overrides) {
+  const calls = serve();
+  const hook = mount(overrides);
+  await hlsReady(hook);
+  await engineStarted();
+  await vi.waitFor(() => expect(hook.health.engine).toHaveBeenCalledWith('hlsjs'));
+  return { calls, hook };
+}
+
+describe('the reconnecting notice ends with the run it belongs to', () => {
+  it('clears when a new session is asked for', async () => {
+    const { hook } = await runningStream();
+    act(() => handlersOf().onReconnecting(true));
+    expect(hook.result.current.reconnecting).toBe(true);
+    act(() => hook.result.current.restart());
+    await vi.waitFor(() => expect(hook.result.current.reconnecting).toBe(false));
+    expect(hook.health.reconnecting).toHaveBeenLastCalledWith(false);
+  });
+
+  it('clears when the film falls back to the file', async () => {
+    const { hook } = await runningStream();
+    act(() => handlersOf().onReconnecting(true));
+    act(() => handlersOf().onFatal());
+    expect(hook.result.current.mode).toBe('direct');
+    expect(hook.result.current.reconnecting).toBe(false);
+    expect(hook.health.reconnecting).toHaveBeenLastCalledWith(false);
+  });
+
+  it('clears when a split film becomes unavailable', async () => {
+    const { hook } = await runningStream({
+      edition: { id: 11, parts: 2, qualities: [], file: null },
+    });
+    act(() => handlersOf().onReconnecting(true));
+    act(() => handlersOf().onFatal());
+    expect(hook.result.current.mode).toBe('unavailable');
+    expect(hook.result.current.rung).toBeNull();
+    expect(hook.result.current.renditions).toEqual([]);
+    expect(hook.result.current.reconnecting).toBe(false);
+    expect(hook.health.reconnecting).toHaveBeenLastCalledWith(false);
+  });
+
+  it('clears when Admin stops the playback', async () => {
+    const { hook } = await runningStream();
+    act(() => handlersOf().onReconnecting(true));
+    act(() => handlersOf().onStopped());
+    expect(hook.result.current.mode).toBe('stopped');
+    expect(hook.result.current.rung).toBeNull();
+    expect(hook.result.current.renditions).toEqual([]);
+    expect(hook.result.current.reconnecting).toBe(false);
+    expect(hook.health.reconnecting).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe('what the stop and the fatal error do around the engine', () => {
+  it('survives a fatal error reported while the engine is still being built, and plays the file', async () => {
+    startStream.mockImplementation(async ({ handlers }) => {
+      act(() => handlers.onFatal());
+      return engine;
+    });
+    serve();
+    const hook = mount();
+    await vi.waitFor(() => expect(hook.result.current.mode).toBe('direct'));
+    expect(hook.video.src).toContain(STREAM_URL);
+  });
+
+  it('does nothing for a stop the engine reports after the hook moved on', async () => {
+    const { hook } = await runningStream();
+    const { onStopped } = handlersOf();
+    hook.unmount();
+    onStopped();
+    expect(hook.health.end).not.toHaveBeenCalled();
+    expect(engine.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('empties the element when it stops, so nothing plays on behind the card', async () => {
+    const { hook } = await runningStream();
+    const load = vi.spyOn(hook.video, 'load').mockImplementation(() => {});
+    act(() => handlersOf().onStopped());
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(hook.video.getAttribute('src')).toBeNull();
+  });
+
+  it('keeps the play state it first saw when the source is swapped twice', async () => {
+    const { hook } = await runningStream();
+    let paused = true;
+    Object.defineProperty(hook.video, 'paused', { get: () => paused, configurable: true });
+    handlersOf().onReload(45000); // paused: stays paused
+    paused = false; // the element plays again, then its source is swapped out again
+    hook.rerender({ ...hook.props, quality: '480p' });
+    expect(hook.result.current.takePlayAfterLoad()).toBe(false);
+  });
+});
+
+describe('recoveries inside the window and new sessions started together', () => {
+  it('does not count a recovery that is a whole window old', async () => {
+    let at = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
+    try {
+      const { hook } = await runningStream();
+      for (let n = 1; n <= MAX_RECOVERIES; n += 1) {
+        act(() => handlersOf(n - 1).onSessionLost());
+        await vi.waitFor(() => expect(startStream).toHaveBeenCalledTimes(n + 1));
+      }
+      at += RECOVERY_WINDOW_MS;
+      act(() => handlersOf(MAX_RECOVERIES).onSessionLost());
+      await vi.waitFor(() => expect(startStream).toHaveBeenCalledTimes(MAX_RECOVERIES + 2));
+      expect(hook.result.current.mode).toBe('hls');
+      expect(hook.health.recovered).toHaveBeenCalledTimes(MAX_RECOVERIES + 1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('asks for a session each time restart is called, not only the first', async () => {
+    const { calls, hook } = await runningStream();
+    act(() => hook.result.current.restart());
+    await vi.waitFor(() => expect(calls.posted).toHaveLength(2));
+    act(() => hook.result.current.restart());
+    await vi.waitFor(() => expect(calls.posted).toHaveLength(3));
+  });
+
+  it('asks for a new session when an expired session and a restart come together', async () => {
+    const { calls, hook } = await runningStream();
+    act(() => {
+      handlersOf().onSessionLost();
+      hook.result.current.restart();
+    });
+    await vi.waitFor(() => expect(calls.posted).toHaveLength(2));
+  });
+
+  it('asks for a new session when play-again and a restart come together', async () => {
+    const { calls, hook } = await runningStream();
+    act(() => {
+      hook.result.current.resume(0);
+      hook.result.current.restart();
+    });
+    await vi.waitFor(() => expect(calls.posted).toHaveLength(2));
+  });
+
+  it('plays again from the start as a fresh play, loading, with no seek pending', async () => {
+    serve({
+      create: (n) => (n === 1 ? respond({ error: 'Stopped' }, 410) : new Promise(() => {})),
+    });
+    const hook = mount();
+    await vi.waitFor(() => expect(hook.result.current.mode).toBe('stopped'));
+    await act(async () => hook.result.current.resume(0));
+    expect(hook.result.current.pendingSeekRef.current).toBeNull();
+    expect(hook.result.current.mode).toBe('loading');
+    expect(hook.result.current.rung).toBeNull();
+    expect(hook.result.current.renditions).toEqual([]);
+    expect(hook.result.current.takePlayAfterLoad()).toBe(true);
+  });
+});
+
+describe('a new run keeps or drops what the last one showed', () => {
+  it('keeps the streaming state while a new session is asked for', async () => {
+    serve({
+      create: (n) => (n === 1 ? respond(SESSION, 201) : new Promise(() => {})),
+    });
+    const hook = mount();
+    await hlsReady(hook);
+    act(() => hook.result.current.restart());
+    await vi.waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
+    expect(hook.result.current.mode).toBe('hls');
+    expect(hook.result.current.rung).toBe('original');
+  });
+
+  it('goes back to loading from unavailable when a new session is asked for', async () => {
+    serve({
+      create: (n) => (n === 1 ? respond({ error: 'No encoder' }, 400) : new Promise(() => {})),
+    });
+    const hook = mount({ edition: { id: 11, parts: 2, qualities: [], file: null } });
+    await vi.waitFor(() => expect(hook.result.current.mode).toBe('unavailable'));
+    act(() => hook.result.current.restart());
+    await vi.waitFor(() => expect(hook.result.current.mode).toBe('loading'));
+    expect(hook.result.current.rung).toBeNull();
+    expect(hook.result.current.renditions).toEqual([]);
+  });
+});
+
+describe('the speeds it keeps', () => {
+  it('keeps every sample it is told of, so the shown speed is their median', async () => {
+    const { hook } = await runningStream();
+    for (const kbps of [1000, 3000, 5000]) act(() => handlersOf().onThroughput(kbps));
+    expect(hook.result.current.kbps).toBe(3000);
+  });
+
+  it('starts afresh when the network counter says its samples were taken under another network', async () => {
+    const { hook } = await runningStream();
+    act(() => window.dispatchEvent(new Event('offline')));
+    act(() => handlersOf().onThroughput(1000));
+    act(() => handlersOf().onThroughput(2000));
+    resetThroughputState(); // the counter back to 0: the two samples were taken under network 1
+    act(() => handlersOf().onThroughput(5000));
+    expect(hook.result.current.kbps).toBe(5000);
+  });
+
+  it('does not renew the age of a remembered speed for a sample it throws away', async () => {
+    let at = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
+    try {
+      await runningStream();
+      act(() => handlersOf().onThroughput(3000));
+      expect(recallSpeed()).toBe(3000);
+      at += REMEMBER_MS - 1000;
+      act(() => handlersOf().onThroughput(0));
+      at += 2000;
+      expect(recallSpeed()).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('shows a remembered speed until the network changes', async () => {
+    rememberSpeed(3000);
+    serve();
+    const hook = mount({ quality: AUTO });
+    await hlsReady(hook);
+    expect(hook.result.current.kbps).toBe(3000);
+    act(() => window.dispatchEvent(new Event('offline')));
+    expect(hook.result.current.kbps).toBeNull();
+  });
+
+  it('reuses its own recent measurement for a new session without probing again', async () => {
+    measureThroughput.mockResolvedValue(4000);
+    const calls = serve();
+    const hook = mount({ quality: AUTO });
+    await hlsReady(hook);
+    act(() => hook.result.current.restart());
+    await vi.waitFor(() => expect(calls.posted).toHaveLength(2));
+    expect(measureThroughput).toHaveBeenCalledTimes(1);
+    expect(calls.posted[1].probeKbps).toBe(4000);
+    expect(hook.result.current.kbps).toBe(4000);
+  });
+
+  it('forgets samples taken under another network, and probes again', async () => {
+    const calls = serve();
+    const hook = mount({ quality: AUTO });
+    await hlsReady(hook);
+    act(() => window.dispatchEvent(new Event('offline')));
+    act(() => handlersOf().onThroughput(1000));
+    act(() => handlersOf().onThroughput(3000));
+    resetThroughputState(); // the counter back to 0: the samples were taken under network 1
+    act(() => hook.result.current.restart());
+    await vi.waitFor(() => expect(calls.posted).toHaveLength(2));
+    expect(measureThroughput).toHaveBeenCalledTimes(2);
+    expect(calls.posted[1].probeKbps).toBe(0);
+    expect(hook.result.current.kbps).toBeNull();
+  });
+
+  it('forgets samples that are too old, shows no speed for them, and goes on to ask again', async () => {
+    let at = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
+    try {
+      measureThroughput.mockResolvedValueOnce(4000);
+      const calls = serve();
+      const hook = mount({ quality: AUTO });
+      await hlsReady(hook);
+      expect(hook.result.current.kbps).toBe(4000);
+      at += REMEMBER_MS + 1;
+      act(() => hook.result.current.restart());
+      await vi.waitFor(() => expect(calls.posted).toHaveLength(2));
+      expect(measureThroughput).toHaveBeenCalledTimes(2);
+      expect(hook.result.current.kbps).toBeNull();
+      act(() => hook.result.current.restart());
+      await vi.waitFor(() => expect(calls.posted).toHaveLength(3));
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

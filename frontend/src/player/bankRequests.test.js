@@ -1128,3 +1128,350 @@ describe('the bank decider: optional hooks', () => {
     expect(ask(requests, 9).decision).toEqual({ action: 'pass' });
   });
 });
+
+describe('the bank decider: a gap and its end', () => {
+  const kinds = (told) => told.map((t) => t[0]);
+
+  // Held 1..3 at 480p; the front at 10 and wanting film.
+  async function earlyFilm() {
+    const t = await setup({ seq: 10 });
+    for (let n = 1; n < 4; n += 1) put(t.bank, n);
+    t.requests.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    return t;
+  }
+
+  // Held 6..9 at 480p; the front at 10 and wanting film.
+  async function laterFilm() {
+    const t = await setup({ seq: 10 });
+    for (let n = 6; n < 10; n += 1) put(t.bank, n);
+    t.requests.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    return t;
+  }
+
+  it('ends a gap begun at the first segment of the film on the held segment after it', async () => {
+    const { requests, server } = await earlyFilm();
+    ask(requests, 0);
+    await flush();
+    await complete(server.calls.at(-1));
+    expect(ask(requests, 1).decision.action).toBe('answer');
+    await flush();
+    expect(server.calls.at(-1).url).toBe(segUrl('r480', 4));
+  });
+
+  it('does the same for a second gap begun at the first segment after an earlier one ended', async () => {
+    const { requests, bank, server } = await setup({ seq: 10 });
+    put(bank, 1);
+    for (let n = 4; n < 7; n += 1) put(bank, n);
+    requests.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    ask(requests, 2); // a gap, ended by a seek before its fetch is answered
+    await flush();
+    requests.endGap();
+    ask(requests, 0);
+    await flush();
+    await complete(server.calls.at(-1));
+    expect(ask(requests, 1).decision.action).toBe('answer');
+    await flush();
+    expect(server.calls.at(-1).url).toBe(segUrl('r480', 2));
+  });
+
+  it('keeps the gap when hls.js asks again for a segment it has just fetched in it', async () => {
+    const { requests, server } = await laterFilm();
+    for (const n of [2, 3, 4, 5]) {
+      ask(requests, n);
+      await flush();
+      await complete(server.calls.at(-1));
+    }
+    const quiet = server.calls.length;
+    expect(ask(requests, 5).decision.action).toBe('answer');
+    expect(ask(requests, 4).decision.action).toBe('answer');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(server.calls).toHaveLength(quiet);
+  });
+
+  it('does not count what hls.js asked for before the gap as asked in it', async () => {
+    const { requests, server, front } = await laterFilm();
+    ask(requests, 30); // beyond the front: no gap, the front moves there
+    await flush();
+    for (const n of [2, 3, 4, 5]) {
+      ask(requests, n);
+      await flush();
+      await complete(server.calls.at(-1));
+    }
+    expect(ask(requests, 6).decision.action).toBe('answer'); // held film above the gap: it ends
+    await flush();
+    expect(server.calls.at(-1).url).toBe(segUrl('r480', 10));
+    expect(front.position().seq).toBe(10);
+  });
+
+  it('keeps a boundary fetch as a gap at its own segment: a held segment behind it does not end it', async () => {
+    const { requests, bank, server } = await setup({ seq: 5, rung: 'r360', need: 0 });
+    put(bank, 2, 'r480');
+    put(bank, 3, 'r240');
+    put(bank, 4, 'r480');
+    const again = ask(requests, 3, L480);
+    await flush();
+    requests.update({ filmAhead: 0, need: 1000 }); // a gap holds the need at 0
+    await complete(server.calls.at(-1));
+    expect(kinds(again.told)).toEqual(['success']);
+    expect(ask(requests, 2, L480).decision.action).toBe('answer');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(segmentCalls(server)).toEqual(urls('r480', 3));
+  });
+
+  it('sends the front nothing when a seek calls endGap with no gap held', async () => {
+    const { requests, server, bank } = await setup({ seq: 4 });
+    requests.update({ filmAhead: 0, need: 12 });
+    ask(requests, 4);
+    await flush();
+    await complete(server.calls.at(-1));
+    await complete(server.calls.at(-1));
+    await complete(server.calls.at(-1));
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(segmentCalls(server)).toEqual(urls('r480', 4, 5, 6)); // F reached: the front rests
+    requests.endGap();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(segmentCalls(server)).toEqual(urls('r480', 4, 5, 6));
+    expect(bank.hasSegment(6)).toBe(true);
+  });
+
+  it('gives the front its own rung back when a seek ends a boundary fetch', async () => {
+    const { requests, bank, server, front } = await setup({ seq: 5, rung: 'r360' });
+    put(bank, 3, 'r240');
+    put(bank, 4, 'r480');
+    ask(requests, 3, L480);
+    await flush();
+    expect(front.chosenRung()).toBe('r480'); // the front is on the asked rung for the fetch
+    await complete(server.calls.at(-1));
+    requests.endGap();
+    expect(front.chosenRung()).toBe('r360');
+    expect(requests.chosenRung()).toBe('r360');
+  });
+
+  it('measures a segment fetched in a gap as it does any other fetch of the front', async () => {
+    const { requests, server, front } = await laterFilm();
+    ask(requests, 2);
+    await flush();
+    await complete(server.calls.at(-1), { size: 500, firstMs: 200, bodyMs: 300 });
+    expect(front.window()).toMatchObject({ rung: 'r480', measuredS: 4 });
+  });
+
+  it('holds the gap through a change to releasing and back, and ends it with any other mode', async () => {
+    const { requests, server } = await laterFilm();
+    ask(requests, 2);
+    await flush();
+    await complete(server.calls.at(-1));
+    await vi.advanceTimersByTimeAsync(60000);
+    const quiet = server.calls.length;
+    requests.setMode('releasing');
+    requests.update({ filmAhead: 0, need: 1000 });
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(server.calls).toHaveLength(quiet);
+    requests.setMode('on');
+    requests.update({ filmAhead: 0, need: 1000 });
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(server.calls).toHaveLength(quiet);
+    requests.setMode('turningOff');
+    requests.setMode('on');
+    requests.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    expect(server.calls).toHaveLength(quiet + 1);
+  });
+
+  it('begins no gap for the front position itself, whatever film is held above it', async () => {
+    const { requests, bank, server } = await setup({ seq: 4, need: 1000 });
+    put(bank, 20);
+    ask(requests, 4);
+    await flush();
+    await complete(server.calls.at(-1));
+    expect(server.calls.at(-1).url).toBe(segUrl('r480', 5));
+  });
+});
+
+describe('the bank decider: the copies of what hls.js loads itself', () => {
+  const fetched = (sn, level = L480) => ({
+    sn,
+    level,
+    url: 'u',
+    bytes: new Uint8Array(10).buffer,
+    timings: { start: 1, first: 2, end: 3 },
+  });
+
+  it('keeps nothing of a request made while armed once the bank is off', async () => {
+    const { requests, bank } = await setup({ mode: 'armed' });
+    ask(requests, 7);
+    requests.setMode('off');
+    requests.fragmentLoaded(fetched(7));
+    expect(bank.hasSegment(7)).toBe(false);
+  });
+
+  it('keeps nothing of a request made while armed once a turning-off bank has released', async () => {
+    const { requests, bank } = await setup({ mode: 'armed' });
+    ask(requests, 7);
+    requests.setMode('on');
+    requests.setMode('turningOff');
+    expect(ask(requests, 9).decision).toEqual({ action: 'pass' }); // the release
+    requests.fragmentLoaded(fetched(7));
+    expect(bank.hasSegment(7)).toBe(false);
+  });
+
+  it('keeps the copy of a request once: a second load of it with no new request is not stored', async () => {
+    const { requests, bank } = await setup({ mode: 'armed' });
+    ask(requests, 7);
+    requests.fragmentLoaded(fetched(7));
+    expect(bank.hasSegment(7)).toBe(true);
+    bank.clear();
+    requests.fragmentLoaded(fetched(7));
+    expect(bank.hasSegment(7)).toBe(false);
+  });
+
+  it('keeps the copy of a request made while armed when the bank goes on meanwhile', async () => {
+    const { requests, bank } = await setup({ mode: 'armed' });
+    ask(requests, 7);
+    requests.setMode('on');
+    requests.fragmentLoaded(fetched(7));
+    expect(bank.hasSegment(7)).toBe(true);
+  });
+
+  it('keeps nothing of a request that went to the inner loader while off', async () => {
+    const { requests, bank } = await setup({ mode: 'off' });
+    ask(requests, 7);
+    requests.setMode('armed');
+    requests.fragmentLoaded(fetched(7));
+    expect(bank.hasSegment(7)).toBe(false);
+  });
+
+  it('keeps the copy of the request that releases the bank, held or not', async () => {
+    const replacement = createBankFront({
+      rungs: RUNGS,
+      bank: createSegmentBank(),
+      fetch: () => {},
+    });
+    const { requests, bank } = await setup({
+      seq: 4,
+      releaseReady: () => true,
+      onPromptRelease: () => replacement,
+    });
+    requests.setMode('releasing');
+    expect(ask(requests, 6).decision).toEqual({ action: 'pass' });
+    requests.fragmentLoaded(fetched(6));
+    expect(bank.hasSegment(6)).toBe(true);
+  });
+
+  it('sends the new front the updates as they come, the gap of the old one forgotten', async () => {
+    const replacement = createBankFront({
+      rungs: RUNGS,
+      bank: createSegmentBank(),
+      fetch: () => {},
+    });
+    vi.spyOn(replacement, 'update');
+    const { requests, bank } = await setup({
+      seq: 20,
+      need: 600,
+      releaseReady: () => true,
+      onPromptRelease: () => replacement,
+    });
+    put(bank, 25);
+    ask(requests, 3); // a gap behind held film
+    requests.setMode('releasing');
+    ask(requests, 4); // the release
+    requests.update({ filmAhead: 1, need: 600 });
+    expect(replacement.update).toHaveBeenCalledExactlyOnceWith({ filmAhead: 1, need: 600 });
+  });
+
+  it('answers a media playlist from nowhere while off', async () => {
+    const { requests } = await setup({ mode: 'off' });
+    expect(requests.playlistText({ level: L480 })).toBeNull();
+  });
+
+  it('keeps asking the front while releasing, with no readiness hook given', async () => {
+    const { requests, seen } = await setup({ mode: 'releasing' });
+    expect(ask(requests, 40).decision.action).toBe('wait');
+    expect(requests.armed()).toBe(true);
+    expect(seen.release).toEqual([]);
+  });
+});
+
+describe('the bank decider: odd requests and waits', () => {
+  it('fails a held fragment asked at a level the bank does not keep, fetching nothing', async () => {
+    const { requests, bank, server, seen } = await setup({ seq: 5 });
+    put(bank, 3);
+    const { decision, told } = ask(requests, 3, 3);
+    expect(decision).toEqual({ action: 'wait' });
+    expect(told).toEqual([['error', { code: 503, text: BANK_RUNG_TEXT }]]);
+    expect(seen.wrong).toEqual([L480]);
+    expect(segmentCalls(server)).toEqual([]);
+  });
+
+  it('does not wait on a boundary copy in flight at another rung than the one asked', async () => {
+    const { requests, bank, server, seen } = await setup({ seq: 4, rung: 'r480' });
+    put(bank, 3, 'r240');
+    requests.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    await complete(server.calls.at(-1)); // 4 at 480p: the copy of 3 at 480p goes next
+    expect(segmentCalls(server)).toEqual([...urls('r480', 4), ...urls('r480', 3)]);
+    const other = ask(requests, 3, 1); // hls.js is at 360p
+    expect(other.told).toEqual([['error', { code: 503, text: BANK_RUNG_TEXT }]]);
+    expect(seen.wrong).toEqual([0]);
+  });
+
+  it('clears the timers of a wait that is over, and only timers it set', async () => {
+    const live = new Set();
+    const stray = [];
+    let next = 1;
+    const options = {
+      setTimer: () => {
+        const id = next;
+        next += 1;
+        live.add(id);
+        return id;
+      },
+      clearTimer: (id) => {
+        if (!live.delete(id)) stray.push(id);
+      },
+    };
+    const cancelled = await setup({ seq: 4, ...options });
+    live.clear(); // the front's own timers are its own
+    const a = ask(cancelled.requests, 4);
+    expect(live.size).toBe(2); // the first-byte limit and the load limit
+    a.decision.cancel();
+    expect(live.size).toBe(0);
+    const answered = await setup({ seq: 4, ...options });
+    live.clear();
+    ask(answered.requests, 4);
+    await flush();
+    await complete(answered.server.calls.at(-1));
+    expect(live.size).toBe(0);
+    expect(stray).toEqual([]);
+  });
+
+  it('ends a wait that began in a Retry-After wait once, and no later answer reaches it', async () => {
+    const { requests, server } = await setup({ seq: 4 });
+    const first = ask(requests, 4);
+    await flush();
+    server.calls.at(-1).status(503, '2');
+    await flush();
+    const second = ask(requests, 4); // told at once, from inside the subscription
+    expect(second.told).toEqual([['error', { code: 503, text: 'Service Unavailable' }]]);
+    await vi.advanceTimersByTimeAsync(2000);
+    await complete(server.calls.at(-1));
+    expect(first.told).toHaveLength(1);
+    expect(second.told).toHaveLength(1);
+  });
+
+  it('leaves no listener behind for a wait that began in a Retry-After wait, so a finished front does not retry', async () => {
+    const { requests, front, server } = await setup({ seq: 5, need: 1000 });
+    ask(requests, 5);
+    await flush();
+    server.calls.at(-1).status(503, '2');
+    await flush();
+    ask(requests, 5);
+    requests.setMode('turningOff');
+    front.finish();
+    const before = server.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.calls).toHaveLength(before);
+  });
+});
