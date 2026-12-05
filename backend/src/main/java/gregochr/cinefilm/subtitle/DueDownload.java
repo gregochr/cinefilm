@@ -3,6 +3,7 @@ package gregochr.cinefilm.subtitle;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
 import gregochr.cinefilm.subtitle.DownloadPlan.Kind;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import java.util.List;
 
 /**
@@ -20,8 +21,18 @@ import java.util.List;
  * @param remainingFetches how many more files this edition may ever be given ({@link DownloadPlan#MAX_DOWNLOADS})
  * @param fileVersion for a replacement, the served version of the owner's file that failed (the add is dropped when it
  *     changed meanwhile, for example the owner verified it); null for a missing one
+ * @param facts the film's facts for the forced-sized test ({@link Facts#NONE} for a full download, which does not use
+ *     them)
  */
 public record DueDownload(Kind kind, Long filmId, Long editionId, String imdbId, String editionName,
                           OpenSubtitlesReference promotion, List<OpenSubtitlesResult> candidates, int remainingFetches,
-                          String fileVersion) {
+                          String fileVersion, Facts facts) {
+
+    /** A due download with no facts about the film: a file of 300 lines or more is full subtitles. */
+    public DueDownload(Kind kind, Long filmId, Long editionId, String imdbId, String editionName,
+                       OpenSubtitlesReference promotion, List<OpenSubtitlesResult> candidates, int remainingFetches,
+                       String fileVersion) {
+        this(kind, filmId, editionId, imdbId, editionName, promotion, candidates, remainingFetches, fileVersion,
+            Facts.NONE);
+    }
 }

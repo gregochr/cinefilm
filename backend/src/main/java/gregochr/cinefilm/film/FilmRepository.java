@@ -337,8 +337,16 @@ public interface FilmRepository extends JpaRepository<Film, Long> {
      * @param osBest the top-ranked result as JSON ({@code OpenSubtitlesResult.toJson})
      * @param osCandidates the candidates as a JSON array ({@code OpenSubtitlesResult.listToJson}); null when stored
      *     before they were kept
+     * @param originalLanguage TMDB's original language, or null
+     * @param spokenLanguages TMDB's spoken languages as stored, or null
      */
-    record OsBestRef(Long id, String imdbId, String osBest, String osCandidates) {
+    record OsBestRef(Long id, String imdbId, String osBest, String osCandidates, String originalLanguage,
+                     String spokenLanguages) {
+
+        /** A reference with no language facts (the film's languages are not known). */
+        public OsBestRef(Long id, String imdbId, String osBest, String osCandidates) {
+            this(id, imdbId, osBest, osCandidates, null, null);
+        }
     }
 
     /**
@@ -346,7 +354,8 @@ public interface FilmRepository extends JpaRepository<Film, Long> {
      * count or result from a search under another IMDb id does not count.
      */
     @org.springframework.data.jpa.repository.Query(
-        "select new gregochr.cinefilm.film.FilmRepository$OsBestRef(f.id, f.imdbId, f.osBest, f.osCandidates) "
+        "select new gregochr.cinefilm.film.FilmRepository$OsBestRef(f.id, f.imdbId, f.osBest, f.osCandidates, "
+            + "f.originalLanguage, f.spokenLanguages) "
             + "from Film f where f.imdbId is not null and f.osSearchedImdbId = f.imdbId and f.osForcedCount > 0 "
             + "and f.osBest is not null order by f.id")
     List<OsBestRef> findOpenSubtitlesBest();

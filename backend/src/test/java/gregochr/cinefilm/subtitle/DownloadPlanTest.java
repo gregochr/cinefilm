@@ -6,6 +6,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
 import gregochr.cinefilm.subtitle.DownloadPlan.Kind;
 import gregochr.cinefilm.subtitle.ForcedChoice.FileSide;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SidecarTrust.Assessment;
 import gregochr.cinefilm.subtitle.SidecarTrust.Proof;
 import gregochr.cinefilm.subtitle.SidecarTrust.Trust;
@@ -103,9 +104,11 @@ class DownloadPlanTest {
 
     @Test
     void aReferenceIsPromotableWhenUsableAndUnderThreeHundredLines() {
-        assertThat(DownloadPlan.promotable(reference(5001, spaced(299, 1_000)))).isTrue();
-        assertThat(DownloadPlan.promotable(reference(5001, spaced(300, 1_000)))).isFalse();
-        assertThat(DownloadPlan.promotable(reference(5001, List.of()))).isFalse();
+        assertThat(DownloadPlan.promotable(reference(5001, spaced(299, 1_000)), SubtitleKind.FORCED,
+            Facts.NONE)).isTrue();
+        assertThat(DownloadPlan.promotable(reference(5001, spaced(300, 1_000)), SubtitleKind.FORCED,
+            Facts.NONE)).isFalse();
+        assertThat(DownloadPlan.promotable(reference(5001, List.of()), SubtitleKind.FORCED, Facts.NONE)).isFalse();
     }
 
     /** Promotion with a film rate that must not be asked for: nothing in these cases is retimed. */
@@ -115,7 +118,19 @@ class DownloadPlanTest {
                                                             List<SubtitleCue> fileCues) {
         return DownloadPlan.promotion(ranked, keptFileId, stored, ledger, skipped, fileCues, () -> {
             throw new AssertionError("the film's rate is not needed when nothing is retimed");
-        });
+        }, Facts.NONE);
+    }
+
+    @Test
+    void aLongStoredForcedReferenceIsPromotedOnlyWhenTheFilmsFactsMakeItForcedSized() {
+        // 312 lines over 195 minutes: The Godfather Part II's Italian scenes. Its first ten cues are the owner's.
+        OpenSubtitlesReference long312 = reference(5001, spaced(312, 100_000));
+        Facts godfather = new Facts(195 * 60_000L, "en", List.of("en", "it"));
+
+        assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(long312), Set.of(5001L), Set.of(),
+            SERVED, () -> null, godfather)).containsSame(long312);
+        assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(long312), Set.of(5001L), Set.of(),
+            SERVED, () -> null, Facts.NONE)).isEmpty();
     }
 
     @Test
@@ -125,7 +140,7 @@ class DownloadPlanTest {
         retimed.setOriginalCuesText(SrtParser.format(SERVED));
 
         assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(retimed), Set.of(5001L), Set.of(),
-            SERVED, () -> null)).isEmpty();
+            SERVED, () -> null, Facts.NONE)).isEmpty();
     }
 
     @Test
@@ -136,7 +151,7 @@ class DownloadPlanTest {
         retimed.setOriginalCuesText(SrtParser.format(otherCut()));
 
         assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(retimed), Set.of(5001L), Set.of(),
-            SERVED, () -> 25.0)).containsSame(retimed);
+            SERVED, () -> 25.0, Facts.NONE)).containsSame(retimed);
     }
 
     @Test
@@ -217,7 +232,7 @@ class DownloadPlanTest {
         OpenSubtitlesReference good = reference(4, SERVED);
 
         List<OpenSubtitlesResult> toFetch = DownloadPlan.toFetch(ranked, Set.of(1L), Set.of(2L),
-            stored(unusable, full, good));
+            stored(unusable, full, good), SubtitleKind.FORCED, Facts.NONE);
 
         // 1 is blocked or a download, 2 was compared, 5 could not be read, 6 is full subtitles; 4 is stored and fine.
         assertThat(toFetch).extracting(OpenSubtitlesResult::fileId).containsExactly(3L, 4L);
@@ -228,7 +243,8 @@ class DownloadPlanTest {
         OpenSubtitlesReference once = reference(3, List.of());
         once.setFailedDownloads(1);
 
-        assertThat(DownloadPlan.toFetch(List.of(result(3)), Set.of(), Set.of(), stored(once)))
+        assertThat(DownloadPlan.toFetch(List.of(result(3)), Set.of(), Set.of(), stored(once), SubtitleKind.FORCED,
+            Facts.NONE))
             .extracting(OpenSubtitlesResult::fileId).containsExactly(3L);
     }
 
@@ -249,7 +265,7 @@ class DownloadPlanTest {
         retimed.setOriginalCuesText(SrtParser.format(SERVED));
 
         assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(retimed), Set.of(5001L), Set.of(),
-            SERVED, () -> 25.0)).isEmpty();
+            SERVED, () -> 25.0, Facts.NONE)).isEmpty();
     }
 
     /** A reference listing every 25 s: the owner's ten lines, 100 s apart, are all in it, but it has far more. */
@@ -269,7 +285,7 @@ class DownloadPlanTest {
         assertThat(ReferenceWalk.looksLikeOtherCut(onFilm)).isFalse();
 
         assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(retimed), Set.of(5001L), Set.of(),
-            SERVED, () -> 25.0)).isEmpty();
+            SERVED, () -> 25.0, Facts.NONE)).isEmpty();
     }
 
     @Test
@@ -282,6 +298,6 @@ class DownloadPlanTest {
         OpenSubtitlesReference retimed = retimedLonger(originals);
 
         assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(retimed), Set.of(5001L), Set.of(),
-            SERVED, () -> 25.0)).containsSame(retimed);
+            SERVED, () -> 25.0, Facts.NONE)).containsSame(retimed);
     }
 }
