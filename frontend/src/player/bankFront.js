@@ -327,8 +327,9 @@ export function createBankFront({
     retryTimer = setTimer(() => {
       retryTimer = null;
       lastAnswer = null;
-      // A forced retry goes ahead only while someone is waiting on the position; so does a retry while finishing.
-      if ((forced || finishing) && listeners.get(next)?.size > 0) {
+      // A forced retry goes ahead only while someone is waiting on the position; so does a retry of a segment
+      // fetch while finishing (a playlist's retry is not one: its fetch leaves no `lockedRung`).
+      if ((forced || (finishing && lockedRung !== null)) && listeners.get(next)?.size > 0) {
         fetchSegment();
       } else {
         forced = false; // nobody waits any more
@@ -632,13 +633,14 @@ export function createBankFront({
     /**
      * Ends the front without cutting what is under way: no new fetch is started (no pump, no boundary copy, no
      * retry for a position nobody waits on), a fetch in flight runs to its end (its subscribers hear it as
-     * ever and a success is stored), and a retry of that same position (a 503 with Retry-After, a network error)
-     * goes ahead only while a subscriber still waits. `stop()` is the cut; only a destroy uses it.
+     * ever and a success is stored), and a retry of that same segment fetch (a 503 with Retry-After, a network
+     * error) goes ahead only while a subscriber still waits. A retry of anything else (a playlist) is dropped.
+     * `stop()` is the cut; only a destroy uses it.
      */
     finish() {
       if (stopped || finishing) return;
       finishing = true;
-      if (retryTimer !== null && !(listeners.get(next)?.size > 0)) {
+      if (retryTimer !== null && (lockedRung === null || !(listeners.get(next)?.size > 0))) {
         clearTimer(retryTimer);
         retryTimer = null;
         lastAnswer = null;

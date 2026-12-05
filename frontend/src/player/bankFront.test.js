@@ -2516,6 +2516,24 @@ describe('the bank front: what it is given and starts with', () => {
     expect(server.calls).toHaveLength(1);
   });
 
+  it('fetches no segment after finish for a playlist whose retry was pending, even with a subscriber waiting', async () => {
+    const onFetched = vi.fn();
+    const { server, front } = setup({ onFetched });
+    front.arm();
+    await flush();
+    await answerPlaylist(server.calls[0]); // r240
+    await flush();
+    server.calls[1].fail(); // r360: a network error, its retry pending
+    await flush();
+    front.setRung('r240');
+    front.subscribe(0, {});
+    front.finish();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.calls).toHaveLength(2);
+    expect(onFetched).not.toHaveBeenCalled();
+    expect(front.isFinished()).toBe(true);
+  });
+
   it('takes the first of two rungs of the best height for a rung it does not use', async () => {
     const rungs = [
       { id: 'a', height: 480, kbps: 1000, playlistUrl: '/api/s/1/a/index.m3u8' },
