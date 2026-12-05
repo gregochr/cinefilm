@@ -361,6 +361,113 @@ class ForcedDownloadServiceUnitTest {
         assertThat(due.candidates()).extracting(OpenSubtitlesResult::fileId).containsExactly(5012L);
     }
 
+    /** The film's one search result, with the languages TMDB stored for it. */
+    private void searchedWithLanguages(String original, String spoken) {
+        when(films.findOpenSubtitlesBest()).thenReturn(List.of(new OsBestRef(1L, IMDB, candidate(5011).toJson(),
+            film.getOsCandidates(), original, spoken)));
+        when(editions.findWithFilesByFilmIdIn(Set.of(1L))).thenReturn(List.of(edition));
+    }
+
+    @Test
+    void aStoredLongForcedFileIsStillToBeFetchedForAnEnglishFilmWithForeignScenesAndCarriesTheFacts() {
+        needed(true);
+        searchedWithLanguages("en", "en,it");
+        resolves(resolution(null, false, false));
+        // 312 lines over the 90-minute edition: 3.5 a minute, forced-sized; 5012 is full-sized and spent.
+        when(references.findByFilmIdIn(Set.of(1L))).thenReturn(List.of(stored(5011, 312), stored(5012, 1_500)));
+
+        DueDownload due = service.due().get(0);
+
+        assertThat(due.candidates()).extracting(OpenSubtitlesResult::fileId).containsExactly(5011L);
+        assertThat(due.facts()).isEqualTo(new ForcedSized.Facts(90 * MIN, "en", List.of("en", "it")));
+    }
+
+    @Test
+    void aStoredLongForcedFileIsSpentWhenTheFilmHasNoLanguagesYet() {
+        needed(true);
+        searchedWithLanguages(null, null);
+        resolves(resolution(null, false, false));
+        when(references.findByFilmIdIn(Set.of(1L))).thenReturn(List.of(stored(5011, 312)));
+
+        DueDownload due = service.due().get(0);
+
+        assertThat(due.candidates()).extracting(OpenSubtitlesResult::fileId).containsExactly(5012L);
+        assertThat(due.facts()).isEqualTo(new ForcedSized.Facts(90 * MIN, null, List.of()));
+    }
+
+    @Test
+    void theFactsOfEachFilmUseTheLongestOfItsOwnEditionsOnly() {
+        Film other = film(2L, "Other", 2000, NOW);
+        Edition otherEdition = edition(other, 50L, "Original", 200 * MIN, null);
+        Edition longer = edition(film, 41L, "Extended", 120 * MIN, null);
+        Map<Long, OsBestRef> best = Map.of(
+            1L, new OsBestRef(1L, IMDB, "{}", "[]", "en", "en,it"),
+            2L, new OsBestRef(2L, "tt2", "{}", "[]", null, null));
+
+        Map<Long, ForcedSized.Facts> facts = ForcedDownloadService.factsByFilm(best,
+            List.of(edition, longer, otherEdition));
+
+        assertThat(facts).containsEntry(1L, new ForcedSized.Facts(120 * MIN, "en", List.of("en", "it")))
+            .containsEntry(2L, new ForcedSized.Facts(200 * MIN, null, List.of()));
+    }
+
+    @Test
+    void aLongForcedReferenceIsAddedForAnEnglishFilmWithForeignScenes() {
+        film.setOriginalLanguage("en");
+        film.setSpokenLanguages("en,it");
+        OpenSubtitlesReference reference = stored(5011, 312);
+        DueDownload due = new DueDownload(Kind.MISSING, 1L, 40L, IMDB, "Original", null, List.of(candidate(5011)), 3,
+            null);
+        when(films.findById(1L)).thenReturn(Optional.of(film));
+        when(need.isNeeded(1L)).thenReturn(true);
+        when(editions.findWithFilesByFilmIdIn(List.of(1L))).thenReturn(List.of(edition));
+        when(blocks.findByEditionIdInAndKind(List.of(40L), SubtitleKind.FORCED)).thenReturn(List.of());
+        when(sidecars.findByMediaFileIdInAndKind(List.of(10L), SubtitleKind.FORCED)).thenReturn(List.of());
+        when(resolver.resolve(List.of(edition))).thenReturn(Map.of(40L, resolution(null, false, false)));
+
+        assertThat(service.add(due, reference, NOW)).isEqualTo(AddOutcome.ADDED);
+
+        ArgumentCaptor<SubtitleSidecar> saved = ArgumentCaptor.forClass(SubtitleSidecar.class);
+        verify(sidecars).save(saved.capture());
+        assertThat(saved.getValue().getCueCount()).isEqualTo(312);
+        assertThat(saved.getValue().getOpenSubtitlesFileId()).isEqualTo(5011L);
+    }
+
+    @Test
+    void aLongForcedReferenceIsDroppedForAFilmWhoseLanguagesDoNotSayForeignScenes() {
+        film.setOriginalLanguage("en");
+        film.setSpokenLanguages("en");
+        DueDownload due = new DueDownload(Kind.MISSING, 1L, 40L, IMDB, "Original", null, List.of(candidate(5011)), 3,
+            null);
+        when(films.findById(1L)).thenReturn(Optional.of(film));
+        when(editions.findWithFilesByFilmIdIn(List.of(1L))).thenReturn(List.of(edition));
+
+        assertThat(service.add(due, stored(5011, 312), NOW)).isEqualTo(AddOutcome.DROPPED);
+
+        verifyNoInteractions(sidecars);
+    }
+
+    @Test
+    void aLongStoredReferenceIsPromotedForAReplacementWhenTheFilmsFactsAllowIt() {
+        needed(true);
+        searchedWithLanguages("en", "en,it");
+        Resolution failed = resolution(FAILED, false, false);
+        resolves(new Resolution(failed.edition(), failed.partIds(), failed.filePick(), failed.fileVersion(),
+            failed.fileAssessment(), null, 5011L, Map.of(), List.of(), false, failed.decision(), Map.of()));
+        OpenSubtitlesReference long312 = stored(5011, 312);
+        when(references.findByFilmIdIn(Set.of(1L))).thenReturn(List.of(long312));
+        ForcedCheckCandidate compared = new ForcedCheckCandidate();
+        compared.setEditionId(40L);
+        compared.setImdbId(IMDB);
+        compared.setOsFileId(5011);
+        compared.setTriedAt(NOW);
+        when(ledger.findByEditionIdInAndKind(List.of(40L), SubtitleKind.FORCED)).thenReturn(List.of(compared));
+
+        DueDownload due = service.due().get(0);
+
+        assertThat(due.promotion()).isSameAs(long312);
+    }
+
     @Test
     void anAddIsRefusedWithTheLockTakenAndTheOneItDidTakeIsAlwaysGivenBack() {
         DueDownload due = new DueDownload(Kind.MISSING, 1L, 40L, IMDB, "Original", null, List.of(), 3, null);

@@ -436,6 +436,33 @@ class ForcedDownloadServiceChosenUnitTest {
     }
 
     @Test
+    void aLongForcedFileIsUsableForAnEnglishFilmWithForeignSpokenLanguagesAndItsLongestEdition() {
+        film.setOriginalLanguage("en");
+        film.setSpokenLanguages("en,it");
+        // 450 lines: 5 a minute over the 90-minute edition being downloaded for, 3.75 over the film's longest.
+        Edition longest = edition(film, 41L, "Extended", 120 * MIN, null);
+        file(longest, "Taken Extended.m4v").setId(11L);
+        when(editions.findWithFilesByFilmIdIn(List.of(1L))).thenReturn(List.of(edition, longest));
+        used(SubtitleKind.FORCED, 0, 0);
+
+        assertThat(service.addChosen(1L, 40L, SubtitleKind.FORCED, reference(5011, 450), null, NOW))
+            .isEqualTo(ChosenOutcome.ADDED);
+
+        assertThat(savedRows()).singleElement().satisfies(row -> assertThat(row.getCueCount()).isEqualTo(450));
+    }
+
+    @Test
+    void aLongForcedFileIsStillUnusableWhenTheFilmsLanguagesDoNotSayForeignScenes() {
+        film.setOriginalLanguage("en");
+        film.setSpokenLanguages("en");
+        editionLoads();
+        used(SubtitleKind.FORCED, 0, 0);
+
+        assertThat(service.addChosen(1L, 40L, SubtitleKind.FORCED, reference(5011, 312), null, NOW))
+            .isEqualTo(ChosenOutcome.UNUSABLE);
+    }
+
+    @Test
     void anUnusableFileIsNotSavedAnywhere() {
         editionLoads();
         used(SubtitleKind.FORCED, 0, 0);

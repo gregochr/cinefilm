@@ -457,6 +457,26 @@ class PendingDownloadsTest {
     }
 
     @Test
+    void aLongStoredCandidateIsPendingOnlyForTheFilmWhoseOwnFactsMakeItForcedSized() {
+        Film other = film(2L, "Other", 2002, NOW);
+        other.setImdbId("tt2");
+        Edition otherEdition = edition(other, 41L, "Original", 90 * MIN, null);
+        file(otherEdition, "Other.m4v").setId(11L);
+        when(films.findOpenSubtitlesBest()).thenReturn(List.of(
+            new OsBestRef(1L, IMDB, "{}", candidates(candidate(5011, 1)), "en", "en,it"),
+            new OsBestRef(2L, "tt2", "{}", candidates(candidate(5021, 1)), "en", "en")));
+        when(editions.findWithFilesByFilmIdIn(Set.of(1L, 2L))).thenReturn(List.of(edition, otherEdition));
+        when(resolver.resolve(List.of(edition, otherEdition))).thenReturn(Map.of(
+            40L, resolution(null, false, false), 41L, resolution(null, false, false)));
+        OpenSubtitlesReference otherStored = stored(5021, 312, 0);
+        otherStored.setFilmId(2L);
+        otherStored.setImdbId("tt2");
+        when(references.findByFilmIdIn(Set.of(1L, 2L))).thenReturn(List.of(stored(5011, 312, 0), otherStored));
+
+        assertThat(pending.forced(Map.of(1L, IMDB, 2L, "tt2")).due()).containsExactly(1L);
+    }
+
+    @Test
     void aSpentStoredReferenceLeavesNothingToFetch() {
         forcedCandidates(candidates(candidate(5011, 1)));
         resolves(resolution(null, false, false));

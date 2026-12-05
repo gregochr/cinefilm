@@ -16,6 +16,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
 import gregochr.cinefilm.subtitle.DownloadPlan.Kind;
 import gregochr.cinefilm.subtitle.ForcedChoice.FileSide;
 import gregochr.cinefilm.subtitle.ForcedResolver.Resolution;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -180,6 +181,7 @@ public class ForcedDownloadService {
             .stream()
             .filter(SubtitleSidecar::isDownload).toList();
         Map<Long, Map<String, Map<Long, OpenSubtitlesReference>>> storedByFilm = storedByFilm(neededFilmIds);
+        Map<Long, Facts> facts = factsByFilm(best, fetched);
         List<DueDownload> due = new ArrayList<>();
         for (Edition edition : fetched) {
             Resolution resolution = resolved.get(edition.getId());
@@ -194,12 +196,25 @@ public class ForcedDownloadService {
             }
             DueDownload item = dueFor(edition, resolution, ref, allBlocks, allLedger, allDownloads,
                 storedByFilm.getOrDefault(ref.id(), Map.of()).getOrDefault(ref.imdbId(), Map.of()),
-                filmRates);
+                filmRates, facts.get(ref.id()));
             if (item != null) {
                 due.add(item);
             }
         }
         return due;
+    }
+
+    /**
+     * The forced-sized facts of each film in {@code best}, from its stored languages and the longest of the editions
+     * already fetched for it: one pass over what is loaded, no further query.
+     */
+    static Map<Long, Facts> factsByFilm(Map<Long, OsBestRef> best, List<Edition> fetched) {
+        Map<Long, List<Edition>> byFilm = new HashMap<>();
+        fetched.forEach(e -> byFilm.computeIfAbsent(e.getFilm().getId(), k -> new ArrayList<>()).add(e));
+        Map<Long, Facts> facts = new HashMap<>();
+        best.forEach((id, ref) -> facts.put(id,
+            Facts.of(ref.originalLanguage(), ref.spokenLanguages(), byFilm.getOrDefault(id, List.of()))));
+        return facts;
     }
 
     private Map<Long, Map<String, Map<Long, OpenSubtitlesReference>>> storedByFilm(Set<Long> filmIds) {
@@ -266,7 +281,8 @@ public class ForcedDownloadService {
         Set<Long> compared = new HashSet<>();
         allLedger.stream().filter(l -> l.getEditionId().equals(edition.getId()) && l.getImdbId().equals(ref.imdbId()))
             .forEach(l -> compared.add(l.getOsFileId()));
-        List<OpenSubtitlesResult> toFetch = DownloadPlan.toFetch(ranked, skipped, compared, stored, SubtitleKind.FULL);
+        List<OpenSubtitlesResult> toFetch = DownloadPlan.toFetch(ranked, skipped, compared, stored, SubtitleKind.FULL,
+            Facts.NONE);
         if (toFetch.isEmpty()) {
             return null;
         }
@@ -303,7 +319,7 @@ public class ForcedDownloadService {
     static DueDownload dueFor(Edition edition, Resolution resolution, OsBestRef ref,
                                List<ForcedDownloadBlock> allBlocks, List<ForcedCheckCandidate> allLedger,
                                List<SubtitleSidecar> allDownloads, Map<Long, OpenSubtitlesReference> stored,
-                               FilmRates filmRates) {
+                               FilmRates filmRates, Facts facts) {
         Optional<Kind> kind = kind(resolution);
         if (kind.isEmpty()) {
             return null;
@@ -326,14 +342,15 @@ public class ForcedDownloadService {
             // A file that has failed has a version, so its timeline is known and it can be served.
             ServedSubtitle served = ServedSubtitles.of(edition, resolution.filePick());
             promotion = DownloadPlan.promotion(ranked, resolution.fileReferenceFileId(), stored, compared, skipped,
-                served.cues(), () -> filmRates.forEdition(edition.getId())).orElse(null);
+                served.cues(), () -> filmRates.forEdition(edition.getId()), facts).orElse(null);
         }
-        List<OpenSubtitlesResult> toFetch = DownloadPlan.toFetch(ranked, skipped, compared, stored);
+        List<OpenSubtitlesResult> toFetch = DownloadPlan.toFetch(ranked, skipped, compared, stored,
+            SubtitleKind.FORCED, facts);
         if (promotion == null && toFetch.isEmpty()) {
             return null;
         }
         return new DueDownload(kind.get(), ref.id(), edition.getId(), ref.imdbId(), edition.getName(), promotion,
-            toFetch, remaining, fileVersion);
+            toFetch, remaining, fileVersion, facts);
     }
 
     /** Why (and whether) an edition is due, from its resolution (the need is already shown). */
@@ -399,8 +416,13 @@ public class ForcedDownloadService {
         boolean full = due.kind() == Kind.FULL;
         SubtitleKind kind = full ? SubtitleKind.FULL : SubtitleKind.FORCED;
         Film film = films.findById(due.filmId()).orElse(null);
-        if (film == null || !due.imdbId().equals(film.getImdbId()) || !due.imdbId().equals(reference.getImdbId())
-            || !DownloadPlan.promotable(reference, kind)) {
+        if (film == null) {
+            return AddOutcome.DROPPED;
+        }
+        List<Edition> filmEditions = editions.findWithFilesByFilmIdIn(List.of(due.filmId()));
+        Facts facts = Facts.of(film.getOriginalLanguage(), film.getSpokenLanguages(), filmEditions);
+        if (!due.imdbId().equals(film.getImdbId()) || !due.imdbId().equals(reference.getImdbId())
+            || !DownloadPlan.promotable(reference, kind, facts)) {
             return AddOutcome.DROPPED;
         }
         String candidatesJson = full ? film.getOsFullCandidates() : film.getOsCandidates();
@@ -413,7 +435,7 @@ public class ForcedDownloadService {
         }
         OpenSubtitlesResult candidate = OpenSubtitlesResult.listFromJson(candidatesJson).stream()
             .filter(c -> c.isSingleFile() && c.fileId() == reference.getOsFileId()).findFirst().orElse(null);
-        Edition edition = editions.findWithFilesByFilmIdIn(List.of(due.filmId())).stream()
+        Edition edition = filmEditions.stream()
             .filter(e -> e.getId().equals(due.editionId())).findFirst().orElse(null);
         if (candidate == null || edition == null) {
             return AddOutcome.DROPPED;
@@ -583,7 +605,8 @@ public class ForcedDownloadService {
     private ChosenOutcome addChosenLocked(Long filmId, Long editionId, SubtitleKind kind,
                                           OpenSubtitlesReference reference, Double statedFps, Instant now,
                                           SubtitleSidecar[] made) {
-        Edition edition = loadEdition(filmId, editionId);
+        List<Edition> filmEditions = editions.findWithFilesByFilmIdIn(List.of(filmId));
+        Edition edition = filmEditions.stream().filter(e -> e.getId().equals(editionId)).findFirst().orElse(null);
         if (edition == null) {
             return ChosenOutcome.CHANGED;
         }
@@ -591,7 +614,9 @@ public class ForcedDownloadService {
         if (refusal.isPresent()) {
             return refusal.get();
         }
-        if (!DownloadPlan.promotable(reference, kind)) {
+        Film film = edition.getFilm();
+        if (!DownloadPlan.promotable(reference, kind,
+            Facts.of(film.getOriginalLanguage(), film.getSpokenLanguages(), filmEditions))) {
             return ChosenOutcome.UNUSABLE;
         }
         // The latest pick is the one that plays and is pinned: an earlier pick for this edition and kind goes back to
