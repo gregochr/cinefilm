@@ -407,7 +407,6 @@ export function startHlsJs({
   // is younger than IN_FLIGHT_MIN_AGE_MS.
   const inFlightKbps = () => {
     const stats = inFlight?.stats;
-    // Stryker disable next-line OptionalChaining: stats.loading.end on the next line throws for a missing loading just as this does
     const first = stats?.loading?.first;
     if (!stats || stats.aborted || stats.loading.end > 0 || !(first > 0) || !(stats.loaded > 0)) {
       return null;
@@ -620,7 +619,6 @@ export function startHlsJs({
         last.end = Math.max(last.end, r.end);
       else merged.push({ ...r });
     }
-    // Stryker disable next-line EqualityOperator: a range that ends exactly at t answers its own end, which is t, the value returned when no range holds t
     return merged.findLast((r) => r.start <= t + hole && t < r.end)?.end ?? t;
   };
 
@@ -657,7 +655,6 @@ export function startHlsJs({
     if (!bank) return;
     const configured = hls.config.startPosition;
     holdBankLevelAt(
-      // Stryker disable next-line EqualityOperator: startPosition is -1 or a positive time (hlsConfig, rememberPlayhead), never 0
       hls.loadingEnabled ? hls.startPosition : configured > 0 ? configured : lastTime,
     );
   };
@@ -754,9 +751,7 @@ export function startHlsJs({
     const index480 = qualifies
       ? data.levels.findIndex((l) => rungForLevel(session.renditions, l) === '480p')
       : -1;
-    // Stryker disable next-line EqualityOperator: the 480p and the 360p level are different levels, so their indexes are never equal
     hold480Level = index480 > index ? index480 : null;
-    // Stryker disable next-line ConditionalExpression: gateCap, the ceiling and the gate are read only while auto (applyCap, setCurveCeiling, rebankStep and the handlers check it first), so setting them for a pinned quality changes nothing
     if (auto) {
       // The playlist lists the session's start rung first, and a remembered fast speed could start at 720p or
       // above with an empty bank: `applyCap` clamps the start to the ceiling, which starts at the 480p level.
@@ -786,7 +781,6 @@ export function startHlsJs({
     if (!rung) return;
     handlers.onFetching?.(rung);
     if (arrived) gate.arrived();
-    // Stryker disable next-line ConditionalExpression: cap and applyCap do nothing for a pinned quality: gateCap stays null and no hold is armed
     if (auto) {
       if (below) cap(gate.switched(data.level));
       else applyCap();
@@ -913,7 +907,6 @@ export function startHlsJs({
       else if (details.endsWith('LoadError')) handlers.onNetworkError?.({ timeout: false });
     }
     if (
-      // Stryker disable next-line ConditionalExpression: the bank's own 503 answer reaches hls.js only as a fragment load error, so no other error carries it
       data.details === ErrorDetails.FRAG_LOAD_ERROR &&
       data.response?.code === 503 &&
       // Stryker disable next-line OptionalChaining: reached only after `data.response?.code === 503`, so the response exists
@@ -921,7 +914,6 @@ export function startHlsJs({
     ) {
       // The bank's own answer, not the server's: hls.js has counted it against the rung's `fragmentError`, which
       // sets every later retry's delay and budget, so the count is taken back.
-      // Stryker disable next-line OptionalChaining: hls.js's levels getter always answers an array
       const level = hls.levels?.[data.frag?.level];
       if (level?.fragmentError > 0) level.fragmentError -= 1;
     }
@@ -1061,7 +1053,6 @@ export function startHlsJs({
     clearInterval(done.tick);
     done.seal(); // what its fetch in flight lands is for its waiters only, never the store
     done.front.finish();
-    // Stryker disable next-line ConditionalExpression: a finished front added to `finishing` is dropped at the next step, and frontBusy reads only what is in flight, which a finished front has none of
     if (!done.front.isFinished()) finishing.add(done.front);
     done.requests.setMode('off');
     setCurveCeiling(null); // before the release, which starts the gate (the answer is gone, so is the cap)
@@ -1154,7 +1145,6 @@ export function startHlsJs({
     waiting.clear();
     old.seal();
     old.front.finish();
-    // Stryker disable next-line ConditionalExpression: a finished front added to `finishing` is dropped at the next step, and frontBusy reads only what is in flight, which a finished front has none of
     if (!old.front.isFinished()) finishing.add(old.front);
     engine.bankRelease(level);
     store.dropAfter(bufferEnd(video.currentTime, pending));
@@ -1268,9 +1258,7 @@ export function startHlsJs({
     const target = frontRungOf(answer?.ceiling ?? null);
     const current = requests.chosenRung();
     if (target === current) return;
-    // Stryker disable next-line EqualityOperator: target and current differ here (equal was returned above), and both are in rungIds, so their indexes differ
     if (rungIds.indexOf(target) > rungIds.indexOf(current)) {
-      // Stryker disable next-line ConditionalExpression: turnOn sets lastRiseAt before the on phase, the only phase steerFront runs in
       if (lastRiseAt !== null && clock() - lastRiseAt < RISE_EVERY_MS) return;
       lastRiseAt = clock();
     }
@@ -1304,7 +1292,6 @@ export function startHlsJs({
     });
     requests.setMode('on');
     phase = 'on';
-    // Stryker disable next-line BooleanLiteral: the first step of the on phase sets it false again while the answer that turned the bank on still needs it
     offDecided = false;
     lastRiseAt = clock();
   };
@@ -1331,9 +1318,13 @@ export function startHlsJs({
   const stepBank = () => {
     if (destroyed || store === null) return;
     const ahead = stretchList !== null && stretchList.length > 0;
-    // Stryker disable next-line ConditionalExpression: setCurveCeiling(null) with no ceiling set only runs applyCap, which the next event runs anyway
-    if (!ahead && curveCeiling !== null) setCurveCeiling(null); // no stretch left, or the look-ahead has lapsed: no cap
-    // Stryker disable next-line ConditionalExpression,CallExpression: a finished front kept in `finishing` costs memory only: frontBusy reads what is in flight and a destroy's stop() on it does nothing
+    if (
+      !ahead &&
+      // Stryker disable next-line ConditionalExpression: setCurveCeiling(null) with no ceiling set only runs applyCap, which the next event runs anyway
+      curveCeiling !== null
+    )
+      setCurveCeiling(null); // no stretch left, or the look-ahead has lapsed: no cap
+    // Stryker disable next-line CallExpression: a finished front kept in `finishing` costs memory only: frontBusy reads what is in flight and a destroy's stop() on it does nothing
     for (const front of finishing) if (front.isFinished()) finishing.delete(front);
     if (phase === 'idle') {
       if (ahead) startEpisode(); // armed whenever a stretch is ahead, with no window

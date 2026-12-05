@@ -1734,6 +1734,29 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     expect(needOfLastUpdate(env)).toBe(0); // off: the front's need is 0
   });
 
+  it('is not off by a first quiet step straight after the turn-on that a failed fragment let through', async () => {
+    const env = world({ fillMarginS: 0 });
+    await armed(env, { held: 9 });
+    const loading = request(env, 9);
+    feed(env, NEAR);
+    await needBank(LOW_NEED); // +5 s: needed, but a fragment loads
+    await vi.advanceTimersByTimeAsync(4500); // +9.5 s
+    expect(env.levelWrites()).toEqual([]);
+    env.hls.error({
+      fatal: false,
+      type: 'networkError',
+      details: 'fragLoadError',
+      frag: loading.frag,
+      response: { code: 500 },
+    }); // nothing is in flight now: the bank turns on
+    expect(env.levelWrites()).toEqual(['loadLevel:2']);
+    vi.spyOn(env.front(), 'update');
+    chooseCurve.mockReturnValue(QUIET);
+    await vi.advanceTimersByTimeAsync(500); // +10 s: the first step that does not need it, of twelve
+    expect(env.front().update).toHaveBeenCalled();
+    expect(needOfLastUpdate(env)).toBe(38);
+  });
+
   it('leaves the front’s rung alone once off is decided, though the ceiling falls', async () => {
     const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
@@ -2228,14 +2251,15 @@ describe('the curve’s ceiling on Auto (buffer-curve-plan.md, decision 5)', () 
     expect(env.hls.autoLevelCapping).toBe(2);
   });
 
-  it('does not restart the gate while the same ceiling is written again', async () => {
+  it('does not restart the gate while the same ceiling is written again: it is still at 480p when the lift comes', async () => {
     const env = await armedWorld();
     await ceilingAt('240p');
     env.hls.fetchLevel(0); // hls.js obeys the ceiling
-    const starts = made.gates[0].start.mock.calls.length;
     await ceilingAt('240p');
     await ceilingAt('240p');
-    expect(made.gates[0].start).toHaveBeenCalledTimes(starts);
+    env.hls.fetchLevel(1); // hls.js has moved up since
+    await ceilingAt(null); // the gate restarts one above what it fetches, never above where it stood
+    expect(env.hls.autoLevelCapping).toBe(2);
   });
 
   it('leaves the gate where it is when a ceiling lifts before hls.js has fetched anything', async () => {
@@ -2277,13 +2301,21 @@ describe('the curve’s ceiling on Auto (buffer-curve-plan.md, decision 5)', () 
     expect(env.hls.autoLevelCapping).toBe(1);
   });
 
-  it('leaves the gate alone when the champagne ceiling is the curve’s own', async () => {
+  it('leaves the gate alone when the champagne ceiling is the curve’s own: the cap returns to 720p once earned', async () => {
     const env = await armedWorld();
     await ceilingAt('480p'); // the curve holds Auto where the champagne ceiling does
-    made.gates[0].switched.mockClear();
     env.hls.manifest(env.hls.levels, 3); // the gate starts at 720p, above both
-    expect(made.gates[0].switched).not.toHaveBeenCalled();
     expect(env.hls.autoLevelCapping).toBe(2);
+    env.state.ranges = [[0, 480]]; // a full bank
+    for (let i = 0; i < 9; i += 1) {
+      env.hls.fragLoaded({
+        loaded: 2_000_000,
+        retry: 0,
+        loading: { start: 0, first: 0, end: 1000 },
+      });
+    }
+    await ceilingAt(null); // the curve lifts: the headroom is earned, and the gate never moved
+    expect(env.hls.autoLevelCapping).toBe(3);
   });
 
   it('pulls the gate down to the champagne ceiling when that is the lower cap', async () => {
