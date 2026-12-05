@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeHls } from '../test/fakeHls.js';
 import {
   BUFFER_BUDGET_BYTES,
+  CURVE_EVERY_MS,
   HOLD_CHECK_MS,
   IN_FLIGHT_MIN_AGE_MS,
   MAX_BUFFER_AHEAD_S,
@@ -155,6 +156,17 @@ describe('hls.js settings', () => {
     expect(hls.config.startPosition).toBe(12);
     expect(hls.loadSource).toHaveBeenCalledWith('/api/sessions/abc/master.m3u8');
     expect(hls.attachMedia).toHaveBeenCalledWith(video);
+  });
+});
+
+describe('the chart’s steps', () => {
+  it('are stamped on the performance clock unless the caller gives another', () => {
+    const onCurve = vi.fn();
+    const { engine } = start({ handlers: { ...baseHandlers(), onCurve } });
+    engine.bankStretches([]);
+    vi.advanceTimersByTime(CURVE_EVERY_MS);
+    engine.bankStretches([]);
+    expect(onCurve.mock.calls.map(([step]) => step.atMs)).toEqual([0, CURVE_EVERY_MS]);
   });
 });
 
@@ -377,6 +389,22 @@ describe('a segment that timed out', () => {
       type: 'networkError',
       details: FakeHls.ErrorDetails.FRAG_LOAD_ERROR,
       response: { code: 503 },
+    });
+    advance(1);
+    hls.fragLoaded(stats);
+    expect(hls.autoLevelCapping).toBe(2);
+  });
+});
+
+describe('a playlist that failed with no answer', () => {
+  it('is not trouble for the step gate: it is no fragment', () => {
+    const { hls, advance } = start();
+    hls.manifest(levels, 1);
+    advance(HEALTHY_MS - 1);
+    hls.error({
+      fatal: false,
+      type: 'networkError',
+      details: FakeHls.ErrorDetails.LEVEL_LOAD_ERROR,
     });
     advance(1);
     hls.fragLoaded(stats);
@@ -732,6 +760,13 @@ describe('recovery in the order hls.js runs it', () => {
     expect(hls.startLoad).toHaveBeenLastCalledWith(300);
     vi.advanceTimersByTime(RECONNECT_MS);
     expect(hls.startLoad).toHaveBeenLastCalledWith(300); // the media has not loaded: no readyState
+  });
+
+  it('starts loading again from the playhead as it is at a fatal media error, not as it was last seen', () => {
+    const { hls, state } = playing();
+    state.time = 450; // the film has played on since the last time update
+    hls.error({ fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+    expect(hls.startLoad).toHaveBeenLastCalledWith(450);
   });
 
   it('follows a seek to the start, which hls.js reloads from the beginning', () => {
@@ -1120,6 +1155,57 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
     );
   });
 
+  it('arms again on the first fragment after a new network: it is a sample of the new link', () => {
+    const { hls, video, setAhead } = holdStart();
+    hls.manifest(ladder, 3);
+    hls.fetchLevel(1);
+    hls.fragLoaded(stats);
+    setAhead(480);
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+    window.dispatchEvent(new Event('offline')); // the link it was armed on is gone
+    hls.fragLoaded(stats); // before any time update has noticed
+    expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+  });
+
+  it('takes no sample from an init segment: a few bytes behind a round trip say nothing of the link', () => {
+    const { hls, video, setAhead } = holdStart();
+    hls.manifest(ladder, 3);
+    hls.fetchLevel(1);
+    hls.fragLoaded(stats);
+    setAhead(480);
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+    hls.emit(FakeHls.Events.FRAG_LOADED, {
+      frag: {
+        sn: 'initSegment',
+        stats: { loaded: 700, loading: { start: 0, first: 900, end: 1000 } },
+      },
+    });
+    expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+  });
+
+  describe('which loaded fragments give a sample', () => {
+    // One good sample arms the hold at 240 s in hand (above): these fragments carry nothing to measure it by.
+    it.each([
+      ['no stats', undefined],
+      ['no timings', { loaded: 125_000 }],
+      [
+        'an end before its start',
+        { loaded: 125_000, loading: { start: 1000, first: 1000, end: 500 } },
+      ],
+      ['no start stamp', { loaded: 125_000, loading: { start: null, first: 0, end: 100 } }],
+    ])('takes none from a fragment with %s', (_name, fragStats) => {
+      const { hls, video, setAhead } = holdStart();
+      hls.manifest(ladder, 3);
+      hls.fetchLevel(1);
+      hls.fragLoaded(fragStats);
+      setAhead(480);
+      video.dispatchEvent(new Event('timeupdate'));
+      expect(hls.config.minAutoBitrate).toBe(0);
+    });
+  });
+
   describe('by time: the bank at 360p, the engine’s own samples and the fragment in flight', () => {
     // A hold armed at 300 s in hand on a fast link (one 10,000 kbit/s sample), with the clock the test moves.
     function armed(over = {}) {
@@ -1183,6 +1269,22 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
       setClock(5_000 + 4_000);
       vi.advanceTimersByTime(2_000);
       expect(hls.config.minAutoBitrate).toBe(0);
+    });
+
+    it('does not read a fragment that has bytes but no first-byte stamp', () => {
+      const { hls, setClock } = armed();
+      hls.fragLoading(loadingFrag(0, 20_000, 0)); // a trickle whose first byte was never stamped
+      setClock(10_000);
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+    });
+
+    it('does not read a fragment that has a first-byte stamp but no bytes', () => {
+      const { hls, setClock } = armed();
+      hls.fragLoading(loadingFrag(0, 0, 1_000));
+      setClock(10_000);
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
     });
 
     it('does not read the rate of a fragment that was aborted or has ended', () => {
@@ -1940,6 +2042,41 @@ describe('the champagne ceiling: Auto climbs above 480p only on headroom', () =>
         expect(env.hls.autoLevelCapping).toBe(base);
       },
     );
+
+    it.each([
+      ['fragment trouble', (env) => trouble(env.hls)],
+      [
+        'a new network',
+        (env) => {
+          window.dispatchEvent(new Event('offline'));
+          env.video.dispatchEvent(new Event('timeupdate'));
+        },
+      ],
+      [
+        'a restart after a fatal playlist error',
+        (env) => {
+          env.hls.error({ fatal: true, type: 'networkError', details: 'levelLoadError' });
+          vi.advanceTimersByTime(RECONNECT_MS);
+        },
+      ],
+      [
+        'four fragments in a row that needed a retry',
+        (env) => {
+          for (let i = 0; i < 4; i += 1) env.hls.fragLoaded(frag(100, { retry: 1 }));
+        },
+      ],
+    ])('needs three clean rates again after %s: two are not enough', (_name, forget) => {
+      const env = climb(full, 20_000, 1);
+      expect(env.hls.autoLevelCapping).toBe(3);
+      forget(env);
+      expect(env.hls.autoLevelCapping).toBe(2);
+      env.advance(HEALTHY_MS); // the healthy minute is not what is missing
+      env.hls.fragLoaded(frag(20_000));
+      env.hls.fragLoaded(frag(20_000));
+      expect(env.hls.autoLevelCapping).toBe(2);
+      env.hls.fragLoaded(frag(20_000));
+      expect(env.hls.autoLevelCapping).toBe(3);
+    });
 
     it('forgets the ceiling when it restarts after a fatal playlist error', () => {
       const env = climb(full, 20_000, 1);

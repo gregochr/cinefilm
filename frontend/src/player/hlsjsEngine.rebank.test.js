@@ -11,9 +11,23 @@ vi.mock('./bufferCurve.js', async (original) => ({
   rungSafe: vi.fn(),
 }));
 const { chooseCurve, rungSafe } = await import('./bufferCurve.js');
+// The engine's link window, kept so a test can put fetches in it.
+const windows = vi.hoisted(() => []);
+vi.mock('./linkWindow.js', async (original) => {
+  const real = await original();
+  return {
+    ...real,
+    createLinkWindow: (options) => {
+      const built = real.createLinkWindow(options);
+      windows.push(built);
+      return built;
+    },
+  };
+});
 
 beforeEach(() => {
   FakeHls.reset();
+  windows.length = 0;
   vi.useFakeTimers();
   chooseCurve.mockReset();
   chooseCurve.mockReturnValue(null);
@@ -242,6 +256,14 @@ describe('re-banking one rung up', () => {
       expect(env.flushes).toHaveLength(0);
     });
 
+    it('says no when a fragment above the level hls.js fetches starts before the cut and ends after it', () => {
+      const env = world(plain);
+      ready(env, 0);
+      env.hls.fragBuffered({ sn: 29, start: 295, duration: 10, level: 2, type: 'main' }); // 295 to 305; the cut is at 300
+      env.tick();
+      expect(env.flushes).toHaveLength(0);
+    });
+
     it('goes on when a fragment past the start is already at the level hls.js fetches', () => {
       const env = world(plain);
       ready(env, 0);
@@ -295,6 +317,48 @@ describe('re-banking one rung up', () => {
       expect(env.flushes).toHaveLength(1);
     });
 
+    describe('which entries are still in the buffer', () => {
+      it('keeps one whose middle is exactly where the buffered range ends', () => {
+        const env = world(plain);
+        ready(env, 0);
+        env.hls.fragBuffered({ sn: 47, start: 470, duration: 10, level: 2, type: 'main' });
+        env.setAhead(475); // the range ends at 475, the middle of 470 to 480
+        env.tick();
+        expect(env.flushes).toHaveLength(0);
+      });
+
+      it('keeps one whose middle is exactly where a buffered range starts', () => {
+        const env = world(plain);
+        ready(env, 0);
+        // 300 to 320, above the level hls.js fetches: kept, it refuses the re-bank that would cut at 310.
+        env.hls.fragBuffered({ sn: 30, start: 300, duration: 20, level: 2, type: 'main' });
+        env.setRanges([
+          [0, 100],
+          [310, 480],
+        ]); // the middle, 310, is where the second range starts
+        env.tick(); // decides on what is in the buffer now
+        env.setRanges(null); // the hole is filled
+        env.setAhead(480);
+        env.tick();
+        expect(env.flushes).toHaveLength(0);
+      });
+
+      it('drops one that sits in a hole between buffered ranges', () => {
+        const env = world(plain);
+        ready(env, 0);
+        env.hls.fragBuffered({ sn: 36, start: 360, duration: 10, level: 2, type: 'main' }); // the middle is 365
+        env.setRanges([
+          [0, 350],
+          [400, 480],
+        ]);
+        env.tick();
+        env.setRanges(null);
+        env.setAhead(480);
+        env.tick();
+        expect(env.flushes).toHaveLength(1);
+      });
+    });
+
     it('replaces an entry buffered again at the same start', () => {
       const env = world(plain);
       ready(env, 0);
@@ -342,6 +406,20 @@ describe('re-banking one rung up', () => {
       env.hls.fragAborted(loading);
       env.tick();
       expect(env.flushes).toHaveLength(1);
+    });
+
+    it('keeps blocking when its append fails: hls.js loads it again', () => {
+      const env = world(plain);
+      ready(env, 0);
+      env.hls.fragLoading(loading);
+      env.hls.error({
+        fatal: false,
+        type: 'mediaError',
+        details: 'bufferAppendError',
+        frag: loading,
+      });
+      env.tick();
+      expect(env.flushes).toHaveLength(0);
     });
 
     it('stops blocking when it fails with an HTTP answer (hls.js retries it)', () => {
@@ -425,6 +503,14 @@ describe('re-banking one rung up', () => {
       env.tick();
       expect(env.flushes).toHaveLength(1);
     });
+  });
+
+  it('is not held back by hls.js naming the level it already fetches again', () => {
+    const env = world(plain);
+    ready(env, 0);
+    env.hls.fetchLevel(1); // the level it fetches already: no step down
+    env.tick();
+    expect(env.flushes).toHaveLength(1);
   });
 
   describe('the quiet time after a step down', () => {
@@ -550,6 +636,18 @@ describe('re-banking one rung up', () => {
       expect(rungSafe).toHaveBeenCalledWith(
         expect.objectContaining({ stretches: [STRETCH], filmAhead: 300, index: 1, bankOn: false }),
       );
+    });
+
+    it('is given the link window’s measure at the rung hls.js fetches', () => {
+      const env = world(held);
+      ready(env, 0);
+      for (let i = 0; i < 4; i += 1) {
+        windows[0].add({ rung: '360p', rate: 816, film: 10, w: 0, d: 5 }); // 20 s of fetching: usable
+      }
+      env.tick();
+      const { link } = rungSafe.mock.lastCall[0];
+      expect(link).toEqual(windows[0].measure('360p', 816));
+      expect(link).toMatchObject({ rate: 816, d: 0.5 });
     });
 
     it('starts when it is safe', () => {
@@ -987,5 +1085,45 @@ describe('counting what the re-bank did (onRebank)', () => {
     delete env.handlers.onRebank;
     ready(env, 0);
     expect(() => env.tick()).not.toThrow();
+    env.setAhead(300);
+    env.hls.bufferFlushed(OWN_FLUSH);
+    env.setAhead(460);
+    expect(() => env.tick()).not.toThrow();
+    expect(env.hls.config.minAutoBitrate).toBe(0); // done: the floor is off
+  });
+});
+
+describe('the film bank turning on', () => {
+  // The bank holds hls.js on the rung it is fetching: the re-bank's own conditions stay as they were.
+  const onRung1 = { levelAt: () => 1, frontLevel: () => 1 };
+
+  it('undoes a re-bank under way: the floor comes off at once and it is counted', () => {
+    const env = world(plain);
+    ready(env, 0);
+    env.tick();
+    expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
+    env.engine.bankOn(onRung1);
+    expect(env.hls.config.minAutoBitrate).toBe(0);
+    expect(env.handlers.onRebank.mock.calls).toEqual([['started'], ['undone']]);
+  });
+
+  it('starts no cool-down when no re-bank is under way: the first one after the release may start', () => {
+    const env = world(plain);
+    ready(env, 0);
+    env.engine.bankOn(onRung1);
+    env.engine.bankRelease(1);
+    env.tick();
+    expect(env.flushes).toHaveLength(1);
+    expect(env.handlers.onRebank.mock.calls).toEqual([['started']]);
+  });
+
+  it('starts no re-bank while it is on, though every condition of one holds', () => {
+    const env = world(plain);
+    ready(env, 0);
+    env.engine.bankOn(onRung1);
+    env.tick();
+    expect(env.flushes).toEqual([]);
+    expect(env.hls.config.minAutoBitrate).toBe(0);
+    expect(env.handlers.onRebank).not.toHaveBeenCalled();
   });
 });
