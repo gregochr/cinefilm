@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReferenceRepository.ReferenceFacts;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.TimingReferenceRule.FileFacts;
 import java.util.List;
 import java.util.Map;
@@ -93,16 +94,16 @@ class TimingReferenceRuleTest {
 
     @Test
     void aReferenceNeedsThreeHundredLines() {
-        assertThat(TimingReferenceRule.usable(299, RUNTIME, RUNTIME, null)).isFalse();
-        assertThat(TimingReferenceRule.usable(300, RUNTIME, RUNTIME, null)).isTrue();
-        assertThat(TimingReferenceRule.usable(301, RUNTIME, RUNTIME, null)).isTrue();
+        assertThat(TimingReferenceRule.usable(299, RUNTIME, RUNTIME, null, Facts.NONE)).isFalse();
+        assertThat(TimingReferenceRule.usable(300, RUNTIME, RUNTIME, null, Facts.NONE)).isTrue();
+        assertThat(TimingReferenceRule.usable(301, RUNTIME, RUNTIME, null, Facts.NONE)).isTrue();
     }
 
     @Test
     void theLastCueMustEndBeforeTheRuntimePlusSixtySeconds() {
-        assertThat(TimingReferenceRule.usable(300, RUNTIME + 59_999, RUNTIME, null)).isTrue();
-        assertThat(TimingReferenceRule.usable(300, RUNTIME + 60_000, RUNTIME, null)).isFalse();
-        assertThat(TimingReferenceRule.usable(300, RUNTIME + 60_001, RUNTIME, null)).isFalse();
+        assertThat(TimingReferenceRule.usable(300, RUNTIME + 59_999, RUNTIME, null, Facts.NONE)).isTrue();
+        assertThat(TimingReferenceRule.usable(300, RUNTIME + 60_000, RUNTIME, null, Facts.NONE)).isFalse();
+        assertThat(TimingReferenceRule.usable(300, RUNTIME + 60_001, RUNTIME, null, Facts.NONE)).isFalse();
     }
 
     @Test
@@ -110,14 +111,14 @@ class TimingReferenceRuleTest {
         long credits = 95 * 60_000L;
         long limit = credits - 10 * 60_000L;
 
-        assertThat(TimingReferenceRule.usable(300, limit - 1, RUNTIME, credits)).isFalse();
-        assertThat(TimingReferenceRule.usable(300, limit, RUNTIME, credits)).isFalse();
-        assertThat(TimingReferenceRule.usable(300, limit + 1, RUNTIME, credits)).isTrue();
+        assertThat(TimingReferenceRule.usable(300, limit - 1, RUNTIME, credits, Facts.NONE)).isFalse();
+        assertThat(TimingReferenceRule.usable(300, limit, RUNTIME, credits, Facts.NONE)).isFalse();
+        assertThat(TimingReferenceRule.usable(300, limit + 1, RUNTIME, credits, Facts.NONE)).isTrue();
     }
 
     @Test
     void whenCreditsWereNotFoundAShortEndingIsNotJudged() {
-        assertThat(TimingReferenceRule.usable(300, 1_000, RUNTIME, null)).isTrue();
+        assertThat(TimingReferenceRule.usable(300, 1_000, RUNTIME, null, Facts.NONE)).isTrue();
     }
 
     private static TimingFit.Result fit(int matched, int served, int offsetMs) {
@@ -175,9 +176,9 @@ class TimingReferenceRuleTest {
         Map<Long, ReferenceFacts> stored = Map.of(1001L, facts(1001, 299, 90_000L), 1003L, facts(1003, 300, 90_000L),
             1004L, facts(1004, 400, 90_000L), 1005L, facts(1005, 400, null));
 
-        assertThat(TimingReferenceRule.usableReferences(candidates, stored, 90_000L, null))
+        assertThat(TimingReferenceRule.usableReferences(candidates, stored, 90_000L, null, Facts.NONE))
             .extracting(ReferenceFacts::osFileId).containsExactly(1003L, 1004L);
-        assertThat(TimingReferenceRule.usableReferences(candidates, stored, 20_000L, null)).isEmpty();
+        assertThat(TimingReferenceRule.usableReferences(candidates, stored, 20_000L, null, Facts.NONE)).isEmpty();
     }
 
     @Test
@@ -186,7 +187,7 @@ class TimingReferenceRuleTest {
         Map<Long, ReferenceFacts> stored = Map.of(1001L, facts(1001, 10, 90_000L), 1003L, facts(1003, 300, null),
             1009L, facts(1009, 300, 90_000L), 1007L, facts(1007, 500, 90_000L), 1008L, facts(1008, 299, 90_000L));
 
-        assertThat(TimingReferenceRule.references(candidates, stored, ReferenceFacts::cueCount))
+        assertThat(TimingReferenceRule.references(candidates, stored, ReferenceFacts::cueCount, Facts.NONE))
             .extracting(ReferenceFacts::osFileId).containsExactly(1003L, 1001L, 1007L, 1009L);
     }
 
@@ -194,10 +195,46 @@ class TimingReferenceRuleTest {
     void withNoCandidatesTheReferencesAreTheStoredFilesOfThreeHundredLinesOrMore() {
         Map<Long, ReferenceFacts> stored = Map.of(1001L, facts(1001, 299, 90_000L), 1002L, facts(1002, 300, 90_000L));
 
-        assertThat(TimingReferenceRule.references(List.of(), stored, ReferenceFacts::cueCount))
+        assertThat(TimingReferenceRule.references(List.of(), stored, ReferenceFacts::cueCount, Facts.NONE))
             .extracting(ReferenceFacts::osFileId).containsExactly(1002L);
-        assertThat(TimingReferenceRule.usableReferences(List.of(), stored, 90_000L, null))
+        assertThat(TimingReferenceRule.usableReferences(List.of(), stored, 90_000L, null, Facts.NONE))
             .extracting(ReferenceFacts::osFileId).containsExactly(1002L);
+    }
+
+    /** The Godfather Part II: English, with Italian spoken, 195 minutes. */
+    private static final Facts GODFATHER = new Facts(195 * 60_000L, "en", List.of("en", "it"));
+    /** The Equalizer 3: English, with Italian and Portuguese spoken, 109 minutes. */
+    private static final Facts EQUALIZER = new Facts(109 * 60_000L, "en", List.of("en", "it", "pt"));
+
+    @Test
+    void twoForcedSizedSiblingsOfAGodfatherLikeFilmAreNotFullReferencesButAreWithNoFacts() {
+        long end = 195 * 60_000L;
+        List<OpenSubtitlesResult> candidates = List.of(result(1001, false), result(1002, false));
+        Map<Long, ReferenceFacts> stored = Map.of(1001L, facts(1001, 308, end), 1002L, facts(1002, 312, end),
+            1003L, facts(1003, 316, end));
+
+        assertThat(TimingReferenceRule.usableReferences(candidates, stored, end, null, GODFATHER)).isEmpty();
+        assertThat(TimingReferenceRule.references(candidates, stored, ReferenceFacts::cueCount, GODFATHER))
+            .extracting(ReferenceFacts::osFileId).containsExactly(1001L, 1002L);
+        assertThat(TimingReferenceRule.usableReferences(candidates, stored, end, null, Facts.NONE))
+            .extracting(ReferenceFacts::osFileId).containsExactly(1001L, 1002L, 1003L);
+        assertThat(TimingReferenceRule.references(candidates, stored, ReferenceFacts::cueCount, Facts.NONE))
+            .extracting(ReferenceFacts::osFileId).containsExactly(1001L, 1002L, 1003L);
+    }
+
+    @Test
+    void anEqualizerLikeFileOfThreeHundredFortyEightLinesIsNotAFullReferenceUnlessNothingIsKnown() {
+        long end = 109 * 60_000L;
+        Map<Long, ReferenceFacts> stored = Map.of(1001L, facts(1001, 348, end), 1002L, facts(1002, 900, end));
+
+        assertThat(TimingReferenceRule.references(List.of(), stored, ReferenceFacts::cueCount, EQUALIZER))
+            .extracting(ReferenceFacts::osFileId).containsExactly(1002L);
+        assertThat(TimingReferenceRule.references(List.of(), stored, ReferenceFacts::cueCount, Facts.NONE))
+            .extracting(ReferenceFacts::osFileId).containsExactly(1001L, 1002L);
+        assertThat(TimingReferenceRule.usable(348, end, end, null, EQUALIZER)).isFalse();
+        assertThat(TimingReferenceRule.usable(348, end, end, null, Facts.NONE)).isTrue();
+        assertThat(TimingReferenceRule.usable(reference(348, end), end, null, EQUALIZER)).isFalse();
+        assertThat(TimingReferenceRule.usable(reference(348, end), end, null, Facts.NONE)).isTrue();
     }
 
     private static OpenSubtitlesReference reference(int cues, Long lastCueEndMs) {
@@ -217,9 +254,9 @@ class TimingReferenceRuleTest {
 
     @Test
     void aStoredReferenceIsJudgedOnItsKeptFigureAndAnOlderRowOnItsText() {
-        assertThat(TimingReferenceRule.usable(reference(300, 90_500L), 90_000L, null)).isTrue();
-        assertThat(TimingReferenceRule.usable(reference(300, null), 90_000L, null)).isTrue();
-        assertThat(TimingReferenceRule.usable(reference(300, null), 30_000L, null)).isFalse();
-        assertThat(TimingReferenceRule.usable(reference(0, 90_500L), 90_000L, null)).isFalse();
+        assertThat(TimingReferenceRule.usable(reference(300, 90_500L), 90_000L, null, Facts.NONE)).isTrue();
+        assertThat(TimingReferenceRule.usable(reference(300, null), 90_000L, null, Facts.NONE)).isTrue();
+        assertThat(TimingReferenceRule.usable(reference(300, null), 30_000L, null, Facts.NONE)).isFalse();
+        assertThat(TimingReferenceRule.usable(reference(0, 90_500L), 90_000L, null, Facts.NONE)).isFalse();
     }
 }

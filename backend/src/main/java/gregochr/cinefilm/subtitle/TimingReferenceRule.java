@@ -4,6 +4,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesRanking;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReferenceRepository.ReferenceFacts;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -109,7 +110,7 @@ final class TimingReferenceRule {
 
     /**
      * The edition's references in order, whatever a stored one is (facts or a full row): first the stored ones among
-     * the candidates, in candidate order; then every other stored reference with {@value #FULL_LINES} or more lines,
+     * the candidates, in candidate order; then every other stored reference that is a full file ({@link #isFull}),
      * by OpenSubtitles file id. The others are full files the film once had downloaded for another purpose (the forced
      * comparison); their frame rate is unknown, and that is accepted. Whether each is {@link #usable} is the caller's
      * to say. The caller passes only the references stored for the film's current IMDb id.
@@ -117,17 +118,18 @@ final class TimingReferenceRule {
      * @param candidates the edition's candidates in order (empty when the film has no current full search)
      * @param stored the film's stored references for its current IMDb id by OpenSubtitles file id
      * @param cueCount a stored reference's cue count
+     * @param facts the film's facts: a stored file that is forced-sized for the film is not a full file
      * @param <T> the kind of stored reference
      * @return the references in order
      */
     static <T> List<T> references(List<OpenSubtitlesResult> candidates, Map<Long, T> stored,
-                                  ToIntFunction<T> cueCount) {
+                                  ToIntFunction<T> cueCount, Facts facts) {
         Set<Long> candidateIds = candidates.stream().map(OpenSubtitlesResult::fileId)
             .collect(Collectors.toCollection(LinkedHashSet::new));
         List<T> ordered = new ArrayList<>();
         candidateIds.stream().map(stored::get).filter(Objects::nonNull).forEach(ordered::add);
         stored.entrySet().stream().filter(e -> !candidateIds.contains(e.getKey())
-                && cueCount.applyAsInt(e.getValue()) >= FULL_LINES)
+                && isFull(cueCount.applyAsInt(e.getValue()), facts))
             .sorted(Map.Entry.comparingByKey()).forEach(e -> ordered.add(e.getValue()));
         return ordered;
     }
@@ -141,14 +143,15 @@ final class TimingReferenceRule {
      * @param stored the film's stored references' facts for its current IMDb id by OpenSubtitles file id
      * @param runtimeMs the edition's runtime
      * @param creditsStartMs where credits detection put the credits start, or null
+     * @param facts the film's facts for the forced-sized test
      * @return the usable references' facts
      */
     static List<ReferenceFacts> usableReferences(List<OpenSubtitlesResult> candidates,
                                                  Map<Long, ReferenceFacts> stored, long runtimeMs,
-                                                 Long creditsStartMs) {
-        return references(candidates, stored, ReferenceFacts::cueCount).stream()
+                                                 Long creditsStartMs, Facts facts) {
+        return references(candidates, stored, ReferenceFacts::cueCount, facts).stream()
             .filter(r -> r.lastCueEndMs() != null
-                && usable(r.cueCount(), r.lastCueEndMs(), runtimeMs, creditsStartMs)).toList();
+                && usable(r.cueCount(), r.lastCueEndMs(), runtimeMs, creditsStartMs, facts)).toList();
     }
 
     /** True when the file's stated frame rate is unknown or about 23.976 (the library's rate). */
@@ -158,7 +161,20 @@ final class TimingReferenceRule {
     }
 
     /**
-     * Whether a stored reference can stand for the film: 300 lines or more, a last cue ending before the runtime plus
+     * Whether a stored file counts as full subtitles for a film: 300 lines or more, and not forced-sized for it
+     * ({@link ForcedSized}; with {@link Facts#NONE}, exactly 300 lines or more).
+     *
+     * @param lines the file's cue count
+     * @param facts the film's facts
+     * @return true when the file is a full file
+     */
+    static boolean isFull(int lines, Facts facts) {
+        return !ForcedSized.isForcedSized(lines, facts);
+    }
+
+    /**
+     * Whether a stored reference can stand for the film: full subtitles (see {@link #isFull}), a last cue ending
+     * before the runtime plus
      * 60 s, and, when credits detection found the credits, a last cue ending after the credits start less 10 minutes
      * (so it is neither a short cut nor another film's longer file).
      *
@@ -166,16 +182,17 @@ final class TimingReferenceRule {
      * @param lastCueEndMs where its last cue ends
      * @param runtimeMs the edition's runtime
      * @param creditsStartMs where credits detection put the credits start on the edition's timeline, or null
+     * @param facts the film's facts for the forced-sized test
      * @return true when usable
      */
-    static boolean usable(int cueCount, long lastCueEndMs, long runtimeMs, Long creditsStartMs) {
-        return cueCount >= FULL_LINES && lastCueEndMs < runtimeMs + END_SLACK_MS
+    static boolean usable(int cueCount, long lastCueEndMs, long runtimeMs, Long creditsStartMs, Facts facts) {
+        return isFull(cueCount, facts) && lastCueEndMs < runtimeMs + END_SLACK_MS
             && (creditsStartMs == null || lastCueEndMs > creditsStartMs - CREDITS_SLACK_MS);
     }
 
-    /** {@link #usable(int, long, long, Long)} for a stored reference (last cue end from its text if not kept). */
-    static boolean usable(OpenSubtitlesReference reference, long runtimeMs, Long creditsStartMs) {
-        return usable(reference.getCueCount(), lastCueEnd(reference), runtimeMs, creditsStartMs);
+    /** {@link #usable(int, long, long, Long, Facts)} for a stored reference (last cue end from text if not kept). */
+    static boolean usable(OpenSubtitlesReference reference, long runtimeMs, Long creditsStartMs, Facts facts) {
+        return usable(reference.getCueCount(), lastCueEnd(reference), runtimeMs, creditsStartMs, facts);
     }
 
     /** Where a reference's last cue ends: the figure kept when it was fetched, else worked out from its text. */

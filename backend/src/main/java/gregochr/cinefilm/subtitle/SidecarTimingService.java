@@ -819,10 +819,12 @@ public class SidecarTimingService {
                 && film.getImdbId().equals(film.getOsFullSearchedImdbId());
             List<OpenSubtitlesResult> candidates = searched
                 ? TimingReferenceRule.candidates(film.getOsFullCandidates(), e.getName()) : List.of();
+            // The longest of ALL the film's editions, not of those served: a file is judged the same for every edition.
+            Facts facts = Facts.of(film.getOriginalLanguage(), film.getSpokenLanguages(), film.getEditions());
             List<ReferenceFacts> usable = TimingReferenceRule.usableReferences(candidates, stored, e.getRuntimeMs(),
-                creditsStarts.get(e.getId()));
-            Set<Long> unfilled = TimingReferenceRule.references(candidates, stored, ReferenceFacts::cueCount).stream()
-                .filter(r -> r.lastCueEndMs() == null && r.cueCount() >= TimingReferenceRule.FULL_LINES)
+                creditsStarts.get(e.getId()), facts);
+            Set<Long> unfilled = TimingReferenceRule.references(candidates, stored, ReferenceFacts::cueCount, facts)
+                .stream().filter(r -> r.lastCueEndMs() == null && TimingReferenceRule.isFull(r.cueCount(), facts))
                 .map(ReferenceFacts::id).collect(Collectors.toSet());
             if (!usable.isEmpty() || !unfilled.isEmpty()) {
                 found.put(e.getId(), new OsRefs(film.getImdbId(), usable, unfilled));

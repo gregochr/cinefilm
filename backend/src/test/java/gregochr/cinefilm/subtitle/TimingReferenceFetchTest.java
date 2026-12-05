@@ -24,6 +24,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReferenceRepository;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesUnavailableException;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.TimingReferenceService.File;
 import gregochr.cinefilm.subtitle.TimingReferenceService.Origin;
 import gregochr.cinefilm.subtitle.TimingReferenceService.Target;
@@ -161,7 +162,7 @@ class TimingReferenceFetchTest {
     private static Target target(long filmId, int kept, Long creditsStartMs, List<File> files,
                                  List<OpenSubtitlesResult> candidates, Map<Long, OpenSubtitlesReference> stored) {
         return new Target(filmId, filmId * 10, "Original", "tt" + filmId, RUNTIME, creditsStartMs, false, files,
-            candidates, kept, stored);
+            candidates, kept, stored, Facts.NONE);
     }
 
     private static Target target(long filmId, List<OpenSubtitlesResult> candidates,
@@ -512,7 +513,7 @@ class TimingReferenceFetchTest {
             5013L, stored(5013, full(330)));
         // The credits start at 1:00:50: a reference must end after 0:50:50; 5012 ends 0:50:01, 5013 ends 0:55:01.
         when(service.targets()).thenReturn(List.of(new Target(1L, 10L, "Original", "tt1", 3_700_000, 3_650_000L,
-            false, List.of(forced(7, Origin.OWNER)), List.of(candidate(5012), candidate(5013)), 2, both)));
+            false, List.of(forced(7, Origin.OWNER)), List.of(candidate(5012), candidate(5013)), 2, both, Facts.NONE)));
 
         fetch.run(CHECK_LIMIT, true);
 
@@ -589,9 +590,9 @@ class TimingReferenceFetchTest {
         List<OpenSubtitlesResult> candidates = List.of(candidate(5012), candidate(5013));
         when(service.targets()).thenReturn(List.of(
             new Target(1L, 10L, "Original", "tt1", RUNTIME, null, false, List.of(forced(7, Origin.OWNER)), candidates,
-                2, Map.of()),
+                2, Map.of(), Facts.NONE),
             new Target(1L, 11L, "Extended", "tt1", RUNTIME, null, false, List.of(forced(8, Origin.OWNER)), candidates,
-                2, Map.of())));
+                2, Map.of(), Facts.NONE)));
 
         int written = fetch.run(CHECK_LIMIT, true);
 
@@ -937,6 +938,89 @@ class TimingReferenceFetchTest {
         assertThat(written).isEqualTo(2);
         assertThat(lines(Level.INFO)).anySatisfy(line -> assertThat(line).contains("against OpenSubtitles file 5013"));
         assertThat(lines(Level.INFO)).anySatisfy(line -> assertThat(line).contains("against OpenSubtitles file 6011"));
+    }
+
+    /** The Godfather Part II: English, Italian spoken, 195 minutes. */
+    private static final Facts GODFATHER = new Facts(195 * 60_000L, "en", List.of("en", "it"));
+    /** The Equalizer 3: English, Italian and Portuguese spoken, 109 minutes. */
+    private static final Facts EQUALIZER = new Facts(109 * 60_000L, "en", List.of("en", "it", "pt"));
+
+    private static Target filmTarget(Facts facts, long runtimeMs, List<File> files,
+                                     List<OpenSubtitlesResult> candidates, Map<Long, OpenSubtitlesReference> stored) {
+        return new Target(1L, 10L, "Original", "tt1", runtimeMs, null, false, files, candidates, stored.size(), stored,
+            facts);
+    }
+
+    @Test
+    void twoForcedSizedSiblingsOfAGodfatherLikeFilmAreNeitherFetchedNorMeasuredAgainstButAreWithNoFacts() {
+        long runtime = 195 * 60_000L;
+        Map<Long, OpenSubtitlesReference> siblings = Map.of(5012L, stored(5012, full(308)),
+            5013L, stored(5013, full(312)));
+        List<OpenSubtitlesResult> candidates = List.of(candidate(5012), candidate(5013));
+        when(service.targets()).thenReturn(List.of(
+            filmTarget(GODFATHER, runtime, List.of(forced(7, Origin.OWNER)), candidates, siblings)));
+
+        assertThat(fetch.run(CHECK_LIMIT, true)).isZero();
+
+        assertThat(lines(Level.INFO)).isEmpty();
+        verifyNoInteractions(api, budget);
+        when(service.targets()).thenReturn(List.of(
+            filmTarget(Facts.NONE, runtime, List.of(forced(7, Origin.OWNER)), candidates, siblings)));
+
+        assertThat(fetch.run(CHECK_LIMIT, true)).isEqualTo(2);
+        assertThat(lines(Level.INFO)).hasSize(2);
+        assertThat(lines(Level.INFO).get(0)).contains("against OpenSubtitles file 5012 (\"Release 5012\"");
+        assertThat(lines(Level.INFO).get(1)).contains("against OpenSubtitles file 5013 (\"Release 5013\"");
+    }
+
+    @Test
+    void aForcedSizedStoredFileIsNotFetchedAsAReferenceForAnEqualizerLikeFilmAndTheNextCandidateIs() {
+        long runtime = 109 * 60_000L;
+        Map<Long, OpenSubtitlesReference> saved = new HashMap<>();
+        downloading(1, 5013, full(600), saved);
+        when(service.targets()).thenReturn(List.of(filmTarget(EQUALIZER, runtime, List.of(forced(7, Origin.OWNER)),
+            List.of(candidate(5012), candidate(5013)), Map.of(5012L, stored(5012, full(348))))));
+
+        int written = fetch.run(CHECK_LIMIT, true);
+
+        // 5012 has 348 lines: not full here, so not usable and not matched; 5013 is fetched, usable and measured.
+        assertThat(written).isEqualTo(1);
+        assertThat(saved).containsOnlyKeys(5013L);
+        assertThat(lines(Level.INFO)).anySatisfy(line -> assertThat(line).contains("against OpenSubtitles file 5013"))
+            .noneSatisfy(line -> assertThat(line).contains("against OpenSubtitles file 5012"));
+    }
+
+    @Test
+    void aForcedSizedFileOfAnEqualizerLikeFilmDecidesTheWalkSoTheFirstMatchingReferenceStopsIt() {
+        long runtime = 109 * 60_000L;
+        Map<Long, OpenSubtitlesReference> saved = new HashMap<>();
+        downloading(1, 5012, full(600), saved);
+        File longForced = new File(8L, Origin.OWNER, 348, SrtParser.format(full(348)));
+        when(service.targets()).thenReturn(List.of(filmTarget(EQUALIZER, runtime, List.of(longForced),
+            List.of(candidate(5012), candidate(5013)), Map.of())));
+
+        fetch.run(CHECK_LIMIT, true);
+
+        // The 348-line file fits the first reference and matches, so 5013 is never downloaded. With no facts the file
+        // is full-length, decides nothing, and the walk goes on to the next candidate.
+        verify(api).download(5012);
+        verify(api, never()).download(5013);
+    }
+
+    @Test
+    void anUnretimedForcedSizedFileBesideARetimedOneKeepsANoRateCandidateFromBeingPassedOver() {
+        long runtime = 109 * 60_000L;
+        Map<Long, OpenSubtitlesReference> saved = new HashMap<>();
+        downloading(1, 5011, full(600), saved);
+        File longForced = new File(9L, Origin.OWNER, 348, SrtParser.format(full(348)));
+        when(service.targets()).thenReturn(List.of(filmTarget(EQUALIZER, runtime,
+            List.of(retimedShifted(), longForced), List.of(noRate(5011)), Map.of())));
+        when(filmRates.forEdition(10L)).thenReturn(25.0);
+
+        fetch.run(CHECK_LIMIT, true);
+
+        verify(api).download(5011);
+        assertThat(saved).containsOnlyKeys(5011L);
     }
 
     private static File longFile(long id, boolean retimed) {

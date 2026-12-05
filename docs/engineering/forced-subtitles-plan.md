@@ -157,6 +157,9 @@ Judgement calls made while building 2d without the owner. Each: what was chosen,
     feature's full subtitles over 600, so anything from about 200 to 400 separates them in the live data; 300 is the
     brief's); a 50% subset share (too loose: a different cut shares many lines with the right one); judging against the
     film's runtime and cue density instead (needs data the check does not have).
+    **Note (2026-12-05):** "at least 300 cues" is full **unless the file is forced-sized** for the film (rule 2 of
+    `subtitle-find-fixes-plan.md`: an English film with a foreign spoken language and a file of at most 4.5 lines a
+    minute of its longest edition); such a file is a forced file, not a full reference, in every comparison.
 35. **2e: "probably full subtitles, not forced" needs a served file of 300 lines or more.** Taken 2 (39 lines against 16)
     said it. Below 300 the "This file has M lines, OpenSubtitles has N" part stays (it is still a `CHECK`: more than
     twice the reference) without the guess. The completeness reason ("OpenSubtitles has N lines, this file has M") is
@@ -294,11 +297,15 @@ Each: what was chosen, why, and the alternative. Numbers continue 2e's.
     ones below) and ones stored as unreadable or full (300 lines or more, whatever OpenSubtitles' flag says: **a full file is
     never made a download**). A fetched file that turns out full or unreadable is stored (never fetched again) and the next
     candidate is tried within the same cap.
+    **Note (2026-12-05):** "300 lines or more is full" holds **unless the file is forced-sized** (rule 2 of
+    `subtitle-find-fixes-plan.md`); a forced-sized file is made a download like any other forced file.
 49. **Promote before downloading (replacements only).** A reference already stored for the edition's ledger costs no
     download: the one the 2e walk kept for the owner's file first, then the others in the edition's order, provided it is a
     single-file candidate, has fewer than 300 lines and its cut fits: `!ReferenceWalk.looksLikeOtherCut(compare(owner's cues,
     reference))`, the walk's own test (so a file that is merely incomplete is promoted and one for another cut is not). A
     missing edition has no cues of the owner's to judge a cut against, so nothing is promoted for it.
+    **Note (2026-12-05):** "fewer than 300 lines" reads **unless the file is forced-sized**: a forced-sized file of 300
+    lines or more is promotable (rule 2 of `subtitle-find-fixes-plan.md`).
 50. **Adding is pinned and revalidated.** `ForcedDownloadService.add` takes the `LibraryLock`, runs in one transaction and
     checks again: the film still has the IMDb id, the file is still one of its single-file candidates and not blocked or
     already a download, there is room under the cap, the edition is still due for the same reason and, for a replacement,
@@ -1169,7 +1176,8 @@ proof. Built in 5d-1:
   download made for it, and room under `MAX_DOWNLOADS` counted from FULL blocks and downloads only (forced ones never
   count, and FULL ones never count for forced). Blocks and the ledger are read with `SubtitleKind.FULL`; `add()` re-reads
   the full need under the library lock (decision 59), and the FULL candidates, blocks, owner's file and downloads.
-  `DownloadPlan.promotable(reference, kind)`: forced needs fewer than 300 lines, full needs 300 or more; a stored file of
+  `DownloadPlan.promotable(reference, kind)`: forced needs fewer than 300 lines (unless the file is forced-sized, rule 2
+  of `subtitle-find-fixes-plan.md`), full needs 300 or more; a stored file of
   the wrong size for the kind is spent and never fetched again for it. Order: promotions, FULL, replacements, missing.
   FULL uses the missing ceiling (the whole limit); a ceiling stop on it ends the run.
 - **Play.** `FullChoice`: an owner's FULL file (or a conflict between the owner's files) beats a FULL download; otherwise

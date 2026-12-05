@@ -21,6 +21,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReferenceRepository;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesUnavailableException;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Result;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Verdict;
 import gregochr.cinefilm.subtitle.TimingReferenceService.File;
@@ -151,7 +152,8 @@ class SidecarCheckRefresherTimingReferenceTest {
         }
         return new Target(filmId, filmId * 10, "Original", "tt" + filmId, 3_000_000, null, false,
             List.of(new File(7L, Origin.OWNER, 12, SrtParser.format(forced))), List.of(candidate), 0,
-            referenceStored ? Map.of(5012L, stored(filmId, "tt" + filmId, 5012, cues(300))) : Map.of());
+            referenceStored ? Map.of(5012L, stored(filmId, "tt" + filmId, 5012, cues(300))) : Map.of(),
+            Facts.NONE);
     }
 
     @Test

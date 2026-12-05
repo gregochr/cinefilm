@@ -1,0 +1,3 @@
+### Fixed — long forced subtitle files are no longer used as full timing references, and every forced-file check is run again
+
+For an English film with foreign scenes, a stored OpenSubtitles file of 300 lines or more (up to four and a half lines a minute of the film's longest edition) is now a forced file, not full subtitles, wherever the timing check looks for a full English file to fit against. So The Equalizer 3's 348-line file, or two long forced files of The Godfather Part II, are no longer taken as a full reference. Every stored forced-file check and every fit against stored OpenSubtitles files is run again under the new rule; fits against a film's own English track are not.
