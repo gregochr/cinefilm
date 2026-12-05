@@ -347,8 +347,9 @@ public class SidecarTimingService {
      */
     @Transactional(readOnly = true)
     public List<FitJob> fitJobs(Long filmId) {
-        List<Served> served = served(Set.of(filmId));
-        Facts facts = factsOf(filmId);
+        List<Edition> filmEditions = editions.findWithFilesByFilmIdIn(Set.of(filmId));
+        List<Served> served = servedOf(filmEditions);
+        Facts facts = factsOf(filmEditions);
         Map<Long, EmbeddedCueStarts> reads = reads(served);
         Map<Long, ForcedSubtitleAlignment> fits = fits(served);
         Map<Long, OsRefs> os = osRefs(served, reads);
@@ -436,9 +437,8 @@ public class SidecarTimingService {
             : filmRates.forFile(sidecar.getMediaFileId());
     }
 
-    /** The film's facts for the forced-sized test: its stored languages and its longest edition (one query). */
-    private Facts factsOf(Long filmId) {
-        List<Edition> filmEditions = editions.findWithFilesByFilmIdIn(Set.of(filmId));
+    /** The film's facts for the forced-sized test: its stored languages and its longest of the editions given. */
+    private static Facts factsOf(List<Edition> filmEditions) {
         if (filmEditions.isEmpty()) {
             return Facts.NONE;
         }
@@ -841,7 +841,11 @@ public class SidecarTimingService {
         if (filmIds.isEmpty()) {
             return List.of();
         }
-        List<Edition> found = editions.findWithFilesByFilmIdIn(filmIds);
+        return servedOf(editions.findWithFilesByFilmIdIn(filmIds));
+    }
+
+    /** The sidecars playback serves for these editions (already loaded with their files). */
+    private List<Served> servedOf(List<Edition> found) {
         List<Long> allIds = found.stream().flatMap(e -> partIds(e).stream()).toList();
         if (allIds.isEmpty()) {
             return List.of();

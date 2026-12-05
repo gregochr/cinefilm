@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -144,9 +145,10 @@ public class SidecarCheckService {
             alignments.findBySidecarIdInAndStaleSinceIsNotNull(downloadIds)
                 .forEach(a -> staleFits.put(a.getSidecarId(), a.getStaleSince()));
         }
-        // The longest edition of a film counts, so a filtered run reads the film's editions all the same: one query.
-        Map<Long, Facts> facts = ForcedDownloadService.factsByFilm(best,
-            editionIds == null ? fetched : editions.findWithFilesByFilmIdIn(filmIds));
+        // The longest edition of a film counts, so a filtered run reads all editions of the asked-for films (only).
+        Map<Long, Facts> facts = ForcedDownloadService.factsByFilm(best, editionIds == null ? fetched
+            : editions.findWithFilesByFilmIdIn(fetched.stream().map(e -> e.getFilm().getId())
+                .collect(Collectors.toSet())));
         List<DueCheck> due = new ArrayList<>();
         for (Edition edition : fetched) {
             Resolution resolution = resolved.get(edition.getId());

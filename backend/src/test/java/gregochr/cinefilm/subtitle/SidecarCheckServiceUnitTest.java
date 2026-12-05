@@ -255,8 +255,10 @@ class SidecarCheckServiceUnitTest {
     void aFilteredRunStillTakesTheLongestEditionOfTheFilmNotJustOfTheEditionsAskedFor() {
         Edition longest = edition(film, 41L, "Director's Cut", 195 * MIN, null);
         file(longest, "Taken.cut.m4v");
-        when(films.findOpenSubtitlesBest()).thenReturn(List.of(bestWithLanguages()));
-        when(sidecars.findFilmIdsWithPresentSubtitle(SubtitleKind.FORCED)).thenReturn(List.of(1L));
+        // A second film has a forced subtitle too but is not asked for: its editions must not be loaded.
+        when(films.findOpenSubtitlesBest()).thenReturn(List.of(bestWithLanguages(),
+            new OsBestRef(2L, "tt2", film.getOsBest(), film.getOsCandidates(), "en", "en,fr")));
+        when(sidecars.findFilmIdsWithPresentSubtitle(SubtitleKind.FORCED)).thenReturn(List.of(1L, 2L));
         when(editions.findWithFilesByIdIn(List.of(40L))).thenReturn(List.of(edition));
         when(editions.findWithFilesByFilmIdIn(Set.of(1L))).thenReturn(List.of(edition, longest));
         when(resolver.resolve(List.of(edition))).thenReturn(Map.of(40L,
