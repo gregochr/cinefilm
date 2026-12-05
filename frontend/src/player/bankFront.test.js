@@ -2528,10 +2528,27 @@ describe('the bank front: what it is given and starts with', () => {
     front.setRung('r240');
     front.subscribe(0, {});
     front.finish();
+    expect(front.isFinished()).toBe(true); // the retry of a playlist is dropped at once
     await vi.advanceTimersByTimeAsync(2000);
     expect(server.calls).toHaveLength(2);
     expect(onFetched).not.toHaveBeenCalled();
     expect(front.isFinished()).toBe(true);
+  });
+
+  it('fetches no segment after finish for a playlist that fails with a server error while finishing', async () => {
+    const onFetched = vi.fn();
+    const { server, front } = setup({ onFetched });
+    front.arm();
+    await flush();
+    await answerPlaylist(server.calls[0]); // r240
+    await flush(); // r360 in flight
+    front.setRung('r240');
+    front.subscribe(0, {});
+    front.finish();
+    server.calls[1].status(500);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(server.calls).toHaveLength(2);
+    expect(onFetched).not.toHaveBeenCalled();
   });
 
   it('takes the first of two rungs of the best height for a rung it does not use', async () => {
