@@ -3,6 +3,7 @@ import { libraryPage } from './adminCopy.js';
 import { FILE_LISTS } from './adminRoutes.js';
 import { timeAgo } from './relativeTime.js';
 
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const WHEN = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
   day: '2-digit',
@@ -11,6 +12,7 @@ const WHEN = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
+// Stryker restore ObjectLiteral
 
 /** "08 Nov 12:41" in the application time zone (Europe/London, like the server). */
 export function formatScanTime(iso) {
@@ -18,11 +20,13 @@ export function formatScanTime(iso) {
   return `${parts.day} ${parts.month} ${parts.hour}:${parts.minute}`;
 }
 
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
   day: 'numeric',
   month: 'short',
 });
+// Stryker restore ObjectLiteral
 
 /** "9 Nov": the day in the application time zone, for "updated 9 Nov". */
 export function formatScanDay(iso) {
@@ -30,12 +34,14 @@ export function formatScanDay(iso) {
   return `${parts.day} ${parts.month}`;
 }
 
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const CLOCK = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
 });
+// Stryker restore ObjectLiteral
 
 /** "17:56": the time of day in the application time zone (Europe/London, like the server). */
 export function formatScanClock(iso) {
@@ -96,6 +102,7 @@ export function progressPercent(progress) {
   return Math.min(100, Math.round((progress.processed / progress.total) * 100));
 }
 
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const KIND_LABELS = {
   'needs-match': 'Unmatched',
   protected: 'Protected',
@@ -104,6 +111,7 @@ const KIND_LABELS = {
   'multiple-files': 'Several files',
   'parts-mismatch': 'Parts don\u2019t match \u2014 will transcode',
 };
+// Stryker restore ObjectLiteral
 
 /** The small tag on an attention entry; an unknown kind shows as is. */
 export function kindLabel(kind) {
@@ -115,7 +123,9 @@ export function titleWithYear(title, year) {
   return year ? `${title} (${year})` : title;
 }
 
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const CHANGE_LABELS = { split: 'Split', join: 'Joined', flag: 'Check' };
+// Stryker restore ObjectLiteral
 
 /** The small label on a grouping report line; an unknown kind shows as is. */
 export function changeLabel(kind) {

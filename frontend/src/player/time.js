@@ -1,6 +1,8 @@
 // Pure time formatting for the player and detail pages. All inputs are milliseconds.
 
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const pad = (n) => String(n).padStart(2, '0');
+// Stryker restore ArrowFunction
 
 function parts(ms) {
   const totalSeconds = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
@@ -44,7 +46,9 @@ export function formatLeft(positionMs, durationMs) {
   return `${formatRuntime(remainingMs(positionMs, durationMs))} left`;
 }
 
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const unit = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// Stryker restore ArrowFunction
 
 /** "1 hour 4 minutes 31 seconds" for aria-valuetext. */
 export function spokenTime(ms) {

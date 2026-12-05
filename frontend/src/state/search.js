@@ -4,9 +4,15 @@
 // `docs/design/search/vectors.json`, which both sides test against.
 import { sortKey } from './collections.js';
 
+// Stryker disable Regex: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const MARK = /\p{M}/u;
+// Stryker restore Regex
+// Stryker disable Regex: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const KEEP = /[\p{L}\p{N}]/u;
+// Stryker restore Regex
+// Stryker disable ArrayDeclaration: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const APOSTROPHES = new Set(["'", '’', '‘']);
+// Stryker restore ArrayDeclaration
 
 /** A bit per letter (by code modulo 32) present in `word`: a cheap way to rule out a typo match. */
 function letterMask(word) {
@@ -87,8 +93,12 @@ export function queryTerms(query) {
   return normalise(query).words.map((w) => w.text);
 }
 
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const nameOf = (entry) => entry.title ?? entry.name ?? '';
+// Stryker restore ArrowFunction
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const normOf = (entry) => entry.norm ?? normalise(nameOf(entry));
+// Stryker restore ArrowFunction
 
 /** `entry` with its normalised name attached; done once when the index loads. */
 export function withNorm(entry) {
@@ -189,7 +199,9 @@ export function matchesAnyName(query, names) {
 }
 
 // Three rows of the distance table, reused by every call: a keystroke runs thousands of them.
+// Stryker disable ArrayDeclaration: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 let rows = [new Int32Array(64), new Int32Array(64), new Int32Array(64)];
+// Stryker restore ArrayDeclaration
 let nearestLength = 0;
 
 /**
@@ -274,24 +286,39 @@ function fuzzyEntry(norm, terms, termMasks, allowance) {
 }
 
 /** The group sizes the header dropdown shows before "See all". */
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const DEFAULT_CAPS = { titles: 5, collections: 2, actors: 3, directors: 3 };
+// Stryker restore ObjectLiteral
 
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const LABELS = {
   titles: 'Titles',
   collections: 'Collections',
   actors: 'Actors',
   directors: 'Directors',
 };
+// Stryker restore ObjectLiteral
 
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// Stryker restore ArrowFunction
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const instant = (iso) => (iso ? Date.parse(iso) : Number.NEGATIVE_INFINITY);
+// Stryker restore ArrowFunction
 
 // A hit is `{ entry, tier, distance, spans, rank, r }`. `r` (the name's sort key and the group's own ranking
 // fields) is worked out by `rank` only when two hits tie on distance and tier, which most never do.
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const fill = (hit) => (hit.r ??= hit.rank(hit.entry));
+// Stryker restore ArrowFunction
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const head = (a, b) => a.distance - b.distance || a.tier - b.tier;
+// Stryker restore ArrowFunction
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const byId = (a, b) => a.entry.id - b.entry.id;
+// Stryker restore ArrowFunction
 
+// Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const comparators = {
   titles: (a, b) =>
     head(a, b) ||
@@ -303,6 +330,7 @@ const comparators = {
   people: (a, b) =>
     head(a, b) || fill(b).count - fill(a).count || compare(a.r.key, b.r.key) || byId(a, b),
 };
+// Stryker restore ObjectLiteral, ArrowFunction
 
 /** The four result groups with the list each is drawn from and how a hit is ranked. */
 const roleLists = new WeakMap();

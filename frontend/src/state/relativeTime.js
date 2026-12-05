@@ -1,8 +1,12 @@
 // "12 min ago" for the Admin status strip. Pure: the caller passes `now`, so the boundaries are testable.
 
 const MINUTE_MS = 60_000;
+// Stryker disable ArithmeticOperator: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const HOUR_MS = 60 * MINUTE_MS;
+// Stryker restore ArithmeticOperator
+// Stryker disable ArithmeticOperator: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const DAY_MS = 24 * HOUR_MS;
+// Stryker restore ArithmeticOperator
 
 /**
  * How long before `now` (epoch ms) an ISO instant was: "just now" under a minute (a time in the future, from clock
