@@ -395,10 +395,13 @@ class TimingReferenceServiceTest {
 
         assertThat(service.targets()).as("no languages known: 312 lines is full, so no forced file").isEmpty();
 
+        // The target edition is 60 minutes (312 lines is 5.2 a minute of it, over 4.5); only the film's 195-minute
+        // longest edition makes the file forced-sized.
         godfatherLikeFilm();
-        edition.setRuntimeMs(195 * MIN);
+        edition.setRuntimeMs(60 * MIN);
 
         assertThat(service.targets()).singleElement().satisfies(target -> {
+            assertThat(target.runtimeMs()).isEqualTo(60 * MIN);
             assertThat(target.files()).extracting(f -> f.lines()).containsExactly(312);
             assertThat(target.facts()).isEqualTo(new Facts(195 * MIN, "en", List.of("en", "it")));
         });
