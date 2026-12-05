@@ -69,10 +69,11 @@ jobs:
         timeout-minutes: 160
         env:
           SHARD: ${{ matrix.shard }}
-          TIMEOUT_MIN: ${{ inputs.timeout-minutes || '150' }}
+          TIMEOUT_MIN: ${{ inputs.timeout-minutes }}
         run: |
           set -uo pipefail
           # The step's own limit is fixed at 160 minutes: a longer TIMEOUT_MIN would be killed before the SIGINT.
+          TIMEOUT_MIN="${TIMEOUT_MIN:-150}"   # a scheduled run has no input
           if ! [[ "$TIMEOUT_MIN" =~ ^[0-9]+$ ]] || [ "$TIMEOUT_MIN" -lt 1 ] || [ "$TIMEOUT_MIN" -gt 150 ]; then
             echo "::error::timeout-minutes must be a whole number from 1 to 150, got '$TIMEOUT_MIN'"
             exit 1
