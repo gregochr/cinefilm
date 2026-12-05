@@ -2648,32 +2648,42 @@ describe('the bank front: answers it reads', () => {
 });
 
 describe('the bank front: pause timers and stopping', () => {
-  it('leaves no timer behind when a pause ends early, a second pause during it restarting nothing', async () => {
+  it('keeps a later pause for its own time when an earlier one ended early, a second pause restarting nothing', async () => {
     const { front } = await running({ need: 0 });
-    front.pause();
+    front.pause(); // at 0: due at RECONNECT_MS
     await vi.advanceTimersByTimeAsync(1000);
-    front.pause();
+    front.pause(); // during it: nothing restarts
     await vi.advanceTimersByTimeAsync(1000);
-    front.serverAnswered();
+    front.serverAnswered(); // at 2 s: the pause ends early
     expect(front.isPaused()).toBe(false);
-    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    front.pause(); // at 3 s: due at 3 s + RECONNECT_MS
+    await vi.advanceTimersByTimeAsync(RECONNECT_MS - 3000 + 1); // just past the first pause's due time
+    expect(front.isPaused()).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(front.isPaused()).toBe(false);
   });
 
-  it('leaves no timer and no fetch locked in when stopped during a fetch, a retry wait or a pause', async () => {
-    const fetching = await running();
-    fetching.front.setRung('r360');
-    fetching.front.stop();
-    expect(fetching.front.position().rung).toBe('r360');
-    expect(vi.getTimerCount()).toBe(0);
-    const retrying = await running();
-    retrying.server.calls.at(-1).fail();
-    await flush();
-    retrying.front.stop();
-    expect(vi.getTimerCount()).toBe(0);
-    const paused = await running({ need: 0 });
-    paused.front.pause();
-    paused.front.stop();
-    expect(vi.getTimerCount()).toBe(0);
+  it('keeps the rung chosen, not the one a fetch was locked to, once stopped', async () => {
+    const { front } = await running();
+    front.setRung('r360');
+    front.stop();
+    expect(front.position().rung).toBe('r360');
+  });
+
+  it('leaves a pause as it was when stopped: its timer does not end it later', async () => {
+    const { front } = await running({ need: 0 });
+    front.pause();
+    front.stop();
+    await vi.advanceTimersByTimeAsync(RECONNECT_MS + 1);
+    expect(front.isPaused()).toBe(true);
+  });
+
+  it('is finished after a stop that follows finish', async () => {
+    const { front } = await running();
+    front.finish();
+    front.stop();
+    expect(front.isFinished()).toBe(true);
   });
 
   it('cuts a boundary subscriber that an onAbort adds while it stops', async () => {

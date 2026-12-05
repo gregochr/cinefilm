@@ -117,7 +117,6 @@ export function createBankFront({
   let finishing = false; // `finish()` was called: nothing new is fetched
   // The next fetch is out of order (`start({ outOfOrder })`: a request hls.js waits on at a rung it asked for):
   // it is not measured and leaves no boundary copy due.
-  // Stryker disable next-line BooleanLiteral: start() sets it before any segment fetch can run (every path to fetchSegment needs running, which only start() sets)
   let outOfOrder = false;
   const boundaryListeners = new Map(); // seq -> listeners of a boundary fetch of it (`subscribeBoundary`)
 
@@ -130,7 +129,6 @@ export function createBankFront({
   const wants = () => filmAhead < need && !bank.atLimit();
 
   function syncWatch() {
-    // Stryker disable next-line ConditionalExpression,LogicalOperator,OptionalChaining: `!stopped` and `running` only matter before start() (whose resetWatch restarts the watch) or after stop() (nothing is measured), and busy is true only while current is set
     const on = !stopped && running && (wants() || (busy && current?.segment === true));
     if (on && watchMark === null) {
       watchMark = now();
@@ -146,7 +144,6 @@ export function createBankFront({
     const set = listeners.get(seq);
     if (set === undefined) return;
     for (const l of [...set]) {
-      // Stryker disable next-line ConditionalExpression: a set leaves the map only after it is emptied (abortSubscribers, unsubscribe, answer), so set.has(l) alone says the set is current
       if (listeners.get(seq) === set && set.has(l)) l[name]?.(...args);
     }
   }
@@ -173,7 +170,6 @@ export function createBankFront({
     }
   }
 
-  // Stryker disable next-line ConditionalExpression: record() runs only for a fetch in flight, which keeps the stopwatch running, so watchMark is never null there
   const elapsed = () => watch + (watchMark === null ? 0 : (now() - watchMark) / 1000);
 
   function resetWatch() {
@@ -185,7 +181,6 @@ export function createBankFront({
   // The parsed segments of a rung: from its playlist as fetched now, or as the bank already holds it (a new front
   // over a bank that kept its playlists). Undefined only when the playlist is not held.
   function segmentsOf(id) {
-    // Stryker disable next-line ConditionalExpression: parsed is a cache: parsing the held playlist text again gives the same segments
     if (!parsed.has(id)) {
       const text = bank.getPlaylist(id);
       if (text === null) return undefined;
@@ -198,7 +193,6 @@ export function createBankFront({
     const set = boundaryListeners.get(seq);
     if (set === undefined) return;
     for (const l of [...set]) {
-      // Stryker disable next-line ConditionalExpression: a set leaves the map only after it is emptied (abortBoundary, unsubscribe, the done loop), so set.has(l) alone says the set is current
       if (boundaryListeners.get(seq) === set && set.has(l)) l[name]?.(...args);
     }
   }
@@ -220,7 +214,6 @@ export function createBankFront({
     }
     boundaryDue = null;
     outOfOrder = false;
-    // Stryker disable next-line ConditionalExpression: clearing a null timer does nothing
     if (retryTimer !== null) clearTimer(retryTimer);
     retryTimer = null;
     lockedRung = null;
@@ -277,7 +270,6 @@ export function createBankFront({
     let timer = null;
     let timedOut = false;
     const stopTimer = () => {
-      // Stryker disable next-line ConditionalExpression: clearing a null timer does nothing
       if (timer !== null) clearTimer(timer);
       timer = null;
     };
@@ -294,7 +286,6 @@ export function createBankFront({
       controller.abort();
     };
     const notify = (name, ...args) => {
-      // Stryker disable next-line ConditionalExpression: a null seq has no listeners (emit and emitBoundary find no set), so the check changes nothing
       if (seq === null || ctx.aborted) return;
       if (boundary) emitBoundary(seq, name, ...args);
       else emit(seq, name, ...args);
@@ -313,10 +304,8 @@ export function createBankFront({
   }
 
   function endPause() {
-    // Stryker disable next-line ConditionalExpression: clearing a null timer does nothing (the clearing of a held one is pinned by the timer count)
     if (pauseTimer !== null) clearTimer(pauseTimer);
     pauseTimer = null;
-    // Stryker disable next-line ConditionalExpression: for an unpaused front the guard only skips assigning false to false
     if (!paused) return;
     paused = false;
   }
@@ -324,7 +313,6 @@ export function createBankFront({
   function resume() {
     const wasPaused = paused;
     endPause();
-    // Stryker disable next-line ConditionalExpression: pump() has already run after every change of state, so a front that is idle and not paused has nothing for it to start
     if (wasPaused) pump();
   }
 
@@ -341,7 +329,6 @@ export function createBankFront({
       retryTimer = null;
       lastAnswer = null;
       // A forced retry goes ahead only while someone is waiting on the position; so does a retry while finishing.
-      // Stryker disable next-line EqualityOperator: a listener set is dropped from the map as it empties (unsubscribe, answer), so a set that is there holds a listener
       if ((forced || finishing) && listeners.get(next)?.size > 0) {
         fetchSegment();
       } else {
@@ -353,9 +340,7 @@ export function createBankFront({
 
   function failed(res, seq) {
     if (finishing && res.outcome !== 'status') {
-      // Stryker disable next-line EqualityOperator: a listener set is dropped from the map as it empties (unsubscribe, answer), so a set that is there holds a listener
       if (listeners.get(seq)?.size > 0) later(NETWORK_RETRY_MS);
-      // Stryker disable next-line ConditionalExpression: a non-status outcome has no status, so every later branch is false and the last else asks again after the same NETWORK_RETRY_MS
     } else if (res.outcome !== 'status') {
       later(NETWORK_RETRY_MS);
     } else if (res.status === 410) {
@@ -367,7 +352,6 @@ export function createBankFront({
       stop();
       onSessionLost();
     } else if (res.status === 503 && res.retryAfter > 0) {
-      // Stryker disable next-line EqualityOperator: a listener set is dropped from the map as it empties (unsubscribe, answer), so a set that is there holds a listener
       if (finishing && !(listeners.get(seq)?.size > 0)) return; // nobody waits: stop at once
       later(Math.min(res.retryAfter * 1000 * 2 ** backoffs, RETRY_AFTER_CAP_MS), {
         seq,
@@ -388,13 +372,11 @@ export function createBankFront({
   // fetches the segment on demand, or releases while turning off). The front then goes on, a request waiting on the
   // next position first, so a copy that keeps failing can never hold it up.
   function failedBoundary(res, seq) {
-    // Stryker disable next-line ConditionalExpression: an outcome other than 'status' has no status, so includes() is false for it anyway
     if (res.outcome === 'status' && [404, 410].includes(res.status)) {
       boundaryListeners.delete(seq);
       failed(res, seq);
       return;
     }
-    // Stryker disable next-line ConditionalExpression: res.status === 503 implies the outcome is 'status'
     const plain503 = res.outcome === 'status' && res.status === 503 && !(res.retryAfter > 0);
     const wasForced = forced; // `failed()` drops it with the pause; a request waiting on the next position keeps it
     if (plain503) failed(res, seq);
@@ -408,7 +390,6 @@ export function createBankFront({
   // The front goes on after a boundary fetch: a request waiting on the next position was held up by it and goes
   // first, whatever the wants say.
   function afterBoundary() {
-    // Stryker disable next-line EqualityOperator: a listener set is dropped from the map as it empties (unsubscribe, answer), so a set that is there holds a listener
     if (forced && !busy && !finishing && listeners.get(next)?.size > 0) fetchSegment();
     else pump();
   }
@@ -440,15 +421,12 @@ export function createBankFront({
     // A new rung starts a new measurement. Dropping old entries is memory upkeep only: window() itself stops
     // at WINDOW_S of wall time, so nothing here changes a measurement. Entries go only once the newer ones hold
     // WINDOW_S (no count cap: a fast link can fit many entries in the window).
-    // Stryker disable next-line ConditionalExpression: window() stops at the first entry of another rung, and the trim below is memory upkeep, so clearing on a change of rung changes no measurement
     if (entries.at(-1)?.rung !== rung) entries.length = 0;
     const film = segment.end - segment.start;
     entries.push({ rung, film, w: wall - d, d });
-    // Stryker disable next-line OptionalChaining: rung is a key of byId: it comes from a playlist parsed for a rung in byId
     onFetched?.({ rung, rate: byId.get(rung)?.kbps, film, w: wall - d, d });
     let held = 0;
     let oldest = entries.length;
-    // Stryker disable next-line ConditionalExpression,EqualityOperator: memory upkeep only (the comment above): window() stops at WINDOW_S of wall time itself, at the same entry
     while (oldest > 0 && held < WINDOW_S) {
       oldest -= 1;
       // Stryker disable next-line AssignmentOperator,ArithmeticOperator: memory upkeep only: whatever is kept, window() scans from the newest and stops at WINDOW_S itself
@@ -468,11 +446,10 @@ export function createBankFront({
   function answer(seq) {
     const set = listeners.get(seq);
     for (const l of [...(set ?? [])]) {
-      // Stryker disable next-line ConditionalExpression: a set leaves the map only after it is emptied, so set.delete(l) alone says the listener is still there
       if (listeners.get(seq) !== set || !set.delete(l)) continue;
       l.onDone?.(bank.getSegment(seq));
     }
-    // Stryker disable next-line ConditionalExpression,CallExpression: an emptied set left in the map reads like a missing one, and a listener that subscribes inside onDone reuses it
+    // Stryker disable next-line CallExpression: an emptied set left in the map reads like a missing one, and a listener that subscribes inside onDone reuses it
     if (set?.size === 0 && listeners.get(seq) === set) listeners.delete(seq);
   }
 
@@ -508,7 +485,6 @@ export function createBankFront({
       forced = false;
       next = seq + 1;
       const before = bank.rungOf(seq - 1);
-      // Stryker disable next-line ConditionalExpression: a due copy of a segment the store does not hold is dropped by boundaryNeeded before anything reads it
       if (!outOfTurn && before !== null && before !== rung) {
         boundaryDue = { seq: seq - 1, rung };
       }
@@ -554,7 +530,6 @@ export function createBankFront({
         // One listener at a time, each leaving the set before it is called.
         const set = boundaryListeners.get(seq);
         for (const l of [...(set ?? [])]) {
-          // Stryker disable next-line ConditionalExpression: a set leaves the map only after it is emptied, so set.delete(l) alone says the listener is still there
           if (boundaryListeners.get(seq) !== set || !set.delete(l)) continue;
           // The copy as downloaded, whether or not the store kept it (its segment may have been evicted meanwhile).
           l.onDone?.({
@@ -566,7 +541,6 @@ export function createBankFront({
             timings: { ...timings },
           });
         }
-        // Stryker disable next-line ConditionalExpression: a set leaves the map only after it is emptied, so a set that is there and empty is the one answered
         if (set?.size === 0 && boundaryListeners.get(seq) === set) boundaryListeners.delete(seq);
         resetWatch();
         afterBoundary();
@@ -613,10 +587,8 @@ export function createBankFront({
     boundaryDue = null;
     current?.cancel();
     current = null;
-    // Stryker disable next-line BooleanLiteral: nothing reads busy after stop(): every entry point checks stopped first, and the accessors that read it need current, which is null
     busy = false;
     resetPosition();
-    // Stryker disable next-line ConditionalExpression: clearing a null timer does nothing (the clearing of a held one is pinned by the timer count)
     if (pauseTimer !== null) clearTimer(pauseTimer);
     pauseTimer = null;
     abortSubscribers(detachSubscribers(() => true));
@@ -631,7 +603,6 @@ export function createBankFront({
     start({ seq, rung, outOfOrder: offTurn = false }) {
       if (stopped || finishing) return;
       // A fetch now for subscribers at this very position carries on, with one new request.
-      // Stryker disable next-line ConditionalExpression,EqualityOperator: the same condition is checked again at the forceFetch call below
       const keep = forced && seq === next && listeners.get(seq)?.size > 0;
       resetPosition();
       const dropped = detachSubscribers((q) => q !== seq);
@@ -642,7 +613,6 @@ export function createBankFront({
       syncWatch();
       abortSubscribers(dropped);
       // An onAbort may have unsubscribed the kept listener or moved the front: check again.
-      // Stryker disable next-line EqualityOperator: a listener set is dropped from the map as it empties (unsubscribe, answer), so a set that is there holds a listener
       if (keep && next === seq && listeners.get(seq)?.size > 0) forceFetch();
       pump();
     },
@@ -672,7 +642,6 @@ export function createBankFront({
     finish() {
       if (stopped || finishing) return;
       finishing = true;
-      // Stryker disable next-line EqualityOperator: a listener set is dropped from the map as it empties (unsubscribe, answer), so a set that is there holds a listener
       if (retryTimer !== null && !(listeners.get(next)?.size > 0)) {
         clearTimer(retryTimer);
         retryTimer = null;
@@ -691,7 +660,6 @@ export function createBankFront({
         : null,
     /** `{ seq, rung }` of the boundary copy being fetched now, or null. */
     boundaryFetching: () =>
-      // Stryker disable next-line OptionalChaining,ConditionalExpression: busy is true only while current is set, and a copy in flight always has its boundaryDue (stop() clears both together)
       busy && current?.boundary && boundaryDue !== null
         ? { seq: boundaryDue.seq, rung: boundaryDue.rung }
         : null,
@@ -705,7 +673,6 @@ export function createBankFront({
       set.add(listener);
       boundaryListeners.set(seq, set);
       return () => {
-        // Stryker disable next-line ConditionalExpression: a set leaves the map only after it is emptied, so set.delete(listener) alone says the set is current
         if (!set.delete(listener) || set.size > 0 || boundaryListeners.get(seq) !== set) return;
         boundaryListeners.delete(seq);
       };
@@ -721,12 +688,10 @@ export function createBankFront({
       const set = listeners.get(seq) ?? new Set();
       set.add(listener);
       listeners.set(seq, set);
-      // Stryker disable next-line ConditionalExpression: lastAnswer is set only with the retry timer that waits on it, and cleared with it
       if (retryTimer !== null && lastAnswer?.seq === seq)
         listener[lastAnswer.name]?.(...lastAnswer.args);
       return () => {
         // A stale call (after onAbort, or a second one) changes nothing: the position may have new subscribers.
-        // Stryker disable next-line ConditionalExpression: a set leaves the map only after it is emptied, so set.delete(listener) alone says the set is current
         if (!set.delete(listener) || set.size > 0 || listeners.get(seq) !== set) return;
         // Stryker disable next-line CallExpression: an emptied set left in the map reads like a missing one
         listeners.delete(seq);
@@ -738,7 +703,6 @@ export function createBankFront({
       const rung = entries.at(-1)?.rung ?? null;
       let wall = 0;
       let from = entries.length;
-      // Stryker disable next-line ConditionalExpression,EqualityOperator: record() keeps only entries of the rung of the newest one, and window() scans no further than the entries record() keeps
       while (from > 0 && entries[from - 1].rung === rung && wall < WINDOW_S) {
         from -= 1;
         wall += entries[from].w + entries[from].d;
