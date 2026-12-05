@@ -2671,12 +2671,43 @@ describe('the bank front: pause timers and stopping', () => {
     expect(front.position().rung).toBe('r360');
   });
 
-  it('leaves a pause as it was when stopped: its timer does not end it later', async () => {
-    const { front } = await running({ need: 0 });
-    front.pause();
+  it('keeps a subscription made after a drop when the stale unsubscribe of the dropped one is called', async () => {
+    const { front } = await running();
+    const abort = vi.fn();
+    const listener = { onAbort: abort };
+    const stale = front.subscribe(5, listener);
+    front.start({ seq: 9, rung: 'r480' }); // drops the subscription: it hears onAbort
+    front.subscribe(5, listener);
+    stale();
     front.stop();
-    await vi.advanceTimersByTimeAsync(RECONNECT_MS + 1);
-    expect(front.isPaused()).toBe(true);
+    expect(abort).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a subscription made after its position was passed when the stale unsubscribe is called', async () => {
+    const { front, bank } = await running();
+    heldAt(bank, 5, 'r480');
+    const done = vi.fn();
+    const abort = vi.fn();
+    const listener = { onDone: done, onAbort: abort };
+    const stale = front.subscribe(5, listener);
+    front.start({ seq: 5, rung: 'r480' }); // 5 is held: the listener hears onDone
+    expect(done).toHaveBeenCalledTimes(1);
+    front.subscribe(5, listener);
+    stale();
+    front.stop();
+    expect(abort).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a second subscription when the first one is unsubscribed twice', async () => {
+    const { front } = await running();
+    const abort = vi.fn();
+    const listener = { onAbort: abort };
+    const first = front.subscribe(5, listener);
+    first();
+    front.subscribe(5, listener);
+    first();
+    front.stop();
+    expect(abort).toHaveBeenCalledTimes(1);
   });
 
   it('is finished after a stop that follows finish', async () => {

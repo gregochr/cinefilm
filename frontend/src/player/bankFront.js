@@ -155,7 +155,6 @@ export function createBankFront({
     const detached = [];
     for (const [seq, set] of [...listeners]) {
       if (!dropped(seq)) continue;
-      // Stryker disable next-line CallExpression: a dropped set is emptied by abortSubscribers straight after, and every reader treats a missing set and an empty one alike
       listeners.delete(seq);
       detached.push(set);
     }
@@ -429,10 +428,8 @@ export function createBankFront({
     let oldest = entries.length;
     while (oldest > 0 && held < WINDOW_S) {
       oldest -= 1;
-      // Stryker disable next-line AssignmentOperator,ArithmeticOperator: memory upkeep only: whatever is kept, window() scans from the newest and stops at WINDOW_S itself
       held += entries[oldest].w + entries[oldest].d;
     }
-    // Stryker disable next-line CallExpression: memory upkeep only: window() stops at WINDOW_S of wall time itself
     entries.splice(0, oldest);
   }
 
@@ -449,7 +446,6 @@ export function createBankFront({
       if (listeners.get(seq) !== set || !set.delete(l)) continue;
       l.onDone?.(bank.getSegment(seq));
     }
-    // Stryker disable next-line CallExpression: an emptied set left in the map reads like a missing one, and a listener that subscribes inside onDone reuses it
     if (set?.size === 0 && listeners.get(seq) === set) listeners.delete(seq);
   }
 
@@ -693,7 +689,6 @@ export function createBankFront({
       return () => {
         // A stale call (after onAbort, or a second one) changes nothing: the position may have new subscribers.
         if (!set.delete(listener) || set.size > 0 || listeners.get(seq) !== set) return;
-        // Stryker disable next-line CallExpression: an emptied set left in the map reads like a missing one
         listeners.delete(seq);
         if (seq === next) forced = false; // nobody waits: no more retries bypass the checks
       };
