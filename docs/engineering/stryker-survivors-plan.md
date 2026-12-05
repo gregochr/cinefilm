@@ -34,7 +34,12 @@ mutants survived. Of the 13,410 mutants detected, one is module-level.
    this sense: its body runs per test and stays counted; only the survivors the classifier finds are wrapped. The
    classifier (parse each survivor's location; a survivor whose enclosing function is the module, or which is
    itself a top-level arrow or literal, is module-level) is a small script in the PR's description, run once, not
-   kept. The proof: a narrowed Stryker run on the nine files shows those 253 as Ignored and no other count changed.
+   kept. A block covers every node Stryker enters after the comment until the `restore`, the table's own node
+   included, so two killed mutants must be kept out by where the comments sit: in `adminCopy.js` the `disable` goes
+   after the table's opening `{` (as the leading comment of its first property), so the whole table's `{}` mutant
+   (killed) stays counted; in `ladder.js` line 13 an inline `/* Stryker restore ArrowFunction */` goes just before
+   the body of `availableIn`, so the inner `(q) => …` arrow (killed) stays counted. The proof: a narrowed Stryker run
+   on the nine files shows those 253 as Ignored and no other count changed.
    After S0, the count is 14,803, 95% is 14,063, and **653 more must be detected**.
 2. **Tests that pin behaviour, never tests aimed at a mutant.** Each new assertion states something a caller or the
    owner relies on (the copy on the page, the request sent, the rung chosen, the result returned). A survivor that
@@ -65,8 +70,10 @@ mutants survived. Of the 13,410 mutants detected, one is module-level.
      `adminCopy.js` (2) (about 140).
 
    T1–T6 hold about 980 survivors. The reviewer's sample of 35 put the equivalents at about a third, so expect about
-   six in ten killed and most of the rest disabled with reasons: about 590 kills, and the disables shrink what is
-   needed (each one leaves the denominator). That reaches 95 with little to spare; decision 6 covers a shortfall.
+   six in ten killed and most of the rest disabled with reasons. The test is kills + 0.95 × disables ≥ 653 (a disable
+   leaves the denominator, so it is worth 0.95 of a kill): about 590 kills alone fall about 60 short, and about 325
+   disables bring it to about 900. So the margin rests on the disables being real; if the reviewers reject many,
+   decision 6 covers the shortfall.
 6. **Then measure.** After T1–T6 merge, dispatch the weekly run. If it is under 95, **T7** onwards take the next
    files from that run's list, largest first, until it passes. Issue #65 is closed after the first weekly run that
    passes.
@@ -96,3 +103,11 @@ draft's totals (1,133 survivors in T1–T6, about 890 short) were 1,095 and 894;
 the reviewer checks each); the `next-line` reach and the warning-only misspelling; T1, T2 and T5 did not in fact share
 test files. Checked and right: the disable syntax, disabled mutants counting as Ignored out of the denominator,
 literal-text tests fitting `test-standards.md`, the narrowed run fitting the rules on mutation runs, the line sizes.
+
+## Review (round 2, 2026-12-05)
+
+A second fresh reviewer, on the revised plan. Accepted: a `disable` block also covers the wrapping table's own node
+and nested arrows, which would have ignored two killed mutants (`adminCopy.js` the table's `{}`, `ladder.js` line 13's
+inner arrow), so S0 places the comments to keep them counted; the margin in decision 5 rests on the disables, not
+the kills (now said). Checked and right: every number (253 and its split, 14,803, 14,063, 653, the group totals), the
+directive mechanics, no unkillable survivor hidden in an import-time callback, no other killable mutant caught.
