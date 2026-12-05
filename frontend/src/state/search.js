@@ -22,11 +22,11 @@ function letterMask(word) {
 }
 
 /** How many of the term's letter-bits the word lacks: each needs at least one edit, so more than `limit` rules it out. */
-// Stryker disable next-line BlockStatement: the count only prunes (a count of 0 prunes nothing), so the matches found are the same
+// Stryker disable next-line BlockStatement: the count only prunes (no count, or 0, prunes nothing), so the matches found are the same
 function missingBits(termMask, wordMask) {
   let bits = termMask & ~wordMask;
   let count = 0;
-  // Stryker disable next-line ConditionalExpression: the count only prunes (a count of 0 prunes nothing), so the matches found are the same
+  // Stryker disable next-line ConditionalExpression: the count only prunes (no count, or 0, prunes nothing), so the matches found are the same
   while (bits) {
     bits &= bits - 1;
     // Stryker disable next-line UpdateOperator: a negative count prunes nothing, so the matches found are the same
@@ -48,7 +48,7 @@ export function normalise(s) {
   let text = '';
   const map = [];
   const ends = [];
-  // Stryker disable next-line BooleanLiteral: `gap` is read only once a character has been kept, and keeping one clears it
+  // Stryker disable next-line BooleanLiteral: before the first kept character, `gap` only decides `gapAt` (set again before it is read) and whether a mark stretches the letter before it (there is none yet)
   let gap = false;
   let gapAt = 0;
   let index = 0;

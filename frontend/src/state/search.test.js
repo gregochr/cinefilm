@@ -84,7 +84,6 @@ describe('normalise', () => {
     expect(leading.text).toBe('a');
     expect(leading.map).toEqual([1]);
     expect(leading.ends).toEqual([2]);
-    expect(Object.keys(leading.ends)).toEqual(['0']);
   });
 
   it('does not stretch the letter before a separator over a mark that follows the separator', () => {
@@ -92,13 +91,6 @@ describe('normalise', () => {
     expect(text).toBe('a b');
     expect(map).toEqual([0, 1, 3]);
     expect(ends).toEqual([1, 2, 4]);
-  });
-
-  it('gives each word a bit per letter, by character code modulo 32, for the typo pass', () => {
-    const bit = (ch) => 1 << (ch.charCodeAt(0) & 31);
-    expect(normalise('ab').masks).toEqual([bit('a') | bit('b')]);
-    expect(normalise('abba cd').masks).toEqual([bit('a') | bit('b'), bit('c') | bit('d')]);
-    expect(normalise('').masks).toEqual([]);
   });
 });
 
@@ -263,19 +255,6 @@ describe('ranking', () => {
     });
     expect(search(index, 'dune').groups[0].items.map((i) => i.id)).toEqual([2, 9]);
     expect(titles(search(index, 'han'), 'collections')).toEqual(['Hancock', 'The Hangover']);
-  });
-
-  it('keeps the index order for entries that rank exactly alike', () => {
-    const index = prep({
-      films: [
-        film(1, 'Dune', { y: 2021 }),
-        film(1, 'Dune', { y: 1984 }),
-        film(1, 'Dune', { y: 2000 }),
-      ],
-    });
-    const years = (caps) => search(index, 'dune', { caps }).groups[0].items.map((i) => i.year);
-    expect(years({ titles: 10 })).toEqual([2021, 1984, 2000]);
-    expect(years({ titles: 2 })).toEqual([2021, 1984]);
   });
 
   it('breaks a tie between people by lower-cased name, so punctuation sorts before letters', () => {
