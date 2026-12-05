@@ -24,7 +24,7 @@ const MAX_TEXT = 300;
 const MAX_DIRECTORS = 20;
 const MAX_POSTERS = 3;
 
-const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
+const isNumber = (v) => Number.isFinite(v);
 const isText = (v) => typeof v === 'string' && v.length <= MAX_TEXT;
 const texts = (v, max) => (Array.isArray(v) ? v.filter(isText).slice(0, max) : []);
 const ifNumber = (v) => (isNumber(v) ? v : undefined);
@@ -38,8 +38,9 @@ const without = (entry) =>
  * dropped; an optional field of the wrong type is left out. Nothing else (extra keys, other types) survives.
  */
 export function sanitizeRaw(raw) {
+  // Stryker disable next-line ArrayDeclaration: every caller filters the list on a numeric `id`, which no stand-in element has
   const list = (value) => (Array.isArray(value) ? value : []);
-  const section = raw && typeof raw === 'object' ? raw : {};
+  const section = raw ?? {};
   return {
     films: list(section.films)
       .filter((f) => f && isNumber(f.id) && isText(f.t))

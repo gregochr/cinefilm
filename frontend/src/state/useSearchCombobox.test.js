@@ -1,6 +1,9 @@
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { prepareIndex } from './searchIndex.js';
 import {
   INITIAL_COMBOBOX,
+  useSearchCombobox,
   announcement,
   comboboxReducer,
   filmCount,
@@ -168,5 +171,32 @@ describe('text helpers', () => {
     expect(announcement({ open: false, status: 'loading', result: { total: 0, query: '' } })).toBe(
       '',
     );
+  });
+});
+
+describe('useSearchCombobox', () => {
+  const index = prepareIndex({
+    films: [
+      { id: 1, t: 'Alien' },
+      { id: 2, t: 'Alpha' },
+      { id: 3, t: 'Heat' },
+    ],
+  });
+
+  it('searches as the query changes and numbers the rows under the given id prefix', () => {
+    const { result, rerender } = renderHook(({ prefix }) => useSearchCombobox(index, prefix), {
+      initialProps: { prefix: 'a' },
+    });
+    expect(result.current.rows).toEqual([]);
+
+    act(() => result.current.setQuery('al'));
+    expect(result.current.state).toEqual({ query: 'al', open: true, active: 0 });
+    expect(result.current.rows.map((r) => r.id)).toEqual(['a-titles-1', 'a-titles-2']);
+
+    act(() => result.current.setQuery('he'));
+    expect(result.current.rows.map((r) => r.id)).toEqual(['a-titles-3']);
+
+    rerender({ prefix: 'b' });
+    expect(result.current.rows.map((r) => r.id)).toEqual(['b-titles-3']);
   });
 });
