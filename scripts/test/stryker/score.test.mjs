@@ -1,8 +1,10 @@
 // Tests of scripts/stryker/score.mjs: run by scripts/test/stryker.test.sh with `node --test`.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
   countStatuses,
@@ -16,6 +18,7 @@ import {
   shardLine,
   summaryFiles,
 } from '../../stryker/score.mjs';
+import { assignment } from '../../stryker/shard.mjs';
 
 function mutant(status, extra = {}) {
   return {
@@ -186,5 +189,80 @@ test('loadShards reads each shard directory, and names a missing report, a bad o
     assert.equal(result.failures.length, 3);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The command itself, spawned: fixtures come from the real assignment of 2 shards and a temp reports directory.
+const SCORE = resolve(dirname(fileURLToPath(import.meta.url)), '../../stryker/score.mjs');
+
+function runScore(args, env = {}) {
+  const clean = { ...process.env };
+  delete clean.STRYKER_BREAK;
+  delete clean.GITHUB_STEP_SUMMARY;
+  return spawnSync(process.execPath, [SCORE, ...args], { encoding: 'utf8', timeout: 30000, env: { ...clean, ...env } });
+}
+
+// Writes shard `n`'s directory: a report holding exactly its owned files, each with two mutants of `status`.
+function writeShard(dir, shards, n, status, { complete = true } = {}) {
+  const base = join(dir, `stryker-report-${n}`);
+  mkdirSync(base, { recursive: true });
+  const files = Object.fromEntries(shards[n - 1].files.map((path) => [path, fileOf(status, status)]));
+  writeFileSync(join(base, 'stryker-incremental.json'), JSON.stringify(reportOf(files)));
+  if (complete) writeFileSync(join(base, 'complete'), '');
+}
+
+function withTemp(body) {
+  const dir = mkdtempSync(join(tmpdir(), 'score-main-'));
+  try {
+    return body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('the command with only shard 1 present exits 1 naming shard 2, and still writes the summary files', async () => {
+  const shards = await assignment(2);
+  withTemp((dir) => {
+    writeShard(dir, shards, 1, 'Killed');
+    const out = join(dir, 'summary.json');
+    const step = join(dir, 'step.md');
+    const result = runScore([dir, '2', out], { GITHUB_STEP_SUMMARY: step });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /shard 2 has no report/);
+    const summary = JSON.parse(readFileSync(out, 'utf8'));
+    assert.equal(summary.shards[1].report, false);
+    assert.equal(summary.shards[0].complete, true);
+    assert.match(readFileSync(step, 'utf8'), /### Stryker mutation testing[\s\S]*Shard 2: \*\*no report\*\*/);
+  });
+});
+
+test('the command with both shards complete and every mutant killed exits 0 at a floor of 95', async () => {
+  const shards = await assignment(2);
+  withTemp((dir) => {
+    writeShard(dir, shards, 1, 'Killed');
+    writeShard(dir, shards, 2, 'Killed');
+    const out = join(dir, 'summary.json');
+    const result = runScore([dir, '2', out], { STRYKER_BREAK: '95' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(readFileSync(out, 'utf8')).score, 100);
+  });
+});
+
+test('the command with both shards complete and every mutant surviving exits 1 naming the floor', async () => {
+  const shards = await assignment(2);
+  withTemp((dir) => {
+    writeShard(dir, shards, 1, 'Survived');
+    writeShard(dir, shards, 2, 'Survived');
+    const result = runScore([dir, '2', join(dir, 'summary.json')], { STRYKER_BREAK: '95' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /under the floor of 95%/);
+  });
+});
+
+test('the command exits 2 with a usage message on no arguments and on a shard count of 0', () => {
+  for (const args of [[], ['reports', '0']]) {
+    const result = runScore(args);
+    assert.equal(result.status, 2, `args ${JSON.stringify(args)}`);
+    assert.match(result.stderr, /usage: score\.mjs/);
   }
 });

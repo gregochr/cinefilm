@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       timeout-minutes:
-        description: Minutes each shard may run before Stryker is stopped and its partial report saved (15 proves the stop)
+        description: Minutes each shard may run before Stryker is stopped and its partial report saved (a whole number from 1 to 150; 15 proves the stop)
         type: number
         default: 150
 
@@ -72,6 +72,11 @@ jobs:
           TIMEOUT_MIN: ${{ inputs.timeout-minutes || '150' }}
         run: |
           set -uo pipefail
+          # The step's own limit is fixed at 160 minutes: a longer TIMEOUT_MIN would be killed before the SIGINT.
+          if ! [[ "$TIMEOUT_MIN" =~ ^[0-9]+$ ]] || [ "$TIMEOUT_MIN" -lt 1 ] || [ "$TIMEOUT_MIN" -gt 150 ]; then
+            echo "::error::timeout-minutes must be a whole number from 1 to 150, got '$TIMEOUT_MIN'"
+            exit 1
+          fi
           files=$(node ../scripts/stryker/shard.mjs "$SHARD" "$SHARDS") || exit 1
           # Stryker only warns when a --mutate entry matches nothing, so a missing file would vanish from the score.
           IFS=',' read -r -a paths <<< "$files"

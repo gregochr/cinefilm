@@ -159,9 +159,9 @@ code and report how many mutants the tests kill. Neither is a PR gate. Each has 
 | | Backend (PIT) | Frontend (Stryker) |
 |---|---|---|
 | Workflow | `pitest.yml`, Mondays 06:30 UTC | `stryker.yml`, Wednesdays 03:30 UTC |
-| Mutated | `gregochr.cinefilm.*` minus `config.*`, `seed.*`, `*Dtos*`, `*Controller`, `CineFilmApplication` | `src/player/*.js`, `src/api/*.js` (not `fixtureServer.js`), `src/state/*.js`, `src/components/placeholder.js`, `src/components/useSlashFocus.js` (not `fixtureServer.js` or `fixtureSearchIndex.js`) |
-| Tests that kill | Unit, MockMvc/`@WebMvcTest` and `ApiTestBase` (H2) tests; the Testcontainers `integration` package is excluded (same locally and in CI so scores compare) | The Vitest tests related to each mutated file (per-test coverage; the runner narrows the dry run with `related`), `pool: 'forks'`; the weekly run's 16 shards each run the whole suite once for their dry run |
-| Floor | `mutationThreshold` 98 in `backend/pom.xml` (98.19%, 1196 of 1218, after the Plex import) | `STRYKER_BREAK` 95 in `stryker.yml` (`thresholds.break`) |
+| Mutated | `gregochr.cinefilm.*` minus `config.*`, `seed.*`, `*Dtos*`, `*Controller`, `CineFilmApplication` | `src/player/*.js`, `src/api/*.js` (not `fixtureServer.js` or `fixtureSearchIndex.js`), `src/state/*.js`, `src/components/placeholder.js`, `src/components/useSlashFocus.js` |
+| Tests that kill | Unit, MockMvc/`@WebMvcTest` and `ApiTestBase` (H2) tests; the Testcontainers `integration` package is excluded (same locally and in CI so scores compare) | The Vitest tests related to each mutated file (per-test coverage; the runner narrows the dry run with `related`), `pool: 'forks'`; each shard's dry run runs only the tests related to its files |
+| Floor | `mutationThreshold` 98 in `backend/pom.xml` (98.19%, 1196 of 1218, after the Plex import) | `STRYKER_BREAK` 95 in `stryker.yml`'s `score` job (read by `scripts/stryker/score.mjs`; `thresholds.break` applies only when it is set for a local run) |
 | First measured (2026-11-08) | 96.25% (282 of 293 mutants killed) | 92.22% (498 of 540) |
 | After the first new tests | 97.95% (287 of 293) | 95.56% (516 of 540) |
 | Runtime | about 5 minutes on a laptop and on the runner | about 15,000 mutants: hours on a laptop in one process (the 10 minutes and 28 minutes of 2026-11-08 were 540 mutants); on the runner 16 shards of about 45 minutes each, plus install and a dry run |

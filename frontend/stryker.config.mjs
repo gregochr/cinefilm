@@ -1,7 +1,8 @@
 // Mutation testing for the non-JSX client logic (weekly, never a PR gate): .github/workflows/stryker.yml.
 // Run locally with `npm run test:mutation`. Notes and scores: docs/engineering/dev-and-testing.md.
 
-// The score floor. The weekly workflow sets STRYKER_BREAK; unset (the default, every local run) there is
+// The score floor. The weekly workflow's `score` job sets STRYKER_BREAK and scripts/stryker/score.mjs applies it to the summed shards;
+// `thresholds.break` below applies only when it is set for a local run. Unset (the default, every local run) there is
 // no floor, so exploring does not fail. Set but not a whole number 0-100, it throws, so a typo cannot
 // quietly switch the floor off.
 function breakFloor() {
