@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.subtitle.DownloadedFit.Choice;
 import gregochr.cinefilm.subtitle.DownloadedFit.Reference;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.TimingFit.Result;
 import gregochr.cinefilm.subtitle.TimingFit.Verdict;
 import java.util.ArrayList;
@@ -250,9 +251,9 @@ class DownloadedFitTest {
         List<Long> served = served(reference, 10, 10);
 
         Choice fitting = DownloadedFit.choose(served, List.of(new Reference(5012, "Other cut", 400, other),
-            new Reference(5013, "Right cut", 400, reference)));
+            new Reference(5013, "Right cut", 400, reference)), Facts.NONE);
         Choice tie = DownloadedFit.choose(served, List.of(new Reference(5014, "Copy", 400, reference),
-            new Reference(5013, "Right cut", 400, reference)));
+            new Reference(5013, "Right cut", 400, reference)), Facts.NONE);
 
         assertThat(fitting.reference().osFileId()).isEqualTo(5013L);
         assertThat(fitting.result().verdict()).isEqualTo(Verdict.ALIGNED);
@@ -266,10 +267,47 @@ class DownloadedFitTest {
         List<Long> filmTimeline = originals.stream().map(start -> start + 90_000).toList();
 
         Choice choice = DownloadedFit.choose(filmTimeline,
-            List.of(new Reference(5012, "Same timeline", 400, reference, originals)));
+            List.of(new Reference(5012, "Same timeline", 400, reference, originals)), Facts.NONE);
 
         assertThat(choice.result().verdict()).isEqualTo(Verdict.ALIGNED);
-        assertThat(DownloadedFit.choose(filmTimeline, List.of(new Reference(5012, "Same timeline", 400, reference)))
-            .result().verdict()).isNotEqualTo(Verdict.ALIGNED);
+        assertThat(DownloadedFit.choose(filmTimeline, List.of(new Reference(5012, "Same timeline", 400, reference)),
+            Facts.NONE).result().verdict()).isNotEqualTo(Verdict.ALIGNED);
+    }
+
+    /** The Equalizer 3: English, with Italian and Portuguese spoken, 109 minutes. */
+    private static final Facts EQUALIZER = new Facts(109 * 60_000L, "en", List.of("en", "it", "pt"));
+
+    @Test
+    void aForcedSizedFileOfThreeHundredFortyEightLinesIsNotFullAgainstAReferenceOfSixHundredLinesGivenTheFilmsFacts() {
+        List<Long> reference = irregular(600);
+        List<Long> served = reference.subList(0, 348);
+        Reference ref = new Reference(5012, "Taken.2008.BluRay", 600, reference);
+
+        Result withFacts = DownloadedFit.judge(TimingFit.fit(served, reference), ref, EQUALIZER);
+        Result withNone = DownloadedFit.judge(TimingFit.fit(served, reference), ref, Facts.NONE);
+
+        assertAligned(withFacts);
+        assertFull(withNone);
+        assertThat(DownloadedFit.judge(TimingFit.fit(served, reference), ref).reasons()).containsExactly(FULL);
+    }
+
+    @Test
+    void aFileTooDenseToBeForcedSizedIsStillFullGivenTheFilmsFacts() {
+        List<Long> reference = irregular(600);
+        // 600 lines in 109 minutes is 5.5 a minute: over the 4.5 limit, so it is full subtitles.
+        Reference ref = new Reference(5012, "Taken.2008.BluRay", 600, reference);
+
+        assertFull(DownloadedFit.judge(TimingFit.fit(reference, reference), ref, EQUALIZER));
+    }
+
+    @Test
+    void chooseFitsAForcedSizedFileOfThreeHundredFortyEightLinesToASixHundredReferenceOnlyGivenFacts() {
+        List<Long> reference = irregular(600);
+        List<Long> served = reference.subList(0, 348);
+        List<Reference> references = List.of(new Reference(5012, "Taken.2008.BluRay", 600, reference));
+
+        assertThat(DownloadedFit.choose(served, references, EQUALIZER).result().verdict()).isEqualTo(Verdict.ALIGNED);
+        assertThat(DownloadedFit.choose(served, references, Facts.NONE).result().verdict())
+            .isEqualTo(Verdict.CHECK);
     }
 }

@@ -138,7 +138,8 @@ class ForcedAlignmentSourceIntegrationTest extends IntegrationTestBase {
         FitJob job = timing.fitJobs(filmId).get(0);
         assertThat(job.osReferences()).hasSize(1);
         assertThat(job.referenceKey()).endsWith("|os" + DownloadedFit.RULES_VERSION + ":" + IMDB + ":5012");
-        DownloadedFit.Choice best = DownloadedFit.choose(job.servedStarts(), job.osReferences());
+        DownloadedFit.Choice best = DownloadedFit.choose(job.servedStarts(), job.osReferences(),
+            job.facts());
 
         SaveOutcome outcome = timing.save(job, best.result(), best.reference().osFileId(), NOW.plusSeconds(60));
         entityManager.flush();

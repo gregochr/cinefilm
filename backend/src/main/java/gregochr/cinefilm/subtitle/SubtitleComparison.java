@@ -1,5 +1,6 @@
 package gregochr.cinefilm.subtitle;
 
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -28,6 +29,9 @@ import java.util.Map;
  * sometimes wrong). The served file cannot be judged complete against it, so only the timing of its lines is checked
  * (a subset check): {@link Verdict#AGREES} when at least 70% of the served cues have a reference start within 2 seconds
  * at the best offset and that offset is at most 10 seconds either way. All shares are compared in whole numbers.
+ *
+ * <p>"At least {@value #FULL_LINES}" holds only when the file is not forced-sized for the film (a long forced file of
+ * an English film with foreign scenes, {@link ForcedSized}); with {@link Facts#NONE} it is exactly that.
  */
 public final class SubtitleComparison {
 
@@ -98,10 +102,28 @@ public final class SubtitleComparison {
      * @return the result
      */
     public static Result compare(List<SubtitleCue> served, List<SubtitleCue> reference) {
-        return compare(served, reference, MAX_CANDIDATES);
+        return compare(served, reference, Facts.NONE);
+    }
+
+    /**
+     * Compares the served cues with OpenSubtitles' cues, treating a file of {@value #FULL_LINES} lines or more as full
+     * subtitles only when it is not forced-sized for the film ({@link ForcedSized}).
+     *
+     * @param served the cues playback serves for the edition, on the edition's timeline
+     * @param reference OpenSubtitles' cues, on the whole film's timeline
+     * @param facts the film's facts ({@link Facts#NONE} when unknown: 300 lines or more is full)
+     * @return the result
+     */
+    public static Result compare(List<SubtitleCue> served, List<SubtitleCue> reference, Facts facts) {
+        return compare(served, reference, facts, MAX_CANDIDATES);
     }
 
     static Result compare(List<SubtitleCue> served, List<SubtitleCue> reference, int maxCandidates) {
+        return compare(served, reference, Facts.NONE, maxCandidates);
+    }
+
+    private static Result compare(List<SubtitleCue> served, List<SubtitleCue> reference, Facts facts,
+                                  int maxCandidates) {
         int servedCount = served.size();
         int referenceCount = reference.size();
         if (referenceCount == 0) {
@@ -112,7 +134,7 @@ public final class SubtitleComparison {
         long[] r = starts(reference);
         Score best = servedCount == 0 ? new Score(0, 0, 0) : best(s, r, maxCandidates);
         double share = servedCount == 0 ? 0.0 : (double) best.matched() / servedCount;
-        boolean full = referenceCount >= FULL_LINES;
+        boolean full = !ForcedSized.isForcedSized(referenceCount, facts);
         long offset = best.offsetMs();
         List<String> reasons = new ArrayList<>();
         Verdict verdict;
@@ -134,7 +156,7 @@ public final class SubtitleComparison {
             }
             if (servedCount > referenceCount * 2L) {
                 reasons.add("This file has " + servedCount + " lines, OpenSubtitles has " + referenceCount
-                    + (servedCount >= FULL_LINES ? ": probably full subtitles, not forced" : ""));
+                    + (!ForcedSized.isForcedSized(servedCount, facts) ? ": probably full subtitles, not forced" : ""));
             }
             verdict = reasons.isEmpty() ? Verdict.AGREES : Verdict.CHECK;
         }

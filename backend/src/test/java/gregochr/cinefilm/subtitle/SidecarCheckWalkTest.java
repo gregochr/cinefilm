@@ -22,6 +22,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesDownload;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReferenceRepository;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Result;
 import gregochr.cinefilm.subtitle.SubtitleComparison.Verdict;
 import java.time.Instant;
@@ -281,6 +282,82 @@ class SidecarCheckWalkTest {
         assertThat(result.reasons()).contains("This file has 400 lines, OpenSubtitles has 43: probably full "
             + "subtitles, not forced");
         verify(references, never()).findByFilmIdAndImdbIdAndOsFileId(FILM, IMDB, 5012);
+    }
+
+    /** The Godfather Part II: English with Italian spoken, 195 minutes. */
+    private static final Facts GODFATHER = new Facts(195 * 60_000L, "en", List.of("en", "it"));
+    /** English with Italian spoken, 120 minutes: a file of up to 540 lines is forced-sized. */
+    private static final Facts FOREIGN_SCENES = new Facts(120 * 60_000L, "en", List.of("en", "it"));
+
+    private static DueCheck dueWithFacts(List<SubtitleCue> served, Facts facts, long... fileIds) {
+        List<OpenSubtitlesResult> candidates = new ArrayList<>();
+        for (long fileId : fileIds) {
+            candidates.add(candidate(fileId));
+        }
+        return new DueCheck(FILM, EDITION, IMDB, "Original", candidates, Set.of(), "v10", false, served, null, null,
+            null, facts);
+    }
+
+    @Test
+    void aForcedSizedSiblingOfThreeHundredLinesIsNotAFullReferenceForTheOwnersFileGivenTheFilmsFacts() {
+        // 312 served lines against the stored sibling of 308: both are the film's forced file, neither is full.
+        DueCheck due = dueWithFacts(cues(10_000, 312), GODFATHER, 5011);
+        OpenSubtitlesReference sibling = stored(8, 5011, cues(10_000, 308));
+        storedIs(sibling);
+        savingEverything();
+
+        run(due);
+
+        Result result = savedResult(due, sibling);
+        assertThat(result.verdict()).isEqualTo(Verdict.AGREES);
+        assertThat(result.fullReference()).isFalse();
+        assertThat(result.reasons()).isEmpty();
+    }
+
+    @Test
+    void theSameSiblingIsAFullReferenceWhenNothingIsKnownOfTheFilm() {
+        DueCheck due = dueWithFacts(cues(10_000, 312), Facts.NONE, 5011);
+        OpenSubtitlesReference sibling = stored(8, 5011, cues(10_000, 308));
+        storedIs(sibling);
+        savingEverything();
+
+        run(due);
+
+        assertThat(savedResult(due, sibling).fullReference()).isTrue();
+    }
+
+    @Test
+    void aLongServedFileThatTheFilmsFactsMakeForcedSizedIsWalkedPastAShortReferenceItDoesNotMatch() {
+        // 400 lines in 120 minutes: forced-sized, so a short reference it does not line up with is another cut and
+        // the walk tries the next candidate. Each of compare, moveOn and reasons has to carry the facts to show this.
+        DueCheck due = dueWithFacts(cues(10_000, 400), FOREIGN_SCENES, 5011, 5012);
+        OpenSubtitlesReference first = stored(8, 5011, cues(2_000_000, 43));
+        OpenSubtitlesReference second = stored(9, 5012, cues(10_000, 43));
+        storedIs(first);
+        storedIs(second);
+        savingEverything();
+
+        run(due);
+
+        verify(references).findByFilmIdAndImdbIdAndOsFileId(FILM, IMDB, 5012);
+        Result result = savedResult(due, first);
+        assertThat(result.reasons()).contains("Tried 2 OpenSubtitles files; they look like a different cut",
+            "This file has 400 lines, OpenSubtitles has 43")
+            .doesNotContain("This file has 400 lines, OpenSubtitles has 43: probably full subtitles, not forced");
+    }
+
+    @Test
+    void theSameLongServedFileStopsAtTheFirstShortReferenceWhenNothingIsKnownOfTheFilm() {
+        DueCheck due = dueWithFacts(cues(10_000, 400), Facts.NONE, 5011, 5012);
+        OpenSubtitlesReference first = stored(8, 5011, cues(2_000_000, 43));
+        storedIs(first);
+        savingEverything();
+
+        run(due);
+
+        verify(references, never()).findByFilmIdAndImdbIdAndOsFileId(FILM, IMDB, 5012);
+        assertThat(savedResult(due, first).reasons()).contains("This file has 400 lines, OpenSubtitles has 43: "
+            + "probably full subtitles, not forced");
     }
 
     @Test

@@ -134,6 +134,20 @@ class DownloadPlanTest {
     }
 
     @Test
+    void aLongOwnersFileThatTheFilmsFactsMakeForcedSizedIsComparedAsForcedSoAReferenceItDoesNotMatchIsAnotherCut() {
+        // 400 lines in 120 minutes is 3.3 a minute: forced-sized for an English film with Italian scenes. With no
+        // facts it is full subtitles, which are never another cut of a short reference, so the walk would promote it.
+        List<SubtitleCue> longFile = spaced(400, 7_500);
+        OpenSubtitlesReference shortReference = reference(5001, spaced(100, 100_000));
+        Facts foreignScenes = new Facts(120 * 60_000L, "en", List.of("en", "it"));
+
+        assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(shortReference), Set.of(5001L),
+            Set.of(), longFile, () -> null, Facts.NONE)).containsSame(shortReference);
+        assertThat(DownloadPlan.promotion(List.of(result(5001)), 5001L, stored(shortReference), Set.of(5001L),
+            Set.of(), longFile, () -> null, foreignScenes)).isEmpty();
+    }
+
+    @Test
     void aRetimedReferenceOfUnknownRateAgainstTheOwnersFileOnAnUnknownFilmRateIsNotPromoted() {
         OpenSubtitlesReference retimed = reference(5001, SERVED);
         retimed.setRetimedBy(0.959);

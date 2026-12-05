@@ -13,6 +13,7 @@ import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReferenceRepository;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReferenceRepository.ReferenceFacts;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesResult;
+import gregochr.cinefilm.subtitle.ForcedSized.Facts;
 import gregochr.cinefilm.subtitle.SidecarPrecedence.Pick;
 import gregochr.cinefilm.subtitle.SidecarPrecedence.Slot;
 import gregochr.cinefilm.subtitle.SubtitleDtos.AlignmentDto;
@@ -92,10 +93,20 @@ public class SidecarTimingService {
      *     fit keeps the best, see {@link DownloadedFit#choose}); empty for a fit to the film's own track
      * @param referenceVersions the {@code cuesVersion} each of those files had when read, by OpenSubtitles file id: a
      *     save drops the fit when a file's cues have changed since ({@link ReferenceRetimeService})
+     * @param facts the film's facts for the forced-sized test ({@link Facts#NONE} when not given)
      */
     public record FitJob(Long filmId, Long sidecarId, String identity, String referenceKey, List<Long> servedStarts,
                          List<Long> referenceStarts, String noReference,
-                         List<DownloadedFit.Reference> osReferences, Map<Long, Integer> referenceVersions) {
+                         List<DownloadedFit.Reference> osReferences, Map<Long, Integer> referenceVersions,
+                         Facts facts) {
+
+        /** A fit to stored OpenSubtitles files with no facts about the film. */
+        public FitJob(Long filmId, Long sidecarId, String identity, String referenceKey, List<Long> servedStarts,
+                      List<Long> referenceStarts, String noReference, List<DownloadedFit.Reference> osReferences,
+                      Map<Long, Integer> referenceVersions) {
+            this(filmId, sidecarId, identity, referenceKey, servedStarts, referenceStarts, noReference, osReferences,
+                referenceVersions, Facts.NONE);
+        }
 
         /** A fit to stored OpenSubtitles files whose cue versions are not guarded. */
         public FitJob(Long filmId, Long sidecarId, String identity, String referenceKey, List<Long> servedStarts,
@@ -336,14 +347,16 @@ public class SidecarTimingService {
      */
     @Transactional(readOnly = true)
     public List<FitJob> fitJobs(Long filmId) {
-        List<Served> served = served(Set.of(filmId));
+        List<Edition> filmEditions = editions.findWithFilesByFilmIdIn(Set.of(filmId));
+        List<Served> served = servedOf(filmEditions);
+        Facts facts = factsOf(filmEditions);
         Map<Long, EmbeddedCueStarts> reads = reads(served);
         Map<Long, ForcedSubtitleAlignment> fits = fits(served);
         Map<Long, OsRefs> os = osRefs(served, reads);
         List<FitJob> jobs = new ArrayList<>();
         for (Served s : served) {
             if (state(s, reads, os, fits.get(s.sidecar().getId())) == State.NEEDS_FIT) {
-                FitJob job = job(filmId, s, reads, os);
+                FitJob job = job(filmId, s, reads, os, facts);
                 if (job != null) {
                     jobs.add(job);
                 }
@@ -358,7 +371,7 @@ public class SidecarTimingService {
      * be fitted instead of the sidecar's stored ones. The same texts and starts as before while nothing is retimed.
      */
     private DownloadedFits downloadedFits(Served s, List<ReferenceFacts> downloaded,
-                                           Map<Long, OpenSubtitlesReference> texts) {
+                                           Map<Long, OpenSubtitlesReference> texts, Facts facts) {
         SubtitleSidecar sidecar = s.sidecar();
         RateComparison.Side served = RateComparison.Side.of(sidecar);
         List<DownloadedFit.Reference> fitTo = new ArrayList<>();
@@ -382,7 +395,7 @@ public class SidecarTimingService {
                     return rate;
                 }, SrtParser.cues(sidecar.getCuesText()), RateComparison.originalOf(served),
                 SrtParser.cues(reference.getCuesText()), RateComparison.originalOf(referenceSide),
-                (x, y) -> DownloadedFit.judge(TimingFit.fit(starts(x), starts(y)), judging),
+                (x, y) -> DownloadedFit.judge(TimingFit.fit(starts(x), starts(y)), judging, facts),
                 r -> TimingFit.Verdict.CHECK.equals(r.verdict()), r -> TimingFit.Verdict.ALIGNED.equals(r.verdict()));
             if (!judged.hasVerdict()) {
                 LOG.info("Timing of subtitle {} against OpenSubtitles file {}: no verdict, {} (reference {})",
@@ -424,6 +437,15 @@ public class SidecarTimingService {
             : filmRates.forFile(sidecar.getMediaFileId());
     }
 
+    /** The film's facts for the forced-sized test: its stored languages and its longest of the editions given. */
+    private static Facts factsOf(List<Edition> filmEditions) {
+        if (filmEditions.isEmpty()) {
+            return Facts.NONE;
+        }
+        Film film = filmEditions.get(0).getFilm();
+        return Facts.of(film.getOriginalLanguage(), film.getSpokenLanguages(), filmEditions);
+    }
+
     /**
      * The fit to make for a sidecar, or null when there is nothing to save yet: every file was left out for want of the
      * film's rate, which the sidecar takes as its own (an owner's file, or a download that fits as it is). Nothing is
@@ -431,7 +453,8 @@ public class SidecarTimingService {
      * the rate, so a saved "no file" would be current for good). When the files are the cause (one states no rate)
      * indexing changes nothing, so the "no file" is saved, with the reason; so is a rate conflict.
      */
-    private FitJob job(Long filmId, Served s, Map<Long, EmbeddedCueStarts> reads, Map<Long, OsRefs> os) {
+    private FitJob job(Long filmId, Served s, Map<Long, EmbeddedCueStarts> reads, Map<Long, OsRefs> os,
+                       Facts facts) {
         SubtitleSidecar sidecar = s.sidecar();
         List<Long> starts = SrtParser.cues(sidecar.getCuesText()).stream().map(SubtitleCue::startMs).toList();
         List<ReferenceFacts> downloaded = downloadedFor(s, os);
@@ -441,7 +464,7 @@ public class SidecarTimingService {
             Map<Long, OpenSubtitlesReference> texts = new HashMap<>();
             references.findAllById(downloaded.stream().map(ReferenceFacts::id).toList())
                 .forEach(r -> texts.put(r.getOsFileId(), r));
-            DownloadedFits fits = downloadedFits(s, downloaded, texts);
+            DownloadedFits fits = downloadedFits(s, downloaded, texts, facts);
             List<DownloadedFit.Reference> fitTo = fits.references();
             if (fitTo.isEmpty()) {
                 String reason = RATE_CONFLICT_VERDICT;
@@ -456,7 +479,7 @@ public class SidecarTimingService {
                     List.copyOf(starts), List.of(), reason);
             }
             return new FitJob(filmId, sidecar.getId(), TimingKeys.identity(sidecar), referenceKey(s, reads, os),
-                List.copyOf(starts), List.of(), null, fitTo, versions(texts));
+                List.copyOf(starts), List.of(), null, fitTo, versions(texts), facts);
         }
         TimingKeys.EmbeddedReference embedded = TimingKeys.embeddedReference(s.edition(), sidecar, reads);
         return new FitJob(filmId, sidecar.getId(), TimingKeys.identity(sidecar),
@@ -818,7 +841,11 @@ public class SidecarTimingService {
         if (filmIds.isEmpty()) {
             return List.of();
         }
-        List<Edition> found = editions.findWithFilesByFilmIdIn(filmIds);
+        return servedOf(editions.findWithFilesByFilmIdIn(filmIds));
+    }
+
+    /** The sidecars playback serves for these editions (already loaded with their files). */
+    private List<Served> servedOf(List<Edition> found) {
         List<Long> allIds = found.stream().flatMap(e -> partIds(e).stream()).toList();
         if (allIds.isEmpty()) {
             return List.of();

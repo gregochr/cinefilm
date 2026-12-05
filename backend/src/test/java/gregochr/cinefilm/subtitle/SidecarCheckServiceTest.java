@@ -91,7 +91,8 @@ class SidecarCheckServiceTest extends SubtitleTestBase {
         assertThat(due).isEqualTo(new DueCheck(film.getId(), film.getEditions().get(0).getId(), "tt0936501",
             "Original", List.of(result(5011, "Taken.2008.BluRay", 1)), Set.of(), "p" + fileId(film, 1) + "|"
             + row.getId() + "@0/0/" + ForcedSubtitleServedTest.fingerprint(CUES), false,
-            List.of(new SubtitleCue(10_000, 12_000, "Hello"), new SubtitleCue(20_000, 22_500, "World"))));
+            List.of(new SubtitleCue(10_000, 12_000, "Hello"), new SubtitleCue(20_000, 22_500, "World")), null, null,
+            null, new ForcedSized.Facts(film.getEditions().get(0).getRuntimeMs(), null, List.of())));
     }
 
     @Test

@@ -220,6 +220,49 @@ class SidecarTimingServiceDownloadedUnitTest {
         verifyNoInteractions(filmRates);
     }
 
+    @Test
+    void aFitToStoredFilesCarriesTheFilmsFactsFromItsLanguagesAndItsEditionsRuntime() {
+        edition.getFilm().setOriginalLanguage("en");
+        edition.getFilm().setSpokenLanguages("en,it");
+
+        FitJob job = jobsAgainst(reference(5012, 300, IMDB)).get(0);
+
+        assertThat(job.facts()).isEqualTo(new ForcedSized.Facts(90 * MIN, "en", List.of("en", "it")));
+    }
+
+    @Test
+    void aRetimedForcedSizedDownloadOfThreeHundredFortyEightLinesIsJudgedWithTheFilmsFactsSoItsRateConflictShows() {
+        // English with Italian spoken, 90 minutes: 348 lines (3.9 a minute) is forced-sized. The reference has 600
+        // lines at 25 fps; the download was retimed from 23.976, so its cues on the film's timeline have drifted and
+        // do not fit, while its original cues do: a rate conflict, which is only seen when the fit is not "full".
+        edition.getFilm().setOriginalLanguage("en");
+        edition.getFilm().setSpokenLanguages("en,it");
+        retimed();
+        OpenSubtitlesReference raw = reference(5012, 600, IMDB);
+        raw.setTimedFps(25.0);
+        raw.setLastCueEndMs(85 * MIN);
+        List<SubtitleCue> original = SrtParser.cues(raw.getCuesText()).subList(0, 348);
+        sidecar.setOriginalCuesText(SrtParser.format(original));
+        sidecar.setCuesText(SrtParser.format(original.stream()
+            .map(c -> new SubtitleCue(Math.round(c.startMs() * 0.959), Math.round(c.startMs() * 0.959) + 1_000, "x"))
+            .toList()));
+        sidecar.setCueCount(348);
+
+        List<FitJob> jobs = jobsAgainst(raw);
+
+        assertThat(jobs).singleElement().satisfies(job -> {
+            assertThat(job.osReferences()).isEmpty();
+            assertThat(job.noReference()).isEqualTo(SidecarTimingService.RATE_CONFLICT_VERDICT);
+        });
+    }
+
+    @Test
+    void aFilmWithNoEditionsHasNothingToFitAndNoFacts() {
+        when(editions.findWithFilesByFilmIdIn(Set.of(1L))).thenReturn(List.of());
+
+        assertThat(service.fitJobs(1L)).isEmpty();
+    }
+
     /** The served sidecar is a download of 23.976 that was retimed; its original cues start 90 s later. */
     private void retimed() {
         retimed(true);
