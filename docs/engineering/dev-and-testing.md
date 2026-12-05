@@ -159,20 +159,21 @@ code and report how many mutants the tests kill. Neither is a PR gate. Each has 
 | | Backend (PIT) | Frontend (Stryker) |
 |---|---|---|
 | Workflow | `pitest.yml`, Mondays 06:30 UTC | `stryker.yml`, Wednesdays 03:30 UTC |
-| Mutated | `gregochr.cinefilm.*` minus `config.*`, `seed.*`, `*Dtos*`, `*Controller`, `CineFilmApplication` | `src/player/*.js`, `src/api/*.js` (not `fixtureServer.js`), `src/state/*.js`, `src/components/placeholder.js`, `src/components/useSlashFocus.js` |
-| Tests that kill | Unit, MockMvc/`@WebMvcTest` and `ApiTestBase` (H2) tests; the Testcontainers `integration` package is excluded (same locally and in CI so scores compare) | The whole Vitest suite (per-test coverage), `pool: 'forks'` |
+| Mutated | `gregochr.cinefilm.*` minus `config.*`, `seed.*`, `*Dtos*`, `*Controller`, `CineFilmApplication` | `src/player/*.js`, `src/api/*.js` (not `fixtureServer.js`), `src/state/*.js`, `src/components/placeholder.js`, `src/components/useSlashFocus.js` (not `fixtureServer.js` or `fixtureSearchIndex.js`) |
+| Tests that kill | Unit, MockMvc/`@WebMvcTest` and `ApiTestBase` (H2) tests; the Testcontainers `integration` package is excluded (same locally and in CI so scores compare) | The Vitest tests related to each mutated file (per-test coverage; the runner narrows the dry run with `related`), `pool: 'forks'`; the weekly run's 16 shards each run the whole suite once for their dry run |
 | Floor | `mutationThreshold` 98 in `backend/pom.xml` (98.19%, 1196 of 1218, after the Plex import) | `STRYKER_BREAK` 95 in `stryker.yml` (`thresholds.break`) |
 | First measured (2026-11-08) | 96.25% (282 of 293 mutants killed) | 92.22% (498 of 540) |
 | After the first new tests | 97.95% (287 of 293) | 95.56% (516 of 540) |
-| Runtime (one job, no shards) | about 5 minutes on a laptop and on the runner | about 10 minutes on a laptop, 28 minutes on the runner (3-minute dry run, then mutants) |
+| Runtime | about 5 minutes on a laptop and on the runner | about 15,000 mutants: hours on a laptop in one process (the 10 minutes and 28 minutes of 2026-11-08 were 540 mutants); on the runner 16 shards of about 45 minutes each, plus install and a dry run |
 | First runner run (2026-11-08) | 97.95%, same as local | 96.30% (4 mutants time out on the runner and count as killed, so the score varies a little with load; the floor has room) |
-| Report artifact | `pitest-report` (`pit-reports/`) | `stryker-report` (`mutation.html`) and `stryker-incremental` |
+| Report artifact | `pitest-report` (`pit-reports/`) | `stryker-report-<shard>` (`stryker-incremental.json`, the shard's report, `mutation.html`, and `complete` when the shard finished) and `stryker-summary` (`stryker-summary.json`: every mutant with status, location, mutator and duration, no test ids) |
 
 Run them locally (neither needs Docker):
 
 ```bash
 cd backend && ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage    # report: backend/target/pit-reports/index.html
-cd frontend && npm run test:mutation                                          # report: frontend/reports/mutation/mutation.html
+cd frontend && npm run test:mutation                                          # everything in one process: hours; report: frontend/reports/mutation/mutation.html
+cd frontend && npx stryker run --mutate "$(node ../scripts/stryker/shard.mjs 3 16)"   # one of the weekly run's 16 shards
 ```
 
 Rules:
@@ -205,10 +206,15 @@ Rules:
 - **The dry run has a limit of its own**: `dryRunTimeoutMinutes` is 15 in `stryker.config.mjs` (Stryker's default is 5). The
   initial test run took 1 minute 27 seconds for 938 tests on the runner on 2026-11-10 and takes 3.5 to 5 minutes for
   1,500 on a loaded laptop; "Initial test run timed out" means the machine is too busy or the suite has outgrown it.
-- **Stryker's incremental file** (`reports/stryker-incremental.json`) lets a run re-test only what changed. It cannot
-  see changes to `setup.js`, `vite.config.js` or dependencies, so the workflow forces a full run on the first
-  scheduled run of each month; force one yourself with `npx stryker run --force`. The workflow keeps the file as an
-  artifact between runs (not `actions/cache`, which evicts after 7 days).
+- **The weekly run is 16 shards and carries no state between runs.** `scripts/stryker/shard.mjs <shard> <count>`
+  expands the `mutate` list of `stryker.config.mjs` and deals the files by size (largest first, to the shard with the
+  fewest bytes); `scripts/stryker/score.mjs` adds the shards' reports up. Stryker's incremental file is written only at
+  the end of a run or on SIGINT, so each shard runs under `timeout -s INT` (150 minutes; the dispatch input
+  `timeout-minutes` changes it) and `incremental: true` stays so that the stop leaves the mutants tested so far. A
+  shard that did not finish has no `complete` marker: the score job names it and fails. Incremental files cannot be
+  merged across shards (test ids are numbered per report). Locally `reports/stryker-incremental.json` is reused as
+  before; force a full local run with `--force`. Only plain globs and `!` entries belong in `mutate`: the shard script
+  expands them with `fs.globSync`, which must agree with Stryker's own matcher.
 - **`@stryker-mutator/core` and `vitest-runner` are pinned to the same exact version**; Dependabot bumps them as one
   `stryker` group.
 - **PIT's mutators are the defaults; Stryker excludes `StringLiteral` and ignores static mutants** (module-level
@@ -681,13 +687,16 @@ remove the entry once a fix ships, and never extend a date without asking the ow
 
 A reusable workflow (`workflow_call`, input `workflow-name`) that opens one `ci-failure` issue per failing
 unattended workflow and comments on it for later failures. `pitest.yml` and `stryker.yml` call it from a final
-`notify-failure` job that runs when the mutation job fails or is cancelled (a timeout ends as `cancelled`).
+`notify-failure` job that runs when the mutation job fails or is cancelled (a timeout ends as `cancelled`); for `stryker.yml` that is any `shard` or the `score` job.
 
 ### `pitest.yml` and `stryker.yml` — weekly mutation testing
 
-Scheduled (Monday 06:30 UTC and Wednesday 03:30 UTC) and `workflow_dispatch`; one job each, on `ubuntu-latest`. They
-do not call `ci.yml` and are not PR gates. Each writes its score to the run summary and uploads its HTML report. See
-"Mutation testing" above.
+Scheduled (Monday 06:30 UTC and Wednesday 03:30 UTC) and `workflow_dispatch`, on `ubuntu-latest`. They do not call
+`ci.yml` and are not PR gates. `pitest.yml` is one job. `stryker.yml` is a `shard` job in a 16-way matrix (each shard
+mutates its own files and uploads `stryker-report-<n>`) and a `score` job that downloads the reports, writes the score
+and a line per shard to the run summary, uploads `stryker-summary` and fails on a missing or unfinished shard or a score
+under the floor. A dispatch with `timeout-minutes: 15` proves the stop-and-save path (it ends red on purpose). See
+"Mutation testing" above and `stryker-shards-plan.md`.
 
 ### `dependabot-auto-merge.yml` — Dependabot auto-merge
 
