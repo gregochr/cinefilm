@@ -32,15 +32,21 @@ without either. Every artifact since 11 Nov is the 11 Nov file passed along unch
    `fs.globSync`, the `!` entries stripped of their `!` and passed as the `exclude` option (a `!` pattern in the
    pattern list is not honoured), on Node 24 (the job moves from 22 to the frontend CI job's version), sorts the files by size in bytes, largest first, ties by path, and deals them greedily to
    the shard with the fewest bytes so far (ties to the lowest number). It prints the shard's files comma-separated for
-   `--mutate`. Every file is in exactly one shard. More shards than files is an error (exit 2), never an empty shard.
+   `--mutate`. Every file is in exactly one shard. Known gap: nothing proves `fs.globSync` picks the same files as
+   Stryker's own matcher; with today's plain globs they agree, and the score job's per-shard file counts show a gap. More shards than files is an error (exit 2), never an empty shard.
    A file bigger than a share gets a shard of its own: `hlsjsEngine.js` is 68.8 KB, about 1.5 shares of 47 KB at 16,
-   so about 65 minutes of mutants. Files are never split by line range: Stryker mutates only nodes wholly inside a
+   so perhaps 65 minutes of mutants: a guess, because bytes are a weak proxy (Stryker's own progress weighs each
+   mutant by its covering tests' time: on 4 Dec, 31% of the mutants were 12% of the work; `adminCopy.js`, the second
+   largest file, is mostly strings, which are not mutated). Files are never split by line range: Stryker mutates only nodes wholly inside a
    range (`locationIncluded` in the instrumenter's `babel-transformer.js`), so a node across the cut, such as a
    function body, would be mutated by neither shard and drop out of the score unseen. Time (decision 3) covers the big
    file instead.
 3. **Stryker stops itself before the limit, and leaves what it tested.** The step runs
-   `timeout -s INT 150m ./node_modules/.bin/stryker run --mutate "$files"` (not `npx`, so nothing sits between
-   `timeout` and node), in a 160-minute step of a 170-minute job: GitHub allows 360, and the old 80 was this
+   `timeout --foreground -s INT -k 5m "${TIMEOUT_MIN}m" ./node_modules/.bin/stryker run --mutate "$files"
+   --incrementalFile <per-shard path>` (not `npx`, so nothing sits between `timeout` and node; `--foreground` so only
+   Stryker gets the signal, once: a second SIGINT makes it exit at once without writing, and a signal to the whole
+   group kills its workers mid-write; `-k 5m` kills it if the write hangs). `TIMEOUT_MIN` is 150, or the dispatch
+   input `timeout-minutes` (see Proof). It runs in a 160-minute step of a 170-minute job: GitHub allows 360, and the old 80 was this
    workflow's own choice. On SIGINT Stryker writes nothing but its incremental file
    (`mutation-test-report-helper.js`, the unexpected-exit handler; the JSON reporter runs only on a finished run), so
    `incremental: true` stays, with `incrementalFile` a fresh per-shard path that is never downloaded: with no previous
@@ -64,7 +70,9 @@ without either. Every artifact since 11 Nov is the 11 Nov file passed along unch
    - It fails (exit 1) when a shard has no report or no `complete` marker (named; a partial report's counts still
      show), or the score is under `STRYKER_BREAK` (95, unchanged). A file with no mutants is simply absent from the
      reports; it is not an error.
-   - It uploads the merged report as `stryker-report` (`if: always()`); the HTML report stays per shard.
+   - It uploads `stryker-summary.json` (`if: always()`): each file's mutants with status, location, mutator and
+     duration, and no `testFiles`, `killedBy` or `coveredBy` (test ids are numbered per report, so merged they would
+     point at the wrong tests). The HTML report stays per shard.
 5. **`notify-failure`** needs `[shard, score]` and opens the issue when either failed or was cancelled.
 6. **`fixtureSearchIndex.js` leaves the mutate set**, beside `fixtureServer.js`, for the same reason: only
    `fixtureServer.js` imports it, and no production path does. The existing rule already excludes the dev-only fake
@@ -103,11 +111,16 @@ Workflow about 150 lines changed, config 5, two scripts about 180, tests about 2
 
 ## Proof
 
-After the merge, dispatch the workflow on `main` in the evening (16 jobs for up to 2.5 hours would queue PR CI
+Before the full run, dispatch it once with `timeout-minutes: 15`: every shard is stopped early and must leave a
+partial file (its log says "Saved a partial incremental report"), whose mutants carry statuses, and the score job
+must show those partial counts, name every shard as not complete and fail. That proves the SIGINT path, which a full
+run that finishes never touches. Then dispatch it on `main` in the evening (16 jobs for up to 2.5 hours would queue PR CI
 behind them). It proves: every shard ends with `complete` inside 150 minutes (each shard's time is in its log; the
 engine's shard is the one to watch), the score job scores, and the summary names every shard. A shard of several
 files that overruns means more shards; the engine's shard overrunning means its tests are too slow under
-instrumentation, a separate fix.
+instrumentation, a separate fix. The score job's summary also lists each file's total mutant time (the sum of its
+mutants' `duration`), so a later change can deal files by measured time instead of bytes if the shards come out
+uneven.
 
 ## The owner's question
 
@@ -136,3 +149,13 @@ paths); `fs.globSync` ignores `!` patterns (so `exclude`); `timeout` exits 124 a
 binary directly); the docs rows the first list missed; 20 jobs starve PR CI (so 16). Checked and right: the Why
 section's facts, the score formula, `--mutate` parsing, `related` narrowing, per-shard reports holding only their own
 files, artifact directories, `notify-failure` on a matrix, decision 6.
+
+## Review (round 3, 2026-12-05)
+
+A third fresh Opus reviewer, on the pushed branch. Accepted: `timeout` without `--foreground` can signal Stryker
+twice and kill its workers mid-write (so `--foreground -k 5m`); the proof never touched the SIGINT path (so a
+15-minute dispatch first); bytes are a weak proxy and the 65 minutes a guess (said, and per-file time recorded); a
+merged report's test ids would be wrong (so a summary without them); nothing proves the glob expansion matches
+Stryker's (a known gap, stated). Checked and right: `--incrementalFile` on the CLI, a missing incremental file means
+a full run with only this run's files, the full and partial writes and their contents, exit codes, the line-range
+rule, the Why section's numbers, the share sizes, the GitHub limits.
