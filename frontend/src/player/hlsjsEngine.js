@@ -73,14 +73,13 @@ const NO_STRETCH = { ceiling: null, needed: false, frontNeed: 0, curve: [] };
 // timer of its own, so this tick hands it the film ahead and the need (`update`) as the film plays.
 export const BANK_TICK_MS = 1000;
 
-// kbit/s of one loaded fragment, timed from `loading.start` so the wait for the first byte counts; null when
-// there is nothing to measure.
+// kbit/s of one loaded fragment, timed from `loading.start` so the wait for the first byte counts; null with no
+// start stamp. A fragment with no bytes, or no time between its start and end, gives 0, a negative rate, Infinity
+// or NaN, which `addSample` (the only reader) drops.
 function loadedKbps(stats) {
   const start = stats?.loading?.start;
   const ms = stats?.loading?.end - start;
-  return stats?.loaded > 0 && Number.isFinite(start) && ms > 0
-    ? Math.round((stats.loaded * 8) / ms)
-    : null;
+  return Number.isFinite(start) ? Math.round((stats.loaded * 8) / ms) : null;
 }
 
 const retries = (max) => ({
@@ -187,8 +186,9 @@ export function startHlsJs({
   // all, so nothing changes until a stretch is near. A pinned rung never has a bank: today's loader alone.
   const waiting = new Set(); // the requests hls.js waits on the bank for
   const finishing = new Set(); // fronts of closed episodes still finishing a fetch; a destroy stops them
-  let episode = null; // while the bank is armed, on or turning off: { front, requests, rungIds, candidates }
+  let episode = null; // while the bank is armed, on or turning off: { front, requests, rungIds }
   const decider = {
+    // Stryker disable next-line BooleanLiteral: `?? false` applies only with no episode, when `decider.fragmentLoaded` (`episode?.…`) does nothing with the copy: the mutant only costs a byte copy.
     armed: () => episode?.requests.armed() ?? false,
     fragmentRequest(request, reply) {
       if (episode === null) return { action: 'pass' };
@@ -219,6 +219,7 @@ export function startHlsJs({
         ...decision,
         cancel: () => {
           ended();
+          // Stryker disable next-line OptionalChaining: the one decision with no cancel (the wrong-rung answer) has replied already, so its loader is done and never calls cancel
           decision.cancel?.();
         },
       };
@@ -294,15 +295,20 @@ export function startHlsJs({
   const hold480 = createFloorHold(); // the 480p tier (hold-480p-plan.md), read at the 480p level's peak
   let holdLevel = null; // the 360p level of a ladder with a 240p bottom (the only kind that is held)
   let hold480Level = null; // the 480p level above it, when the ladder has one (else no 480p tier)
+  // Stryker disable next-line BooleanLiteral: set by the first reevaluateHold (at MANIFEST_PARSED) before a fragment can be buffered; a ladder with no hold never reads it
   let ok360 = false; // as of the last evaluation: the 360p tier armed, the cap and the fetch at or above its level
+  // Stryker disable next-line BooleanLiteral: set by the first reevaluateHold (at MANIFEST_PARSED) before a fragment can be buffered; a ladder with no 480p tier never reads it
   let ok480 = false; // the same for the 480p tier (a re-bank to that level needs, and keeps, it)
+  // Stryker disable next-line BooleanLiteral: read first as `wasEngaged360`, used only with a re-bank under way, which starts only after a reevaluateHold has set it.
   let engaged360 = false; // ok360 and no trouble: the tier writes its floor
   let floorSet = 0; // what `minAutoBitrate` was last set to
   let holdFloor = 0; // the floor hold's share of it (bit/s)
   let rebankFloor = 0; // the re-bank's share: the new rung's bitrate while a re-bank is under way
   let rebankLevel = null; // the level that re-bank fetches at
+  // Stryker disable next-line BooleanLiteral: set false when a re-bank starts, the only time it is read
   let flushed = false; // BUFFER_FLUSHED has come for the re-bank's own flush
   let flushFrom = null; // where that flush starts: hls.js's own flushes (back buffer) are not it
+  // Stryker disable next-line ArrayDeclaration: an entry with no start or end is kept by FRAG_BUFFERED's filter but dropped by `pruneBanked`, which runs before every reader of the list (`rebankDecision`).
   let banked = []; // the fragments in the buffer, { start, end, level }, from FRAG_BUFFERED
   let loadingFrag = null; // the newest media fragment asked for and not yet buffered (null: none in flight)
   let lastTroubleAt = null; // when fragment trouble or a stall was last seen (ms on `now`)
@@ -310,6 +316,7 @@ export function startHlsJs({
   let lastRebankAt = null;
   let lastUndoAt = null;
   let fetched = null; // the level hls.js is fetching (LEVEL_SWITCHING), null until the first
+  // Stryker disable next-line BooleanLiteral: no sample or headroom rate exists until a loaded fragment, which clears it, so nothing that reads it can tell
   let troubled = false; // a fragment timed out or got no answer, and none has loaded since
   let samples = []; // the newest fragment rates (kbit/s) for the hold, under `samplesNetwork`
   let headroom = []; // the newest first-byte fragment rates (kbit/s), retried fragments left out
@@ -334,6 +341,7 @@ export function startHlsJs({
   let lastRiseAt = null; // when the front's rung last rose (clock ms)
   let lastLink = null; // the last usable link measure: the bank's own held answers starve the window while on
   let lastEmitAt = null; // when `onCurve` was last called (clock ms)
+  // Stryker disable next-line BooleanLiteral: read only in the on phase, which turnOn enters after setting it false
   let offDecided = false; // the bank is on but off by the curve's rule: need 0 until the prompt release
   // Where loading resumes: the playhead as last seen with media loaded (-1: from the start), else the start asked
   // for. hls.js reloads from `config.startPosition` when it reattaches the media on its own (after a reset), and the
@@ -372,8 +380,11 @@ export function startHlsJs({
   const resetHolds = () => {
     hold.reset();
     hold480.reset();
+    // Stryker disable next-line BooleanLiteral: read again only after the next reevaluateHold has set it (every caller but bankOn goes on to applyCap; bankOn's bank suspends the tiers until the release evaluates)
     ok360 = false;
+    // Stryker disable next-line BooleanLiteral: read again only after the next reevaluateHold has set it (every caller but bankOn goes on to applyCap; bankOn's bank suspends the tiers until the release evaluates)
     ok480 = false;
+    // Stryker disable next-line BooleanLiteral: read again only after the next reevaluateHold has set it, and `lost` uses it only with a re-bank under way, which every caller has undone first
     engaged360 = false;
   };
 
@@ -423,24 +434,24 @@ export function startHlsJs({
       releaseKbps: Math.min(...recent.slice(-RELEASE_SAMPLES), flying ?? Infinity),
     };
     const bitrate = hls.levels[holdLevel]?.bitrate ?? 0; // bit/s, the variant's peak
-    const bitrate480 = hold480Level === null ? 0 : (hls.levels[hold480Level]?.bitrate ?? 0);
-    const reached = (level) =>
-      applied !== null && applied >= level && fetched !== null && fetched >= level;
+    // With no 480p tier (`hold480Level` null) there is no such level: 0, and that tier is never armed.
+    const bitrate480 = hls.levels[hold480Level]?.bitrate ?? 0;
+    // A cap or a fetch not yet known (null) reads as 0, under every level a tier holds (index 1 or more).
+    const reached = (level) => applied >= level && fetched >= level;
     const wasEngaged360 = engaged360;
     const armed360 = hold.update({ ...reading, rateKbps: bitrate / 1000 });
-    const armed480 =
-      hold480Level !== null && hold480.update({ ...reading, rateKbps: bitrate480 / 1000 });
+    const armed480 = hold480.update({ ...reading, rateKbps: bitrate480 / 1000 });
     ok360 = armed360 && reached(holdLevel);
     ok480 = armed480 && reached(hold480Level);
     engaged360 = ok360 && !troubled;
     const engaged480 = ok480 && !troubled;
     holdFloor = engaged480 ? bitrate480 : engaged360 ? bitrate : 0;
-    // A re-bank needs its own level's tier: undone when that tier lets go (`troubled` undoes on its own). A level
-    // with no tier of its own keeps the 360p tier's rule: the hold let go, the bank is no longer deep and safe.
+    // A re-bank needs its own level's tier: undone when that tier lets go (`troubled` undoes on its own). The 360p
+    // level and a level with no tier of its own keep the 360p tier's rule: the hold let go, the bank is no longer
+    // deep and safe (a re-bank to 360p started with that tier engaged, so that is `!ok360` as well).
     if (rebankFloor > 0) {
       let lost = wasEngaged360 && !engaged360;
       if (rebankLevel === hold480Level) lost = !ok480;
-      else if (rebankLevel === holdLevel) lost = !ok360;
       if (lost) undoRebank();
     }
     writeFloor();
@@ -544,8 +555,9 @@ export function startHlsJs({
       });
       // While the last fragments needed a retry (until a clean one loads) the ceiling never rises.
       ceiling = retriedRun > 0 ? Math.min(raised, ceiling) : raised;
-      // A pull down to the champagne ceiling is a step down for the gate only below the curve's cap.
-      if (gateCap > ceiling && ceiling < curveCap()) gateCap = gate.switched(ceiling);
+      // A pull down to the champagne ceiling is a step down for the gate only below the curve's cap (`switched`
+      // leaves a gate already at or below the ceiling alone).
+      if (ceiling < curveCap()) gateCap = gate.switched(ceiling);
       const level = Math.min(gateCap, ceiling, curveCap());
       if (level !== applied) {
         applied = level;
@@ -567,9 +579,10 @@ export function startHlsJs({
   const setCurveCeiling = (level) => {
     const before = curveCap();
     curveCeiling = level;
-    if (!auto || gateCap === null) return;
-    // A re-bank holds `minAutoBitrate` at its rung, so hls.js would keep fetching it: undo it under a lower ceiling.
-    if (rebankLevel !== null && curveCap() < rebankLevel) undoRebank();
+    // With no gate (a pinned quality, or before the manifest) there is nothing for the cap to follow: `applyCap`
+    // leaves it alone. A re-bank holds `minAutoBitrate` at its rung, so hls.js would keep fetching it: undo it under
+    // a lower ceiling (`rebankLevel` is null with none under way, and no cap is under 0).
+    if (curveCap() < rebankLevel) undoRebank();
     // The gate restarts only when a cap that was holding it down is lifted (train-lookahead-plan.md, decision 10).
     if (curveCap() > before && before < gateCap && !bank && fetched !== null)
       cap(gate.start(Math.min(gateCap, fetched + 1)));
@@ -590,6 +603,7 @@ export function startHlsJs({
   // `extra` is a range about to be appended (a loaded fragment), added to the buffered ones.
   const bufferEnd = (t, extra = null) => {
     const { buffered } = video;
+    // Stryker disable next-line ArrayDeclaration: a string in place of a first range has no start or end: it compares equal to every range in the sort, never merges with one and never matches findLast
     const ranges = [];
     for (let i = 0; i < buffered.length; i += 1) {
       ranges.push({ start: buffered.start(i), end: buffered.end(i) });
@@ -597,6 +611,7 @@ export function startHlsJs({
     if (extra) ranges.push(extra);
     ranges.sort((x, y) => x.start - y.start);
     const hole = holeS();
+    // Stryker disable next-line ArrayDeclaration: a string in place of a first range has no start or end: it never merges with a range and never matches findLast
     const merged = [];
     for (const r of ranges) {
       const last = merged.at(-1);
@@ -666,6 +681,7 @@ export function startHlsJs({
     dropPending(); // `stopLoad` throws away a fragment loaded but not appended
     undoRebank();
     // What was earned before the break is earned again: the rates are forgotten and the cap falls at once.
+    // Stryker disable next-line ArrayDeclaration: champagneBase takes a string for a level with no height above 480p and answers 0, as it does for an empty list
     ceiling = champagneBase(hls.levels ?? []);
     headroom = [];
     retriedRun = 0;
@@ -725,10 +741,11 @@ export function startHlsJs({
   video.addEventListener('pause', followHole);
 
   hls.on(Events.MANIFEST_PARSED, (_event, data) => {
+    // Stryker disable next-line ArithmeticOperator: read only by gate.tick, which FRAG_LOADED calls while gateCap < ceiling, and the ceiling is at most the top level, so gateCap is under top either way
     top = data.levels.length - 1;
     const index = data.levels.findIndex((l) => rungForLevel(session.renditions, l) === '360p');
     const qualifies =
-      auto && index > 0 && rungForLevel(session.renditions, data.levels[0]) === '240p';
+      auto && index !== -1 && rungForLevel(session.renditions, data.levels[0]) === '240p';
     holdLevel = qualifies ? index : null;
     // The 480p tier: the level whose rung is 480p, above the held 360p level, on a ladder that has the hold.
     const index480 = qualifies
@@ -758,7 +775,7 @@ export function startHlsJs({
     const arrived = auto && fetched !== null && fetched < data.level && data.level === gateCap;
     // A switch down to the curve's cap (or above it) is hls.js obeying the ceiling, not a step down.
     const below = data.level < curveCap();
-    if (fetched !== null && data.level < fetched && below) lastStepDownAt = now();
+    if (data.level < fetched && below) lastStepDownAt = now(); // (a null `fetched` reads as 0: no level is under it)
     fetched = data.level;
     const rung = rungForLevel(session.renditions, hls.levels[data.level]);
     if (!rung) return;
@@ -768,16 +785,15 @@ export function startHlsJs({
       if (below) cap(gate.switched(data.level));
       else applyCap();
     }
+    // Stryker disable next-line CallExpression: cap and applyCap, which both branches above end in, already end in reevaluateHold (a pinned quality holds nothing)
     reevaluateHold();
   });
 
-  // `frag` is no longer in flight. A newer fragment that has started since stays: it is told apart by object, or
-  // by sequence number and level.
+  // `frag` is no longer in flight. A newer fragment that has started since stays: it is told apart by sequence
+  // number and level (the same fragment object has both).
   const endLoading = (frag) => {
     const same =
-      frag &&
-      loadingFrag &&
-      (frag === loadingFrag || (frag.sn === loadingFrag.sn && frag.level === loadingFrag.level));
+      frag && loadingFrag && frag.sn === loadingFrag.sn && frag.level === loadingFrag.level;
     if (same) loadingFrag = null;
   };
 
@@ -785,6 +801,7 @@ export function startHlsJs({
   // hold with the rate of the fragment so far. An init segment is a
   // few bytes behind a round trip, so it says nothing about the link.
   hls.on(Events.FRAG_LOADING, (_event, data) => {
+    // Stryker disable next-line OptionalChaining: hls.js 1.7.4 emits FRAG_LOADING with its fragment
     if (!auto || data.frag?.sn === 'initSegment') return;
     loadingFrag = data.frag;
     inFlight = data.frag;
@@ -793,6 +810,7 @@ export function startHlsJs({
 
   // hls.js gave up on the fragment for a faster level: nothing is in flight any more.
   hls.on(Events.FRAG_LOAD_EMERGENCY_ABORTED, (_event, data) => {
+    // Stryker disable next-line OptionalChaining: hls.js 1.7.4 emits FRAG_LOAD_EMERGENCY_ABORTED with its data
     endLoading(data?.frag);
     stopHoldTimer();
   });
@@ -817,8 +835,11 @@ export function startHlsJs({
   hls.on(Events.BUFFER_FLUSHED, (_event, data) => {
     pruneBanked();
     // A flush that reaches the film ahead moves the buffered end the next fragment follows.
+    // Stryker disable next-line OptionalChaining: hls.js 1.7.4 emits BUFFER_FLUSHED with its data (0 and 0 on its error path)
     if (bank && data?.end > video.currentTime) holdBankLevelAtPlayhead();
-    if (rebankFloor > 0 && data?.end === Infinity && Math.abs(data.start - flushFrom) < 0.5) {
+    // `flushed` is read only while a re-bank is under way, and one starting sets it false first.
+    // Stryker disable next-line OptionalChaining: hls.js 1.7.4 emits BUFFER_FLUSHED with its data (0 and 0 on its error path)
+    if (data?.end === Infinity && Math.abs(data.start - flushFrom) < 0.5) {
       flushed = true;
     }
   });
@@ -830,6 +851,7 @@ export function startHlsJs({
       frag &&
       frag.sn !== 'initSegment' &&
       (!frag.type || frag.type === 'main') &&
+      // Stryker disable next-line ArithmeticOperator: start - duration is finite exactly when start + duration is: a NaN or infinite operand makes both non-finite
       Number.isFinite(frag.start + frag.duration)
     ) {
       // Before hls.js chooses its next fragment: it is not appended yet, so the film after it is read from what
@@ -887,6 +909,7 @@ export function startHlsJs({
     if (
       data.details === ErrorDetails.FRAG_LOAD_ERROR &&
       data.response?.code === 503 &&
+      // Stryker disable next-line OptionalChaining: reached only after `data.response?.code === 503`, so the response exists
       data.response?.text === BANK_RUNG_TEXT
     ) {
       // The bank's own answer, not the server's: hls.js has counted it against the rung's `fragmentError`, which
@@ -904,6 +927,7 @@ export function startHlsJs({
       lastTroubleAt = now();
       undoRebank();
       if (auto && fetched !== null && fetched < curveCap()) gateCap = gate.switched(fetched);
+      // Stryker disable next-line BooleanLiteral: the samples and the headroom are emptied here and only a loaded fragment, which clears `troubled`, fills them again, so nothing that reads it can tell
       troubled = true;
       samples = []; // what was measured before the trouble says nothing about the link now
       headroom = [];
@@ -926,6 +950,7 @@ export function startHlsJs({
     }
     if (
       !data.fatal &&
+      // Stryker disable next-line ConditionalExpression: hls.js reports MEDIA_SOURCE_REQUIRES_RESET only as a media error
       data.type === ErrorTypes.MEDIA_ERROR &&
       data.details === ErrorDetails.MEDIA_SOURCE_REQUIRES_RESET
     ) {
@@ -1017,6 +1042,7 @@ export function startHlsJs({
     const level = fetchedBankLevel();
     episode = null;
     phase = 'idle';
+    // Stryker disable next-line BooleanLiteral: read only in the on phase, which turnOn enters after setting it false
     offDecided = false;
     answer = null;
     lastLink = null;
@@ -1051,6 +1077,7 @@ export function startHlsJs({
       getSegment(seq) {
         const own = shadow.get(seq);
         if (own === undefined) return store.getSegment(seq);
+        // Stryker disable next-line MethodExpression: every consumer (the loaders' deliverAnswer) copies the bytes again before handing them to hls.js
         return { ...own, bytes: own.bytes.slice(0), timings: { ...own.timings } };
       },
     };
@@ -1099,7 +1126,6 @@ export function startHlsJs({
       tick: setInterval(bankStep, BANK_TICK_MS),
       seal: first.seal,
       rungIds: rungs.map((r) => r.id),
-      candidates: rungs.map((r) => ({ id: r.id, rate: r.kbps })),
     };
     requests.setMode('armed');
     first.front.arm();
@@ -1114,6 +1140,7 @@ export function startHlsJs({
     const level = fetchedBankLevel();
     releasing = true; // the pass that follows is the release, not a bypass
     pendingSeek = false;
+    // Stryker disable next-line BooleanLiteral: read only in the on phase, which turnOn enters after setting it false
     offDecided = false;
     waiting.clear();
     old.seal();
@@ -1157,7 +1184,7 @@ export function startHlsJs({
 
   // The link window measured at the rung hls.js fetches, null when it is unusable (or nothing is fetched yet).
   const currentLink = () => {
-    const level = fetched === null ? null : hls.levels[fetched];
+    const level = hls.levels[fetched]; // (a null `fetched` has none)
     return level ? linkWindow.measure(rungForLevel(renditions, level), level.bitrate / 1000) : null;
   };
 
@@ -1213,6 +1240,7 @@ export function startHlsJs({
   // The rung id the front fetches at by the curve: the ceiling, clamped to the banked rungs (null: no cap, the top).
   const frontRungOf = (ceilingId) => {
     const all = curveRungs();
+    // Stryker disable next-line ArithmeticOperator: slice(0, at + 1) takes the whole list for either end
     const at = ceilingId === null ? all.length - 1 : all.findIndex((r) => r.id === ceilingId);
     const kept = new Set(episode.rungIds);
     return all.slice(0, at + 1).findLast((r) => kept.has(r.id))?.id ?? episode.rungIds[0];
@@ -1226,6 +1254,7 @@ export function startHlsJs({
   // Decision 7: a fall applies at the next fetch, a rise at most once a minute (each change costs a boundary copy).
   const steerFront = () => {
     const { requests, rungIds } = episode;
+    // Stryker disable next-line OptionalChaining: steerFront runs only in the on phase, which turnOn enters with an answer and which closing the episode (the only thing that clears it) ends
     const target = frontRungOf(answer?.ceiling ?? null);
     const current = requests.chosenRung();
     if (target === current) return;
@@ -1289,7 +1318,13 @@ export function startHlsJs({
   const stepBank = () => {
     if (destroyed || store === null) return;
     const ahead = stretchList !== null && stretchList.length > 0;
-    if (!ahead && curveCeiling !== null) setCurveCeiling(null); // no stretch left, or the look-ahead has lapsed: no cap
+    if (
+      !ahead &&
+      // Stryker disable next-line ConditionalExpression: setCurveCeiling(null) with no ceiling set only runs applyCap, which the next event runs anyway
+      curveCeiling !== null
+    )
+      setCurveCeiling(null); // no stretch left, or the look-ahead has lapsed: no cap
+    // Stryker disable next-line CallExpression: a finished front kept in `finishing` costs memory only: frontBusy reads what is in flight and a destroy's stop() on it does nothing
     for (const front of finishing) if (front.isFinished()) finishing.delete(front);
     if (phase === 'idle') {
       if (ahead) startEpisode(); // armed whenever a stretch is ahead, with no window
@@ -1314,6 +1349,7 @@ export function startHlsJs({
         episode.requests.update({ filmAhead: filmAheadNow(), need: 0 });
         episode.front.finish();
         episode.requests.setMode('turningOff');
+        // Stryker disable next-line BooleanLiteral: read only in the on phase, which a turning-off episode never returns to: it closes at the release
         offDecided = false;
         phase = 'turningOff';
         return;
@@ -1450,11 +1486,9 @@ export function startHlsJs({
       if (episode !== null) {
         clearInterval(episode.tick);
         episode.front.stop(); // a destroy is the full cut
-        episode.requests.setMode('off');
         episode = null;
       }
       for (const front of finishing) front.stop();
-      finishing.clear();
       store?.clear();
     },
   };

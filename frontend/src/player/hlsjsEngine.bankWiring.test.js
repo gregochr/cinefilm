@@ -129,7 +129,11 @@ function makeServer() {
         reject(err);
         waiting.splice(0).forEach((w) => w.rej(err));
       });
-      call.status = (status) => resolve({ status, headers: { get: () => null } });
+      call.status = (status, retryAfter = null) =>
+        resolve({
+          status,
+          headers: { get: (name) => (name === 'Retry-After' ? retryAfter : null) },
+        });
       call.respond = (bytes) => {
         let sent = false;
         const reader = {
@@ -215,7 +219,15 @@ function feed(env, input) {
 }
 
 // A <video> whose playhead and buffered ranges the test sets, over a fake hls.js on level `fetched` (480p).
-function world({ auto = true, fetched = 2, ladder = rungs, fillMarginS } = {}) {
+function world({
+  auto = true,
+  fetched = 2,
+  fetching = true,
+  ladder = rungs,
+  extraLevels = [],
+  fillMarginS,
+  now,
+} = {}) {
   const video = document.createElement('video');
   const state = { time: 0, ranges: [] };
   Object.defineProperty(video, 'currentTime', { get: () => state.time });
@@ -258,6 +270,7 @@ function world({ auto = true, fetched = 2, ladder = rungs, fillMarginS } = {}) {
     handlers,
     fetch: server.fetch,
     clock: () => Date.now(),
+    ...(now ? { now } : {}), // the engine's own default otherwise
     fillMarginS, // undefined: the engine's default
   });
   engines.push(engine);
@@ -270,8 +283,8 @@ function world({ auto = true, fetched = 2, ladder = rungs, fillMarginS } = {}) {
       levelAccessor.set.call(hls, v);
     },
   });
-  hls.manifest(levelsOf(ladder), fetched);
-  hls.fetchLevel(fetched);
+  hls.manifest([...levelsOf(ladder), ...extraLevels], fetched);
+  if (fetching) hls.fetchLevel(fetched);
   InnerLoader.order.length = 0;
   return {
     engine,
@@ -443,6 +456,26 @@ describe('arming', () => {
     expect(made.fronts).toHaveLength(2);
     expect(env.levelWrites()).toEqual([]);
   });
+
+  it('works the curve out at once from the first list, whatever the clock reads', async () => {
+    vi.setSystemTime(0); // the clock has run for less than a step
+    const env = world();
+    feed(env, ARM); // armed
+    await flush();
+    expect(chooseCurve).not.toHaveBeenCalled();
+    feed(env, ARM);
+    expect(chooseCurve).toHaveBeenCalledTimes(1);
+  });
+
+  it('still hands hls.js a fragment that finishes after the bank has closed', async () => {
+    const env = world();
+    await armed(env);
+    const loading = request(env, 10);
+    env.engine.bankStretches([]); // no stretch left closes the episode while the fragment loads
+    InnerLoader.last.succeed();
+    expect(loading.callbacks.onSuccess).toHaveBeenCalledTimes(1);
+    expect(env.store().hasSegment(10)).toBe(false);
+  });
 });
 
 describe('turning on', () => {
@@ -473,6 +506,12 @@ describe('turning on', () => {
     await needBank();
     await flush();
     expect(segmentCalls(env)).toEqual([segUrl('480p', 10)]);
+  });
+
+  it('starts at the lowest banked rung for a ceiling that is not on the ladder', async () => {
+    const env = world();
+    await turnedOn(env, { answer: { ...NEEDED, ceiling: 'nope' } });
+    expect(env.front().chosenRung()).toBe('240p');
   });
 
   it('keeps nothing of a fragment above 480p, so the bank never covers it', async () => {
@@ -528,6 +567,23 @@ describe('turning on', () => {
     expect(env.levelWrites()).toEqual(['loadLevel:2']);
     await flush();
     expect(segmentCalls(env)).toEqual([segUrl('480p', 10)]);
+  });
+
+  it('does not turn on while a fragment loads, and does once it has failed', async () => {
+    const env = world();
+    await armed(env, { held: 9 });
+    const loading = request(env, 9);
+    feed(env, NEAR);
+    await needBank();
+    expect(env.levelWrites()).toEqual([]);
+    env.hls.error({
+      fatal: false,
+      type: 'networkError',
+      details: 'fragLoadError',
+      frag: loading.frag,
+      response: { code: 500 },
+    });
+    expect(env.levelWrites()).toEqual(['loadLevel:2']);
   });
 
   it('does not turn on while the curve says it is not needed, and does once it does', async () => {
@@ -744,6 +800,14 @@ describe('the front’s rung', () => {
     expect(env.handlers.onBankRungChange).toHaveBeenCalledTimes(1);
   });
 
+  it('changes with no handler for it', async () => {
+    const env = world();
+    await turnedOn(env);
+    delete env.handlers.onBankRungChange;
+    await needBank({ ...NEEDED, ceiling: '360p' });
+    expect(env.front().chosenRung()).toBe('360p');
+  });
+
   it('rises at most once a minute, from the turn-on', async () => {
     const env = world();
     await turnedOn(env, { answer: { ...NEEDED, ceiling: '240p' } }); // starts at 240p: a rise is allowed in a minute
@@ -817,6 +881,23 @@ describe('turning off', () => {
     expect(env.front().finish).toHaveBeenCalledTimes(1);
   });
 
+  it('takes the curve’s ceiling off when the look-ahead lapses, and works no curve while turning off', async () => {
+    const env = world();
+    await turnedOn(env, { answer: { ...NEEDED, ceiling: '360p' } });
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    expect(env.handlers.onCurve.mock.lastCall[0].ceiling).toBe(1);
+    feed(env, null); // turning off
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    expect(env.handlers.onCurve.mock.lastCall[0]).toMatchObject({
+      bankState: 'turningOff',
+      ceiling: null,
+    });
+    chooseCurve.mockClear();
+    feed(env, NEAR); // a list again, while the held film plays out: the curve is not asked
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 2);
+    expect(chooseCurve).not.toHaveBeenCalled();
+  });
+
   it('releases on the first request when a seek back goes to before held film', async () => {
     const env = world();
     await turnedOn(env, { held: 20, time: 60 });
@@ -848,6 +929,17 @@ describe('turning off', () => {
 });
 
 describe('seeks', () => {
+  it('starts no fetch for a seek inside the copies while only armed', async () => {
+    const env = world();
+    await armed(env); // copies of 0 to 9, the front armed and not started
+    vi.spyOn(env.front(), 'start');
+    const calls = env.server.calls.length;
+    env.seekTo(8);
+    await flush();
+    expect(env.front().start).not.toHaveBeenCalled();
+    expect(env.server.calls).toHaveLength(calls);
+  });
+
   it('releases at once on a seek forward beyond what is held, clears, and arms again with a stretch near', async () => {
     const env = world();
     await turnedOn(env);
@@ -867,7 +959,9 @@ describe('seeks', () => {
   it('clears the copies on a seek beyond them while only armed, and ignores a seek with no episode', async () => {
     const env = world();
     env.seekTo(500); // no episode yet
+    env.setTime(5);
     await armed(env);
+    expect(env.store().hasSegment(9)).toBe(true);
     env.seekTo(500);
     expect(env.store().heldBytes()).toBe(0);
     expect(made.fronts).toHaveLength(1); // still armed, not armed again
@@ -930,6 +1024,20 @@ describe('a request hls.js waits on the front’s fetch for', () => {
   });
 });
 
+describe('a request the front answers with an error at once', () => {
+  it('is not waited on: a seek inside held film settles with nothing pending', async () => {
+    const env = world();
+    await turnedOn(env, { held: 20, time: 60 });
+    env.server.calls.at(-1).status(503, '5'); // the front's fetch of the first film not held: a Retry-After wait
+    await flush();
+    const asked = request(env, 20); // hls.js asks for it and hears that 503 at once
+    expect(asked.callbacks.onError).toHaveBeenCalledTimes(1);
+    vi.spyOn(env.requests(), 'endGap');
+    env.seekTo(50); // inside held film
+    expect(env.requests().endGap).toHaveBeenCalledTimes(1); // settled now, not left to the tick
+  });
+});
+
 describe('a seek inside held film while hls.js waits on the bank', () => {
   it('lets the waiting request be answered, then moves the front past the held run', async () => {
     const env = world();
@@ -946,6 +1054,8 @@ describe('a seek inside held film while hls.js waits on the bank', () => {
     expect(gap.callbacks.onSuccess).toHaveBeenCalledTimes(1);
     const before = env.server.calls.length;
     await vi.advanceTimersByTimeAsync(1000); // the engine's tick settles the seek
+    expect(env.requests().endGap).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(3000); // settled once: the later ticks leave it be
     expect(env.requests().endGap).toHaveBeenCalledTimes(1);
     expect(env.front().position().seq).toBeGreaterThanOrEqual(20);
     expect(env.server.calls.slice(before).map((c) => c.url)).toEqual([segUrl('480p', 20)]);
@@ -968,16 +1078,51 @@ describe('a seek inside held film while hls.js waits on the bank', () => {
     expect(env.server.calls.slice(before).map((c) => c.url)).toEqual([segUrl('240p', 20)]);
   });
 
+  it('leaves the front where it is when it already stands past the held run', async () => {
+    const env = world();
+    await turnedOn(env, { held: 20, time: 60 }); // 7 to 19 held, the front at 20
+    vi.spyOn(env.front(), 'start');
+    vi.spyOn(env.requests(), 'endGap');
+    env.seekTo(50); // inside held film, nothing waiting: settled at once
+    expect(env.requests().endGap).toHaveBeenCalledTimes(1);
+    expect(env.front().start).not.toHaveBeenCalled();
+  });
+
+  it('leaves the front where it is for a seek to film the bank does not hold', async () => {
+    const env = world();
+    await turnedOn(env, { held: 20, time: 60 }); // 7 to 19 held (28 s on)
+    vi.spyOn(env.front(), 'start');
+    env.seekTo(10); // before the held run: no held film holds the playhead
+    expect(env.front().start).not.toHaveBeenCalled();
+  });
+
+  it('settles nothing when no seek was made: the tick leaves the front alone', async () => {
+    const env = world();
+    await turnedOn(env);
+    vi.spyOn(env.requests(), 'endGap');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(env.requests().endGap).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ['abandoned', (gap) => gap.loader.abort()], // hls.js abandons it on the seek
-    ['timed out', () => vi.advanceTimersByTimeAsync(10_000)], // hls.js's first-byte limit
-  ])('settles at once when the waiting request is %s', async (_how, end) => {
+    ['abandoned', (gap) => gap.loader.abort(), 'onAbort'], // hls.js abandons it on the seek
+    ['timed out', () => vi.advanceTimersByTimeAsync(10_000), 'onTimeout'], // hls.js's first-byte limit
+    [
+      'failed by the server',
+      async (_gap, env) => {
+        env.server.calls.at(-1).status(503);
+        await flush();
+      },
+      'onError',
+    ],
+  ])('settles at once when the waiting request is %s', async (_how, end, told) => {
     const env = world();
     await turnedOn(env, { held: 20, time: 60 });
     const gap = request(env, 3);
     await flush();
     env.seekTo(50);
-    await end(gap);
+    await end(gap, env);
+    expect(gap.callbacks[told]).toHaveBeenCalledTimes(1); // hls.js is told, once
     await vi.advanceTimersByTimeAsync(1000);
     expect(env.front().position().seq).toBeGreaterThanOrEqual(20);
   });
@@ -1028,10 +1173,43 @@ describe('a closed episode’s finishing front', () => {
     const waiter = request(env, 10);
     await flush();
     env.seekTo(500); // beyond held film: released and cleared while the fetch of 10 is in flight
-    await answerSegment(env.server.calls.at(-1), 700);
-    expect(waiter.callbacks.onSuccess.mock.calls[0][0].data.byteLength).toBe(700);
+    await answerSegment(env.server.calls.at(-1), 700, 40);
+    const [response, stats] = waiter.callbacks.onSuccess.mock.calls[0];
+    expect(response.data.byteLength).toBe(700);
+    expect(stats.loading.end - stats.loading.first).toBe(40); // the fetch's own timings, as the bank answers them
     expect(env.store().hasSegment(10)).toBe(false);
     expect(env.store().heldBytes()).toBe(0);
+  });
+
+  describe('a rung-boundary copy', () => {
+    // The front has fetched 10 at 480p and 11 at 360p: the copy of 10 at 360p is due, and is fetched.
+    const boundaryDue = async (env) => {
+      await turnedOn(env);
+      env.requests().setRung('360p');
+      await answerSegment(env.server.calls.at(-1)); // 10 at 480p
+      await answerSegment(env.server.calls.at(-1)); // 11 at 360p
+      expect(env.front().boundaryFetching()).toEqual({ seq: 10, rung: '360p' });
+    };
+
+    it('is kept in the store while its episode runs', async () => {
+      const env = world();
+      await boundaryDue(env);
+      await answerSegment(env.server.calls.at(-1), 300);
+      expect(env.store().getBoundary(10, '360p').bytes.byteLength).toBe(300);
+    });
+
+    it('is not written into the store once its episode has closed, though the film is held there again', async () => {
+      const env = world();
+      await boundaryDue(env);
+      const copy = env.server.calls.at(-1);
+      env.seekTo(60); // beyond held film (to 48 s): the episode closes, the copy goes on; a new one arms
+      const reloaded = request(env, 10); // hls.js loads 10 again: the new episode keeps a copy at 480p
+      InnerLoader.last.succeed();
+      land(env, reloaded);
+      expect(env.store().hasSegment(10)).toBe(true);
+      await answerSegment(copy, 300);
+      expect(env.store().getBoundary(10, '360p')).toBeNull();
+    });
   });
 
   it('is stopped by a destroy: no request, no timer left', async () => {
@@ -1268,6 +1446,20 @@ describe('the level the release falls back to', () => {
   });
 });
 
+describe('the level hls.js is held at while the bank is on', () => {
+  it('is the rung the bank holds the next film at, and the front’s rung past what it holds', async () => {
+    const env = world();
+    await turnedOn(env, { answer: { ...NEEDED, ceiling: '360p' } }); // held at 480p; the front fetches 360p
+    InnerLoader.order.length = 0;
+    env.state.ranges = [[0, 20]]; // buffered to film the bank holds at 480p
+    env.seekTo(10);
+    expect(env.levelWrites()).toEqual(['loadLevel:2']);
+    env.state.ranges = [[0, 60]]; // buffered past it: the next film is the front's
+    env.seekTo(10);
+    expect(env.levelWrites()).toEqual(['loadLevel:2', 'loadLevel:1']);
+  });
+});
+
 describe('a ladder with no rung up to 480p', () => {
   it('never arms the bank', async () => {
     const ladder = [rungs[3], rung('1080p', 1080, 6_000_000)];
@@ -1386,6 +1578,22 @@ describe('the record of what the look-ahead and the bank did', () => {
       const context = { url: segUrl('480p', 0), type: 'media-fragment', frag };
       loader.load(context, {}, { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn() });
     };
+
+    it('is counted for the first load of all, when held film has put the bank on before any went through', async () => {
+      const env = world();
+      feed(env, ARM);
+      await flush();
+      await answerPlaylists(env);
+      for (let seq = 0; seq < 10; seq += 1) hold(env, seq);
+      env.setTime(5);
+      chooseCurve.mockReturnValue(NEEDED);
+      feed(env, NEAR);
+      await needBank();
+      await flush();
+      expect(env.levelWrites()).toEqual(['loadLevel:2']); // on, with nothing yet loaded through hls.js's loader
+      initRequest(env);
+      expect(env.handlers.onBankBypass).toHaveBeenCalledTimes(1);
+    });
 
     it('is counted while the bank is on', async () => {
       const env = world();
@@ -1526,6 +1734,39 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     expect(needOfLastUpdate(env)).toBe(0); // off: the front's need is 0
   });
 
+  it('is not off by a first quiet step straight after the turn-on that a failed fragment let through', async () => {
+    const env = world({ fillMarginS: 0 });
+    await armed(env, { held: 9 });
+    const loading = request(env, 9);
+    feed(env, NEAR);
+    await needBank(LOW_NEED); // +5 s: needed, but a fragment loads
+    await vi.advanceTimersByTimeAsync(4500); // +9.5 s
+    expect(env.levelWrites()).toEqual([]);
+    env.hls.error({
+      fatal: false,
+      type: 'networkError',
+      details: 'fragLoadError',
+      frag: loading.frag,
+      response: { code: 500 },
+    }); // nothing is in flight now: the bank turns on
+    expect(env.levelWrites()).toEqual(['loadLevel:2']);
+    vi.spyOn(env.front(), 'update');
+    chooseCurve.mockReturnValue(QUIET);
+    await vi.advanceTimersByTimeAsync(500); // +10 s: the first step that does not need it, of twelve
+    expect(env.front().update).toHaveBeenCalled();
+    expect(needOfLastUpdate(env)).toBe(38);
+  });
+
+  it('leaves the front’s rung alone once off is decided, though the ceiling falls', async () => {
+    const env = world({ fillMarginS: 0 });
+    await onWithRun(env, 33);
+    await quiet(12);
+    vi.spyOn(env.requests(), 'setRung');
+    await needBank({ ...QUIET, ceiling: '240p' });
+    expect(env.requests().setRung).not.toHaveBeenCalled();
+    expect(env.handlers.onBankRungChange).not.toHaveBeenCalled();
+  });
+
   it('is reported to the chart as on while releasing, and as turningOff once the look-ahead has lapsed', async () => {
     const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
@@ -1616,9 +1857,11 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     env.hls.emit(FakeHls.Events.FRAG_LOADED, { frag: released.context.frag });
     env.hls.fragBuffered(released.context.frag);
     InnerLoader.order.length = 0;
+    const calls = env.server.calls.length;
     await needBank(LOW_NEED); // needed again: on at once, with no wait for hls.js's buffer to play out
     expect(InnerLoader.order).toEqual(['loadLevel:2']);
     expect(made.fronts).toHaveLength(2); // the armed front is the one started
+    expect(env.server.calls).toHaveLength(calls + 1); // and it fetches
     expect(segmentCalls(env).at(-1)).toBe(segUrl('480p', 10));
   });
 
@@ -1633,6 +1876,9 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     env.state.ranges = [[0, 40.5]]; // the release point is reached
     request(env, 4); // released: the old front finishes what it has in flight
     expect(inFlight.aborted).toBe(false);
+    expect(env.handlers.onBankBypass).not.toHaveBeenCalled(); // a release is not a bypass
+    request(env, 5); // hls.js's next load goes to the server while that fetch is still in flight
+    expect(env.handlers.onBankBypass).toHaveBeenCalledTimes(1);
     await answerSegment(inFlight, 700);
     expect(waiter.callbacks.onSuccess.mock.calls[0][0].data.byteLength).toBe(700); // its waiter is answered
     expect(env.store().hasSegment(35)).toBe(false); // sealed: never in the store again
@@ -1653,6 +1899,12 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     expect(held.callbacks.onSuccess).toHaveBeenCalledTimes(1); // still answered from the bank
     expect(InnerLoader.loads).toHaveLength(loads);
     expect(made.fronts).toHaveLength(1);
+    env.state.ranges = [[0, 40.5]]; // the held run now ends where a release would be due
+    const next = request(env, 4);
+    await flush();
+    expect(next.callbacks.onSuccess).toHaveBeenCalledTimes(1); // needed again: no release
+    expect(InnerLoader.loads).toHaveLength(loads);
+    expect(InnerLoader.order).not.toContain('loadLevel:-1');
   });
 
   // hls.js's own load lands and is buffered, with the buffer where the test left it.
@@ -1820,12 +2072,24 @@ describe('the link window', () => {
     expect(fromHls.d).toBeCloseTo(0.15);
     expect(fromHls.w).toBeCloseTo(0.05);
 
-    await turnedOn(env, { held: 1 });
+    await turnedOn(env);
+    const before = link.add.mock.calls.length;
     await answerSegment(env.server.calls.at(-1), 1000, 400);
     expect(made.links).toHaveLength(1);
-    const added = link.add.mock.calls.slice(1).map((c) => c[0]);
-    expect(added.length).toBeGreaterThan(0);
+    const added = link.add.mock.calls.slice(before).map((c) => c[0]);
+    expect(added).toHaveLength(1); // the front's fetch
     expect(added[0]).toMatchObject({ rung: '480p', rate: 1328, film: 4 });
+  });
+
+  it('is read on the engine’s clock: a measure goes stale 120 s after its newest fetch', () => {
+    let t = 0;
+    world({ now: () => t });
+    const [link] = made.links;
+    link.add({ rung: '480p', rate: 1328, film: 20, w: 0, d: 25 }); // 25 s of fetching: usable
+    t = 119_999;
+    expect(link.measure('480p', 1328)).not.toBeNull();
+    t = 120_000;
+    expect(link.measure('480p', 1328)).toBeNull();
   });
 
   it('ignores a fragment of a level hls.js no longer has', () => {
@@ -1978,6 +2242,35 @@ describe('the curve’s ceiling on Auto (buffer-curve-plan.md, decision 5)', () 
     await flapThenLoad(env, '480p', '360p');
   });
 
+  it('clears the ceiling before a release starts the gate, so the cap is the gate’s own', async () => {
+    const env = world();
+    await turnedOn(env);
+    await answerSegment(env.server.calls.at(-1)); // the front has fetched at 480p
+    await needBank({ ...NEEDED, ceiling: '360p' }); // the front falls at its next fetch
+    env.seekTo(500); // beyond held film: the episode closes and the bank releases at 480p
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('does not restart the gate while the same ceiling is written again: it is still at 480p when the lift comes', async () => {
+    const env = await armedWorld();
+    await ceilingAt('240p');
+    env.hls.fetchLevel(0); // hls.js obeys the ceiling
+    await ceilingAt('240p');
+    await ceilingAt('240p');
+    env.hls.fetchLevel(1); // hls.js has moved up since
+    await ceilingAt(null); // the gate restarts one above what it fetches, never above where it stood
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('leaves the gate where it is when a ceiling lifts before hls.js has fetched anything', async () => {
+    const env = await armedWorld({ fetching: false });
+    await ceilingAt('360p');
+    expect(env.hls.autoLevelCapping).toBe(1);
+    await ceilingAt(null);
+    expect(env.hls.autoLevelCapping).toBe(2); // the gate was at 480p: there is no fetch to start it above
+    expect(made.gates[0].start).toHaveBeenCalledTimes(1);
+  });
+
   it('restarts the gate at the lower of its level and one above hls.js when a cap below it lifts', async () => {
     const env = await armedWorld();
     await ceilingAt('360p');
@@ -2008,12 +2301,39 @@ describe('the curve’s ceiling on Auto (buffer-curve-plan.md, decision 5)', () 
     expect(env.hls.autoLevelCapping).toBe(1);
   });
 
+  it('leaves the gate alone when the champagne ceiling is the curve’s own: the cap returns to 720p once earned', async () => {
+    const env = await armedWorld();
+    await ceilingAt('480p'); // the curve holds Auto where the champagne ceiling does
+    env.hls.manifest(env.hls.levels, 3); // the gate starts at 720p, above both
+    expect(env.hls.autoLevelCapping).toBe(2);
+    env.state.ranges = [[0, 480]]; // a full bank
+    for (let i = 0; i < 9; i += 1) {
+      env.hls.fragLoaded({
+        loaded: 2_000_000,
+        retry: 0,
+        loading: { start: 0, first: 0, end: 1000 },
+      });
+    }
+    await ceilingAt(null); // the curve lifts: the headroom is earned, and the gate never moved
+    expect(env.hls.autoLevelCapping).toBe(3);
+  });
+
   it('pulls the gate down to the champagne ceiling when that is the lower cap', async () => {
     const env = await armedWorld();
     made.gates[0].switched.mockClear();
     env.hls.manifest(env.hls.levels, 3);
     expect(made.gates[0].switched).toHaveBeenCalledWith(2);
     expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('sets none for an answer with no ceiling, though a level on hls.js’s ladder is none of the session’s rungs', async () => {
+    const env = world({
+      extraLevels: [{ height: 1080, bitrate: 9_000_000, uri: playlistUrl('1080p') }],
+    });
+    await armed(env);
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    expect(env.handlers.onCurve.mock.lastCall[0].ceiling).toBeNull();
   });
 
   it('does nothing with the rung pinned', async () => {
@@ -2132,6 +2452,15 @@ describe('the record of the stretch list (onLookaheadHeld)', () => {
     env.engine.bankStretches([{ start: 0, end: 60, need: 200, duration: 100, begun: true }]);
     expect(env.seen[0].begun).toBe(true);
     expect(env.seen[0].stretch.needS).toBe(160); // 200 less the 40 s already played
+  });
+
+  it('says one has begun when only one of several has', () => {
+    const env = world();
+    env.engine.bankStretches([
+      { start: 0, end: 60, need: 200, duration: 100, begun: true },
+      entry(500, 900, false),
+    ]);
+    expect(env.seen[0].begun).toBe(true);
   });
 
   it('records nothing for a null or an empty list', () => {

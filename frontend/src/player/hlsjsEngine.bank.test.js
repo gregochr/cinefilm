@@ -542,6 +542,13 @@ describe('the engine holds hls.js on the bank’s level', () => {
         expect(env.levelWrites().at(-1)).toBe(3);
       });
 
+      it('writes nothing for a flush that ends at the playhead', () => {
+        const env = loadedUnappended(); // the playhead is at 10
+        env.log.length = 0;
+        env.hls.bufferFlushed({ start: 0, end: 10 });
+        expect(env.log).toEqual([]);
+      });
+
       it('writes nothing for a back-buffer flush that ends before the playhead', () => {
         const env = loadedUnappended();
         env.log.length = 0;
@@ -567,6 +574,13 @@ describe('the engine holds hls.js on the bank’s level', () => {
       it('keeps it when another track buffers the same sequence number and level', () => {
         const env = loadedUnappended();
         env.hls.fragBuffered({ ...media(5, 40), type: 'audio' });
+        env.hls.bufferFlushed({ start: 100, end: Infinity });
+        expect(env.levelWrites().at(-1)).toBe(3);
+      });
+
+      it('keeps it when its sequence number is buffered at another level', () => {
+        const env = loadedUnappended();
+        env.hls.fragBuffered(media(5, 40, 1));
         env.hls.bufferFlushed({ start: 100, end: Infinity });
         expect(env.levelWrites().at(-1)).toBe(3);
       });
@@ -934,8 +948,8 @@ describe('the engine holds hls.js on the bank’s level', () => {
       env.hls.fragLoaded(stats(FAST)); // the headroom is earned: the cap climbs to 720p
       expect(env.hls.autoLevelCapping).toBe(3);
       env.engine.bankOn(env.lookup);
-      timeout(env.hls); // trouble: the ceiling falls back to 480p
       env.log.length = 0;
+      timeout(env.hls); // trouble: the ceiling falls back to 480p
       env.tick();
       expect(env.log).toEqual([]);
     });

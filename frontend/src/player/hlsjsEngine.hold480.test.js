@@ -48,7 +48,7 @@ const OWN_FLUSH = { start: 300, end: Infinity };
 const curveSays = (ceiling) => ({ ceiling, needed: false, frontNeed: 0, curve: [] });
 const stretch = { start: 5000, end: 5100, need: 300, duration: 100, begun: false };
 
-function world(rungs) {
+function world(rungs, { auto = true } = {}) {
   const video = document.createElement('video');
   const state = { ahead: 0 };
   Object.defineProperty(video, 'currentTime', { get: () => 0 });
@@ -71,7 +71,7 @@ function world(rungs) {
     Hls: FakeHls,
     video,
     session: { masterUrl: '/m.m3u8', renditions: rungs },
-    auto: true,
+    auto,
     startSeconds: 0,
     handlers,
     now: () => t,
@@ -305,6 +305,26 @@ describe('a ladder with no 480p tier', () => {
     const ladder = [held[1], held[2], held[3]];
     const env = world(ladder);
     engage(env, { fetched: 1, ladder });
+    expect(env.floor()).toBe(0);
+  });
+
+  it('holds nothing when the bottom rung is not 240p, whatever sits above it', () => {
+    const ladder = [rung('144p', 144, 200_000), held[1], held[2], held[3]];
+    const env = world(ladder);
+    engage(env, { fetched: 1, ladder });
+    expect(env.floor()).toBe(0);
+  });
+
+  it('holds nothing on a ladder with a 240p bottom and no 360p rung, though it has 480p', () => {
+    const ladder = [held[0], held[2], held[3]];
+    const env = world(ladder);
+    engage(env, { fetched: 1, ladder });
+    expect(env.floor()).toBe(0);
+  });
+
+  it('holds nothing for a pinned quality', () => {
+    const env = world(held, { auto: false });
+    engage(env, { fetched: 2 });
     expect(env.floor()).toBe(0);
   });
 
@@ -549,6 +569,15 @@ describe('a re-bank and its own level’s tier', () => {
       env.tick();
       expect(env.flushes).toHaveLength(1);
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('started');
+    });
+
+    it('is kept with no tier armed: only the hold letting go undoes it', () => {
+      const env = world(copyLadder);
+      ready(env, 1, { ladder: copyLadder, rates: lateFirstByte });
+      env.tick();
+      env.hls.fragLoaded(lateFirstByte);
+      expect(env.handlers.onRebank).not.toHaveBeenCalledWith('undone');
+      expect(env.floor()).toBe(1_500_000);
     });
 
     it('is undone when the 360p tier stops being engaged, as before', () => {
