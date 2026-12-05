@@ -27,9 +27,13 @@ const byName = (a, b) => {
 };
 
 /** An ISO instant as milliseconds, so "…12:00:00Z" and "…12:00:00.500Z" compare by time; missing is oldest. */
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const instant = (iso) => (iso ? Date.parse(iso) : -Infinity);
+// Stryker restore ArrowFunction
 
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const isComplete = (c) => c.ownedCount >= c.totalCount;
+// Stryker restore ArrowFunction
 
 /** Search on display name, the Show filter (`all` | `complete` | `missing`) and the sort (`name` | `added` | `size`). */
 export function browseCollections(collections, { q = '', show = 'all', sort = 'name' } = {}) {
@@ -53,7 +57,9 @@ export function browseCollections(collections, { q = '', show = 'all', sort = 'n
 }
 
 const FAN_SIZE = 3;
+// Stryker disable ArrayDeclaration: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const BRIGHTNESS = [1, 0.8, 0.6];
+// Stryker restore ArrayDeclaration
 
 /**
  * Which posters a fan shows and how. `posters` are paths (or null: a film with no artwork) ordered
@@ -73,7 +79,9 @@ export function fanPosters(posters = []) {
 }
 
 /** Earliest release first; a film with no known year goes last. Stable. */
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const byYear = (a, b) => (a.year ?? Infinity) - (b.year ?? Infinity);
+// Stryker restore ArrowFunction
 
 /**
  * Folds the films of each collection into one tile, for the Films grid's "Group collections" switch.

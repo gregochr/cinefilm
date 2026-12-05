@@ -7,20 +7,30 @@ import { formatScanTime } from './scanFormat.js';
 import { describeDevice } from './userAgent.js';
 
 const MINUTE_MS = 60_000;
+// Stryker disable ArrayDeclaration: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const RUNG_ORDER = ['original', '1080p', '720p', '480p', '360p', '240p'];
+// Stryker restore ArrayDeclaration
 /**
  * The shortest watched time that counts as a film session (three minutes): shorter ones are tests, skips and
  * misclicks. The same figure as `PlaybackHealthService.FILM_SESSION_MIN_MS` on the server.
  */
 export const FILM_SESSION_MIN_MS = 180_000;
 
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const ENVIRONMENTS = { home: 'Home', train: 'Train', away: 'Away' };
+// Stryker restore ObjectLiteral
 
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const num = (value) => (Number.isFinite(value) ? value : 0);
+// Stryker restore ArrowFunction
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const mbit = (kbps) => (num(kbps) / 1000).toFixed(1);
+// Stryker restore ArrowFunction
 
 /** True for a playback or chart row the server marked as the headless viewer's; a row with no `source` is a person's. */
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const isHeadless = (item) => item?.source === 'robot';
+// Stryker restore ArrowFunction
 
 /** "Home", "Train" or "Away"; anything else, a missing value included, is "Unknown". */
 export function environmentLabel(environment) {

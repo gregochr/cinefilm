@@ -1,6 +1,7 @@
 import { trimTrailingSlashes } from './paths.js';
 
 /** The six Admin sections, in the order the rail and the phone row list them. `end` keeps To do from matching all. */
+// Stryker disable ArrayDeclaration, ObjectLiteral, BooleanLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const ADMIN_SECTIONS = [
   { key: 'todo', to: '/admin', label: 'To do', end: true },
   { key: 'subtitles', to: '/admin/subtitles', label: 'Subtitles', end: false },
@@ -9,11 +10,13 @@ export const ADMIN_SECTIONS = [
   { key: 'playback', to: '/admin/playback', label: 'Playback', end: false },
   { key: 'settings', to: '/admin/settings', label: 'Settings', end: false },
 ];
+// Stryker restore ArrayDeclaration, ObjectLiteral, BooleanLiteral
 
 /**
  * The plain lists the Library scan tiles link to: the files the scan could not make playable. `tile` is the
  * `countTiles` key, `kind` the attention kind the list shows (`GET /api/admin/attention`), `path` the address.
  */
+// Stryker disable ArrayDeclaration, ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const FILE_LISTS = [
   {
     tile: 'protectedFiles',
@@ -34,6 +37,7 @@ export const FILE_LISTS = [
     title: 'Files that could not be read',
   },
 ];
+// Stryker restore ArrayDeclaration, ObjectLiteral
 
 /** The End credits list, a sub-list of Library like the file lists. */
 export const CREDITS_PATH = '/admin/library/credits';

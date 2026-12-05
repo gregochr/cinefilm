@@ -10,6 +10,7 @@
 // The entries for buttons that move in later phases are here too so the copy has one home; only some are wired today.
 
 export const buttons = {
+  // Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
   // Wired today.
   findFilm: {
     label: 'Find the film…',
@@ -149,8 +150,10 @@ export const buttons = {
     source: '07',
   },
 };
+// Stryker restore ObjectLiteral, ArrowFunction
 
 /** The Playback section's "Now playing" card (AR4, `screens/04-playback.png`). */
+// Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const playingNow = {
   title: 'Now playing', // 04, AR4 and the README's Playback section ("Playing now" is the To do card's)
   streams: (n) => `${n} ${n === 1 ? 'stream' : 'streams'}`, // 04: "1 stream"; the plural is the planner's
@@ -163,11 +166,13 @@ export const playingNow = {
   source:
     '04 and AR4 for the title, count and "converting on the fly"; the README for the empty line; planner 5a-1 for the rest',
 };
+// Stryker restore ObjectLiteral, ArrowFunction
 
 /**
  * The Playback section's "How films played" card (AR4, `screens/04-playback.png`). Strings marked "planner" are not
  * on the board: the board says "films watched" where a film can count twice, so the tile counts sessions.
  */
+// Stryker disable ObjectLiteral, ArrayDeclaration, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const playbackChart = {
   title: 'How films played', // AR4
   why: 'Each film you sat down to watch (3 min or more)', // AR4
@@ -241,11 +246,13 @@ export const playbackChart = {
   source:
     'AR4 and 04 for the title, filters, tiles, legend, hint and strip words; the planner for the rest (5a-2)',
 };
+// Stryker restore ObjectLiteral, ArrayDeclaration, ArrowFunction
 
 /**
  * The Playback section's "Playback log" card (AR4, `screens/04-playback.png`). Strings marked "planner" are not on
  * the board.
  */
+// Stryker disable ObjectLiteral, ArrayDeclaration, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const playbackLog = {
   title: 'Playback log', // AR4
   why: 'Every time play was pressed · newest first · keeps the last 2,000', // AR4
@@ -288,8 +295,10 @@ export const playbackLog = {
   source:
     'AR4 and the README for the card, columns, filters, pill, details and toast; the planner for the rest (5b)',
 };
+// Stryker restore ObjectLiteral, ArrayDeclaration, ArrowFunction
 
 /** The Playback section's "Conversion" card (AR4). "Pre-made versions" is not shown: nothing in the API counts them. */
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const conversion = {
   title: 'Conversion', // AR4
   seekIndex: 'Seek index', // AR4
@@ -298,8 +307,10 @@ export const conversion = {
   loadError: 'Couldn’t load the conversion state.', // planner, 5b
   source: 'AR4 for the title and the Seek index label; the planner for the rest (5b)',
 };
+// Stryker restore ObjectLiteral
 
 /** The Playback section's "Remembered networks" card (AR4). */
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const networks = {
   title: 'Remembered networks', // AR4
   // AR4's "This browser starts at the quality that worked last time" is not true (the start quality is measured each
@@ -309,19 +320,23 @@ export const networks = {
   forgetFailed: 'Couldn’t forget that network. Try again.', // planner, 5b
   source: 'AR4 for the title; the planner for the rest (5b)',
 };
+// Stryker restore ObjectLiteral
 
 /** The line under Remembered networks (owner's answer Q4; 07's hint is false). */
 export const rememberedNetworksNote =
   "Forget makes CineFilm ask where you're watching next time on that network.";
 
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const todo = {
   intro:
     "Only things CineFilm can't sort out by itself. Everything else carries on automatically. When this list is empty, there's nothing to do.",
   empty: 'Nothing to do.',
   source: 'AR1',
 };
+// Stryker restore ObjectLiteral
 
 /** The To do groups in order: heading and why-line. */
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const todoGroups = {
   pickFilm: {
     heading: 'Pick the right film',
@@ -345,8 +360,10 @@ export const todoGroups = {
     source: 'plan',
   },
 };
+// Stryker restore ObjectLiteral
 
 /** The footer controls under a To do group. */
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const todoFooter = {
   allInSubtitles: 'All in Subtitles', // AR1; the arrow is drawn on wide screens only (AR6 has none)
   arrow: '→', // AR1
@@ -354,8 +371,10 @@ export const todoFooter = {
   showFewer: 'Show fewer', // planner, 3c-2 (AR1 shows no way back after "Show all {n}")
   source: 'AR1 (AR6 for the phone forms); planner 3c-2 for "Show fewer"',
 };
+// Stryker restore ObjectLiteral
 
 /** The To do rows' small lines and the load messages AR1 does not show. All planner, 3c-2 unless noted. */
+// Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const todoRow = {
   bestGuess: (guess) => `best guess: ${guess}`, // AR1
   noGuess: 'best guess: none', // AR1
@@ -404,24 +423,34 @@ export const todoRow = {
   loadingLabel: 'Loading',
   source: 'AR1 for "best guess: …"; planner 3c-2 for the rest',
 };
+// Stryker restore ObjectLiteral, ArrowFunction
 
 /** "Showing {k} of {n}" under a group card on desktop. */
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const footerDesktop = (shown, total) => `Showing ${shown} of ${total}`;
+// Stryker restore ArrowFunction
 
 /** "{k} of {n}" under a group card on phone (AR6). */
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const footerPhone = (shown, total) => `${shown} of ${total}`;
+// Stryker restore ArrowFunction
 
 /** The link beside a desktop footer, "Show all {n}". */
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const showAll = (total) => `Show all ${total}`;
+// Stryker restore ArrowFunction
 
 /** The muted count beside the "To do" heading (AR1: "9 things need you"; the singular is the planner's, 3c-1). */
+// Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const todoCount = {
   plural: (n) => `${n} things need you`,
   singular: '1 thing needs you',
   source: 'AR1 (plural), planner 3c-1 (singular)',
 };
+// Stryker restore ObjectLiteral, ArrowFunction
 
 /** The accessible names of the rail links that carry a count (AR1 shows only the visible pill; names are the planner's). */
+// Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const railNames = {
   todo: (n) => `To do, ${n} ${n === 1 ? 'thing' : 'things'}`,
   subtitles: (n) => `Subtitles, ${n} unresolved`,
@@ -430,8 +459,10 @@ export const railNames = {
   live: (n) => `${n} live`,
   source: 'AR1 (pill), planner 3c-1 (accessible names)',
 };
+// Stryker restore ObjectLiteral, ArrowFunction
 
 /** The three status cards under the To do intro: eyebrow, link text and the lines AR1 does not show. */
+// Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const statusStrip = {
   library: { eyebrow: 'Library', link: 'Library →', source: 'AR1' },
   playback: { eyebrow: 'Playback', link: 'Playback →', source: 'AR1' },
@@ -453,6 +484,7 @@ export const statusStrip = {
   source:
     'AR1 for the eyebrows, links, scanned and "Nothing playing"; planner 3c-1 for the rest (see comments)',
 };
+// Stryker restore ObjectLiteral, ArrowFunction
 
 /**
  * The Library section (README "3 · Library", AR3, `screens/03-library.png`). Strings marked "planner, 6" are not on a
@@ -460,6 +492,7 @@ export const statusStrip = {
  * hints for "Refresh all ratings", "Import from Plex again" and "Import credits from Plex" give way to 07's and the
  * existing, accurate ones: Plex's credits markers say where the end credits start, not who is in the film.
  */
+// Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const libraryPage = {
   scan: {
     title: 'Library scan', // AR3
@@ -511,15 +544,19 @@ export const libraryPage = {
   },
   source: 'README 3 and AR3; planner 6 for the rest (see comments)',
 };
+// Stryker restore ObjectLiteral, ArrowFunction
 
 // How an owner choice reads in "Your choices"; NOT_NEEDED is the default wording.
+// Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const CHOICE_WORDS = {
   NEEDED: 'needed',
   NOT_NEEDED: 'not needed',
   NONE_EXIST: 'no English subtitles exist',
 };
+// Stryker restore ObjectLiteral
 
 /** The Subtitles section (AR2), with the wording AR2 does not show marked "planner, 4a". */
+// Stryker disable ObjectLiteral, ArrayDeclaration, BooleanLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const subtitlesPage = {
   // AR2's lead; `bold` parts are <b> on the board.
   lead: [
@@ -618,8 +655,10 @@ export const subtitlesPage = {
   },
   source: 'AR2; Q3 for the forced tab; planner 4a for the rest (see comments)',
 };
+// Stryker restore ObjectLiteral, ArrayDeclaration, BooleanLiteral, ArrowFunction
 
 /** The Settings section (AR5, with the two switches dropped by the owner's answer Q2 left out). */
+// Stryker disable ObjectLiteral, ArrayDeclaration: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const settingsPage = {
   continueLabel: 'Continue watching starts after', // AR5
   continueHint:
@@ -664,12 +703,14 @@ export const settingsPage = {
     },
   ], // planner, settings credits
 };
+// Stryker restore ObjectLiteral, ArrayDeclaration
 
 /**
  * The OpenSubtitles picker (4c). AR1, AR2 and the README give the buttons that open it (in `buttons`) and say "a picker
  * of OpenSubtitles results"; no board draws the dialog, so every string here is "planner, 4c" except the 429 text,
  * which is the server's own (`EditionOpenSubtitlesController.QUOTA`) and is the answer when a 429 carries none.
  */
+// Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const subtitlePicker = {
   eyebrow: {
     full: 'English subtitles from OpenSubtitles',
@@ -703,3 +744,4 @@ export const subtitlePicker = {
   left: (n) => `${n} more ${n === 1 ? 'file' : 'files'} can be added for this edition`, // planner, 4c
   source: 'planner, 4c (the 429 text is the server’s)',
 };
+// Stryker restore ObjectLiteral, ArrowFunction

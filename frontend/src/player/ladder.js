@@ -4,13 +4,22 @@
 export const ORIGINAL = 'original';
 export const AUTO = 'auto';
 /** Rungs the handover calls slow: 480p and everything below it. */
+// Stryker disable ArrayDeclaration: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 const SLOW_RUNGS = new Set(['480p', '360p', '240p']);
+// Stryker restore ArrayDeclaration
 
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const rungName = (id) => (id === AUTO ? 'Auto' : id === ORIGINAL ? 'Original' : id);
+// Stryker restore ArrowFunction
 
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const isSlowRung = (id) => SLOW_RUNGS.has(id);
+// Stryker restore ArrowFunction
 
-const availableIn = (qualities, id) => qualities.some((q) => q.id === id && q.available);
+// Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
+const availableIn = (qualities, id) =>
+  /* Stryker restore ArrowFunction */ qualities.some((q) => q.id === id && q.available);
+// Stryker restore ArrowFunction
 
 /**
  * The quality to start with. A remembered quality the edition does not list, or lists as unavailable, falls
