@@ -2,27 +2,32 @@ name: Stryker Mutation Testing
 
 # Weekly mutation testing of the frontend's non-JSX logic (frontend/stryker.config.mjs), the counterpart of
 # pitest.yml. Never a PR gate: a run that scores under the floor, or that fails or is cancelled, opens an issue
-# through ci-failure-issue.yml. The floor is STRYKER_BREAK below (the first measured score rounded down).
-# Raise it, never lower it without the owner's say-so.
-# Docs: docs/engineering/dev-and-testing.md ("Mutation testing").
+# through ci-failure-issue.yml. The floor is STRYKER_BREAK in the score job (the first measured score rounded
+# down). Raise it, never lower it without the owner's say-so.
+# Docs: docs/engineering/dev-and-testing.md ("Mutation testing"). Why it is shaped like this:
+# docs/engineering/stryker-shards-plan.md.
 #
-# SHAPE. One job, no shards: the mutated surface is ~1.4k lines.
+# SHAPE. The whole mutated surface is about 15,000 mutants, hours of work: more than one job (6 hours at most) can
+# do. So 16 `shard` jobs each mutate their own files from scratch (scripts/stryker/shard.mjs deals the files of the
+# config's `mutate` list by size), and a `score` job adds the shards up (scripts/stryker/score.mjs) against the floor.
+# No state is carried from one run to the next: Stryker's incremental file cannot be merged across shards (test ids
+# are numbered per report), and it is written only at the end of a run or on SIGINT, never when a step is killed.
 #
-# INCREMENTAL STATE rides in artifacts, not actions/cache: GitHub evicts caches unused for 7 days, which is
-# exactly the weekly boundary. Each run downloads the previous completed run's artifact (whatever its
-# conclusion) and uploads its own with `if: always()`, kept for 30 days. Incremental mode cannot see changes to
-# setup.js, vite.config.js or dependency bumps, so a run is forced (`--force`) on request and on the first
-# scheduled run of each month (day of month <= 7).
+# STOPPING. Each shard runs Stryker under `timeout -s INT`: at the limit Stryker gets one SIGINT, writes the mutants it
+# tested to its incremental file and exits. The step then fails, the shard has no `complete` marker, and the score job
+# names it and fails; the partial counts still reach the summary. --foreground so only Stryker gets the signal (a
+# second SIGINT makes it exit without writing), -k 5m to kill it if the write hangs. `timeout-minutes` (dispatch)
+# shortens the limit to prove that path.
 
 on:
   schedule:
     - cron: '30 3 * * WED'
   workflow_dispatch:
     inputs:
-      force:
-        description: Re-test every mutant (stryker --force) instead of reusing the previous results
-        type: boolean
-        default: false
+      timeout-minutes:
+        description: Minutes each shard may run before Stryker is stopped and its partial report saved (a whole number from 1 to 150; 15 proves the stop)
+        type: number
+        default: 150
 
 concurrency:
   group: stryker-mutation-testing
@@ -32,18 +37,20 @@ permissions:
   contents: read
 
 env:
-  # The score floor (thresholds.break in stryker.config.mjs reads STRYKER_BREAK). Measured 2026-11-08: 95.56%,
-  # rounded down.
-  STRYKER_BREAK: '95'
+  # The number of shards: the matrix below lists the same numbers, and the score job expects this many reports.
+  SHARDS: '16'
 
 jobs:
-  stryker:
-    name: Stryker mutation testing
+  shard:
+    name: Stryker shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      actions: read   # gh run list / download of the previous run's incremental artifact
+    # GitHub allows 360 minutes. The run step is limited to 160 and Stryker itself to TIMEOUT_MIN (150), so the
+    # upload steps always get to run.
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     defaults:
       run:
         working-directory: frontend
@@ -51,103 +58,100 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       # --ignore-scripts: no dependency's install script runs (the lockfile's only one is fsevents, macOS only).
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Fetch the previous run's incremental state
+      - name: Run Stryker on this shard's files
+        timeout-minutes: 160
         env:
-          GH_TOKEN: ${{ github.token }}
+          SHARD: ${{ matrix.shard }}
+          TIMEOUT_MIN: ${{ inputs.timeout-minutes }}
         run: |
           set -uo pipefail
-          mkdir -p reports
-          # The last 10 COMPLETED runs on main, newest first, whatever their conclusion. The newest may have
-          # no artifact (run cancelled, timed out before uploading), so walk back to the first that does.
-          ids=$(gh run list --workflow stryker.yml --branch main --status completed --limit 10 \
-            --json databaseId --jq '.[].databaseId' || true)
-          for id in $ids; do
-            rm -rf prev-incremental
-            if gh run download "$id" --name stryker-incremental --dir prev-incremental; then
-              mv prev-incremental/stryker-incremental.json reports/stryker-incremental.json
-              echo "Reusing incremental state from run $id."
-              exit 0
+          # The step's own limit is fixed at 160 minutes: a longer TIMEOUT_MIN would be killed before the SIGINT.
+          TIMEOUT_MIN="${TIMEOUT_MIN:-150}"   # a scheduled run has no input
+          if ! [[ "$TIMEOUT_MIN" =~ ^[0-9]+$ ]] || [ "$TIMEOUT_MIN" -lt 1 ] || [ "$TIMEOUT_MIN" -gt 150 ]; then
+            echo "::error::timeout-minutes must be a whole number from 1 to 150, got '$TIMEOUT_MIN'"
+            exit 1
+          fi
+          files=$(node ../scripts/stryker/shard.mjs "$SHARD" "$SHARDS") || exit 1
+          # Stryker only warns when a --mutate entry matches nothing, so a missing file would vanish from the score.
+          IFS=',' read -r -a paths <<< "$files"
+          for path in "${paths[@]}"; do
+            if [ ! -f "$path" ]; then
+              echo "::error::shard $SHARD: $path does not exist"
+              exit 1
             fi
           done
-          echo "No usable incremental artifact: starting from scratch."
-
-      - name: Decide whether to force a full re-test
-        id: force
-        env:
-          EVENT: ${{ github.event_name }}
-          FORCE_INPUT: ${{ inputs.force }}
-        run: |
-          force=false
-          if [ "$EVENT" = "workflow_dispatch" ] && [ "$FORCE_INPUT" = "true" ]; then
-            force=true
-          elif [ "$EVENT" = "schedule" ] && [ "$(date -u +%-d)" -le 7 ]; then
-            force=true   # monthly: config, setup and dependency changes are invisible to incremental mode
+          echo "Shard $SHARD of $SHARDS mutates ${#paths[@]} file(s): $files"
+          mkdir -p shard-out
+          # Not npx: nothing may sit between timeout and node. The per-shard incremental file is fresh and never
+          # downloaded, so nothing is reused; it is the shard's report (the full one, or what SIGINT saved).
+          timeout --foreground -s INT -k 5m "${TIMEOUT_MIN}m" ./node_modules/.bin/stryker run \
+            --mutate "$files" --incrementalFile shard-out/stryker-incremental.json
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            touch shard-out/complete
+          else
+            echo "::error::shard $SHARD: Stryker exited $rc (124 means it was stopped at ${TIMEOUT_MIN} minutes)"
           fi
-          echo "force=$force" >> "$GITHUB_OUTPUT"
-          echo "Forced full re-test: $force"
+          exit "$rc"
 
-      - name: Run Stryker
-        # Shorter than the job's timeout so the summary and upload steps below always get to run.
-        timeout-minutes: 80
-        env:
-          FORCE: ${{ steps.force.outputs.force }}
-        run: |
-          args=()
-          if [ "$FORCE" = "true" ]; then args+=(--force); fi
-          npx stryker run "${args[@]}"
-
-      - name: Summarise
+      - name: Gather the HTML report
         if: always()
         run: |
-          # shellcheck disable=SC2016 # the single-quoted node -e body is JavaScript; $ must not expand
-          node -e '
-            const fs = require("node:fs");
-            const out = process.env.GITHUB_STEP_SUMMARY;
-            let body = "No mutation report was produced (the run did not finish).\n";
-            try {
-              const report = JSON.parse(fs.readFileSync("reports/mutation/mutation.json", "utf8"));
-              const n = {};
-              for (const f of Object.values(report.files)) {
-                for (const m of f.mutants) n[m.status] = (n[m.status] || 0) + 1;
-              }
-              const c = (s) => n[s] || 0;
-              const detected = c("Killed") + c("Timeout");
-              const valid = detected + c("Survived") + c("NoCoverage");
-              const score = valid ? ((100 * detected) / valid).toFixed(2) : "n/a";
-              body = `Score **${score}%**: ${c("Killed")} killed, ${c("Survived")} survived, ` +
-                `${c("Timeout")} timed out, ${c("NoCoverage")} no coverage, ${c("Ignored")} ignored. ` +
-                `Floor ${process.env.STRYKER_BREAK}%.\n`;
-            } catch (e) { /* keep the default body */ }
-            fs.appendFileSync(out, "### Stryker mutation testing\n\n" + body);
-          '
+          mkdir -p shard-out
+          cp reports/mutation/mutation.html shard-out/ || echo "No HTML report."
 
-      - name: Upload the incremental state
+      - name: Upload the shard's report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: stryker-incremental
-          path: frontend/reports/stryker-incremental.json
-          retention-days: 30
+          name: stryker-report-${{ matrix.shard }}
+          path: frontend/shard-out/
           if-no-files-found: ignore
 
-      - name: Upload the mutation report
+  score:
+    name: Stryker score
+    needs: [shard]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # The score floor. Measured 2026-11-08: 95.56%, rounded down. Only here: a shard on its own says nothing
+      # about the whole.
+      STRYKER_BREAK: '95'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      # A pattern and no merge-multiple: every shard's report has the same file names, so each lands in its own
+      # directory, reports/stryker-report-<n>/.
+      - name: Download the shards' reports
+        uses: actions/download-artifact@v8
+        with:
+          pattern: stryker-report-*
+          path: reports
+
+      - name: Add up the shards
+        run: node scripts/stryker/score.mjs reports "$SHARDS" stryker-summary.json
+
+      - name: Upload the summary
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: stryker-report
-          path: frontend/reports/mutation/
+          name: stryker-summary
+          path: stryker-summary.json
           if-no-files-found: ignore
 
   notify-failure:
-    needs: [stryker]
-    if: ${{ always() && (needs.stryker.result == 'failure' || needs.stryker.result == 'cancelled') }}
+    needs: [shard, score]
+    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     permissions:
       issues: write
     uses: ./.github/workflows/ci-failure-issue.yml

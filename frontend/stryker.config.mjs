@@ -1,7 +1,8 @@
 // Mutation testing for the non-JSX client logic (weekly, never a PR gate): .github/workflows/stryker.yml.
 // Run locally with `npm run test:mutation`. Notes and scores: docs/engineering/dev-and-testing.md.
 
-// The score floor. The weekly workflow sets STRYKER_BREAK; unset (the default, every local run) there is
+// The score floor. The weekly workflow's `score` job sets STRYKER_BREAK and scripts/stryker/score.mjs applies it to the summed shards;
+// `thresholds.break` below applies only when it is set for a local run. Unset (the default, every local run) there is
 // no floor, so exploring does not fail. Set but not a whole number 0-100, it throws, so a typo cannot
 // quietly switch the floor off.
 function breakFloor() {
@@ -22,11 +23,15 @@ export default {
   // (with a copy of it) might not honour. Do not set coverageAnalysis: the vitest runner ignores it and
   // always uses per-test coverage.
   vitest: { configFile: 'vitest.stryker.config.js', pool: 'forks' },
-  // The non-JSX logic. fixtureServer.js is the dev-only fake API (no production path imports it).
+  // The non-JSX logic. fixtureServer.js is the dev-only fake API and fixtureSearchIndex.js its search index (only
+  // fixtureServer.js imports it; no production path imports either).
+  // The weekly run does not use this list as one: scripts/stryker/shard.mjs expands it and deals the files to 16
+  // shards, each run with `--mutate <its files>`. Plain globs and `!` entries only, so its expansion agrees with Stryker's.
   mutate: [
     'src/player/*.js',
     'src/api/*.js',
     '!src/api/fixtureServer.js',
+    '!src/api/fixtureSearchIndex.js',
     'src/state/*.js',
     'src/components/placeholder.js',
     'src/components/useSlashFocus.js',
@@ -42,6 +47,9 @@ export default {
   // tests on the runner on 2026-11-10; with 1,500 tests it takes 3.5 to 5 minutes on a loaded laptop.
   dryRunTimeoutMinutes: 15,
   concurrency: 4,
+  // On, because Stryker writes its incremental file on SIGINT too: that is how a shard that the workflow's `timeout`
+  // stops leaves the mutants it tested. The workflow passes a fresh per-shard --incrementalFile and never downloads
+  // one, so nothing is reused between runs; locally the default below under reports/ (git-ignored) is reused.
   incremental: true,
   incrementalFile: 'reports/stryker-incremental.json',
   reporters: ['clear-text', 'progress', 'html', 'json'],
