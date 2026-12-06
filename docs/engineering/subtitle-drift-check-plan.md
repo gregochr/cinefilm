@@ -4,6 +4,9 @@ Status: plan, 2026-11-26, written at the owner's request ("Yes, do that") after 
 (`soundtrack-confirm-plan.md`, "Result: 3e ends"). Measure first (planner and owner, no PR). Build only if every
 gate passes.
 
+**Result (2026-12-07): step 1 passed; step 2 failed G1 and passed G2 and G3. By the rule above the plan ended, and
+the owner chose to build it anyway** (decision 5, "Owner decision to build"). The build is planned in "Build".
+
 ## Why
 
 Since v0.11.5 the server retimes each OpenSubtitles file by the frame rate it states
@@ -96,6 +99,76 @@ query for every held-out file's `retimed_by` and stated rate. Then, once, on the
   they are design data). If the held-out set gives fewer, the plan ends unproven.
 
 The numbers and the files heard are recorded here.
+
+### Results
+
+**Step 1 (owner, by ear, 2026-12-06): passed.**
+
+1. Bridge of Spies: nobody speaks at 2:01:42 when "Right breast." shows; foreign speech near 1:56:50. Out by 4%, as
+   flagged.
+2. The Brutalist: nothing spoken at 2:53:05; the two lines are heard at 2:46:16 and 2:46:33, 17 s apart, as 4% slow
+   predicts (18 s in the file). Out by 4%, as flagged.
+3. A Most Wanted Man (reported): "Sorry Dad." shows about 2 s before the foreign speech at 1:45:01. A small offset,
+   not a slip; rightly not flagged.
+
+**Step 2 (2026-12-07): run once.** The ten films of the evaluation list with no map were mapped first (`tiny`, nice
+19, none failed). The measure was rebuilt from this section's definition (scratch kit `drift.py`) and checked before
+any held-out score: on half A it gives exactly the design numbers above (G1 5 of 9, 2 flags in 26 files, 62 decoys
+with 0 flagged and the largest f at k̂ 0.19). The design set, and so the decoys, is the 65 files that had maps when the
+halves were pinned (`pin-tiny.json`): rebuilt from them, half A's 72 decoy specs equal the pinned ones. The held-out
+set: 119 files (105 with 8 or more cues).
+
+| Gate | Outcome | Numbers |
+|---|---|---|
+| G1, coverage of known slips | **fail** | 13 of 43 retimed files flagged on their cues from before the retime (30%, bar 50%); every flag in the server's direction. Most misses have little foreign speech under their cues (f at k̂ below 0.10) |
+| G2, no false flags | pass | 3 flags as played, all heard right by the owner: Conclave (4% slow; heard near 1:42:16, shown 1:46:38), Krampus (4% slow; the grandmother's German near 1:09:41, shown 1:12:40), The Expendables (4% fast; nothing spoken at 1:18:56, speech at 1:22:18) |
+| G3, noise | pass | 83 half-B decoys with 8 or more cues, from 30 films: 0 flagged; the largest f at k̂ 0.31 |
+| Enough files | ok | G1's set 43, G2's flags 3, G3's decoys 83 from 30 films |
+
+Over both steps: 5 flags as played, all 5 heard right; 0 of 145 decoys flagged.
+
+**The Expendables' picture carries burned-in English subtitles** (the owner, 2026-12-07: "Fire" shows in the image at
+1:22:18). Its owner's `.srt` is a second, 4% fast copy of them; the right fix is no forced file at all (the owner
+removes it and marks the film's forced need "not needed"). The drift check cannot see burned-in subtitles.
+
+## Coverage: a speech-based variant (measurement, pre-registered 2026-12-07)
+
+The owner asked whether the two in three slips the measure cannot see can be seen ("Coverage first"). The misses have
+little speech labelled foreign under their cues at any rate: the language labels, not the speech, are thin. Speech
+itself (any language) is far denser in the maps, and a 4% slip moves a film's later cues minutes away from it. This
+section is written and committed **before any score of these variants is seen**.
+
+**Data.** Every forced file on a single-part edition whose media file has a `tiny` map and that has 8 or more cues
+(135 files, 121 films, 2026-12-07 export), leaving out the 5 files heard wrong (Bridge of Spies 60, The Brutalist
+166, Conclave 81, Krampus 117, The Expendables 19): 130 files. Each file as played is an **original**; its cues
+scaled by 23.976/25 and by 25/23.976 (about t = 0, as a real slip) are two **slipped copies**, each with a known
+direction. The films are split once, seeded (seed 7, sorted film ids, shuffled, first half **design**, the rest
+**test**).
+
+**Variants** (k, c, the ±2 s search at 100 ms and k̂ as in "The measure"; s(k) at the best offset for k):
+
+- **S1, cover:** s(k) is the share of the cues' time over speech of any label (`Timeline.pa`).
+- **S2, starts:** s(k) is the share of cue starts with speech within ±200 ms (`Timeline.pd`).
+- A file is flagged in k̂'s direction when s(k̂) − s(1) ≥ T.
+
+**Tuning, on the design half only.** For each variant, T is the smallest value (0.01 steps) at which at most 2% of the
+design originals are flagged. The variant with the higher share of design slipped copies flagged in the right
+direction is chosen (S1 on a tie). The chosen variant and its T are then written here and not changed.
+
+**The test half, once:**
+
+- **C1, coverage:** at least **60%** of the test slipped copies are flagged in the right direction, and more than
+  the foreign measure flags of the same copies. A flag in the wrong direction counts as a miss.
+- **C2, wrong direction:** at most 2% of the test slipped copies are flagged the wrong way.
+- **C3, originals:** at most 3% of the test originals are flagged. Every flagged original is heard by the owner as
+  in step 1; at most 1 in 10 may be heard right (with fewer than 10, none). A flag heard wrong is a found slip, not
+  an error.
+- **C4, decoys:** at most 5% of half B's 92 decoys (as built in step 2) are flagged.
+- **Reported, not judged:** the real slips (the 52 retimed files of G1 on their cues from before the retime; seen
+  data), and the union of the chosen variant with the foreign measure on the test half.
+
+If every gate passes, the build uses the chosen variant (with the foreign measure beside it if the union is
+reported higher with no extra wrong flag). If any fails, the build uses the foreign measure as measured in step 2.
 
 ## Build (only if step 2 passes; each PR at most 1,500 changed lines)
 
