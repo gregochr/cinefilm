@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SIGNED_IN_EVENT } from '../api/client.js';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import { SCAN_POLL_MS, useAttention, usePlexImport, useScan } from './useAdmin.js';
 
@@ -304,7 +305,7 @@ describe('one request at a time per button', () => {
         : null,
     );
     const { result } = renderHook(() => usePlexImport());
-    await waitFor(() => expect(result.current.plex).not.toBeUndefined());
+    await waitFor(() => expect(result.current.plex).not.toBeNull());
 
     let both;
     act(() => {
@@ -317,6 +318,86 @@ describe('one request at a time per button', () => {
     });
 
     expect(posts(fetchMock, '/api/admin/plex/import')).toBe(1);
+  });
+});
+
+describe('the start buttons show they are working', () => {
+  it('says the ratings refresh is starting while its request is in flight', async () => {
+    let release;
+    installFetch((method, url) =>
+      method === 'POST' && url === '/api/admin/ratings/refresh'
+        ? new Promise((resolve) => {
+            release = () => resolve(respond(running(0), 202));
+          })
+        : null,
+    );
+    const { result } = renderHook(() => useScan());
+    await waitFor(() => expect(result.current.scan).not.toBeNull());
+
+    let pending;
+    act(() => {
+      pending = result.current.refreshRatings();
+    });
+    expect(result.current.ratingsStarting).toBe(true);
+    await act(async () => {
+      release();
+      await pending;
+    });
+
+    expect(result.current.ratingsStarting).toBe(false);
+  });
+
+  it('says the Plex import is starting while its request is in flight', async () => {
+    let release;
+    installFetch((method, url) =>
+      method === 'POST' && url === '/api/admin/plex/import'
+        ? new Promise((resolve) => {
+            release = () => resolve(respond(fixtures.adminPlex, 202));
+          })
+        : null,
+    );
+    const { result } = renderHook(() => usePlexImport());
+    await waitFor(() => expect(result.current.plex).not.toBeNull());
+
+    let pending;
+    act(() => {
+      pending = result.current.startImport();
+    });
+    expect(result.current.starting).toBe(true);
+    await act(async () => {
+      release();
+      await pending;
+    });
+
+    expect(result.current.starting).toBe(false);
+  });
+});
+
+describe('usePlexImport polling', () => {
+  const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it('looks again once, not twice, when something else read the status in between', async () => {
+    const fetchMock = installFetch((method, url) =>
+      url === '/api/admin/plex' ? respond({ ...fixtures.adminPlex, running: true }) : null,
+    );
+    vi.useFakeTimers();
+    const { result } = renderHook(() => usePlexImport());
+    await settle();
+    expect(result.current.plex.running).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await settle(1000);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SIGNED_IN_EVENT));
+    });
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // The poll armed before the sign-in read is gone: the next look is 1.5 s after that read, not before.
+    await settle(SCAN_POLL_MS - 1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await settle(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 

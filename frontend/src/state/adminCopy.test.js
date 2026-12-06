@@ -166,6 +166,15 @@ describe('adminCopy sections and footers', () => {
     expect(todoRow.retry).toBe('Try again');
   });
 
+  it('counts a phone group in files for a pick-a-film group and in films for the others, "1" singular', () => {
+    expect(todoRow.groupCount.pickFilm(1)).toBe('1 file');
+    expect(todoRow.groupCount.pickFilm(0)).toBe('0 files');
+    expect(todoRow.groupCount.pickFilm(2)).toBe('2 files');
+    expect(todoRow.groupCount.other(1)).toBe('1 film');
+    expect(todoRow.groupCount.other(0)).toBe('0 films');
+    expect(todoRow.groupCount.other(2)).toBe('2 films');
+  });
+
   it('words the desktop and phone footers', () => {
     expect(footerDesktop(5, 12)).toBe('Showing 5 of 12');
     expect(footerPhone(1, 3)).toBe('1 of 3');

@@ -30,30 +30,48 @@ export function useUndoableFilmActions(reload, onRollback) {
   useEffect(() => {
     rolledBack.current = onRollback;
   });
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(
+    () => () => clearTimeout(timer.current),
+    // Stryker disable next-line ArrayDeclaration: a constant extra dependency changes nothing, the effect still runs once per mount
+    [],
+  );
 
-  const enqueue = useCallback((editionId, run) => {
-    const tail = chains.current.get(editionId) ?? Promise.resolve();
-    const result = tail.then(run);
-    chains.current.set(
-      editionId,
-      result.catch(() => {}),
-    );
-    return result;
-  }, []);
+  const enqueue = useCallback(
+    (editionId, run) => {
+      const tail = chains.current.get(editionId) ?? Promise.resolve();
+      const result = tail.then(run);
+      chains.current.set(
+        editionId,
+        result.catch(() => {}),
+      );
+      return result;
+    },
+    // Stryker disable next-line ArrayDeclaration: a constant extra dependency changes nothing, the callback is still made once
+    [],
+  );
 
-  const bump = useCallback((filmId) => {
-    const next = (versions.current.get(filmId) ?? 0) + 1;
-    versions.current.set(filmId, next);
-    return next;
-  }, []);
+  const bump = useCallback(
+    (filmId) => {
+      // Stryker disable next-line ArithmeticOperator: a version is only compared for equality with the film's newest one, and counting down gives every bump a number no earlier one had, as counting up does
+      const next = (versions.current.get(filmId) ?? 0) + 1;
+      versions.current.set(filmId, next);
+      return next;
+    },
+    // Stryker disable next-line ArrayDeclaration: a constant extra dependency changes nothing, the callback is still made once
+    [],
+  );
 
-  const clearAction = useCallback((entry) => {
-    if (current.current !== entry) return;
-    current.current = null;
-    clearTimeout(timer.current);
-    setAction(null);
-  }, []);
+  const clearAction = useCallback(
+    (entry) => {
+      if (current.current !== entry) return;
+      current.current = null;
+      // Stryker disable next-line CallExpression: the timer's own callback is clearAction(entry), which returns at once for an entry that is no longer the current one, so a timer left running changes nothing
+      clearTimeout(timer.current);
+      setAction(null);
+    },
+    // Stryker disable next-line ArrayDeclaration: a constant extra dependency changes nothing, the callback is still made once
+    [],
+  );
 
   // Reads the list again after everything queued for the edition has settled, so the answer includes the newer
   // requests. Several failures on one edition wait for one reload.
@@ -108,6 +126,7 @@ export function useUndoableFilmActions(reload, onRollback) {
       });
       current.current = entry;
       setAction(entry);
+      // Stryker disable next-line CallExpression: the timer of the action this one replaces only calls clearAction(entry) for that older entry, which returns at once as it is no longer the current one
       clearTimeout(timer.current);
       timer.current = setTimeout(() => clearAction(entry), UNDO_MS);
       return true;

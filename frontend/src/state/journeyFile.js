@@ -79,7 +79,8 @@ const DIGITS = /^\d+$/;
 const HEX = /^[0-9a-fA-F]+$/;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
+// Number.isFinite is false for anything that is not a number (it converts nothing), text included.
+const isFiniteNumber = (v) => Number.isFinite(v);
 
 /** The value when it is good for `name`, otherwise undefined. `fromFeed` values are text; the logger's are numbers. */
 function good(name, raw, fromFeed) {
@@ -101,6 +102,7 @@ function good(name, raw, fromFeed) {
     n = Number(raw) + 0;
   } else {
     if (!isFiniteNumber(raw) || (r.kind === 'int' && !Number.isInteger(raw))) return undefined;
+    // Stryker disable next-line ArithmeticOperator: the value is only sent as JSON, where -0 and 0 are both written 0
     n = raw + 0;
   }
   if (n < r.lo || n > r.hi || (r.lowOpen && n === r.lo)) return undefined;
@@ -124,8 +126,10 @@ function makeReader() {
 function readDevice(device, reader) {
   if (!isObject(device)) return undefined;
   const parts = {
+    // Stryker disable BooleanLiteral: `model` and `cpu` are text rows, and good() returns for a text row before it reads `fromFeed`
     model: good('deviceModel', device.model, false),
     cpu: good('deviceCpu', device.cpu, false),
+    // Stryker restore BooleanLiteral
     cores: good('deviceCores', device.cores, false),
     threads: good('deviceThreads', device.threads, false),
     memoryBytes: good('deviceMemoryBytes', device.memory_bytes, false),
@@ -155,10 +159,12 @@ function readModems(links, reader) {
     }
     seen.add(index);
     const modem = { index };
+    // Stryker disable BooleanLiteral: these four are text rows, and good() returns for a text row before it reads `fromFeed`
     reader.put(modem, 'deviceType', 'deviceType', link.device_type, true);
     reader.put(modem, 'deviceSubtype', 'deviceSubtype', link.device_subtype, true);
     reader.put(modem, 'deviceState', 'deviceState', link.device_state, true);
     reader.put(modem, 'linkState', 'linkState', link.link_state, true);
+    // Stryker restore BooleanLiteral
     putModemField(modem, 'technology', link.technology, reader);
     putModemField(modem, 'rssi', link.rssi, reader);
     putModemField(modem, 'operatorId', link.operator_id, reader);
@@ -212,6 +218,7 @@ const LAPTOP = [
 ];
 
 function readFeed(feed, sample, reader) {
+  // Stryker disable next-line BooleanLiteral: trainUnit is a text row, and good() returns for a text row before it reads `fromFeed`
   reader.put(sample, 'trainUnit', 'trainUnit', section(feed.system).system_name, true);
   const position = section(feed.position);
   for (const [key, source] of POSITION) reader.put(sample, key, key, position[source], true);
@@ -244,6 +251,7 @@ function readSample(line, reader) {
 }
 
 function parseLines(text) {
+  // Stryker disable next-line ArrayDeclaration: objects is only searched and filtered by property reads (event, tool, round, t), which a stand-in text answers with undefined, so it matches nothing, as an empty list does
   const objects = [];
   let parsed = 0;
   let unreadable = 0;
@@ -251,6 +259,7 @@ function parseLines(text) {
     if (line.trim() === '') continue;
     try {
       const value = JSON.parse(line);
+      // Stryker disable next-line AssignmentOperator: parsed is only compared with 0, and counting down leaves 0 only when no line parsed, as counting up does
       parsed += 1;
       if (isObject(value)) objects.push(value);
     } catch {
@@ -308,9 +317,11 @@ export function readJourneyLog(text, fileName) {
   if (samples.length > MAX_ROUNDS) return refuse('tooManyRounds');
 
   const request = { runStartedMs, loggerVersion: start.version };
+  // Stryker disable BooleanLiteral: these three are text and enum rows, and good() returns for those before it reads `fromFeed`
   reader.put(request, 'sourceFile', 'sourceFile', fileName, false);
   reader.put(request, 'osVersion', 'osVersion', start.macos, false);
   reader.put(request, 'travelClass', 'travelClass', start.travel_class, false);
+  // Stryker restore BooleanLiteral
   const device = readDevice(start.device, reader);
   if (device) request.device = device;
   request.samples = samples;

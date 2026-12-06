@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SIGNED_IN_EVENT, put } from '../api/client.js';
 import {
@@ -299,6 +300,65 @@ describe("useResource cache: 'revalidate'", () => {
     expect(seen[0]).toMatchObject({ data: { n: 'b' }, loading: false });
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
     expect(result.current.data).toEqual({ n: 'a' }); // the background answer for key b (the fetcher is shared)
+  });
+
+  it('never commits a render of the old key with the new key, when the new key is cached', async () => {
+    seed('b', { n: 'b' });
+    const committed = [];
+    const fetcher = vi.fn(async () => ({ n: 'a' }));
+    const { result, rerender } = renderHook(
+      ({ key }) => {
+        const r = useResource(key, fetcher, REVALIDATE);
+        useLayoutEffect(() => {
+          committed.push({ key, data: r.data, loading: r.loading });
+        });
+        return r;
+      },
+      { initialProps: { key: 'a' } },
+    );
+    await waitFor(() => expect(result.current.data).toEqual({ n: 'a' }));
+    rerender({ key: 'b' });
+    await act(async () => {});
+
+    const forB = committed.filter((c) => c.key === 'b');
+    expect(forB[0]).toEqual({ key: 'b', data: { n: 'b' }, loading: false });
+  });
+
+  describe('going back to a key whose answer is cached while another key was loading', () => {
+    const FIRST = { n: 1 };
+
+    /** Loads key a (cached), moves to key b, then back to a with its background read pending. */
+    async function backToA(settleB) {
+      seed('a', FIRST);
+      const { fetcher, resolve, reject } = held();
+      const hook = renderHook(({ key }) => useResource(key, fetcher, REVALIDATE), {
+        initialProps: { key: 'a' },
+      });
+      await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+      await resolve(0, { n: 1 });
+      hook.rerender({ key: 'b' });
+      await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+      await settleB({ resolve, reject });
+      hook.rerender({ key: 'a' });
+      await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+      return { ...hook, resolve };
+    }
+
+    it('stops loading when the background read of a answers with the same thing', async () => {
+      const { result, resolve } = await backToA(async () => {});
+      await resolve(2, { n: 1 });
+      expect(result.current.loading).toBe(false);
+      expect(result.current.error).toBeNull();
+      expect(result.current.data).toBe(FIRST);
+    });
+
+    it('drops the error of the failed read of b when the background read of a answers with the same thing', async () => {
+      const { result, resolve } = await backToA(({ reject }) => reject(1, new Error('b failed')));
+      await resolve(2, { n: 1 });
+      expect(result.current.error).toBeNull();
+      expect(result.current.loading).toBe(false);
+      expect(result.current.data).toBe(FIRST);
+    });
   });
 
   it('reload() and the refetch after a sign-in set loading and fetch again', async () => {

@@ -43,6 +43,7 @@ export function useResource(key, fetcher, options = {}) {
   });
   const [tick, setTick] = useState(0);
   const seenTick = useRef(0);
+  // Stryker disable next-line BooleanLiteral: the effect below runs on mount and resets it before a reload() or refresh() of ours can set it, and `quiet` is only read when the tick has changed
   const quietTick = useRef(false);
   const fetcherRef = useRef(fetcher);
   useEffect(() => {
@@ -55,11 +56,15 @@ export function useResource(key, fetcher, options = {}) {
     if (hit) setState(shown(hit, key));
   }
 
-  useEffect(() => {
-    const onSignedIn = () => setTick((n) => n + 1);
-    window.addEventListener(SIGNED_IN_EVENT, onSignedIn);
-    return () => window.removeEventListener(SIGNED_IN_EVENT, onSignedIn);
-  }, []);
+  useEffect(
+    () => {
+      const onSignedIn = () => setTick((n) => n + 1);
+      window.addEventListener(SIGNED_IN_EVENT, onSignedIn);
+      return () => window.removeEventListener(SIGNED_IN_EVENT, onSignedIn);
+    },
+    // Stryker disable next-line ArrayDeclaration: a constant extra dependency changes nothing, the effect still runs once per mount
+    [],
+  );
 
   useEffect(() => {
     const forced = seenTick.current !== tick; // reload() and a sign-in always fetch, and show loading
@@ -117,15 +122,23 @@ export function useResource(key, fetcher, options = {}) {
     return () => controller.abort();
   }, [key, tick, cache, maxAgeMs]);
 
-  const reload = useCallback(() => {
-    quietTick.current = false;
-    setTick((n) => n + 1);
-  }, []);
+  const reload = useCallback(
+    () => {
+      quietTick.current = false;
+      setTick((n) => n + 1);
+    },
+    // Stryker disable next-line ArrayDeclaration: a constant extra dependency changes nothing, the callback is still made once
+    [],
+  );
   // Like reload, for polling: the data on screen stays and `loading` does not flip while the new answer is fetched.
-  const refresh = useCallback(() => {
-    quietTick.current = true;
-    setTick((n) => n + 1);
-  }, []);
+  const refresh = useCallback(
+    () => {
+      quietTick.current = true;
+      setTick((n) => n + 1);
+    },
+    // Stryker disable next-line ArrayDeclaration: a constant extra dependency changes nothing, the callback is still made once
+    [],
+  );
   const { data, error, loading } = state;
   return { data, error, loading, reload, refresh };
 }
