@@ -215,7 +215,6 @@ export function useStream({
     const addMeasured = (kbps) => {
       const kept = samplesRef.current;
       const network = networkGeneration();
-      // Stryker disable next-line ArrayDeclaration: `kept.network` always equals the counter here: throughput.js's counter listener registers at module load, before this hook's `forgetMeasurements`, which resets `samplesRef` to the new counter on every change, and samples only arrive after that, so the empty fallback is never taken
       const base = kept.network === network ? kept.list : [];
       const list = addSample(base, kbps);
       samplesRef.current = { list, network, at: Date.now() };
