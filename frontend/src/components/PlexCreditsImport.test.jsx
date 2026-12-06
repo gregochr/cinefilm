@@ -709,6 +709,40 @@ describe('usePlexCreditsImport', () => {
     expect(reads).toBe(3);
   });
 
+  it('does not say the last run finished while the one just started is running', async () => {
+    const newer = {
+      running: true,
+      progress: { processed: 1, total: 40 },
+      lastImport: { ...fixtures.adminPlexCredits.lastImport, finishedAt: '2026-11-13T15:20:00Z' },
+    };
+    let started = false;
+    installFetch((method, url) => {
+      if (url === '/api/admin/plex/credits/import') {
+        started = true;
+        return respond(newer, 202);
+      }
+      return url === '/api/admin/plex/credits'
+        ? respond(started ? newer : fixtures.adminPlexCredits)
+        : null;
+    });
+    vi.useFakeTimers();
+    // Testing Library drains its async wrapper through `jest.advanceTimersByTime` when it sees a fake clock.
+    vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime });
+    const user = userEvent.setup({ delay: null, advanceTimers: vi.advanceTimersByTime });
+    render(<PlexCreditsImport reachable />);
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    const group = screen.getByRole('group', { name: 'Credits from Plex' });
+    expect(within(group).getByText('13 Nov 14:20 · 860 markers stored')).toBeInTheDocument();
+
+    await user.click(within(group).getByRole('button', { name: 'Import credits from Plex' }));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(within(group).getByText('1 / 40 films')).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Importing credits…' })).toBeDisabled();
+    expect(screen.queryByText(/^Credits import (finished|stopped)/)).toBeNull();
+  });
+
   it('announces a repeat finish with the same words when the start answers already finished', async () => {
     const finished = (finishedAt) => ({
       running: false,

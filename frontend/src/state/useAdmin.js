@@ -281,6 +281,8 @@ export function usePlexCreditsImport() {
   const lastImport = useRef(null);
   lastImport.current = credits?.lastImport;
   const running = Boolean(credits?.running);
+  const runningRef = useRef(false);
+  runningRef.current = running;
   const finishedAt = credits ? (credits.lastImport?.finishedAt ?? null) : undefined;
   useAnnounceWhenFinished(data ? (data.lastImport?.finishedAt ?? null) : undefined);
 
@@ -291,7 +293,12 @@ export function usePlexCreditsImport() {
     seenFinished.current = finishedAt;
     if (before === undefined || finishedAt === null) return undefined;
     setAnnouncement('');
-    const id = setTimeout(() => setAnnouncement(creditsFinishedText(lastImport.current)), 0);
+    // A status that is running (a start's answer carrying the last run's end, say) is not a finish to announce, and a
+    // run that begins before the timer fires must not get the sentence beside "Importing credits…".
+    if (runningRef.current) return undefined;
+    const id = setTimeout(() => {
+      if (!runningRef.current) setAnnouncement(creditsFinishedText(lastImport.current));
+    }, 0);
     return () => clearTimeout(id);
   }, [finishedAt]);
 

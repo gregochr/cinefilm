@@ -125,4 +125,30 @@ describe('usePlexCreditsImport', () => {
 
     expect(result.current.announcement).toBe('');
   });
+
+  it('announces nothing for a status that is running, even with a newer finish, until that run ends', async () => {
+    const last = (finishedAt) => ({ ...FINISHED.lastImport, finishedAt });
+    const script = [
+      FINISHED,
+      { running: true, progress: null, lastImport: last('2026-11-13T15:20:00Z') },
+      { running: false, progress: null, lastImport: last('2026-11-13T16:20:00Z') },
+    ];
+    let reads = 0;
+    installFetch((m, url) => (url === STATUS ? respond(script[Math.min(reads++, 2)]) : null));
+    vi.useFakeTimers();
+    const { result } = renderHook(() => usePlexCreditsImport());
+    await settle();
+
+    act(() => result.current.reload());
+    await settle();
+    expect(result.current.credits.running).toBe(true);
+    await settle(10);
+    expect(result.current.announcement).toBe('');
+
+    act(() => result.current.reload());
+    await settle(10);
+    await settle(10);
+    expect(result.current.credits.running).toBe(false);
+    expect(result.current.announcement).toBe('Credits import finished: 860 imported.');
+  });
 });
