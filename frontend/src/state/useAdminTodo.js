@@ -41,26 +41,35 @@ export function useAdminTodo({ settledAt, subtitlesVersion, changed, onChanged, 
 
   const inFlight = useRef(new Set());
   const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  useEffect(
+    () => {
+      mounted.current = true;
+      return () => {
+        mounted.current = false;
+      };
+    },
+    // Stryker disable next-line ArrayDeclaration: any constant list runs the effect once, on mount
+    [],
+  );
   const [confirming, setConfirming] = useState([]);
   // Both are tied to one particular attention answer (see above).
   const [problemState, setProblemState] = useState({ list: null, byId: {} });
+  // Stryker disable next-line ArrayDeclaration: a sentinel entry never equals a film id, and the list is only searched with `includes`
   const [hidden, setHidden] = useState({ list: null, ids: [] });
   const latestAttention = useRef(null);
   latestAttention.current = attention.data;
 
-  const setProblem = useCallback((filmId, message) => {
-    const list = latestAttention.current;
-    setProblemState((p) => ({
-      list,
-      byId: { ...(p.list === list ? p.byId : {}), [filmId]: message },
-    }));
-  }, []);
+  const setProblem = useCallback(
+    (filmId, message) => {
+      const list = latestAttention.current;
+      setProblemState((p) => ({
+        list,
+        byId: { ...(p.list === list ? p.byId : {}), [filmId]: message },
+      }));
+    },
+    // Stryker disable next-line ArrayDeclaration: any constant list makes the callback once
+    [],
+  );
 
   // One row action: a post for the film, its failure words, and what a success does. Shared by both row buttons.
   const act = useCallback(
@@ -117,6 +126,7 @@ export function useAdminTodo({ settledAt, subtitlesVersion, changed, onChanged, 
     [act],
   );
 
+  // Stryker disable next-line ArrayDeclaration: a sentinel entry never equals a film id, and the list is only searched with `includes`
   const hiddenIds = hidden.list === attention.data ? hidden.ids : [];
   const problems = problemState.list === attention.data ? problemState.byId : {};
   const attentionItems = attention.data

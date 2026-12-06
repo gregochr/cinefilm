@@ -681,4 +681,208 @@ describe('useChristmas: changes', () => {
     await act(async () => failing.resolve(reply(500, null)));
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('never renders a frame with nothing to show: loading, until the data or the failure is there', async () => {
+    serve(() => reply(200, christmasFixture()));
+    const frames = [];
+    const { result } = renderHook(() => {
+      const christmas = useChristmas();
+      frames.push({ loading: christmas.loading, data: christmas.data, error: christmas.error });
+      return christmas;
+    });
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+
+    expect(frames[0].loading).toBe(true);
+    expect(frames.every((f) => f.loading || f.data !== null || f.error !== null)).toBe(true);
+  });
+
+  it('gives each toast an id of its own', async () => {
+    serve(() => reply(200, christmasFixture()));
+    const { result } = await ready();
+
+    await act(async () => result.current.change(rowOf(result.current.data, 106)));
+    const first = result.current.toast.id;
+    await act(async () => result.current.change(rowOf(result.current.data, 104)));
+    expect(result.current.toast.id).not.toBe(first);
+  });
+
+  it('keeps a toast that is already counting down when the search panel opens', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve(() => reply(200, christmasFixture()));
+    const { result } = await ready();
+    await act(async () => result.current.change(rowOf(result.current.data, 106)));
+
+    act(() => result.current.pinToast(true));
+    await act(async () => vi.advanceTimersByTime(60000));
+
+    expect(result.current.toast).not.toBeNull();
+    act(() => result.current.pinToast(false));
+    await act(async () => vi.advanceTimersByTime(8100));
+    expect(result.current.toast).toBeNull();
+  });
+
+  describe('a quiet read', () => {
+    it('does not show loading, from a refresh', async () => {
+      const gate = deferred();
+      let reads = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => {
+          reads += 1;
+          return reads === 2 ? gate.promise : Promise.resolve(reply(200, christmasFixture()));
+        }),
+      );
+      const { result } = await ready();
+
+      act(() => result.current.refresh());
+      expect(result.current.loading).toBe(false);
+      await act(async () => gate.resolve(reply(200, christmasFixture())));
+      await waitFor(() => expect(result.current.version).toBe(2));
+      expect(result.current.loading).toBe(false);
+    });
+
+    it('is not asked again, after two reads overlapped, by the next change', async () => {
+      const second = deferred();
+      const third = deferred();
+      let reads = 0;
+      const put = () => reply(200, christmasFixture());
+      const fetchMock = vi.fn((url, init) => {
+        if (init.method === 'PUT') return Promise.resolve(put());
+        reads += 1;
+        if (reads === 2) return second.promise;
+        if (reads === 3) return third.promise;
+        return Promise.resolve(reply(200, christmasFixture()));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const { result } = await ready();
+      act(() => result.current.refresh());
+      act(() => result.current.refresh());
+      // The older read lands after the newer one was asked: dropped, with no write in flight.
+      await act(async () => second.resolve(reply(200, christmasFixture())));
+      await act(async () => third.resolve(reply(200, christmasFixture())));
+      await waitFor(() => expect(result.current.version).toBe(3));
+
+      await act(async () => result.current.change(rowOf(result.current.data, 106)));
+
+      expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'GET')).toHaveLength(3);
+    });
+
+    it('is how the screen catches up once a dropped read’s write is done: once, and quietly', async () => {
+      const slow = deferred();
+      const catchUp = deferred();
+      const putGate = deferred();
+      let reads = 0;
+      const fetchMock = vi.fn((url, init) => {
+        if (init.method === 'PUT') return putGate.promise;
+        reads += 1;
+        if (reads === 2) return slow.promise;
+        if (reads === 3) return catchUp.promise;
+        return Promise.resolve(reply(200, christmasFixture()));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const { result } = await ready();
+      act(() => result.current.refresh());
+      act(() => {
+        result.current.change(rowOf(result.current.data, 106));
+      });
+      await waitFor(() => expect(result.current.busy.has(106)).toBe(true));
+      // The slow read lands after the write began: dropped, and the write's answer is the one shown.
+      await act(async () => slow.resolve(reply(200, christmasFixture())));
+      await act(async () => putGate.resolve(reply(200, christmasFixture())));
+      await waitFor(() => expect(reads).toBe(3));
+
+      // The catch-up read says nothing while it waits, and nothing if it fails.
+      expect(result.current.loading).toBe(false);
+      await act(async () => catchUp.resolve(reply(500, null)));
+      expect(result.current.error).toBeNull();
+      expect(result.current.loading).toBe(false);
+
+      // It is done: the next change, answered in order, does not read again.
+      await act(async () => result.current.change(rowOf(result.current.data, 104)));
+      expect(reads).toBe(3);
+    });
+  });
+
+  it('shows the failure of a read that is still the newest, not one that a newer read replaced', async () => {
+    const older = deferred();
+    const newer = deferred();
+    let reads = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        reads += 1;
+        if (reads === 2) return older.promise;
+        if (reads === 3) return newer.promise;
+        return Promise.resolve(reply(200, christmasFixture()));
+      }),
+    );
+    const { result } = await ready();
+    act(() => result.current.reload());
+    act(() => result.current.reload());
+
+    await act(async () => older.resolve(reply(500, null)));
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => newer.resolve(reply(500, null)));
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('changes a search result while the list is still loading', async () => {
+    const list = deferred();
+    const fetchMock = vi.fn((url, init) =>
+      init.method === 'PUT' ? Promise.resolve(reply(200, christmasFixture())) : list.promise,
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useChristmas());
+
+    await act(async () =>
+      result.current.changeResult({ filmId: 50, tmdbId: 150, title: 'B', state: 'NOT_IN' }),
+    );
+
+    expect(puts(fetchMock)).toHaveLength(1);
+    expect(JSON.parse(puts(fetchMock)[0][1].body)).toEqual({ choice: 'INCLUDE' });
+    expect(result.current.toast).toMatchObject({ message: 'Added B.' });
+    await act(async () => list.resolve(reply(200, christmasFixture())));
+  });
+
+  it('asks for focus on the row, not on a panel, when an Undo of a list row is made', async () => {
+    serve(() => reply(200, christmasFixture()));
+    const { result } = await ready();
+    const pending = { tmdbId: 106, filmId: 7, title: 'Die Hard', choice: null, kind: 'leave' };
+
+    await act(async () => result.current.undo(pending));
+    expect(result.current.focusRequest).toMatchObject({ filmId: 7, panel: false });
+
+    await act(async () => result.current.undo({ ...pending, panel: true }));
+    expect(result.current.focusRequest).toMatchObject({ filmId: 7, panel: true });
+  });
+});
+
+describe('useChristmas: signing in, again', () => {
+  it('reads loudly: the screen shows loading, and a failure', async () => {
+    const reread = deferred();
+    let reads = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        reads += 1;
+        return reads === 1 ? Promise.resolve(reply(401, null)) : reread.promise;
+      }),
+    );
+    const { result } = renderHook(() => useChristmas());
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.error.status).toBe(401);
+    expect(result.current.loading).toBe(false);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SIGNED_IN_EVENT));
+    });
+    expect(result.current.loading).toBe(true);
+    await act(async () => reread.resolve(reply(500, null)));
+
+    expect(result.current.error.status).toBe(500);
+    expect(result.current.loading).toBe(false);
+  });
 });

@@ -39,27 +39,38 @@ export function useChristmas() {
   const droppedStale = useRef(false);
   const toastTimer = useRef(null);
   const pinned = useRef(false);
+  // Stryker disable next-line BooleanLiteral: read only by `armToast`, and every toast starts by resetting it (`showToast`), so the start value only decides whether an empty screen arms a timer that clears nothing
   const held = useRef(false);
+  // Stryker disable next-line BooleanLiteral: same as `held`: every toast resets it first
   const kept = useRef(false);
   const shownVersion = useRef(0);
   const live = useRef(true);
   const focusCount = useRef(0);
   const toastCount = useRef(0);
 
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-      clearTimeout(toastTimer.current);
-    };
-  }, []);
+  useEffect(
+    () => {
+      live.current = true;
+      return () => {
+        live.current = false;
+        // Stryker disable next-line CallExpression: a timer left running after unmount only calls `setToast(null)` on a hook that is gone, which React ignores
+        clearTimeout(toastTimer.current);
+      };
+    },
+    // Stryker disable next-line ArrayDeclaration: any constant list runs the effect once, on mount
+    [],
+  );
 
-  const armToast = useCallback(() => {
-    clearTimeout(toastTimer.current);
-    if (!live.current) return;
-    if (!pinned.current && !held.current && !kept.current)
-      toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
-  }, []);
+  const armToast = useCallback(
+    () => {
+      clearTimeout(toastTimer.current);
+      if (!live.current) return;
+      if (!pinned.current && !held.current && !kept.current)
+        toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
+    },
+    // Stryker disable next-line ArrayDeclaration: any constant list makes the callback once
+    [],
+  );
 
   const showToast = useCallback(
     (next) => {
@@ -70,17 +81,26 @@ export function useChristmas() {
       setToast({ ...next, id: toastCount.current });
       armToast();
     },
+    // Stryker disable next-line ArrayDeclaration: `armToast` is made once (no dependencies), so this callback is the same with or without it listed
     [armToast],
   );
 
-  const holdToast = useCallback(() => {
-    held.current = true;
-    clearTimeout(toastTimer.current);
-  }, []);
-  const releaseToast = useCallback(() => {
-    held.current = false;
-    armToast();
-  }, [armToast]);
+  const holdToast = useCallback(
+    () => {
+      held.current = true;
+      clearTimeout(toastTimer.current);
+    },
+    // Stryker disable next-line ArrayDeclaration: any constant list makes the callback once
+    [],
+  );
+  const releaseToast = useCallback(
+    () => {
+      held.current = false;
+      armToast();
+    },
+    // Stryker disable next-line ArrayDeclaration: `armToast` is made once, so this callback is the same with or without it listed
+    [armToast],
+  );
 
   /**
    * Keeps the toast up while keyboard focus rests on the button the screen moved it to after a row action: Undo sits
@@ -92,6 +112,7 @@ export function useChristmas() {
       if (on) clearTimeout(toastTimer.current);
       else armToast();
     },
+    // Stryker disable next-line ArrayDeclaration: `armToast` is made once, so this callback is the same with or without it listed
     [armToast],
   );
 
@@ -102,22 +123,28 @@ export function useChristmas() {
       if (on) clearTimeout(toastTimer.current);
       else armToast();
     },
+    // Stryker disable next-line ArrayDeclaration: `armToast` is made once, so this callback is the same with or without it listed
     [armToast],
   );
 
   // The data is stamped with where its request stood in the sequence when it was ASKED (a write's a half step later,
   // so a `/states` question asked while the write was in flight counts as older than the write's answer): the stamp
   // is what `resultState` compares a `/states` answer's with, not the order the answers happened to land in.
-  const accept = useCallback((body, stamp) => {
-    shownVersion.current = stamp;
-    setData(body);
-    setVersion(stamp);
-  }, []);
+  const accept = useCallback(
+    (body, stamp) => {
+      shownVersion.current = stamp;
+      setData(body);
+      setVersion(stamp);
+    },
+    // Stryker disable next-line ArrayDeclaration: any constant list makes the callback once
+    [],
+  );
   /**
    * What a `/states` question is stamped with: the newest request number, or the data's own stamp if that is later (a
    * write's answer, a half step after its request). A question asked while a write is in flight is older than the
    * write's answer; one asked after the answer landed is not.
    */
+  // Stryker disable next-line ArrayDeclaration: any constant list makes the callback once
   const issued = useCallback(() => Math.max(latest.current, shownVersion.current), []);
 
   // `quiet` is a poll: the list stays and a failure says nothing.
@@ -144,19 +171,28 @@ export function useChristmas() {
         },
       );
     },
+    // Stryker disable next-line ArrayDeclaration: `accept` is made once, so `read` is the same function with or without it listed
     [accept],
   );
 
-  useEffect(() => {
-    read(false);
-  }, [read]);
+  useEffect(
+    () => {
+      read(false);
+    },
+    // Stryker disable next-line ArrayDeclaration: `read` is made once, so the effect runs once on mount with or without it listed
+    [read],
+  );
 
   // A 401 shows the sign-in card over this page, which stays mounted: read again once signed in.
-  useEffect(() => {
-    const onSignedIn = () => read(false);
-    window.addEventListener(SIGNED_IN_EVENT, onSignedIn);
-    return () => window.removeEventListener(SIGNED_IN_EVENT, onSignedIn);
-  }, [read]);
+  useEffect(
+    () => {
+      const onSignedIn = () => read(false);
+      window.addEventListener(SIGNED_IN_EVENT, onSignedIn);
+      return () => window.removeEventListener(SIGNED_IN_EVENT, onSignedIn);
+    },
+    // Stryker disable next-line ArrayDeclaration: `read` is made once, so the effect runs once on mount with or without it listed
+    [read],
+  );
 
   const running = data?.keywords.running === true;
   useEffect(() => {
@@ -203,10 +239,12 @@ export function useChristmas() {
         }
       }
     },
+    // Stryker disable next-line ArrayDeclaration: `showToast`, `read` and `accept` are each made once, so `write` is the same function with or without them listed
     [showToast, read, accept],
   );
 
   /** A quiet read: the list stays and a failure says nothing (after Fix match saved). */
+  // Stryker disable next-line ArrayDeclaration: `read` is made once, so `refresh` is the same function with or without it listed
   const refresh = useCallback(() => read(true), [read]);
 
   /** The row's one action (Leave out, Remove or Put back). */
@@ -253,6 +291,7 @@ export function useChristmas() {
         panel: pending.panel === true,
       });
     },
+    // Stryker disable next-line ArrayDeclaration: `write` is made once, so `undo` is the same function with or without it listed
     [write],
   );
 

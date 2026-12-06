@@ -599,5 +599,355 @@ describe('useSubtitleTiming', () => {
         'PUT /api/admin/subtitles/2/offset {"offsetMs":0}',
       ]);
     });
+
+    it('a retry that gets one answer and then a refusal still keeps the targets', async () => {
+      vi.useFakeTimers();
+      const rows = [row(1, 0), row(2, 0)];
+      let mode = 'hang';
+      const { calls } = serve({
+        rows,
+        answer: (method, url) => {
+          if (method !== 'PUT') return null;
+          if (mode === 'hang' && url.endsWith('/1/offset')) {
+            rows[0].offsetMs = 250;
+            rows[1].offsetMs = 250; // the server saved both; the answer never arrived
+            return new Promise(() => {});
+          }
+          return mode === 'second refused' && url.endsWith('/2/offset')
+            ? respond({ error: 'boom' }, 500)
+            : null;
+        },
+      });
+      const props = open({ ids: [1, 2], offsets: [0, 0] });
+      const { result } = renderHook(() => useSubtitleTiming(props));
+      await act(async () => {
+        void result.current.later();
+        await vi.advanceTimersByTimeAsync(ADMIN_TIMEOUT_MS);
+      });
+      mode = 'second refused';
+      await act(() => result.current.later());
+      expect(result.current.problem).toBe(subtitleTiming.failed);
+
+      mode = 'ok';
+      await act(() => result.current.earlier());
+
+      // The first part answered, the second did not: both targets are still sent whole before anything moves.
+      expect(calls.slice(3)).toEqual([
+        'PUT /api/admin/subtitles/1/offset {"offsetMs":250}',
+        'PUT /api/admin/subtitles/2/offset {"offsetMs":250}',
+      ]);
+      expect(result.current.offsets).toEqual([250, 250]);
+    });
+
+    it('a retry the server answers with "no longer served" shows what it answered and freezes the file', async () => {
+      vi.useFakeTimers();
+      const rows = [row(1, 0), row(2, 0)];
+      let mode = 'hang';
+      serve({
+        rows,
+        answer: (method, url) => {
+          if (method !== 'PUT') return null;
+          if (mode === 'hang') {
+            return new Promise(() => {});
+          }
+          return url.endsWith('/1/offset')
+            ? respond({ ...rows[0], offsetMs: 250, served: false })
+            : null;
+        },
+      });
+      const props = open({ ids: [1, 2], offsets: [0, 0] });
+      const { result } = renderHook(() => useSubtitleTiming(props));
+      await act(async () => {
+        void result.current.later();
+        await vi.advanceTimersByTimeAsync(ADMIN_TIMEOUT_MS);
+      });
+      mode = 'unserved';
+      await act(() => result.current.later());
+
+      expect(result.current.frozen).toBe(true);
+      expect(result.current.problem).toBe(subtitleTiming.changed);
+      expect(result.current.offsets).toEqual([250, 0]);
+      expect(props.onApplied).not.toHaveBeenCalled();
+    });
+
+    it('gives up on the request, not just on waiting for it', async () => {
+      vi.useFakeTimers();
+      const signals = [];
+      installFetch((method, url, init) => {
+        if (method !== 'PUT') return null;
+        signals.push(init.signal);
+        return new Promise(() => {});
+      });
+      const { result } = renderHook(() => useSubtitleTiming(open()));
+
+      await act(async () => {
+        void result.current.later();
+        await vi.advanceTimersByTimeAsync(ADMIN_TIMEOUT_MS - 1);
+      });
+      expect(signals[0].aborted).toBe(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+
+      expect(signals[0].aborted).toBe(true);
+    });
+  });
+});
+
+describe('useSubtitleTiming, what a press leaves behind', () => {
+  const refuse = (method) => (method === 'PUT' ? respond({ error: 'x' }, 500) : null);
+
+  it('a press with nothing to send leaves a standing problem line alone', async () => {
+    serve({ rows: [row(1, 0)], answer: refuse });
+    const { result } = renderHook(() => useSubtitleTiming(open({ offsets: [0] })));
+    await act(() => result.current.later());
+    expect(result.current.problem).toBe(subtitleTiming.failed);
+
+    await act(() => result.current.reset());
+
+    expect(result.current.problem).toBe(subtitleTiming.failed);
+    expect(result.current.busy).toBe(false);
+  });
+
+  it('clears the old problem line when the next press starts, not only when it ends', async () => {
+    const rows = [row(1, 0)];
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    let refusing = true;
+    serve({
+      rows,
+      answer: (method) => {
+        if (method !== 'PUT') return null;
+        return refusing
+          ? respond({ error: 'x' }, 500)
+          : gate.then(() => respond({ ...rows[0], offsetMs: 250, version: 101 }));
+      },
+    });
+    const { result } = renderHook(() => useSubtitleTiming(open({ offsets: [0] })));
+    await act(() => result.current.later());
+    expect(result.current.problem).toBe(subtitleTiming.failed);
+
+    refusing = false;
+    await act(async () => {
+      void result.current.later();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    expect(result.current.problem).toBeNull();
+    release();
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.offsets).toEqual([250]);
+  });
+
+  it('a press that got no answer leaves the offsets to the film, which may change them', async () => {
+    const { calls } = serve({ rows: [row(1, 0)], answer: refuse });
+    const { result, rerender } = renderHook((p) => useSubtitleTiming(p), {
+      initialProps: open({ offsets: [0] }),
+    });
+    await act(() => result.current.later());
+
+    rerender(open({ offsets: [500] }));
+    expect(result.current.offsets).toEqual([500]);
+    await act(() => result.current.later());
+
+    expect(calls.at(-1)).toBe('PUT /api/admin/subtitles/1/offset {"offsetMs":750}');
+  });
+
+  it('never shows another file’s problem line, not even for the render that switches files', async () => {
+    serve({ rows: [row(1, 0), row(2, 0)], answer: refuse });
+    const problems = [];
+    const { result, rerender } = renderHook(
+      (p) => {
+        const timing = useSubtitleTiming(p);
+        problems.push(timing.problem);
+        return timing;
+      },
+      { initialProps: open({ offsets: [0] }) },
+    );
+    await act(() => result.current.later());
+    expect(result.current.problem).toBe(subtitleTiming.failed);
+    problems.length = 0;
+
+    rerender(open({ kind: 'FORCED', ids: [2], offsets: [0] }));
+
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((problem) => problem === null)).toBe(true);
+  });
+
+  it('two files in flight at once: one finishing does not make the other look idle', async () => {
+    const rows = [row(1, 0), row(2, 0)];
+    const held = {};
+    const gates = {};
+    for (const id of [1, 2]) {
+      held[id] = new Promise((resolve) => {
+        gates[id] = resolve;
+      });
+    }
+    serve({
+      rows,
+      answer: (method, url) => {
+        const put = url.match(/^\/api\/admin\/subtitles\/(\d+)\/offset$/);
+        return method === 'PUT' && put
+          ? held[put[1]].then(() => respond({ ...rows[put[1] - 1], offsetMs: 250, version: 101 }))
+          : null;
+      },
+    });
+    const onApplied = vi.fn();
+    const { result, rerender } = renderHook((p) => useSubtitleTiming(p), {
+      initialProps: open({ offsets: [0], onApplied }),
+    });
+    await act(async () => {
+      void result.current.later();
+      await Promise.resolve();
+    });
+    rerender(open({ kind: 'FORCED', ids: [2], offsets: [0], onApplied }));
+    await act(async () => {
+      void result.current.later();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+
+    gates[1]();
+    await waitFor(() => expect(onApplied).toHaveBeenCalledWith('FULL', '101_250', [250]));
+    expect(result.current.busy).toBe(true);
+    gates[2]();
+    await waitFor(() => expect(result.current.busy).toBe(false));
+  });
+
+  describe('a press with nothing to send, and the screen differs from the server', () => {
+    it('loads the last timing again, even when the player reported no failure', async () => {
+      serve({ rows: [row(1, 500)] });
+      const props = open();
+      const { result, rerender } = renderHook((p) => useSubtitleTiming(p), {
+        initialProps: props,
+      });
+      await act(() => result.current.reset());
+      expect(props.onApplied).toHaveBeenCalledExactlyOnceWith('FULL', '101_0', [0]);
+
+      rerender({ ...props, onScreen: [500] });
+      await act(() => result.current.reset());
+
+      expect(props.onApplied).toHaveBeenCalledTimes(2);
+      expect(props.onApplied).toHaveBeenLastCalledWith('FULL', '101_0', [0]);
+    });
+
+    it('does so when only one part of a split film differs', async () => {
+      serve({ rows: [row(1, 250), row(2, 250)] });
+      const props = open({ ids: [1, 2], offsets: [250, 250] });
+      const { result, rerender } = renderHook((p) => useSubtitleTiming(p), {
+        initialProps: props,
+      });
+      await act(() => result.current.reset());
+      expect(props.onApplied).toHaveBeenCalledExactlyOnceWith('FULL', '101_0-101_0', [0, 0]);
+
+      rerender({ ...props, onScreen: [0, 250] });
+      await act(() => result.current.reset());
+
+      expect(props.onApplied).toHaveBeenCalledTimes(2);
+      expect(props.onApplied).toHaveBeenLastCalledWith('FULL', '101_0-101_0', [0, 0]);
+    });
+
+    it('clears a standing problem line, as a retry of the track does', async () => {
+      let refuse = false;
+      serve({
+        rows: [row(1, 0)],
+        answer: (method) => (method === 'PUT' && refuse ? respond({ error: 'x' }, 500) : null),
+      });
+      const props = open({ offsets: [0] });
+      const { result, rerender } = renderHook((p) => useSubtitleTiming(p), {
+        initialProps: props,
+      });
+      await act(() => result.current.later());
+      await act(() => result.current.earlier());
+      refuse = true;
+      await act(() => result.current.later());
+      expect(result.current.problem).toBe(subtitleTiming.failed);
+
+      // The screen still shows +0.25 s while the server holds 0: Reset has nothing to send, so it loads the 0 again.
+      rerender({ ...props, onScreen: [250] });
+      await act(() => result.current.reset());
+
+      expect(props.onApplied).toHaveBeenLastCalledWith('FULL', '102_0', [0]);
+      expect(result.current.problem).toBeNull();
+    });
+
+    it('has no track to load again before any timing was saved', async () => {
+      serve({ rows: [row(1, 0)] });
+      const props = open({ offsets: [0], onScreen: [500] });
+      const { result } = renderHook(() => useSubtitleTiming(props));
+
+      await act(() => result.current.reset());
+
+      expect(props.onApplied).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a new track that failed to load', () => {
+    it('is not asked for again by the player coming online before any timing was saved', async () => {
+      serve({ rows: [row(1, 500)] });
+      const props = open();
+      const { result } = renderHook(() => useSubtitleTiming(props));
+
+      act(() => result.current.swapFailed('FULL'));
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+
+      expect(props.onApplied).not.toHaveBeenCalled();
+      expect(result.current.problem).toBe(subtitleTiming.swapFailed);
+    });
+
+    it('is not asked for again once the server no longer serves the file', async () => {
+      const rows = [row(1, 500)];
+      let presses = 0;
+      let release;
+      const gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      serve({
+        rows,
+        answer: (method) => {
+          if (method !== 'PUT') return null;
+          presses += 1;
+          return presses === 2
+            ? gate.then(() => respond({ ...rows[0], offsetMs: 1000, version: 102, served: false }))
+            : null;
+        },
+      });
+      const props = open();
+      const { result } = renderHook((p) => useSubtitleTiming(p), { initialProps: props });
+      await act(() => result.current.later());
+      await act(async () => {
+        void result.current.later();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(result.current.busy).toBe(true));
+      // The first change's track fails to load while the second is still being saved.
+      act(() => result.current.swapFailed('FULL'));
+      release();
+      await waitFor(() => expect(result.current.frozen).toBe(true));
+
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+
+      expect(props.onApplied).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not asked for after the player is gone, by a press either', async () => {
+      const served = serve({ rows: [row(1, 500)] });
+      const props = open();
+      const { result, unmount } = renderHook((p) => useSubtitleTiming(p), { initialProps: props });
+      await act(() => result.current.later());
+      act(() => result.current.swapFailed('FULL'));
+      unmount();
+
+      await act(() => result.current.later());
+
+      expect(props.onApplied).toHaveBeenCalledTimes(1);
+      expect(served.calls).toHaveLength(1);
+    });
   });
 });
