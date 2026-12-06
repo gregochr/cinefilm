@@ -650,3 +650,112 @@ describe('safety on the lowest rung’s curve, the bank on b’s (amendment 2)',
     });
   });
 });
+
+describe('growth, capped', () => {
+  it('is at most a million film seconds gained per second, for a link that fetches instantly', () => {
+    expect(growth({ w: 0, d: 0, rate: 1000 }, RUNGS[0])).toBeCloseTo(1e6, 3);
+  });
+});
+
+describe('a rung above the last ceiling must clear the margin now, not just later', () => {
+  // The lowest rung gains 3 s a second (LINK), so R is 0 until the stretch [40, 50] and 20 at its start.
+  const at = (filmAhead, lastCeiling, stretches = [stretch(40, 50, 20)]) =>
+    run({ stretches, filmAhead, lastCeiling }).ceiling;
+
+  it('refuses a rung that would only catch up with the margin during the minute', () => {
+    // 10 s ahead against R + 30 = 30 now: 480p would be at 50 s of film by the stretch (safe without the margin).
+    expect(at(10, null)).toBe('480p');
+    expect(at(10, '240p')).toBe('240p');
+  });
+
+  it('applies the margin to every rung above the lowest when the lowest was the last ceiling', () => {
+    // [0, 10] need 20 with 30 ahead: R(0) = 20, so R + 30 = 50 is out of reach now; 720p is safe on R alone.
+    const begun = [stretch(0, 10, 20)];
+    expect(at(30, null, begun)).toBe('720p');
+    expect(at(30, '240p', begun)).toBe('240p');
+  });
+});
+
+describe('the film ahead over the minute, rung by rung', () => {
+  it('grows again after a stretch that has ended, it is not dead for the rest of the minute', () => {
+    // [0, 10] need 20, 30 ahead: 720p keeps 20 s once it is over (it only fell while the stretch played).
+    const r = run({ stretches: [stretch(0, 10, 20)], filmAhead: 30 });
+    expect(r).toMatchObject({ ceiling: '720p', needed: false });
+    // A rung that loses film (w 0.5: 720p falls a third of a second per second) is judged on the same minute.
+    const slow = { w: 0.5, d: 0.5, rate: 1000 };
+    expect(run({ stretches: [stretch(0, 10, 20)], filmAhead: 30, link: slow }).ceiling).toBe(
+      '720p',
+    );
+  });
+
+  it('drains film above the depth only for the length of the gap, then holds it', () => {
+    // [0, 20] need 20 and [40, 80] need 340 (R(0) 300, R(20) 280, R(40) 340, R(60) 320). 720p holds 256 s, so
+    // film above it drains one second per second: 380 ahead is 360 at 40 s (the stretch's start needs 340) and
+    // 340 at 60 s (R is 320).
+    const at = (filmAhead) =>
+      run({ stretches: [stretch(0, 20, 20), stretch(40, 80, 340)], filmAhead }).ceiling;
+    expect(at(380)).toBe('720p');
+    expect(at(379.9)).toBe('480p');
+  });
+
+  it('drains film above the depth to the depth, no further', () => {
+    // [60, 70] need 20 and [90, 130] need 300: R(60) = 250. 300 ahead drains to 256 (not 240) in the minute.
+    const stretches = [stretch(60, 70, 20), stretch(90, 130, 300)];
+    expect(run({ stretches, filmAhead: 300 }).ceiling).toBe('720p');
+  });
+
+  it('judges film ahead against R now, and holds film that is exactly R', () => {
+    // [0, 20] need 300: R(0) = 300, falling a second a second inside the stretch (280 at its end).
+    const begun = [stretch(0, 20, 300)];
+    expect(run({ stretches: begun, filmAhead: 300 })).toMatchObject({
+      ceiling: '720p',
+      needed: false,
+    });
+    expect(run({ stretches: begun, filmAhead: 299.9 })).toMatchObject({
+      ceiling: '240p',
+      needed: true,
+    });
+  });
+
+  it('does not need the bank for a rung that gains in the gap, whichever rung is chosen', () => {
+    // w 0.5: 240p gains a third of a second per second, 480p holds, 720p falls. Two stretches 20 s apart.
+    const slow = { w: 0.5, d: 0.5, rate: 1000 };
+    const r = run({
+      stretches: [stretch(0, 20, 400), stretch(40, 80, 300)],
+      filmAhead: 400,
+      link: slow,
+    });
+    expect(r).toMatchObject({ ceiling: '720p', needed: false });
+  });
+});
+
+describe('the bank is needed for a peak inside the window, not just its ends', () => {
+  it('needs the bank when R peaks above the depth at a stretch that is over by the window end', () => {
+    // 480p gains 3 s a second at d 0.25. [40, 50] need 600 with L = 100 (window 160): R_480 is 480 now and 0 at
+    // 160 s, so only its peak of 600 at the stretch's start asks for more than hls.js's 480 s; b holds it with 500
+    // ahead on the bank's 1800 s.
+    const link = { w: 0, d: 0.25, rate: 1000 };
+    const r = run({ stretches: [stretch(40, 50, 600)], filmAhead: 500, link, bankOn: true });
+    expect(r).toMatchObject({ ceiling: '480p', needed: true, frontNeed: 600 });
+  });
+
+  it('is needed when there is no banked rung to hold anything', () => {
+    // The ladder here has only unbanked rungs: nothing above the lowest may be kept, and the bank is needed.
+    const unbanked = [
+      { id: '480p', rate: 1000, depthS: 480, bankS: null },
+      { id: '720p', rate: 2000, depthS: 256, bankS: null },
+    ];
+    const r = run({ stretches: [stretch(60, 160, 200)], filmAhead: 700, rungs: unbanked });
+    expect(r).toMatchObject({ ceiling: '480p', needed: true });
+  });
+});
+
+describe('rungSafe with nothing to protect', () => {
+  it('is safe with no stretch ahead even when the film ahead would run out on a slow link', () => {
+    // w 1, d 1: 480p loses half a second per second, so 10 s ahead would be -20 by the minute's end.
+    const slow = { w: 1, d: 1, rate: 1000 };
+    const base = { link: slow, rungs: RUNGS, index: 1, filmAhead: 10, bankOn: false, leadS: 100 };
+    expect(rungSafe({ ...base, stretches: [] })).toBe(true);
+    expect(rungSafe({ ...base, stretches: [stretch(30, 40, 100)] })).toBe(false);
+  });
+});

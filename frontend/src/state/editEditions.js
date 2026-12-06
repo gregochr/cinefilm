@@ -61,9 +61,8 @@ export function fileMeta(file) {
 
 /** A file name cut in the middle: the head may be shortened by the browser, the last 22 characters never are. */
 export function splitName(name) {
-  return name.length > TAIL
-    ? { head: name.slice(0, -TAIL), tail: name.slice(-TAIL) }
-    : { head: '', tail: name };
+  // A name of 22 characters or fewer has an empty head: `slice(0, -22)` of it is ''.
+  return { head: name.slice(0, -TAIL), tail: name.slice(-TAIL) };
 }
 
 /**

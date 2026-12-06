@@ -47,6 +47,7 @@ export function mergeStretches(stretches) {
  * `gpos` is the growth of the rung the curve is for (never below 0: the lowest rung's for R, `b`'s for R_b). Returns `{ at(t), stretches }`.
  */
 export function requiredCurve(merged, gpos) {
+  // Stryker disable next-line ArrayDeclaration: every slot is assigned, last to first, before any is read, so `new Array()` ends as the same array
   const stretches = new Array(merged.length);
   for (let i = merged.length - 1; i >= 0; i--) {
     const m = merged[i];
@@ -136,16 +137,12 @@ const maxRequired = (req, window) =>
     ...req.stretches.filter((s) => s.start <= window).map((s) => s.rs),
   );
 
-// The merged stretches and, per rung, a curve with that rung's growth (never below 0), built when first asked.
+// The merged stretches and, per rung, a curve with that rung's growth (never below 0), built when asked.
 function model(stretches, link) {
   const merged = mergeStretches(stretches);
-  const cache = new Map();
   const curveOf = (rung) => {
-    if (!cache.has(rung)) {
-      const gpos = Math.max(0, growth(link, rung));
-      cache.set(rung, { req: requiredCurve(merged, gpos), gpos });
-    }
-    return cache.get(rung);
+    const gpos = Math.max(0, growth(link, rung));
+    return { req: requiredCurve(merged, gpos), gpos };
   };
   return { merged, curveOf };
 }
@@ -219,7 +216,7 @@ export function chooseCurve({
         lastIndex >= 0 && i > lastIndex ? MARGIN_S : 0,
       ),
   );
-  const chosen = index < 0 ? null : rungs[index];
+  const chosen = rungs[index]; // -1 when none is safe: undefined
   return {
     ceiling: (chosen ?? rungs[0]).id,
     needed: needed || !chosen,
