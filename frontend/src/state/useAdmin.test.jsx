@@ -305,7 +305,7 @@ describe('one request at a time per button', () => {
         : null,
     );
     const { result } = renderHook(() => usePlexImport());
-    await waitFor(() => expect(result.current.plex).not.toBeUndefined());
+    await waitFor(() => expect(result.current.plex).not.toBeNull());
 
     let both;
     act(() => {

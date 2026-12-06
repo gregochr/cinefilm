@@ -98,7 +98,7 @@ describe('usePlexCreditsImport', () => {
     expect(committed.every((checking) => checking === false)).toBe(true);
   });
 
-  it('announces nothing when the status that follows a finish has no import to read', async () => {
+  it('announces nothing, and raises no error, when the status that follows a finish has no import to read', async () => {
     const finished = (finishedAt) => ({
       running: false,
       progress: null,
@@ -121,7 +121,7 @@ describe('usePlexCreditsImport', () => {
     await flush();
     act(() => result.current.reload());
     await flush();
-    await settle(10);
+    await expect(settle(10)).resolves.not.toThrow();
 
     expect(result.current.announcement).toBe('');
   });
