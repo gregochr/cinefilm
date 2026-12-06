@@ -167,6 +167,10 @@ direction is chosen (S1 on a tie). The chosen variant and its T are then written
 - **Reported, not judged:** the real slips (the 52 retimed files of G1 on their cues from before the retime; seen
   data), and the union of the chosen variant with the foreign measure on the test half.
 
+**Tuned (design half, 66 files from 58 films, 2026-12-07):** S1 needs T 0.30 and flags 27 of 132 slipped copies
+right (20%), 1 the wrong way; S2 needs T 0.23 and flags 63 of 132 right (48%), 3 the wrong way; 1 of 66 originals at
+each T. **Chosen: S2, T = 0.23**, frozen.
+
 If every gate passes, the build uses the chosen variant (with the foreign measure beside it if the union is
 reported higher with no extra wrong flag). If any fails, the build uses the foreign measure as measured in step 2.
 
