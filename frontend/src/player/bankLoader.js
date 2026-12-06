@@ -117,6 +117,7 @@ function createBankLoader(Inner, bank, now, beginLoad, onPass, timing) {
     // the worker, detaching it).
     armedCallbacks(context, callbacks) {
       const frag = context.frag;
+      // Stryker disable next-line OptionalChaining: in hls.js 1.7.4 the fLoader is built only by FragmentLoader, whose context always has type MEDIA_FRAGMENT and a frag (fragment-loader.ts:356-371), so `frag` is never undefined here
       if (context.type !== MEDIA_FRAGMENT || frag?.sn === 'initSegment' || !bank.armed()) {
         return callbacks;
       }
@@ -152,6 +153,7 @@ function createBankLoader(Inner, bank, now, beginLoad, onPass, timing) {
       if (
         timing?.onFetched === undefined ||
         context.type !== MEDIA_FRAGMENT ||
+        // Stryker disable next-line OptionalChaining: in hls.js 1.7.4 the fLoader is built only by FragmentLoader, whose context always has type MEDIA_FRAGMENT and a frag (fragment-loader.ts:356-371), so `frag` is never undefined here
         typeof frag?.sn !== 'number'
       ) {
         return callbacks;
@@ -195,7 +197,7 @@ function createBankLoader(Inner, bank, now, beginLoad, onPass, timing) {
     abort() {
       const own = this.own;
       if (own === null) {
-        if (this.timedFrag !== null) timing?.first.delete(this.timedFrag);
+        timing?.first.delete(this.timedFrag); // a WeakMap ignores the null of a load that was never timed
         this.inner.abort();
         return;
       }
@@ -260,6 +262,7 @@ export function createBankLoaders({
 
   const fragmentStart = ({ loader, context, callbacks, own, done }) => {
     const frag = context.frag;
+    // Stryker disable next-line OptionalChaining: in hls.js 1.7.4 the fLoader is built only by FragmentLoader, whose context always has type MEDIA_FRAGMENT and a frag (fragment-loader.ts:356-371), so `frag` is never undefined here
     if (context.type !== MEDIA_FRAGMENT || typeof frag?.sn !== 'number') return 'pass';
     const reply = {
       success: (bytes, timings) =>
@@ -278,8 +281,8 @@ export function createBankLoaders({
       );
     } else if (own.cancelled) {
       decision.cancel?.(); // aborted or destroyed from inside the decider's own reply
-    } else if (!own.done) {
-      own.cancel = decision.cancel ?? null;
+    } else {
+      own.cancel = decision.cancel ?? null; // read only while `!own.done`, and `done()` clears it
     }
     return 'own';
   };

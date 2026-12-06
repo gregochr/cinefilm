@@ -79,6 +79,7 @@ export function useStream({
   const [generation, setGeneration] = useState(0);
   const pendingSeekRef = useRef(initialSeekMs > 0 ? initialSeekMs : null);
   const startedRef = useRef(false);
+  // Stryker disable next-line ArrayDeclaration: the only read filters by `now - at < RECOVERY_WINDOW_MS` first, and a non-number gives NaN, which fails it, so a stand-in entry is dropped before anything counts it
   const recoveriesRef = useRef([]);
   const sessionRef = useRef(null);
   // The film position (ms) a stop caught, or null: set before the engine is destroyed (which resets the element to 0),
@@ -88,6 +89,7 @@ export function useStream({
   // Whether the new source should start playing once it has metadata: true for the first load (autoplay), and
   // after a restart or reload whatever the viewer had at that moment (a paused film stays paused).
   const resumeRef = useRef({ play: true, held: false });
+  // Stryker disable next-line ObjectLiteral: the effect below assigns it from this render's props before any effect or handler reads it, and render never reads it
   const latest = useRef({ edition, audioStreamId, getPositionMs, onToast, health, lookahead });
   useEffect(() => {
     latest.current = { edition, audioStreamId, getPositionMs, onToast, health, lookahead };
@@ -102,6 +104,7 @@ export function useStream({
     let rung = null;
     // One switch per run for "Reconnecting…", acting only on a change: the probe's "unreachable", the session
     // request's retries and the engine's own are one episode. A cancelled run changes nothing.
+    // Stryker disable next-line BooleanLiteral: `clearReconnecting()` sets it false at the start of the run, before anything reads it
     let noticeOn = false;
     const setNotice = (on) => {
       if (cancelled || on === noticeOn) return;
@@ -160,6 +163,7 @@ export function useStream({
     // Give up on HLS for this film: stop the engine, drop the session and direct-play from here.
     const abandon = () => {
       latest.current.lookahead?.detach(engine);
+      // Stryker disable next-line OptionalChaining: onFatal comes only from hls.js events, which fire after `engine` is assigned and stop with `hls.destroy()`, so `engine` is never null in `abandon`
       engine?.destroy();
       forget();
       failToDirect();
@@ -434,6 +438,7 @@ export function useStream({
     return play;
   }, []);
 
+  // Stryker disable next-line ArrayDeclaration: a dependency array of constant content never changes between renders, exactly as `[]` does
   const restart = useCallback(() => setGeneration((g) => g + 1), []);
 
   // Play again after a stop: a new session from `atMs`, as a fresh start that plays. Leaves 'stopped' at once.
@@ -441,11 +446,13 @@ export function useStream({
     (atMs) => {
       pendingSeekRef.current = atMs > 0 ? atMs : null;
       stoppedAtRef.current = null;
+      // Stryker disable next-line ArrayDeclaration: the only read filters by `now - at < RECOVERY_WINDOW_MS` first, and a non-number gives NaN, which fails it, so a stand-in entry is dropped before anything counts it
       recoveriesRef.current = [];
       resumeRef.current = { play: true, held: true };
       setStream({ mode: 'loading', rung: null, renditions: [] });
       setGeneration((g) => g + 1);
     },
+    // Stryker disable next-line ArrayDeclaration: pendingSeekRef is a stable ref object, so an array holding it never changes between renders, exactly as `[]` does
     [pendingSeekRef],
   );
 
