@@ -73,7 +73,8 @@ export function useResource(key, fetcher, options = {}) {
     const quiet = forced && quietTick.current;
     quietTick.current = false;
     const hit = forced ? null : cached(key, cache, maxAgeMs);
-    if (hit) setState((s) => (s.dataKey === key ? s : shown(hit, key)));
+    // Back to a key whose answer is still shown: the cached answer stands, so the other key's loading or error goes.
+    if (hit) setState((s) => (s.dataKey === key ? settled(s) : shown(hit, key)));
     if (hit && cache === 'fresh') return undefined;
 
     const controller = new AbortController();
