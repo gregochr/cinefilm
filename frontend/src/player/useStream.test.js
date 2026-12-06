@@ -629,18 +629,21 @@ describe('what the running engine reports', () => {
 
 describe('the first render and the start position', () => {
   it('shows nothing yet on its first render: loading, no rung or renditions, not reconnecting, no speed', async () => {
-    serve();
+    const calls = serve();
     const seen = [];
+    const videoRef = { current: document.createElement('video') };
+    const edition = { id: 11, parts: 1, qualities: [], file: { height: 1080 } };
+    const health = makeHealth();
     const hook = renderHook(() => {
       const r = useStream({
-        videoRef: { current: document.createElement('video') },
-        edition: { id: 11, parts: 1, qualities: [], file: { height: 1080 } },
+        videoRef,
+        edition,
         quality: '720p',
         audioStreamId: null,
         getPositionMs: () => 0,
         initialSeekMs: 0,
         onToast: vi.fn(),
-        health: makeHealth(),
+        health,
       });
       seen.push({
         mode: r.mode,
@@ -659,6 +662,8 @@ describe('the first render and the start position', () => {
       kbps: null,
     });
     await vi.waitFor(() => expect(hook.result.current.mode).toBe('hls'));
+    await vi.waitFor(() => expect(health.engine).toHaveBeenCalledWith('hlsjs'));
+    expect(calls.posted).toHaveLength(1);
   });
 
   it('has no seek pending for a start at the beginning', async () => {
