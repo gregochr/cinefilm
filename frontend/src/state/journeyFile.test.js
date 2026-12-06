@@ -314,13 +314,6 @@ describe('kinds', () => {
     expect(leftOut(read(roundLine(1)))).toEqual({});
   });
 
-  it('reads a logger number of minus zero as zero', () => {
-    const line = `{"t":${T0 + 30000},"round":1,"laptop":{"battery":-0,"load":-0}}`;
-    const { samples } = readJourneyLog(join(START, line), 'f').request;
-    expect(samples[0].batteryPercent).toBe(0);
-    expect(samples[0].loadAvg).toBe(0);
-  });
-
   it('reads whole numbers only as whole', () => {
     const online = (v) => sample(read(roundWith(['feed', 'connectivity', 'online'], v))).online;
     expect(online('3')).toBe(3);

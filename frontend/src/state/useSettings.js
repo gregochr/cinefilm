@@ -60,7 +60,7 @@ export function useSettings() {
   useEffect(
     // Stryker disable next-line ArrowFunction,BlockStatement: removing the cleanup only lets a save landing after unmount call state setters of a component that is gone, which React ignores; nothing a caller can see changes
     () => () => {
-      // Stryker disable next-line AssignmentOperator: the counter is only compared for equality with a save's own number, and no unmounted component can start a save
+      // Stryker disable next-line AssignmentOperator: counting down can make `latest` equal an older save's number, but everything that save then does (its state setters and `reload()`) lands on an unmounted component, which React ignores
       latest.current += 1; // nothing that is still in flight may set state after unmount
     },
     // Stryker disable next-line ArrayDeclaration: a constant extra dependency changes nothing, the effect still runs once per mount

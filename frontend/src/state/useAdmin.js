@@ -292,7 +292,6 @@ export function usePlexCreditsImport() {
     if (before === undefined || finishedAt === null) return undefined;
     setAnnouncement('');
     const id = setTimeout(() => setAnnouncement(creditsFinishedText(lastImport.current)), 0);
-    // Stryker disable next-line ArrowFunction: the 0 ms timer only sets the sentence from the ref's newest import, so a timer left running by a rerun sets the same sentence, and one that outlives the hook sets state of a hook that is gone
     return () => clearTimeout(id);
   }, [finishedAt]);
 

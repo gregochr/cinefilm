@@ -97,4 +97,32 @@ describe('usePlexCreditsImport', () => {
     expect(committed.length).toBeGreaterThan(0);
     expect(committed.every((checking) => checking === false)).toBe(true);
   });
+
+  it('announces nothing when the status that follows a finish has no import to read', async () => {
+    const finished = (finishedAt) => ({
+      running: false,
+      progress: null,
+      lastImport: { ...FINISHED.lastImport, finishedAt },
+    });
+    const script = [
+      { running: true, progress: null, lastImport: { ...FINISHED.lastImport, finishedAt: 'X0' } },
+      finished('X1'),
+      { running: false, progress: null, lastImport: null },
+    ];
+    let reads = 0;
+    installFetch((m, url) => (url === STATUS ? respond(script[Math.min(reads++, 2)]) : null));
+    vi.useFakeTimers();
+    const { result } = renderHook(() => usePlexCreditsImport());
+    const flush = () => act(async () => {});
+    await flush();
+
+    // Each answer is delivered with no timer advanced, so the finish's 0 ms timer is still waiting when the next one lands.
+    act(() => result.current.reload());
+    await flush();
+    act(() => result.current.reload());
+    await flush();
+    await settle(10);
+
+    expect(result.current.announcement).toBe('');
+  });
 });

@@ -102,6 +102,7 @@ function good(name, raw, fromFeed) {
     n = Number(raw) + 0;
   } else {
     if (!isFiniteNumber(raw) || (r.kind === 'int' && !Number.isInteger(raw))) return undefined;
+    // Stryker disable next-line ArithmeticOperator: the value is only sent as JSON, where -0 and 0 are both written 0
     n = raw + 0;
   }
   if (n < r.lo || n > r.hi || (r.lowOpen && n === r.lo)) return undefined;

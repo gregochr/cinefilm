@@ -357,7 +357,7 @@ describe('the start buttons show they are working', () => {
         : null,
     );
     const { result } = renderHook(() => usePlexImport());
-    await waitFor(() => expect(result.current.plex).not.toBeUndefined());
+    await waitFor(() => expect(result.current.plex).not.toBeNull());
 
     let pending;
     act(() => {
