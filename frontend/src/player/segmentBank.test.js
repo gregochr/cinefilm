@@ -407,7 +407,7 @@ describe('edges within a millisecond are the same edge (playlist times are summe
 
     const atTo = createSegmentBank();
     atTo.putSegment(seg(0, { start: 0, end: 4 }));
-    expect(atTo.unheldEnd(0, MS)).toBe(MS); // starts a millisecond before `to`: its own start
+    expect(atTo.unheldEnd(0, MS)).toBe(MS); // a segment starting within a millisecond of `to` does not hold it: the result is `to`
 
     const endsPast = createSegmentBank();
     endsPast.putSegment(seg(0, { start: 0, end: 4 }));

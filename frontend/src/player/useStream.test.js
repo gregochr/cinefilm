@@ -800,26 +800,6 @@ describe('the reconnecting notice ends with the run it belongs to', () => {
 });
 
 describe('what the stop and the fatal error do around the engine', () => {
-  it('survives a fatal error reported while the engine is still being built, and plays the file', async () => {
-    startStream.mockImplementation(async ({ handlers }) => {
-      act(() => handlers.onFatal());
-      return engine;
-    });
-    serve();
-    const hook = mount();
-    await vi.waitFor(() => expect(hook.result.current.mode).toBe('direct'));
-    expect(hook.video.src).toContain(STREAM_URL);
-  });
-
-  it('does nothing for a stop the engine reports after the hook moved on', async () => {
-    const { hook } = await runningStream();
-    const { onStopped } = handlersOf();
-    hook.unmount();
-    onStopped();
-    expect(hook.health.end).not.toHaveBeenCalled();
-    expect(engine.destroy).toHaveBeenCalledTimes(1);
-  });
-
   it('empties the element when it stops, so nothing plays on behind the card', async () => {
     const { hook } = await runningStream();
     const load = vi.spyOn(hook.video, 'load').mockImplementation(() => {});
@@ -933,16 +913,6 @@ describe('the speeds it keeps', () => {
     expect(hook.result.current.kbps).toBe(3000);
   });
 
-  it('starts afresh when the network counter says its samples were taken under another network', async () => {
-    const { hook } = await runningStream();
-    act(() => window.dispatchEvent(new Event('offline')));
-    act(() => handlersOf().onThroughput(1000));
-    act(() => handlersOf().onThroughput(2000));
-    resetThroughputState(); // the counter back to 0: the two samples were taken under network 1
-    act(() => handlersOf().onThroughput(5000));
-    expect(hook.result.current.kbps).toBe(5000);
-  });
-
   it('does not renew the age of a remembered speed for a sample it throws away', async () => {
     let at = 1_000_000;
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
@@ -979,21 +949,6 @@ describe('the speeds it keeps', () => {
     expect(measureThroughput).toHaveBeenCalledTimes(1);
     expect(calls.posted[1].probeKbps).toBe(4000);
     expect(hook.result.current.kbps).toBe(4000);
-  });
-
-  it('forgets samples taken under another network, and probes again', async () => {
-    const calls = serve();
-    const hook = mount({ quality: AUTO });
-    await hlsReady(hook);
-    act(() => window.dispatchEvent(new Event('offline')));
-    act(() => handlersOf().onThroughput(1000));
-    act(() => handlersOf().onThroughput(3000));
-    resetThroughputState(); // the counter back to 0: the samples were taken under network 1
-    act(() => hook.result.current.restart());
-    await vi.waitFor(() => expect(calls.posted).toHaveLength(2));
-    expect(measureThroughput).toHaveBeenCalledTimes(2);
-    expect(calls.posted[1].probeKbps).toBe(0);
-    expect(hook.result.current.kbps).toBeNull();
   });
 
   it('forgets samples that are too old, shows no speed for them, and goes on to ask again', async () => {

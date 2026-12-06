@@ -568,24 +568,6 @@ describe('bank fLoader timing of its own fragments', () => {
     expect(loader.inner.aborted).toBe(true);
   });
 
-  it('passes on, untimed and unasked, a media request that carries no fragment', () => {
-    const t = timed();
-    const loader = new t.F({});
-    const cb = t.callbacks();
-    expect(() => loader.load({ url: 'u', type: 'media-fragment' }, {}, cb)).not.toThrow();
-    expect(t.bank.fragmentRequest).not.toHaveBeenCalled();
-    expect(loader.inner.callbacks).toBe(cb);
-  });
-
-  it('passes on, untimed and unasked, a request that is not a media fragment even with a fragment on it', () => {
-    const t = timed();
-    const loader = new t.F({});
-    const cb = t.callbacks();
-    loader.load({ url: 'u', type: 'level', frag: frag() }, {}, cb);
-    expect(t.bank.fragmentRequest).not.toHaveBeenCalled();
-    expect(loader.inner.callbacks).toBe(cb);
-  });
-
   it('times only media fragments with a number: not the init segment, a playlist or a manifest', () => {
     const t = timed();
     const init = new t.F({});

@@ -117,6 +117,7 @@ function createBankLoader(Inner, bank, now, beginLoad, onPass, timing) {
     // the worker, detaching it).
     armedCallbacks(context, callbacks) {
       const frag = context.frag;
+      // Stryker disable next-line OptionalChaining: in hls.js 1.7.4 the fLoader is built only by FragmentLoader, whose context always has type MEDIA_FRAGMENT and a frag (fragment-loader.ts:356-371), so `frag` is never undefined here
       if (context.type !== MEDIA_FRAGMENT || frag?.sn === 'initSegment' || !bank.armed()) {
         return callbacks;
       }
@@ -152,6 +153,7 @@ function createBankLoader(Inner, bank, now, beginLoad, onPass, timing) {
       if (
         timing?.onFetched === undefined ||
         context.type !== MEDIA_FRAGMENT ||
+        // Stryker disable next-line OptionalChaining: in hls.js 1.7.4 the fLoader is built only by FragmentLoader, whose context always has type MEDIA_FRAGMENT and a frag (fragment-loader.ts:356-371), so `frag` is never undefined here
         typeof frag?.sn !== 'number'
       ) {
         return callbacks;
@@ -260,6 +262,7 @@ export function createBankLoaders({
 
   const fragmentStart = ({ loader, context, callbacks, own, done }) => {
     const frag = context.frag;
+    // Stryker disable next-line OptionalChaining: in hls.js 1.7.4 the fLoader is built only by FragmentLoader, whose context always has type MEDIA_FRAGMENT and a frag (fragment-loader.ts:356-371), so `frag` is never undefined here
     if (context.type !== MEDIA_FRAGMENT || typeof frag?.sn !== 'number') return 'pass';
     const reply = {
       success: (bytes, timings) =>
