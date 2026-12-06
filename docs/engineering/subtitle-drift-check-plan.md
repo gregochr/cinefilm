@@ -174,6 +174,19 @@ each T. **Chosen: S2, T = 0.23**, frozen.
 If every gate passes, the build uses the chosen variant (with the foreign measure beside it if the union is
 reported higher with no extra wrong flag). If any fails, the build uses the foreign measure as measured in step 2.
 
+**Test half (run once, 2026-12-07): every gate failed.**
+
+- C1: 36 of 128 slipped copies right (28%; bar 60%); the foreign measure 31 (24%).
+- C2: 10 of 128 the wrong way (7.8%; bar 2%).
+- C3: 5 of 64 originals flagged (7.8%; bar 3%): Air Force One (37), Apocalypse Now (44), Avengers: Endgame (53),
+  Creed III (83), Spy (149). Not sent to the owner's ear: with C4 at 15% these flags are not believed.
+- C4: 14 of 92 decoys flagged (15.2%; bar 5%).
+- Reported: real slips, S2 19 of 52; with the foreign measure beside it 28 of 52.
+
+The design half's 48% did not hold out of sample (28%), and speech alone lines up with a wrong file far too often.
+**The build uses the foreign measure as measured in step 2.** The files it cannot see (about two in three slipped
+ones) stay uncaught; raising that needs a signal other than the speech maps.
+
 ## Build (only if step 2 passes; each PR at most 1,500 changed lines)
 
 Outlined only; the split is written after the proof:
