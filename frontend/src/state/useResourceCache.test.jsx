@@ -344,6 +344,24 @@ describe("useResource cache: 'revalidate'", () => {
       return { ...hook, resolve };
     }
 
+    it('shows a as settled at once, while the read of b is still pending', async () => {
+      const { result } = await backToA(async () => {});
+      expect(result.current).toMatchObject({ data: FIRST, loading: false, error: null });
+    });
+
+    it('drops the error of the failed read of b at once, without waiting for a', async () => {
+      const { result } = await backToA(({ reject }) => reject(1, new Error('b failed')));
+      expect(result.current).toMatchObject({ data: FIRST, loading: false, error: null });
+    });
+
+    it('does not let a late answer for b replace a, and still takes the newer answer for a', async () => {
+      const { result, resolve } = await backToA(async () => {});
+      await resolve(1, { n: 'b' });
+      expect(result.current.data).toBe(FIRST);
+      await resolve(2, { n: 2 });
+      expect(result.current).toMatchObject({ data: { n: 2 }, loading: false });
+    });
+
     it('stops loading when the background read of a answers with the same thing', async () => {
       const { result, resolve } = await backToA(async () => {});
       await resolve(2, { n: 1 });

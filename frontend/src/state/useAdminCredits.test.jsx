@@ -125,4 +125,55 @@ describe('usePlexCreditsImport', () => {
 
     expect(result.current.announcement).toBe('');
   });
+
+  it('announces nothing for a status that is running, even with a newer finish, until that run ends', async () => {
+    const last = (finishedAt) => ({ ...FINISHED.lastImport, finishedAt });
+    const script = [
+      FINISHED,
+      { running: true, progress: null, lastImport: last('2026-11-13T15:20:00Z') },
+      { running: false, progress: null, lastImport: last('2026-11-13T16:20:00Z') },
+    ];
+    let reads = 0;
+    installFetch((m, url) => (url === STATUS ? respond(script[Math.min(reads++, 2)]) : null));
+    vi.useFakeTimers();
+    const { result } = renderHook(() => usePlexCreditsImport());
+    await settle();
+
+    act(() => result.current.reload());
+    await settle();
+    expect(result.current.credits.running).toBe(true);
+    await settle(10);
+    expect(result.current.announcement).toBe('');
+
+    act(() => result.current.reload());
+    await settle(10);
+    await settle(10);
+    expect(result.current.credits.running).toBe(false);
+    expect(result.current.announcement).toBe('Credits import finished: 860 imported.');
+  });
+
+  it('announces nothing when a run starts after a finish was seen but before its announcement was written', async () => {
+    const last = { ...FINISHED.lastImport, finishedAt: '2026-11-13T15:20:00Z' };
+    const finished = { running: false, progress: null, lastImport: last };
+    const runningStatus = { running: true, progress: null, lastImport: last };
+    let reads = 0;
+    installFetch((m, url) => {
+      if (url === START) return respond(runningStatus, 202);
+      if (url !== STATUS) return null;
+      return respond(reads++ === 0 ? FINISHED : reads === 2 ? finished : runningStatus);
+    });
+    vi.useFakeTimers();
+    const { result } = renderHook(() => usePlexCreditsImport());
+    await settle();
+
+    act(() => result.current.reload());
+    // The finish is shown with its 0 ms timer armed and the clock not advanced.
+    await act(async () => {});
+    expect(result.current.credits.running).toBe(false);
+    await act(() => result.current.startImport());
+    await settle(10);
+
+    expect(result.current.credits.running).toBe(true);
+    expect(result.current.announcement).toBe('');
+  });
 });
