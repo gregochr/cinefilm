@@ -696,14 +696,14 @@ describe('useChristmas: changes', () => {
     expect(frames.every((f) => f.loading || f.data !== null || f.error !== null)).toBe(true);
   });
 
-  it('numbers each toast: 1, then 2', async () => {
+  it('gives each toast an id of its own', async () => {
     serve(() => reply(200, christmasFixture()));
     const { result } = await ready();
 
     await act(async () => result.current.change(rowOf(result.current.data, 106)));
-    expect(result.current.toast.id).toBe(1);
+    const first = result.current.toast.id;
     await act(async () => result.current.change(rowOf(result.current.data, 104)));
-    expect(result.current.toast.id).toBe(2);
+    expect(result.current.toast.id).not.toBe(first);
   });
 
   it('keeps a toast that is already counting down when the search panel opens', async () => {

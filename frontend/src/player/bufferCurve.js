@@ -76,9 +76,10 @@ function curvePoints(req, gpos) {
   let cursor = 0;
   for (const s of req.stretches) {
     push(cursor, Math.max(0, s.rs - (s.start - cursor) * gpos));
-    // Where R leaves 0 on its way up to `s.rs` (never past the start; with no growth it is -Infinity or NaN, past nothing).
-    const clip = s.start - s.rs / gpos;
-    if (clip > cursor) push(clip, 0);
+    if (gpos > 0 && s.rs > 0) {
+      const clip = s.start - s.rs / gpos;
+      if (clip > cursor && clip < s.start) push(clip, 0);
+    }
     push(s.start, s.rs);
     push(s.end, s.rs - (s.end - s.start));
     push(s.end, s.re);
@@ -105,8 +106,8 @@ export function projectionSafe({ req, merged, filmAhead, link, rung, limit, marg
     const [a, b] = [times[i - 1], times[i]];
     const mid = (a + b) / 2;
     if (merged.some((s) => s.start < mid && mid < s.end)) {
-      // Dead inside a stretch, and R falls as fast as the film ahead there: if it was safe at `a` it is at `b`.
       p -= b - a;
+      if (!ok(b)) return false;
       continue;
     }
     let t = a;
