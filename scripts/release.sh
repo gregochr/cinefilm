@@ -85,8 +85,11 @@ if command -v gh >/dev/null 2>&1; then
                     echo "Deployed ${VERSION}."
                     break
                     ;;
-                completed\ *)
+                "completed failure" | "completed timed_out")
                     die "the deploy for ${VERSION} failed (gh run view ${RUN_ID} --log-failed)"
+                    ;;
+                completed\ *)
+                    die "the Deploy run for ${VERSION} ended ${STATE#completed }, not success; check: gh run view ${RUN_ID}"
                     ;;
             esac
             if [[ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]]; then

@@ -38,8 +38,17 @@ case "$2" in
         fi
         exit "$(cat "$W/gh_watch_rc" 2>/dev/null || echo 0)" ;;
     view)
-        cat "$W/gh_view" 2>/dev/null
-        exit "$(cat "$W/gh_view_rc" 2>/dev/null || echo 0)" ;;
+        # Like real gh: JSON from the fixture ("<status> <conclusion>"), then the script's own --jq applied with jq.
+        # Any other --json fields exit 2, so a changed query in release.sh cannot pass unnoticed.
+        [ "$(cat "$W/gh_view_rc" 2>/dev/null || echo 0)" = 0 ] || exit "$(cat "$W/gh_view_rc")"
+        fields=""; expr=""
+        while [ $# -gt 0 ]; do
+            case "$1" in --json) fields="$2" ;; --jq) expr="$2" ;; esac
+            shift
+        done
+        [ "$fields" = "status,conclusion" ] && [ -n "$expr" ] || { echo "stub gh: unexpected run view query" >&2; exit 2; }
+        read -r status conclusion < "$W/gh_view"
+        jq -n --arg s "$status" --arg c "${conclusion:-}" '{status: $s, conclusion: $c}' | jq -r "$expr" ;;
 esac
 EOS
     chmod +x "$W/bin/sleep" "$W/bin/gh"
@@ -167,6 +176,19 @@ if [ "$RC" -ne 0 ]; then ok "failed deploy: non-zero exit"; else bad "failed dep
 assert_contains "failed deploy says the deploy failed" "$OUT" "the deploy for v0.1.0 failed"
 assert_not_contains "failed deploy does not claim success" "$OUT" "Deployed"
 assert_eq "failed deploy: the tag was pushed before the watch failed" "v0.1.0 " "$(remote_tags)"
+
+# a run that ended any other way is not called failed, and the conclusion is named
+new_world; echo 1 > "$W/gh_watch_rc"; echo "completed cancelled" > "$W/gh_view"
+release v0.1.0
+if [ "$RC" -ne 0 ]; then ok "cancelled deploy: non-zero exit"; else bad "cancelled deploy: expected non-zero"; fi
+assert_not_contains "cancelled deploy: no success claimed" "$OUT" "Deployed"
+assert_not_contains "cancelled deploy: not called failed" "$OUT" "failed"
+assert_contains "cancelled deploy: names the conclusion" "$OUT" "cancelled"
+
+new_world; echo 1 > "$W/gh_watch_rc"; echo "completed timed_out" > "$W/gh_view"
+release v0.1.0
+if [ "$RC" -ne 0 ]; then ok "timed-out deploy: non-zero exit"; else bad "timed-out deploy: expected non-zero"; fi
+assert_contains "timed-out deploy says the deploy failed" "$OUT" "the deploy for v0.1.0 failed"
 
 # the watch breaks (GitHub API 500) but the run succeeded: the owner is told it deployed
 new_world; echo 1 > "$W/gh_watch_rc"; echo "completed success" > "$W/gh_view"
