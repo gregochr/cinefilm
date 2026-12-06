@@ -54,6 +54,7 @@ export function useAdminShell(visible, pathname = '') {
     ready: scan !== null || scanState.error !== null,
   });
 
+  // Stryker disable ArrayDeclaration: every array in this block is a useCallback dependency list: a constant list, or one holding reloadScan or markChanged, which never change (reloadScan is the scan resource's reload, a useCallback with no dependencies), so no render makes a callback new
   const markChanged = useCallback(() => {
     setChanged((n) => n + 1);
     reloadScan();
@@ -86,6 +87,7 @@ export function useAdminShell(visible, pathname = '') {
   }, []);
   const closeFixMatch = useCallback(() => setFixing(null), []);
   const closeEditEditions = useCallback(() => setEditing(null), []);
+  // Stryker restore ArrayDeclaration
 
   return {
     value: {

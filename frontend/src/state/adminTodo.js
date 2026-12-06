@@ -35,12 +35,15 @@ export function bestGuess(item) {
  * are those the server flagged `unresolved`, in the server's order.
  */
 export function buildTodoGroups({ attention, full, forced }) {
-  const rows = { pickFilm: [], severalFiles: [], fullMissing: [], forcedQuestion: [] };
+  const rows = { pickFilm: [], severalFiles: [] };
+  // Stryker disable next-line ArrayDeclaration: a stand-in text for the missing list has no `kind`, so it joins no group, as an empty list adds none
   for (const item of attention ?? []) {
     const key = groupOfKind(item.kind);
     if (key) rows[key].push(item);
   }
+  // Stryker disable next-line ArrayDeclaration: a stand-in text for the missing list has no `unresolved`, so the filter drops it, as it does an empty list
   rows.fullMissing = (full ?? []).filter((row) => row.unresolved);
+  // Stryker disable next-line ArrayDeclaration: a stand-in text for the missing list has no `unresolved`, so the filter drops it, as it does an empty list
   rows.forcedQuestion = (forced ?? []).filter((row) => row.unresolved);
   return TODO_GROUP_KEYS.filter((key) => rows[key].length > 0).map((key) => ({
     key,

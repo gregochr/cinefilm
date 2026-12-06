@@ -22,8 +22,9 @@ export const PLEX_RECHECK_MS = 30000;
 function useAnnounceWhenFinished(finishedAt) {
   const seen = useRef(undefined);
   useEffect(() => {
-    if (finishedAt === undefined) return;
-    if (seen.current !== undefined && seen.current !== finishedAt) announceLibraryChanged();
+    // `finishedAt` is undefined only until the first status has loaded (a loaded resource keeps its data), and the
+    // effect runs only when it changes, so `seen` is undefined exactly for that first status and never equals the new value.
+    if (seen.current !== undefined) announceLibraryChanged();
     seen.current = finishedAt;
   }, [finishedAt]);
 }
@@ -66,6 +67,7 @@ export function useScan(visible = true) {
     if (!visible) {
       wasHidden.current = true;
     } else if (wasHidden.current) {
+      // Stryker disable next-line BooleanLiteral: the effect runs only when `visible` changes (refresh never does), and every run with it false sets the flag again before the next run with it true
       wasHidden.current = false;
       refresh();
     }
@@ -76,54 +78,62 @@ export function useScan(visible = true) {
   const ratingsInFlight = useRef(false);
   const scanInFlight = useRef(false);
 
-  const refreshRatings = useCallback(async () => {
-    if (ratingsInFlight.current) return;
-    ratingsInFlight.current = true;
-    setRatingsStarting(true);
-    setRatingsNotice(null);
-    try {
-      await adminApi.startRatingsRefresh();
-    } catch (failure) {
-      setRatingsNotice(
-        failure instanceof ApiError && failure.status === 409
-          ? 'A ratings refresh is already running.'
-          : 'Could not start the ratings refresh.',
-      );
-    } finally {
-      ratingsInFlight.current = false;
-      setRatingsStarting(false);
-      reload();
-    }
-  }, [reload]);
+  const refreshRatings = useCallback(
+    async () => {
+      if (ratingsInFlight.current) return;
+      ratingsInFlight.current = true;
+      setRatingsStarting(true);
+      setRatingsNotice(null);
+      try {
+        await adminApi.startRatingsRefresh();
+      } catch (failure) {
+        setRatingsNotice(
+          failure instanceof ApiError && failure.status === 409
+            ? 'A ratings refresh is already running.'
+            : 'Could not start the ratings refresh.',
+        );
+      } finally {
+        ratingsInFlight.current = false;
+        setRatingsStarting(false);
+        reload();
+      }
+    },
+    // Stryker disable next-line ArrayDeclaration: reload is the resource's reload, a useCallback with no dependencies, so it never changes and an empty list makes the same callback
+    [reload],
+  );
 
   // Resolves true when a scan is running because of this press (started, or already running: a bare 409), false when it could
   // not be started, and undefined when a press was ignored because one is already in flight.
-  const startScan = useCallback(async () => {
-    if (scanInFlight.current) return undefined;
-    scanInFlight.current = true;
-    setStarting(true);
-    setNotice(null);
-    let running = true;
-    try {
-      await adminApi.startScan();
-    } catch (failure) {
-      const refused = failure instanceof ApiError && failure.status === 409;
-      // A 409 is "a scan is already running" only when the server says no more than that; any other lock text (an
-      // import, a subtitle change...) means this scan was refused, and says so.
-      const already = refused && isBareScanLock(failure);
-      running = already;
-      if (already) setNotice('A scan is already running.');
-      else
-        setNotice(
-          refused ? lockText(failure, 'Could not start the scan.') : 'Could not start the scan.',
-        );
-    } finally {
-      scanInFlight.current = false;
-      setStarting(false);
-      reload();
-    }
-    return running;
-  }, [reload]);
+  const startScan = useCallback(
+    async () => {
+      if (scanInFlight.current) return undefined;
+      scanInFlight.current = true;
+      setStarting(true);
+      setNotice(null);
+      let running = true;
+      try {
+        await adminApi.startScan();
+      } catch (failure) {
+        const refused = failure instanceof ApiError && failure.status === 409;
+        // A 409 is "a scan is already running" only when the server says no more than that; any other lock text (an
+        // import, a subtitle change...) means this scan was refused, and says so.
+        const already = refused && isBareScanLock(failure);
+        running = already;
+        if (already) setNotice('A scan is already running.');
+        else
+          setNotice(
+            refused ? lockText(failure, 'Could not start the scan.') : 'Could not start the scan.',
+          );
+      } finally {
+        scanInFlight.current = false;
+        setStarting(false);
+        reload();
+      }
+      return running;
+    },
+    // Stryker disable next-line ArrayDeclaration: reload is the resource's reload, a useCallback with no dependencies, so it never changes and an empty list makes the same callback
+    [reload],
+  );
 
   return {
     scan: data,
@@ -174,25 +184,29 @@ export function usePlexImport() {
   }, [running, unreachable, data, error, reload]);
 
   const importInFlight = useRef(false);
-  const startImport = useCallback(async () => {
-    if (importInFlight.current) return;
-    importInFlight.current = true;
-    setStarting(true);
-    setNotice(null);
-    try {
-      await adminApi.startPlexImport();
-    } catch (failure) {
-      setNotice(
-        failure instanceof ApiError && failure.status === 409
-          ? lockText(failure, PLEX_BUSY)
-          : 'Could not start the import.',
-      );
-    } finally {
-      importInFlight.current = false;
-      setStarting(false);
-      reload();
-    }
-  }, [reload]);
+  const startImport = useCallback(
+    async () => {
+      if (importInFlight.current) return;
+      importInFlight.current = true;
+      setStarting(true);
+      setNotice(null);
+      try {
+        await adminApi.startPlexImport();
+      } catch (failure) {
+        setNotice(
+          failure instanceof ApiError && failure.status === 409
+            ? lockText(failure, PLEX_BUSY)
+            : 'Could not start the import.',
+        );
+      } finally {
+        importInFlight.current = false;
+        setStarting(false);
+        reload();
+      }
+    },
+    // Stryker disable next-line ArrayDeclaration: reload is the resource's reload, a useCallback with no dependencies, so it never changes and an empty list makes the same callback
+    [reload],
+  );
 
   return { plex: data, error, loading, starting, notice, startImport, reload };
 }
@@ -205,7 +219,10 @@ function readCreditsStatus(outer) {
   return new Promise((resolve, reject) => {
     const controller = new AbortController();
     if (outer.aborted) controller.abort();
-    else outer.addEventListener('abort', () => controller.abort(), { once: true });
+    else {
+      // Stryker disable next-line ObjectLiteral,BooleanLiteral: an abort event fires once per signal, so listening once or for ever runs the listener the same once
+      outer.addEventListener('abort', () => controller.abort(), { once: true });
+    }
     const timeout = setTimeout(() => {
       controller.abort();
       reject(new Error('The credits import status did not answer in time'));
@@ -258,6 +275,7 @@ export function usePlexCreditsImport() {
   const startedRef = useRef(false);
   const seenFinished = useRef(undefined);
   const timer = useRef(null);
+  // Stryker disable next-line BooleanLiteral: the first read settles (which sets it false) before a status exists that could arm the poll, and `loading` holds the poll back until then
   const readInFlight = useRef(false);
   const credits = started && !(data && data.read > started.afterRead) ? started.status : data;
   const lastImport = useRef(null);
@@ -267,12 +285,14 @@ export function usePlexCreditsImport() {
   useAnnounceWhenFinished(data ? (data.lastImport?.finishedAt ?? null) : undefined);
 
   useEffect(() => {
-    if (finishedAt === undefined) return undefined;
+    // `finishedAt` is undefined only until the first status has loaded (a status, once shown, is never taken back), and
+    // this effect runs only when it changes, so `before` is undefined exactly for that first status and never equals it.
     const before = seenFinished.current;
     seenFinished.current = finishedAt;
-    if (before === undefined || finishedAt === null || before === finishedAt) return undefined;
+    if (before === undefined || finishedAt === null) return undefined;
     setAnnouncement('');
     const id = setTimeout(() => setAnnouncement(creditsFinishedText(lastImport.current)), 0);
+    // Stryker disable next-line ArrowFunction: the 0 ms timer only sets the sentence from the ref's newest import, so a timer left running by a rerun sets the same sentence, and one that outlives the hook sets state of a hook that is gone
     return () => clearTimeout(id);
   }, [finishedAt]);
 
@@ -280,11 +300,15 @@ export function usePlexCreditsImport() {
     if (running) setAnnouncement('');
   }, [running]);
 
-  const look = useCallback((read) => {
-    clearTimeout(timer.current);
-    readInFlight.current = true;
-    read();
-  }, []);
+  const look = useCallback(
+    (read) => {
+      clearTimeout(timer.current);
+      readInFlight.current = true;
+      read();
+    },
+    // Stryker disable next-line ArrayDeclaration: a constant extra dependency changes nothing, the callback is still made once
+    [],
+  );
 
   useEffect(() => {
     if (!running || loading || readInFlight.current) return undefined;
@@ -293,34 +317,42 @@ export function usePlexCreditsImport() {
   }, [running, data, error, loading, look, refresh]);
 
   // "Check again" looks quietly, so the button the user just pressed (and its alert) stay where they are.
-  const checkAgain = useCallback(() => {
-    setChecking(true);
-    look(refresh);
-  }, [look, refresh]);
+  const checkAgain = useCallback(
+    () => {
+      setChecking(true);
+      look(refresh);
+    },
+    // Stryker disable next-line ArrayDeclaration: look is a useCallback with no dependencies and refresh the resource's, so neither ever changes and an empty list makes the same callback
+    [look, refresh],
+  );
   useEffect(() => {
     setChecking(false);
   }, [data, error]);
 
-  const startImport = useCallback(async () => {
-    if (startedRef.current) return;
-    startedRef.current = true;
-    setStarting(true);
-    setNotice(null);
-    try {
-      const status = await adminApi.startPlexCreditsImport();
-      if (status) setStarted({ status, afterRead: calls.current });
-    } catch (failure) {
-      setNotice(
-        failure instanceof ApiError && failure.status === 409
-          ? failure.body?.error || 'A credits import is already running.'
-          : 'Could not start the credits import.',
-      );
-    } finally {
-      startedRef.current = false;
-      setStarting(false);
-      look(refresh);
-    }
-  }, [look, refresh]);
+  const startImport = useCallback(
+    async () => {
+      if (startedRef.current) return;
+      startedRef.current = true;
+      setStarting(true);
+      setNotice(null);
+      try {
+        const status = await adminApi.startPlexCreditsImport();
+        if (status) setStarted({ status, afterRead: calls.current });
+      } catch (failure) {
+        setNotice(
+          failure instanceof ApiError && failure.status === 409
+            ? failure.body?.error || 'A credits import is already running.'
+            : 'Could not start the credits import.',
+        );
+      } finally {
+        startedRef.current = false;
+        setStarting(false);
+        look(refresh);
+      }
+    },
+    // Stryker disable next-line ArrayDeclaration: look is a useCallback with no dependencies and refresh the resource's, so neither ever changes and an empty list makes the same callback
+    [look, refresh],
+  );
 
   return {
     credits,

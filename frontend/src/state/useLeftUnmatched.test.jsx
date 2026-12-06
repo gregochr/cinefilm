@@ -29,11 +29,30 @@ const serve = (films, put) => (m, url) => {
   return null;
 };
 
+const PUT_OTHER = '/api/admin/films/6/put-back';
+
+/** Serves both films and holds each put-back until the test settles it (`gates[filmId].resolve(response)`). */
+function serveGated() {
+  const gates = {};
+  installFetch((m, url) => {
+    if (url === LIST) return respond([HOME_VIDEO, OTHER]);
+    if (m === 'POST' && (url === PUT || url === PUT_OTHER)) {
+      const id = url === PUT ? 5 : 6;
+      return new Promise((resolve) => {
+        gates[id] = { resolve };
+      });
+    }
+    return null;
+  });
+  return gates;
+}
+
 describe('useLeftUnmatched', () => {
   it('reads the list and offers it as rows', async () => {
     installFetch(serve([HOME_VIDEO, OTHER], () => respond(null, 204)));
     const { result } = mount();
     expect(result.current.rows).toEqual([]);
+    expect(result.current.problems).toEqual({});
 
     await waitFor(() => expect(result.current.rows).toEqual([HOME_VIDEO, OTHER]));
     expect(result.current.busy).toEqual([]);
@@ -229,5 +248,102 @@ describe('useLeftUnmatched', () => {
     await waitFor(() => expect(callsTo(fetchMock, LIST)).toBe(1));
 
     expect(result.current.rows).toEqual([]);
+  });
+
+  describe('with two films in play', () => {
+    const fail = (gates, id) => act(async () => gates[id].resolve(respond({ error: 'x' }, 500)));
+    const succeed = (gates, id) => act(async () => gates[id].resolve(respond(null, 204)));
+    const startPutBack = async (result, film) => {
+      act(() => {
+        void result.current.putBack(film);
+      });
+      await act(async () => {});
+    };
+
+    it('shows which films are busy, and only those still waiting', async () => {
+      const gates = serveGated();
+      const { result } = mount();
+      await waitFor(() => expect(result.current.rows).toHaveLength(2));
+      await startPutBack(result, HOME_VIDEO);
+      await startPutBack(result, OTHER);
+      expect(result.current.busy).toEqual([5, 6]);
+
+      await succeed(gates, 5);
+
+      expect(result.current.busy).toEqual([6]);
+      await succeed(gates, 6);
+      expect(result.current.busy).toEqual([]);
+    });
+
+    it('keeps the problem of one film when another fails on the same list answer', async () => {
+      const gates = serveGated();
+      const { result } = mount();
+      await waitFor(() => expect(result.current.rows).toHaveLength(2));
+      await startPutBack(result, HOME_VIDEO);
+      await fail(gates, 5);
+      await startPutBack(result, OTHER);
+      await fail(gates, 6);
+
+      expect(result.current.problems).toEqual({
+        5: 'Couldn’t put it back — try again.',
+        6: 'Couldn’t put it back — try again.',
+      });
+    });
+
+    it('forgets the problem of a film when a new list answer arrives, before the next film fails', async () => {
+      const gates = serveGated();
+      const { result, rerender, base } = mount();
+      await waitFor(() => expect(result.current.rows).toHaveLength(2));
+      await startPutBack(result, HOME_VIDEO);
+      await fail(gates, 5);
+      rerender({ ...base, changed: 1 });
+      await waitFor(() => expect(result.current.problems).toEqual({}));
+
+      await startPutBack(result, OTHER);
+      await fail(gates, 6);
+
+      expect(result.current.problems).toEqual({ 6: 'Couldn’t put it back — try again.' });
+    });
+
+    it('hides every film put back since the list answer on screen', async () => {
+      const gates = serveGated();
+      const { result } = mount();
+      await waitFor(() => expect(result.current.rows).toHaveLength(2));
+      await startPutBack(result, HOME_VIDEO);
+      await succeed(gates, 5);
+      expect(result.current.rows).toEqual([OTHER]);
+      await startPutBack(result, OTHER);
+      await succeed(gates, 6);
+
+      expect(result.current.rows).toEqual([]);
+    });
+
+    it('shows again a film the server still lists after a new list answer, when another is put back', async () => {
+      const gates = serveGated();
+      const { result, rerender, base } = mount();
+      await waitFor(() => expect(result.current.rows).toHaveLength(2));
+      await startPutBack(result, HOME_VIDEO);
+      await succeed(gates, 5);
+      rerender({ ...base, changed: 1 });
+      await waitFor(() => expect(result.current.rows).toEqual([HOME_VIDEO, OTHER]));
+
+      await startPutBack(result, OTHER);
+      await succeed(gates, 6);
+
+      expect(result.current.rows).toEqual([HOME_VIDEO]);
+    });
+  });
+
+  it('reports the change to the newest onChanged the page gave it', async () => {
+    installFetch(serve([HOME_VIDEO], () => respond(null, 204)));
+    const { result, rerender, base, onChanged: first } = mount();
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    const second = vi.fn();
+    rerender({ ...base, onChanged: second });
+
+    await act(() => result.current.putBack(HOME_VIDEO));
+
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
   });
 });

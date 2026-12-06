@@ -155,6 +155,13 @@ describe('refusals', () => {
     ).toBe('noStart');
   });
 
+  it('takes only a start event of the logger as the start line, whatever else carries its name', () => {
+    const stop = { event: 'stop', tool: 'train-feed-logger', version: 3, t: T0 };
+    expect(readJourneyLog(join(stop, roundLine(1)), 'f').problem).toBe('noStart');
+    const result = readJourneyLog(join(stop, START, roundLine(1)), 'f');
+    expect(result.request.osVersion).toBe('TestOS 1.2');
+  });
+
   it('refuses a start line without a good time', () => {
     expect(readJourneyLog(join({ ...START, t: 5 }, roundLine(1)), 'f').problem).toBe('noStart');
   });
@@ -305,6 +312,13 @@ describe('kinds', () => {
     expect(leftOut(lat('12abc'))).toEqual({ latitude: 1 });
     expect(leftOut(lat(null))).toEqual({});
     expect(leftOut(read(roundLine(1)))).toEqual({});
+  });
+
+  it('reads a logger number of minus zero as zero', () => {
+    const line = `{"t":${T0 + 30000},"round":1,"laptop":{"battery":-0,"load":-0}}`;
+    const { samples } = readJourneyLog(join(START, line), 'f').request;
+    expect(samples[0].batteryPercent).toBe(0);
+    expect(samples[0].loadAvg).toBe(0);
   });
 
   it('reads whole numbers only as whole', () => {
@@ -515,7 +529,7 @@ describe('the ranges', () => {
     expect(leftOut(read(roundLine(1), { round: 2, t: 1 }, roundLine(3)))).toEqual({ samples: 1 });
   });
 
-  it.each(['12G4', '0x1E240', '-1E240', '1E 240', '', 123456])(
+  it.each(['12G4', '0x1E240', '-1E240', '1E 240', '', 123456, ['1E240']])(
     'leaves out and counts the cell id %j',
     (cellid) => {
       const result = read(roundLine(1, feedOf([link({ umts_info: { cellid } })])));
@@ -604,6 +618,11 @@ describe('what a file can be missing or carry badly', () => {
     );
     expect(result.ok).toBe(true);
     expect(result.summary).toMatchObject({ rounds: 2, unreadableLines: 1 });
+  });
+
+  it('does not count a line of spaces or tabs as unreadable, as it does not an empty one', () => {
+    const text = [JSON.stringify(START), '   ', JSON.stringify(roundLine(1)), '\t \t'].join('\n');
+    expect(readJourneyLog(text, 'f').summary).toMatchObject({ rounds: 1, unreadableLines: 0 });
   });
 
   it('counts every line that does not parse, and reads lines ended by CR LF', () => {

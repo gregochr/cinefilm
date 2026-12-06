@@ -1,0 +1,100 @@
+import { act, renderHook } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
+import { SCAN_POLL_MS, usePlexCreditsImport } from './useAdmin.js';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const STATUS = '/api/admin/plex/credits';
+const START = '/api/admin/plex/credits/import';
+const FINISHED = fixtures.adminPlexCredits;
+
+const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+describe('usePlexCreditsImport', () => {
+  it('announces nothing for a first status that already holds a finished import', async () => {
+    installFetch((m, url) => (url === STATUS ? respond(FINISHED) : null));
+    vi.useFakeTimers();
+    const { result } = renderHook(() => usePlexCreditsImport());
+    await settle();
+    expect(result.current.credits.lastImport.finishedAt).toBe('2026-11-13T14:20:00Z');
+
+    await settle(SCAN_POLL_MS * 2);
+
+    expect(result.current.announcement).toBe('');
+  });
+
+  it('says it is starting while the start request is in flight, and not after', async () => {
+    let release;
+    installFetch((m, url) => {
+      if (url === STATUS) return respond(FINISHED);
+      if (url === START) {
+        return new Promise((resolve) => {
+          release = () =>
+            resolve(respond({ running: true, progress: null, lastImport: null }, 202));
+        });
+      }
+      return null;
+    });
+    vi.useFakeTimers();
+    const { result } = renderHook(() => usePlexCreditsImport());
+    await settle();
+
+    let pending;
+    act(() => {
+      pending = result.current.startImport();
+    });
+    expect(result.current.starting).toBe(true);
+    await act(async () => {
+      release();
+      await pending;
+    });
+
+    expect(result.current.starting).toBe(false);
+  });
+
+  it('keeps showing the status it had when the start answers with no status of its own', async () => {
+    let reads = 0;
+    let releaseRead;
+    installFetch((m, url) => {
+      if (url === START) return respond(null, 204);
+      if (url !== STATUS) return null;
+      reads += 1;
+      if (reads === 1) return respond(FINISHED);
+      return new Promise((resolve) => {
+        releaseRead = () => resolve(respond(FINISHED));
+      });
+    });
+    vi.useFakeTimers();
+    const { result } = renderHook(() => usePlexCreditsImport());
+    await settle();
+
+    await act(() => result.current.startImport());
+
+    expect(result.current.credits.lastImport.finishedAt).toBe('2026-11-13T14:20:00Z');
+    expect(result.current.notice).toBeNull();
+    releaseRead();
+    await settle();
+  });
+
+  it('never reports checking before Check again is pressed', async () => {
+    installFetch((m, url) => (url === STATUS ? respond(FINISHED) : null));
+    vi.useFakeTimers();
+    const committed = [];
+    renderHook(() => {
+      const hook = usePlexCreditsImport();
+      useLayoutEffect(() => {
+        committed.push(hook.checking);
+      });
+      return hook;
+    });
+    await settle();
+
+    expect(committed.length).toBeGreaterThan(0);
+    expect(committed.every((checking) => checking === false)).toBe(true);
+  });
+});

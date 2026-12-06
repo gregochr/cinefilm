@@ -141,6 +141,25 @@ describe('useResource', () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
   });
 
+  it.each([
+    ['reload()', (result) => result.current.reload()],
+    ['refresh()', (result) => result.current.refresh()],
+  ])(
+    'a sign-in and %s in the same moment fetch again, not cancel each other out',
+    async (_name, call) => {
+      const fetcher = vi.fn(async () => 'x');
+      const { result } = renderHook(() => useResource('k', fetcher));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => {
+        window.dispatchEvent(new CustomEvent(SIGNED_IN_EVENT));
+        call(result);
+      });
+      await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('stops listening for sign-ins once unmounted', async () => {
     const fetcher = vi.fn(async () => 'x');
     const { result, unmount } = renderHook(() => useResource('k', fetcher));

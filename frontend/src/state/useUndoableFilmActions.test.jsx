@@ -268,4 +268,126 @@ describe('useUndoableFilmActions', () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  describe('when the request lands', () => {
+    /** Starts a Remove with `onCommitted` in its meta. */
+    function startWithCommit(result, onCommitted) {
+      act(() => {
+        result.current.begin('remove', FILM, vi.fn(), vi.fn(), { onCommitted });
+      });
+    }
+
+    it('tells the caller it was committed when it succeeded and nothing newer happened to the film', async () => {
+      const { result } = setup();
+      const onCommitted = vi.fn();
+      startWithCommit(result, onCommitted);
+      await flush();
+      expect(onCommitted).toHaveBeenCalledOnce();
+    });
+
+    it('does not tell the caller when an Undo came before the request landed', async () => {
+      const slow = held('/api/editions/30/continue-watching');
+      const { result } = setup(slow.route);
+      const onCommitted = vi.fn();
+      startWithCommit(result, onCommitted);
+      await flush();
+      act(() => {
+        result.current.undo();
+      });
+
+      slow.release(respond({ hidden: true }));
+      await flush();
+
+      expect(onCommitted).not.toHaveBeenCalled();
+    });
+
+    it('does not tell the caller when the request failed', async () => {
+      const { result } = setup(() => respond({}, 500));
+      const onCommitted = vi.fn();
+      startWithCommit(result, onCommitted);
+      await flush();
+      expect(onCommitted).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reading the list again after a superseded failure', () => {
+    /** Serves the edition's requests from `gates`, in the order they reach the server, each held. */
+    function gated() {
+      const gates = [];
+      const hook = setup((method, url) =>
+        url === '/api/editions/30/continue-watching'
+          ? new Promise((resolve) => gates.push(resolve))
+          : null,
+      );
+      return { ...hook, gates };
+    }
+    const failFirstOfTwo = async (result, gates, at) => {
+      start(result, 'remove');
+      await flush();
+      act(() => {
+        result.current.undo();
+      });
+      start(result, 'remove');
+      await flush();
+      await act(async () => gates[at](respond({}, 500)));
+      await flush();
+      await flush();
+    };
+
+    it('waits for a request queued while it waits, too', async () => {
+      const { result, reload, gates } = gated();
+      await failFirstOfTwo(result, gates, 0);
+      expect(gates).toHaveLength(2);
+      start(result, 'remove'); // queued behind the second one, while the reload is waiting
+      await flush();
+
+      await act(async () => gates[1](respond({ hidden: true })));
+      await flush();
+      await flush();
+      expect(gates).toHaveLength(3);
+      expect(reload).not.toHaveBeenCalled();
+
+      await act(async () => gates[2](respond({ hidden: true })));
+      await flush();
+      expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it('reads the list again for a later superseded failure, not only the first', async () => {
+      const { result, reload, gates } = gated();
+      await failFirstOfTwo(result, gates, 0);
+      await act(async () => gates[1](respond({ hidden: true })));
+      await flush();
+      expect(reload).toHaveBeenCalledOnce();
+
+      await failFirstOfTwo(result, gates, 2);
+      await act(async () => gates[3](respond({ hidden: true })));
+      await flush();
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('calls the reload the caller passed last, for a superseded failure and for an Undo that cannot be sent', async () => {
+      const gates = [];
+      installFetch((method, url, init) => {
+        if (url !== '/api/editions/30/continue-watching') return null;
+        if (init.body?.includes('false')) return respond({}, 500);
+        return new Promise((resolve) => gates.push(resolve));
+      });
+      const first = vi.fn();
+      const second = vi.fn();
+      const { result, rerender } = renderHook(({ reload }) => useUndoableFilmActions(reload), {
+        initialProps: { reload: first },
+      });
+      rerender({ reload: second });
+      await failFirstOfTwo(result, gates, 0);
+      await act(async () => gates[1](respond({ hidden: true })));
+      await flush();
+      expect(second).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(second).toHaveBeenCalledTimes(2);
+      expect(first).not.toHaveBeenCalled();
+    });
+  });
 });
