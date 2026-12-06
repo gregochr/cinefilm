@@ -69,11 +69,33 @@ if command -v gh >/dev/null 2>&1; then
     sleep 10
     RUN_ID="$(gh run list --workflow deploy.yml --branch "$VERSION" --limit 1 --json databaseId --jq '.[0].databaseId' || true)"
     if [[ -n "$RUN_ID" ]]; then
-        if gh run watch "$RUN_ID" --exit-status; then
-            echo "Deployed ${VERSION}."
-        else
-            die "the deploy for ${VERSION} failed (gh run view ${RUN_ID} --log-failed)"
-        fi
+        # `gh run watch` also exits non-zero when GitHub's API errors (an HTTP 500 during v0.12.5, with every job green),
+        # so a non-zero exit is not trusted alone: the run's own state decides. A watch that broke while the run is still
+        # going is retried, a bounded number of times.
+        MAX_ATTEMPTS=3
+        ATTEMPT=1
+        while :; do
+            if gh run watch "$RUN_ID" --exit-status; then
+                echo "Deployed ${VERSION}."
+                break
+            fi
+            STATE="$(gh run view "$RUN_ID" --json status,conclusion --jq '.status + " " + .conclusion' 2>/dev/null || true)"
+            case "$STATE" in
+                "completed success")
+                    echo "Deployed ${VERSION}."
+                    break
+                    ;;
+                completed\ *)
+                    die "the deploy for ${VERSION} failed (gh run view ${RUN_ID} --log-failed)"
+                    ;;
+            esac
+            if [[ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]]; then
+                die "could not confirm how the deploy for ${VERSION} ended after ${MAX_ATTEMPTS} attempts (the watch broke while the run was not finished); the tag is pushed. Check: gh run view ${RUN_ID}"
+            fi
+            ATTEMPT=$((ATTEMPT + 1))
+            echo "The watch broke while the run was not finished; watching again (attempt ${ATTEMPT} of ${MAX_ATTEMPTS})."
+            sleep 10
+        done
     else
         echo "Could not find the Deploy run; check the Actions tab."
     fi

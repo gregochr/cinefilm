@@ -21,12 +21,25 @@ new_world() {
     (cd "$W/work" && git checkout -q -b main 2>/dev/null; echo a > a; git add a; git commit -q -m one; git push -q origin main)
     mkdir -p "$W/bin"
     printf '#!/bin/bash\nexit 0\n' > "$W/bin/sleep"
-    # gh: `run list` prints a run id; `run watch` exits per $W/gh_watch_rc (default 0).
+    # gh: `run list` prints a run id. `run watch` exits with the next line of $W/gh_watch_rcs (consumed one per call), else
+    # $W/gh_watch_rc (default 0), and logs each call to $W/watch_calls. `run view` prints $W/gh_view (the state the real
+    # command's --jq would print) and exits per $W/gh_view_rc (default 0).
     cat > "$W/bin/gh" <<'EOS'
 #!/bin/bash
+W="$(dirname "$0")/.."
 case "$2" in
     list) echo 4242 ;;
-    watch) exit "$(cat "$(dirname "$0")/../gh_watch_rc" 2>/dev/null || echo 0)" ;;
+    watch)
+        echo watch >> "$W/watch_calls"
+        if [ -s "$W/gh_watch_rcs" ]; then
+            rc="$(head -n 1 "$W/gh_watch_rcs")"
+            tail -n +2 "$W/gh_watch_rcs" > "$W/gh_watch_rcs.tmp"; mv "$W/gh_watch_rcs.tmp" "$W/gh_watch_rcs"
+            exit "$rc"
+        fi
+        exit "$(cat "$W/gh_watch_rc" 2>/dev/null || echo 0)" ;;
+    view)
+        cat "$W/gh_view" 2>/dev/null
+        exit "$(cat "$W/gh_view_rc" 2>/dev/null || echo 0)" ;;
 esac
 EOS
     chmod +x "$W/bin/sleep" "$W/bin/gh"
@@ -148,10 +161,43 @@ if [ "$RC" -ne 0 ]; then ok "failed push: non-zero exit"; else bad "failed push:
 assert_eq "failed push: nothing on origin" "" "$(remote_tags)"
 assert_eq "failed push: the local tag is removed again" "" "$(local_tags)"
 
-new_world; echo 1 > "$W/gh_watch_rc"
+new_world; echo 1 > "$W/gh_watch_rc"; echo "completed failure" > "$W/gh_view"
 release v0.1.0
-if [ "$RC" -ne 0 ]; then ok "failed deploy watch: non-zero exit"; else bad "failed deploy watch: expected non-zero"; fi
-assert_contains "failed deploy watch says the deploy failed" "$OUT" "failed"
-assert_eq "the tag was pushed before the watch failed" "v0.1.0 " "$(remote_tags)"
+if [ "$RC" -ne 0 ]; then ok "failed deploy: non-zero exit"; else bad "failed deploy: expected non-zero"; fi
+assert_contains "failed deploy says the deploy failed" "$OUT" "the deploy for v0.1.0 failed"
+assert_not_contains "failed deploy does not claim success" "$OUT" "Deployed"
+assert_eq "failed deploy: the tag was pushed before the watch failed" "v0.1.0 " "$(remote_tags)"
+
+# the watch breaks (GitHub API 500) but the run succeeded: the owner is told it deployed
+new_world; echo 1 > "$W/gh_watch_rc"; echo "completed success" > "$W/gh_view"
+release v0.1.0
+assert_eq "watch error, run succeeded: exit 0" "0" "$RC"
+assert_contains "watch error, run succeeded: says deployed" "$OUT" "Deployed v0.1.0."
+assert_not_contains "watch error, run succeeded: no failure claimed" "$OUT" "failed"
+
+# the watch breaks once while the run is going, then works on the retry
+new_world; printf '1\n0\n' > "$W/gh_watch_rcs"; echo "in_progress " > "$W/gh_view"
+release v0.1.0
+assert_eq "watch error once, run in progress: exit 0 after the retry" "0" "$RC"
+assert_contains "watch error once, run in progress: says deployed" "$OUT" "Deployed v0.1.0."
+assert_not_contains "watch error once, run in progress: no failure claimed" "$OUT" "failed"
+assert_eq "watch error once, run in progress: watched twice" "2" "$(wc -l < "$W/watch_calls" | tr -d ' ')"
+
+# the watch keeps breaking and the run never settles: no claim of failure, a hint to look
+new_world; echo 1 > "$W/gh_watch_rc"; echo "in_progress " > "$W/gh_view"
+release v0.1.0
+if [ "$RC" -ne 0 ]; then ok "watch never settles: non-zero exit"; else bad "watch never settles: expected non-zero"; fi
+assert_not_contains "watch never settles: no failure claimed" "$OUT" "failed"
+assert_not_contains "watch never settles: no success claimed" "$OUT" "Deployed"
+assert_contains "watch never settles: points at gh run view" "$OUT" "gh run view 4242"
+assert_eq "watch never settles: three attempts, no more" "3" "$(wc -l < "$W/watch_calls" | tr -d ' ')"
+
+# gh run view errors too (API error again): treated as not finished, same bound
+new_world; echo 1 > "$W/gh_watch_rc"; echo 1 > "$W/gh_view_rc"
+release v0.1.0
+if [ "$RC" -ne 0 ]; then ok "watch and view error: non-zero exit"; else bad "watch and view error: expected non-zero"; fi
+assert_not_contains "watch and view error: no failure claimed" "$OUT" "failed"
+assert_contains "watch and view error: points at gh run view" "$OUT" "gh run view 4242"
+assert_eq "watch and view error: three attempts" "3" "$(wc -l < "$W/watch_calls" | tr -d ' ')"
 
 finish_tests
