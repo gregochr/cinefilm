@@ -595,3 +595,149 @@ describe('useAdminTodo: leaveUnmatched', () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('useAdminTodo: what several rows leave behind', () => {
+  const WICKER = {
+    ...SUSPIRIA,
+    filmId: 31,
+    title: 'The Wicker Man',
+    candidates: [{ tmdbId: 16307 }],
+  };
+  const matchOf = (filmId) => `/api/admin/films/${filmId}/match`;
+  const pickFilm = (result) => result.current.groups.find((g) => g.key === 'pickFilm');
+
+  it('hides each row it posted for, not only the last one', async () => {
+    installFetch((m) => (m === 'POST' ? respond({ filmId: 1, joined: false }) : null));
+    const { result } = mount();
+    await waitFor(() => expect(result.current.allRead).toBe(true));
+
+    await act(() => result.current.confirm(SUSPIRIA));
+    expect(pickFilm(result).rows.map((r) => r.filmId)).toEqual([31]);
+    await act(() => result.current.leaveUnmatched(WICKER));
+
+    expect(pickFilm(result)).toBeUndefined();
+  });
+
+  it('hides only what was posted for under the answer now on screen, not what an older answer had hidden', async () => {
+    installFetch((m) => (m === 'POST' ? respond({ filmId: 1, joined: false }) : null));
+    const { result, rerender, base } = mount();
+    await waitFor(() => expect(result.current.allRead).toBe(true));
+    await act(() => result.current.confirm(SUSPIRIA));
+    // A read lists Suspiria again (the server still has it); hiding the other row must not hide it with it.
+    rerender({ ...base, changed: 1 });
+    await waitFor(() => expect(pickFilm(result).rows).toHaveLength(2));
+
+    await act(() => result.current.confirm(WICKER));
+
+    expect(pickFilm(result).rows.map((r) => r.filmId)).toEqual([34]);
+  });
+
+  it('keeps the problem of every row that failed, and drops them all when a read replaces the list', async () => {
+    installFetch((m) => (m === 'POST' ? respond({ error: 'x' }, 503) : null));
+    const { result, rerender, base } = mount();
+    await waitFor(() => expect(result.current.allRead).toBe(true));
+
+    await act(() => result.current.confirm(SUSPIRIA));
+    await act(() => result.current.confirm(WICKER));
+    const words = 'TMDB isn’t available right now. Try again in a moment.';
+    expect(result.current.problems).toEqual({ 31: words, 34: words });
+
+    rerender({ ...base, changed: 1 });
+    await waitFor(() => expect(result.current.problems).toEqual({}));
+    await act(() => result.current.confirm(WICKER));
+    expect(result.current.problems).toEqual({ 31: words });
+  });
+
+  it('keeps every row that is posting as busy until its own post is done', async () => {
+    const releases = {};
+    installFetch((m, url) =>
+      m === 'POST'
+        ? new Promise((resolve) => {
+            releases[url] = () => resolve(respond({ filmId: 1, joined: false }));
+          })
+        : null,
+    );
+    const { result } = mount();
+    await waitFor(() => expect(result.current.allRead).toBe(true));
+    let first;
+    let second;
+    act(() => {
+      first = result.current.confirm(SUSPIRIA);
+      second = result.current.confirm(WICKER);
+    });
+    await waitFor(() => expect(result.current.confirming).toEqual([34, 31]));
+
+    await act(async () => {
+      releases[matchOf(34)]();
+      await first;
+    });
+    expect(result.current.confirming).toEqual([31]);
+    await act(async () => {
+      releases[matchOf(31)]();
+      await second;
+    });
+    expect(result.current.confirming).toEqual([]);
+  });
+
+  it('sets no problem and nothing busy for an item with no candidate', async () => {
+    installFetch();
+    const { result } = mount();
+    await waitFor(() => expect(result.current.allRead).toBe(true));
+
+    await act(() => result.current.confirm({ ...SUSPIRIA, candidates: [] }));
+
+    expect(result.current.problems).toEqual({});
+    expect(result.current.confirming).toEqual([]);
+  });
+
+  it('uses the onChanged it is given now, for a confirm and for a leave', async () => {
+    installFetch((m) => (m === 'POST' ? respond({ filmId: 1, joined: false }) : null));
+    const { result, rerender, base, onChanged } = mount();
+    await waitFor(() => expect(result.current.allRead).toBe(true));
+    const newer = vi.fn();
+    rerender({ ...base, onChanged: newer });
+
+    await act(() => result.current.confirm(SUSPIRIA));
+    await act(() => result.current.leaveUnmatched(WICKER));
+
+    expect(newer).toHaveBeenCalledTimes(2);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('does not say it has read everything while the full list is still being read', async () => {
+    installFetch((m, url) =>
+      url === '/api/admin/subtitles/full-need' ? new Promise(() => {}) : null,
+    );
+    const { result } = mount();
+
+    await waitFor(() => expect(result.current.attention.data).not.toBeNull());
+    await waitFor(() => expect(result.current.forced.data).not.toBeNull());
+
+    expect(result.current.full.data).toBeNull();
+    expect(result.current.allRead).toBe(false);
+  });
+
+  it('does not say it has read everything while the attention list is still being read', async () => {
+    installFetch((m, url) => (url === ATTENTION ? new Promise(() => {}) : null));
+    const { result } = mount();
+
+    await waitFor(() => expect(result.current.full.data).not.toBeNull());
+    await waitFor(() => expect(result.current.forced.data).not.toBeNull());
+
+    expect(result.current.attention.data).toBeNull();
+    expect(result.current.allRead).toBe(false);
+  });
+
+  it('saves a full-list choice without an onFullSaved, and still reports the change', async () => {
+    const needs = serveNeeds({ full: [fullRow()] });
+    installFetch(needs.route);
+    const { result, onChanged } = mount();
+    await waitFor(() => expect(result.current.full.data).not.toBeNull());
+
+    await act(async () => {
+      await result.current.fullNeed.choose(6, 'NONE_EXIST');
+    });
+
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+});

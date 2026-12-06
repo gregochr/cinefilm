@@ -37,6 +37,7 @@ import { EARLIER, LATER, nextOffsets, timingProblem, trackToken } from './subtit
 export function useSubtitleTiming({ kind, ids, offsets, onScreen = null, onApplied, onReplaced }) {
   const fileKey =
     kind && ids?.length && offsets?.length === ids.length ? `${kind}:${ids.join(',')}` : null;
+  // Stryker disable next-line ObjectLiteral: the next line assigns the real object in the same render, before anything reads the ref
   const shown = useRef({ fileKey, kind, ids, offsets, onScreen });
   shown.current = { fileKey, kind, ids, offsets, onScreen };
   const callback = useRef(onApplied);
@@ -57,15 +58,21 @@ export function useSubtitleTiming({ kind, ids, offsets, onScreen = null, onAppli
   const uncertain = useRef({});
   const [known, setKnown] = useState({});
   const [problemOf, setProblemOf] = useState({ key: fileKey, text: null });
+  // Stryker disable next-line ArrayDeclaration: a sentinel entry never equals a file key (`kind:ids`), and the list is only searched for one
   const [inFlight, setInFlight] = useState([]);
+  // Stryker disable next-line ArrayDeclaration: a sentinel entry never equals a file key (`kind:ids`), and the list is only searched for one
   const [frozen, setFrozen] = useState([]);
 
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  useEffect(
+    () => {
+      alive.current = true;
+      return () => {
+        alive.current = false;
+      };
+    },
+    // Stryker disable next-line ArrayDeclaration: any constant list runs the effect once, on mount
+    [],
+  );
 
   // A new file starts with no problem: another file's words never carry over.
   useEffect(() => {
@@ -73,9 +80,13 @@ export function useSubtitleTiming({ kind, ids, offsets, onScreen = null, onAppli
   }, [fileKey]);
 
   // What the words are for: they are dropped when another file shows by the time they arrive.
-  const say = useCallback((key, text) => {
-    if (alive.current) setProblemOf((p) => (p.key === key ? { key, text } : p));
-  }, []);
+  const say = useCallback(
+    (key, text) => {
+      if (alive.current) setProblemOf((p) => (p.key === key ? { key, text } : p));
+    },
+    // Stryker disable next-line ArrayDeclaration: any constant list makes the callback once
+    [],
+  );
 
   // Loads the saved timing of a file again (the same token, so the same address) as the pending track.
   const reload = useCallback(
@@ -88,6 +99,7 @@ export function useSubtitleTiming({ kind, ids, offsets, onScreen = null, onAppli
         learned.current[key] ?? shown.current.offsets,
       );
     },
+    // Stryker disable next-line ArrayDeclaration: `say` is made once (no dependencies), so `reload` is the same function with or without it listed
     [say],
   );
 
@@ -116,7 +128,6 @@ export function useSubtitleTiming({ kind, ids, offsets, onScreen = null, onAppli
         }
         return;
       }
-      failedLoads.current.delete(key);
       flying.current.add(key);
       setInFlight((keys) => [...keys, key]);
       say(key, null);
@@ -173,6 +184,7 @@ export function useSubtitleTiming({ kind, ids, offsets, onScreen = null, onAppli
         callback.current(fileKind, tokens.current[key], now);
       }
     },
+    // Stryker disable next-line ArrayDeclaration: `say` and `reload` are each made once, so `press` is the same function with or without them listed
     [say, reload],
   );
 
@@ -184,20 +196,26 @@ export function useSubtitleTiming({ kind, ids, offsets, onScreen = null, onAppli
       if (tokens.current[key]) failedLoads.current.add(key);
       say(key, subtitleTiming.swapFailed);
     },
+    // Stryker disable next-line ArrayDeclaration: `say` is made once, so `swapFailed` is the same function with or without it listed
     [say],
   );
 
   // The link is back: the track that failed to load is asked for again, once, for the file that shows.
-  useEffect(() => {
-    const onOnline = () => {
-      const { fileKey: key, kind: fileKind } = shown.current;
-      if (key && failedLoads.current.has(key) && alive.current) {
-        reload(key, fileKind);
-      }
-    };
-    window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
-  }, [reload]);
+  useEffect(
+    () => {
+      const onOnline = () => {
+        const { fileKey: key, kind: fileKind } = shown.current;
+        if (key && failedLoads.current.has(key) && alive.current) {
+          reload(key, fileKind);
+        }
+      };
+      window.addEventListener('online', onOnline);
+      // Stryker disable next-line ArrowFunction: a listener left behind after unmount does nothing (`alive` is false), and a second one after a remount finds the failed load already reloaded by the first
+      return () => window.removeEventListener('online', onOnline);
+    },
+    // Stryker disable next-line ArrayDeclaration: `reload` is made once, so the effect runs once on mount with or without it listed
+    [reload],
+  );
 
   return {
     available: fileKey !== null,

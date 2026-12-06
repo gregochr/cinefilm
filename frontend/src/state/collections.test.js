@@ -32,6 +32,11 @@ describe('displayName', () => {
     expect(displayName('A collection Collection')).toBe('A collection');
   });
 
+  it('leaves a name that merely has whitespace before its last ten letters', () => {
+    // Ten letters from the end is a space here, but the last word is not "Collection".
+    expect(displayName('Hunger Games Saga')).toBe('Hunger Games Saga');
+  });
+
   it('only drops the suffix at the very end', () => {
     expect(displayName('Alien Collection Two')).toBe('Alien Collection Two');
     expect(displayName('Alien Collections')).toBe('Alien Collections');
@@ -48,6 +53,12 @@ describe('sortKey', () => {
     expect(sortKey('The Lord of the Rings')).toBe('lord of the rings');
     expect(sortKey('Theatre of Blood')).toBe('theatre of blood');
     expect(sortKey()).toBe('');
+  });
+
+  it('trims first, drops "The" only at the start, and takes any whitespace after it', () => {
+    expect(sortKey('  The Matrix  ')).toBe('matrix');
+    expect(sortKey('The   Matrix')).toBe('matrix');
+    expect(sortKey('Breathe In')).toBe('breathe in');
   });
 });
 
@@ -108,6 +119,15 @@ describe('browseCollections', () => {
   it('sorts by name by default, ignoring a leading "The" and the Collection suffix', () => {
     expect(names(browseCollections(LIST()))).toEqual([2, 4, 3, 1, 5]);
     expect(names(browseCollections(LIST(), { sort: 'bogus' }))).toEqual([2, 4, 3, 1, 5]);
+  });
+
+  it('sorts names that arrive in reverse order, and keeps equal names in the order they came', () => {
+    const reversed = [c(1, 'Zorro', 1, 1, null), c(2, 'Alien', 1, 1, null)];
+    expect(names(browseCollections(reversed))).toEqual([2, 1]);
+    // "Alien Collection" and "Alien" are the same name once the suffix is gone.
+    const same = [c(1, 'Alien Collection', 1, 1, null), c(2, 'Alien', 1, 1, null)];
+    expect(names(browseCollections(same))).toEqual([1, 2]);
+    expect(names(browseCollections([same[1], same[0]]))).toEqual([2, 1]);
   });
 
   it('sorts by most recently added to, ties by name, never-added last', () => {
@@ -228,6 +248,25 @@ describe('groupFilms', () => {
       '[2]',
       'Zodiac',
     ]);
+  });
+
+  it('places a tile by its collection’s name, not where its first film is', () => {
+    const zodiac = [...COLLECTIONS, { id: 3, name: 'Zodiac Collection' }];
+    const byTitle = [f(1, 'Ace', 1990, 3), f(2, 'Heat', 1995), f(3, 'Kes', 1969)];
+    expect(labels(groupFilms(byTitle, zodiac, 'title'))).toEqual(['Heat', 'Kes', '[3]']);
+  });
+
+  it('orders tiles among themselves by name, and keeps two with the same name in the order they came', () => {
+    const films = [f(1, 'The Matrix', 1999, 2), f(2, 'Alien', 1979, 1)];
+    expect(labels(groupFilms(films, COLLECTIONS, 'title'))).toEqual(['[1]', '[2]']);
+
+    const twins = [
+      { id: 10, name: 'Alien Collection' },
+      { id: 11, name: 'Alien' },
+    ];
+    const first = [f(1, 'Alien', 1979, 10), f(2, 'Aliens', 1986, 11)];
+    expect(labels(groupFilms(first, twins, 'title'))).toEqual(['[10]', '[11]']);
+    expect(labels(groupFilms([first[1], first[0]], twins, 'title'))).toEqual(['[11]', '[10]']);
   });
 
   it('places by the server sort title, not the title, when the film has one', () => {

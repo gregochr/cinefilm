@@ -39,6 +39,21 @@ describe('fileMeta', () => {
   });
 });
 
+describe('fileMeta size', () => {
+  const base = { durationMs: 0, width: null, videoCodec: null };
+
+  it('leaves out a size that is missing, zero or negative', () => {
+    expect(fileMeta(base)).toBe('');
+    expect(fileMeta({ ...base, sizeBytes: 0 })).toBe('');
+    expect(fileMeta({ ...base, sizeBytes: -5e6 })).toBe('');
+  });
+
+  it('changes from megabytes to gigabytes at exactly a thousand million bytes', () => {
+    expect(fileMeta({ ...base, sizeBytes: 999999999 })).toBe('1000 MB');
+    expect(fileMeta({ ...base, sizeBytes: 1e9 })).toBe('1.0 GB');
+  });
+});
+
 describe('fileMeta modified time', () => {
   const base = { durationMs: 0, width: null, videoCodec: null, sizeBytes: null };
 
@@ -109,6 +124,18 @@ describe('initialModel', () => {
     });
 
     expect(model.rows[13]).toEqual({ edition: 'e0', newName: '', part: 'single', not: true });
+  });
+
+  it('starts a file the suggestion does not mention in the first edition, kept with this film', () => {
+    const model = initialModel({
+      ...adminEditions,
+      suggestion: {
+        ...adminEditions.suggestion,
+        editions: [{ ...adminEditions.suggestion.editions[0], files: [{ fileId: 11, part: 1 }] }],
+      },
+    });
+
+    expect(model.rows[12]).toEqual({ edition: 'e0', newName: '', part: 'single', not: false });
   });
 
   it('falls back to the first edition for the default, and to no edition when there are none', () => {
@@ -227,6 +254,44 @@ describe('buildRequest', () => {
     expect(buildRequest(setNewName(fresh, 13, 'C')).editions[1].id).toBe(null);
   });
 
+  it('lists a single file before the numbered parts of its edition, whatever the file order', () => {
+    const model = setPart(setPart(towers(), 11, '2'), 12, 'single');
+    expect(buildRequest(model).editions[0].files).toEqual([
+      { fileId: 12, part: null },
+      { fileId: 11, part: 2 },
+    ]);
+  });
+
+  describe('a new edition takes the history of the existing edition holding most of its files', () => {
+    // All three files in one new edition, so the only question is which old edition it is.
+    const whole = (current, not = []) => {
+      let model = setEdition(setEdition(setEdition(towers(), 11, NEW), 12, NEW), 13, NEW);
+      model = [11, 12, 13].reduce((m, id) => setNewName(m, id, 'Whole'), model);
+      model = not.reduce((m, id) => setNot(m, id, true), model);
+      return { ...model, current };
+    };
+
+    it('is the one with the most files, whichever the files come in', () => {
+      expect(buildRequest(whole({ 11: 3, 12: 7, 13: 7 })).editions[0].id).toBe(7);
+      expect(buildRequest(whole({ 11: 7, 12: 7, 13: 3 })).editions[0].id).toBe(7);
+    });
+
+    it('is the lower id on a tie, whichever it comes first', () => {
+      expect(buildRequest(whole({ 11: 9, 12: 4 }, [13])).editions[0].id).toBe(4);
+      expect(buildRequest(whole({ 11: 4, 12: 9 }, [13])).editions[0].id).toBe(4);
+    });
+
+    it('is taken by one new edition only', () => {
+      let model = setEdition(setEdition(setEdition(towers(), 11, NEW), 12, NEW), 13, NEW);
+      model = setNewName(setNewName(setNewName(model, 11, 'A'), 12, 'A'), 13, 'B');
+      model = { ...model, current: { 11: 5, 12: 5, 13: 5 } };
+      expect(buildRequest(model).editions.map((e) => [e.name, e.id])).toEqual([
+        ['A', 5],
+        ['B', null],
+      ]);
+    });
+  });
+
   it('a blank-named group is never the default', () => {
     const model = setDefault(setEdition(towers(), 13, NEW), '');
     const request = buildRequest(model);
@@ -291,6 +356,8 @@ describe('describeModel', () => {
     const model = towers();
     const odd = { ...model, fixed: [model.fixed[0], { key: 'e1', id: 103, name: '' }] };
     expect(describeModel(odd).groups[1].error).toBe('Give this edition a name.');
+    // The row has no new-name field to carry it, so the heading says it alone.
+    expect(describeModel(odd).groups[1].rows[0].nameError).toBe('');
   });
 
   it('says so when the default edition is gone or nothing is kept', () => {
@@ -318,6 +385,26 @@ describe('describeModel', () => {
 
     expect(view.errorCount).toBe(3);
     expect(view.other).toEqual(['Every file has to be in an edition or marked Not this film.']);
+  });
+});
+
+describe('describeModel with the server’s errors', () => {
+  // A new, unnamed edition: the client says 'Give this edition a name.' on editions[1].name (and the default is gone).
+  const unnamed = () => setEdition(towers(), 13, NEW);
+  const own = describeModel(unnamed()).errorCount;
+  const client = { field: 'editions[1].name', message: 'Give this edition a name.' };
+
+  it('counts a server error that is the client’s own once', () => {
+    expect(describeModel(unnamed(), [client]).errorCount).toBe(own);
+  });
+
+  it('counts a server error on the same field with other words, and one with the same words on another field', () => {
+    expect(describeModel(unnamed(), [{ ...client, message: 'Too long.' }]).errorCount).toBe(
+      own + 1,
+    );
+    expect(describeModel(unnamed(), [{ ...client, field: 'editions[0].name' }]).errorCount).toBe(
+      own + 1,
+    );
   });
 });
 
@@ -368,6 +455,9 @@ describe('saveProblem', () => {
   it('falls back to the generic line for anything else, a 400 with no field errors included', () => {
     const generic = { text: 'Something went wrong — try again.', fieldErrors: [] };
     expect(saveProblem(new ApiError(500))).toEqual(generic);
+    expect(
+      saveProblem(new ApiError(500, undefined, { errors: [{ field: 'default', message: 'x' }] })),
+    ).toEqual(generic);
     expect(saveProblem(new ApiError(400))).toEqual(generic);
     expect(saveProblem(new ApiError(400, undefined, { error: 'x', errors: [] }))).toEqual(generic);
     expect(saveProblem(new Error('network'))).toEqual(generic);

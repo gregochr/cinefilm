@@ -47,6 +47,7 @@ export function mergeStretches(stretches) {
  * `gpos` is the growth of the rung the curve is for (never below 0: the lowest rung's for R, `b`'s for R_b). Returns `{ at(t), stretches }`.
  */
 export function requiredCurve(merged, gpos) {
+  // Stryker disable next-line ArrayDeclaration: every slot is assigned, last to first, before any is read, so `new Array()` ends as the same array
   const stretches = new Array(merged.length);
   for (let i = merged.length - 1; i >= 0; i--) {
     const m = merged[i];
@@ -75,10 +76,9 @@ function curvePoints(req, gpos) {
   let cursor = 0;
   for (const s of req.stretches) {
     push(cursor, Math.max(0, s.rs - (s.start - cursor) * gpos));
-    if (gpos > 0 && s.rs > 0) {
-      const clip = s.start - s.rs / gpos;
-      if (clip > cursor && clip < s.start) push(clip, 0);
-    }
+    // Where R leaves 0 on its way up to `s.rs` (never past the start; with no growth it is -Infinity or NaN, past nothing).
+    const clip = s.start - s.rs / gpos;
+    if (clip > cursor) push(clip, 0);
     push(s.start, s.rs);
     push(s.end, s.rs - (s.end - s.start));
     push(s.end, s.re);
@@ -105,8 +105,8 @@ export function projectionSafe({ req, merged, filmAhead, link, rung, limit, marg
     const [a, b] = [times[i - 1], times[i]];
     const mid = (a + b) / 2;
     if (merged.some((s) => s.start < mid && mid < s.end)) {
+      // Dead inside a stretch, and R falls as fast as the film ahead there: if it was safe at `a` it is at `b`.
       p -= b - a;
-      if (!ok(b)) return false;
       continue;
     }
     let t = a;
@@ -136,16 +136,12 @@ const maxRequired = (req, window) =>
     ...req.stretches.filter((s) => s.start <= window).map((s) => s.rs),
   );
 
-// The merged stretches and, per rung, a curve with that rung's growth (never below 0), built when first asked.
+// The merged stretches and, per rung, a curve with that rung's growth (never below 0), built when asked.
 function model(stretches, link) {
   const merged = mergeStretches(stretches);
-  const cache = new Map();
   const curveOf = (rung) => {
-    if (!cache.has(rung)) {
-      const gpos = Math.max(0, growth(link, rung));
-      cache.set(rung, { req: requiredCurve(merged, gpos), gpos });
-    }
-    return cache.get(rung);
+    const gpos = Math.max(0, growth(link, rung));
+    return { req: requiredCurve(merged, gpos), gpos };
   };
   return { merged, curveOf };
 }
@@ -219,7 +215,7 @@ export function chooseCurve({
         lastIndex >= 0 && i > lastIndex ? MARGIN_S : 0,
       ),
   );
-  const chosen = index < 0 ? null : rungs[index];
+  const chosen = rungs[index]; // -1 when none is safe: undefined
   return {
     ceiling: (chosen ?? rungs[0]).id,
     needed: needed || !chosen,

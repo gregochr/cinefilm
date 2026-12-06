@@ -5,7 +5,6 @@ const COLLECTION_SUFFIX = 'collection';
 /** TMDB names its collections "Harry Potter Collection"; we show "Harry Potter". */
 export function displayName(name = '') {
   const trimmed = name.trim();
-  if (trimmed.length <= COLLECTION_SUFFIX.length) return trimmed;
   if (trimmed.slice(-COLLECTION_SUFFIX.length).toLowerCase() !== COLLECTION_SUFFIX) return trimmed;
   const head = trimmed.slice(0, -COLLECTION_SUFFIX.length);
   const stripped = head.trimEnd();
@@ -51,6 +50,7 @@ export function browseCollections(collections, { q = '', show = 'all', sort = 'n
       return x === y ? 0 : y > x ? 1 : -1;
     },
     size: (a, b) => b.ownedCount - a.ownedCount,
+    // Stryker disable next-line ArrowFunction: the result is only used as `order(a, b) || byName(a, b)`, and `undefined` falls through to `byName` as 0 does
     name: () => 0,
   }[sort];
   return list.sort((a, b) => (order ? order(a, b) : 0) || byName(a, b));
@@ -99,7 +99,7 @@ export function groupFilms(films, collections, sort = 'added') {
   const tiles = new Map();
   const items = [];
   for (const film of films) {
-    const collection = film.collectionId != null ? byId.get(film.collectionId) : null;
+    const collection = byId.get(film.collectionId);
     if (!collection) {
       items.push({ type: 'film', film });
       continue;
