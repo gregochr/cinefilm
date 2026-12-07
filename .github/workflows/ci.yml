@@ -481,6 +481,14 @@ jobs:
           m = json.load(open(\"/tmp/map.json\"))
           assert m[\"model\"] == \"tiny\", m[\"model\"]
           assert isinstance(m[\"stretches\"], list)
+          assert m[\"notes\"] == [], m[\"notes\"]
+          import sys
+          sys.path.insert(0, \"/app/speechmap\")
+          import numpy as np
+          import speech_map as sm
+          p, n = sm.Language(\"/app/speechmap/models/tiny\", np).analyse(np.zeros(16000, np.float32))
+          assert 0 <= p <= 1, p
+          assert n is not None
           "'
           docker run --rm --user 1001:1001 --entrypoint sh cinefilm:ci -c \
             'test -z "$(find /app/speechmap -writable -print -quit)" && test -r /app/speechmap/models/tiny/model.bin'
