@@ -13,7 +13,7 @@ import { after, describe, test } from 'node:test';
 import { attachSegments } from '../../replay/segments.mjs';
 import { PAGE_TEXT, crashHandler, createCancel, takeLock, viewerPaths } from '../../replay/viewer.mjs';
 import {
-  END_WAIT_MS, ENDS, KEEP_MS, LOOK_MS, PRESS_RETRY, SITE_RETRY_MS, SITE_WAIT_MS, STATUS_EXPRESSION, leave, runName,
+  END_WAIT_MS, ENDS, KEEP_MS, LOOK_MS, PRESS_PLAY, PRESS_RETRY, SITE_RETRY_MS, SITE_WAIT_MS, STATUS_EXPRESSION, leave, runName,
   viewing, resultsWriter, watchRunSignals, writeResults, writeResultsAsync, writeSynced, writeSyncedAsync,
 } from '../../replay/viewing.mjs';
 
@@ -94,6 +94,10 @@ function world(script = {}) {
       }
       if (expression === PRESS_RETRY) {
         log.push('press retry');
+        return true;
+      }
+      if (expression === PRESS_PLAY) {
+        log.push('press play');
         return true;
       }
       if (expression.includes('.click()')) {
@@ -642,7 +646,42 @@ describe('what is pressed during a run', () => {
     const w = world({ samples: [retry, retry, playing(2), retry, { ...playing(9), ended: true }] });
     await w.run();
     assert.deepEqual(w.log.filter((entry) => entry.startsWith('press')), new Array(3).fill('press retry'));
-    assert.deepEqual(w.held.run.presses, { place: null, retries: 3 });
+    assert.deepEqual(w.held.run.presses, { place: null, retries: 3, resumes: 0 });
+  });
+
+  test('a film paused with no card and no end is played again, once a sample, counted, a warning with the playhead', async () => {
+    const paused = { ...playing(7), paused: true, pill: '' };
+    const w = world({ samples: [playing(1), paused, paused, playing(8), { ...playing(9), ended: true }] });
+    await w.run();
+    assert.deepEqual(w.log.filter((entry) => entry.startsWith('press')), ['press play', 'press play']);
+    assert.equal(w.held.run.presses.resumes, 2);
+    assert.deepEqual(w.held.run.warnings, new Array(2).fill('The film was paused from outside the page; it was played again at 7 s.'));
+  });
+
+  test('a paused film that is over, stopped, signed out, showing a card or with no video is not played again', async () => {
+    const paused = { ...playing(7), paused: true };
+    const cases = [
+      { ...paused, ended: true }, { ...paused, stopped: true }, { ...paused, signedOut: true },
+      { ...paused, card: 'Slow connection' }, { ...paused, video: false },
+    ];
+    for (const sample of cases) {
+      const w = world({ samples: [playing(1), sample, { ...playing(9), ended: true }] });
+      await w.run();
+      assert.deepEqual(w.log.filter((entry) => entry.startsWith('press')), [], JSON.stringify(sample));
+      assert.equal(w.held.run.presses.resumes, 0);
+    }
+  });
+
+  test('a play the page cannot take is not counted', async () => {
+    const w = world({ samples: [{ ...playing(1), paused: true }, { ...playing(9), ended: true }] });
+    const evaluateIt = w.page.evaluate;
+    w.page.evaluate = async (expression) => {
+      if (expression === PRESS_PLAY) throw new Error('gone');
+      return evaluateIt(expression);
+    };
+    await w.run();
+    assert.equal(w.held.run.presses.resumes, 0);
+    assert.deepEqual(w.held.run.warnings, []);
   });
 
   test('when Admin has stopped it, "Play again" is not pressed: the run ends', async () => {

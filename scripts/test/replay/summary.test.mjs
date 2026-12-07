@@ -55,7 +55,7 @@ describe('summarise', () => {
       'Samples: 3, longest gap 40 s, 2 showed direct play',
       'Playhead: 1.2 s at +5 s, then 46 s at +50 s',
       'Segments: none recorded',
-      'Presses: place card On a train, "Try again" 2 times',
+      'Presses: place card On a train, "Try again" 2 times, play after an outside pause 0 times',
       'Held back:',
       '  POST /api/editions/N/watched: 2',
       'Guard: failed 0, rejected sends 1, entries dropped 0',
@@ -176,7 +176,7 @@ describe('summarise', () => {
     const one = summarise(results({ health: { sent: 1, notRead: 0, viewings } }));
     assert.ok(one.includes('Playback records: 1 sent, 0 could not be read, 1 viewing'));
     const held = { ...results().held, presses: { place: null, retries: 1 } };
-    assert.ok(summarise(results({ held })).includes('Presses: place card not pressed, "Try again" 1 time'));
+    assert.ok(summarise(results({ held })).includes('Presses: place card not pressed, "Try again" 1 time, play after an outside pause 0 times'));
   });
 
   test('the caps: a dozen rungs, a title of 120 characters, and page errors that are text only', () => {
@@ -217,9 +217,11 @@ describe('summarise', () => {
 
   test('the presses say what was pressed, or that the card was not', () => {
     const held = (presses) => summarise(results({ held: { ...results().held, presses } }));
-    assert.ok(held({ place: null, retries: 0 }).includes('Presses: place card not pressed, "Try again" 0 times'));
-    assert.ok(held(undefined).includes('Presses: place card not pressed, "Try again" 0 times'));
-    assert.ok(held({ place: 'Not now', retries: 'x' }).includes('Presses: place card Not now, "Try again" 0 times'));
+    assert.ok(held({ place: null, retries: 0 }).includes('Presses: place card not pressed, "Try again" 0 times, play after an outside pause 0 times'));
+    assert.ok(held({ place: null, retries: 1, resumes: 2 }).includes(
+      'Presses: place card not pressed, "Try again" 1 time, play after an outside pause 2 times'));
+    assert.ok(held(undefined).includes('Presses: place card not pressed, "Try again" 0 times, play after an outside pause 0 times'));
+    assert.ok(held({ place: 'Not now', retries: 'x' }).includes('Presses: place card Not now, "Try again" 0 times, play after an outside pause 0 times'));
   });
 
   test('results that are missing or not objects give a summary that does not throw and guesses nothing', () => {

@@ -55,7 +55,14 @@ Every 30 seconds one line: `HH:MM:SS +<seconds in>s playhead <seconds> in hand <
 says>`. `DIRECT PLAY` means the player has given up on streaming and plays the original file directly: that is what it
 does when streaming fails, and it is no measure of the rules. If the laptop stood still (slept) for a while, that is a
 warning, kept in the results and printed in the summary at the end: it says for how many seconds nothing was watched.
-It presses "Try again" on the player's two cards that offer it (counted), the place card once, nothing else.
+It presses "Try again" on the player's two cards that offer it (counted), the place card once, and nothing else but
+one more thing: when a sample shows the film paused with no card, not over, not stopped from Admin and not signed out,
+something outside the page paused it (on the first runs, headphones handed to a phone sent the Mac's pause to Chrome,
+and the film sat paused for an hour), so the viewer calls `play()` on the video, at most once a sample. Each is
+counted in the presses line of `summary.txt` ("play after an outside pause") and given a warning with the playhead.
+To make that rare, the viewer's Chrome (not the replay's, not the sign-in window) opens no audio output
+(`--disable-audio-output`; the sound is still decoded and the playhead still moves) and registers with no media keys or
+Now Playing (`--disable-features=HardwareMediaKeyHandling,MediaSessionService`).
 
 ## Ending it
 

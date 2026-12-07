@@ -103,6 +103,18 @@ export const pressPlace = (label) => `(() => {
 /** The expression that presses a "Try again" of the two (and nothing else); true when it was there. */
 export const PRESS_RETRY = `(() => { const b = ${FIND_RETRY}; if (b) b.click(); return !!b; })()`;
 
+/**
+ * The expression that plays the video again; true when there was a paused video to play. It does not wait for the
+ * answer of `play()` (a refusal is caught and ignored: the next sample shows it still paused).
+ */
+export const PRESS_PLAY = `(() => {
+  const v = document.querySelector('video');
+  if (!v || !v.paused || v.ended) return false;
+  const answer = v.play();
+  if (answer && typeof answer.catch === 'function') answer.catch(() => {});
+  return true;
+})()`;
+
 const SAMPLE_FLAGS = ['direct', 'signedOut', 'stopped', 'retry'];
 
 /**
@@ -715,7 +727,8 @@ async function press(page, expression) {
 }
 
 // What the viewer presses, and nothing else: the "Where are you watching?" card once (the `--place` answer, else "Not
-// now"), and a "Try again" of the two at most once a sample.
+// now"), a "Try again" of the two at most once a sample, and play() on a video paused from outside, at most once a
+// sample.
 async function pressWhatIsAsked({ page, run, opt }, sample) {
   if (!run.placeTried && PLACE_CARD.test(sample.card ?? '')) {
     run.placeTried = true;
@@ -723,6 +736,17 @@ async function pressWhatIsAsked({ page, run, opt }, sample) {
     if (await press(page, pressPlace(label))) run.presses.place = label;
   }
   if (sample.retry && (await press(page, PRESS_RETRY))) run.presses.retries += 1;
+  if (pausedFromOutside(sample) && (await press(page, PRESS_PLAY))) {
+    run.presses.resumes += 1;
+    run.warnings.push(`The film was paused from outside the page; it was played again at ${sample.t} s.`);
+  }
+}
+
+// A film paused with nothing on the page that says why (no card, not over, not stopped from Admin, not signed out):
+// something outside the page paused it (the Mac's media keys, for one).
+function pausedFromOutside(sample) {
+  return sample.video && sample.paused && !sample.ended && !sample.stopped && !sample.signedOut
+    && (sample.card ?? '') === '';
 }
 
 // Looks every five seconds until something ends the run; gives the word of `ENDS`.
@@ -812,7 +836,7 @@ export async function viewing(deps) {
   const full = withDefaults(deps);
   const { say } = full;
   const run = {
-    samples: [], pageErrors: [], warnings: [], presses: { place: null, retries: 0 }, placeTried: false, ended: null,
+    samples: [], pageErrors: [], warnings: [], presses: { place: null, retries: 0, resumes: 0 }, placeTried: false, ended: null,
     film: null, unread: 0,
   };
   const ctx = {

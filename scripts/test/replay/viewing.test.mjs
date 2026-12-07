@@ -7,7 +7,7 @@ import { describe, test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { PAGE_TEXT, createCancel } from '../../replay/viewer.mjs';
 import {
-  ENDS, LOAD_MS, PLACE_BUTTON, PLACE_CARD, PRESS_RETRY, SITE_RETRY_MS, SITE_WAIT_MS, STATUS_EXPRESSION, VIEWER_SAMPLE,
+  ENDS, LOAD_MS, PLACE_BUTTON, PLACE_CARD, PRESS_PLAY, PRESS_RETRY, SITE_RETRY_MS, SITE_WAIT_MS, STATUS_EXPRESSION, VIEWER_SAMPLE,
   cleanFilm, cleanStatus, cleanViewerSample, endOf, exitCode, filmExpression, lengthOf, loadWaiter, makeAttempt,
   pressPlace, progressLine, standStill, timeOfDay, waitUntilReady,
 } from '../../replay/viewing.mjs';
@@ -722,6 +722,19 @@ describe('what is read from the page and what is pressed in it', () => {
       assert.equal(evaluate(PRESS_RETRY, dom({ elements: make(clicked) })), pressed);
       assert.deepEqual(clicked, pressed ? ['Try again'] : []);
     }
+  });
+
+  test('play() is called only on a video that is paused and not over, and a refused play is no error', () => {
+    const calls = [];
+    const make = (state, play = () => { calls.push('play'); return Promise.resolve(); }) => dom({ video: { ...state, play } });
+    assert.equal(evaluate(PRESS_PLAY, make({ paused: true, ended: false })), true);
+    assert.equal(evaluate(PRESS_PLAY, make({ paused: false, ended: false })), false);
+    assert.equal(evaluate(PRESS_PLAY, make({ paused: true, ended: true })), false);
+    assert.equal(evaluate(PRESS_PLAY, dom()), false);
+    assert.equal(evaluate(PRESS_PLAY, make({ paused: true, ended: false }, () => undefined)), true);
+    const refused = { catch: (fn) => { calls.push('caught'); fn(); } };
+    assert.equal(evaluate(PRESS_PLAY, make({ paused: true, ended: false }, () => refused)), true);
+    assert.deepEqual(calls, ['play', 'caught']);
   });
 
   test('a sample is rebuilt field by field, with the viewer\'s four flags true or false and the two clocks', () => {
