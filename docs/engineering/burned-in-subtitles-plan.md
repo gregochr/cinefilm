@@ -101,3 +101,43 @@ stops serving the file without asking is the owner's call, asked with these numb
   probably show some lines twice today.
 
 Any rule built from these numbers is tuned on seen data and needs a fresh blind test before a build.
+
+## Second measurement: per line (pre-registered 2026-12-07, owner: "Yes, plan it")
+
+The first result says the decision belongs to each line, not each film: hide a forced line when the picture already
+shows it, keep the rest. The rule below takes its one new number from the first measurement's seen data, so it is
+tested only on films nobody has looked at.
+
+**The rule (frozen now).** For each forced line, as played (at the drift check's corrected rate where it flags the
+file), two frames: at one third and at two thirds of the line's time on screen. Each is measured as before (the credits
+code's test, active area from the film's frames, peak from the frame) and **passes** when the credits test calls it
+subtitles **and** its band text is at least **100 pixels** at 480 wide. The line is **in the picture** when **both**
+frames pass. A burned-in line stays for the line's whole time; noise in a moving picture rarely holds across two frames,
+so both must pass. A line shown in only one frame is kept: a doubled line is better than a missing one.
+
+**Test films:** 40 media files drawn now (seed 20261207) from the 154 not labelled in the first measurement, whose
+frames nobody has seen: 21, 44, 86, 125, 126, 166, 204, 215, 218, 237, 251, 378, 392, 394, 422, 431, 474, 564, 574,
+592, 604, 614, 691, 739, 765, 773, 775, 826, 842, 864, 877, 934, 967, 980, 990, 1001, 1014, 1024, 1057, 1079. Per film
+up to 24 lines, evenly spaced by index: 737 lines, 1,474 frames.
+
+**Truth, by eye, labelled blind.** The run writes each film's sheet (per line, its two frames' lower part side by side,
+the line's text beside its number in a separate file) apart from the scores. The planner labels every line before
+reading any score: **in** when either frame shows a subtitle-style line in the picture (bottom or lower part, plain
+caption type) carrying this line or a neighbouring one; **out** when neither does; **unclear** when a frame is
+unreadable (left out of the gates, counted). On-screen captions in English that the line repeats count as **in**:
+hiding the line loses nothing.
+
+**Gates (any failure ends the per-line rule: burned-in stays found by hand):**
+
+- **P1, wrong hides:** at most **1** line hidden that is labelled out, in all 737; **none** in a film with no line
+  labelled in. Each wrong hide is listed.
+- **P2, coverage:** at least **80%** of the lines labelled in are hidden.
+- **P3, The Expendables** (from the first set, its 39 lines checked the same way, labels made before its scores): at
+  least 80% of its lines labelled in are hidden, none labelled out.
+
+Reported, not judged: per film, lines in and hidden; films with only some lines in.
+
+**If it passes:** a build plan: the check runs after the drift check on every forced file and download (the credits
+frame reader and its `PlaybackGuard`), stores per line whether it is in the picture, and the served forced subtitles
+leave those lines out. The Admin shows "N lines already in the picture, hidden" with a way to show them again. Whether
+that runs without asking is the owner's call with these numbers; the owner has asked for the import to be automatic.
