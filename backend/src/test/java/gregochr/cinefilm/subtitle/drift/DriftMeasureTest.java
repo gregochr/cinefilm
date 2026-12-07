@@ -343,6 +343,65 @@ class DriftMeasureTest {
         assertThat(DriftMeasure.measure(cues(13, 1.0, 1000), 0, stretches).fOne()).isEqualTo(400.0 / 1300);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "0.7, 400",
+        "0.6999, 600",
+        "0.95, 400",
+    })
+    void aStretchIsEnglishAtExactlyTheHighBandAndDecidesTheOffsetThroughForeignMinusEnglish(double english,
+            long chosenForeign) {
+        // P at -1 s: 4 cues foreign (pb 400). Q at +1 s: 6 cues foreign and 3 cues with a stretch of this p(en).
+        // English (>= 0.7) makes Q's pb 300, so P wins; neutral leaves Q's pb 600, so Q wins (pf 600).
+        List<SpeechStretch> stretches = map(13, (i, s) -> {
+            if (i < 4) {
+                return List.of(foreign(s - 1000, s));
+            }
+            SpeechStretch q = new SpeechStretch(s + 1000, s + 2000, 0.9, english, 0.1);
+            return List.of(i < 10 ? foreign(s + 1000, s + 2000) : q);
+        });
+
+        double share = DriftMeasure.measure(cues(13, 1.0, 1000), 0, stretches).fOne();
+
+        assertThat(share).isEqualTo(chosenForeign / 1300.0);
+    }
+
+    @Test
+    void aGainExactlyAtTheMinimumIsFlagged() {
+        // f(1) = 1040 / 8000 = 0.13 and f(k-hat) = 1918 / 7672 = 0.25; in doubles 0.25 - 0.13 is exactly 0.12.
+        List<CueSpan> cues = new ArrayList<>();
+        List<SpeechStretch> stretches = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            long start = landing(i);
+            cues.add(new CueSpan(start, start + 10_000));
+            stretches.add(foreign(start + 3000, start + 4300));
+            long bin = (long) Math.floor(Math.rint(start * SLOW) / 10 + 0.5);
+            long length = i < 6 ? 2400 : 2390;
+            stretches.add(foreign(10 * (bin + 300), 10 * (bin + 300) + length));
+        }
+
+        DriftResult result = DriftMeasure.measure(cues, 0, stretches);
+
+        assertThat(result.fOne()).isEqualTo(0.13);
+        assertThat(result.fSlowToFast()).isEqualTo(0.25);
+        assertThat(result.fSlowToFast() - result.fOne()).isEqualTo(DriftMeasure.GAIN_MIN);
+        assertThat(result.flagged()).isTrue();
+    }
+
+    @Test
+    void aPlateauOfFourGridStepsGivesTheLowerMiddleOffset() {
+        // e: foreign 1300 ms holds the 1 s cue for offsets 0, 100, 200, 300 ms (pb 100); c and d cancel in pb but c's
+        // foreign grows 10 bins per step, so pf shows the offset taken: 100 ms (330 of 900), not 200 ms (360 of 900).
+        List<SpeechStretch> stretches = map(9, (i, s) -> {
+            if (i < 3) {
+                return List.of(foreign(s, s + 1300));
+            }
+            return List.of(i < 6 ? foreign(s + 1000, s + 3000) : english(s + 1000, s + 3000));
+        });
+
+        assertThat(DriftMeasure.measure(cues(9, 1.0, 1000), 0, stretches).fOne()).isEqualTo(330.0 / 900);
+    }
+
     @Test
     void aPlateauOfEqualScoresGivesItsMiddleOffset() {
         // e: constant foreign cover (pb 100) across the whole search; c and d cancel in pb but c's foreign grows with
