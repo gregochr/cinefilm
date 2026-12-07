@@ -199,13 +199,14 @@ so far was right (5 of 5 as played, 0 of 145 decoys). It never sees burned-in su
 **What it runs on.** Every forced download (origin `OPENSUBTITLES`) with 8 or more cues on an edition whose media
 file has a current speech map. The owner's own files (origin `FILE`) are not measured: the retime never rewrites them
 (`subtitle-frame-rate-plan.md`), and the only `FILE` flag so far, The Expendables, was a burned-in copy. The cues
-measured are the download's **original × its stated k**, where the stated k is `FrameRateRetime.factor` when the stated
-rate and the film's rate are both known, else 1: what plays without any drift fix. The offset is the current one. The
-measure never runs on drift-corrected cues, so a fix cannot undo itself on the next run. A result is kept per (cues
-hash of the original, stated k, map id) and made again only when one of them changes.
+measured are the download's **original × its played k**: the k it plays at without any drift fix. That is 1 on an
+`OFF` or `OFF_FITS` row, on a row whose `retime` is not yet decided, and when the stated or the film's rate is unknown;
+otherwise the stated k, `FrameRateRetime.factor`. The offset is the current one. The measure never runs on
+drift-corrected cues, so a fix cannot undo itself on the next run. A result is kept per (cues hash of the original,
+played k, map id) and made again only when one of them changes.
 
 **What a flag does (owner: automatic).** A flag stores `drift_k` (23.976/25 or 25/23.976) on the download, and the
-retime puts its cues at original × stated k × `drift_k`. All five files flagged as played had a stated k of 1 (no
+retime puts its cues at original × stated k × `drift_k` (on an `AUTO` row the played k is the stated k). All five files flagged as played had a stated k of 1 (no
 stated rate, or one matching the film), which today's retime never touches, so `SubtitleRetimeService` changes:
 - `findRetimeCandidateIds` also returns rows with `drift_k` set.
 - With `drift_k` set, the target is stated k × `drift_k`, and an unknown stated or film rate counts as stated k 1
