@@ -658,6 +658,14 @@ describe('what is pressed during a run', () => {
     assert.deepEqual(w.held.run.warnings, new Array(2).fill('The film was paused from outside the page; it was played again at 7 s.'));
   });
 
+  test('a film that has only its metadata (readyState 1) is played again, with the warning', async () => {
+    const paused = { ...playing(7), paused: true, pill: '', readyState: 1, reconnecting: false };
+    const w = world({ samples: [playing(1), paused, { ...playing(9), ended: true }] });
+    await w.run();
+    assert.equal(w.held.run.presses.resumes, 1);
+    assert.deepEqual(w.held.run.warnings, ['The film was paused from outside the page; it was played again at 7 s.']);
+  });
+
   test('a paused film is played again with the slow-connection card or the place card up (they do not pause it)', async () => {
     const cards = ['You\u2019re on a slow connection', 'Where are you watching?'];
     for (const card of cards) {
@@ -688,11 +696,16 @@ describe('what is pressed during a run', () => {
   test('a play the page cannot take is not counted', async () => {
     const w = world({ samples: [{ ...playing(1), paused: true, readyState: 4 }, { ...playing(9), ended: true }] });
     const evaluateIt = w.page.evaluate;
+    let attempts = 0;
     w.page.evaluate = async (expression) => {
-      if (expression === PRESS_PLAY) throw new Error('gone');
+      if (expression === PRESS_PLAY) {
+        attempts += 1;
+        throw new Error('gone');
+      }
       return evaluateIt(expression);
     };
     await w.run();
+    assert.equal(attempts, 1);
     assert.equal(w.held.run.presses.resumes, 0);
     assert.deepEqual(w.held.run.warnings, []);
   });
