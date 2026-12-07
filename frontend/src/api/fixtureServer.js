@@ -198,7 +198,7 @@ const CHART_SESSIONS = [
 /**
  * The per-minute figures of a fixture session, as the player writes them: seven figures
  * `[minute, median kbit/s, rung played, ms moved, ms stalled, seconds buffered ahead, rung being fetched]` (rung codes
- * 1 original, 2 1080p, 3 720p, 4 480p, 5 360p), or the five of an older record (`seven` false) without the last two.
+ * 1 original, 2 1080p, 3 720p, 4 480p, 5 360p, 6 240p, 7 352p), or the five of an older record (`seven` false) without the last two.
  * The speed swings with the minute, and a session that stalled stalls for 4.2 s in every minute whose number is 5 more
  * than a multiple of 17 (minutes 5, 22, 39, ...).
  */

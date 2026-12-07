@@ -27,6 +27,7 @@ const BUCKET_OF_RUNG = {
   '720p': 'p720',
   '480p': 'low',
   '360p': 'low',
+  '352p': 'low',
   '240p': 'low',
 };
 /** The player's rung codes in `minutes` rows (`player/health.js`); 0 means none was known. */

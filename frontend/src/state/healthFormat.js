@@ -8,7 +8,7 @@ import { describeDevice } from './userAgent.js';
 
 const MINUTE_MS = 60_000;
 // Stryker disable ArrayDeclaration: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
-const RUNG_ORDER = ['original', '1080p', '720p', '480p', '360p', '240p'];
+const RUNG_ORDER = ['original', '1080p', '720p', '480p', '360p', '352p', '240p'];
 // Stryker restore ArrayDeclaration
 /**
  * The shortest watched time that counts as a film session (three minutes): shorter ones are tests, skips and
