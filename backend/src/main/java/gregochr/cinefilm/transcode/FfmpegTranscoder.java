@@ -40,10 +40,14 @@ public class FfmpegTranscoder implements Transcoder {
         this.configuredFloor = FloorEncoder.parse(floorEncoder);
     }
 
-    /** Detects (and logs) the mode as soon as the application is up. */
+    /**
+     * Detects (and logs) the mode and resolves the floor encoder as soon as the application is up, so the libx264
+     * check (an {@code ffmpeg -encoders} run) never happens inside a session's lock.
+     */
     @EventListener(ApplicationReadyEvent.class)
     public void detectAtStartup() {
         mode();
+        floorEncoder();
     }
 
     @Override

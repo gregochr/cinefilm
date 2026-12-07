@@ -143,6 +143,27 @@ class FfmpegTranscoderTest {
     }
 
     @Test
+    void startupResolvesTheFloorEncoderSoNoSessionPaysForTheLibx264Check() {
+        when(probe.hasLibx264()).thenReturn(false);
+        FfmpegTranscoder transcoder = transcoder("vaapi", "x264");
+        Logger logger = (Logger) LoggerFactory.getLogger(FfmpegTranscoder.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            transcoder.detectAtStartup();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
+            "cinefilm.transcode.floor-encoder=x264 but ffmpeg lists no libx264: the floor rung uses vaapi");
+        assertThat(transcoder.floorEncoder()).isEqualTo(FloorEncoder.VAAPI);
+        verify(probe, times(1)).hasLibx264();
+        assertThat(started).isEmpty();
+    }
+
+    @Test
     void vaapiAsTheFloorEncoderNeverAsksTheProbeForLibx264() {
         assertThat(transcoder("vaapi", "vaapi").floorEncoder()).isEqualTo(FloorEncoder.VAAPI);
 
