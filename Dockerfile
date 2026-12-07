@@ -44,6 +44,7 @@ COPY scripts/speechmap/requirements.lock /tmp/requirements.lock
 RUN set -eux; \
     /app/speechmap/venv/bin/python -m pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: \
         -r /tmp/requirements.lock; \
+    /app/speechmap/venv/bin/python -m pip check; \
     rm -f /tmp/requirements.lock
 # The tiny model at a pinned Hugging Face revision; each file's SHA-256 is checked and a mismatch stops the build.
 RUN set -eux; \
