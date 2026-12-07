@@ -1,6 +1,6 @@
 # Burned-in forced subtitles: can the credits frame test see them?
 
-Status: **measurement pre-registered 2026-12-07, not run.** Nothing is built until it passes.
+Status: **measured 2026-12-07: FAILED (B2, B3).** Nothing is built on this rule. See Result.
 
 ## Why
 
@@ -78,3 +78,26 @@ Reported, not judged: the scores of every film, and how many films are flagged i
 A build plan follows: the check runs with the credits frame reader (and its `PlaybackGuard`) on any forced file or
 download, and a flagged film is shown in the Admin as "the picture already carries these lines". Whether the server then
 stops serving the file without asking is the owner's call, asked with these numbers.
+
+## Result (2026-12-07): failed
+
+- **B1 passed:** The Expendables flagged (s_cue 0.58, d 0.50).
+- **B2 failed:** 9 of 17 burned-in films flagged. Missed: both Rogue One copies (662, 742), Love Actually (476),
+  Superman (754), In Hell (388), Fury (306), Dracula (142) and Man of Tai Chi (488).
+- **B3 failed:** Dances with Wolves (210, clean) flagged at s_cue 0.50.
+- B4 not judged (the plan had already failed). Raiders (397, unclear) was flagged; 26 films outside the set were
+  flagged and not looked at; 37 of 200 flagged in all.
+
+**Why (seen data, not a proof):**
+
+- The credits test calls a frame "subtitles" on a handful of text pixels: Dances with Wolves' six false frames had 7 to
+  62 pixels of band text. A burned-in line measures 139 to 745 (10th to 90th percentile, median 407) at 480 wide. With a
+  floor of 100 pixels, 125 of 129 burned-in cue frames pass, 3 of 29 false cue frames of clean films, and 38 of 2,140
+  control frames (1.8%).
+- Several films carry only some of their forced lines in the picture (Rogue One 5 of 9, Love Actually 5 of 12, In Hell
+  4 of 12, Fury 3 of 12, Dracula 2 of 12). A rule that decides per film cannot be right for them: dropping the file
+  loses the other lines, keeping it doubles these. The decision has to be per line.
+- Burned-in lines are common: 17 of the 46 labelled films (37%), so about a third of the films with a forced file
+  probably show some lines twice today.
+
+Any rule built from these numbers is tuned on seen data and needs a fresh blind test before a build.
