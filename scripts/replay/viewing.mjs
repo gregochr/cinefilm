@@ -748,13 +748,15 @@ async function pressWhatIsAsked({ page, run, opt }, sample) {
   }
 }
 
-// A film paused with nothing on the page that says why (no card but the slow-connection or place card, not over, not stopped from Admin, not signed out):
-// something outside the page paused it (the Mac's media keys, for one).
+// A film paused with nothing on the page that says why (no card but the slow-connection or place card, not over, not
+// stopped from Admin, not signed out, not reconnecting) and with its metadata loaded: something outside the page paused
+// it (the Mac's media keys, for one). Without metadata (`readyState` 0) or while reconnecting, the player is swapping
+// its own source and plays again by itself when it has loaded.
 function pausedFromOutside(sample) {
   const card = sample.card ?? '';
   const harmless = card === '' || SLOW_CARD.test(card) || PLACE_CARD.test(card);
   return sample.video && sample.paused && !sample.ended && !sample.stopped && !sample.signedOut && !sample.retry
-    && harmless;
+    && !sample.reconnecting && sample.readyState >= 1 && harmless;
 }
 
 // Looks every five seconds until something ends the run; gives the word of `ENDS`.

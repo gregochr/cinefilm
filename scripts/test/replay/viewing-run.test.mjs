@@ -650,7 +650,7 @@ describe('what is pressed during a run', () => {
   });
 
   test('a film paused with no card and no end is played again, once a sample, counted, a warning with the playhead', async () => {
-    const paused = { ...playing(7), paused: true, pill: '' };
+    const paused = { ...playing(7), paused: true, pill: '', readyState: 4, reconnecting: false };
     const w = world({ samples: [playing(1), paused, paused, playing(8), { ...playing(9), ended: true }] });
     await w.run();
     assert.deepEqual(w.log.filter((entry) => entry.startsWith('press')), ['press play', 'press play']);
@@ -661,7 +661,7 @@ describe('what is pressed during a run', () => {
   test('a paused film is played again with the slow-connection card or the place card up (they do not pause it)', async () => {
     const cards = ['You\u2019re on a slow connection', 'Where are you watching?'];
     for (const card of cards) {
-      const w = world({ samples: [playing(1), { ...playing(7), paused: true, card }, { ...playing(9), ended: true }] });
+      const w = world({ samples: [playing(1), { ...playing(7), paused: true, card, readyState: 4, reconnecting: false }, { ...playing(9), ended: true }] });
       await w.run();
       assert.deepEqual(w.log.filter((entry) => entry.startsWith('press play')), ['press play'], card);
       assert.equal(w.held.run.presses.resumes, 1);
@@ -669,8 +669,9 @@ describe('what is pressed during a run', () => {
   });
 
   test('a paused film that is over, stopped, signed out, showing a blocking card or with no video is not played again', async () => {
-    const paused = { ...playing(7), paused: true };
+    const paused = { ...playing(7), paused: true, readyState: 4, reconnecting: false };
     const cases = [
+      { ...paused, readyState: 0 }, { ...paused, readyState: null }, { ...paused, reconnecting: true },
       { ...paused, ended: true }, { ...paused, stopped: true }, { ...paused, signedOut: true },
       { ...paused, card: 'This film can\u2019t be played right now', retry: true }, { ...paused, retry: true },
       { ...paused, card: 'This film can\u2019t be played right now' }, { ...paused, card: 'Something else' },
@@ -685,7 +686,7 @@ describe('what is pressed during a run', () => {
   });
 
   test('a play the page cannot take is not counted', async () => {
-    const w = world({ samples: [{ ...playing(1), paused: true }, { ...playing(9), ended: true }] });
+    const w = world({ samples: [{ ...playing(1), paused: true, readyState: 4 }, { ...playing(9), ended: true }] });
     const evaluateIt = w.page.evaluate;
     w.page.evaluate = async (expression) => {
       if (expression === PRESS_PLAY) throw new Error('gone');

@@ -57,7 +57,8 @@ does when streaming fails, and it is no measure of the rules. If the laptop stoo
 warning, kept in the results and printed in the summary at the end: it says for how many seconds nothing was watched.
 It presses "Try again" on the player's two cards that offer it (counted), the place card once, and nothing else but
 one more thing: when a sample shows the film paused with no card that explains it (the slow-connection and place cards do not pause the film, so they do not count), not
-over, not stopped from Admin, not signed out and no "Try again" offered,
+over, not stopped from Admin, not signed out, no "Try again" offered, not reconnecting and with its metadata loaded
+(the player swaps its own source now and then and plays again by itself),
 something outside the page paused it (on the first runs, headphones handed to a phone sent the Mac's pause to Chrome,
 and the film sat paused for an hour), so the viewer calls `play()` on the video, at most once a sample. Each is
 counted in the presses line of `summary.txt` ("play after an outside pause") and given a warning with the playhead.
