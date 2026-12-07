@@ -148,3 +148,18 @@ burned line whose words differ from the cue (the burn and the file are timed or 
 subtitle-style line is in either frame; an English story caption in plain type (The Great Wall's opening title card) is
 **in**; credits, logos, storybook pages, a HUD readout and signage are **out**; text cut by the frame's top edge (a
 credit scrolling away) is **out**.
+
+## Second result (2026-12-07): failed all three gates
+
+- **P1 ✗:** 3 wrong hides, all in films with no line in: Carlito's Way (166) rows 8 and 11, Rise of the Planet of the
+  Apes (967) row 4. Each would have taken a real subtitle away from a film that has no burned-in line.
+- **P2 ✗:** 113 of 215 test lines labelled in are hidden (53%), against 80%.
+- **P3 ✗:** The Expendables 20 of 27 (74%), against 80%; none labelled out was hidden.
+
+Why lines in were missed (all 242, seen after the gates, not used to change anything): 63 passed in one frame only
+(the burn and the cue are timed apart, so the line is on screen for only part of the cue), 34 were not flagged in
+either frame (faint or thin type: The Hobbit, The Great Wall, Dune), 12 were flagged but under 100 pixels. Accepting
+one frame would reach about 81% but takes in the single-frame noise the two-frame rule was there to stop.
+
+**Decision:** the per-line rule ends here as pre-registered. Burned-in forced lines stay found by hand (the owner
+removes a film's forced file or marks forced not needed). No further measurement is planned.
