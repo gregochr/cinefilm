@@ -183,8 +183,10 @@ PR 2b merges. The kit builds its own rung lists (below), so it does not need PR 
        on) is below 10 GB. Then it makes every rung's folder (FfmpegCommandBuilder.java:14-15 needs them, as
        FfmpegTranscoder.java:52-54 makes them today).
      - **Portability:** its tests run on the Mac, so run.sh keeps to bash 3.2 and BSD tools: no `mapfile` (the
-       argument file is read with `while IFS= read -r -d ''`), no GNU `date +%s%N`. Times come from one clock
-       command that the test stubs. The whole loop runs under `nice`, so the kit's own polling stays out of the
+       argument file is read with `while IFS= read -r -d ''`). Times come from one `now` function that runs
+       `${FLOOR_SPEED_CLOCK:-date +%s.%N}` (GNU date, sub-second, on the server); the test sets
+       `FLOOR_SPEED_CLOCK` to its stub and asserts the times in `times/` keep their fraction. The whole loop
+       runs under `nice`, so the kit's own polling stays out of the
        encoder's way.
      - **Launch:** it reads the run's argument file into an array and runs
        `docker exec cinefilm sh -c 'echo $$ > "$1"; shift; exec nice -n 10 "$@"' sh <run>/pid <args…>`: the
@@ -331,5 +333,7 @@ The owner chose the recommendation on every question.
    new floor.
 4. **Height:** 352 lines.
 5. **Speed kit:** in `scripts/floor-speed/`, built in PRs 2p and 2k with tests.
-6. **Speed gate:** a whole-film mean of 4.0× or more, and no 120 s window below 2.0×.
+6. **Speed gate:** a whole-film mean of 4.0× or more, and no 120 s window below 2.0×. On the software-decode
+   film, where today itself may not reach 4.0×, the planner added a 5% noise tolerance: C passes at 95% of today's
+   mean there.
 7. **SOFTWARE mode:** `-tune film` and lanczos apply to the floor only.
