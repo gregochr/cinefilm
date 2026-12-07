@@ -803,3 +803,19 @@ The container transcodes with Intel Quick Sync (`h264_vaapi`, i965 driver). The 
 `unavailable` means ffmpeg itself is unusable and the player shows "worker offline" (original direct-plays).
 The same panel shows keyframe-index progress, running sessions (Stop per session) and the size of `cache/hls`
 (capped at 5 GB, idle sessions evicted; leftovers are deleted at start-up).
+
+**Floor encoder.** `cinefilm.transcode.floor-encoder` (`CINEFILM_TRANSCODE_FLOOR_ENCODER` in `~/cinefilm/.env`) says what
+encodes the floor rung, the lowest 250 kbit/s one: `vaapi` (the default: the floor is encoded like every other rung)
+or `x264` (libx264 at `veryfast`, tuned for film, scaled with lanczos on the CPU: a better picture, but it costs CPU).
+If `x264` is set and ffmpeg lists no libx264, the server uses `vaapi` and logs one line
+(`floor-encoder=x264 but ffmpeg lists no libx264`). In `software` mode the floor is always libx264 and the setting is
+ignored. To change it, edit `.env`, then recreate the container: a restart does not reread `.env`, and compose needs
+`CINEFILM_VERSION`. Do it when nothing is playing, because recreating drops a playing film.
+
+```bash
+cd ~/cinefilm
+[ -z "$(tail -c1 .env)" ] || echo >> .env                          # make sure the last line ends in a newline
+sed -i '/^CINEFILM_TRANSCODE_FLOOR_ENCODER=/d' .env                # drop any old value
+echo 'CINEFILM_TRANSCODE_FLOOR_ENCODER=vaapi' >> .env              # or x264
+export CINEFILM_VERSION=$(cat .deployed-version) && docker compose up -d cinefilm
+```

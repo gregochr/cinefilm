@@ -26,10 +26,21 @@ import java.util.List;
  *     are named by the film-wide number
  * @param padAudio true for every part but the last: the audio is padded with silence to the end of the picture, so
  *     the next part's audio starts exactly where this part's video ends and no drift builds up across joins
+ * @param floorEncoder what encodes the floor rung ({@link FloorEncoder#VAAPI} unless the server is set otherwise);
+ *     ignored in {@code SOFTWARE} mode, where the floor is always libx264
  */
 public record TranscodePlan(Path source, Path outputDir, List<Rung> rungs, int audioIndex, CutList cuts,
                             int startSegment, EncoderMode mode, int threads, Double fps, boolean hardwareDecode,
-                            String device, long partStartMs, int firstSegment, boolean padAudio) {
+                            String device, long partStartMs, int firstSegment, boolean padAudio,
+                            FloorEncoder floorEncoder) {
+
+    /** A plan whose floor rung is encoded by {@link FloorEncoder#VAAPI}, as every other transcoded rung is. */
+    public TranscodePlan(Path source, Path outputDir, List<Rung> rungs, int audioIndex, CutList cuts,
+                         int startSegment, EncoderMode mode, int threads, Double fps, boolean hardwareDecode,
+                         String device, long partStartMs, int firstSegment, boolean padAudio) {
+        this(source, outputDir, rungs, audioIndex, cuts, startSegment, mode, threads, fps, hardwareDecode, device,
+            partStartMs, firstSegment, padAudio, FloorEncoder.VAAPI);
+    }
 
     /** A plan for a film in one piece (or its first part): everything on the file's own timeline. */
     public TranscodePlan(Path source, Path outputDir, List<Rung> rungs, int audioIndex, CutList cuts,
@@ -73,6 +84,9 @@ public record TranscodePlan(Path source, Path outputDir, List<Rung> rungs, int a
         }
         if (device == null || device.isBlank()) {
             throw new IllegalArgumentException("device must not be blank");
+        }
+        if (floorEncoder == null) {
+            throw new IllegalArgumentException("floorEncoder must not be null");
         }
         if (partStartMs < 0 || firstSegment < 0) {
             throw new IllegalArgumentException("the part's start and first segment must not be negative");
