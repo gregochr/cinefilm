@@ -203,14 +203,17 @@ measured are the download's **original × its played k**: the k it plays at with
 `OFF` or `OFF_FITS` row, on a row whose `retime` is not yet decided, and when the stated or the film's rate is unknown;
 otherwise the stated k, `FrameRateRetime.factor`. The offset is the current one. The measure never runs on
 drift-corrected cues, so a fix cannot undo itself on the next run. A result is kept per (cues hash of the original,
-played k, map id) and made again only when one of them changes.
+played k, map id) and made again only when one of them changes. A row whose `retime` is not yet decided and whose
+stated k is not 1 is not measured until the retime decides it, since its played k is about to change. Each flag stores
+the played k it was measured at, and `drift_k` applies only while the row's played k still equals it; otherwise it is
+ignored until the measure runs again.
 
 **What a flag does (owner: automatic).** A flag stores `drift_k` (23.976/25 or 25/23.976) on the download, and the
 retime puts its cues at original × stated k × `drift_k` (on an `AUTO` row the played k is the stated k). All five files flagged as played had a stated k of 1 (no
 stated rate, or one matching the film), which today's retime never touches, so `SubtitleRetimeService` changes:
 - `findRetimeCandidateIds` also returns rows with `drift_k` set.
-- With `drift_k` set, the target is stated k × `drift_k`, and an unknown stated or film rate counts as stated k 1
-  instead of leaving the row alone. That target is what is compared with `retimed_by` (so a second run finds it equal
+- With `drift_k` set (and applying, above), the target is the flag's stored played k × `drift_k`; an unknown stated
+  or film rate no longer leaves the row alone. That target is what is compared with `retimed_by` (so a second run finds it equal
   and does nothing) and what is written to it. The original is kept once, as today: never scaled twice.
 - `retime` null, a stated k of 1 and `drift_k` set go through the same first decision as any other row:
   `timingSetByHand`, then `OffFitsRule`. `OFF` and `OFF_FITS` rows are never rewritten for drift.
