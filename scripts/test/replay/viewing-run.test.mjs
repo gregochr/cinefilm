@@ -658,16 +658,28 @@ describe('what is pressed during a run', () => {
     assert.deepEqual(w.held.run.warnings, new Array(2).fill('The film was paused from outside the page; it was played again at 7 s.'));
   });
 
-  test('a paused film that is over, stopped, signed out, showing a card or with no video is not played again', async () => {
+  test('a paused film is played again with the slow-connection card or the place card up (they do not pause it)', async () => {
+    const cards = ['You\u2019re on a slow connection', 'Where are you watching?'];
+    for (const card of cards) {
+      const w = world({ samples: [playing(1), { ...playing(7), paused: true, card }, { ...playing(9), ended: true }] });
+      await w.run();
+      assert.deepEqual(w.log.filter((entry) => entry.startsWith('press play')), ['press play'], card);
+      assert.equal(w.held.run.presses.resumes, 1);
+    }
+  });
+
+  test('a paused film that is over, stopped, signed out, showing a blocking card or with no video is not played again', async () => {
     const paused = { ...playing(7), paused: true };
     const cases = [
       { ...paused, ended: true }, { ...paused, stopped: true }, { ...paused, signedOut: true },
-      { ...paused, card: 'Slow connection' }, { ...paused, video: false },
+      { ...paused, card: 'This film can\u2019t be played right now', retry: true }, { ...paused, retry: true },
+      { ...paused, card: 'This film can\u2019t be played right now' }, { ...paused, card: 'Something else' },
+      { ...paused, video: false },
     ];
     for (const sample of cases) {
       const w = world({ samples: [playing(1), sample, { ...playing(9), ended: true }] });
       await w.run();
-      assert.deepEqual(w.log.filter((entry) => entry.startsWith('press')), [], JSON.stringify(sample));
+      assert.deepEqual(w.log.filter((entry) => entry === 'press play'), [], JSON.stringify(sample));
       assert.equal(w.held.run.presses.resumes, 0);
     }
   });

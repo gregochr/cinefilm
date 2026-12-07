@@ -29,6 +29,12 @@ const QUALITY_CHARS = 20;
 /** What the "Where are you watching?" card's title says. */
 export const PLACE_CARD = /Where are you watching/;
 
+/**
+ * What the slow-connection card's title says. With the place card it is a card that leaves the film playing (the
+ * film is not paused by either): a pause beside one of them is still an outside pause.
+ */
+export const SLOW_CARD = /^You.re on a slow connection$/;
+
 /** The label of the "Where are you watching?" card's button for each `--place` (none given: "Not now"). */
 export const PLACE_BUTTON = { train: 'On a train', away: 'Hotel or away', none: 'Not now' };
 
@@ -742,11 +748,13 @@ async function pressWhatIsAsked({ page, run, opt }, sample) {
   }
 }
 
-// A film paused with nothing on the page that says why (no card, not over, not stopped from Admin, not signed out):
+// A film paused with nothing on the page that says why (no card but the slow-connection or place card, not over, not stopped from Admin, not signed out):
 // something outside the page paused it (the Mac's media keys, for one).
 function pausedFromOutside(sample) {
-  return sample.video && sample.paused && !sample.ended && !sample.stopped && !sample.signedOut
-    && (sample.card ?? '') === '';
+  const card = sample.card ?? '';
+  const harmless = card === '' || SLOW_CARD.test(card) || PLACE_CARD.test(card);
+  return sample.video && sample.paused && !sample.ended && !sample.stopped && !sample.signedOut && !sample.retry
+    && harmless;
 }
 
 // Looks every five seconds until something ends the run; gives the word of `ENDS`.
