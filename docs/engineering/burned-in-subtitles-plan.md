@@ -141,3 +141,10 @@ Reported, not judged: per film, lines in and hidden; films with only some lines 
 frame reader and its `PlaybackGuard`), stores per line whether it is in the picture, and the served forced subtitles
 leave those lines out. The Admin shows "N lines already in the picture, hidden" with a way to show them again. Whether
 that runs without asking is the owner's call with these numbers; the owner has asked for the import to be automatic.
+
+**Labels made (2026-12-07, before any score was read):** all 41 films, 776 lines (737 test, 39 The Expendables), none
+unclear; 242 labelled in (215 test, 27 The Expendables). Conventions settled while labelling, before any score: a
+burned line whose words differ from the cue (the burn and the file are timed or worded differently) is **in** when a
+subtitle-style line is in either frame; an English story caption in plain type (The Great Wall's opening title card) is
+**in**; credits, logos, storybook pages, a HUD readout and signage are **out**; text cut by the frame's top edge (a
+credit scrolling away) is **out**.
