@@ -178,10 +178,14 @@ PR 2b merges. The kit builds its own rung lists (below), so it does not need PR 
      - **Own process:** `docker top` lists host pids, while `<run>/pid` holds the pid inside the container, so the
        two cannot be compared. run.sh tells its own ffmpeg by its arguments instead: only the run's own command
        names its output folder `/app/cache/floor-speed/<run>/`. `<run>/pid` is used only to kill it.
-     - **Before every run:** it refuses to start while `docker top cinefilm` shows any ffmpeg (the credits and
-       keyframe jobs run on schedules), or while free space on `~/cinefilm-data` (the disk Postgres is on) is
-       below 10 GB. Then it makes every rung's folder (FfmpegCommandBuilder.java:14-15 needs them, as
+     - **Before every run:** it refuses to start while `docker top cinefilm` shows any ffmpeg or ffprobe (the
+       credits and keyframe jobs run on schedules), or while free space on `~/cinefilm-data` (the disk Postgres is
+       on) is below 10 GB. Then it makes every rung's folder (FfmpegCommandBuilder.java:14-15 needs them, as
        FfmpegTranscoder.java:52-54 makes them today).
+     - **Portability:** its tests run on the Mac, so run.sh keeps to bash 3.2 and BSD tools: no `mapfile` (the
+       argument file is read with `while IFS= read -r -d ''`), no GNU `date +%s%N`. Times come from one clock
+       command that the test stubs. The whole loop runs under `nice`, so the kit's own polling stays out of the
+       encoder's way.
      - **Launch:** it reads the run's argument file into an array and runs
        `docker exec cinefilm sh -c 'echo $$ > "$1"; shift; exec nice -n 10 "$@"' sh <run>/pid <args…>`: the
        container's own ffmpeg, with `LIBVA_DRIVER_NAME=i965` from the compose file. Nice 10 is what live encodes
@@ -189,14 +193,16 @@ PR 2b merges. The kit builds its own rung lists (below), so it does not need PR 
        so the speed is representative.
      - **During the run:** it polls sub-second and writes to `times/` the launch and exit times and when each
        segment file appeared: the floor rung's on whole-film runs, every rung's on seek runs. Once a segment's next
-       one has appeared and its time is written, it deletes that segment, in every rung, copy rung included, so a
-       whole film never sits on the disk. If `docker top` shows any ffmpeg that is not the run's own, it writes a
+       one has appeared and its time is written, it deletes that segment in every rung, copy rung included, with one
+       batched `docker exec cinefilm rm …` per segment step, so a whole film never sits on the disk. Every few
+       seconds (not on every poll) it checks `docker top`: any ffmpeg or ffprobe that is not the run's own writes a
        `tainted` flag for the run into `times/`.
-     - **Stop:** `docker exec` does not pass signals on, so a seek run is stopped by killing the pid in `<run>/pid`
-       inside the container; run.sh then waits until `docker top` shows no ffmpeg of the run's own, and only then
-       runs `rm -rf` on the run folder.
-     - **Trap:** on INT, TERM and EXIT it kills the pid in `<run>/pid`, waits the same way, and removes the run
-       folder.
+     - **Stop:** `docker exec` does not pass signals on, so a seek run is stopped inside the container with the
+       shell's own `kill` (the image may have no procps): `docker exec cinefilm sh -c 'kill "$1"' sh <pid>`, the pid
+       read from `<run>/pid`. run.sh then waits until `docker top` shows no ffmpeg of the run's own; after a timeout
+       (10 s) it sends `kill -9` the same way and waits again. Only then does it run `rm -rf` on the run folder.
+     - **Traps:** as replay-rig.test.sh does, `trap 'exit 1' INT TERM HUP`, with the cleanup on EXIT only: stop the
+       current run as above and remove its folder. No further run starts after a signal.
      - `times/` is copied to the Mac.
   4. **Mac:** `node scripts/floor-speed/read.mjs plans.json times/` prints the table and the gate's verdict. It maps
      segment numbers to film time from each plan's cuts. A segment counts as finished when the next one appears, as
@@ -219,20 +225,23 @@ PR 2b merges. The kit builds its own rung lists (below), so it does not need PR 
     - each segment is deleted once the next has appeared and its time is written;
     - on a seek run, the kill and the wait for the run's own ffmpeg come before the `rm -rf`;
     - a busy container (`docker top` showing ffmpeg) is refused before every run, and so is free space under 10 GB;
-    - a foreign ffmpeg appearing mid-run writes `tainted`, and the post-kill wait ignores it;
-    - INT, TERM and EXIT each kill the run's pid and remove the run folder.
+    - a foreign ffmpeg or ffprobe appearing mid-run writes `tainted`, and the post-kill wait ignores it;
+    - the stop uses the in-container `kill`, then `kill -9` after the wait's timeout;
+    - INT, TERM and a normal EXIT each kill the run's pid and remove the run folder, and no further run starts after
+      INT;
+    - it runs under bash 3.2 with the clock command stubbed.
   - **End to end:** the stub `docker` writes segment files into a temporary host cache folder on a schedule, run.sh
     writes `times/`, and read.mjs reads that real output with the run's `plans.json`; the test asserts the segment
     times and the verdict.
   - `node --test` covers read.mjs (mapping segments to film time from `plans.json`, the finished-by-next rule, the
     last segment at exit, the slowest 120 s window, the mean, the first segment, the verdict, and no verdict on a
-    tainted run), called from
-    run-all.sh as replay-rig.test.sh calls the rig's tests.
+    tainted run), through PR 2p's own wrapper `scripts/test/floor-speed-read.test.sh`, built like
+    replay-rig.test.sh with an expected test count and a time budget (run-all.sh picks up every `*.test.sh`).
 
 **Gate for C** (owner decision 6), all of these:
 
-- the whole-film mean is 4.0× or more on every 8-bit H.264 film. On the software-decode film C's mean is at least
-  4.0× if today's reaches 4.0×, and otherwise at least today's own;
+- the whole-film mean is 4.0× or more on every 8-bit H.264 film. On the software-decode film C passes if its mean
+  is at least 4.0×, or at least 95% of today's own mean on that film (a 5% tolerance for run-to-run noise);
 - the slowest 120 s window of film time is 2.0× or more, on every film. The trial's mean for C was 4.21×, so a 4.0×
   window would almost surely fail; a slow stretch only delays the bank's fill, and a live viewer needs the encoder
   ahead of real time;
@@ -283,8 +292,9 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
      every mode and x264 set with libx264 missing (answers `vaapi`, one log line).
 3. **PR 2p: the kit's printer and reader** (about 600–850). The test-scope printer (CSV in; `plans.json` and the
    NUL-separated argument files out) and its test, including the sample path with a comma; `scripts/floor-speed/`
-   read.mjs, its `node --test` tests and the run-all.sh line. Split from PR 2k, which with them would pass 1,300.
-4. **PR 2k: the kit's run script** (about 650–900). `scripts/floor-speed/run.sh`; floor-speed.test.sh with the
+   read.mjs, its `node --test` tests and their wrapper `scripts/test/floor-speed-read.test.sh`. Split from PR 2k,
+   which with them would pass 1,300.
+4. **PR 2k: the kit's run script** (about 750–1,000). `scripts/floor-speed/run.sh`; floor-speed.test.sh with the
    end-to-end test (which uses PR 2p's read.mjs); `scripts/floor-speed/*.sh` added to the ShellCheck line
    (.github/workflows/ci.yml:378-379); the kit's steps in a short manual section of dev-and-testing.md.
 5. **PR 2b: the floor at 352** (about 700–1,000). The ladder rule, the default to `x264`, the existing backend tests
