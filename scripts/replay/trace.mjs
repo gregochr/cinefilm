@@ -28,7 +28,8 @@ export const WIRE = 1.08;
 // viewing played on. A record names no ladder (it carries the rung codes and ids, no rates), so the caller says which.
 //  - '2026-11-12': the ladder of the bundled record, before the 240p floor of #123 (66cd1232, 12 Nov 23:58): code 6 was
 //    the 240p top rung, 400 kbit/s of video and 96 of audio (Ladder.java's TOP_240, Rung.LOW_AUDIO_BITRATE).
-//  - 'current': the ladder since then: code 6 is the floor, 250 kbit/s of video and 64 of audio (Rung.FLOOR_*).
+//  - 'current': the ladder since then: code 6 is the floor, 250 kbit/s of video and 64 of audio (Rung.FLOOR_*); code 7,
+//    the 352p id, is the floor at the same rates (no ladder era of its own).
 // Codes 2 to 5 are the same in both (Ladder.java's TOP_1080, TOP_720, TOP_480 and TOP_360 plus their rungs' audio). The
 // '2026-11-12' figures are pinned to what the code was then; a test reads the Java for 'current' only. Code 1, the copied
 // original, is not in the tables: its rate is the film's own (Ladder.rungs: the file's average bitrate, or 5 Mbit/s when
@@ -36,7 +37,7 @@ export const WIRE = 1.08;
 const CODES_2_TO_5 = { 2: 5128, 3: 2628, 4: 1128, 5: 696 };
 export const LADDERS = Object.freeze({
   '2026-11-12': Object.freeze({ ...CODES_2_TO_5, 6: 496 }),
-  current: Object.freeze({ ...CODES_2_TO_5, 6: 314 }),
+  current: Object.freeze({ ...CODES_2_TO_5, 6: 314, 7: 314 }),
 });
 /**
  * What the original rung weighs in the bundled record's trace: the rig's stand-in film's own source, 10 Mbit/s, plus 128

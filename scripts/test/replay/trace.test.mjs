@@ -267,6 +267,16 @@ describe('the ladders a record may have been played on', () => {
       assert.equal(LADDERS.current[6], kbps(figure(rung, /FLOOR_VIDEO_BITRATE = ([\d_]+)L?;/), audio('FLOOR_AUDIO_BITRATE')));
     });
 
+    test('code 7, the 352p id, is the floor at code 6\'s rate, and the 12 November ladder has no code 7', () => {
+      assert.equal(LADDERS.current[7], LADDERS.current[6]);
+      assert.equal(7 in LADDERS['2026-11-12'], false);
+    });
+
+    test('a stalled minute on code 7 is weighed as on code 6', () => {
+      const minute = (code) => recordOf([[0, 500, code, 20000, 30000, 0, code]]);
+      assert.deepEqual(buildTrace(minute(7), { ladder: 'current' }), buildTrace(minute(6), { ladder: 'current' }));
+    });
+
     test('a copied original is the film\'s own rate or 5 Mbit/s when unknown, so no table holds it', () => {
       assert.match(ladder, /new Rung\(ORIGINAL, sourceHeight, sourceBitrate > 0 \? sourceBitrate : DEFAULT_COPY_BITRATE/);
       for (const name of Object.keys(LADDERS)) assert.equal(1 in LADDERS[name], false);

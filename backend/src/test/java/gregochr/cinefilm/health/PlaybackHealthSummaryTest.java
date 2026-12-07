@@ -190,7 +190,7 @@ class PlaybackHealthSummaryTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"1,original", "2,1080p", "3,720p", "4,480p", "5,360p", "6,240p"})
+    @CsvSource({"1,original", "2,1080p", "3,720p", "4,480p", "5,360p", "6,240p", "7,352p"})
     void theQualityIsTheRungPlayedInTheLastMinute(int code, String quality) {
         ObjectNode report = example();
         minutes(report).removeAll();
@@ -199,6 +199,17 @@ class PlaybackHealthSummaryTest {
         playingRows(stored(ID, text(report), "home"));
 
         assertThat(service.playingNow().get(0).quality()).isEqualTo(quality);
+    }
+
+    @Test
+    void aRungCodePastTheListFallsBackToTheQualityTheViewerChoseInsteadOfThrowing() {
+        ObjectNode report = example();
+        minutes(report).removeAll();
+        minutes(report).add(JSON.createArrayNode().add(0).add(900).add(8).add(1).add(0));
+        report.put("quality", "480p");
+        playingRows(stored(ID, text(report), "home"));
+
+        assertThat(service.playingNow().get(0).quality()).isEqualTo("480p");
     }
 
     @Test
