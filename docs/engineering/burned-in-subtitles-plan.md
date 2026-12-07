@@ -56,6 +56,14 @@ Avatar, Dances with Wolves, every Star Wars film in the export: media files 94, 
 when no cue frame does; **unclear** otherwise (left out of the gates, reported). After the scores are read, every flagged
 film outside the set is also looked at.
 
+**Labels, 2026-12-07, written before any score was read.** Two clarifications made while labelling: a line that only
+repeats an on-screen caption (a title, a place and year) does not count, only spoken lines; and text cut off by the frame
+edge so that only the tops of the letters show is **clean**, since a viewer cannot read it and still needs the file. The
+46: **17 burned-in** (media 11, 94, 142, 306, 388, 476, 488, 662, 711, 731, 733, 742, 754, 796, 834, 887, 963; three
+show the line on only 2 to 4 of 12 frames), **28 clean** (two of them, 736 and 740, with cut-off text), **1 unclear**
+(397: captions only). Two copies of the same film can differ (SOLO 710 clean, 711 burned-in). In passing: The Happening's
+(874) cue frames land in its end credits, so its forced file's timing is wrong.
+
 ## Gates (any failure ends this plan: burned-in stays found by hand)
 
 - **B1:** The Expendables is flagged.
