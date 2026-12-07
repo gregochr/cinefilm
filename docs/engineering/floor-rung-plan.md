@@ -334,6 +334,6 @@ The owner chose the recommendation on every question.
 4. **Height:** 352 lines.
 5. **Speed kit:** in `scripts/floor-speed/`, built in PRs 2p and 2k with tests.
 6. **Speed gate:** a whole-film mean of 4.0× or more, and no 120 s window below 2.0×. On the software-decode
-   film, where today itself may not reach 4.0×, the planner added a 5% noise tolerance: C passes at 95% of today's
-   mean there.
+   film, where today itself may not reach 4.0×, the planner added a 5% noise tolerance: C passes at 4.0× or at 95% of
+   today's mean there, whichever is lower.
 7. **SOFTWARE mode:** `-tune film` and lanczos apply to the floor only.
