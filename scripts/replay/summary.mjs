@@ -145,7 +145,9 @@ function pressLines(presses) {
   const source = isObject(presses) ? presses : {};
   const place = text(source.place, 30) ?? 'not pressed';
   const retries = number(source.retries) ?? 0;
-  return [`Presses: place card ${place}, "Try again" ${retries} ${retries === 1 ? 'time' : 'times'}`];
+  const resumes = number(source.resumes) ?? 0;
+  return [`Presses: place card ${place}, "Try again" ${retries} ${retries === 1 ? 'time' : 'times'}, `
+    + `play after an outside pause ${resumes} ${resumes === 1 ? 'time' : 'times'}`];
 }
 
 function troubleLines({ pageErrors, warnings }) {

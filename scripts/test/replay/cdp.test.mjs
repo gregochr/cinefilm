@@ -399,14 +399,31 @@ describe('chromeArgs', () => {
     '--extra', 'about:blank',
   ];
 
+  const VIEWER_ONLY = [
+    '--disable-audio-output', '--disable-features=HardwareMediaKeyHandling,MediaSessionService',
+  ];
+
   test('the replay\'s list is word for word what it always was, in the same order', () => {
     assert.deepEqual(chromeArgs('replay', { profile: PROFILE, extraArgs: ['--extra'] }), REPLAY);
   });
 
   test('the viewer\'s list is the replay\'s with every host resolving and the pipe in place of the port', () => {
     const expected = REPLAY.filter((arg) => !arg.startsWith('--host-resolver-rules'))
-      .map((arg) => (arg === '--remote-debugging-port=0' ? '--remote-debugging-pipe' : arg));
-    assert.deepEqual(chromeArgs('viewer', { profile: PROFILE, extraArgs: ['--extra'] }), expected);
+      .map((arg) => (arg === '--remote-debugging-port=0' ? '--remote-debugging-pipe' : arg))
+      .filter((arg) => !VIEWER_ONLY.includes(arg));
+    const actual = chromeArgs('viewer', { profile: PROFILE, extraArgs: ['--extra'] });
+    assert.deepEqual(actual.filter((arg) => !VIEWER_ONLY.includes(arg)), expected);
+  });
+
+  test('only the viewer opens no audio output and takes no media keys, each switch exactly once', () => {
+    const viewer = chromeArgs('viewer', { profile: PROFILE });
+    for (const arg of VIEWER_ONLY) {
+      assert.equal(viewer.filter((a) => a === arg).length, 1, arg);
+      assert.equal(chromeArgs('replay', { profile: PROFILE }).includes(arg), false, arg);
+      assert.equal(chromeArgs('window', { profile: PROFILE, address: 'https://a.example' }).includes(arg), false, arg);
+    }
+    assert.equal(viewer.filter((a) => a.startsWith('--disable-features')).length, 1);
+    assert.ok(viewer.includes('--mute-audio'));
   });
 
   test('the sign-in window\'s list has no headless, debugging or muting switch and ends with the address', () => {

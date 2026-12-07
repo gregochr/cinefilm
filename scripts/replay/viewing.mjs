@@ -29,6 +29,12 @@ const QUALITY_CHARS = 20;
 /** What the "Where are you watching?" card's title says. */
 export const PLACE_CARD = /Where are you watching/;
 
+/**
+ * What the slow-connection card's title says. With the place card it is a card that leaves the film playing (the
+ * film is not paused by either): a pause beside one of them is still an outside pause.
+ */
+export const SLOW_CARD = /^You.re on a slow connection$/;
+
 /** The label of the "Where are you watching?" card's button for each `--place` (none given: "Not now"). */
 export const PLACE_BUTTON = { train: 'On a train', away: 'Hotel or away', none: 'Not now' };
 
@@ -102,6 +108,18 @@ export const pressPlace = (label) => `(() => {
 
 /** The expression that presses a "Try again" of the two (and nothing else); true when it was there. */
 export const PRESS_RETRY = `(() => { const b = ${FIND_RETRY}; if (b) b.click(); return !!b; })()`;
+
+/**
+ * The expression that plays the video again; true when there was a paused video to play. It does not wait for the
+ * answer of `play()` (a refusal is caught and ignored: the next sample shows it still paused).
+ */
+export const PRESS_PLAY = `(() => {
+  const v = document.querySelector('video');
+  if (!v || !v.paused || v.ended) return false;
+  const answer = v.play();
+  if (answer && typeof answer.catch === 'function') answer.catch(() => {});
+  return true;
+})()`;
 
 const SAMPLE_FLAGS = ['direct', 'signedOut', 'stopped', 'retry'];
 
@@ -715,7 +733,8 @@ async function press(page, expression) {
 }
 
 // What the viewer presses, and nothing else: the "Where are you watching?" card once (the `--place` answer, else "Not
-// now"), and a "Try again" of the two at most once a sample.
+// now"), a "Try again" of the two at most once a sample, and play() on a video paused from outside, at most once a
+// sample.
 async function pressWhatIsAsked({ page, run, opt }, sample) {
   if (!run.placeTried && PLACE_CARD.test(sample.card ?? '')) {
     run.placeTried = true;
@@ -723,6 +742,21 @@ async function pressWhatIsAsked({ page, run, opt }, sample) {
     if (await press(page, pressPlace(label))) run.presses.place = label;
   }
   if (sample.retry && (await press(page, PRESS_RETRY))) run.presses.retries += 1;
+  if (pausedFromOutside(sample) && (await press(page, PRESS_PLAY))) {
+    run.presses.resumes += 1;
+    run.warnings.push(`The film was paused from outside the page; it was played again at ${sample.t} s.`);
+  }
+}
+
+// A film paused with nothing on the page that says why (no card but the slow-connection or place card, not over, not
+// stopped from Admin, not signed out, not reconnecting) and with its metadata loaded: something outside the page paused
+// it (the Mac's media keys, for one). Without metadata (`readyState` 0) or while reconnecting, the player is swapping
+// its own source and plays again by itself when it has loaded.
+function pausedFromOutside(sample) {
+  const card = sample.card ?? '';
+  const harmless = card === '' || SLOW_CARD.test(card) || PLACE_CARD.test(card);
+  return sample.video && sample.paused && !sample.ended && !sample.stopped && !sample.signedOut && !sample.retry
+    && !sample.reconnecting && sample.readyState >= 1 && harmless;
 }
 
 // Looks every five seconds until something ends the run; gives the word of `ENDS`.
@@ -812,7 +846,7 @@ export async function viewing(deps) {
   const full = withDefaults(deps);
   const { say } = full;
   const run = {
-    samples: [], pageErrors: [], warnings: [], presses: { place: null, retries: 0 }, placeTried: false, ended: null,
+    samples: [], pageErrors: [], warnings: [], presses: { place: null, retries: 0, resumes: 0 }, placeTried: false, ended: null,
     film: null, unread: 0,
   };
   const ctx = {
