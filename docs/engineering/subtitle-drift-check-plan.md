@@ -197,16 +197,26 @@ so far was right (5 of 5 as played, 0 of 145 decoys). It never sees burned-in su
 (`LABEL_DEFAULTS`), same three k, same search, same two numbers. Anything else would be a new, unproven instrument.
 
 **What it runs on.** Every forced download (origin `OPENSUBTITLES`) with 8 or more cues on an edition whose media
-file has a current speech map. Its cues are **original × the stated-rate k** (what plays without any drift fix) and
-its offset is the current one. The measure never runs on drift-corrected cues, so a fix cannot undo itself on the next
-run. A result is kept per (cues hash before the drift fix, map id), and made again only when either changes.
+file has a current speech map. The owner's own files (origin `FILE`) are not measured: the retime never rewrites them
+(`subtitle-frame-rate-plan.md`), and the only `FILE` flag so far, The Expendables, was a burned-in copy. The cues
+measured are the download's **original × its stated k**, where the stated k is `FrameRateRetime.factor` when the stated
+rate and the film's rate are both known, else 1: what plays without any drift fix. The offset is the current one. The
+measure never runs on drift-corrected cues, so a fix cannot undo itself on the next run. A result is kept per (cues
+hash of the original, stated k, map id) and made again only when one of them changes.
 
-**What a flag does (owner: automatic).** A flag stores `drift_k` (23.976/25 or 25/23.976) on the download. The retime
-then puts the cues at original × stated k × `drift_k`, through the existing rewrite: `retimed_by` holds the product,
-the AUTO offset resets, the checks are made again, and the Admin's undo path is the same. A download set to
-`retime = OFF` is left alone. The owner's own files (origin `FILE`) are never rewritten (as in
-`subtitle-frame-rate-plan.md`): a flag on one is shown in the Admin only. The only `FILE` flag so far, The
-Expendables, was a burned-in copy.
+**What a flag does (owner: automatic).** A flag stores `drift_k` (23.976/25 or 25/23.976) on the download, and the
+retime puts its cues at original × stated k × `drift_k`. All five files flagged as played had a stated k of 1 (no
+stated rate, or one matching the film), which today's retime never touches, so `SubtitleRetimeService` changes:
+- `findRetimeCandidateIds` also returns rows with `drift_k` set.
+- With `drift_k` set, the target is stated k × `drift_k`, and an unknown stated or film rate counts as stated k 1
+  instead of leaving the row alone. That target is what is compared with `retimed_by` (so a second run finds it equal
+  and does nothing) and what is written to it. The original is kept once, as today: never scaled twice.
+- `retime` null, a stated k of 1 and `drift_k` set go through the same first decision as any other row:
+  `timingSetByHand`, then `OffFitsRule`. `OFF` and `OFF_FITS` rows are never rewritten for drift.
+- **The owner's timing wins.** A row whose timing the owner set (an OWNER offset or a verification,
+  `timingSetByHand`) is not rewritten for drift: the rewrite would wipe both (`changed()` resets the offset and the
+  verification). The Admin shows the flag with "not corrected: your timing".
+- The rewrite itself is today's: the offset resets to 0, the checks are made again.
 
 **The switch,** `cinefilm.subtitles.drift`: `off`; `report` (measure and show, rewrite nothing; the default until the
 first full run is checked); `auto` (flag and fix). After the first full run under `report`, its flags are compared
@@ -214,17 +224,20 @@ with step 2's: the four OpenSubtitles files heard out (Bridge of Spies 60, The B
 117) must be flagged in the heard direction, and any other flag is heard by the owner as in step 2 before `auto` is
 set. A flag heard wrong stops the switch at `report`.
 
-**The Admin** (the forced file's row): "Drift check: plays 4% slow, corrected" (or "fast"); under `report` or on a
-`FILE`, "plays 4% slow, not corrected"; and "Undo" sets the download's `drift` to `OFF`, which restores it at once
-and is never overridden by a later run. No line when not flagged.
+**The Admin** (the forced download's row): "Drift check: plays 4% slow, corrected" (or "fast"); under `report`, or on
+an `OFF`, `OFF_FITS` or owner-timed row, "plays 4% slow, not corrected" with the reason. "Undo" sets the download's
+`drift` to `OFF`: `drift_k` is ignored from then on, the row goes back to its stated k at once (by the same rewrite or
+restore), and no later run sets it again. No line when not flagged.
 
 **Speech maps on the server.** The kit's map maker runs on the server, unchanged in what it computes:
-- The runtime image gains Python 3.12, a virtual env installed from a hash-pinned lock (the kit's `faster-whisper`
-  1.2.1 lock, `--require-hashes`) and the `tiny` model files, fetched at image build and checked by SHA-256. No
-  network at run time.
+- The runtime image (`eclipse-temurin:25-jre`, Ubuntu noble, whose `python3` is 3.12, the kit's version) gains
+  `python3` and `python3-venv` from apt, a virtual env installed from a hash-pinned lock (the kit's `faster-whisper`
+  1.2.1 lock, `--require-hashes`), and the `tiny` model files, fetched at image build and checked by SHA-256. The
+  build fails if `python3` is not 3.12. No network at run time.
 - The backend starts it as a child process per media file (`nice -n 19`, one at a time, a timeout of 3 hours of wall
-  time), reading the file it would play. It stops at once when playback starts (the credits `PlaybackGuard`), and the
-  film is tried again later.
+  time), reading the file it would play. It starts only when `PlaybackGuard.check()` passes; while the child runs, the job
+  calls `check()` every 30 s and, on `Busy`, destroys the child (forcibly after 10 s), keeps nothing of its output, and
+  tries the film again later.
 - The map (stretches with start, end, Silero probability, p(en), no-speech probability) is stored per media file with
   its `size_bytes` and model name; a replaced file is mapped again.
 - Only media files with a forced download are mapped, newest download first. Expect 10 to 30 CPU minutes a film at
@@ -233,17 +246,21 @@ and is never overridden by a later run. No line when not flagged.
   server; their stretches must equal the kit's maps (same wheels, same model, same input). A difference stops the
   build there.
 
-**PRs, in order:**
+**PRs, in order** (sizes are estimates with tests; past backend PRs came out 1.5–1.9× the estimate, so each is aimed
+at about 800):
 
-1. **D1, the measure.** A pure class (cues, offset, map stretches in; f(1), f(k̂), k̂, flagged out), ported from the
-   kit's `drift.py` and the parts of `soundfit.py` it uses. Tests: hand-built maps for each branch (fewer than 8 cues,
-   the two thresholds at and just under, both directions, offset search edges), and a golden test on cue times and
-   map stretches only (no cue text: the repo is public) for three real files whose kit results are known. Before
-   merge, the planner runs it on all 105 held-out files and half A and requires the kit's flags exactly.
-2. **D2, maps on the server.** The image changes, the map maker (from the kit's `speech_map.py`, with its tests),
-   the table and its migration, the job that fills it and its child process. Off unless the switch is not `off`.
-3. **D3, the check and the fix.** The result table, `drift_k` and the `drift` column on the download, the retime
-   reading `drift_k`, the switch, the Admin line and its undo.
+1. **D1, the measure** (about 600). A pure class (cues, offset, map stretches in; f(1), f(k̂), k̂, flagged out), ported
+   from the kit's `drift.py` and the parts of `soundfit.py` it uses. Tests: hand-built maps for each branch (fewer
+   than 8 cues, the two thresholds at and just under, both directions, offset search edges), and a golden test on cue
+   times and map stretches only (no cue text: the repo is public) for three real files whose kit results are known.
+   Before merge, the planner runs it on all 105 held-out files and half A and requires the kit's flags exactly.
+2. **D2a, the map maker in the image** (about 800). The Dockerfile changes, the lock, the map maker (from the kit's
+   `speech_map.py`, emitting the map as JSON on stdout) with its Python tests run in CI's Shell job.
+3. **D2b, maps stored** (about 900). The map table and migration, the job that picks media files, the child process
+   with its timeout and `PlaybackGuard` polling, and their tests. Runs only when the switch is not `off`.
+4. **D3a, the check and the fix** (about 900). The result table, `drift_k` and `drift` on the download, the job that
+   measures, the `SubtitleRetimeService` changes above, the switch.
+5. **D3b, the Admin** (about 600). The line, its reason, the undo route, backend and frontend.
 
 Then a release, the parity check and the `report` run, then the owner's ears on any new flag, then `auto`.
 
@@ -259,7 +276,8 @@ Then a release, the parity check and the `report` run, then the owner's ears on 
    question 1).
 6. **The measured instrument, unchanged,** maps included: the speech-based variant failed (C1–C4), so nothing is
    added to it.
-7. **Owner's files are flagged, never rewritten:** the retime's rule for origin `FILE`, kept.
+7. **The owner's timing wins:** origin `FILE` files are not measured (the retime's rule, kept), and a download
+   whose offset or verification the owner set is flagged but not rewritten.
 8. **`report` before `auto`,** for one full run, so the server's first flags are checked against the measured ones.
 
 ## Open questions for the owner
