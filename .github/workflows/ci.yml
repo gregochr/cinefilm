@@ -462,6 +462,20 @@ jobs:
           docker run --rm --entrypoint ffprobe cinefilm:ci -version > /dev/null
           docker run --rm --entrypoint which cinefilm:ci vainfo
           docker run --rm --entrypoint sh cinefilm:ci -c 'ls /app/app.jar && date +%Z'
+          # The speech map maker, as uid 1001 (the image's user): its libraries import, they are the locked versions,
+          # the script starts, and nothing under /app/speechmap is writable by that user.
+          docker run --rm --user 1001:1001 --entrypoint /app/speechmap/venv/bin/python cinefilm:ci \
+            -c 'import faster_whisper, ctranslate2, av, numpy'
+          docker run --rm --user 1001:1001 --entrypoint /app/speechmap/venv/bin/python cinefilm:ci \
+            /app/speechmap/speech_map.py --help > /dev/null
+          for pin in faster-whisper ctranslate2 av numpy; do
+            want="$(grep -E "^${pin}==" scripts/speechmap/requirements.lock | sed -E 's/^[^=]+==([^ ]+).*/\1/')"
+            have="$(docker run --rm --user 1001:1001 --entrypoint /app/speechmap/venv/bin/python cinefilm:ci \
+              -c "import importlib.metadata as m; print(m.version('${pin}'))")"
+            [ -n "$want" ] && [ "$want" = "$have" ] || { echo "speechmap ${pin}: lock ${want}, image ${have}"; exit 1; }
+          done
+          docker run --rm --user 1001:1001 --entrypoint sh cinefilm:ci -c \
+            '! touch /app/speechmap/x 2>/dev/null && test -r /app/speechmap/models/tiny/model.bin'
           # /actuator/info reads git.properties from the jar: prove it is there with the commit the image was built from.
           cid="$(docker create cinefilm:ci)"
           docker cp "$cid:/app/app.jar" "$RUNNER_TEMP/app.jar"

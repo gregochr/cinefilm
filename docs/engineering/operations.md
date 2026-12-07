@@ -10,6 +10,7 @@ avoids goldenhour's). Backups, backup verification and the daily health workflow
 |---|---|
 | Host | dockermacmini (Ubuntu), shared with goldenhour production |
 | Image | `ghcr.io/gregochr/cinefilm:vX.Y.Z` (also `:latest`), one image: Spring Boot serves the SPA |
+| Speech map maker | In the app image at `/app/speechmap` (root-owned, read-only): a Python 3.12 venv of hash-pinned wheels (`scripts/speechmap/requirements.lock`), the `tiny` model at a pinned Hugging Face revision (SHA-256 checked at build) and `speech_map.py`. The backend runs it as a child process (from D2b on); it needs no network at run time. A few hundred MiB larger image (CI prints the size) |
 | Proxy image | `ghcr.io/gregochr/cinefilm-caddy:vX.Y.Z` (same tag as the app): Caddy 2.11.8 + `caddy-dns/cloudflare` v0.2.4, built from `deploy/caddy/` |
 | Containers | `cinefilm-db` (postgres:17, no published port), `cinefilm` (`127.0.0.1:8090` to 8080; 8086 is used by vbgone on dockermacmini), `cinefilm-proxy` (Caddy, host network, binds only the two tailnet addresses on 443) |
 | Compose | `~/cinefilm/docker-compose.yml` (copied from `deploy/` by every deploy), project `cinefilm`, secrets in `~/cinefilm/.env` |
