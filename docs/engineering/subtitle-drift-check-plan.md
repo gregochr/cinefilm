@@ -4,6 +4,9 @@ Status: plan, 2026-11-26, written at the owner's request ("Yes, do that") after 
 (`soundtrack-confirm-plan.md`, "Result: 3e ends"). Measure first (planner and owner, no PR). Build only if every
 gate passes.
 
+**Result (2026-12-07): step 1 passed; step 2 failed G1 and passed G2 and G3. By the rule above the plan ended, and
+the owner chose to build it anyway** (decision 5, "Owner decision to build"). The build is planned in "Build".
+
 ## Why
 
 Since v0.11.5 the server retimes each OpenSubtitles file by the frame rate it states
@@ -97,17 +100,176 @@ query for every held-out file's `retimed_by` and stated rate. Then, once, on the
 
 The numbers and the files heard are recorded here.
 
-## Build (only if step 2 passes; each PR at most 1,500 changed lines)
+### Results
 
-Outlined only; the split is written after the proof:
+**Step 1 (owner, by ear, 2026-12-06): passed.**
 
-- the `tiny` speech map stored per edition with a forced download (3d's job shape, nice 19);
-- the measure as a pure class, tested on the design numbers above;
-- a flag sets the download's rate (`owner_timed_fps`, kept for an automatic rate in `subtitle-frame-rate-plan.md`)
-  and the existing retime applies it; the Admin says what was done.
+1. Bridge of Spies: nobody speaks at 2:01:42 when "Right breast." shows; foreign speech near 1:56:50. Out by 4%, as
+   flagged.
+2. The Brutalist: nothing spoken at 2:53:05; the two lines are heard at 2:46:16 and 2:46:33, 17 s apart, as 4% slow
+   predicts (18 s in the file). Out by 4%, as flagged.
+3. A Most Wanted Man (reported): "Sorry Dad." shows about 2 s before the foreign speech at 1:45:01. A small offset,
+   not a slip; rightly not flagged.
 
-**The trust question, asked with the numbers before any build:** may a flag retime a file with no one listening?
-A wrong flag puts a right file minutes out.
+**Step 2 (2026-12-07): run once.** The ten films of the evaluation list with no map were mapped first (`tiny`, nice
+19, none failed). The measure was rebuilt from this section's definition (scratch kit `drift.py`) and checked before
+any held-out score: on half A it gives exactly the design numbers above (G1 5 of 9, 2 flags in 26 files, 62 decoys
+with 0 flagged and the largest f at k̂ 0.19). The design set, and so the decoys, is the 65 files that had maps when the
+halves were pinned (`pin-tiny.json`): rebuilt from them, half A's 72 decoy specs equal the pinned ones. The held-out
+set: 119 files (105 with 8 or more cues).
+
+| Gate | Outcome | Numbers |
+|---|---|---|
+| G1, coverage of known slips | **fail** | 13 of 43 retimed files flagged on their cues from before the retime (30%, bar 50%); every flag in the server's direction. Most misses have little foreign speech under their cues (f at k̂ below 0.10) |
+| G2, no false flags | pass | 3 flags as played, all heard right by the owner: Conclave (4% slow; heard near 1:42:16, shown 1:46:38), Krampus (4% slow; the grandmother's German near 1:09:41, shown 1:12:40), The Expendables (4% fast; nothing spoken at 1:18:56, speech at 1:22:18) |
+| G3, noise | pass | 83 half-B decoys with 8 or more cues, from 30 films: 0 flagged; the largest f at k̂ 0.31 |
+| Enough files | ok | G1's set 43, G2's flags 3, G3's decoys 83 from 30 films |
+
+Over both steps: 5 flags as played, all 5 heard right; 0 of 145 decoys flagged.
+
+**The Expendables' picture carries burned-in English subtitles** (the owner, 2026-12-07: "Fire" shows in the image at
+1:22:18). Its owner's `.srt` is a second, 4% fast copy of them; the right fix is no forced file at all (the owner
+removes it and marks the film's forced need "not needed"). The drift check cannot see burned-in subtitles.
+
+## Coverage: a speech-based variant (measurement, pre-registered 2026-12-07)
+
+The owner asked whether the two in three slips the measure cannot see can be seen ("Coverage first"). The misses have
+little speech labelled foreign under their cues at any rate: the language labels, not the speech, are thin. Speech
+itself (any language) is far denser in the maps, and a 4% slip moves a film's later cues minutes away from it. This
+section is written and committed **before any score of these variants is seen**.
+
+**Data.** Every forced file on a single-part edition whose media file has a `tiny` map and that has 8 or more cues
+(135 files, 121 films, 2026-12-07 export), leaving out the 5 files heard wrong (Bridge of Spies 60, The Brutalist
+166, Conclave 81, Krampus 117, The Expendables 19): 130 files. Each file as played is an **original**; its cues
+scaled by 23.976/25 and by 25/23.976 (about t = 0, as a real slip) are two **slipped copies**, each with a known
+direction. The films are split once, seeded (seed 7, sorted film ids, shuffled, first half **design**, the rest
+**test**).
+
+**Variants** (k, c, the ±2 s search at 100 ms and k̂ as in "The measure"; s(k) at the best offset for k):
+
+- **S1, cover:** s(k) is the share of the cues' time over speech of any label (`Timeline.pa`).
+- **S2, starts:** s(k) is the share of cue starts with speech within ±200 ms (`Timeline.pd`).
+- A file is flagged in k̂'s direction when s(k̂) − s(1) ≥ T.
+
+**Tuning, on the design half only.** For each variant, T is the smallest value (0.01 steps) at which at most 2% of the
+design originals are flagged. The variant with the higher share of design slipped copies flagged in the right
+direction is chosen (S1 on a tie). The chosen variant and its T are then written here and not changed.
+
+**The test half, once:**
+
+- **C1, coverage:** at least **60%** of the test slipped copies are flagged in the right direction, and more than
+  the foreign measure flags of the same copies. A flag in the wrong direction counts as a miss.
+- **C2, wrong direction:** at most 2% of the test slipped copies are flagged the wrong way.
+- **C3, originals:** at most 3% of the test originals are flagged. Every flagged original is heard by the owner as
+  in step 1; at most 1 in 10 may be heard right (with fewer than 10, none). A flag heard wrong is a found slip, not
+  an error.
+- **C4, decoys:** at most 5% of half B's 92 decoys (as built in step 2) are flagged.
+- **Reported, not judged:** the real slips (the 52 retimed files of G1 on their cues from before the retime; seen
+  data), and the union of the chosen variant with the foreign measure on the test half.
+
+**Tuned (design half, 66 files from 58 films, 2026-12-07):** S1 needs T 0.30 and flags 27 of 132 slipped copies
+right (20%), 1 the wrong way; S2 needs T 0.23 and flags 63 of 132 right (48%), 3 the wrong way; 1 of 66 originals at
+each T. **Chosen: S2, T = 0.23**, frozen.
+
+If every gate passes, the build uses the chosen variant (with the foreign measure beside it if the union is
+reported higher with no extra wrong flag). If any fails, the build uses the foreign measure as measured in step 2.
+
+**Test half (run once, 2026-12-07): every gate failed.**
+
+- C1: 36 of 128 slipped copies right (28%; bar 60%); the foreign measure 31 (24%).
+- C2: 10 of 128 the wrong way (7.8%; bar 2%).
+- C3: 5 of 64 originals flagged (7.8%; bar 3%): Air Force One (37), Apocalypse Now (44), Avengers: Endgame (53),
+  Creed III (83), Spy (149). Not sent to the owner's ear: with C4 at 15% these flags are not believed.
+- C4: 14 of 92 decoys flagged (15.2%; bar 5%).
+- Reported: real slips, S2 19 of 52; with the foreign measure beside it 28 of 52.
+
+The design half's 48% did not hold out of sample (28%), and speech alone lines up with a wrong file far too often.
+**The build uses the foreign measure as measured in step 2.** The files it cannot see (about two in three slipped
+ones) stay uncaught; raising that needs a signal other than the speech maps.
+
+## Build (planned 2026-12-07; each PR at most 1,500 changed lines)
+
+What the build can promise, from step 2: it finds about **one slipped file in three** (G1, 30%), and every flag heard
+so far was right (5 of 5 as played, 0 of 145 decoys). It never sees burned-in subtitles
+(`burned-in-subtitles-plan.md`: both tests failed; they stay found by hand).
+
+**The measure is the one measured, unchanged.** Same maps (`tiny`, the kit's pipeline and pinned wheels), same labels
+(`LABEL_DEFAULTS`), same three k, same search, same two numbers. Anything else would be a new, unproven instrument.
+
+**What it runs on.** Every forced download (origin `OPENSUBTITLES`) with 8 or more cues on an edition whose media
+file has a current speech map. The owner's own files (origin `FILE`) are not measured: the retime never rewrites them
+(`subtitle-frame-rate-plan.md`), and the only `FILE` flag so far, The Expendables, was a burned-in copy. The cues
+measured are the download's **original × its played k**: the k it plays at without any drift fix. That is 1 on an
+`OFF` or `OFF_FITS` row, on a row whose `retime` is not yet decided, and when the stated or the film's rate is unknown;
+otherwise the stated k, `FrameRateRetime.factor`. The offset is the current one. The measure never runs on
+drift-corrected cues, so a fix cannot undo itself on the next run. A result is kept per (cues hash of the original,
+played k, offset, map id) and made again when any of them changes: the measure searches only ±2 s around the
+offset, so a new fitted offset can change the answer. The offset counts only while the row plays without the drift
+fix. The fix's own rewrite resets the offset, and an offset fitted after it belongs to the corrected cues, so it
+neither makes the flag stale nor is measured (counting it would undo the fix and redo it, run after run). A row whose `retime` is not yet decided and whose
+stated k is not 1 is not measured until the retime decides it, since its played k is about to change. Each flag stores
+the played k it was measured at, and `drift_k` applies only while the row's played k still equals it; otherwise it is
+ignored until the measure runs again.
+
+**What a flag does (owner: automatic).** A flag stores `drift_k` (23.976/25 or 25/23.976) on the download, and the
+retime puts its cues at original × stated k × `drift_k` (on an `AUTO` row the played k is the stated k). All five files flagged as played had a stated k of 1 (no
+stated rate, or one matching the film), which today's retime never touches, so `SubtitleRetimeService` changes:
+- `findRetimeCandidateIds` also returns rows with `drift_k` set.
+- With `drift_k` set (and applying, above), the target is the flag's stored played k × `drift_k`; an unknown stated
+  or film rate no longer leaves the row alone. That target is what is compared with `retimed_by` (so a second run finds it equal
+  and does nothing) and what is written to it. The original is kept once, as today: never scaled twice.
+- `retime` null, a stated k of 1 and `drift_k` set go through the same first decision as any other row:
+  `timingSetByHand`, then `OffFitsRule`. `OFF` and `OFF_FITS` rows are never rewritten for drift.
+- **The owner's timing wins.** A row whose timing the owner set (an OWNER offset or a verification,
+  `timingSetByHand`) is not rewritten for drift: the rewrite would wipe both (`changed()` resets the offset and the
+  verification). The Admin shows the flag with "not corrected: your timing".
+- The rewrite itself is today's: the offset resets to 0, the checks are made again.
+
+**The switch,** `cinefilm.subtitles.drift`: `off`; `report` (measure and show, rewrite nothing; the default until the
+first full run is checked); `auto` (flag and fix). After the first full run under `report`, its flags are compared
+with step 2's: the four OpenSubtitles files heard out (Bridge of Spies 60, The Brutalist 166, Conclave 81, Krampus
+117) must be flagged in the heard direction, and any other flag is heard by the owner as in step 2 before `auto` is
+set. A flag heard wrong stops the switch at `report`.
+
+**The Admin** (the forced download's row): "Drift check: plays 4% slow, corrected" (or "fast"); under `report`, or on
+an `OFF`, `OFF_FITS` or owner-timed row, "plays 4% slow, not corrected" with the reason. "Undo" sets the download's
+`drift` to `OFF`: `drift_k` is ignored from then on, the row goes back to its stated k at once (by the same rewrite or
+restore), and no later run sets it again. No line when not flagged.
+
+**Speech maps on the server.** The kit's map maker runs on the server, unchanged in what it computes:
+- The runtime image (`eclipse-temurin:25-jre`, Ubuntu noble, whose `python3` is 3.12, the kit's version) gains
+  `python3` and `python3-venv` from apt, a virtual env installed from a hash-pinned lock (the kit's `faster-whisper`
+  1.2.1 lock, `--require-hashes`), and the `tiny` model files, fetched at image build and checked by SHA-256. The
+  build fails if `python3` is not 3.12. No network at run time.
+- The backend starts it as a child process per media file (`nice -n 19`, one at a time, a timeout of 3 hours of wall
+  time), reading the file it would play. It starts only when `PlaybackGuard.check()` passes; while the child runs, the job
+  calls `check()` every 30 s and, on `Busy`, destroys the child (forcibly after 10 s), keeps nothing of its output, and
+  tries the film again later.
+- The map (stretches with start, end, Silero probability, p(en), no-speech probability) is stored per media file with
+  its `size_bytes` and model name; a replaced file is mapped again.
+- Only media files with a forced download are mapped, newest download first. Expect 10 to 30 CPU minutes a film at
+  nice 19; the first run over the library is days of background time, done once.
+- **Parity, before `report` is trusted:** two films the kit mapped (Bridge of Spies, Conclave) are mapped by the
+  server; their stretches must equal the kit's maps (same wheels, same model, same input). A difference stops the
+  build there.
+
+**PRs, in order** (sizes are estimates with tests; past backend PRs came out 1.5–1.9× the estimate, so each is aimed
+at about 800):
+
+1. **D1, the measure** (about 600). A pure class (cues, offset, map stretches in; f(1), f(k̂), k̂, flagged out), ported
+   from the kit's `drift.py` and the parts of `soundfit.py` it uses. Tests: hand-built maps for each branch (fewer
+   than 8 cues, the two thresholds at and just under, both directions, offset search edges), and a golden test on cue
+   times and map stretches only (no cue text: the repo is public) for three real files whose kit results are known.
+   Before merge, the planner runs it on all 105 held-out files and half A and requires the kit's flags exactly.
+2. **D2a, the map maker in the image** (about 800). The Dockerfile changes, the lock, the map maker (from the kit's
+   `speech_map.py`, emitting the map as JSON on stdout) with its Python tests run in CI's Shell job.
+3. **D2b, maps stored** (about 900). The map table and migration, the job that picks media files, the child process
+   with its timeout and `PlaybackGuard` polling, and their tests. Runs only when the switch is not `off`.
+4. **D3a, the check and the fix** (about 900). The result table, `drift_k` and `drift` on the download, the job that
+   measures, the `SubtitleRetimeService` changes above, the switch.
+5. **D3b, the Admin** (about 600). The line, its reason, the undo route, backend and frontend.
+
+Then a release, the parity check and the `report` run, then the owner's ears on any new flag, then `auto`.
 
 ## Decisions taken in this plan
 
@@ -116,7 +278,16 @@ A wrong flag puts a right file minutes out.
 2. **Forced files only.** Their cues lie on foreign speech, which is what the maps label.
 3. **Heard, not assumed.** A flag as played is a claim that a file plays wrongly today, so G2 is judged by ear.
 4. **No Plex input or answer** (`no-plex-baselines`).
+5. **Owner decision to build (2026-12-07),** with step 2's numbers in hand: build it although G1 failed, because
+   every flag heard was right; a file it misses is no worse than today. The fix is automatic (answering open
+   question 1).
+6. **The measured instrument, unchanged,** maps included: the speech-based variant failed (C1–C4), so nothing is
+   added to it.
+7. **The owner's timing wins:** origin `FILE` files are not measured (the retime's rule, kept), and a download
+   whose offset or verification the owner set is flagged but not rewritten.
+8. **`report` before `auto`,** for one full run, so the server's first flags are checked against the measured ones.
 
 ## Open questions for the owner
 
-1. Asked with step 2's numbers: may a flag retime a file automatically, or only be shown in the Admin?
+1. ~~May a flag retime a file automatically?~~ Answered: yes, automatically (decision 5), after one `report` run
+   (decision 8).
