@@ -35,7 +35,7 @@ public final class HealthRules {
     private static final int MINUTE_FIELDS_WITH_BUFFER = 7;
     private static final int FETCHED_RUNG_CODE_INDEX = 6;
     private static final int RUNG_CODE_INDEX = 2;
-    private static final long MAX_RUNG_CODE = 6;
+    private static final long MAX_RUNG_CODE = 7;
     private static final int MAX_OPERATOR = 100;
     private static final int MAX_USER_AGENT = 300;
     private static final Set<String> ENVIRONMENTS = Set.of("home", "train", "away", "unknown");

@@ -308,6 +308,20 @@ describe('a ladder with no 480p tier', () => {
     expect(env.floor()).toBe(0);
   });
 
+  it('holds 360p on a ladder with a 352p bottom, as on one with a 240p bottom', () => {
+    const ladder = [rung('352p', 352, 250_000), held[1], held[3]];
+    const env = world(ladder);
+    engage(env, { fetched: 1, ladder });
+    expect(env.floor()).toBe(PEAK_360);
+  });
+
+  it('holds nothing on a ladder with a 352p bottom and no 360p rung', () => {
+    const ladder = [rung('352p', 352, 250_000), held[2], held[3]];
+    const env = world(ladder);
+    engage(env, { fetched: 1, ladder });
+    expect(env.floor()).toBe(0);
+  });
+
   it('holds nothing when the bottom rung is not 240p, whatever sits above it', () => {
     const ladder = [rung('144p', 144, 200_000), held[1], held[2], held[3]];
     const env = world(ladder);
