@@ -29,6 +29,13 @@ bicubic step, not the credits reader's two):
 - **Control frames:** as many as cue frames, at seeded random times (seed = media file id) between 3 minutes in and
   8 minutes before the end, each at least 15 s from every line as played.
 
+**Amended 2026-12-07, after The Expendables' trial frames and before any score was read:** its 12 cue frames as
+played showed no text, because its file plays at the wrong rate ("Fire!" plays at 1:18:56; the picture's line is at
+1:22:18, 25/23.976 later). The check runs after the drift check, so a file the drift measure flags (frozen,
+`subtitle-drift-check-plan.md`, on the 2026-12-06 maps) has its cue times at the corrected rate: each cue at k·t plus
+the offset. Five files are flagged: Bridge of Spies, Conclave, Krampus and The Brutalist (k = 23.976/25), The
+Expendables (k = 25/23.976). Files with no map stay as played.
+
 **Per frame:** the credits code's measure, ported line for line: the active area from all the film's frames
 (`ActiveArea.of`), the peak from the frame itself (`PeakLuma.of` over one frame; credits uses a window of frames), then
 `FrameFeatures.measure`. The frame **shows subtitles** when the code's own test holds: text > 0 and band text / text
