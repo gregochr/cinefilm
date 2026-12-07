@@ -203,7 +203,10 @@ measured are the download's **original × its played k**: the k it plays at with
 `OFF` or `OFF_FITS` row, on a row whose `retime` is not yet decided, and when the stated or the film's rate is unknown;
 otherwise the stated k, `FrameRateRetime.factor`. The offset is the current one. The measure never runs on
 drift-corrected cues, so a fix cannot undo itself on the next run. A result is kept per (cues hash of the original,
-played k, map id) and made again only when one of them changes. A row whose `retime` is not yet decided and whose
+played k, offset, map id) and made again when any of them changes: the measure searches only ±2 s around the
+offset, so a new fitted offset can change the answer. The offset counts only while the row plays without the drift
+fix. The fix's own rewrite resets the offset, and an offset fitted after it belongs to the corrected cues, so it
+neither makes the flag stale nor is measured (counting it would undo the fix and redo it, run after run). A row whose `retime` is not yet decided and whose
 stated k is not 1 is not measured until the retime decides it, since its played k is about to change. Each flag stores
 the played k it was measured at, and `drift_k` applies only while the row's played k still equals it; otherwise it is
 ignored until the measure runs again.
