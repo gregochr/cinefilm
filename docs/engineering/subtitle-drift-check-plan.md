@@ -187,17 +187,65 @@ The design half's 48% did not hold out of sample (28%), and speech alone lines u
 **The build uses the foreign measure as measured in step 2.** The files it cannot see (about two in three slipped
 ones) stay uncaught; raising that needs a signal other than the speech maps.
 
-## Build (only if step 2 passes; each PR at most 1,500 changed lines)
+## Build (planned 2026-12-07; each PR at most 1,500 changed lines)
 
-Outlined only; the split is written after the proof:
+What the build can promise, from step 2: it finds about **one slipped file in three** (G1, 30%), and every flag heard
+so far was right (5 of 5 as played, 0 of 145 decoys). It never sees burned-in subtitles
+(`burned-in-subtitles-plan.md`: both tests failed; they stay found by hand).
 
-- the `tiny` speech map stored per edition with a forced download (3d's job shape, nice 19);
-- the measure as a pure class, tested on the design numbers above;
-- a flag sets the download's rate (`owner_timed_fps`, kept for an automatic rate in `subtitle-frame-rate-plan.md`)
-  and the existing retime applies it; the Admin says what was done.
+**The measure is the one measured, unchanged.** Same maps (`tiny`, the kit's pipeline and pinned wheels), same labels
+(`LABEL_DEFAULTS`), same three k, same search, same two numbers. Anything else would be a new, unproven instrument.
 
-**The trust question, asked with the numbers before any build:** may a flag retime a file with no one listening?
-A wrong flag puts a right file minutes out.
+**What it runs on.** Every forced download (origin `OPENSUBTITLES`) with 8 or more cues on an edition whose media
+file has a current speech map. Its cues are **original × the stated-rate k** (what plays without any drift fix) and
+its offset is the current one. The measure never runs on drift-corrected cues, so a fix cannot undo itself on the next
+run. A result is kept per (cues hash before the drift fix, map id), and made again only when either changes.
+
+**What a flag does (owner: automatic).** A flag stores `drift_k` (23.976/25 or 25/23.976) on the download. The retime
+then puts the cues at original × stated k × `drift_k`, through the existing rewrite: `retimed_by` holds the product,
+the AUTO offset resets, the checks are made again, and the Admin's undo path is the same. A download set to
+`retime = OFF` is left alone. The owner's own files (origin `FILE`) are never rewritten (as in
+`subtitle-frame-rate-plan.md`): a flag on one is shown in the Admin only. The only `FILE` flag so far, The
+Expendables, was a burned-in copy.
+
+**The switch,** `cinefilm.subtitles.drift`: `off`; `report` (measure and show, rewrite nothing; the default until the
+first full run is checked); `auto` (flag and fix). After the first full run under `report`, its flags are compared
+with step 2's: the four OpenSubtitles files heard out (Bridge of Spies 60, The Brutalist 166, Conclave 81, Krampus
+117) must be flagged in the heard direction, and any other flag is heard by the owner as in step 2 before `auto` is
+set. A flag heard wrong stops the switch at `report`.
+
+**The Admin** (the forced file's row): "Drift check: plays 4% slow, corrected" (or "fast"); under `report` or on a
+`FILE`, "plays 4% slow, not corrected"; and "Undo" sets the download's `drift` to `OFF`, which restores it at once
+and is never overridden by a later run. No line when not flagged.
+
+**Speech maps on the server.** The kit's map maker runs on the server, unchanged in what it computes:
+- The runtime image gains Python 3.12, a virtual env installed from a hash-pinned lock (the kit's `faster-whisper`
+  1.2.1 lock, `--require-hashes`) and the `tiny` model files, fetched at image build and checked by SHA-256. No
+  network at run time.
+- The backend starts it as a child process per media file (`nice -n 19`, one at a time, a timeout of 3 hours of wall
+  time), reading the file it would play. It stops at once when playback starts (the credits `PlaybackGuard`), and the
+  film is tried again later.
+- The map (stretches with start, end, Silero probability, p(en), no-speech probability) is stored per media file with
+  its `size_bytes` and model name; a replaced file is mapped again.
+- Only media files with a forced download are mapped, newest download first. Expect 10 to 30 CPU minutes a film at
+  nice 19; the first run over the library is days of background time, done once.
+- **Parity, before `report` is trusted:** two films the kit mapped (Bridge of Spies, Conclave) are mapped by the
+  server; their stretches must equal the kit's maps (same wheels, same model, same input). A difference stops the
+  build there.
+
+**PRs, in order:**
+
+1. **D1, the measure.** A pure class (cues, offset, map stretches in; f(1), f(k̂), k̂, flagged out), ported from the
+   kit's `drift.py` and the parts of `soundfit.py` it uses. Tests: hand-built maps for each branch (fewer than 8 cues,
+   the two thresholds at and just under, both directions, offset search edges), and a golden test on cue times and
+   map stretches only (no cue text: the repo is public) for three real files whose kit results are known. Before
+   merge, the planner runs it on all 105 held-out files and half A and requires the kit's flags exactly.
+2. **D2, maps on the server.** The image changes, the map maker (from the kit's `speech_map.py`, with its tests),
+   the table and its migration, the job that fills it and its child process. Off unless the switch is not `off`.
+3. **D3, the check and the fix.** The result table, `drift_k` and the `drift` column on the download, the retime
+   reading `drift_k`, the switch, the Admin line and its undo.
+
+Then a release, the parity check and the `report` run, then the owner's ears on any new flag, then `auto`.
 
 ## Decisions taken in this plan
 
@@ -206,7 +254,15 @@ A wrong flag puts a right file minutes out.
 2. **Forced files only.** Their cues lie on foreign speech, which is what the maps label.
 3. **Heard, not assumed.** A flag as played is a claim that a file plays wrongly today, so G2 is judged by ear.
 4. **No Plex input or answer** (`no-plex-baselines`).
+5. **Owner decision to build (2026-12-07),** with step 2's numbers in hand: build it although G1 failed, because
+   every flag heard was right; a file it misses is no worse than today. The fix is automatic (answering open
+   question 1).
+6. **The measured instrument, unchanged,** maps included: the speech-based variant failed (C1–C4), so nothing is
+   added to it.
+7. **Owner's files are flagged, never rewritten:** the retime's rule for origin `FILE`, kept.
+8. **`report` before `auto`,** for one full run, so the server's first flags are checked against the measured ones.
 
 ## Open questions for the owner
 
-1. Asked with step 2's numbers: may a flag retime a file automatically, or only be shown in the Admin?
+1. ~~May a flag retime a file automatically?~~ Answered: yes, automatically (decision 5), after one `report` run
+   (decision 8).
