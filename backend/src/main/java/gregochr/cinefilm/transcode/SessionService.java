@@ -45,7 +45,7 @@ public class SessionService {
     static final Duration INDEX_WAIT = Duration.ofSeconds(8);
 
     private static final Pattern ID = Pattern.compile("^[0-9a-f-]{36}$");
-    private static final Pattern RUNG = Pattern.compile("^(original|1080p|720p|480p|360p|240p)$");
+    private static final Pattern RUNG = Pattern.compile("^(original|1080p|720p|480p|360p|352p|240p)$");
     private static final Pattern PLAYBACK_ID =
         Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
     private static final String STOPPED_MESSAGE = "Playback was stopped from Admin";

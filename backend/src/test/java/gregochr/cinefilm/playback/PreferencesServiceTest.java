@@ -237,7 +237,7 @@ class PreferencesServiceTest {
     @Test
     void everyListedQualityIsAccepted() {
         assertThat(PreferencesService.QUALITIES)
-            .containsExactly("auto", "original", "1080p", "720p", "480p", "360p", "240p");
+            .containsExactly("auto", "original", "1080p", "720p", "480p", "360p", "352p", "240p");
     }
 
     @Test
@@ -246,7 +246,7 @@ class PreferencesServiceTest {
 
         assertThatThrownBy(() -> service.update(FILM_ID, new PreferencesRequest(null, "4k", null, null)))
             .isInstanceOf(BadRequestException.class)
-            .hasMessage("quality must be one of [auto, original, 1080p, 720p, 480p, 360p, 240p]");
+            .hasMessage("quality must be one of [auto, original, 1080p, 720p, 480p, 360p, 352p, 240p]");
         verify(stored).findById(FILM_ID);
         verifyNoMoreInteractions(stored);
     }

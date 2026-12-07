@@ -200,8 +200,9 @@ class LadderTest {
     }
 
     @Test
-    void qualityIdsAreTheSevenTheApiAccepts() {
-        assertThat(Ladder.QUALITY_IDS).containsExactly("auto", "original", "1080p", "720p", "480p", "360p", "240p");
+    void qualityIdsAreTheEightTheApiAccepts() {
+        assertThat(Ladder.QUALITY_IDS).containsExactly("auto", "original", "1080p", "720p", "480p", "360p", "352p",
+            "240p");
     }
 
     @Test

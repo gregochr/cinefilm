@@ -4,7 +4,7 @@
 // starts to FETCH (LEVEL_SWITCHING), so a step down caps Auto at once; LEVEL_SWITCHED, the level on screen,
 // only reports what is playing. The cap rises only while hls.js is fetching at the cap, and a fragment that
 // times out or gets no answer pulls it down to the level being fetched. While the buffer is deep (floorHold.js)
-// Auto may not go below 360p on a ladder with a 240p bottom rung: `minAutoBitrate` is raised to the 360p level,
+// Auto may not go below 360p on a ladder with a 352p or 240p bottom rung: `minAutoBitrate` is raised to the 360p level,
 // but only once hls.js is fetching at 360p or above and not after fragment trouble (a floor, not a pull). The
 // hold reads the engine's own fragment rates, timed from `loading.start`, and the rate of the fragment in flight,
 // re-read every HOLD_CHECK_MS (floor-hold-by-time-plan.md). Above 480p Auto climbs only on headroom
@@ -161,7 +161,7 @@ export function hlsConfig(startSeconds) {
  * onBankRungChange() (the bank chose another rung while on) and onBankBypass() (a media request went to the
  * server through hls.js's own loader while the bank was on or turning off, or while a closed episode's front still
  * had a segment fetch in flight; the release and the bank's own fetcher are never counted). In Auto, on a ladder
- * with a 240p bottom and a 360p level, a deep buffer holds Auto at 360p or above while it is fetching there
+ * with a 352p or 240p bottom and a 360p level, a deep buffer holds Auto at 360p or above while it is fetching there
  * and has had no fragment trouble; the cap never climbs above the level being fetched by more than one.
  * While the bank is on, the need handed to its front is the curve's front need plus `fillMarginS` (default
  * `FILL_MARGIN_S`) when the front fetches at the highest banked rung, and never when that need is 0.
@@ -293,7 +293,7 @@ export function startHlsJs({
   let timer = null; // the one pending restart, if any
   const hold = createFloorHold(); // the 360p tier
   const hold480 = createFloorHold(); // the 480p tier (hold-480p-plan.md), read at the 480p level's peak
-  let holdLevel = null; // the 360p level of a ladder with a 240p bottom (the only kind that is held)
+  let holdLevel = null; // the 360p level of a ladder with a 352p or 240p bottom (the only kind that is held)
   let hold480Level = null; // the 480p level above it, when the ladder has one (else no 480p tier)
   // Stryker disable next-line BooleanLiteral: set by the first reevaluateHold (at MANIFEST_PARSED) before a fragment can be buffered; a ladder with no hold never reads it
   let ok360 = false; // as of the last evaluation: the 360p tier armed, the cap and the fetch at or above its level
@@ -744,8 +744,8 @@ export function startHlsJs({
     // Stryker disable next-line ArithmeticOperator: read only by gate.tick, which FRAG_LOADED calls while gateCap < ceiling, and the ceiling is at most the top level, so gateCap is under top either way
     top = data.levels.length - 1;
     const index = data.levels.findIndex((l) => rungForLevel(session.renditions, l) === '360p');
-    const qualifies =
-      auto && index !== -1 && rungForLevel(session.renditions, data.levels[0]) === '240p';
+    const bottom = rungForLevel(session.renditions, data.levels[0]);
+    const qualifies = auto && index !== -1 && (bottom === '352p' || bottom === '240p');
     holdLevel = qualifies ? index : null;
     // The 480p tier: the level whose rung is 480p, above the held 360p level, on a ladder that has the hold.
     const index480 = qualifies

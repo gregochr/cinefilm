@@ -137,8 +137,9 @@ public final class HealthDtos {
      * @param touch whether the device reported more than one touch point, or null when the report predates the field
      *     or the stored report cannot be read; with {@code device} it tells an iPad from a Mac
      * @param environment {@code home}, {@code train}, {@code away} or null when the report named none
-     * @param quality the rung played in the report's last minute ({@code original}, {@code 1080p} ... {@code 240p}),
-     *     else the quality the viewer chose ({@code auto} included); null when the stored report cannot be read
+     * @param quality the rung played in the report's last minute ({@code original}, {@code 1080p} ... {@code 240p},
+     *     {@code 352p}), else the quality the viewer chose ({@code auto} included); null when the stored report
+     *     cannot be read
      */
     public record PlayingNow(String playbackId, long editionId, String filmTitle, String device, Boolean touch,
                              String environment, String quality) {

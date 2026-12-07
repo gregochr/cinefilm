@@ -6,6 +6,7 @@ import {
   MAX_SAMPLES,
   MAX_STRETCHES,
   MAX_STEP_MS,
+  RUNG_CODES,
   createHealth,
 } from './health.js';
 
@@ -1272,6 +1273,7 @@ describe('minutes', () => {
     ['480p', 4],
     ['360p', 5],
     ['240p', 6],
+    ['352p', 7],
     ['mystery', 0],
   ])('codes rung %s as %i', (id, code) => {
     const m = make();
@@ -1279,6 +1281,11 @@ describe('minutes', () => {
     m.h.playing();
     m.playFor(1000);
     expect(m.report().minutes).toEqual([[0, 0, code, 1000, 0, 0, 0]]);
+  });
+
+  it('keeps code 6 for 240p and gives 352p the next code', () => {
+    expect(RUNG_CODES['240p']).toBe(6);
+    expect(RUNG_CODES['352p']).toBe(7);
   });
 
   it('codes a minute by the rung last credited in it', () => {

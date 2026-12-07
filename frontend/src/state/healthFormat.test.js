@@ -243,6 +243,15 @@ describe('rungParts', () => {
     );
   });
 
+  it('lists 352p after 360p and before 240p', () => {
+    expect(
+      rungParts({
+        watchedMs: 100_000,
+        rungMs: { '240p': 10_000, '352p': 20_000, '360p': 70_000 },
+      }).map((p) => p.id),
+    ).toEqual(['360p', '352p', '240p']);
+  });
+
   it('is empty when nothing was watched or no rung holds 1%', () => {
     expect(rungParts({ watchedMs: 0, rungMs: { original: 1000 } })).toEqual([]);
     expect(rungParts({ watchedMs: 100_000, rungMs: { '480p': 999 } })).toEqual([]);

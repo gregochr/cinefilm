@@ -234,7 +234,7 @@ class HealthRulesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"auto", "original", "1080p", "720p", "480p", "360p", "240p"})
+    @ValueSource(strings = {"auto", "original", "1080p", "720p", "480p", "360p", "352p", "240p"})
     void everyQualityInTheLadderPasses(String quality) {
         ObjectNode node = example();
         node.put("quality", quality);
@@ -293,7 +293,7 @@ class HealthRulesTest {
     // rungMs
 
     @ParameterizedTest
-    @ValueSource(strings = {"original", "1080p", "720p", "480p", "360p", "240p"})
+    @ValueSource(strings = {"original", "1080p", "720p", "480p", "360p", "352p", "240p"})
     void everyRungIdIsAKeyThatPasses(String rung) {
         ObjectNode node = example();
         ((ObjectNode) node.get("rungMs")).put(rung, 5);
@@ -404,14 +404,18 @@ class HealthRulesTest {
     }
 
     @Test
-    void aRungCodeOfSixPassesAndSevenIsRefused() {
+    void aRungCodeOfSevenPassesAndEightIsRefused() {
         ObjectNode six = example();
         ((ArrayNode) minutes(six).get(0)).set(2, six.numberNode(6));
         assertValid(six);
 
         ObjectNode seven = example();
         ((ArrayNode) minutes(seven).get(0)).set(2, seven.numberNode(7));
-        assertRefused(seven);
+        assertValid(seven);
+
+        ObjectNode eight = example();
+        ((ArrayNode) minutes(eight).get(0)).set(2, eight.numberNode(8));
+        assertRefused(eight);
     }
 
     @Test
@@ -426,7 +430,7 @@ class HealthRulesTest {
     }
 
     @Test
-    void aFetchedRungCodeOfSixPassesAndSevenIsRefused() {
+    void aFetchedRungCodeOfSevenPassesAndEightIsRefused() {
         ObjectNode six = example();
         ((ArrayNode) minutes(six).get(3)).set(6, six.numberNode(6));
         assertValid(six);
@@ -437,7 +441,11 @@ class HealthRulesTest {
 
         ObjectNode seven = example();
         ((ArrayNode) minutes(seven).get(3)).set(6, seven.numberNode(7));
-        assertRefused(seven);
+        assertValid(seven);
+
+        ObjectNode eight = example();
+        ((ArrayNode) minutes(eight).get(3)).set(6, eight.numberNode(8));
+        assertRefused(eight);
     }
 
     @Test
@@ -514,7 +522,7 @@ class HealthRulesTest {
 
     @Test
     void aStretchEntryWithEveryRungAndOneWithNoRungPasses() {
-        for (String rung : new String[] {"original", "1080p", "720p", "480p", "360p", "240p"}) {
+        for (String rung : new String[] {"original", "1080p", "720p", "480p", "360p", "352p", "240p"}) {
             assertValid(withStretches(stretch(900, 120, rung)));
         }
         assertValid(withStretches(stretch(0, 0, null)));
