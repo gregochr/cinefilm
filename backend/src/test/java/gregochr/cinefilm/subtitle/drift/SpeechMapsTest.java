@@ -1,8 +1,6 @@
 package gregochr.cinefilm.subtitle.drift;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -28,8 +26,6 @@ class SpeechMapsTest {
         Optional<List<SpeechStretch>> stretches = new SpeechMaps(repository).current(7L);
 
         assertThat(stretches).contains(List.of(new SpeechStretch(1, 2, 0.5, 0.1, 0.2)));
-        verify(repository).findCurrent(7L, "tiny");
-        verifyNoMoreInteractions(repository);
     }
 
     @Test

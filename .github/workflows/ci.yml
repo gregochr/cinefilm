@@ -462,6 +462,36 @@ jobs:
           docker run --rm --entrypoint ffprobe cinefilm:ci -version > /dev/null
           docker run --rm --entrypoint which cinefilm:ci vainfo
           docker run --rm --entrypoint sh cinefilm:ci -c 'ls /app/app.jar && date +%Z'
+          # The speech map maker, as uid 1001 (the image's user): its libraries import, they are the locked versions,
+          # the script starts, a map can really be made (no network), and nothing under /app/speechmap is writable by
+          # that user. The pins themselves are proved by pip's --require-hashes at build.
+          docker run --rm --user 1001:1001 --entrypoint /app/speechmap/venv/bin/python cinefilm:ci \
+            -c 'import faster_whisper, ctranslate2, av, numpy'
+          docker run --rm --user 1001:1001 --entrypoint /app/speechmap/venv/bin/python cinefilm:ci \
+            /app/speechmap/speech_map.py --help > /dev/null
+          # Five seconds of tone made by the image's own ffmpeg, then a real map: Silero (onnxruntime) and the
+          # ctranslate2 model load only when a map is made, so imports alone prove nothing.
+          docker run --rm --user 1001:1001 --network none --entrypoint sh cinefilm:ci -c '
+            set -eu
+            ffmpeg -loglevel error -f lavfi -i "sine=frequency=440:duration=5" -ac 1 /tmp/x.wav
+            /app/speechmap/venv/bin/python /app/speechmap/speech_map.py --media /tmp/x.wav \
+              --model-dir /app/speechmap/models/tiny > /tmp/map.json
+            /app/speechmap/venv/bin/python -c "
+          import json
+          m = json.load(open(\"/tmp/map.json\"))
+          assert m[\"model\"] == \"tiny\", m[\"model\"]
+          assert isinstance(m[\"stretches\"], list)
+          assert m[\"notes\"] == [], m[\"notes\"]
+          import sys
+          sys.path.insert(0, \"/app/speechmap\")
+          import numpy as np
+          import speech_map as sm
+          p, n = sm.Language(\"/app/speechmap/models/tiny\", np).analyse(np.zeros(16000, np.float32))
+          assert 0 <= p <= 1, p
+          assert n is not None
+          "'
+          docker run --rm --user 1001:1001 --entrypoint sh cinefilm:ci -c \
+            'test -z "$(find /app/speechmap -writable -print -quit)" && test -r /app/speechmap/models/tiny/model.bin'
           # /actuator/info reads git.properties from the jar: prove it is there with the commit the image was built from.
           cid="$(docker create cinefilm:ci)"
           docker cp "$cid:/app/app.jar" "$RUNNER_TEMP/app.jar"

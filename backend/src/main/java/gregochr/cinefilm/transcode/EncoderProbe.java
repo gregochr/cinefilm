@@ -72,6 +72,16 @@ public class EncoderProbe {
         return mode;
     }
 
+    /**
+     * Whether {@code ffmpeg -encoders} lists {@code libx264}.
+     *
+     * @return false when it is not listed or ffmpeg cannot be run
+     */
+    public boolean hasLibx264() {
+        String encoders = run(listCommand(), LIST_TIMEOUT);
+        return encoders != null && SOFTWARE_ENCODER.matcher(encoders).find();
+    }
+
     private EncoderMode probe() {
         String encoders = run(listCommand(), LIST_TIMEOUT);
         if (encoders == null) {
