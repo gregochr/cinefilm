@@ -499,6 +499,7 @@ stop_signal_case() {
     add_run F1-c-seek50 seek 352p 2 720p 352p
     add_run F1-today-seek50 seek 240p 2 720p 240p
     schedule F1-c-seek50 "1 seg 720p 2" "1 seg 352p 2" "2 seg 720p 3" "2 seg 352p 3"
+    schedule F1-today-seek50 "1 seg 720p 2" "1 seg 240p 2" "2 seg 720p 3" "2 seg 240p 3"
     export FS_STUB_LINGER=15
     set -m
     "$RUN_BASH" "$RUN_SH" "${KIT}/plans.json" >"${W}/out.txt" 2>&1 &
@@ -506,16 +507,33 @@ stop_signal_case() {
     set +m
     BG_PIDS="${BG_PIDS} ${pid}"
     if wait_for_line '^exec|cinefilm|sh|-c|kill "'; then
-        kill -INT "$pid"
+        # The handler kills again: a second kill line. Under load the first INT can arrive too early to be handled, so it is
+        # sent again (a signal that comes while the handler runs is ignored by design).
+        sends=0
+        while [ "$sends" -lt 5 ] && [ "$(grep -c '^exec|cinefilm|sh|-c|kill "' "$(CALLS)")" -lt 2 ]; do
+            kill -INT "$pid" 2>/dev/null
+            sends=$((sends + 1))
+            sleep 0.2
+        done
     fi
     ticks=0
     while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 400 ]; do
         sleep 0.05
         ticks=$((ticks + 1))
     done
+    if [ "$ticks" -ge 400 ]; then
+        kill -9 "$pid" 2>/dev/null
+        bad "stop signal $1: run.sh ended (it did not)"
+    else
+        ok "stop signal $1: run.sh ended"
+    fi
     wait "$pid" 2>/dev/null
     rc=$?
     unset FS_STUB_LINGER
+    if [ "$rc" -ne 1 ] || [ "$(events)" != "M L K K R" ]; then
+        sed 's/^/    out: /' "${W}/out.txt"
+        sed '/^top/d; s/^/    call: /' "$(CALLS)" | head -20
+    fi
     assert_eq "stop signal $1: exits 1" 1 "$rc"
     assert_eq "stop signal $1: the stop is done again by the handler: kill, kill, rm -rf, nothing after" "M L K K R" "$(events)"
     assert_file_missing "stop signal $1: the run folder is gone from the host" "${W}/data/cache/floor-speed/F1-c-seek50"

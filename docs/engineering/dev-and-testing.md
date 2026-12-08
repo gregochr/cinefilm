@@ -413,7 +413,7 @@ switch); it changes nothing in the library or the database.
 
    `bash ../run.sh plans.json RUN...` runs only the named runs (do this for a tainted or interrupted one). Ctrl-C stops
    the run that is going and removes its folder, even if the run was already stopping; further Ctrl-Cs are ignored until
-   it exits. It writes only inside the container's `/app/cache/floor-speed/` (and
+   it exits (if its ffmpeg will not die even after `kill -9`, the folder is left and the script says so). It writes only inside the container's `/app/cache/floor-speed/` (and
    removes it again: a whole film never sits on the disk), and `out/times/<run>/` on the host. After a crash, a leftover
    folder is removed with `docker exec cinefilm rm -rf /app/cache/floor-speed`. If docker itself hangs, `kill -9` the script.
 4. **Mac: read.** `scp -r <server>:floor-speed/out/times ~/floor-speed/`, then

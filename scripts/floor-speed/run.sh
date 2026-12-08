@@ -103,11 +103,8 @@ stop_run() {
     local run="$1" pidfile="${HOST_ROOT}/$1/pid" pid="" stopped=1
     if [ -n "$LAUNCHER" ] && [ ! -e "${TDIR}/exit" ]; then
         # A launch that has not written its pid yet must still be found: wait for the pid file, or for the launch to end.
-        local waited=0 limit="$PID_TICKS"
-        if [ "$LAUNCHER" = starting ]; then
-            limit=5   # no fork has been seen: a few ticks only
-        fi
-        while [ ! -s "$pidfile" ] && [ ! -e "${TDIR}/exit" ] && [ "$waited" -lt "$limit" ]; do
+        local waited=0
+        while [ ! -s "$pidfile" ] && [ ! -e "${TDIR}/exit" ] && [ "$waited" -lt "$PID_TICKS" ]; do
             sleep "$POLL"
             waited=$((waited + 1))
         done
@@ -324,8 +321,8 @@ run_one() {
 
     say "${run}: launch"
     now >"${TDIR}/launch"
-    # Defensive, and not tested (the window between this line and the fork cannot be hit deterministically): set before
-    # the fork so a signal in between still finds the launch; stop_run then waits a few ticks for a pid, not the full wait.
+    # Defensive, and not tested (the window around the fork cannot be hit deterministically): the marker covers a signal
+    # before or just after the fork, before $! is known; stop_run then waits the full PID_TICKS for the pid file.
     LAUNCHER=starting
     (
         trap - EXIT INT TERM HUP
