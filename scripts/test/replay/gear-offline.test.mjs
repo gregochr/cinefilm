@@ -261,12 +261,18 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
 
   test('the plan changes as the end approaches: the end reserve falls away and the mix climbs to 480p alone', () => {
     const list = readSegments(fileOf(steady(1200, 30)));
-    const share = (rows) => rows.map((r) => Math.round(r.plan.f * 100));
-    assert.deepEqual(share(offlineGear(list, { holdS: 120, filmLeftS: 7200 })), [14, 17, 20, 23, 24]);
+    // the share is a bisection's: its resolution moves a rounded percentage by a point, so each is within 1 of its value
+    const share = (rows) => rows.map((r) => r.plan.f * 100);
+    const within = (actual, expected) => actual.forEach((v, i) => assert.ok(Math.abs(v - expected[i]) <= 1, `${i}: ${v}`));
+    const far = offlineGear(list, { holdS: 120, filmLeftS: 7200 });
+    within(share(far), [14, 17, 20, 23, 24]);
     const near = offlineGear(list, { holdS: 120, filmLeftS: 400 });
-    assert.deepEqual(share(near), [51, 52, 57, 100, 100]);
+    within(share(near).slice(0, 3), [51, 52, 57]);
+    // the end reserve falls away: near the end the mix is 480p whole, and every minute's share is above the far film's
+    assert.deepEqual(share(near).slice(3), [100, 100]);
+    near.forEach((r, i) => assert.ok(r.plan.f > far[i].plan.f, `minute ${i}`));
     assert.equal(Math.round(near[3].played['480p']), 4);
-    assert.equal(offlineGear(list, { holdS: 120, filmLeftS: 7200 })[3].played['480p'], undefined);
+    assert.equal(far[3].played['480p'], undefined);
   });
 
   test('a buffer that runs dry before the next fragment lands is a stall: 6 s in hand and a slow first fragment', () => {
