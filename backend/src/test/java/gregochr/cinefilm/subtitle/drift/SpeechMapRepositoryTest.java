@@ -53,7 +53,8 @@ class SpeechMapRepositoryTest extends ApiTestBase {
         return file;
     }
 
-    private SubtitleSidecar download(MediaFile on, SubtitleKind kind, SubtitleSidecar.Origin origin, int hoursAgo) {
+    private SubtitleSidecar download(MediaFile on, SubtitleKind kind, SubtitleSidecar.Origin origin,
+                                     Integer hoursAgo) {
         SubtitleSidecar row = new SubtitleSidecar();
         row.setPath("download-" + counter++ + ".srt");
         row.setMediaFileId(on.getId());
@@ -62,7 +63,7 @@ class SpeechMapRepositoryTest extends ApiTestBase {
         row.setOrigin(origin);
         row.setOpenSubtitlesFileId(origin == SubtitleSidecar.Origin.FILE ? null : 1000L + counter);
         row.setKind(kind);
-        row.setDownloadedAt(NOW.minus(Duration.ofHours(hoursAgo)));
+        row.setDownloadedAt(hoursAgo == null ? null : NOW.minus(Duration.ofHours(hoursAgo)));
         return sidecars.saveAndFlush(row);
     }
 
@@ -144,6 +145,9 @@ class SpeechMapRepositoryTest extends ApiTestBase {
         MediaFile fromFile = savedFile("FromFile", 600L);
         MediaFile missing = savedFile("Missing", 700L);
         MediaFile none = savedFile("None", 800L);
+        MediaFile smallOnly = savedFile("SmallOnly", 900L);
+        MediaFile unsized = savedFile("Unsized", 1000L);
+        MediaFile undated = savedFile("Undated", 1100L);
         download(older, SubtitleKind.FORCED, SubtitleSidecar.Origin.OPENSUBTITLES, 48);
         download(newer, SubtitleKind.FORCED, SubtitleSidecar.Origin.OPENSUBTITLES, 2);
         download(mapped, SubtitleKind.FORCED, SubtitleSidecar.Origin.OPENSUBTITLES, 1);
@@ -151,16 +155,24 @@ class SpeechMapRepositoryTest extends ApiTestBase {
         download(fullOnly, SubtitleKind.FULL, SubtitleSidecar.Origin.OPENSUBTITLES, 1);
         download(fromFile, SubtitleKind.FORCED, SubtitleSidecar.Origin.FILE, 1);
         download(missing, SubtitleKind.FORCED, SubtitleSidecar.Origin.OPENSUBTITLES, 3);
+        download(smallOnly, SubtitleKind.FORCED, SubtitleSidecar.Origin.OPENSUBTITLES, 5);
+        download(unsized, SubtitleKind.FORCED, SubtitleSidecar.Origin.OPENSUBTITLES, 4);
+        download(undated, SubtitleKind.FORCED, SubtitleSidecar.Origin.OPENSUBTITLES, null);
         missing.setPresence(Presence.MISSING);
+        unsized.setSizeBytes(null);
         films.saveAndFlush(missing.getEdition().getFilm());
+        films.saveAndFlush(unsized.getEdition().getFilm());
         map(mapped, 300L, "tiny");
         map(resized, 399L, "tiny");
+        map(smallOnly, 900L, "small");
         entityManager.clear();
 
         List<DueFile> due = speechMaps.findDue("tiny");
 
+        // Newest download first, the one with no time last; another model's map does not count; no size, not listed.
         assertThat(due).containsExactly(new DueFile(newer.getId(), "Newer.mkv", 200L),
-            new DueFile(resized.getId(), "Resized.mkv", 400L), new DueFile(older.getId(), "Older.mkv", 100L));
+            new DueFile(smallOnly.getId(), "SmallOnly.mkv", 900L), new DueFile(resized.getId(), "Resized.mkv", 400L),
+            new DueFile(older.getId(), "Older.mkv", 100L), new DueFile(undated.getId(), "Undated.mkv", 1100L));
         assertThat(none.getId()).isNotNull();
     }
 
@@ -180,7 +192,7 @@ class SpeechMapRepositoryTest extends ApiTestBase {
         download(part1, SubtitleKind.FORCED, SubtitleSidecar.Origin.OPENSUBTITLES, 5);
         download(part1, SubtitleKind.FORCED, SubtitleSidecar.Origin.OPENSUBTITLES, 4);
 
-        assertThat(speechMaps.findDue("tiny")).containsExactlyInAnyOrder(
+        assertThat(speechMaps.findDue("tiny")).containsExactly(
             new DueFile(part1.getId(), "Split-1.mkv", 10L), new DueFile(part2.getId(), "Split-2.mkv", 20L));
     }
 }
