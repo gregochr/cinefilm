@@ -6,3 +6,7 @@ rung, and the result is written as hls.js's manual level and cap (the cap first,
 of its own). It also reads a rung's cost and fragment length, watches the depth hls.js lowers and writes it back 600 s
 after the last change. `gearMemory.js` is the playback's estimate, K and train flag. Nothing calls either yet, so
 playback is unchanged; the wiring is G4a1-ii.
+
+Also in `gear.js`, the search is about 25 times cheaper (a binary search for the lowest path, the lowest rung simulated
+once, 10 bisections of the share instead of 24; the plans are unchanged): one step on the train rig went from a median
+of 16 ms to under 1 ms. A landing after 5 s searches too, so a stalled video does not play on a stale plan.

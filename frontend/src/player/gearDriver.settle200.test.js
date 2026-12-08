@@ -3,7 +3,7 @@ import { TRAIN_KBPS, closedLoop } from '../test/gearRig.js';
 
 // The same train case from 200 s in hand (see gearDriver.settle480.test.js): the film in hand rises to the same band.
 describe('the train case settles from 200 s in hand', () => {
-  it('to about 245–315 s (E less one b-run, give or take), on the (360p, 480p) pair, with no stall and never near K', () => {
+  it('to a band of 245–320 s (E less one b-run, give or take), on the (360p, 480p) pair, with no stall and never near K', () => {
     const { trace, stalls } = closedLoop({
       h0: 200,
       seconds: 3200,

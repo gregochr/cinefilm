@@ -60,9 +60,8 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
   const rungOf = (index) => {
     const level = hls.levels[index];
     const cost = costs.get(index);
-    const stated = level.averageBitrate
-      ? (level.averageBitrate * AVERAGE_MARGIN) / 1000
-      : level.bitrate / 1000;
+    // hls.js's `averageBitrate` is never 0 (`types/level.ts:182`: AVERAGE-BANDWIDTH, else the real or stated bandwidth).
+    const stated = (level.averageBitrate * AVERAGE_MARGIN) / 1000;
     const measured =
       cost && cost.filmS >= COST_MIN_FILM_S ? (cost.bytes * 8) / 1000 / cost.filmS : 0;
     const { details } = level;
@@ -93,7 +92,10 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
   };
 
   // The level and its cap, the cap first (the bounce walk starts from it). One level is "written" when hls.js has it as
-  // its manual level and is on it: after a bounce the level moved and the manual level did not, so it is written again.
+  // its manual level and is on it. A bounce (`getLevelSwitchAction`) moves `level` only and hls.js puts it back itself at
+  // its next idle tick (`doTickIdle` reads `nextLoadLevel`, the manual level, and sets it again, `stream-controller.ts:261,
+  // 298`), so the retry loads at the gear's rung; the check on `loadLevel` only keeps the write true to what hls.js has
+  // between a bounce and that tick.
   const write = (level) => {
     desired = level;
     if (busy) {
@@ -161,8 +163,10 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
     plan = { found, ladder, common };
   };
 
-  // The rung for the next fragment, from the plan and the film in hand now, and its write.
-  const decide = () => {
+  // The rung for the next fragment, from the plan and the film in hand now, and its write. `heldOnly` writes only a level
+  // whose playlist hls.js holds (after a seek: a level written with none loaded aborts the fragment in flight when its
+  // playlist arrives, `stream-controller.ts:644-652`); otherwise the landing writes it.
+  const decide = (heldOnly = false) => {
     if (!plan || plan.found.safetyNet) return; // the safety net is G4a2's: the rung stands
     const { found, ladder } = plan;
     const { a, b, f, floorTest } = found.plan;
@@ -179,13 +183,17 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
       feasibleFor: mixFeasibility({ entryOf, lowest: ladder[0], ...common }),
     });
     mix = answer.state;
-    write(ladder.findIndex((entry) => entry.rung.id === answer.rung.id));
+    const level = ladder.findIndex((entry) => entry.rung.id === answer.rung.id);
+    if (heldOnly && !hls.levels[level].details) return;
+    write(level);
   };
 
-  const step = (force = false) => {
+  const due = () => lastStepAt === null || clock() - lastStepAt >= GEAR_STEP_MS;
+
+  const step = () => {
     const t = clock();
     watchDepth(t);
-    if (!force && lastStepAt !== null && t - lastStepAt < GEAR_STEP_MS) {
+    if (!due()) {
       if (pendingWrite && flying === null) decide();
       return;
     }
@@ -219,13 +227,21 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
         filmS: cost.filmS + frag.duration,
       });
       mix = fragmentLanded(mix, frag.duration);
-      decide();
+      // No timeupdate comes while the video waits or is paused, so a landing after 5 s searches too.
+      if (due()) step();
+      else decide();
     },
 
-    /** A seek: nothing is in flight any more, the film in hand has changed, so the search runs again now. */
+    /**
+     * A seek: the film in hand has changed, so the search runs again now. hls.js keeps a fragment in flight on a seek
+     * inside the buffer (and replaces it with FRAG_LOADING on one outside it), so `flying` stays until the next
+     * FRAG_LOADING or landing, and only a level whose playlist is held is written now.
+     */
     onSeeking() {
-      flying = null;
-      step(true);
+      watchDepth(clock());
+      lastStepAt = clock();
+      search();
+      decide(true);
     },
 
     /** Before `recoverMediaError` reloads from the playhead: the rung it loads at is the gear's. */

@@ -148,6 +148,17 @@ export class FakeHls {
     }
   }
 
+  /**
+   * hls.js's next idle tick (`stream-controller.ts` `doTickIdle`, :261 and :298): it reads `nextLoadLevel`, which is the
+   * manual level when there is one, and sets it again. A bounce (`fetchLevel(lower)`) is undone here, so the retry
+   * loads at the manual level.
+   */
+  tickIdle() {
+    if (this.manualLevel !== -1 && this.manualLevel !== this.currentLevel) {
+      this.fetchLevel(this.manualLevel);
+    }
+  }
+
   /** The playhead reaches `level`. */
   switchTo(level) {
     this.emit(FakeHls.Events.LEVEL_SWITCHED, { level });

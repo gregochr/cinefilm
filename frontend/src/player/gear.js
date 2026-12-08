@@ -192,7 +192,16 @@ export function lowestPath(sim, hS) {
     steps.push({ tS: pt.tS, mS: low });
   }
   return {
-    at: (t) => steps.findLast((s) => s.tS <= t).mS,
+    // The last step at or before t, by bisection (the steps are sorted by tS and the first is at 0).
+    at: (t) => {
+      let [lo, hi] = [0, steps.length - 1];
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (steps[mid].tS <= t) lo = mid;
+        else hi = mid - 1;
+      }
+      return steps[lo].mS;
+    },
     m: low,
     lossS: Math.max(0, hS - low),
   };
@@ -213,7 +222,8 @@ export function keepAt({ mS, wS, kS, filmLeftS, tS }) {
  * test point, and at T also at or above E. `supply` is the list built at this rung and `estimate` its own
  * (`w_c` is on it); `lowest` is `{ rung, depth, supply }` of the ladder's lowest rung, whose path on its own list is M. A stall is the lowest rung's path going under 0: it is reported, and the highest feasible plan plays anyway.
  * Options: `floor` drops the end target (the floor test); `endOverrideS` replaces E (the depth cut's E'); `wOverrideS`
- * replaces `w_c` (a pair's is its upper rung's).
+ * replaces `w_c` (a pair's is its upper rung's); `lowSim`, the lowest rung's own simulation on this `hS`, `filmLeftS` and
+ * `horizonS` (the search makes it once and hands it on; it does not depend on the keep).
  */
 export function evaluateRung({
   rung,
@@ -228,9 +238,10 @@ export function evaluateRung({
   floor = false,
   endOverrideS = null,
   wOverrideS = null,
+  lowSim: givenLowSim = null,
 }) {
   const run = (r, d, s) => simulate({ rung: r, depth: d, supply: s, hS, filmLeftS, horizonS });
-  const lowSim = run(lowest.rung, lowest.depth, lowest.supply);
+  const lowSim = givenLowSim ?? run(lowest.rung, lowest.depth, lowest.supply);
   const sim = rung === lowest.rung ? lowSim : run(rung, depth, supply);
   const path = lowestPath(lowSim, hS);
   const wS = wOverrideS ?? fragmentWallS(estimate, rung);
@@ -288,7 +299,7 @@ export const BAND = 1.05;
 export const TRAIN_KEEP_S = 180;
 /** The depth cut's least keep (decision 4, "Reduced depth"). */
 export const CUT_KEEP_MIN_S = 90;
-const BISECTIONS = 24;
+const BISECTIONS = 10;
 
 /**
  * A pair's fluid stand-in at share `f` of the film at `b`: wall time per film second `W / δ + r / B` is linear in f,
@@ -373,6 +384,17 @@ function planOf(ladder, evaluations, a, b, f, common, { options, evaluation } = 
   return { a, b, f, rateKbps, evaluation: evaluation ?? own };
 }
 
+// The lowest rung's simulation on the search's `{ hS, filmLeftS, horizonS }`.
+const lowestSim = (ladder, { hS, filmLeftS, horizonS }) =>
+  simulate({
+    rung: ladder[0].rung,
+    depth: ladder[0].depth,
+    supply: ladder[0].supply,
+    hS,
+    filmLeftS,
+    horizonS,
+  });
+
 /**
  * The plan to play (decisions 4 and 5), from the top down. The highest feasible single rung from the floor test's
  * rung up (`floorUpper`, from `floorUpperIndex(ladder)` unless given), and the largest share f of the rung above it.
@@ -384,7 +406,9 @@ function planOf(ladder, evaluations, a, b, f, common, { options, evaluation } = 
  * Returns `{ index, evaluation, evaluations, stall, plan }`, `index` the plan's lower rung; a plan decided by the
  * floor test or the floor pair carries its floor-test evaluation and `floorTest: true`.
  */
-export function pickRung({ ladder, floorUpper = floorUpperIndex(ladder), ...common }) {
+export function pickRung({ ladder, floorUpper = floorUpperIndex(ladder), ...given }) {
+  // The lowest rung's own simulation is the same for every rung, pair and share the search asks about: made once.
+  const common = { ...given, lowSim: lowestSim(ladder, given) };
   const evaluations = ladder.map((l) => evaluateRung({ ...common, ...l, lowest: ladder[0] }));
   const stall = evaluations[0].stall;
   const done = (a, b, f, details = {}) => {
@@ -422,6 +446,7 @@ export function pickWithBand({ ladder, current, floorUpper = floorUpperIndex(lad
   const { a, b } = current ?? {};
   if (a == null || b == null || a < floorUpper || !found.evaluations[a].feasible) return found;
   if (found.plan.rateKbps > BAND * ladder[b].rung.rateKbps) return found;
+  if (found.plan.a === a && found.plan.b === b) return found; // the search's own pair, at its own largest share
   const f = largestShare({ ladder, a, b, ...common });
   const plan = planOf(ladder, found.evaluations, a, b, f, common);
   return { ...found, index: a, evaluation: plan.evaluation, plan };

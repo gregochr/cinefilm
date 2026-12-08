@@ -40,7 +40,11 @@ function world({
     filmAheadS: () => state.aheadS,
     stretches: () => state.stretches,
   });
-  hls.manifest(levels, first);
+  // Every playlist is held (`details`), as after hls.js has fetched it; a test that wants one missing deletes it.
+  hls.manifest(
+    levels.map((level) => ({ ...level, details: {} })),
+    first,
+  );
   driver.onManifest(first);
   // `activeS` seconds of fragments at `kbps` (the estimate's, after its 0.8 and 1.25 cautions), ending now.
   const feed = (kbps, { waitS = 0, activeS = 60 } = {}) => {
@@ -176,34 +180,82 @@ describe('the write moments', () => {
     expect(w.hls.loadLevel).toBe(TOP);
   });
 
-  it('searches again at once on a seek, with the film in hand it has now, and writes', () => {
+  it('searches again at once on a seek and writes a level whose playlist is held', () => {
     const w = world({ aheadS: 300 });
     w.feed(20000);
     w.driver.onFragLoading({ level: 0, sn: 1, type: 'main' });
     w.driver.step();
     expect(w.hls.loadLevel).toBe(0); // in flight: held
 
-    w.driver.onSeeking(); // the fragment was aborted by the seek: nothing is in flight
+    w.tick(1000); // well inside the 5 s: only a seek searches now
+    w.driver.onSeeking();
 
+    expect(w.hls.loadLevel).toBe(TOP);
+  });
+
+  it('writes nothing on a seek for a level whose playlist hls.js has not loaded, and the landing does', () => {
+    const w = world({ aheadS: 300 });
+    w.feed(20000);
+    delete w.hls.levels[TOP].details;
+    w.driver.onFragLoading({ level: 0, sn: 1, type: 'main' });
+
+    w.driver.onSeeking();
+    expect(w.hls.loadLevel).toBe(0);
+    expect(w.hls.levelWrites).toHaveLength(1);
+
+    w.loaded(0); // the fragment hls.js kept in flight lands: now the level is written
+    expect(w.hls.loadLevel).toBe(TOP);
+  });
+
+  it('keeps the fragment in flight through a seek: a step after it still waits for the landing', () => {
+    const w = world({ aheadS: 300 });
+    w.feed(20000);
+    w.driver.onFragLoading({ level: 0, sn: 1, type: 'main' });
+    w.driver.onSeeking(); // writes 480p (held) and keeps `flying`
+    w.hls.currentLevel = 0; // hls.js is still on the fragment it kept
+    w.tick(GEAR_STEP_MS);
+
+    w.driver.step();
+
+    expect(w.hls.levelWrites).toHaveLength(2); // the manifest's and the seek's: a step with a fragment in flight writes none
+    expect(w.hls.loadLevel).toBe(0);
+    w.driver.onFragLoading({ level: TOP, sn: 2, type: 'main' }); // replaced by the next fragment, as hls.js does
+    w.driver.onFragEnded();
+    w.tick(GEAR_STEP_MS);
+    w.driver.step();
     expect(w.hls.loadLevel).toBe(TOP);
   });
 
   it('writes before a media-error recovery, on the plan it has, without searching', () => {
     const w = world();
     w.feed(20000);
-    w.driver.step();
-    expect(w.hls.loadLevel).toBe(TOP);
-    w.hls.fetchLevel(0); // a bounce took the level down; the manual level is still 480p
+    w.driver.onFragLoading({ level: 0, sn: 1, type: 'main' });
+    w.driver.step(); // searches; a fragment is in flight, so nothing is written
     expect(w.hls.loadLevel).toBe(0);
-    const writes = w.hls.levelWrites.length;
+    const read = vi.spyOn(w.memory.supply, 'read');
 
     w.driver.beforeRecover();
 
-    expect(w.hls.levelWrites).toHaveLength(writes + 1);
     expect(w.hls.loadLevel).toBe(TOP);
+    expect(read).not.toHaveBeenCalled();
   });
 
-  it('writes the gear’s level again after a bounce, at the next landing, and not otherwise', () => {
+  it('leaves a bounce to hls.js: its next idle tick puts the manual level back, and the gear writes nothing', () => {
+    const w = world();
+    w.feed(20000);
+    w.driver.step();
+    w.loaded(TOP);
+    const writes = w.hls.levelWrites.length;
+
+    w.hls.fetchLevel(1); // the bounce: `level` moved, the manual level did not
+    w.hls.tickIdle(); // hls.js's next idle tick restores the manual level, so the retry loads at the gear's rung
+    expect(w.hls.loadLevel).toBe(TOP);
+    w.loaded(TOP);
+
+    expect(w.hls.levelWrites).toHaveLength(writes);
+  });
+
+  it('writes its level again if a landing finds hls.js between a bounce and its idle tick', () => {
     const w = world();
     w.feed(20000);
     w.driver.step();
@@ -212,7 +264,7 @@ describe('the write moments', () => {
     w.loaded(TOP);
     expect(w.hls.levelWrites).toHaveLength(writes); // already there: nothing to write
 
-    w.hls.fetchLevel(1); // the bounce: `level` moved, the manual level did not
+    w.hls.fetchLevel(1); // the bounce, and the landing comes before the idle tick
     w.loaded(1);
 
     expect(w.hls.levelWrites).toHaveLength(writes + 1);
@@ -300,17 +352,196 @@ describe('a pair and a floor', () => {
     expect(snap.level).toBeLessThanOrEqual(1);
   });
 
-  it('hands the pair in force back to the search, so an unchanged link keeps its plan', () => {
-    // (The band itself, 1.04 and 1.06 × r(b), is `gear.js`'s and tested there.)
+  it('holds a pair in force through the band: 720p alone is feasible but not 1.05 × r(720p) better', () => {
+    // 480p with 720p on a link that cannot carry 720p alone; then a link that can. The search's rate is 720p's own,
+    // under 1.05 × r(b), so the pair stays; without the band the plan would be 720p alone.
+    const w = world({ levels: LEVELS_720, renditions: RENDITIONS_720 });
+    w.feed(2000);
+    w.driver.step();
+    expect(w.driver.snapshot()).toMatchObject({ a: 2, b: 3 });
+    expect(w.driver.snapshot().f).toBeLessThan(1);
+
+    w.tick(GEAR_STEP_MS);
+    w.feed(6000, { activeS: 700 });
+    w.driver.step();
+
+    expect(w.driver.snapshot()).toMatchObject({ a: 2, b: 3, f: 1 });
+  });
+});
+
+describe('the floor pair’s exit', () => {
+  // A link 360p cannot keep the keep on at 150 s in hand: the floor pair (240p, 360p) at its least 240p share, 240p
+  // playing at first. At a landing, before the next search, 360p alone passing the floor test (live film in hand)
+  // ends the pair at once.
+  const floorWorld = () => {
+    const w = world({ aheadS: 150 });
+    w.feed(500);
+    w.driver.step();
+    expect(w.driver.snapshot()).toMatchObject({ a: 0, b: 1, floorTest: true });
+    expect(w.hls.loadLevel).toBe(0);
+    return w;
+  };
+
+  it('leaves the lower rung at the landing where 360p alone passes the floor test', () => {
+    const w = floorWorld();
+    w.state.aheadS = 600; // more film in hand than the search saw
+
+    w.loaded(0);
+
+    expect(w.hls.loadLevel).toBe(1);
+  });
+
+  it('stays on the pair while 360p alone still fails it', () => {
+    const w = floorWorld();
+    w.state.aheadS = 140;
+
+    w.loaded(0);
+
+    expect(w.hls.loadLevel).toBe(0);
+  });
+});
+
+describe('the floor pair’s exit from an a-run', () => {
+  // 500 kbit/s at 200 s in hand: the floor pair plays a 360p run of 240 s of film, then a 240p run. 360p alone passing
+  // the floor test (more film in hand than the last search saw) ends that a-run at once.
+  const inAnARun = () => {
+    const w = world({ aheadS: 200 });
+    w.feed(500);
+    w.driver.step();
+    expect(w.driver.snapshot()).toMatchObject({ a: 0, b: 1, floorTest: true });
+    for (let i = 0; i < 60; i += 1) w.loaded(1); // the b-run's 240 s of film
+    expect(w.hls.loadLevel).toBe(0);
+    return w;
+  };
+
+  it('ends the a-run at the landing where 360p alone passes the floor test', () => {
+    const w = inAnARun();
+    w.state.aheadS = 600;
+
+    w.loaded(0);
+
+    expect(w.hls.loadLevel).toBe(1);
+  });
+
+  it('plays the a-run on while it does not', () => {
+    const w = inAnARun();
+
+    w.loaded(0);
+
+    expect(w.hls.loadLevel).toBe(0);
+  });
+});
+
+describe('what the driver hands the search', () => {
+  it('plans every rung on the slump’s whole remainder, not the near term’s minute', () => {
+    // A slump 120 s old (Now at 600 kbit/s since the good link ended): Now stands for its 120 s remainder at every rung,
+    // so 480p and 360p cannot keep the film in hand, and 240p alone plays (a minute of Now would have left 360p).
+    const w = world({ aheadS: 200, first: TOP });
+    w.feed(20000, { activeS: 300 });
+    w.driver.step();
+    w.feed(600, { activeS: 30 });
+    w.driver.step(); // the slump begins
+    w.tick(120_000);
+
+    w.driver.step();
+
+    expect(w.driver.snapshot()).toMatchObject({ a: 0, b: 1, floorTest: true });
+    expect(w.driver.snapshot().f).toBeGreaterThan(0.9);
+  });
+
+  it('reads the film left from the duration and the playhead: near the end a rung that would fail E mid-film plays', () => {
+    // 480p on 1,100 kbit/s loses film (γ 0.9): over 900 s it cannot end with E, so mid-film the plan is 360p with a share
+    // of 480p; with 400 s left E is 0 and 480p plays alone.
+    const mid = world({ duration: 7200 });
+    mid.feed(1100);
+    mid.driver.step();
+    expect(mid.driver.snapshot()).toMatchObject({ a: 1, b: 2 });
+
+    const end = world({ duration: 1000 }); // playhead 600: 400 s left
+    end.feed(1100);
+    end.driver.step();
+    expect(end.driver.snapshot()).toMatchObject({ a: TOP, b: null });
+  });
+
+  it('hands in the look-ahead’s stretches: a dead stretch 30 s ahead lowers the rung on the train', () => {
+    const dead = { start: 30, end: 260, need: 250, duration: 230, begun: false };
+    const clear = world({ aheadS: 200, onTrain: true });
+    clear.feed(1830); // γ(480p) 1.5, γ(360p) 2.6, γ(240p) 5.6
+    clear.driver.step();
+    expect(clear.driver.snapshot().a).toBe(TOP);
+
+    const blocked = world({ aheadS: 200, onTrain: true, stretches: [dead] });
+    blocked.feed(1830);
+    blocked.driver.step();
+
+    expect(blocked.driver.snapshot()).toMatchObject({ a: 0, floorTest: true });
+  });
+
+  it('judges a slump at the gear’s rung: one at 480p and not at 240p lengthens K as it ages', () => {
+    const w = world({ first: TOP });
+    w.feed(20000, { activeS: 150 });
+    w.driver.step(); // the gear is at 480p
+    expect(w.driver.snapshot().kS).toBe(90);
+
+    w.feed(900, { activeS: 30 }); // Now: γ(480p) 0.74 is under 1, γ(240p) 2.8 is not
+    w.driver.step(); // the slump begins at 480p, the rung the gear is on
+    w.tick(120_000);
+
+    expect(w.driver.snapshot().kS).toBe(180); // 1.5 × the slump's 120 s
+  });
+
+  it('plans a landing on the film in hand it has then, not the search’s: more film starts a b-run the search could not', () => {
+    const w = world({ onTrain: true, aheadS: 200 });
+    w.feed(1000.7); // γ(480p) 0.82, γ(360p) 1.43
+    w.driver.step();
+    expect(w.driver.snapshot()).toMatchObject({ a: 1, b: 2 });
+    expect(w.hls.loadLevel).toBe(1); // a 240 s b-run would take h under the keep: 360p first
+
+    w.state.aheadS = 320; // a minute of it arrived since
+    w.loaded(1);
+
+    expect(w.hls.loadLevel).toBe(2);
+  });
+});
+
+describe('a landing with no timeupdate (the video is waiting)', () => {
+  it('searches again at a landing 5 s after the last search: a link that has died lowers the rung', () => {
     const w = world();
     w.feed(20000);
     w.driver.step();
-    const pair = { a: w.driver.snapshot().a, b: w.driver.snapshot().b };
+    expect(w.hls.loadLevel).toBe(TOP);
 
-    w.tick(GEAR_STEP_MS);
+    w.feed(150, { activeS: 700 }); // 30 s and more pass with no timeupdate
+    w.loaded(TOP);
+
+    expect(w.hls.loadLevel).toBe(0);
+  });
+
+  it('does not search at a landing inside the 5 s: 4,999 ms no, 5 s yes', () => {
+    const w = world();
+    const read = vi.spyOn(w.memory.supply, 'read');
+    w.feed(20000);
     w.driver.step();
+    expect(read).toHaveBeenCalledTimes(1);
 
-    expect({ a: w.driver.snapshot().a, b: w.driver.snapshot().b }).toEqual(pair);
+    w.tick(GEAR_STEP_MS - 1);
+    w.loaded(TOP);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    w.tick(1);
+    w.loaded(TOP);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('searches at the first landing when no step has run yet', () => {
+    const w = world();
+    const read = vi.spyOn(w.memory.supply, 'read');
+    w.feed(20000);
+
+    w.loaded(0);
+
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(w.hls.loadLevel).toBe(TOP);
   });
 });
 
@@ -556,13 +787,14 @@ describe('the depth hls.js lowers', () => {
     expect(train.hls.loadLevel).toBe(TOP);
 
     // At 100 s: E' = 70 under K' 90: nothing is usable. The safety net is G4a2's; the rung stands.
-    const dry = world({ onTrain: true });
+    const dry = world({ onTrain: true, first: TOP });
     cut(dry, 100);
     dry.feed(20000);
     dry.driver.step();
-    expect(dry.hls.loadLevel).toBe(0);
-    dry.loaded(0);
-    expect(dry.hls.loadLevel).toBe(0);
+    expect(dry.hls.loadLevel).toBe(TOP);
+    dry.loaded(TOP);
+    expect(dry.hls.loadLevel).toBe(TOP);
+    expect(dry.hls.levelWrites).toHaveLength(1); // the manifest's, and no other
   });
 });
 

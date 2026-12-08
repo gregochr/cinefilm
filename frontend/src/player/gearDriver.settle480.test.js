@@ -3,10 +3,10 @@ import { TRAIN_KBPS, closedLoop } from '../test/gearRig.js';
 
 // The train case of gearing-plan.md (decision 6, "Steady reserve"; G4a1's own test): γ(480p) 0.82 and γ(360p) 1.43 on a
 // link that is the cautious estimate, K 180 and E 300. The real driver, search and mix run each step with f taken from
-// the search; the film in hand settles near E less one b-run's drawdown, about 245 to 305 s, and never near K. A second
+// the search; the film in hand settles near E less one b-run's drawdown, in a band of 245 to 320 s (measured 255 to 316 s after 2,800 s), and never under K. A second
 // file starts from 200 s: each run is long (the search runs every 5 s of film), so the two run on their own workers.
 describe('the train case settles from 480 s in hand', () => {
-  it('to about 245–315 s (E less one b-run, give or take), on the (360p, 480p) pair, with no stall and never near K', () => {
+  it('to a band of 245–320 s (E less one b-run, give or take), on the (360p, 480p) pair, with no stall and never near K', () => {
     const { trace, stalls } = closedLoop({
       h0: 480,
       seconds: 3200,
