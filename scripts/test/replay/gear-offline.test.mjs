@@ -239,12 +239,24 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     const rows = offlineGear(readSegments(fileOf(steady(6000, 60))), { holdS: 120, filmLeftS: 900 });
     const fetched = rows.flatMap((r) => Object.values(r.played)).reduce((a, b) => a + b, 0);
     assert.ok(Math.abs(fetched + 120 - 900) < 1e-6, String(fetched));
+    // fetching stops at the depth (480 s) and a fragment may carry h past it by less than one: the minutes' ends read
+    // 260, 420, then the depth while the film is fetched (480 s ahead of the playhead), then it falls to the film's end
+    assert.deepEqual(rows.map((r) => Math.round(r.hS)), [260, 420, 480, 480, 480, 480, 480, 420, 360]);
+    assert.ok(Math.max(...rows.map((r) => r.hS)) >= 480 && Math.max(...rows.map((r) => r.hS)) < 484);
     // each full minute: h at its start + what it fetched - h at its end + the seconds it stood still = the 60 s it lasted
     rows.slice(0, -1).forEach((row, i) => {
       const start = i === 0 ? 120 : rows[i - 1].hS;
       const minuteFetched = Object.values(row.played).reduce((a, b) => a + b, 0);
       assert.ok(Math.abs(start + minuteFetched - row.hS + row.stalledS - 60) < 1e-6, `minute ${i}`);
     });
+  });
+
+  test('a hold longer than the film is the film: nothing is fetched and h is 0 at the end', () => {
+    const rows = offlineGear(readSegments(fileOf(steady(6000, 10))), { holdS: 120, filmLeftS: 60 });
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0].played, {});
+    assert.equal(rows[0].hS, 0);
+    assert.equal(rows[0].stall, false);
   });
 
   test('the plan changes as the end approaches: the end reserve falls away and the mix climbs to 480p alone', () => {

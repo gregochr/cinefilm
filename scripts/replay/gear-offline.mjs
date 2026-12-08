@@ -18,7 +18,9 @@
 // recorded, the ones still running are the supply's in-flight list (a download unfinished at the file's end runs to
 // it), then each rung's estimate, Now and the near term are read (`at`), the slump is advanced (`read`, at the rung
 // last played) and K is `keepS()`. The film in hand h starts at `--hold-s`, grows by the film the played rungs fetch
-// on Now's link (else the estimate's) and falls 1 s a second, capped at the depth; a stall is the buffer running dry before the next fragment lands. The film's length is `--film-left-s`: the run ends when it has been watched, and nothing is fetched past it. The
+// on Now's link (else the estimate's) and falls 1 s a second; fetching stops at the depth, and a fragment may carry h
+// past it by less than one fragment, as in hls.js. A stall is the buffer running dry before the next fragment lands.
+// The film's length is `--film-left-s`: the run ends when it has been watched, and nothing is fetched past it. The
 // ladder is cut at the champagne base (480p) and K is at least 180 s on the train rules, which are on unless `--home`;
 // the band keeps the pair in force in both. Besides the gear's columns, each minute lists Long's and Mid's W and B for
 // each rung from the downloads made at that rung alone.
@@ -128,7 +130,7 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
   const depth = depthPlan({ depthS: DEPTH_S, bankS: null });
   let remaining = attempts;
   let mix = initialMix();
-  let [hS, progressS, watchedS, current, playing] = [holdS, 0, 0, null, rungs[0]];
+  let [hS, progressS, watchedS, current, playing] = [Math.min(holdS, filmLeftS), 0, 0, null, rungs[0]];
   const rows = [];
   let row = null;
   for (let t = first; t <= last + STEP_S * 1000; t += STEP_S * 1000) {
