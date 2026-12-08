@@ -199,7 +199,16 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    holding both rungs: the code handles it, but no planned ladder has it. **A pair moves up only past 1.05 × r(b); it moves down at once,
    with no band,** when its lower rung alone is infeasible.
 
-   G2b adds **R(t)** at r* (film in hand needed at t to stay at or above keep(t) thereafter), **needed** and the pinch.
+   G2b adds **R(t)** at r*, **needed** and the pinch. **R is the film in hand needed at t to hold the keep through every
+   later test point and to reach E at T, with the forced loss left out** (M taken as unbounded), so that a dead
+   stretch and a slow live spell both give "the keep plus what the link costs" (judged relative to M, R would never
+   turn the bank on). Its keep is `keep_R(t) = min(max(45, K), Φ − t)`, with K' in place of K on a depth-cut plan
+   (`evaluateRung` returns the `kS` it used). Over the plan's supply list, on the fluid gain γ of the plan's rung (a
+   pair's mixed rung): `chain(t) = max(keep_R(t), chain(next) + (1 − γ) × (next − t))`, `chain(T) = max(keep_R(T), E)`
+   (E dropped for a floor-test plan); **R = chain + w**, w the plan's one-fragment wall time, added once everywhere (the
+   fluid chain runs about a fragment under the simulation; the margin errs deeper, the safe side for the bank). R(0) may
+   exceed h: that is what needed detects. The chain also has a point where keep_R bends, at t = Φ − max(45, K) (where
+   the film left falls to the keep), besides the supply list's cuts. **The pinch** is the earliest time whose keep or end target sets R(0).
 
 6. **The mix** (`gearMix.js`, pure). Committed runs, sized by f:
    - **A b-run is fixed at `MIN_RUN_S` = 240 s of film**, started only when "b for `MIN_RUN_S`, then a" is feasible.
@@ -234,7 +243,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
 7. **The bank on the gear** (G4b).
    - Armed whenever a stretch is in view, as today. On the train every candidate is a banked rung, so the bank needs
      no search of its own.
-   - **Needed** when R at r* rises above the banked rungs' current hls.js depth (480 s, less after a cut) anywhere in
+   - **Needed** (R as defined in decision 5, forced loss left out) when R at r* rises above the banked rungs' current hls.js depth (480 s, less after a cut) anywhere in
      view; off after 12 steps in a row 60 s under it, as today.
    - **Front need** = R at r* at the next stretch's start.
    - **While the bank is on, `hls.loadLevel` belongs to `holdBankLevelAt`** (and `bankWrongRung`,
