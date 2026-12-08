@@ -259,6 +259,7 @@ export function evaluateRung({
     stall: path.m < 0,
     endS,
     wS,
+    kS,
     fetchedS: sim.fetchedS,
     doneAtS: sim.doneAtS,
   };
@@ -471,63 +472,55 @@ export const NEEDED_OFF_BELOW_S = 60;
 export const NEEDED_QUIET_STEPS = 12;
 
 /**
- * R(t) at the plan's rate r* (decision 7): the film in hand needed at t to stay at or above keep(t) at every test
- * point after it, and to reach E at T. Worked backwards over the plan's supply list on the fluid gain γ of the plan's
- * rung (the pair's mixed rung for a pair): `R(t) = max(keep(t), R(next) + (1 − γ) × (next − t))`, R at T being
- * `max(keep(T), E)` (E left out for a floor-test plan, as in `evaluateRung`). Not capped at the depth: R above it is
- * what the bank is for. `plan` is `pickRung`'s plan, `ladder` its ladder and `kS` the keep it was judged on. Returns
- * `{ at(t), points, maxS, nowS, pinchS }`: `points` `[{ tS, rS }]` at the list's cuts, `maxS` the largest R in view,
- * `nowS` R(0), and `pinchS` the time of the test point whose keep (or the end) sets R(0): the pinch.
+ * R(t) at the plan's rate r* (decisions 5 and 7): the film in hand needed at t to hold the keep through every later
+ * test point and to reach E at T, **with the forced loss left out** (M taken as unbounded, so a dead stretch and a
+ * slow live spell both give "the keep plus what the link costs"): `keep_R(t) = min(max(45, K), Φ − t)`, K being the
+ * keep the plan was judged on (`plan.evaluation.kS`, K' for a depth-cut plan). Worked backwards over the plan's supply
+ * list on the fluid gain γ of the plan's rung (the pair's mixed rung for a pair):
+ * `chain(t) = max(keep_R(t), chain(next) + (1 − γ) × (next − t))`, `chain(T) = max(keep_R(T), E)` (E left out for a
+ * floor-test plan, as in `evaluateRung`), and **R = chain + w**, one fragment's wall time (the plan's own) added once
+ * everywhere: the fluid chain runs up to about a fragment under the simulation, and the margin errs deeper. Not
+ * capped at the depth, and it may exceed h: that is what "needed" detects. Returns `{ at(t), points, maxS, nowS,
+ * pinchS }`: `points` `[{ tS, rS }]` at the list's cuts, `maxS` the largest R in view, `nowS` R(0), and `pinchS` the
+ * earliest time whose keep or end target sets R(0): the pinch.
  */
-export function requiredCurve({ plan, ladder, hS, kS, filmLeftS, horizonS }) {
+export function requiredCurve({ plan, ladder, filmLeftS, horizonS }) {
   if (horizonS <= 0) return { at: () => 0, points: [], maxS: 0, nowS: 0, pinchS: 0 };
   const paired = plan.b != null && plan.f > 0;
   const { rung, supply } = paired
     ? pairInputs(ladder[plan.a], ladder[plan.b], plan.f)
     : ladder[plan.a];
-  const [lowest] = ladder;
-  const path = lowestPath(
-    simulate({
-      rung: lowest.rung,
-      depth: lowest.depth,
-      supply: lowest.supply,
-      hS,
-      filmLeftS,
-      horizonS,
-    }),
-    hS,
-  );
-  const { wS, endS } = plan.evaluation;
-  const keepOf = (tS) => keepAt({ mS: path.at(tS), wS, kS, filmLeftS, tS });
+  const { wS, endS, kS } = plan.evaluation;
+  const keepOf = (tS) => Math.min(Math.max(KEEP_FLOOR_S, kS), filmLeftS - tS);
   const finalS = Math.max(keepOf(horizonS), plan.floorTest ? 0 : endS);
   const cuts = [...new Set([0, horizonS, ...supply.flatMap((s) => [s.fromS, s.toS])])]
     .filter((t) => Number.isFinite(t) && t >= 0 && t <= horizonS)
     .sort((x, y) => x - y);
   const linkAt = (t) => supply.find((s) => t < s.toS) ?? supply.at(-1);
-  let rS = finalS;
+  let chainS = finalS;
   let pinchS = horizonS;
   const segments = [];
-  const points = [{ tS: horizonS, rS }];
+  const points = [{ tS: horizonS, rS: chainS + wS }];
   for (let i = cuts.length - 1; i >= 1; i--) {
     const [fromS, toS] = [cuts[i - 1], cuts[i]];
     const gain = filmGain(linkAt((fromS + toS) / 2), rung);
-    segments.push({ fromS, toS, gain, rEndS: rS });
-    const carryS = rS + (1 - gain) * (toS - fromS);
+    segments.push({ fromS, toS, gain, endChainS: chainS });
+    const carryS = chainS + (1 - gain) * (toS - fromS);
     const keepS = keepOf(fromS);
     if (keepS >= carryS) {
-      rS = keepS;
+      chainS = keepS;
       pinchS = fromS;
     } else {
-      rS = carryS;
+      chainS = carryS;
     }
-    points.unshift({ tS: fromS, rS });
+    points.unshift({ tS: fromS, rS: chainS + wS });
   }
   const at = (t) => {
     const tS = Math.min(Math.max(t, 0), horizonS);
     const seg = segments.find((s) => s.fromS <= tS && tS <= s.toS);
-    return Math.max(keepOf(tS), seg.rEndS + (1 - seg.gain) * (seg.toS - tS));
+    return wS + Math.max(keepOf(tS), seg.endChainS + (1 - seg.gain) * (seg.toS - tS));
   };
-  return { at, points, maxS: Math.max(...points.map((p) => p.rS)), nowS: rS, pinchS };
+  return { at, points, maxS: Math.max(...points.map((p) => p.rS)), nowS: chainS + wS, pinchS };
 }
 
 /**
