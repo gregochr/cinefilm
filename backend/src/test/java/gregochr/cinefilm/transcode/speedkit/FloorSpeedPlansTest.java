@@ -218,7 +218,7 @@ class FloorSpeedPlansTest {
         assertThat(seek.get("run").asText()).isEqualTo("F1-today-seek25");
         assertThat(seek.get("seekPercent").asInt()).isEqualTo(25);
         assertThat(seek.get("startSegment").asInt()).isEqualTo(2);
-        assertThat(root.get("runs").get(runs.size() - 2).get("gate").asBoolean()).isFalse();
+        assertThat(root.get("runs").get(runs.size() - 1).get("gate").asBoolean()).isFalse();
 
         assertThat(Files.readAllLines(dir.resolve("runs.txt"))).isEqualTo(names(runs));
         for (Run run : runs) {
