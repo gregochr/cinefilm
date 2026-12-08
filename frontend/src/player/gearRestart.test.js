@@ -222,6 +222,31 @@ describe('simulate: how the charges set the send of the fetches after them', () 
     expect(times[0]).toBe(561);
   });
 
+  it('a charged start is a send at 0 even when the request age is old and no start fragment follows', () => {
+    // Charged 0..20 (send 0), the fetch begins at 20; the span 21..300 ends 300 s after 0: no charge, it lands at 301.
+    // Were the send the age's (600 s before 0), 900 s would charge it (321).
+    expect(landed({ ...ex, chargeS: 20, lastRequestAgeS: 600, supply: dead(21, 300) })[0]).toBe(
+      301,
+    );
+  });
+
+  it("a start's fragment begun in a span is not a send: the age counts to the span's end", () => {
+    // Age 340 and a span 0..200: the start's fragment begins in it, so idle is 340 + 200 = 540 at its end: charged
+    // 200..220, the fragment ends at 222 and the first landing is 224. Taken for a send at 0, it would not charge (204).
+    expect(landed({ ...ex, startWallS: 2, lastRequestAgeS: 340, supply: dead(0, 200) })[0]).toBe(
+      224,
+    );
+  });
+
+  it('a first restart due at 0 film is not paid twice when chargeS pays it', () => {
+    const due = { ...ex, firstRestartFilmS: 0, restartEveryFilmS: 180 };
+    expect(landed({ ...due, chargeS: 20 })[0]).toBe(22);
+    // The charge is chargeS whatever restartS is, and restartS only when chargeS is 0.
+    expect(landed({ ...due, chargeS: 20, restartS: 30 })[0]).toBe(22);
+    expect(landed({ ...due, chargeS: 30, restartS: 20 })[0]).toBe(32);
+    expect(landed({ ...due, restartS: 30 })[0]).toBe(32);
+  });
+
   it('one fetch across two spans: the charge at the first end is the send for the second', () => {
     // The fetch begins at 0 (send 0); the span 1..540 ends 540 s after it: charged, it resumes at 560 with 1 s left and
     // lands at 561, exactly where the span 561..900 begins. The next fetch begins in it: its idle is 900 - 540 = 360 s,
