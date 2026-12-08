@@ -398,7 +398,9 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    0.1, 0.42, 0.8; the train case's drawdown: from h 300 at the balance share, one b-run takes h to 247 and the a-run returns it to 300 (open loop); settling is G4a1's test, with f from the search each step; the b-run exactly `MIN_RUN_S`; the a-run length
    and one fragment before; a fall to a fifth cutting a b-run at the next fragment; the lower rung of a floor pair left
    when its upper rung passes the floor test (360p, or 352p after the chain steps down); pair changes.
-7. **G4a1, the gear in the engine, bank off** (`hlsjsEngine.js`, `useStream.js`): the level and cap writes, the
+7. **G4a1, the gear in the engine, bank off** (`hlsjsEngine.js`, `useStream.js`; built as two PRs: G4a1-i, the driver
+   and the memory, `gearDriver.js` and `gearMemory.js`, nothing wired; G4a1-ii, the wiring). `levelRule` is a new
+   `startHlsJs` option (default `'caps'`), added by G4a1-ii: the engine had no such switch before. The level and cap writes, the
    step, `fetched`, the marks, the first 20 s, `onTrain`, the depth watch and write-back, the playback-scoped memory.
    ~180: **630–720**. Tests: each write moment, never in `LEVEL_SWITCHING`; mechanism D (back to 480p at the next
    feasible run); a bounce leaving `fetched` alone; the write-back at 600 s not 599, also after a tracker cut; **the

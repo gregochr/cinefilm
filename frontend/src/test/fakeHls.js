@@ -12,6 +12,7 @@ export class FakeHls {
     MANIFEST_PARSED: 'hlsManifestParsed',
     LEVEL_SWITCHING: 'hlsLevelSwitching',
     LEVEL_SWITCHED: 'hlsLevelSwitched',
+    LEVEL_LOADED: 'hlsLevelLoaded',
     FRAG_LOADING: 'hlsFragLoading',
     FRAG_LOAD_EMERGENCY_ABORTED: 'hlsFragLoadEmergencyAborted',
     FRAG_LOADED: 'hlsFragLoaded',

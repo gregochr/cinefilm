@@ -17,6 +17,7 @@ describe('the gear’s memory', () => {
 
     expect(memory.onTrain).toBe(false);
     expect(memory.train).toEqual({ fromList: false });
+    expect(memory.known).toEqual([]);
     expect(memory.supply.keepS()).toBe(90);
     expect(memory.inFlight()).toEqual([]);
   });
@@ -38,6 +39,7 @@ describe('the gear’s memory', () => {
     memory.supply.record(attempt({ endMs: 15_000 }));
     memory.supply.record(attempt({ startMs: 10_000, endMs: 20_000, waitS: 1, transferS: 9 }));
     memory.train = { fromList: true };
+    memory.known = [{ startMs: 1, endMs: 2 }];
     memory.supply.setTrain(true);
     expect(memory.supply.at({ deltaS: 4, rateKbps: 1000 }).usable).toBe(true);
     expect(memory.supply.keepS()).toBe(180);
@@ -46,6 +48,7 @@ describe('the gear’s memory', () => {
 
     expect(memory.supply.at({ deltaS: 4, rateKbps: 1000 }).usable).toBe(false);
     expect(memory.train).toEqual({ fromList: false });
+    expect(memory.known).toEqual([]);
     expect(memory.supply.keepS()).toBe(90);
   });
 
