@@ -193,3 +193,28 @@ export function evaluateWith(inputs, cutS, over = {}) {
 
 /** The least film in hand over an evaluation's test points. */
 export const leastP = (evaluation) => Math.min(...evaluation.points.map((pt) => pt.pS));
+
+/** Example C: a hotel (720p at 2,840 kbit/s, D 256, the pair (720p, 1080p) above 480p), K 90, a full 480p buffer. */
+export const C_RUNGS = [
+  rung('240p', 324),
+  rung('480p', 1220),
+  rung('720p', 2840, 256),
+  rung('1080p', 5000, 130),
+];
+export const C_ESTIMATE = { waitS: 0.5, kbps: 4800 };
+export const exampleC = (over = {}) =>
+  exampleA({
+    ladder: ladderOf({ rungs: C_RUNGS, estimate: C_ESTIMATE, kS: 90 }),
+    cStar: 2,
+    champagneIndex: 1,
+    banked: [...frags([[0, 476, 1]]), { start: 476, end: 478, level: 1 }],
+    bufferedEndS: 478,
+    bankedEndS: 478,
+    lastStartS: 474,
+    requests: [],
+    windowAgeS: 30,
+    kS: 90,
+    capped: false,
+    aboveBaseAllowed: true,
+    ...over,
+  });

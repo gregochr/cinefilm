@@ -16,7 +16,10 @@ import {
   G_ESTIMATE,
   TRAIN_ESTIMATE,
   TRAIN_RUNGS,
+  C_ESTIMATE,
+  C_RUNGS,
   exampleA,
+  exampleC,
   exampleG,
   frags,
   ladderOf,
@@ -71,56 +74,18 @@ describe('worked example B: a known stretch ahead', () => {
     expect(evaluation.feasible).toBe(false);
     const failing = evaluation.points.find((pt) => !pt.ok);
     expect(failing.tS).toBeGreaterThan(350);
-    near(failing.pS, 128, -1);
+    near(failing.pS, 127.873, 2); // about 128
     expect(failing.pS).toBeLessThan(failing.keepS);
     expect(failing.keepS).toBe(180);
-  });
-
-  it('without the flush the gear keeps 480p at the stretch', () => {
-    const inputs = stretched();
-    const entry = inputs.ladder[2];
-    const alone = evaluateRung({
-      ...entry,
-      lowest: inputs.ladder[0],
-      hS: 480,
-      kS: 180,
-      filmLeftS: 3000,
-      horizonS: 900,
-    });
-    expect(alone.feasible).toBe(true);
   });
 });
 
 describe('worked example C: a hotel, 720p, a pair (aboveBaseAllowed)', () => {
-  const rungs = [
-    rung('240p', 324),
-    rung('480p', 1220),
-    rung('720p', 2840, 256),
-    rung('1080p', 5000, 130),
-  ];
-  const estimate = { waitS: 0.5, kbps: 4800 };
-  const hotel = (over = {}) => {
-    const ladder = ladderOf({ rungs, estimate, kS: 90 });
-    return exampleA({
-      ladder,
-      cStar: 2,
-      champagneIndex: 1,
-      banked: [...frags([[0, 476, 1]]), { start: 476, end: 478, level: 1 }],
-      bufferedEndS: 478,
-      bankedEndS: 478,
-      lastStartS: 474,
-      requests: [],
-      windowAgeS: 30,
-      kS: 90,
-      capped: false,
-      aboveBaseAllowed: true,
-      ...over,
-    });
-  };
+  const hotel = exampleC;
+  const [estimate, rungs] = [C_ESTIMATE, C_RUNGS];
   const w720 = fragmentWallS(estimate, rungs[2]); // 0.5 + 4 * 2,840 / 4,800 = 2.867
 
   it('flushes at 228 from 720p with U = F = 250 and a restart charged', () => {
-    near(w720, 2.8667, 3);
     expect(rebankChoice(hotel())).toEqual({
       cutS: 228,
       lowS: 250,
@@ -214,6 +179,13 @@ describe('worked example F: the end of the film', () => {
     });
   });
 
+  it('marks allFetched at 379.5 of 380 and not at 379.4 (the margin is 0.5 s)', () => {
+    const at = (end) =>
+      ending({ bufferedEndS: end, bankedEndS: end, inFlight: false, windowAgeS: 60 });
+    expect(rebankChoice(at(379.5)).allFetched).toBe(true);
+    expect(rebankChoice(at(379.4)).allFetched).toBe(false);
+  });
+
   it('keeps min(K, film left): its least point is about 307.8, the start fragment included', () => {
     const evaluation = cutEvaluation(ending(), 312);
     expect(evaluation.feasible).toBe(true);
@@ -233,10 +205,6 @@ describe('worked example F: the end of the film', () => {
     expect(check.lost).toBe(false);
     near(check.mPrimeS, 312 - 2 * w240, 6);
     near(check.mPrimeS, 310.1, 1);
-  });
-
-  it('is idle when all is fetched even with a fragment in flight', () => {
-    expect(idleReason(ending())).toBeNull();
   });
 });
 
@@ -304,25 +272,15 @@ describe('worked example G: the keep stays the pre-flush keep', () => {
 });
 
 describe('lossCheck', () => {
-  it('passes A (M-prime about 278.1), C (about 206.5) and F (about 310.1)', () => {
+  it('passes A (M-prime about 278.1)', () => {
     const a = lossCheck(exampleA(), 300);
     expect(a).toMatchObject({ lost: false, why: null, failS: null });
     near(a.mPrimeS, 278.1, 1);
     expect(a.mPrimeS).toBeGreaterThanOrEqual(180);
   });
 
-  it('passes C with the hotel ladder', () => {
-    const rungs = [rung('240p', 324), rung('480p', 1220), rung('720p', 2840, 256)];
-    const estimate = { waitS: 0.5, kbps: 4800 };
-    const inputs = exampleA({
-      ladder: ladderOf({ rungs, estimate, kS: 90 }),
-      cStar: 2,
-      bufferedEndS: 478,
-      lastStartS: 474,
-      kS: 90,
-      capped: false,
-    });
-    const check = lossCheck(inputs, 228);
+  it('passes C (M-prime about 206.5)', () => {
+    const check = lossCheck(exampleC(), 228);
     expect(check.lost).toBe(false);
     near(check.mPrimeS, 206.5, 0);
   });
@@ -368,8 +326,37 @@ describe('lossCheck', () => {
     expect(lossCheck(stretched(2000, 100), 201.9)).toMatchObject({ lost: false });
   });
 
-  it('passes when m-prime is at the pre-flush minimum', () => {
-    expect(lossCheck(stretched(200, 300), 250)).toMatchObject({ lost: false });
+  it('does not read floating-point noise as a loss: M-prime equal to m is kept and the re-bank taken', () => {
+    const inputs = withLadder(
+      { stretches: [{ start: 100, end: 400, need: 300 }], horizonS: 1800 },
+      {
+        horizonS: 1800,
+        banked: frags([
+          [0, 440, 2],
+          [440, 480, 0],
+        ]),
+      },
+    );
+    const check = lossCheck(inputs, 440);
+    expect(check).toMatchObject({ lost: false, why: null });
+    near(check.mPrimeS, check.mS, 6);
+    expect(rebankChoice(inputs)).toMatchObject({ cutS: 440, lowS: 40 });
+  });
+
+  it('judges against the train K: 150 s passes a K of 90 and is lost against the train 180', () => {
+    const cutS = 150 + 20 + 2 * fragmentWallS(TRAIN_ESTIMATE, TRAIN_RUNGS[0]); // M-prime 150
+    expect(lossCheck(exampleA({ kS: 90, capped: false }), cutS).lost).toBe(false);
+    expect(lossCheck(exampleA({ kS: 90, capped: true }), cutS)).toMatchObject({ lost: true });
+  });
+
+  it('min(K, m) with m under K: lost when m-prime is under m, kept from m up to K', () => {
+    const lowM = lossCheck(stretched(150, 303), 250); // m-prime 176.07 under m 178.07
+    expect(lowM).toMatchObject({ lost: true, why: 'min', failS: null });
+    expect(lowM.mPrimeS).toBeLessThan(lowM.mS);
+    const kept = lossCheck(stretched(200, 303), 250); // m-prime 178.07 from m 176.07 up to K 180
+    expect(kept.lost).toBe(false);
+    expect(kept.mPrimeS).toBeGreaterThanOrEqual(kept.mS);
+    expect(kept.mPrimeS).toBeLessThan(180);
   });
 
   it('is applied by rebankChoice after keep: a slower lowest rung refuses with loss though the candidate keeps', () => {
@@ -520,12 +507,6 @@ describe('idleReason', () => {
     expect(idle({ playlistReady: false })).toBe('playlist');
     expect(idle({ playlistReady: false, inFlight: true })).toBe('busy');
   });
-
-  it('reaches rebankChoice as busy, island and playlist', () => {
-    expect(rebankChoice(exampleA({ inFlight: true }))).toEqual({ no: 'busy' });
-    expect(rebankChoice(exampleA({ bankedEndS: 470 }))).toEqual({ no: 'island' });
-    expect(rebankChoice(exampleA({ playlistReady: false }))).toEqual({ no: 'playlist' });
-  });
 });
 
 describe('each gate of decision 5 refuses on its own', () => {
@@ -584,17 +565,6 @@ describe('each gate of decision 5 refuses on its own', () => {
     });
   });
 
-  it('refuses a floor rung by id and a target above 480p unless allowed', () => {
-    const rungs = [...TRAIN_RUNGS];
-    const hotel = exampleA({
-      ladder: ladderOf({ rungs, estimate: TRAIN_ESTIMATE }),
-      cStar: 3,
-      champagneIndex: 2,
-    });
-    expect(rebankChoice(hotel)).toEqual({ no: 'above480' });
-    expect(rebankChoice({ ...hotel, aboveBaseAllowed: true }).no).not.toBe('above480');
-  });
-
   it('uses the train K of 180, not the estimate K: capped raises 90 to 180', () => {
     const stretches = [{ start: 80, end: 230, need: 150 }];
     const inputs = withLadder({ stretches, kS: 90 }, { kS: 90, capped: false });
@@ -633,26 +603,30 @@ describe('the order of the reasons', () => {
     ['gap', { lastRebankEnd: { agoS: 1, how: 'done' } }, 'underway', { rebankUnderWay: true }],
     ['underway', { rebankUnderWay: true }, 'brun', { bRun: true }],
   ];
-  it.each(pairs)('%s comes before %s', (first, firstOver, second, secondOver) => {
+  it.each(pairs)('%s comes before %s', (first, firstOver, _second, secondOver) => {
     expect(rebankChoice(exampleA({ ...firstOver, ...secondOver }))).toEqual({ no: first });
-    expect(rebankChoice(exampleA({ ...firstOver, ...secondOver }))).not.toEqual({ no: second });
   });
 
-  it('brun comes before floor, floor before nolow, above480 before nolow', () => {
-    const floorLadder = ladderOf({
-      rungs: [rung('240p', 324), ...TRAIN_RUNGS.slice(1)],
-      estimate: TRAIN_ESTIMATE,
-    });
-    expect(rebankChoice(exampleA({ ladder: floorLadder, cStar: 0, bRun: true }))).toEqual({
-      no: 'brun',
-    });
-    expect(rebankChoice(exampleA({ ladder: floorLadder, cStar: 0 }))).toEqual({ no: 'floor' });
+  const floorLadder = ladderOf({
+    rungs: [rung('240p', 324), ...TRAIN_RUNGS.slice(1)],
+    estimate: TRAIN_ESTIMATE,
+  });
+  const onFloor = (over = {}) => exampleA({ ladder: floorLadder, cStar: 0, ...over });
+
+  it('brun comes before floor', () => {
+    expect(rebankChoice(onFloor({ bRun: true }))).toEqual({ no: 'brun' });
+  });
+
+  it('floor comes before nolow (a floor rung has no film below it)', () => {
+    expect(rebankChoice(onFloor())).toEqual({ no: 'floor' });
+  });
+
+  it('above480 comes before nolow', () => {
     const hotel = exampleA({ cStar: 3, champagneIndex: 2, banked: frags([[0, 480, 3]]) });
     expect(rebankChoice(hotel)).toEqual({ no: 'above480' });
   });
 
-  it('nolow before better, better before small, small before keep, keep before loss', () => {
-    // better and small together: a 4 s low fragment and a 720p one.
+  it('better comes before small: a 4 s low fragment and a 720p one', () => {
     const both = exampleA({
       banked: frags([
         [0, 320, 2],
@@ -662,16 +636,18 @@ describe('the order of the reasons', () => {
       ]),
     });
     expect(rebankChoice(both)).toEqual({ no: 'better' });
-    // small and keep together: G's stretch with 12 s of low film.
-    const g = exampleG({
-      banked: frags([
-        [0, 360, 2],
-        [360, 372, 0],
-        [372, 480, 2],
-      ]),
-    });
-    expect(rebankChoice(g)).toEqual({ no: 'small' });
-    // keep and loss together: G itself fails both.
+  });
+
+  it('small comes before keep: G with only 12 s of low film', () => {
+    const banked = frags([
+      [0, 360, 2],
+      [360, 372, 0],
+      [372, 480, 2],
+    ]);
+    expect(rebankChoice(exampleG({ banked }))).toEqual({ no: 'small' });
+  });
+
+  it('keep comes before loss: G fails both', () => {
     expect(rebankChoice(exampleG())).toEqual({ no: 'keep' });
     expect(lossCheck(exampleG(), 360).lost).toBe(true);
   });

@@ -526,4 +526,25 @@ describe('evaluateRung: the options', () => {
       expect(s.points.at(-1).pS).toBe(480);
     });
   });
+
+  it('reads the lowest path at a point time within rounding noise of a step, not the step before', () => {
+    // The lowest path dips at 10 + 1e-10; the candidate's landing is at 10. Read at 10 exactly, the keep would still
+    // be the one from before the dip.
+    const lowSim = { points: [{ tS: 10 + 1e-10, pS: 20 }] };
+    const out = evaluateRung({
+      rung: F,
+      depth: depthPlan(F),
+      supply: FLAT(2000),
+      estimate: { waitS: 0, kbps: 2000 },
+      lowest: { rung: F },
+      lowSim,
+      hS: 300,
+      keepFromHS: 300,
+      kS: 100,
+      filmLeftS: 100000,
+      horizonS: 20,
+    });
+    const point = out.points.find((pt) => pt.tS === 10);
+    near(point.keepS, 20 - fragmentWallS({ waitS: 0, kbps: 2000 }, F)); // M 20 less w 2, not K 100
+  });
 });

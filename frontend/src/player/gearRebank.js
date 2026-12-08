@@ -8,6 +8,7 @@ import {
   END_DEPTH_MARGIN_S,
   END_MAX_S,
   FLOOR_IDS,
+  TIME_EPS_S,
   evaluateRung,
   fragmentWallS,
   keepAt,
@@ -51,6 +52,10 @@ const EPS = 1e-9;
  */
 export const cutFloorS = (entry) => Math.min(END_MAX_S, entry.depth.at(0) - END_DEPTH_MARGIN_S);
 
+/** All the film is fetched: the buffered end is within `ALL_FETCHED_S` of the film's end. */
+const isAllFetched = ({ bufferedEndS, playheadS, filmLeftS }) =>
+  bufferedEndS - playheadS >= filmLeftS - ALL_FETCHED_S;
+
 /**
  * Why hls.js is not idle (decision 1, "Terms"), or null when it is: `'busy'` (a fragment is in flight, or a request of
  * the last `REBANK_IDLE_S` began with less than `D - δ - w` ahead, or the window is younger than that; all fetched
@@ -70,7 +75,7 @@ export function idleReason({
   islandToleranceS = HOLE_S,
   playlistReady,
 }) {
-  const allFetched = bufferedEndS - playheadS >= filmLeftS - ALL_FETCHED_S;
+  const allFetched = isAllFetched({ bufferedEndS, playheadS, filmLeftS });
   const toppingUp =
     !inFlight &&
     windowAgeS >= REBANK_IDLE_S &&
@@ -131,12 +136,13 @@ export function restartSchedule({
   const deltaS = ladder[cStar].rung.deltaS;
   const charged =
     cutS < lastStartS + deltaS - SERVER_BEHIND_S || lastRequestAgeS >= REBANK_EXPIRY_S;
+  const firstRestartFilmS = charged
+    ? REBANK_RESTART_EVERY_FILM_S
+    : Math.max(0, Math.min(lastStartS, bufferedEndS) - cutS);
   return {
     restartS: REBANK_RESTART_S,
-    chargeS: charged ? REBANK_RESTART_S : 0,
-    firstRestartFilmS: charged
-      ? REBANK_RESTART_EVERY_FILM_S
-      : Math.max(0, Math.min(lastStartS, bufferedEndS) - cutS),
+    chargeS: charged || firstRestartFilmS <= 0 ? REBANK_RESTART_S : 0,
+    firstRestartFilmS,
     restartEveryFilmS: REBANK_RESTART_EVERY_FILM_S,
     expiryS: REBANK_EXPIRY_S,
     lastRequestAgeS,
@@ -194,7 +200,7 @@ export function lossCheck(inputs, cutS) {
   const failed = simPrime.points.find(
     (pt) =>
       pathPrime.at(pt.tS) + EPS <
-      keepAt({ mS: pathH.at(pt.tS), wS, kS: keepKS, filmLeftS, tS: pt.tS }),
+      keepAt({ mS: pathH.at(pt.tS + TIME_EPS_S), wS, kS: keepKS, filmLeftS, tS: pt.tS }),
   );
   const result = { mPrimeS: pathPrime.m, mS: pathH.m, failS: failed ? failed.tS : null };
   if (failed) return { ...result, lost: true, why: 'path' };
@@ -204,7 +210,7 @@ export function lossCheck(inputs, cutS) {
 
 /**
  * The re-bank's decision (decision 5): `{ cutS, lowS, flushS, chargeS, allFetched }` (`cutS` the film second the flush
- * starts at, `lowS` U, `flushS` F, `chargeS` the restart paid at the start, `allFetched` an end-of-film re-bank), or
+ * starts at, `lowS` U, `flushS` F, `chargeS` the restart charge paid at the cut's start (20 for a charged cut or an uncharged one restarting at once, else 0), `allFetched` an end-of-film re-bank), or
  * `{ no }`, the first reason in this order: `'notAuto'`, `'levelRule'`, `'rebankRule'`; `'busy'`, `'island'`,
  * `'playlist'` (idle); `'bank'` (the film bank `on`, `turningOff` or `releasing`), `'needed'`; `'net'`, `'settle'`;
  * `'estimate'`, `'evidence'`; `'slump'`, `'nearTerm'`, `'depthCut'`; `'gap'`; `'underway'`, `'brun'`; `'floor'` (c* a
@@ -252,7 +258,7 @@ export function rebankChoice(inputs) {
     lowS: cut.lowS,
     flushS: inputs.bufferedEndS - cut.cutS,
     chargeS: restartSchedule({ ...inputs, cutS: cut.cutS }).chargeS,
-    allFetched: inputs.bufferedEndS - inputs.playheadS >= inputs.filmLeftS - ALL_FETCHED_S,
+    allFetched: isAllFetched(inputs),
   };
 }
 
