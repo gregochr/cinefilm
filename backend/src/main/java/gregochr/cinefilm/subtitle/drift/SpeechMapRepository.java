@@ -28,7 +28,7 @@ public interface SpeechMapRepository extends JpaRepository<SpeechMap, Long> {
 
     /**
      * The present original files, of editions that have a forced subtitle downloaded from OpenSubtitles, that have no
-     * current map for the model: the file with the newest download first, then by id.
+     * current map for the model: the file with the newest download first (a download with no time last), then by id.
      */
     @Query("select new gregochr.cinefilm.subtitle.drift.SpeechMapRepository$DueFile(m.id, m.path, m.sizeBytes) "
         + "from SubtitleSidecar s, MediaFile d, MediaFile m "
@@ -39,6 +39,6 @@ public interface SpeechMapRepository extends JpaRepository<SpeechMap, Long> {
         + "and m.presence = gregochr.cinefilm.film.Presence.PRESENT and m.sizeBytes is not null "
         + "and not exists (select 1 from SpeechMap p where p.mediaFileId = m.id and p.model = :model "
         + "and p.sourceSize = m.sizeBytes) "
-        + "group by m.id, m.path, m.sizeBytes order by max(s.downloadedAt) desc, m.id")
+        + "group by m.id, m.path, m.sizeBytes order by max(s.downloadedAt) desc nulls last, m.id")
     List<DueFile> findDue(String model);
 }
