@@ -32,6 +32,9 @@ const P480 = rungOf('480p', 4, 1000);
 const LADDER = [P240, P360, P480].map((rung) => ({ rung, depth: depthPlan(rung) }));
 const FLAT = (kbps, waitS = 0) => [{ fromS: 0, toS: 1e9, waitS, kbps }];
 const EST = (kbps, waitS = 0) => ({ waitS, kbps });
+// The link as one list and one estimate for every rung, where the case's link does not depend on the rung.
+const pickShared = ({ ladder, supply, estimate, ...rest }) =>
+  pickRung({ ladder: ladder.map((l) => ({ ...l, supply, estimate })), ...rest });
 const BASE = { kS: 90, filmLeftS: 100000, horizonS: 900 };
 
 describe('link figures', () => {
@@ -149,11 +152,10 @@ describe('supplyAhead', () => {
     estimate: EST(3000, 0.5),
     now: null,
     slump: null,
-    rung: P480,
     stretches: [],
     horizonS: 900,
     filmLeftS: 5000,
-    keepS: 180,
+    kS: 180,
   };
   const seg = (fromS, toS, kbps, waitS = 0) => ({ fromS, toS, waitS, kbps });
 
@@ -165,26 +167,28 @@ describe('supplyAhead', () => {
     expect(supplyAhead({ ...ARGS, horizonS: 0 })).toEqual([]);
   });
 
-  it('Now stands for the next 60 s where its gain is under the estimate', () => {
+  it('Now stands for the near term it is given, the estimate after', () => {
     const now = EST(1000, 0.5);
-    expect(supplyAhead({ ...ARGS, now })).toEqual([seg(0, 60, 1000, 0.5), seg(60, 900, 3000, 0.5)]);
+    expect(supplyAhead({ ...ARGS, now, nearTerm: { forS: 60 } })).toEqual([
+      seg(0, 60, 1000, 0.5),
+      seg(60, 900, 3000, 0.5),
+    ]);
   });
 
-  it('Now is not used where its gain is at or above the estimate', () => {
-    expect(supplyAhead({ ...ARGS, now: EST(3000, 0.5) })).toEqual([seg(0, 900, 3000, 0.5)]);
-    expect(supplyAhead({ ...ARGS, now: EST(5000, 0.5) })).toEqual([seg(0, 900, 3000, 0.5)]);
+  it('Now is not used with no near term, whatever its figures', () => {
+    expect(supplyAhead({ ...ARGS, now: EST(1000, 0.5), nearTerm: null })).toEqual([
+      seg(0, 900, 3000, 0.5),
+    ]);
   });
 
-  it('a slump stands for its age, with Now, clamped to 60 to 300 s', () => {
+  it('a slump stands for its remainder, with Now, and over a near term', () => {
     const now = EST(200, 1);
-    const at = (ageS) => supplyAhead({ ...ARGS, now, slump: { ageS } })[0].toS;
-    expect(at(20)).toBe(60);
-    expect(at(150)).toBe(150);
-    expect(at(400)).toBe(300);
+    const out = supplyAhead({ ...ARGS, now, nearTerm: { forS: 60 }, slump: { remainderS: 150 } });
+    expect(out).toEqual([seg(0, 150, 200, 1), seg(150, 900, 3000, 0.5)]);
   });
 
   it('a slump with no bytes in Now is a dead stretch of its remainder', () => {
-    expect(supplyAhead({ ...ARGS, now: EST(0, 0), slump: { ageS: 120 } })).toEqual([
+    expect(supplyAhead({ ...ARGS, now: EST(0, 0), slump: { remainderS: 120 } })).toEqual([
       seg(0, 120, 0, 0),
       seg(120, 900, 3000, 0.5),
     ]);
@@ -232,7 +236,7 @@ describe('supplyAhead', () => {
     const out = supplyAhead({
       ...ARGS,
       now: EST(200, 1),
-      slump: { ageS: 100 },
+      slump: { remainderS: 100 },
       stretches: [{ start: 50, end: 150, need: 0 }],
     });
     expect(out).toEqual([seg(0, 50, 200, 1), seg(50, 150, 0, 0), seg(150, 900, 3000, 0.5)]);
@@ -394,7 +398,7 @@ describe('the worked example (single rungs)', () => {
     filmLeftS: 100000,
     horizonS: 900,
   };
-  const pick = () => pickRung({ ladder, ...common });
+  const pick = () => pickShared({ ladder, ...common });
 
   it('480p alone is affordable', () => {
     expect(pick().evaluations[1]).toMatchObject({ feasible: true, firstFailS: null });
@@ -436,7 +440,7 @@ describe('the closed forms', () => {
     const rung = rungOf('x', 1, rateKbps);
     const low = rungOf('240p', 1, 300);
     const ladder = [low, rung].map((r) => ({ rung: r, depth: depthPlan(r) }));
-    return pickRung({
+    return pickShared({
       ladder,
       supply,
       estimate: EST(3000),
@@ -463,7 +467,7 @@ describe('the closed forms', () => {
       const rung = rungOf('x', 1, rateKbps);
       const low = rungOf('240p', 1, 300);
       const ladder = [low, rung].map((r) => ({ rung: r, depth: depthPlan(r) }));
-      return pickRung({
+      return pickShared({
         ladder,
         supply,
         estimate: EST(3000),
@@ -478,20 +482,125 @@ describe('the closed forms', () => {
   });
 });
 
+describe('the supply and the estimate are read per rung', () => {
+  const fromLink = (rung, estimate, extra) => ({
+    rung,
+    depth: depthPlan(rung),
+    estimate,
+    supply: supplyAhead({
+      estimate,
+      now: null,
+      nearTerm: null,
+      slump: null,
+      stretches: [],
+      horizonS: 900,
+      filmLeftS: 900,
+      kS: 90,
+      ...extra,
+    }),
+  });
+  const COMMON = { hS: 400, kS: 90, filmLeftS: 900, horizonS: 900 };
+
+  it('the near term applies at the rung where Now is under the estimate: 480p on gamma 1.40, not 1.71', () => {
+    // Estimate W 1.0 s, B 3,000; Now W 0.2 s, B 1,500; 4 s fragments. At 240p (500 kbit/s) Now gains 2.61 against
+    // the estimate's 2.40, so it is not used; at 480p (1,000 kbit/s) Now gains 1.40 against 1.71, so it stands 60 s.
+    const estimate = EST(3000, 1);
+    const now = EST(1500, 0.2);
+    const ladder = [
+      fromLink(P240, estimate, { now, nearTerm: null }),
+      fromLink(P480, estimate, { now, nearTerm: { forS: 60 } }),
+    ];
+    expect(filmGain(now, P240)).toBeGreaterThan(filmGain(estimate, P240));
+    expect(filmGain(now, P480)).toBeLessThan(filmGain(estimate, P480));
+    expect(filmGain(ladder[1].supply[0], P480)).toBeCloseTo(1.395, 3);
+    expect(filmGain(ladder[1].supply[1], P480)).toBeCloseTo(1.714, 3);
+    expect(ladder[0].supply).toHaveLength(1);
+    const r = pickRung({ ladder, ...COMMON });
+    // 480p's first fragment lands after 0.2 + 4 x 1000 / 1500 s; the lowest rung's path runs on its own list.
+    expect(r.evaluations[1].points[0].tS).toBeCloseTo(2.8667, 4);
+    expect(r.evaluations[0].points[0].tS).toBeCloseTo(1.6667, 4);
+    expect(r.evaluations[1].wS).toBeCloseTo(1 + 4000 / 3000, 9);
+  });
+
+  describe('Mid is the cautious figure at 240p, Long at 1080p', () => {
+    // Long W 0, B 2,000; Mid W 1.5, B 8,000; 4 s fragments. At 240p (300 kbit/s) Long takes 0.6 s, Mid 1.65 s;
+    // at 1080p (6,000 kbit/s) Long takes 12 s, Mid 4.5 s.
+    const LONG = EST(2000, 0);
+    const MID = EST(8000, 1.5);
+    const R240 = rungOf('240p', 4, 300);
+    const R1080 = rungOf('1080p', 4, 6000);
+    const cautious = (rung) => (fragmentWallS(LONG, rung) >= fragmentWallS(MID, rung) ? LONG : MID);
+
+    it('the figures pick differently at the two rungs', () => {
+      expect(cautious(R240)).toBe(MID);
+      expect(cautious(R1080)).toBe(LONG);
+    });
+
+    it('h 400, K 90, the film ends at T: 1080p on its own estimate (12 s a fragment) fails, on the 240p estimate it would pass', () => {
+      const own = [fromLink(R240, cautious(R240)), fromLink(R1080, cautious(R1080))];
+      const r = pickRung({ ladder: own, ...COMMON });
+      expect(r.evaluations[1].wS).toBe(12);
+      expect(r.evaluations[1].feasible).toBe(false);
+      expect(r.index).toBe(0);
+      // One estimate for every rung (the old behaviour) reads 1080p on 4.5 s a fragment and plays it.
+      const shared = [fromLink(R240, MID), fromLink(R1080, MID)];
+      const old = pickRung({ ladder: shared, ...COMMON });
+      expect(old.evaluations[1].wS).toBe(4.5);
+      expect(old.evaluations[1].feasible).toBe(true);
+      expect(old.index).toBe(1);
+    });
+
+    it('the lowest rung path runs on the lowest rung own list', () => {
+      const slowLow = { ...fromLink(R240, MID), supply: FLAT(300) };
+      const r = pickRung({ ladder: [slowLow, fromLink(R1080, LONG)], ...COMMON });
+      expect(r.evaluations[0].points[0].tS).toBe(4);
+      expect(r.evaluations[1].mS).toBe(396);
+    });
+  });
+});
+
+describe('the closed form for a full player', () => {
+  // S(t) - S(s) >= r x ((t - s) - (D - keep)); at T it binds as (D - E). h 480 = D 480, K 120, T 900, E 300 (the film
+  // goes on past T), 1 s fragments: 4,000 kbit/s to 300 s, dead to 640 s, then 3,000. Taking s = 300:
+  // r* = 3,000 x 260 / ((900 - 300) - (480 - 300)) = 780,000 / 420 = 1,857.1.
+  const supply = [
+    { fromS: 0, toS: 300, waitS: 0, kbps: 4000 },
+    { fromS: 300, toS: 640, waitS: 0, kbps: 0 },
+    { fromS: 640, toS: 1e9, waitS: 0, kbps: 3000 },
+  ];
+  const feasibleAt = (rateKbps) => {
+    const rung = rungOf('x', 1, rateKbps);
+    const low = rungOf('240p', 1, 300);
+    return pickShared({
+      ladder: [low, rung].map((r) => ({ rung: r, depth: depthPlan(r) })),
+      supply,
+      estimate: EST(3000),
+      hS: 480,
+      kS: 120,
+      filmLeftS: 100000,
+      horizonS: 900,
+    }).evaluations[1].feasible;
+  };
+
+  it('a rung at 0.97 r* is feasible and at 1.03 r* is not', () => {
+    expect(feasibleAt(0.97 * (780000 / 420))).toBe(true);
+    expect(feasibleAt(1.03 * (780000 / 420))).toBe(false);
+  });
+});
+
 describe('decision 4 worked cases', () => {
   // Each plan is judged on its own ladder; B sets γ(c) = B / r(c) with W = 0.
-  const pickWith = (o) => pickRung({ ladder: LADDER, estimate: EST(1000), ...BASE, ...o });
+  const pickWith = (o) => pickShared({ ladder: LADDER, estimate: EST(1000), ...BASE, ...o });
 
   it('h 300, K 180, a dead slump 120 s old, then γ(480p) 1.5: 480p, not the net', () => {
     const supply = supplyAhead({
       estimate: EST(1500),
       now: EST(0),
-      slump: { ageS: 120 },
-      rung: P480,
+      slump: { remainderS: 120 },
       stretches: [],
       horizonS: 900,
       filmLeftS: BASE.filmLeftS,
-      keepS: 180,
+      kS: 180,
     });
     const r = pickWith({ supply, estimate: EST(1500), hS: 300, kS: 180 });
     expect(r.index).toBe(2);
@@ -508,12 +617,11 @@ describe('decision 4 worked cases', () => {
     const supply = supplyAhead({
       estimate: EST(1500),
       now: EST(0),
-      slump: { ageS: 150 },
-      rung: P480,
+      slump: { remainderS: 150 },
       stretches: [],
       horizonS: 900,
       filmLeftS: BASE.filmLeftS,
-      keepS: 180,
+      kS: 180,
     });
     const r = pickWith({ supply, estimate: EST(1500), hS: 100, kS: 180 });
     expect(r.index).toBe(0);
@@ -528,11 +636,10 @@ describe('decision 4 worked cases', () => {
       estimate: EST(1500),
       now: null,
       slump: null,
-      rung: P480,
       stretches: [{ start: 30, end: 260, need: 100 }],
       horizonS: 1160,
       filmLeftS: BASE.filmLeftS,
-      keepS: 180,
+      kS: 180,
     });
     const r = pickWith({ supply, estimate: EST(1500), hS: 200, kS: 180, horizonS: 1160 });
     expect(r.index).toBe(0);
@@ -551,7 +658,7 @@ describe('decision 4 worked cases', () => {
     const top = (rateKbps) => rungOf('480p', 4, rateKbps);
     const run = (topRung) => {
       const ladder = [LOW, topRung].map((r) => ({ rung: r, depth: depthPlan(r) }));
-      return pickRung({
+      return pickShared({
         ladder,
         supply: FLAT(1000),
         estimate: EST(1000),
@@ -587,7 +694,7 @@ describe('decision 4 worked cases', () => {
     const LOW = rungOf('240p', 1, 1000);
     const run = (hS, topRung) => {
       const ladder = [LOW, topRung].map((r) => ({ rung: r, depth: depthPlan(r) }));
-      return pickRung({
+      return pickShared({
         ladder,
         supply: FLAT(2000),
         estimate: EST(2000),
@@ -624,7 +731,7 @@ describe('decision 4 worked cases', () => {
 describe('the film end', () => {
   it('15 min before the end, h 480, gamma(480p) 1.2: 480p to the end, E 0, nothing planned past the end', () => {
     const ladder = LADDER;
-    const r = pickRung({
+    const r = pickShared({
       ladder,
       supply: FLAT(1200),
       estimate: EST(1200),
@@ -643,7 +750,7 @@ describe('the film end', () => {
   });
 
   it('with film left past T the same plan is held to E 300', () => {
-    const r = pickRung({
+    const r = pickShared({
       ladder: LADDER,
       supply: FLAT(1200),
       estimate: EST(1200),
@@ -665,14 +772,14 @@ describe('a keep that is local in time', () => {
     const supply = supplyAhead({
       estimate,
       now: EST(500),
+      nearTerm: { forS: 60 },
       slump: null,
-      rung: P480,
       stretches: [{ start: 600, end: 1050, need: 0 }],
       horizonS: 1950,
       filmLeftS: 100000,
-      keepS: 180,
+      kS: 180,
     });
-    const r = pickRung({
+    const r = pickShared({
       ladder: [LADDER[0], LADDER[2]],
       supply,
       estimate,
@@ -705,7 +812,7 @@ describe('a pair on the smaller depth', () => {
     expect(endReserveS({ depthS: depth.at(0), horizonS: 900, filmLeftS: 100000 })).toBe(226);
     const common = {
       rung: R480,
-      lowest: { rung: P240Like(), depth: depthPlan(P240Like()) },
+      lowest: { rung: P240Like(), depth: depthPlan(P240Like()), supply: FLAT(5000) },
       supply: FLAT(5000),
       estimate: EST(5000),
       hS: 100,

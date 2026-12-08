@@ -130,6 +130,9 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    `[{ fromS, toS, waitS, kbps }]`: the slump or Now's 60 s; **no supply through each merged stretch in view that starts
    before the film ends**, dead for `max(end − start, need − K)`; the estimate elsewhere. **Stage 2's seam:** the gear
    takes only this list.
+   The supply ahead is built per rung c, from the estimate, Now and near term read at c (decision 2), with the slump,
+   judged at the gear's rung, the same in every list; each rung's plan, the lowest rung's path M included, is simulated
+   on its own list, and `w_c` is on c's own estimate.
 
 4. **Horizon, keeps and end.**
    - **T** = 900 s past the last merged stretch in view (900 s when none), **at most Φ**.
@@ -339,7 +342,7 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    lowest rung; the train stretch giving 240p; Φ 120 passing at γ 1.0 and failing at 0.6); **15 min before the end,
    h 480, γ(480p) 1.2: 480p to the end, E 0, nothing planned past the end**; a stretch after the end ignored; **h 190,
    K 180, a stretch 10 minutes ahead after which M is 30, γ(480p) 0.5 for the first 60 s: 480p falls to about 160 and
-   fails; the keep before the stretch is K (180: M less a fragment is about 181), not 30**; **a pair's cap, E and
+   fails; the keep before the stretch is K (180: M less one fragment on the estimate, about 185 with 4 s fragments, is above it), not 30**; **a pair's cap, E and
    candidacy from the smaller depth**; **a late turn-on: hls.js's depth until L, the front need after**.
 4. **G2a2, the search** (`gear.js`: pairs, floor test, train cap, depth cut, the band). ~120: **420–480**. Tests: r*
    2,093 and f 0.54; monotone in f; **the floor test keeping K: 360p failing where it would pass at 90 s, and 240p's

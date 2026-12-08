@@ -11,11 +11,6 @@ export const END_MAX_S = 300;
 export const END_DEPTH_MARGIN_S = 30;
 /** T runs this far past the last merged stretch in view. */
 export const HORIZON_PAST_S = 900;
-/** Now stands for this long ahead where it is worse than the estimate. */
-export const NEAR_TERM_S = 60;
-/** A slump stands for its age, clamped to this range. */
-export const SLUMP_MIN_S = 60;
-export const SLUMP_MAX_S = 300;
 
 const EPS = 1e-9;
 
@@ -72,22 +67,30 @@ export const horizonOf = ({ stretches, filmLeftS }) =>
 const sameLink = (a, b) => a.waitS === b.waitS && a.kbps === b.kbps;
 
 /**
- * Decision 3: `[{ fromS, toS, waitS, kbps }]` over [0, horizonS]. The slump (its remainder, its age clamped to 60 to
- * 300 s) or, where Now's gain at `rung` is under the estimate's, Now for the next 60 s; the estimate elsewhere; and
- * no supply through each merged stretch in view that starts before the film ends, dead for
- * `max(end − start, need − keepS)`. `now` with no bytes is `kbps: 0`.
+ * Decision 3, for one rung c: `[{ fromS, toS, waitS, kbps }]` over [0, horizonS], from the estimate, Now and the near
+ * term read at c (decision 2; `nearTerm` is `{ forS }` where Now's gain at c is under the estimate's, else null), and
+ * the slump (`{ remainderS }`, judged once at the gear's rung and the same in every list). While the slump or the near
+ * term stands, Now stands (a `now` with no bytes is `kbps: 0`); the estimate elsewhere; and no supply through each
+ * merged stretch in view that starts before the film ends, dead for `max(end - start, need - kS)`.
  */
-export function supplyAhead({ estimate, now, slump, rung, stretches, horizonS, filmLeftS, keepS }) {
+export function supplyAhead({
+  estimate,
+  now,
+  nearTerm,
+  slump,
+  stretches,
+  horizonS,
+  filmLeftS,
+  kS,
+}) {
   if (horizonS <= 0) return [];
   const DEAD = { waitS: 0, kbps: 0 };
-  let nowUntilS = 0;
-  if (slump) nowUntilS = Math.min(SLUMP_MAX_S, Math.max(SLUMP_MIN_S, slump.ageS));
-  else if (now && filmGain(now, rung) < filmGain(estimate, rung)) nowUntilS = NEAR_TERM_S;
+  const nowUntilS = slump ? slump.remainderS : nearTerm ? nearTerm.forS : 0;
   const nowLink = now && now.kbps > 0 ? now : DEAD;
   const baseAt = (t) => (t < nowUntilS ? nowLink : estimate);
   const dead = inView(stretches, filmLeftS).map((s) => ({
     from: Math.max(0, s.start),
-    to: s.start + Math.max(s.end - s.start, s.need - keepS),
+    to: s.start + Math.max(s.end - s.start, s.need - kS),
   }));
   const cuts = [0, horizonS, nowUntilS, ...dead.flatMap((d) => [d.from, d.to])]
     .filter((t) => t >= 0 && t <= horizonS)
@@ -206,23 +209,23 @@ export function keepAt({ mS, wS, kS, filmLeftS, tS }) {
 
 /**
  * A rung's plan against its keep and the end: feasible when it is a candidate and p is at or above the keep at every
- * test point, and at T also at or above E. `lowest` is `{ rung, depth }` of the ladder's lowest rung, whose path
- * is M. A stall is the lowest rung's path going under 0, which no rung can avoid.
+ * test point, and at T also at or above E. `supply` is the list built at this rung and `estimate` its own
+ * (`w_c` is on it); `lowest` is `{ rung, depth, supply }` of the ladder's lowest rung, whose path on its own list is M. A stall is the lowest rung's path going under 0, which no rung can avoid.
  */
 export function evaluateRung({
   rung,
   depth,
-  lowest,
   supply,
   estimate,
+  lowest,
   hS,
   kS,
   filmLeftS,
   horizonS,
 }) {
-  const run = (r, d) => simulate({ rung: r, depth: d, supply, hS, filmLeftS, horizonS });
-  const lowSim = run(lowest.rung, lowest.depth);
-  const sim = rung === lowest.rung ? lowSim : run(rung, depth);
+  const run = (r, d, s) => simulate({ rung: r, depth: d, supply: s, hS, filmLeftS, horizonS });
+  const lowSim = run(lowest.rung, lowest.depth, lowest.supply);
+  const sim = rung === lowest.rung ? lowSim : run(rung, depth, supply);
   const path = lowestPath(lowSim, hS);
   const wS = fragmentWallS(estimate, rung);
   const endS = endReserveS({ depthS: depth.at(0), horizonS, filmLeftS });
@@ -256,13 +259,12 @@ export function evaluateRung({
 }
 
 /**
- * The highest feasible single rung of `ladder` (ascending, each `{ rung, depth }`); the lowest rung when none is
- * (the least stall). `common` is what `evaluateRung` takes besides the rung.
+ * The highest feasible single rung of `ladder` (ascending, each `{ rung, depth, supply, estimate }`, the
+ * last two read at that rung); the lowest rung when none is (the least stall). `common` is what `evaluateRung` takes
+ * besides the rung's own four.
  */
 export function pickRung({ ladder, ...common }) {
-  const evaluations = ladder.map((l) =>
-    evaluateRung({ ...common, rung: l.rung, depth: l.depth, lowest: ladder[0] }),
-  );
+  const evaluations = ladder.map((l) => evaluateRung({ ...common, ...l, lowest: ladder[0] }));
   const index = Math.max(
     0,
     evaluations.findLastIndex((e) => e.feasible),
