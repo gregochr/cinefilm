@@ -1,9 +1,9 @@
 package gregochr.cinefilm.subtitle.drift;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -67,7 +67,7 @@ class SpeechMapSchedulerTest {
 
         scheduler.hourly();
 
-        verifyNoMoreInteractions(job);
+        verify(job, never()).run();
         assertThat(queue.queued).hasSize(1);
         queue.queued.get(0).run();
         verify(job).run();

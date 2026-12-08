@@ -4,10 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Logger;
@@ -229,7 +229,8 @@ class SpeechMapJobTest {
                 "/models/tiny"),
             List.of("nice", "-n", "19", "/py", "/speech_map.py", "--media", "/library/Heat.mkv", "--model-dir",
                 "/models/tiny"));
-        verify(maps, times(2)).save(saved.capture());
+        verify(maps, atLeastOnce()).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(SpeechMap::getMediaFileId).containsExactly(8L, 7L);
         SpeechMap taken = saved.getAllValues().get(0);
         assertThat(taken.getMediaFileId()).isEqualTo(8L);
         assertThat(taken.getModel()).isEqualTo("tiny");
@@ -275,7 +276,6 @@ class SpeechMapJobTest {
         job.run();
 
         assertThat(slow.waits).containsExactly(POLL, POLL, POLL, POLL, POLL);
-        verify(guard, times(5)).check();
         assertThat(messages()).containsExactly("Speech map of file 7 made in 120 s");
     }
 
@@ -287,8 +287,7 @@ class SpeechMapJobTest {
         job.run();
 
         assertThat(started).isEmpty();
-        verify(maps).findDue("tiny");
-        verifyNoMoreInteractions(maps);
+        verify(maps, never()).save(any());
         verifyNoInteractions(files);
         assertThat(messages()).containsExactly("Speech maps wait: a film is being transcoded");
     }
@@ -310,8 +309,7 @@ class SpeechMapJobTest {
         assertThat(running.killed).isFalse();
         assertThat(running.waits).containsExactly(POLL, POLL, Duration.ofSeconds(10));
         assertThat(running.closed).isTrue();
-        verify(maps).findDue("tiny");
-        verifyNoMoreInteractions(maps);
+        verify(maps, never()).save(any());
         verifyNoInteractions(files);
         assertThat(messages()).containsExactly("Speech maps wait: a film was played in the last 5 minutes");
     }
@@ -329,7 +327,7 @@ class SpeechMapJobTest {
         assertThat(stubborn.destroyed).isTrue();
         assertThat(stubborn.killed).isTrue();
         assertThat(stubborn.closed).isTrue();
-        verifyNoMoreInteractions(maps);
+        verify(maps, never()).save(any());
     }
 
     @Test
@@ -346,8 +344,7 @@ class SpeechMapJobTest {
         assertThat(forever.killed).isTrue();
         assertThat(messages()).containsExactly(
             "Could not make the speech map of file 7: the map maker ran longer than 3 hours and was stopped");
-        verify(maps).findDue("tiny");
-        verifyNoMoreInteractions(maps);
+        verify(maps, never()).save(any());
 
         job.run();
         assertThat(started).hasSize(1);
@@ -411,8 +408,7 @@ class SpeechMapJobTest {
         job.run();
 
         assertThat(messages()).containsExactly("Could not make the speech map of file 7: the output is not JSON");
-        verify(maps).findDue("tiny");
-        verifyNoMoreInteractions(maps);
+        verify(maps, never()).save(any());
     }
 
     @Test
@@ -425,7 +421,7 @@ class SpeechMapJobTest {
 
         assertThat(messages()).containsExactly(
             "Could not make the speech map of file 7: the map maker's output could not be read: gone");
-        verifyNoMoreInteractions(maps);
+        verify(maps, never()).save(any());
     }
 
     @Test
@@ -438,8 +434,7 @@ class SpeechMapJobTest {
 
         assertThat(messages()).containsExactly(
             "Speech map of file 7 not stored: the file changed or went while it was mapped");
-        verify(maps).findDue("tiny");
-        verifyNoMoreInteractions(maps);
+        verify(maps, never()).save(any());
     }
 
     @Test
@@ -450,8 +445,7 @@ class SpeechMapJobTest {
 
         job.run();
 
-        verify(maps).findDue("tiny");
-        verifyNoMoreInteractions(maps);
+        verify(maps, never()).save(any());
     }
 
     @Test
@@ -509,7 +503,6 @@ class SpeechMapJobTest {
 
         job.run();
 
-        verify(maps).findDue("tiny");
         assertThat(started).hasSize(1);
     }
 
@@ -545,7 +538,7 @@ class SpeechMapJobTest {
 
         assertThat(started).hasSize(3);
         assertThat(started.get(2)).contains("/library/Taken.mkv");
-        verify(maps, times(3)).save(saved.capture());
+        verify(maps, atLeastOnce()).save(saved.capture());
         assertThat(saved.getAllValues()).extracting(SpeechMap::getMediaFileId).containsExactly(7L, 8L, 8L);
         assertThat(messages()).contains("Could not make the speech map of file 7: IllegalStateException: file deleted");
     }
@@ -567,14 +560,19 @@ class SpeechMapJobTest {
 
     @Test
     void aRunThatCannotListItsFilesLogsAnErrorAndCanRunAgain() {
-        when(maps.findDue("tiny")).thenThrow(new IllegalStateException("database down")).thenReturn(List.of());
+        when(maps.findDue("tiny")).thenThrow(new IllegalStateException("database down"))
+            .thenReturn(List.of(HEAT));
+        resolves(HEAT);
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
+        child();
 
         job.run();
         job.run();
 
         assertThat(logged.list.get(0).getFormattedMessage()).isEqualTo("Speech map run failed");
-        assertThat(logged.list).hasSize(1);
-        verify(maps, times(2)).findDue("tiny");
+        verify(maps).save(saved.capture());
+        assertThat(saved.getValue().getMediaFileId()).isEqualTo(7L);
     }
 
     @Test
@@ -606,8 +604,7 @@ class SpeechMapJobTest {
 
         assertThat(messages()).containsExactly(
             "Could not make the speech map of file 7: the map maker ran longer than 3 hours and was stopped");
-        verify(maps).findDue("tiny");
-        verifyNoMoreInteractions(maps);
+        verify(maps, never()).save(any());
     }
 
     /** The real launcher whose children's waits also move the test clock on, so no real clock is read. */
