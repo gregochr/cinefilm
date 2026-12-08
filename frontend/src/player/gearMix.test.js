@@ -642,6 +642,17 @@ describe('pair changes', () => {
         expect(out.state.runS).toBe(100);
       });
 
+      it('with another a it is an ordinary rise: the new lower rung first, with a fresh run', () => {
+        const wanted = pairOf(P480, P720, false, 0.5);
+        const out = nextRung({
+          state: inRun('a', 100, SLOW),
+          pair: wanted,
+          feasibleFor: () => YES,
+        });
+        expect(out.state.pair).toBe(wanted);
+        expect(out.state.runS).toBe(0);
+      });
+
       it('in the middle of a b-run it waits as an ordinary rise', () => {
         const out = nextRung({ state: inRun('b', 40, SLOW), pair: UP, feasibleFor: () => YES });
         expect(out.state.pair).toBe(SLOW);
@@ -908,7 +919,7 @@ describe('the floor pair on the 240p-floored and the 352p-floored ladders', () =
       expect(play({ ...pair, f: 0.5 }, false)).toBe(u);
       expect(play({ ...pair, f: 0.5 }, true)).toBe(u);
       const alone = { a: u, b: P480, floor: true, f: 0 };
-      for (let i = 0; i < 100; i++) expect(play(alone, false)).toBe(u);
+      for (let i = 0; i < 100; i++) expect(play(alone, true)).toBe(u);
       expect(a).not.toBe(u);
     },
   );
