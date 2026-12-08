@@ -257,6 +257,14 @@ describe('the net’s entry and exit', () => {
     expect(before.safety()).toBe(true);
   });
 
+  it('is not counted in the last 45 s of the film', () => {
+    const w = planned({ duration: 640 }); // 40 s left
+    w.state.aheadS = 20;
+    w.driver.step();
+
+    expect(w.driver.snapshot()).toMatchObject({ safety: false, safetyDrops: 0 });
+  });
+
   it('is not counted after a start, a seek or a reconnect, until the film in hand has been back at 60 s', () => {
     const start = world({ aheadS: 10 }); // a start: nothing is in hand
     start.feed(20000);

@@ -875,9 +875,32 @@ describe('the safety net’s abandon (bank off)', () => {
     expect(w.hls.levelWrites).toEqual([]);
     expect(w.engine.gearSnapshot()).toBeNull();
   });
+
+  it('is not made for a pinned quality: nothing aborted, triggered or written', () => {
+    const w = slow({ auto: false });
+    const frag = flight(w, TOP, 60);
+    w.tick();
+
+    expect(frag.abortRequests).not.toHaveBeenCalled();
+    expect(w.hls.trigger).not.toHaveBeenCalled();
+    expect(w.hls.levelWrites).toEqual([]);
+    expect(w.engine.gearSnapshot()).toBeNull();
+  });
 });
 
 describe('the net across a reconnect', () => {
+  it('counts an entry from a planned state, as the engine reads the film in hand', () => {
+    const w = world({ aheadS: 300 });
+    w.feed(20000);
+    w.tick();
+    w.tick();
+
+    w.state.aheadS = 30;
+    w.tick();
+
+    expect(w.engine.gearSnapshot()).toMatchObject({ safety: true, safetyDrops: 1 });
+  });
+
   it('marks the loading restarted by a reconnect as unplanned: an entry after it is not counted', () => {
     const w = world({ aheadS: 300 });
     w.feed(20000);
