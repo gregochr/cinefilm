@@ -1,7 +1,8 @@
 // The gear's simulation (docs/engineering/gearing-plan.md, "Terms", "The condition" and decisions 3 and 4): the supply
 // expected ahead, the film in hand p on a plan fragment by fragment, a rung's feasibility against its keep, the
 // forced loss and the film's end. Pure: plain inputs only (the link estimate, the film in hand, the depth), nothing
-// is wired into the engine. Pairs, the floor test, the train cap, the depth cut and the band are G2a2.
+// is wired into the engine. The search (pairs, the floor test, the train cap, the depth cut and the band) is at the
+// foot of the file (decisions 4 and 5).
 
 /** Seconds of film ahead no plan keeps below while the lowest rung can hold it (decision 4). */
 export const KEEP_FLOOR_S = 45;
@@ -210,7 +211,9 @@ export function keepAt({ mS, wS, kS, filmLeftS, tS }) {
 /**
  * A rung's plan against its keep and the end: feasible when it is a candidate and p is at or above the keep at every
  * test point, and at T also at or above E. `supply` is the list built at this rung and `estimate` its own
- * (`w_c` is on it); `lowest` is `{ rung, depth, supply }` of the ladder's lowest rung, whose path on its own list is M. A stall is the lowest rung's path going under 0, which no rung can avoid.
+ * (`w_c` is on it); `lowest` is `{ rung, depth, supply }` of the ladder's lowest rung, whose path on its own list is M. A stall is the lowest rung's path going under 0: it is reported, and the highest feasible plan plays anyway.
+ * Options: `floor` drops the end target (the floor test); `endOverrideS` replaces E (the depth cut's E'); `wOverrideS`
+ * replaces `w_c` (a pair's is its upper rung's).
  */
 export function evaluateRung({
   rung,
@@ -222,17 +225,20 @@ export function evaluateRung({
   kS,
   filmLeftS,
   horizonS,
+  floor = false,
+  endOverrideS = null,
+  wOverrideS = null,
 }) {
   const run = (r, d, s) => simulate({ rung: r, depth: d, supply: s, hS, filmLeftS, horizonS });
   const lowSim = run(lowest.rung, lowest.depth, lowest.supply);
   const sim = rung === lowest.rung ? lowSim : run(rung, depth, supply);
   const path = lowestPath(lowSim, hS);
-  const wS = fragmentWallS(estimate, rung);
-  const endS = endReserveS({ depthS: depth.at(0), horizonS, filmLeftS });
+  const wS = wOverrideS ?? fragmentWallS(estimate, rung);
+  const endS = endOverrideS ?? endReserveS({ depthS: depth.at(0), horizonS, filmLeftS });
   const candidate = isCandidate({ depthS: depth.at(0), kS });
   const points = sim.points.map((pt) => {
     const keepS = keepAt({ mS: path.at(pt.tS), wS, kS, filmLeftS, tS: pt.tS });
-    const needS = pt.final ? Math.max(keepS, endS) : keepS;
+    const needS = pt.final && !floor ? Math.max(keepS, endS) : keepS;
     return {
       tS: pt.tS,
       pS: pt.pS,
@@ -258,16 +264,194 @@ export function evaluateRung({
   };
 }
 
+/** The rung ids that are the floor: the floor test applies to the lowest rung above them (decision 1). */
+export const FLOOR_IDS = ['240p', '352p'];
+/** The rung the floor test is made on, the one the floor pair rises to (decision 1). */
+export const FLOOR_TEST_ID = '360p';
 /**
- * The highest feasible single rung of `ladder` (ascending, each `{ rung, depth, supply, estimate }`, the
- * last two read at that rung); the lowest rung when none is (the least stall). `common` is what `evaluateRung` takes
- * besides the rung's own four.
+ * The index of the floor test's rung in an ascending `ladder` of `{ rung: { id, ... }, ... }`: the rung with id
+ * `FLOOR_TEST_ID`, else the lowest rung whose id is not a floor id (`FLOOR_IDS`), at least 1. The floor pair is the
+ * rung just below it and it; the floor test, and the floor pair's least share, are not asked of rungs above it.
  */
-export function pickRung({ ladder, ...common }) {
-  const evaluations = ladder.map((l) => evaluateRung({ ...common, ...l, lowest: ladder[0] }));
-  const index = Math.max(
-    0,
-    evaluations.findLastIndex((e) => e.feasible),
+export function floorUpperIndex(ladder) {
+  const byId = ladder.findIndex((l) => l.rung.id === FLOOR_TEST_ID);
+  if (byId > 0) return byId;
+  return Math.max(
+    1,
+    ladder.findIndex((l) => !FLOOR_IDS.includes(l.rung.id)),
   );
-  return { index, evaluation: evaluations[index], evaluations, stall: evaluations[0].stall };
+}
+/** A pair moves up only past this multiple of its upper rung's rate (decision 5). */
+export const BAND = 1.05;
+/** The train starts at this keep and never falls below it (decision 4). */
+export const TRAIN_KEEP_S = 180;
+/** The depth cut's least keep (decision 4, "Reduced depth"). */
+export const CUT_KEEP_MIN_S = 90;
+const BISECTIONS = 24;
+
+/**
+ * A pair's fluid stand-in at share `f` of the film at `b`: wall time per film second `W / δ + r / B` is linear in f,
+ * so a rung of the weighted rate and the harmonic fragment length takes exactly that.
+ */
+export const mixRung = (a, b, f) => ({
+  deltaS: 1 / (f / b.deltaS + (1 - f) / a.deltaS),
+  rateKbps: f * b.rateKbps + (1 - f) * a.rateKbps,
+});
+
+/**
+ * The cautious merge of two supply lists for a pair's mixed `rung` (decision 3): the union of both lists' cut points,
+ * and over each segment the link with the lower film gain at `rung`. A list's last link stands past its end.
+ */
+export function cautiousSupply(listA, listB, rung) {
+  const DEAD = { waitS: 0, kbps: 0 };
+  const linkAt = (list, t) => list.find((s) => t < s.toS) ?? list.at(-1) ?? DEAD;
+  const cuts = [...new Set([0, ...[...listA, ...listB].flatMap((s) => [s.fromS, s.toS])])]
+    .filter((t) => Number.isFinite(t) && t >= 0)
+    .sort((x, y) => x - y);
+  const out = [];
+  for (let i = 1; i < cuts.length; i++) {
+    const mid = (cuts[i - 1] + cuts[i]) / 2;
+    const [la, lb] = [linkAt(listA, mid), linkAt(listB, mid)];
+    const link = filmGain(la, rung) <= filmGain(lb, rung) ? la : lb;
+    const last = out.at(-1);
+    if (last && sameLink(last, link)) last.toS = cuts[i];
+    else out.push({ fromS: cuts[i - 1], toS: cuts[i], waitS: link.waitS, kbps: link.kbps });
+  }
+  return out;
+}
+
+// A pair's plan on the cautious merge of both rungs' lists, the smaller depth, and as `w_c` the larger of the two
+// rungs' fragment times, each on its own estimate.
+function evaluatePair(ladder, a, b, f, common, options = {}) {
+  const [lo, hi] = [ladder[a], ladder[b]];
+  const rung = mixRung(lo.rung, hi.rung, f);
+  return evaluateRung({
+    ...common,
+    rung,
+    depth: pairDepth(lo.depth, hi.depth),
+    supply: cautiousSupply(lo.supply, hi.supply, rung),
+    estimate: hi.estimate,
+    lowest: ladder[0],
+    wOverrideS: Math.max(fragmentWallS(lo.estimate, lo.rung), fragmentWallS(hi.estimate, hi.rung)),
+    ...options,
+  });
+}
+
+/**
+ * The largest share f of the film at `b` for which the pair (a, b) is feasible, by bisection (feasibility is monotone
+ * in f: wall time per film second only grows). 0 when even a sliver fails; 1 when all of b does.
+ */
+export function largestShare({ ladder, a, b, options, ...common }) {
+  const ok = (f) => evaluatePair(ladder, a, b, f, common, options).feasible;
+  if (ok(1)) return 1;
+  let [lo, hi] = [0, 1];
+  for (let i = 0; i < BISECTIONS; i++) {
+    const mid = (lo + hi) / 2;
+    if (ok(mid)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+// A plan: the pair (a, b) at share f of b (b null on the top rung), its rate r and its evaluation.
+function planOf(ladder, evaluations, a, b, f, common, { options, evaluation } = {}) {
+  const rateKbps =
+    b == null
+      ? ladder[a].rung.rateKbps
+      : (1 - f) * ladder[a].rung.rateKbps + f * ladder[b].rung.rateKbps;
+  const own = b != null && f > 0 ? evaluatePair(ladder, a, b, f, common, options) : evaluations[a];
+  return { a, b, f, rateKbps, evaluation: evaluation ?? own };
+}
+
+/**
+ * The plan to play (decisions 4 and 5), from the top down. The highest feasible single rung from the floor test's
+ * rung up (`floorUpper`, from `floorUpperIndex(ladder)` unless given), and the largest share f of the rung above it.
+ * When none is: the floor test (that rung alone, its keep, no end target; then it plays alone, with no share of the
+ * rung above), then the floor pair's least lower-rung share (the largest f at the upper rung that keeps the same
+ * keep); when that fails, the same two steps one floor rung down (352p alone, then the pair of it and the rung
+ * below), and at the end the lowest rung alone. A stall (the lowest rung's path under 0) is reported in `stall`; the highest feasible plan still plays, and the lowest rung alone only when nothing is feasible. `ladder` is
+ * ascending, each `{ rung: { id, ... }, depth, supply, estimate }`; `common` is `{ hS, kS, filmLeftS, horizonS }`.
+ * Returns `{ index, evaluation, evaluations, stall, plan }`, `index` the plan's lower rung; a plan decided by the
+ * floor test or the floor pair carries its floor-test evaluation and `floorTest: true`.
+ */
+export function pickRung({ ladder, floorUpper = floorUpperIndex(ladder), ...common }) {
+  const evaluations = ladder.map((l) => evaluateRung({ ...common, ...l, lowest: ladder[0] }));
+  const stall = evaluations[0].stall;
+  const done = (a, b, f, details = {}) => {
+    const plan = planOf(ladder, evaluations, a, b, f, common, details);
+    const out = { index: a, evaluation: plan.evaluation, evaluations, stall, plan };
+    if (!details.floorTest) return out;
+    plan.floorTest = true;
+    return { ...out, floorTest: true };
+  };
+  const above = (a) => (a + 1 < ladder.length ? a + 1 : null);
+  const shareAt = (a) =>
+    above(a) == null ? 0 : largestShare({ ladder, a, b: above(a), ...common });
+  if (ladder.length < 2) return done(0, above(0), 0);
+  const top = evaluations.findLastIndex((e, i) => i >= floorUpper && e.feasible);
+  if (top >= floorUpper) return done(top, above(top), shareAt(top));
+  const options = { floor: true };
+  // Down the floor rungs from the floor test's own: a rung alone that passes the floor test, else the pair of it and
+  // the rung below at the largest share of it that holds the keep; when nothing holds, the lowest rung alone.
+  for (let u = floorUpper; u >= 1; u--) {
+    const alone = evaluateRung({ ...common, ...ladder[u], lowest: ladder[0], ...options });
+    if (alone.feasible) return done(u, above(u), 0, { evaluation: alone, floorTest: true });
+    const f = largestShare({ ladder, a: u - 1, b: u, options, ...common });
+    if (f > 0) return done(u - 1, u, f, { options, floorTest: true });
+  }
+  return done(0, above(0), 0);
+}
+
+/**
+ * The band (decision 5): `current` is `{ a, b }` of the plan now playing. A pair moves up only when the search's
+ * rate is past `BAND` times r(b), and moves down at once, with no band, when its lower rung alone is infeasible; else
+ * it stays, at its own largest share. Returns what `pickRung` does. There is no band on or below the floor pair.
+ */
+export function pickWithBand({ ladder, current, floorUpper = floorUpperIndex(ladder), ...common }) {
+  const found = pickRung({ ladder, floorUpper, ...common });
+  const { a, b } = current ?? {};
+  if (a == null || b == null || a < floorUpper || !found.evaluations[a].feasible) return found;
+  if (found.plan.rateKbps > BAND * ladder[b].rung.rateKbps) return found;
+  const f = largestShare({ ladder, a, b, ...common });
+  const plan = planOf(ladder, found.evaluations, a, b, f, common);
+  return { ...found, index: a, evaluation: plan.evaluation, plan };
+}
+
+/** The train's state: a stretch list is sticky for the playback, `onTrain` counts only while it stands. */
+export function trainState(previous, { stretches, onTrain }) {
+  const fromList = Boolean(previous?.fromList) || stretches.length > 0;
+  return { fromList, capped: fromList || Boolean(onTrain) };
+}
+
+/** On the train the rungs at or below `champagneBase` (an index) are candidates, and K starts at 180. */
+export const capLadder = (ladder, champagneIndex) => ladder.slice(0, champagneIndex + 1);
+export const trainKeepS = (kS, capped) => (capped ? Math.max(kS, TRAIN_KEEP_S) : kS);
+
+/** The depth cut's keep and end at a rung of depth D: `K' = max(90, min(K, D - 60))`, `E' = D - 30` (less the film past T). */
+export function reducedKeep({ kS, depthS }) {
+  const keepS = Math.max(CUT_KEEP_MIN_S, Math.min(kS, depthS - 60));
+  const endS = depthS - 30;
+  return { kS: keepS, endS, usable: endS >= keepS };
+}
+
+/**
+ * `pickRung`, and while hls.js's depth is cut (`depthCut`) with no candidate left, the highest rung that keeps K' and
+ * reaches `E' = min(D - 30, Φ - T)`: its plan is that rung alone with its cut evaluation. `safetyNet: true` when no
+ * rung does.
+ */
+export function pickWithCut({ ladder, depthCut = false, ...common }) {
+  const found = pickRung({ ladder, ...common });
+  if (!depthCut || found.evaluations.some((e) => e.candidate)) return found;
+  const cutEvaluations = ladder.map((l) => {
+    const cut = reducedKeep({ kS: common.kS, depthS: l.depth.at(0) });
+    const endOverrideS = Math.min(cut.endS, common.filmLeftS - common.horizonS);
+    return cut.usable
+      ? evaluateRung({ ...common, ...l, lowest: ladder[0], kS: cut.kS, endOverrideS })
+      : null;
+  });
+  const index = cutEvaluations.findLastIndex((e) => e?.feasible);
+  if (index < 0) return { ...found, safetyNet: true };
+  const evaluation = cutEvaluations[index];
+  const plan = { a: index, b: null, f: 0, rateKbps: ladder[index].rung.rateKbps, evaluation };
+  return { ...found, index, evaluation, plan };
 }
