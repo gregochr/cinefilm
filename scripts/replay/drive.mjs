@@ -36,7 +36,7 @@
 //               repository's own of 12 November: a real journey's own record, so its bad spells meet its places. It must
 //               be outside any checkout and needs --out-dir. The summary then prints minutes, never the record's clock
 //               times, and leaves out what is 12 November's (its six spells)
-//   --ladder    with --record, needed: the ladder the record's viewing played on, 2026-11-12 (before the 240p floor) or
+//   --ladder    with --record, needed: the ladder the record's viewing played on, 2026-11-12 (before the 240p floor of #123) or
 //               current; the file names none. Refused without --record
 //   --rebuild   build the app again first (do this after the checkout changes)
 //
@@ -86,8 +86,8 @@ const STILL_MS = 20000; // a wait this much longer than a sample's own means the
 const LINE_LIMIT = 300;
 const FLAT_MINUTES = 400;
 const MAX_PAGE_ERRORS = 100;
-const RUNGS = ['-', 'orig', '1080', '720', '480', '360', '240'];
-const RUNG_IDS = ['original', '1080p', '720p', '480p', '360p', '240p'];
+const RUNGS = ['-', 'orig', '1080', '720', '480', '360', '240', '352'];
+const RUNG_IDS = ['original', '1080p', '720p', '480p', '360p', '240p', '352p'];
 
 // ---- options -----------------------------------------------------------------------------------------------------
 
