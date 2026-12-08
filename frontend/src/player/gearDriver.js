@@ -268,8 +268,8 @@ export function createGearDriver({
       inNet = true;
       if (planned) {
         safetyDrops += 1;
-        const sinceS = (clock() - lastPlan.atMs) / 1000;
-        if (forcedEntry({ sinceS, ...lastPlan })) forcedSafety += 1;
+        const sinceS = (clock() - lastPlan?.atMs) / 1000;
+        if (lastPlan && forcedEntry({ sinceS, ...lastPlan })) forcedSafety += 1;
       }
     } else if (hS >= SAFETY_EXIT_S && plan) {
       if (!inNet) planned = true;
@@ -296,6 +296,10 @@ export function createGearDriver({
     const totalKbit =
       stats.total > 0 ? (stats.total * 8) / 1000 : (frag.duration || rung.deltaS) * rung.rateKbps;
     const reading = supply.abandonReading();
+    const firstMs = stats.loading.first;
+    if (firstMs > 0 && clock() > firstMs) {
+      reading.ownKbps = ((stats.loaded ?? 0) * 8) / (clock() - firstMs); // kbit/s since its first byte
+    }
     const remainingS = abandonRemainingS({
       ageS,
       begun: stats.loading.first > 0,
@@ -385,6 +389,7 @@ export function createGearDriver({
     onRestart() {
       planned = false;
       lastPlan = null;
+      plan = null; // the plan before the break is not the one the film in hand now was fetched on
     },
 
     /** Before `recoverMediaError` reloads from the playhead: the rung it loads at is the gear's. */

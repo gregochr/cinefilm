@@ -75,9 +75,15 @@ export function abandonRemainingS({ ageS, begun, reading, leftKbit }) {
   return waitS + leftKbit / rate;
 }
 
-/** The rate the abandon reads: the first of Now's, the estimate's and the previous generation's above 0, else undefined. */
-export const rateOf = (reading) =>
-  [reading.nowKbps, reading.kbps, reading.previousKbps].find((kbps) => kbps > 0);
+/**
+ * The rate the abandon reads: the first of Now's, the estimate's and the previous generation's above 0, else undefined;
+ * and, for a fragment whose first byte has come, never above `ownKbps`, its own achieved rate since then (a transfer
+ * stalled on a dead link falls under the link's reading, which does not hold the attempt being judged).
+ */
+export function rateOf(reading) {
+  const rate = [reading.nowKbps, reading.kbps, reading.previousKbps].find((kbps) => kbps > 0);
+  return rate !== undefined && reading.ownKbps > 0 ? Math.min(rate, reading.ownKbps) : rate;
+}
 
 /**
  * Whether the abandon pays: the fragment's remaining time exceeds a fresh fetch at the target, `min(Ŵ_now, 10)` of wait

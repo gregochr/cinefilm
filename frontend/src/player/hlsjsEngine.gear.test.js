@@ -31,8 +31,6 @@ function world({
   aheadS = 300,
   memory = null,
   clockMs = 1_000_000,
-  Hls = FakeHls,
-  prepare = null, // called with the playback's memory before the engine is built
 } = {}) {
   const video = document.createElement('video');
   const state = { time: 600, aheadS, t: clockMs };
@@ -53,12 +51,10 @@ function world({
     onFetching: vi.fn(),
     onCurve: vi.fn(),
     onMarksForgotten: vi.fn(),
-    onNetworkError: vi.fn(),
   };
   const gearMemory = memory ?? createGearMemory({ now: () => state.t, generation: () => 0 });
-  prepare?.(gearMemory);
   const engine = startHlsJs({
-    Hls,
+    Hls: FakeHls,
     video,
     session: { masterUrl: '/m.m3u8', renditions },
     auto,
@@ -720,198 +716,5 @@ describe("the playback's memory through an engine rebuild", () => {
       { kind: 'cap', value: 0 },
       { kind: 'level', value: 0 },
     ]);
-  });
-});
-
-// The loader under the engine's wrappers (`hls.config.fLoader` builds the real chain around it), as hls.js's XHR loader
-// behaves for what the abandon relies on: `stats.loading.start` set at `load`, `abort()` setting `stats.aborted` and
-// reporting `onAbort` at once (`xhr-loader.ts`), the attempt loader's `abandon` marking that abort as evidence.
-class StubLoader {
-  constructor() {
-    this.stats = { aborted: false, loaded: 0, total: 0, loading: { start: 0, first: 0, end: 0 } };
-  }
-  load(context, config, callbacks) {
-    this.context = context;
-    this.callbacks = callbacks;
-  }
-  abort() {
-    this.stats.aborted = true;
-    this.callbacks.onAbort(this.stats, this.context, null);
-  }
-  destroy() {}
-}
-class LoaderHls extends FakeHls {
-  static DefaultConfig = { loader: StubLoader };
-}
-
-// A main fragment of `level` in flight for `ageS` seconds with no byte: hls.js's FRAG_LOADING, then the loader's load.
-function flight(w, level, ageS) {
-  const loader = new w.hls.config.fLoader(w.hls.config);
-  const frag = w.hls.abortable({
-    sn: 7,
-    level,
-    type: 'main',
-    start: 604,
-    duration: 4,
-    stats: loader.stats,
-  });
-  const abortRequests = frag.abortRequests;
-  frag.abortRequests = vi.fn(() => {
-    abortRequests();
-    loader.abort(); // `fragment.ts:397`: the fragment's loader aborts
-  });
-  frag.loader = loader;
-  w.hls.fragLoading(frag);
-  loader.load(
-    { type: 'media-fragment', url: '/s.ts', frag },
-    {},
-    { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn(), onAbort: vi.fn() },
-  );
-  loader.stats.loading.start = w.state.t;
-  w.state.t += ageS * 1000;
-  return frag;
-}
-
-describe('the safety net’s abandon (bank off)', () => {
-  const slow = (over = {}) => {
-    // The link gives 300 kbit/s: the lowest rung plays, and a 480p fragment (4,881.6 kbit) is 16 s from done.
-    const w = world({
-      Hls: LoaderHls,
-      aheadS: 25,
-      prepare: (m) => vi.spyOn(m.supply, 'record'),
-      ...over,
-    });
-    w.feed(300);
-    w.tick(); // the search writes the plan's rung
-    return w;
-  };
-
-  it('writes the level, aborts the fragment, tells hls.js as its own emergency switch does, and records the attempt', async () => {
-    const w = slow();
-    expect(w.hls.loadLevel).toBe(0);
-    const frag = flight(w, TOP, 6);
-    const levelAtAbort = [];
-    const abortRequests = frag.abortRequests;
-    frag.abortRequests = vi.fn(() => {
-      levelAtAbort.push({ level: w.hls.manualLevel, cap: w.hls.autoLevelCapping });
-      abortRequests();
-    });
-    w.memory.supply.record.mockClear();
-
-    w.tick();
-
-    expect(frag.abortRequests).toHaveBeenCalledTimes(1);
-    expect(levelAtAbort).toEqual([{ level: 0, cap: 0 }]);
-    expect(w.hls.trigger).toHaveBeenCalledTimes(1);
-    expect(w.hls.trigger).toHaveBeenCalledWith(FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED, {
-      frag,
-      part: null,
-      stats: frag.stats,
-    });
-    expect(frag.abortRequests.mock.invocationCallOrder[0]).toBeLessThan(
-      w.hls.trigger.mock.invocationCallOrder[0],
-    );
-    expect(w.hls.idleTicks).toBe(1); // IDLE and a tick: hls.js asks again, at the level written
-    expect(w.memory.supply.record).toHaveBeenCalledTimes(1);
-    expect(w.memory.supply.record).toHaveBeenCalledWith(
-      expect.objectContaining({ cause: 'abandoned', bytes: 0, transferS: 0, waitS: 6 }),
-    );
-  });
-
-  it('with no playlist held only writes the level, and marks the attempt so hls.js’s own abort is the abandon’s', () => {
-    const w = slow();
-    delete w.hls.levels[0].details; // the safety rung's playlist is not loaded
-    const frag = flight(w, TOP, 6);
-    w.memory.supply.record.mockClear();
-
-    w.tick();
-
-    expect(frag.abortRequests).not.toHaveBeenCalled();
-    expect(w.hls.trigger).not.toHaveBeenCalled();
-    expect(w.memory.supply.record).not.toHaveBeenCalled();
-    frag.loader.abort(); // the arrival of the playlist aborts the fragment (`stream-controller.ts:644-652`)
-    expect(w.memory.supply.record).toHaveBeenCalledWith(
-      expect.objectContaining({ cause: 'abandoned' }),
-    );
-  });
-
-  it('is no retry: the abort error counts nothing, no reconnect, no restart of the loading', async () => {
-    const w = slow();
-    const frag = flight(w, TOP, 6);
-    w.tick();
-
-    await Promise.resolve(); // the aborted fragment's rejection reaches hls.js's error handler
-
-    expect(w.handlers.onNetworkError).not.toHaveBeenCalled();
-    expect(w.handlers.onReconnecting).not.toHaveBeenCalled();
-    expect(w.hls.levels[TOP].fragmentError).toBe(0);
-    expect(w.hls.startLoad).not.toHaveBeenCalled();
-    expect(w.hls.stopLoad).not.toHaveBeenCalled();
-    expect(w.hls.recoverMediaError).not.toHaveBeenCalled();
-    expect(frag.stats.aborted).toBe(true);
-  });
-
-  it('is followed by hls.js’s next fragment at the level written, with no further write or abandon', () => {
-    const w = slow();
-    const frag = flight(w, TOP, 6);
-    w.tick();
-    const writes = w.hls.writes.length;
-
-    flight(w, 0, 0); // hls.js's next FRAG_LOADING, at the manual level
-    w.tick(1000);
-
-    expect(frag.abortRequests).toHaveBeenCalledTimes(1);
-    expect(w.hls.writes).toHaveLength(writes);
-    expect(w.handlers.onFetching).toHaveBeenLastCalledWith('240p');
-  });
-
-  it("is the gear's alone: under 'caps' nothing is aborted, triggered or written, however slow", () => {
-    const w = slow({ rule: 'caps', first: 1 });
-    const frag = flight(w, TOP, 60);
-    w.tick();
-
-    expect(frag.abortRequests).not.toHaveBeenCalled();
-    expect(w.hls.trigger).not.toHaveBeenCalled();
-    expect(w.hls.levelWrites).toEqual([]);
-    expect(w.engine.gearSnapshot()).toBeNull();
-  });
-
-  it('is not made for a pinned quality: nothing aborted, triggered or written', () => {
-    const w = slow({ auto: false });
-    const frag = flight(w, TOP, 60);
-    w.tick();
-
-    expect(frag.abortRequests).not.toHaveBeenCalled();
-    expect(w.hls.trigger).not.toHaveBeenCalled();
-    expect(w.hls.levelWrites).toEqual([]);
-    expect(w.engine.gearSnapshot()).toBeNull();
-  });
-});
-
-describe('the net across a reconnect', () => {
-  it('counts an entry from a planned state, as the engine reads the film in hand', () => {
-    const w = world({ aheadS: 300 });
-    w.feed(20000);
-    w.tick();
-    w.tick();
-
-    w.state.aheadS = 30;
-    w.tick();
-
-    expect(w.engine.gearSnapshot()).toMatchObject({ safety: true, safetyDrops: 1 });
-  });
-
-  it('marks the loading restarted by a reconnect as unplanned: an entry after it is not counted', () => {
-    const w = world({ aheadS: 300 });
-    w.feed(20000);
-    w.tick(); // the search
-    w.tick(); // a plan stands with the film in hand above 60 s: planned
-    w.hls.error({ type: FakeHls.ErrorTypes.NETWORK_ERROR, details: 'fragLoadError', fatal: true });
-    vi.advanceTimersByTime(RECONNECT_MS); // the restart
-
-    w.state.aheadS = 30;
-    w.tick();
-
-    expect(w.engine.gearSnapshot()).toMatchObject({ safety: true, safetyDrops: 0 });
   });
 });

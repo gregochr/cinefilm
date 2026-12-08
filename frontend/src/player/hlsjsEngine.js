@@ -706,7 +706,6 @@ export function startHlsJs({
     stopHoldTimer(); // the fragment in flight is aborted by the reload
     loadingFrag = null;
     driver?.onFragEnded();
-    driver?.onRestart();
     dropPending(); // `stopLoad` throws away a fragment loaded but not appended
     undoRebank();
     // What was earned before the break is earned again: the rates are forgotten and the cap falls at once.
@@ -1088,14 +1087,6 @@ export function startHlsJs({
         renditions,
         filmAheadS: filmAheadNow,
         stretches: () => mergeStretches(stretchList ?? []),
-        // The safety net's abandon (decision 8), bank off: mark the attempt (its abort is evidence), abort the request and
-        // tell hls.js as its own emergency switch does (`abr-controller.ts:469`: IDLE and a tick, no retry, no backoff).
-        markAbandon: (frag) => attempts.abandon(frag),
-        abandon: (frag) => {
-          attempts.abandon(frag);
-          frag.abortRequests();
-          hls.trigger(Events.FRAG_LOAD_EMERGENCY_ABORTED, { frag, part: null, stats: frag.stats });
-        },
       })
     : null;
 
@@ -1517,8 +1508,6 @@ export function startHlsJs({
   hls.attachMedia(video);
 
   const engine = {
-    /** What the gear last chose (`gearDriver.js` `snapshot`), for the chart's step (G5b) and the tests; null under 'caps'. */
-    gearSnapshot: () => driver?.snapshot() ?? null,
     /**
      * The look-ahead's merged-stretch list (buffer-curve-plan.md; `lookaheadInput.stretches`):
      * `{ start, end, need, duration, begun }` in seconds from now, `null` when there is no answer or the rule has

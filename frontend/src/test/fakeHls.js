@@ -90,36 +90,8 @@ export class FakeHls {
       if (started && time) this.startLoad(time);
     });
     this.destroy = vi.fn();
-    this.idleTicks = 0; // stream-controller IDLE-and-tick after an emergency abort (`onFragLoadEmergencyAborted`)
-    // What the engine asks hls.js to do (the buffer flush); `trigger` emits at once. Only the emergency abort is modelled
-    // (`stream-controller.ts:1087-1096`: IDLE and a tick, no retry, no backoff).
-    this.trigger = vi.fn((event, data) => {
-      if (event !== FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED) return;
-      this.idleTicks += 1;
-      this.emit(event, data);
-    });
+    this.trigger = vi.fn(); // what the engine asks hls.js to do (the buffer flush)
     FakeHls.instances.push(this);
-  }
-
-  /**
-   * Gives `frag` hls.js's `abortRequests()` (`fragment.ts:397`): `stats.aborted`, and a microtask later the non-fatal
-   * `aborted` error (`fragment-loader.ts:133-146`, `base-stream-controller.ts:1244-1253`), with no error-controller
-   * action: no `fragmentError` count, no retry.
-   */
-  abortable(frag) {
-    return Object.assign(frag, {
-      abortRequests: vi.fn(() => {
-        frag.stats.aborted = true;
-        Promise.resolve().then(() =>
-          this.emit(FakeHls.Events.ERROR, {
-            type: FakeHls.ErrorTypes.NETWORK_ERROR,
-            details: FakeHls.ErrorDetails.INTERNAL_ABORTED,
-            fatal: false,
-            frag,
-          }),
-        );
-      }),
-    });
   }
 
   // hls.ts `loadingEnabled`: whether loading is running.

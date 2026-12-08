@@ -27,6 +27,7 @@ function world({
   const memory = createGearMemory({ now: () => clock.ms, generation: () => clock.generation });
   memory.onTrain = onTrain;
   const abandon = vi.fn();
+  const markAbandon = vi.fn();
   const driver = createGearDriver({
     hls,
     video,
@@ -36,6 +37,7 @@ function world({
     filmAheadS: () => state.aheadS,
     stretches: () => state.stretches,
     abandon,
+    markAbandon,
   });
   hls.manifest(
     levels.map((level) => ({ ...level, details: {} })),
@@ -96,6 +98,7 @@ function world({
     attempt,
     fly,
     abandon,
+    markAbandon,
     clock,
     tick: (ms) => {
       clock.ms += ms;
@@ -282,6 +285,7 @@ describe('the net’s entry and exit', () => {
 
       w.state.aheadS = 60; // back at 60 s: planned again
       w.nextStep();
+      w.driver.step();
       w.state.aheadS = 30;
       w.driver.step();
       expect(w.driver.snapshot().safetyDrops).toBe(1);
@@ -316,6 +320,34 @@ describe('the net’s entry and exit', () => {
     w.driver.step();
 
     expect(w.driver.snapshot()).toMatchObject({ safety: true, safetyDrops: 1, forcedSafety: 1 });
+  });
+
+  it('is counted after a reconnect once a plan stands again, though the estimate has gone since', () => {
+    const w = planned();
+    w.driver.onRestart();
+    w.nextStep(); // the search: a plan
+    w.driver.step(); // planned again
+    w.clock.generation = 1; // the estimate empties
+    w.nextStep();
+
+    w.state.aheadS = 30;
+    w.driver.step();
+
+    expect(w.driver.snapshot()).toMatchObject({ safetyDrops: 1, forcedSafety: 0 });
+  });
+
+  it('is not counted after a reconnect with the estimate unusable, and does not trip on the plan it dropped', () => {
+    const w = planned();
+    w.driver.onRestart();
+    w.clock.generation = 1;
+    w.nextStep();
+    w.state.aheadS = 100;
+    w.driver.step(); // h back over 60 s with no plan: not planned
+
+    w.state.aheadS = 30;
+    w.driver.step();
+
+    expect(w.driver.snapshot()).toMatchObject({ safety: true, safetyDrops: 0 });
   });
 
   it('is noticed at a landing too, which then chooses by Now’s branches', () => {
@@ -584,7 +616,8 @@ describe('the abandon', () => {
       [4350, true], // 14.5 s to go: worth it
       [4250, false], // 14.17 s: a fresh fetch is no quicker
     ])('abandons a fragment with %f kbit to go: %s', (leftKbit, expected) => {
-      const flight = { ageS: 6, firstAfterS: 1, loadedKbit: FRAGMENT_KBIT - leftKbit };
+      // 1,500 kbit in 5 s is the link's own 300 kbit/s: the fragment is no slower than the link.
+      const flight = { ageS: 6, firstAfterS: 1, loadedKbit: 1500, total: (1500 + leftKbit) * 125 };
       const w = run({ aheadS: 15, link: 300, attempts: timeouts, flight });
       expect(w.abandon).toHaveBeenCalledTimes(expected ? 1 : 0);
     });
@@ -631,7 +664,57 @@ describe('the abandon', () => {
       expect(w.hls.manualLevel).toBe(1);
       expect(w.abandon).not.toHaveBeenCalled();
     });
+
+    // The same net with a link of 300 kbit/s known and `leftKbit` still to come of a fragment 4,000 kbit in: the
+    // remaining time is leftKbit / 300, against a fresh fetch of 1,296 / 300 = 4.3 s at 240p and 2,808 / 300 = 9.4 s at 360p.
+    const paying = (without, leftKbit) => {
+      const w = world({ aheadS: 20 });
+      without.forEach((level) => delete w.hls.levels[level].details);
+      w.attempt({ kbps: 300 });
+      w.attempt({ kbps: 300 });
+      w.fly(TOP, { ageS: 4, firstAfterS: 0, loadedKbit: 4000, total: (4000 + leftKbit) * 125 });
+      w.driver.step();
+      return w;
+    };
+
+    it.each([
+      [[1], 2000, true], // 6.7 s to go beats the 240p fetch (4.3 s) it would be asked at
+      [[], 2000, false], // the 360p playlist is held: the target is 360p, whose fresh fetch (9.4 s) is longer
+    ])(
+      'is judged at the target: playlists missing %j, %i kbit to go: abandoned %s',
+      (without, left, expected) => {
+        const w = paying(without, left);
+        expect(w.abandon).toHaveBeenCalledTimes(expected ? 1 : 0);
+        if (expected) expect(w.hls.loadLevel).toBe(0);
+      },
+    );
+
+    it.each([
+      [2000, false], // 6.7 s to go does not beat the 360p fetch (9.4 s) it is written for
+      [3000, true], // 10 s does
+    ])(
+      'is judged at the safety rung with no playlist held: %i kbit to go, marked %s',
+      (left, expected) => {
+        const w = paying([0, 1], left);
+        expect(w.markAbandon).toHaveBeenCalledTimes(expected ? 1 : 0);
+        expect(w.hls.manualLevel).toBe(expected ? 1 : TOP);
+        expect(w.abandon).not.toHaveBeenCalled();
+      },
+    );
   });
+
+  it.each([
+    [31, 100, true], // 100 kbit in 30 s: stalled, 4,781 kbit at 3 kbit/s to go
+    [6, 1500, false], // 1,500 kbit in 5 s: the link's own 300 kbit/s, 11.3 s to go, under h − 20
+  ])(
+    'judges a begun fragment at its own rate: age %i s, %i kbit in, abandoned %s',
+    (ageS, loadedKbit, expected) => {
+      const flight = { ageS, firstAfterS: 1, loadedKbit };
+      expect(run({ aheadS: 40, link: 300, flight }).abandon).toHaveBeenCalledTimes(
+        expected ? 1 : 0,
+      );
+    },
+  );
 
   it('is not repeated once made, and does nothing with no fragment in flight or one with no start', () => {
     const w = world({ aheadS: 36, stretches: DEAD });
