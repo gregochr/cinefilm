@@ -1045,14 +1045,14 @@ describe('a health report', () => {
     assert.equal('rungMs' in (await report(standIn, { rungMs: 'x' })).entry.report, false);
   });
 
-  test('keeps only well-formed minute rows: five or seven finite numbers', async () => {
+  test('keeps only well-formed minute rows: five, seven or eight finite numbers', async () => {
     const standIn = await start();
     const minutes = [
       [0, 1, 2, 3, 4], [1, 2, 3, 4, 5, 6], ['1', 2, 3, 4, 5], [1, 2, 3, 4, null], 'row', null, [],
-      [1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 5, 6, 7, 8], [-1, 0, 0, 0, 0],
+      [1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 4, 5, 6, 7, 8, 9], [-1, 0, 0, 0, 0],
     ];
     const kept = (await report(standIn, { minutes })).entry.report.minutes;
-    assert.deepEqual(kept, [[0, 1, 2, 3, 4], [1, 2, 3, 4, 5, 6, 7], [-1, 0, 0, 0, 0]]);
+    assert.deepEqual(kept, [[0, 1, 2, 3, 4], [1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 5, 6, 7, 8], [-1, 0, 0, 0, 0]]);
     assert.notEqual(kept[0], minutes[0]); // a copy, not the parsed row
     assert.equal('minutes' in (await report(standIn, { minutes: 'x' })).entry.report, false);
   });

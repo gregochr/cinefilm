@@ -33,6 +33,8 @@ public final class HealthRules {
     private static final int MINUTE_FIELDS = 5;
     /** The same with the seconds of film buffered ahead and the rung being fetched added. */
     private static final int MINUTE_FIELDS_WITH_BUFFER = 7;
+    /** The same with the minute's last r* (the gear's rate, kbit/s) added. */
+    private static final int MINUTE_FIELDS_WITH_GEAR = 8;
     private static final int FETCHED_RUNG_CODE_INDEX = 6;
     private static final int RUNG_CODE_INDEX = 2;
     private static final long MAX_RUNG_CODE = 7;
@@ -61,7 +63,8 @@ public final class HealthRules {
             r.recoveries(), r.stepsDown(), r.stepsUp(), r.netErrors(), r.timeouts(), r.kbpsSamples()));
         refuseUnless(optionalFigures(r.latencyMs(), r.startupMs(), r.kbpsLow(), r.kbpsMedian(), r.kbpsHigh(),
             r.startPositionMs(), r.endPositionMs(), r.rebanksStarted(), r.rebanksDone(), r.rebanksUndone(),
-            r.marksForgotten(), r.lookaheadMinutes(), r.bankRungChanges(), r.bankBypassRequests()));
+            r.marksForgotten(), r.lookaheadMinutes(), r.bankRungChanges(), r.bankBypassRequests(),
+            r.safetyDrops(), r.forcedSafety()));
         refuseUnless(stretches(r.lookaheadStretches()));
         refuseUnless(rungMs(r.rungMs()));
         refuseUnless(minutes(r.minutes()));
@@ -138,7 +141,7 @@ public final class HealthRules {
 
     private static boolean minute(List<Long> minute) {
         if (minute == null || (minute.size() != MINUTE_FIELDS
-            && minute.size() != MINUTE_FIELDS_WITH_BUFFER)) {
+            && minute.size() != MINUTE_FIELDS_WITH_BUFFER && minute.size() != MINUTE_FIELDS_WITH_GEAR)) {
             return false;
         }
         for (Long value : minute) {
@@ -149,7 +152,7 @@ public final class HealthRules {
         if (minute.get(RUNG_CODE_INDEX) > MAX_RUNG_CODE) {
             return false;
         }
-        return minute.size() != MINUTE_FIELDS_WITH_BUFFER
+        return minute.size() == MINUTE_FIELDS
             || minute.get(FETCHED_RUNG_CODE_INDEX) <= MAX_RUNG_CODE;
     }
 
