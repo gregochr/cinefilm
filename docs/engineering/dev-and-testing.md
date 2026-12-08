@@ -412,10 +412,10 @@ switch); it changes nothing in the library or the database.
    ```
 
    `bash ../run.sh plans.json RUN...` runs only the named runs (do this for a tainted or interrupted one). Ctrl-C stops
-   the run that is going and removes its folder. It writes only inside the container's `/app/cache/floor-speed/` (and
+   the run that is going and removes its folder, even if the run was already stopping; further Ctrl-Cs are ignored until
+   it exits. It writes only inside the container's `/app/cache/floor-speed/` (and
    removes it again: a whole film never sits on the disk), and `out/times/<run>/` on the host. After a crash, a leftover
-   folder is removed with `docker exec cinefilm rm -rf /app/cache/floor-speed`. A second Ctrl-C is ignored while a run
-   stops; if docker hangs, `kill -9` the script itself.
+   folder is removed with `docker exec cinefilm rm -rf /app/cache/floor-speed`. If docker itself hangs, `kill -9` the script.
 4. **Mac: read.** `scp -r <server>:floor-speed/out/times ~/floor-speed/`, then
    `node scripts/floor-speed/read.mjs ~/floor-speed/out/plans.json ~/floor-speed/times`. It prints each run's mean and
    slowest 120 s window, each seek's first segment, and the verdict of the gate (exit 0 pass, 1 fail, 3 not decidable,

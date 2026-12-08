@@ -491,6 +491,41 @@ for n in 1 2 3 4 5; do
     signal_case INT "INT before the pid file exists $n" 1
 done
 
+# stop_signal_case N: a seek run whose ffmpeg lingers after the kill, so the end-of-run stop is still in its wait when INT
+# arrives (sent once the call log shows the kill). The stop must be done again by the handler: killed, folder removed, exit 1.
+stop_signal_case() {
+    local pid ticks rc
+    new_world "stop-signal-$1"
+    add_run F1-c-seek50 seek 352p 2 720p 352p
+    add_run F1-today-seek50 seek 240p 2 720p 240p
+    schedule F1-c-seek50 "1 seg 720p 2" "1 seg 352p 2" "2 seg 720p 3" "2 seg 352p 3"
+    export FS_STUB_LINGER=15
+    set -m
+    "$RUN_BASH" "$RUN_SH" "${KIT}/plans.json" >"${W}/out.txt" 2>&1 &
+    pid=$!
+    set +m
+    BG_PIDS="${BG_PIDS} ${pid}"
+    if wait_for_line '^exec|cinefilm|sh|-c|kill "'; then
+        kill -INT "$pid"
+    fi
+    ticks=0
+    while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 400 ]; do
+        sleep 0.05
+        ticks=$((ticks + 1))
+    done
+    wait "$pid" 2>/dev/null
+    rc=$?
+    unset FS_STUB_LINGER
+    assert_eq "stop signal $1: exits 1" 1 "$rc"
+    assert_eq "stop signal $1: the stop is done again by the handler: kill, kill, rm -rf, nothing after" "M L K K R" "$(events)"
+    assert_file_missing "stop signal $1: the run folder is gone from the host" "${W}/data/cache/floor-speed/F1-c-seek50"
+    assert_file_missing "stop signal $1: the second run never started" "${KIT}/times/F1-today-seek50/launch"
+}
+
+for n in 1 2 3 4 5; do
+    stop_signal_case "$n"
+done
+
 # ---- End to end: run.sh's own times/, read by read.mjs ------------------------------------------------------------------
 
 new_world e2e

@@ -53,7 +53,6 @@ NAME_PATTERN='^[A-Za-z0-9_-][A-Za-z0-9_-]*$'
 PROCESS_PATTERN='(^|[[:space:]/])(ffmpeg|ffprobe)([[:space:]]|$)'
 
 CURRENT=""      # the run that is started and not yet cleaned up
-STOPPING=0      # a stop is going on (a signal then exits without starting a second one)
 LAUNCHER=""     # the pid of the shell that runs the current run's docker exec
 TDIR=""         # times/<current run>
 KIND=""
@@ -102,11 +101,13 @@ wait_gone() {
 # not after the timeout, and only then rm -rf. A folder whose ffmpeg is still there is left, and the run is reported.
 stop_run() {
     local run="$1" pidfile="${HOST_ROOT}/$1/pid" pid="" stopped=1
-    STOPPING=1
     if [ -n "$LAUNCHER" ] && [ ! -e "${TDIR}/exit" ]; then
         # A launch that has not written its pid yet must still be found: wait for the pid file, or for the launch to end.
-        local waited=0
-        while [ ! -s "$pidfile" ] && [ ! -e "${TDIR}/exit" ] && [ "$waited" -lt "$PID_TICKS" ]; do
+        local waited=0 limit="$PID_TICKS"
+        if [ "$LAUNCHER" = starting ]; then
+            limit=5   # no fork has been seen: a few ticks only
+        fi
+        while [ ! -s "$pidfile" ] && [ ! -e "${TDIR}/exit" ] && [ "$waited" -lt "$limit" ]; do
             sleep "$POLL"
             waited=$((waited + 1))
         done
@@ -143,19 +144,15 @@ stop_run() {
     fi
     CURRENT=""
     LAUNCHER=""
-    STOPPING=0
     [ "$stopped" -eq 1 ]
 }
 
 # The run that is going is stopped on EXIT (a normal end, or a die). A signal (Ctrl-C, or the HUP of a dropped SSH
 # session) stops it in its own handler and then exits 1, so the stop does not depend on the EXIT trap after a trap's
-# `exit` (on CI's bash 5.2 it once did not run for HUP; cause unproven). Further signals are ignored while it stops, and
-# a signal that finds a stop already going exits 1 without starting a second one. No further run starts: the handler
-# never returns to the loop.
+# `exit` (on CI's bash 5.2 it once did not run for HUP; cause unproven). A signal during any stop (the end of a seek run, a
+# low-disk stop, a die) runs the stop again, which is idempotent: kill, wait, rm -rf. Further signals are ignored while it
+# runs. No further run starts: the handler never returns to the loop.
 cleanup() {
-    if [ "$STOPPING" -eq 1 ]; then
-        return 0
-    fi
     if [ -n "$CURRENT" ]; then
         stop_run "$CURRENT"
     fi
@@ -327,7 +324,9 @@ run_one() {
 
     say "${run}: launch"
     now >"${TDIR}/launch"
-    LAUNCHER=starting   # set before the fork, so a signal in between still finds the launch (stop_run waits for its pid)
+    # Defensive, and not tested (the window between this line and the fork cannot be hit deterministically): set before
+    # the fork so a signal in between still finds the launch; stop_run then waits a few ticks for a pid, not the full wait.
+    LAUNCHER=starting
     (
         trap - EXIT INT TERM HUP
         docker exec -e LIBVA_DRIVER_NAME=i965 "$CONTAINER" sh -c 'echo $$ > "$1"; shift; exec nice -n 10 "$@"' \
