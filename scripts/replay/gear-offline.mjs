@@ -177,13 +177,14 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
     // the link now (a slow spell's would otherwise buy a burst after it), and to nothing on a dead link.
     const link = views[a].now ?? views[a].estimate ?? DEAD;
     const advance = (dtS) => {
-      const wantedS = Math.min(dtS, filmNowS());
-      const playedS = Math.min(wantedS, hS);
+      const leftS = filmNowS();
+      const playedS = Math.min(dtS, hS, leftS);
       watchedS += playedS;
       hS -= playedS;
-      if (wantedS - playedS > EPS) {
+      // Once the film has been played to its end the rest of the interval is not a stall; before that every second not played is.
+      if (playedS < leftS - EPS && dtS - playedS > EPS) {
         row.stall = true;
-        row.stalledS += wantedS - playedS;
+        row.stalledS += dtS - playedS;
       }
     };
     let timeLeftS = STEP_S;
