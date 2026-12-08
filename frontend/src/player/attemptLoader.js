@@ -20,11 +20,11 @@ const retryAfter = (details) =>
  * `now()` is the clock the attempt is stamped in, the same one hls.js stamps `stats.loading` with.
  * `onAttempt(report)` hears every ended attempt. Returns `{ Loader, inFlight, abandon }`: the loader class;
  * `inFlight()`, `[{ startMs, firstMs, bytes }]` for the attempts running now (`firstMs` 0 before the first byte);
- * `abandon(frag)`, which makes the abort of that fragment's attempt `abandoned`.
+ * `abandon(frag)`, which marks the attempts now in flight for that fragment, so their abort is `abandoned`
+ * (hls.js reuses one fragment object, so a later attempt is not marked). `generation()` is stamped on each attempt.
  */
-export function createAttemptLoader(Base, { now, onAttempt }) {
+export function createAttemptLoader(Base, { now, onAttempt, generation = () => 0 }) {
   const live = new Set();
-  const abandoned = new WeakSet();
 
   class AttemptLoader {
     constructor(config) {
@@ -61,7 +61,13 @@ export function createAttemptLoader(Base, { now, onAttempt }) {
         this.inner.load(context, config, callbacks);
         return;
       }
-      const attempt = { startMs: now(), loader: this };
+      const attempt = {
+        startMs: now(),
+        loader: this,
+        frag,
+        generation: generation(),
+        abandoned: false,
+      };
       this.attempt = attempt;
       live.add(attempt);
       const end = (cause, stats) => {
@@ -75,14 +81,13 @@ export function createAttemptLoader(Base, { now, onAttempt }) {
           transferS: first === null ? 0 : Math.max(0, endMs - first) / 1000,
           bytes: first === null ? 0 : (stats.loaded ?? 0),
           cause,
+          generation: attempt.generation,
         });
       };
       this.inner.load(context, config, {
         ...callbacks,
         onSuccess: (response, stats, ctx, details) => {
-          // A held answer (the bank's) never reached the network: no attempt.
-          if (stats?.bankAnswered) live.delete(attempt);
-          else end('completed', stats);
+          end('completed', stats);
           callbacks.onSuccess(response, stats, ctx, details);
         },
         onError: (error, ctx, details, stats) => {
@@ -94,7 +99,7 @@ export function createAttemptLoader(Base, { now, onAttempt }) {
           callbacks.onTimeout(stats, ctx, details);
         },
         onAbort: (stats, ctx, details) => {
-          end(abandoned.has(frag) ? 'abandoned' : 'aborted', stats);
+          end(attempt.abandoned ? 'abandoned' : 'aborted', stats);
           callbacks.onAbort?.(stats, ctx, details);
         },
       });
@@ -119,6 +124,8 @@ export function createAttemptLoader(Base, { now, onAttempt }) {
         const first = stats?.loading?.first;
         return { startMs: a.startMs, firstMs: first > 0 ? first : 0, bytes: stats?.loaded ?? 0 };
       }),
-    abandon: (frag) => abandoned.add(frag),
+    abandon: (frag) => {
+      for (const a of live) if (a.frag === frag) a.abandoned = true;
+    },
   };
 }

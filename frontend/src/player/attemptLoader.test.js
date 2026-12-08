@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAttemptLoader } from './attemptLoader.js';
+import { createBankLoaders } from './bankLoader.js';
 
 // What hls.js 1.7.4's loaders do that the wrapper relies on: `stats` exists from construction, `loading.first` is set
 // when the headers arrive, `loaded` moves with the bytes, and each callback is followed by `destroy()`. The test moves
@@ -66,6 +67,7 @@ describe('the attempt loader', () => {
       transferS: 2,
       bytes: 500000,
       cause: 'completed',
+      generation: 0,
     });
     expect(callbacks.onSuccess).toHaveBeenCalledExactlyOnceWith(
       { data: 1 },
@@ -89,6 +91,7 @@ describe('the attempt loader', () => {
       transferS: 11,
       bytes: 1000,
       cause: 'timeout',
+      generation: 0,
     });
     expect(withBytes.callbacks.onTimeout).toHaveBeenCalledTimes(1);
     const silent = start();
@@ -101,6 +104,7 @@ describe('the attempt loader', () => {
       transferS: 0,
       bytes: 0,
       cause: 'timeout',
+      generation: 0,
     });
   });
 
@@ -164,14 +168,65 @@ describe('the attempt loader', () => {
     expect(onAttempt).toHaveBeenLastCalledWith(expect.objectContaining({ cause: 'abandoned' }));
   });
 
-  it('reports nothing for a fragment the bank answered from held film', () => {
-    const { onAttempt, attempts, start } = setup();
-    const { inner, callbacks } = start();
-    inner.stats.bankAnswered = true;
-    inner.callbacks.onSuccess({ data: 1 }, inner.stats, mediaContext, null);
+  it('reports nothing for a fragment the bank answers from held film, through the real bank loaders', async () => {
+    const { onAttempt, attempts } = setup();
+    const bank = {
+      armed: () => false,
+      fragmentRequest: () => ({
+        action: 'answer',
+        bytes: new ArrayBuffer(8),
+        timings: { start: 0, first: 1, end: 2 },
+      }),
+      fragmentLoaded: vi.fn(),
+      playlistText: () => null,
+    };
+    const loaders = createBankLoaders({
+      InnerF: attempts.Loader,
+      InnerP: StubLoader,
+      bank,
+      now: () => 5,
+    });
+    const loader = new loaders.fLoader({});
+    const callbacks = callbacksOf();
+    loader.load({ ...mediaContext, frag: { sn: 12, level: 0 } }, {}, callbacks);
+    await Promise.resolve();
+    expect(callbacks.onSuccess).toHaveBeenCalledTimes(1);
     expect(onAttempt).not.toHaveBeenCalled();
     expect(attempts.inFlight()).toEqual([]);
-    expect(callbacks.onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks only the attempts in flight for a fragment as abandoned, never a later one on the same fragment', () => {
+    const { onAttempt, attempts, start } = setup();
+    const first = start();
+    attempts.abandon(frag);
+    first.inner.callbacks.onAbort(first.inner.stats, mediaContext, null);
+    expect(onAttempt).toHaveBeenLastCalledWith(expect.objectContaining({ cause: 'abandoned' }));
+    const second = start(); // hls.js reuses the Fragment object
+    second.inner.callbacks.onAbort(second.inner.stats, mediaContext, null);
+    expect(onAttempt).toHaveBeenLastCalledWith(expect.objectContaining({ cause: 'aborted' }));
+  });
+
+  it('leaves no mark when the fragment is not loading', () => {
+    const { onAttempt, attempts, start } = setup();
+    attempts.abandon(frag);
+    const { inner } = start();
+    inner.callbacks.onAbort(inner.stats, mediaContext, null);
+    expect(onAttempt).toHaveBeenLastCalledWith(expect.objectContaining({ cause: 'aborted' }));
+  });
+
+  it('stamps the network generation the attempt began on', () => {
+    const clock = { t: 1000, g: 4 };
+    const onAttempt = vi.fn();
+    const attempts = createAttemptLoader(StubLoader, {
+      now: () => clock.t,
+      onAttempt,
+      generation: () => clock.g,
+    });
+    const loader = new attempts.Loader({});
+    loader.load(mediaContext, {}, callbacksOf());
+    clock.g = 5;
+    StubLoader.last.callbacks.onTimeout(StubLoader.last.stats, mediaContext, null);
+    expect(onAttempt).toHaveBeenCalledWith(expect.objectContaining({ generation: 4 }));
   });
 
   it('reports one attempt only, whatever callbacks follow', () => {

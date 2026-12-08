@@ -242,6 +242,7 @@ export function startHlsJs({
   const attempts = createAttemptLoader(createNoProgressLoader(Hls.DefaultConfig.loader), {
     now: clock,
     onAttempt: supply.record,
+    generation: networkGeneration,
   });
   const innerF = attempts.Loader;
   const loaders = auto

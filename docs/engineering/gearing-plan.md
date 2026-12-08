@@ -52,7 +52,7 @@ the supply expected ahead.
   (else `bitrate`) and the measured cost once 30 film seconds are fetched at c.
 - **The link in two terms:** **W**, wall seconds a request waits for its first byte; **B**, kbit/s once it flows.
   **Film gain** `γ(c) = δ(c) / (W + δ(c) × r(c) / B)`, film seconds per wall second at c; 0 in a dead stretch or a
-  dead slump. (A plain kbit/s mean predicts 240p at 6.2 where 6 s fragments, a 1 s first byte and 3 Mbit/s give 3.6.)
+  dead slump. (A plain kbit/s mean predicts 240p at 9.3 where 6 s fragments at 324 kbit/s, a 1 s first byte and 3 Mbit/s give 3.6.)
 - **Supply ahead**: W(τ), B(τ), piecewise constant; the integral per rung, `S_c(t) = ∫₀ᵗ γ_c(τ) dτ`.
 - **Film in hand h** (`filmAheadNow`): seconds ahead of the playhead, held by hls.js or the bank. **Film left Φ**:
   duration − playhead.
@@ -324,7 +324,7 @@ Order: G1a → G1b; G2a1 → G2a2 → G2b; G3 after G2a1 (it tests on the real s
 G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
 
 1. **G1a, the estimate** (`linkSupply.js`; hls.js loader attempts; in-flight read). ~170: **595–680**. Tests: γ 3.6
-   not 6.2; means with zeros; idle not evidence; a timeout split; an abandon recorded; seek-abort, held answer,
+   not 9.3; means with zeros; idle not evidence; a timeout split; an abandon recorded; seek-abort, held answer,
    `Retry-After` 503 and stretch overlap (60 s vs 61 s) not evidence; in-flight at 4.0 s not 3.9; Mid in a 180 s fall;
    Now's 60 s; slump thresholds both ways, 100 → 20 Mbit/s not a slump; γ = 0 with no bytes; remainder at 20, 150,
    400 s; its end; usable at 20 s; a new network keeping K.

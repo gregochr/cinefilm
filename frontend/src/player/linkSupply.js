@@ -73,7 +73,8 @@ const activeS = (items) => items.reduce((sum, it) => sum + it.waitS + it.transfe
 /**
  * `now()` is the clock in ms (the clock the attempts are stamped with); `generation()` the network generation
  * (`networkGeneration`), which empties the windows when it moves; `inFlight()` the attempts in flight,
- * `[{ startMs, firstMs, bytes }]` (`firstMs` 0 before the first byte).
+ * `[{ startMs, firstMs, bytes }]` (`firstMs` 0 before the first byte). An attempt report carries the `generation`
+ * it began on; one from an older generation is dropped.
  */
 export function createLinkSupply({ now, generation = () => 0, inFlight = () => [] }) {
   let attempts = []; // oldest first, each with a `seq`
@@ -85,12 +86,31 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
   let slumps = []; // ended: { startedMs, endedMs }
   let train = false;
 
+  const endSlump = (fromSeq, endedMs) => {
+    slumps.push({ startedMs: slump.startedMs, endedMs });
+    slump = null;
+    nowFromSeq = fromSeq; // Now restarts here: the dead seconds do not hold the gear low afterwards
+  };
+
+  // A slump is not carried through a known stretch: it ends where the stretch starts, and begins none inside it.
+  const inStretch = (t) =>
+    stretches.some((s) => t >= s.startMs && t <= s.endMs + ms(STRETCH_AFTER_S));
+
   const sync = () => {
     const g = generation();
-    if (g === seenGeneration) return;
-    seenGeneration = g;
-    attempts = []; // the link changed: the windows go; the slump memory, K and the train flag are the journey's
-    nowFromSeq = seq;
+    if (g !== seenGeneration) {
+      seenGeneration = g;
+      // The link changed: a slump ends at the change and the windows go; the slump memory, K and the train flag are
+      // the journey's.
+      if (slump !== null) endSlump(seq, now());
+      attempts = [];
+      nowFromSeq = seq;
+    }
+    if (slump !== null) {
+      const t = now();
+      const hit = stretches.find((s) => s.startMs >= slump.startedMs && s.startMs <= t);
+      if (hit !== undefined) endSlump(seq, hit.startMs);
+    }
   };
 
   const overlapsStretch = (startMs, endMs) =>
@@ -123,10 +143,38 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
     return longest;
   };
 
-  const endSlump = (fromSeq) => {
-    slumps.push({ startedMs: slump.startedMs, endedMs: now() });
-    slump = null;
-    nowFromSeq = fromSeq; // Now restarts here: the dead seconds do not hold the gear low afterwards
+  // The estimate, Now and the near term at `rung`, from what is held (windows of an older network generation count
+  // as empty), changing nothing.
+  const view = (rung) => {
+    const stale = generation() !== seenGeneration;
+    const held = stale ? [] : attempts;
+    const live = flights();
+    const withLive = [...held, ...live];
+    const long = newestWithin(withLive, LONG_S);
+    const usable = activeS(long) >= USABLE_S;
+    let estimate = null;
+    for (const c of [
+      { source: 'long', link: reading(long) },
+      { source: 'mid', link: reading(newestWithin(withLive, MID_S)) },
+    ]) {
+      if (c.link === null) continue;
+      const g = gamma(c.link, rung);
+      if (estimate === null || g < estimate.gamma)
+        estimate = { ...c.link, gamma: g, source: c.source };
+    }
+    const from = stale ? seq : nowFromSeq;
+    const nowItems = newestWithin([...held.filter((a) => a.seq >= from), ...live], NOW_S);
+    const nowLink = usable ? reading(nowItems) : reading(live);
+    const nowRead = nowLink === null ? null : { ...nowLink, gamma: gamma(nowLink, rung) };
+    return {
+      usable,
+      estimate,
+      now: nowRead,
+      nearTerm:
+        nowRead !== null && estimate !== null && nowRead.gamma < estimate.gamma
+          ? { forS: NEAR_TERM_S }
+          : null,
+    };
   };
 
   return {
@@ -135,10 +183,11 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
       sync();
       const { startMs, endMs, waitS, transferS, bytes, cause } = attempt;
       if (!EVIDENCE_CAUSES.includes(cause) || overlapsStretch(startMs, endMs)) return;
+      if (attempt.generation !== undefined && attempt.generation !== seenGeneration) return; // began on another link
       if (![waitS, transferS, bytes].every((n) => Number.isFinite(n) && n >= 0)) return;
       const item = { seq, startMs, endMs, waitS, transferS, bytes };
       const alone = reading([item]);
-      if (slump !== null && gamma(alone, slump.rung) >= slump.threshold) endSlump(seq);
+      if (slump !== null && gamma(alone, slump.rung) >= slump.threshold) endSlump(seq, now());
       seq += 1;
       attempts.push(item);
       attempts = newestWithin(attempts, LONG_S);
@@ -159,6 +208,7 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
       nowFromSeq = seq;
       slump = null;
       slumps = [];
+      stretches = [];
       train = false;
       seenGeneration = generation();
     },
@@ -173,50 +223,40 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
     },
 
     /**
-     * The estimate, Now, the near term and the slump at `rung` (`{ deltaS, rateKbps }`), the slump advanced to this
-     * moment: `{ usable, estimate, now, nearTerm, slump }`. `estimate` is the more cautious of Long and Mid at this
-     * rung (`{ gamma, waitS, kbps, source }`); `now` the last 30 s of active time (`{ gamma, waitS, kbps }`), or the
-     * in-flight reading while the estimate is unusable; `nearTerm` is `{ forS }` where Now's γ is under the
-     * estimate's; `slump` is `{ ageS, remainderS, threshold }` or null.
+     * The pure per-rung view: `{ usable, estimate, now, nearTerm }` at `rung` (`{ deltaS, rateKbps }`), changing
+     * nothing (no slump begins or ends, nothing is forgotten). `estimate` is the more cautious of Long and Mid at
+     * this rung (`{ gamma, waitS, kbps, source }`), so two rungs can take different windows; `now` the last 30 s of
+     * active time (`{ gamma, waitS, kbps }`), or the in-flight reading while the estimate is unusable; `nearTerm` is
+     * `{ forS }` where Now's γ is under the estimate's at this rung. A slump the in-flight reading would end shows
+     * only after the next `read`.
+     */
+    at: view,
+
+    /**
+     * The one stateful step, called once per step at the gear's rung: advances the slump (ends it at a network
+     * change, a known stretch or a good reading, begins it at `rung` when Now's γ is under the lower of 1 and a
+     * quarter of the estimate's) and returns `view(rung)` with `slump`, `{ ageS, remainderS, threshold }` or null.
      */
     read(rung) {
       sync();
       const live = flights();
       if (slump !== null && live.some((f) => gamma(reading([f]), slump.rung) >= slump.threshold)) {
-        endSlump(seq);
+        endSlump(seq, now());
       }
-      const withLive = [...attempts, ...live];
-      const long = newestWithin(withLive, LONG_S);
-      const usable = activeS(long) >= USABLE_S;
-      const candidates = [
-        { source: 'long', link: reading(long) },
-        { source: 'mid', link: reading(newestWithin(withLive, MID_S)) },
-      ].filter((c) => c.link !== null);
-      let estimate = null;
-      for (const c of candidates) {
-        const g = gamma(c.link, rung);
-        if (estimate === null || g < estimate.gamma)
-          estimate = { ...c.link, gamma: g, source: c.source };
-      }
-      const nowItems = newestWithin(
-        [...attempts.filter((a) => a.seq >= nowFromSeq), ...live],
-        NOW_S,
-      );
-      const nowLink = usable ? reading(nowItems) : reading(live);
-      const nowRead = nowLink === null ? null : { ...nowLink, gamma: gamma(nowLink, rung) };
-      if (slump === null && usable && estimate !== null && nowRead !== null) {
-        const threshold = Math.min(1, SLUMP_SHARE * estimate.gamma);
-        if (nowRead.gamma < threshold) slump = { startedMs: now(), threshold, rung };
+      const v = view(rung);
+      if (
+        slump === null &&
+        v.usable &&
+        v.estimate !== null &&
+        v.now !== null &&
+        !inStretch(now())
+      ) {
+        const threshold = Math.min(1, SLUMP_SHARE * v.estimate.gamma);
+        if (v.now.gamma < threshold) slump = { startedMs: now(), threshold, rung };
       }
       const ageS = slump === null ? 0 : (now() - slump.startedMs) / 1000;
       return {
-        usable,
-        estimate,
-        now: nowRead,
-        nearTerm:
-          nowRead !== null && estimate !== null && nowRead.gamma < estimate.gamma
-            ? { forS: NEAR_TERM_S }
-            : null,
+        ...v,
         slump:
           slump === null
             ? null

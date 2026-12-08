@@ -37,10 +37,10 @@ const cautious = (waitS, kbps) =>
   gamma({ waitS: waitS * WAIT_CAUTION, kbps: kbps * RATE_CAUTION }, RUNG);
 
 describe('film gain', () => {
-  it('is 3.6 film seconds per second at 240p with 6 s fragments, a 1 s first byte and 3 Mbit/s, not the 9.3 of a plain rate', () => {
+  it('is 3.6 film seconds per second at 240p with 6 s fragments at 324 kbit/s, a 1 s first byte and 3 Mbit/s, not the 9.3 of a plain rate', () => {
     const g = gamma({ waitS: 1, kbps: 3000 }, RUNG);
-    expect(g).toBeCloseTo(3.64, 2);
-    expect(g).toBeLessThan(3000 / 324 / 2);
+    expect(g).toBeCloseTo(3.6, 1);
+    expect(3000 / RUNG.rateKbps).toBeCloseTo(9.3, 1);
   });
 
   it('is 0 when the link gives nothing', () => {
@@ -222,6 +222,60 @@ describe('Long, Mid and Now', () => {
   });
 });
 
+describe('the pure per-rung view', () => {
+  const at = (deltaS, rateKbps) => ({ deltaS, rateKbps });
+
+  it('changes nothing: no slump begins at it, and none ends at it', () => {
+    const { supply, state } = (() => {
+      const s = setup();
+      s.run(60);
+      s.run(1, { waitS: 1, transferS: 39, kbps: 226 });
+      return s;
+    })();
+    expect(supply.at(RUNG)).not.toHaveProperty('slump');
+    state.t += 20000;
+    expect(supply.read(RUNG).slump.ageS).toBe(0); // began at the read, not at the view
+    state.t += 30000;
+    state.inFlight = [{ startMs: state.t - 6000, firstMs: state.t - 5000, bytes: 1875000 }];
+    supply.at(RUNG);
+    state.inFlight = [];
+    expect(supply.read(RUNG).slump.ageS).toBe(30); // the view did not end it
+  });
+
+  it('agrees with read at the same rung, apart from the slump', () => {
+    const { supply, run } = setup();
+    run(100);
+    const { slump, ...stepped } = supply.read(RUNG);
+    expect(slump).toBeNull();
+    expect(supply.at(RUNG)).toEqual(stepped);
+  });
+
+  it('can take Long at one rung and Mid at another for the same data', () => {
+    const { supply, run } = setup();
+    run(140, { waitS: 0, transferS: 3, kbps: 2000 });
+    run(60, { waitS: 1.5, transferS: 1.5, kbps: 8000 });
+    expect(supply.at(at(4, 300)).estimate.source).toBe('mid');
+    expect(supply.at(at(4, 6000)).estimate.source).toBe('long');
+  });
+
+  it('lets Now stand at 480p and not at 240p for the same data', () => {
+    const { supply, run } = setup();
+    run(100, { waitS: 1, transferS: 2, kbps: 3000 });
+    run(10, { waitS: 0.2, transferS: 2.8, kbps: 1500 });
+    expect(supply.at(at(4, 324)).nearTerm).toBeNull();
+    expect(supply.at(at(4, 1300)).nearTerm).toEqual({ forS: 60 });
+  });
+
+  it('counts the windows of an older network generation as empty, without forgetting them', () => {
+    const { supply, state, run } = setup();
+    run(20);
+    state.generation += 1;
+    expect(supply.at(RUNG)).toMatchObject({ usable: false, estimate: null, now: null });
+    state.generation -= 1; // not that it can: the view alone left the attempts held
+    expect(supply.at(RUNG).usable).toBe(true);
+  });
+});
+
 describe('usable', () => {
   it('is not usable at 19.9 s of active time and is at 20 s', () => {
     const { supply, state, add } = setup();
@@ -311,6 +365,14 @@ describe('a slump', () => {
     expect(read.slump).toBeNull();
   });
 
+  it('uses 1 where a quarter of the estimate is more: Now at 1.1 on a 100 Mbit/s link is not a slump', () => {
+    const { supply } = slumpAt(580, { good: 100000, goodRuns: 80 });
+    const read = supply.read(RUNG);
+    expect(read.now.gamma).toBeGreaterThan(1);
+    expect(read.now.gamma).toBeLessThan(0.25 * read.estimate.gamma);
+    expect(read.slump).toBeNull();
+  });
+
   it('uses 1 where a quarter of the estimate is more: Now at 0.9 on a 100 Mbit/s link is a slump', () => {
     const { supply } = slumpAt(240, { good: 100000, goodRuns: 80 });
     const read = supply.read(RUNG);
@@ -360,6 +422,26 @@ describe('a slump', () => {
     expect(read.slump).toBeNull();
     expect(read.now.gamma).toBeCloseTo(cautious(1, 3000), 6); // the dead seconds are not in Now
     expect(supply.longestSlumpS()).toBeCloseTo(100, 6);
+  });
+
+  it('does not carry a slump through a known stretch: it ends where the stretch starts', () => {
+    const { supply, state, add } = slumpAt(226);
+    supply.read(RUNG);
+    const begun = state.t;
+    supply.setKnownStretches([{ startMs: begun + 30000, endMs: begun + 60000 }]);
+    state.t = begun + 60000 + 61000;
+    add({ waitS: 1, transferS: 2, kbps: 3000 });
+    expect(supply.read(RUNG).slump).toBeNull();
+    expect(supply.longestSlumpS()).toBe(30);
+  });
+
+  it('begins no slump inside a known stretch or the minute after it', () => {
+    const { supply, state } = slumpAt(226);
+    const t = state.t;
+    supply.setKnownStretches([{ startMs: t - 100000, endMs: t - 50000 }]); // 50 s ago ended: in its minute
+    expect(supply.read(RUNG).slump).toBeNull();
+    state.t += 11000; // past the minute
+    expect(supply.read(RUNG).slump).not.toBeNull();
   });
 
   it('stays while a fragment under the threshold arrives', () => {
@@ -446,14 +528,47 @@ describe('the keep K', () => {
     expect(supply.longestSlumpS()).toBeCloseTo(140, 6);
   });
 
-  it('keeps a slump under way through a new network generation', () => {
+  it('ends a slump under way at a network change, and remembers it', () => {
     const { supply, state, run } = setup();
     run(60);
     run(1, { waitS: 1, transferS: 39, kbps: 226 });
     supply.read(RUNG);
-    state.generation += 1;
     state.t += 50000;
-    expect(supply.read(RUNG).slump.ageS).toBe(50);
+    state.generation += 1;
+    expect(supply.read(RUNG).slump).toBeNull();
+    expect(supply.longestSlumpS()).toBe(50);
+    expect(supply.keepS()).toBe(90);
+    state.t += 100000;
+    expect(supply.longestSlumpS()).toBe(50);
+  });
+
+  it('drops an attempt that began on the old network generation', () => {
+    const { supply, state } = setup();
+    state.t = 100000;
+    state.generation += 1;
+    supply.read(RUNG);
+    supply.record({
+      startMs: 70000,
+      endMs: 100000,
+      waitS: 30,
+      transferS: 0,
+      bytes: 0,
+      cause: 'timeout',
+      generation: 0,
+    });
+    const read = supply.read(RUNG);
+    expect(read.usable).toBe(false);
+    expect(read.estimate).toBeNull();
+    supply.record({
+      startMs: 70000,
+      endMs: 100000,
+      waitS: 0,
+      transferS: 30,
+      bytes: 1e6,
+      cause: 'completed',
+      generation: 1,
+    });
+    expect(supply.read(RUNG).usable).toBe(true);
   });
 });
 
@@ -461,6 +576,7 @@ describe('reset', () => {
   it('forgets the windows, the slumps and the train flag', () => {
     const { supply, state, run } = setup();
     supply.setTrain(true);
+    supply.setKnownStretches([{ startMs: 0, endMs: 10000 }]);
     run(60);
     run(1, { waitS: 1, transferS: 39, kbps: 226 });
     supply.read(RUNG);
@@ -469,6 +585,17 @@ describe('reset', () => {
     expect(supply.read(RUNG)).toMatchObject({ estimate: null, slump: null });
     expect(supply.longestSlumpS()).toBe(0);
     expect(supply.keepS()).toBe(90);
+    // the known stretches are gone too: an attempt in the old one counts
+    state.t += 1000;
+    supply.record({
+      startMs: 0,
+      endMs: 5000,
+      waitS: 0,
+      transferS: 5,
+      bytes: 1e6,
+      cause: 'completed',
+    });
+    expect(supply.read(RUNG).estimate).not.toBeNull();
   });
 
   it('keeps the network generation it saw, so a later change still empties', () => {
