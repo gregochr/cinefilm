@@ -10,3 +10,4 @@ playback is unchanged; the wiring is G4a1-ii.
 Also in `gear.js`, the search is about 25 times cheaper (a binary search for the lowest path, the lowest rung simulated
 once, 10 bisections of the share instead of 24; the plans are unchanged): one step on the train rig went from a median
 of 16 ms to under 1 ms. A landing after 5 s searches too, so a stalled video does not play on a stale plan.
+The closed-loop settling tests and their rig (`gearLoop.js`) come with the wiring (G4a1-ii), to keep this PR small.

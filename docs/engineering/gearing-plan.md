@@ -14,7 +14,6 @@ margin.
 (`rungMarks.js`); the look-ahead's stretch list and merging; the hls.js settings, retries, reconnect and recovery.
 
 **Cut from stage 1, to remove whole classes of interaction:**
-
 - **The re-bank does not run under the gear** (owner: decided). Today it runs only with the bank off
   (`hlsjsEngine.js:476`), measures "full" by hls.js's buffer, and raises a floor for hls.js's ABR to obey; under the
   gear it would meet the mix and the manual level, which every review round found new interactions in. It is kept,
@@ -38,7 +37,6 @@ so a one-minute dip left minutes of low film queued, played later on a good link
 the supply expected ahead.
 
 **Candidate mechanisms** (hls.js 1.7.4 and the engine). Step 0 of the proof names each drop's.
-
 - **A. Bank off, hls.js's ABR.** `findBestLevel` takes a level when 0.95 (0.7 up) of a 3 s / 9 s EWMA covers it; the
   deep buffer only bounds one fetch. A failed fragment marks its level (`fragmentError`). The emergency switch cannot
   fire with a deep buffer (`abr-controller.ts:333-337`).
@@ -94,7 +92,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    1. **Never stall.** No plan takes p under its keep at any test point (just before a landing, or T) on the cautious
       supply; the safety net sits below every plan. No later objective lowers a keep.
    2. **Quality, spread evenly**, with **240p far worse than its rate says**: the gear goes below 360p only when 360p
-      fails the _floor test_: 360p steady over the horizon, **keeping the same keep as any rung** at every test point,
+      fails the *floor test*: 360p steady over the horizon, **keeping the same keep as any rung** at every test point,
       with no end target (owner: decided). 360p never spends the reserve that K protects; 240p takes only the rest.
    3. **Least 240p**: when 360p fails, the floor chain (decision 5). On a ladder whose floor is 240p it is the
       (240p, 360p) mix with the least 240p share that keeps the same keep, then 240p alone; on one whose floor is 352p,
@@ -158,7 +156,6 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      where the lowest rung stalls). Only when no rung or pair is feasible does the gear take **the lowest rung**, the
      least stall. A loss forced
      later lowers the keep only from when it happens: before a stretch after which M is 30, the keep is still K.
-
    - **Worked cases** (each a G2a1 test):
      - h 300, K 180, a dead slump 120 s old (remainder 120 s), then γ(480p) 1.5: every rung is at 180 when the slump
        ends; 480p's keep is about 180 − w_low − w_480 and its first low point about 180 − w_480, so 480p passes, not the
@@ -190,7 +187,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      step and writes `hlsConfig`'s back 600 s after the last change it saw. While it is cut and no candidate remains,
      `K' = max(90, min(K, D − 60))` and `E' = min(D − 30, Φ − T)` at the cut rung, when `D − 30 ≥ K'`; else the safety net.
 
-5. _*r* and the pair_* (`gear.js`). Every 5 s and on a safety event, searched from the top down on the simulation:
+5. **r* and the pair** (`gear.js`). Every 5 s and on a safety event, searched from the top down on the simulation:
    each rung alone; for each pair whose lower rung alone is feasible, the largest feasible share f (wall time per film
    second is linear in f, so bisection is sound). r* is the best feasible plan. At or below 360p, the **floor chain**
    (`pickRung`): the floor test on 360p (360p alone, its keep, no end target), then the (352p, 360p) pair at f > 0,
@@ -393,8 +390,8 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    candidacy from the smaller depth**; **a late turn-on: hls.js's depth until L, the front need after**.
 4. **G2a2, the search** (`gear.js`: pairs, floor test, train cap, depth cut, the band). ~120: **420–480**. Tests: r*
    2,093 and f 0.54; monotone in f; **the floor test keeping K: 360p failing where it would pass at 90 s, and the lower rung's
-   least share keeping K; the floor chain on the 240p- and 352p-floored ladders; the two-floor ladder (the 240p/352p mix, 352p alone, 240p alone) is a generalisation test**; _*down the moment a alone is infeasible; r* at 1.04 r(b) staying, at 1.06 r(b) moving
-   up_*; the train cap from a list (sticky) and from `onTrain` (not sticky); K' never under 90.
+   least share keeping K; the floor chain on the 240p- and 352p-floored ladders; the two-floor ladder (the 240p/352p mix, 352p alone, 240p alone) is a generalisation test**; **down the moment a alone is infeasible; r* at 1.04 r(b) staying, at 1.06 r(b) moving
+   up**; the train cap from a list (sticky) and from `onTrain` (not sticky); K' never under 90.
 5. **G2b, R, needed, the pinch** (`gear.js`). ~70: **245–280**. Tests: R by hand; needed at the far end of the view;
    hysteresis at 480/420 and at 240/180 after a cut; the front need; the pinch.
 6. **G3, the mix** (`gearMix.js`, on G2a1's simulator). ~110: **385–440**. Tests: realised share within 5% of f at
@@ -405,7 +402,9 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    step, `fetched`, the marks, the first 20 s, `onTrain`, the depth watch and write-back, the playback-scoped memory.
    ~180: **630–720**. Tests: each write moment, never in `LEVEL_SWITCHING`; mechanism D (back to 480p at the next
    feasible run); a bounce leaving `fetched` alone; the write-back at 600 s not 599, also after a tracker cut; **the
-   estimate, K and the train flag surviving an engine rebuild**; the train case settling at about 245–305 s, from h 480 and from h 200, f from the search each step, never near K; `'caps'` as today; a pinned quality untouched.
+   estimate, K and the train flag surviving an engine rebuild**; the train case settling, from h 480 and from h 200, f from the search each step, never under K (measured: the band
+   is about 255–316 s, E less one b-run's drawdown give or take; the tests assert 245–320 s after 2,800 s of film, and
+   h at or above K (180) throughout); `'caps'` as today; a pinned quality untouched.
    Mechanisms A and B are proved in the pane, not here (`fakeHls` has no ABR). The reserve recovers from a disturbance
    on a timescale of about 15 minutes (about T = 900 s): the closed-loop tests run 3,200 s to settle.
 8. **G4a2, the safety net, bank off.** ~100: **350–400**. Tests: each branch, the train cap in the first, Now's
@@ -483,15 +482,13 @@ never in the repository, a PR or an issue.
 (`'caps'`) and on the flip branch, same options. **Precondition:** `curve.jsonl` carries `rigMs` (G5c). If G5c
 shipped without it, the fallback is an offset fit: the shift that best matches the chart's `filmAheadS` against
 `samples.json`'s film ahead on the rig's clock, fitted per run and reported with its residual.
-
 - each of the three logged journeys: `drive.mjs --record … --ladder current --trace sampled --encoder 19
---encoder-start-ms 2000 --session-expiry 10 --away --positions … --map … --out-dir …`;
+  --encoder-start-ms 2000 --session-expiry 10 --away --positions … --map … --out-dir …`;
 - **home**: `--trace flat:40000`, 30 minutes, no `--away`;
 - **hotel**: `--trace jitter:3000:0.5`, 30 minutes, `--away`, no map: each minute a rate drawn evenly from 1,500 to
   4,500 kbit/s from G5c's fixed seed, so both builds meet the same link.
 
 **Acceptance:**
-
 - **zero stalls in every gear run. Any stall blocks the flip**, whatever the other lines say;
 - on the journeys: less 240p (fetched and on screen) and fewer switches than the baseline; the four drops gone by
   their mechanism;

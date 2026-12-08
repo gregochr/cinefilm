@@ -463,6 +463,32 @@ describe('what the driver hands the search', () => {
     expect(end.driver.snapshot()).toMatchObject({ a: TOP, b: null });
   });
 
+  it('takes the playhead off the duration: 400 s left of 4,000 s is the end, 3,400 s left is not', () => {
+    const late = world({ duration: 4000 });
+    late.video.currentTime = 3600;
+    late.feed(1100);
+    late.driver.step();
+    expect(late.driver.snapshot()).toMatchObject({ a: TOP, b: null });
+
+    const early = world({ duration: 4000 }); // playhead 600
+    early.feed(1100);
+    early.driver.step();
+    expect(early.driver.snapshot()).toMatchObject({ a: 1, b: 2 });
+  });
+
+  it('reads the film left again at a landing: the playhead has moved on since the search', () => {
+    const w = world({ duration: 4000, aheadS: 200 });
+    w.feed(900);
+    w.driver.step();
+    expect(w.driver.snapshot()).toMatchObject({ a: 1, b: 2 });
+    expect(w.hls.loadLevel).toBe(1); // a 480p run is not feasible with 3,400 s of film to keep E for
+
+    w.video.currentTime = 3600; // 400 s left: no end target to keep
+    w.loaded(1);
+
+    expect(w.hls.loadLevel).toBe(2);
+  });
+
   it('hands in the look-ahead’s stretches: a dead stretch 30 s ahead lowers the rung on the train', () => {
     const dead = { start: 30, end: 260, need: 250, duration: 230, begun: false };
     const clear = world({ aheadS: 200, onTrain: true });
@@ -501,6 +527,72 @@ describe('what the driver hands the search', () => {
     w.loaded(1);
 
     expect(w.hls.loadLevel).toBe(2);
+  });
+});
+
+describe('the driver’s own state', () => {
+  it('does not move the mix on a seek that writes nothing: the film is not counted as a b-run', () => {
+    const w = world({ onTrain: true, aheadS: 200 });
+    w.feed(1000.7);
+    w.driver.step();
+    expect(w.driver.snapshot()).toMatchObject({ a: 1, b: 2, phase: 'a' });
+    expect(w.hls.loadLevel).toBe(1);
+
+    w.state.aheadS = 320; // enough film in hand for a b-run
+    delete w.hls.levels[TOP].details; // but 480p's playlist is not held
+    w.driver.onSeeking();
+
+    expect(w.hls.loadLevel).toBe(1);
+    expect(w.driver.snapshot().phase).toBe('a');
+
+    w.loaded(1); // the landing starts the b-run, and writes it
+    expect(w.hls.loadLevel).toBe(TOP);
+    expect(w.driver.snapshot().phase).toBe('b');
+  });
+
+  it('drops its plan when the estimate is gone: a landing then writes nothing', () => {
+    const w = world();
+    w.feed(20000);
+    w.driver.step();
+    expect(w.hls.loadLevel).toBe(TOP);
+    w.hls.currentLevel = 0; // off the gear's level, so a stale plan would write
+    const writes = w.hls.levelWrites.length;
+    w.memory.supply.reset(); // a new edition: nothing is known
+    w.tick(GEAR_STEP_MS);
+
+    w.loaded(0);
+
+    expect(w.hls.levelWrites).toHaveLength(writes);
+    expect(w.driver.snapshot().f).toBeNull();
+  });
+
+  it('is not in flight after a landing: the next step writes with no FRAG_LOADING between', () => {
+    const w = world();
+    w.feed(20000);
+    w.driver.onFragLoading({ level: 0, sn: 1, type: 'main' });
+    w.loaded(0);
+    expect(w.hls.loadLevel).toBe(TOP);
+
+    w.feed(150, { activeS: 700 }); // the link falls
+    w.driver.step();
+
+    expect(w.hls.loadLevel).toBe(0);
+  });
+
+  it('counts a seek as a step: the next one is 5 s later, not before', () => {
+    const w = world();
+    const read = vi.spyOn(w.memory.supply, 'read');
+    w.feed(20000);
+    w.driver.onSeeking();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    w.tick(GEAR_STEP_MS - 1);
+    w.driver.step();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    w.tick(1);
+    w.driver.step();
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -558,6 +650,21 @@ describe('the train', () => {
     home.feed(30000);
     home.driver.step();
     expect(home.hls.loadLevel).toBe(3);
+  });
+
+  it('puts a pair that reaches over the cap in order: (480p, 720p) at f under 1, then the train', () => {
+    const w = world({ ...ladder });
+    w.feed(2000);
+    w.driver.step();
+    expect(w.driver.snapshot()).toMatchObject({ a: TOP, b: 3 });
+    expect(w.driver.snapshot().f).toBeLessThan(1);
+
+    w.memory.onTrain = true;
+    w.tick(GEAR_STEP_MS);
+    w.driver.step();
+
+    expect(w.driver.snapshot().a).toBeLessThanOrEqual(TOP);
+    expect(w.hls.loadLevel).toBeLessThanOrEqual(TOP);
   });
 
   it('lifts the cap again when the place answer goes, at the next search', () => {
@@ -661,15 +768,16 @@ describe('a rung’s measured cost', () => {
     expect(exact.hls.loadLevel).toBeLessThan(TOP);
   });
 
-  it('is never below the stated rate: a cheap fragment changes nothing', () => {
+  it('is never below the stated rate: 40 s of cheap fragments leave the pair that 1,100 kbit/s allows', () => {
+    // 480p alone does not keep the film on 1,100 kbit/s at its stated rate (γ 0.9): the pair (360p, 480p). The fragments
+    // come first, so no pair is in force to hold the plan (the band).
     const w = world();
-    w.feed(1500);
-    w.driver.step();
     for (let i = 0; i < 10; i += 1) w.loaded(TOP, { stats: { loaded: 10 } });
-    w.tick(GEAR_STEP_MS);
+    w.feed(1100);
+
     w.driver.step();
 
-    expect(w.hls.loadLevel).toBe(TOP);
+    expect(w.driver.snapshot()).toMatchObject({ a: 1, b: 2 });
   });
 });
 

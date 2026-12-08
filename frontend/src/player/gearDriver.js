@@ -182,9 +182,11 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
       floorPassed,
       feasibleFor: mixFeasibility({ entryOf, lowest: ladder[0], ...common }),
     });
-    mix = answer.state;
     const level = ladder.findIndex((entry) => entry.rung.id === answer.rung.id);
+    // A level not written is not played: the mix moves on only with the write (else a run would count film fetched at
+    // another rung).
     if (heldOnly && !hls.levels[level].details) return;
+    mix = answer.state;
     write(level);
   };
 
