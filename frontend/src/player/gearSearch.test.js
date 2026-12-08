@@ -1,0 +1,277 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BAND,
+  capLadder,
+  depthPlan,
+  evaluateRung,
+  largestShare,
+  mixRung,
+  pairDepth,
+  pickRung,
+  pickWithBand,
+  pickWithCut,
+  reducedKeep,
+  trainKeepS,
+  trainState,
+} from './gear.js';
+
+const rungOf = (id, deltaS, rateKbps, depthS = 480) => ({
+  id,
+  deltaS,
+  rateKbps,
+  depthS,
+  bankS: null,
+});
+const flat = (kbps) => [{ fromS: 0, toS: 1e9, waitS: 0, kbps }];
+// A ladder on one list and one estimate for every rung.
+const ladderOf = (rungs, supply, kbps) =>
+  rungs.map((rung) => ({
+    rung,
+    depth: depthPlan(rung),
+    supply,
+    estimate: { waitS: 0, kbps },
+  }));
+
+// The plan's worked example: 480p at 1,220 kbit/s (D 480), 720p at 2,840 (D 256); h 480, keep 120, T 900; a dead spell
+// of 60 s, then 2,000 kbit/s. The pair's r* is 2,093 and f 0.54 on the fluid figures: fragments of 1 s are close to it.
+describe('the worked example: the pair (480p, 720p)', () => {
+  const COMMON = { hS: 480, kS: 120, filmLeftS: 100000, horizonS: 900 };
+  const supply = [
+    { fromS: 0, toS: 60, waitS: 0, kbps: 0 },
+    { fromS: 60, toS: 1e9, waitS: 0, kbps: 2000 },
+  ];
+  const ladderAt = (deltaS) =>
+    ladderOf(
+      [
+        rungOf('240p', deltaS, 300),
+        rungOf('480p', deltaS, 1220),
+        rungOf('720p', deltaS, 2840, 256),
+      ],
+      supply,
+      2000,
+    );
+
+  it('r* is 2,093 and f is 0.54, the pair on the smaller depth', () => {
+    const picked = pickRung({ ladder: ladderAt(1), ...COMMON });
+    expect(picked.index).toBe(1);
+    expect(picked.plan.b).toBe(2);
+    expect(picked.plan.f).toBeCloseTo(0.54, 2);
+    expect(Math.abs(picked.plan.rateKbps - 2093)).toBeLessThan(4);
+    expect(picked.plan.evaluation.endS).toBe(226);
+  });
+
+  it('with 4 s fragments the discrete plan lands within 1% of the fluid r*', () => {
+    const picked = pickRung({ ladder: ladderAt(4), ...COMMON });
+    expect(picked.plan.rateKbps).toBeGreaterThan(2093 * 0.99);
+    expect(picked.plan.rateKbps).toBeLessThan(2093);
+  });
+
+  it('is monotone in f: feasible up to the largest share, infeasible beyond, p at T falling as f rises', () => {
+    const ladder = ladderAt(4);
+    const f = largestShare({ ladder, a: 1, b: 2, ...COMMON });
+    const at = (share) =>
+      evaluateRung({
+        ...COMMON,
+        rung: mixRung(ladder[1].rung, ladder[2].rung, share),
+        depth: pairDepth(ladder[1].depth, ladder[2].depth),
+        supply,
+        estimate: { waitS: 0, kbps: 2000 },
+        lowest: ladder[0],
+      });
+    expect(f).toBeGreaterThan(0.5);
+    expect(f).toBeLessThan(0.54);
+    for (const share of [0, 0.25, f - 0.01]) expect(at(share).feasible).toBe(true);
+    for (const share of [f + 0.01, 0.7, 1]) expect(at(share).feasible).toBe(false);
+    const finals = [0.5, 0.6, 0.8, 1].map((share) => at(share).points.at(-1).pS);
+    finals.slice(1).forEach((pS, i) => expect(pS).toBeLessThan(finals[i]));
+  });
+});
+
+// 240p, 360p, 480p at 500, 750 and 1,000 kbit/s of 4 s fragments on a flat 600 kbit/s: 240p gains 1.2 film seconds a
+// second, 360p 0.8. h 200 and a 400 s horizon, so 360p's p falls 0.2 a second: 180 at 100 s, 120 at 400 s.
+describe('the floor test and the floor pair', () => {
+  const rungs = [rungOf('240p', 4, 500), rungOf('360p', 4, 750), rungOf('480p', 4, 1000)];
+  const ladder = ladderOf(rungs, flat(600), 600);
+  const run = (kS) => ({ hS: 200, kS, filmLeftS: 1e6, horizonS: 400 });
+  const floorOf = (kS) =>
+    evaluateRung({ ...run(kS), ...ladder[1], lowest: ladder[0], floor: true });
+
+  it('360p keeps K: it fails at K 180 where it would pass at 90, with no end target', () => {
+    expect(floorOf(90).feasible).toBe(true);
+    expect(floorOf(180).feasible).toBe(false);
+    expect(floorOf(180).firstFailS).toBeCloseTo(85, 0);
+    // The end target of 300 fails 360p at T on the plain test; the floor test does not ask it, so 360p plays at K 90.
+    const picked = pickRung({ ladder, ...run(90) });
+    expect(picked.evaluations[1].feasible).toBe(false);
+    expect(picked.index).toBe(1);
+    expect(picked.plan.f).toBe(0);
+  });
+
+  it("240p's least share keeps K: the pair at the largest 360p share holds 180, a sliver more fails", () => {
+    const picked = pickRung({ ladder, ...run(180) });
+    expect(picked.index).toBe(0);
+    expect(picked.plan.b).toBe(1);
+    expect(picked.plan.f).toBeCloseTo(0.5, 1);
+    const pairAt = (share, kS) =>
+      evaluateRung({
+        ...run(kS),
+        rung: mixRung(rungs[0], rungs[1], share),
+        depth: pairDepth(ladder[0].depth, ladder[1].depth),
+        supply: flat(600),
+        estimate: { waitS: 0, kbps: 600 },
+        lowest: ladder[0],
+        floor: true,
+      }).feasible;
+    expect(pairAt(picked.plan.f - 0.01, 180)).toBe(true);
+    expect(pairAt(picked.plan.f + 0.01, 180)).toBe(false);
+    // At K 90 a 0.9 share would do: it is K that makes 240p's share what it is.
+    expect(pairAt(0.9, 90)).toBe(true);
+    expect(pairAt(0.9, 180)).toBe(false);
+  });
+
+  it('a link that barely holds 240p leaves 360p a sliver of share, and is not yet a stall', () => {
+    const slow = ladderOf(rungs, flat(480), 480);
+    const picked = pickRung({ ladder: slow, hS: 200, kS: 190, filmLeftS: 1e6, horizonS: 400 });
+    expect(picked.stall).toBe(false);
+    expect(picked.index).toBe(0);
+    expect(picked.plan.b).toBe(1);
+    expect(picked.plan.f).toBeGreaterThan(0);
+    expect(picked.plan.f).toBeLessThan(0.05);
+  });
+
+  it('a stall is the lowest rung and a lone rung is itself', () => {
+    const dead = ladderOf(rungs, flat(0), 0);
+    const picked = pickRung({ ladder: dead, hS: 100, kS: 90, filmLeftS: 1e6, horizonS: 400 });
+    expect(picked).toMatchObject({ index: 0, stall: true });
+    const lone = pickRung({ ladder: ladder.slice(0, 1), ...run(90) });
+    expect(lone.plan).toMatchObject({ a: 0, b: null, f: 0 });
+  });
+});
+
+// 240p to 720p at 500, 750, 1,000 and 1,500 kbit/s on a flat link of B kbit/s, h 300, K 90, 900 s: the pair (480p, 720p)
+// is feasible up to a mixed rate of about B.
+describe('the band', () => {
+  const rungs = [
+    rungOf('240p', 4, 500),
+    rungOf('360p', 4, 750),
+    rungOf('480p', 4, 1000),
+    rungOf('720p', 4, 1500),
+  ];
+  const common = { hS: 300, kS: 90, filmLeftS: 1e6, horizonS: 900 };
+  const at = (kbps, current) =>
+    pickWithBand({ ladder: ladderOf(rungs, flat(kbps), kbps), current, ...common });
+  const CURRENT = { a: 1, b: 2 };
+
+  it('r* at 1.04 r(b) stays on the pair below it, at 1.06 r(b) moves up', () => {
+    expect(BAND).toBe(1.05);
+    const found = pickRung({ ladder: ladderOf(rungs, flat(1040), 1040), ...common });
+    expect(found.plan.rateKbps / 1000).toBeCloseTo(1.04, 2);
+    const stays = at(1040, CURRENT);
+    expect(stays.plan).toMatchObject({ a: 1, b: 2, f: 1 });
+    expect(stays.index).toBe(1);
+    const up = at(1060, CURRENT);
+    expect(up.plan.rateKbps / 1000).toBeCloseTo(1.06, 2);
+    expect(up.plan).toMatchObject({ a: 2, b: 3 });
+    expect(up.index).toBe(2);
+  });
+
+  it('moves down the moment a alone is infeasible, with no band', () => {
+    const down = at(800, { a: 2, b: 3 });
+    expect(down.evaluations[2].feasible).toBe(false);
+    expect(down.plan.a).toBe(1);
+    expect(down.plan.rateKbps).toBeLessThan(1000);
+    // The same pair on a link that still carries a alone stays where it is.
+    expect(at(1100, { a: 2, b: 3 }).plan).toMatchObject({ a: 2, b: 3 });
+  });
+
+  it('has no band with no current plan, on the top rung or on the floor pair', () => {
+    const found = pickRung({ ladder: ladderOf(rungs, flat(1060), 1060), ...common });
+    expect(at(1060, null).plan).toEqual(found.plan);
+    expect(at(1060, { a: 3, b: null }).plan).toEqual(found.plan);
+    expect(at(1060, { a: 0, b: 1 }).plan).toEqual(found.plan);
+  });
+});
+
+describe('the train cap', () => {
+  const stretches = [{ start: 600, end: 700, need: 120 }];
+
+  it('a stretch list caps for the playback, even after it is gone', () => {
+    const seen = trainState(undefined, { stretches, onTrain: false });
+    expect(seen.capped).toBe(true);
+    expect(trainState(seen, { stretches: [], onTrain: false }).capped).toBe(true);
+  });
+
+  it('the place answer caps only while it stands', () => {
+    const on = trainState(undefined, { stretches: [], onTrain: true });
+    expect(on.capped).toBe(true);
+    expect(trainState(on, { stretches: [], onTrain: false }).capped).toBe(false);
+    expect(trainState(undefined, { stretches: [], onTrain: false }).capped).toBe(false);
+  });
+
+  it('keeps the rungs at or below champagneBase, so 720p is not played on the train', () => {
+    const rungs = [
+      rungOf('240p', 4, 500),
+      rungOf('360p', 4, 750),
+      rungOf('480p', 4, 1000),
+      rungOf('720p', 4, 1500),
+    ];
+    const ladder = ladderOf(rungs, flat(5000), 5000);
+    const common = { hS: 300, kS: 90, filmLeftS: 1e6, horizonS: 900 };
+    expect(pickRung({ ladder, ...common }).index).toBe(3);
+    const capped = capLadder(ladder, 2);
+    expect(capped).toHaveLength(3);
+    expect(pickRung({ ladder: capped, ...common })).toMatchObject({
+      index: 2,
+      plan: { a: 2, b: null, f: 0 },
+    });
+  });
+
+  it('starts K at 180 and never lets it fall below on the train', () => {
+    expect(trainKeepS(90, true)).toBe(180);
+    expect(trainKeepS(240, true)).toBe(240);
+    expect(trainKeepS(90, false)).toBe(90);
+  });
+});
+
+describe('the depth cut', () => {
+  it("K' is max(90, min(K, D - 60)) and E' is D - 30, usable when E' reaches K'", () => {
+    expect(reducedKeep({ kS: 180, depthS: 200 })).toEqual({ kS: 140, endS: 170, usable: true });
+    expect(reducedKeep({ kS: 240, depthS: 400 })).toEqual({ kS: 240, endS: 370, usable: true });
+  });
+
+  it("K' is never under 90", () => {
+    expect(reducedKeep({ kS: 60, depthS: 300 }).kS).toBe(90);
+    expect(reducedKeep({ kS: 180, depthS: 100 }).kS).toBe(90);
+    expect(reducedKeep({ kS: 180, depthS: 100 }).usable).toBe(false);
+  });
+
+  const rungs = (depthS) => [
+    rungOf('240p', 4, 500, depthS),
+    rungOf('360p', 4, 750, depthS),
+    rungOf('480p', 4, 1000, depthS),
+  ];
+  const common = { hS: 170, kS: 180, filmLeftS: 1e6, horizonS: 900 };
+
+  it("with no candidate left the highest rung keeping K' and reaching E' plays", () => {
+    const ladder = ladderOf(rungs(200), flat(2000), 2000);
+    const plain = pickWithCut({ ladder, ...common });
+    expect(plain.evaluations.some((e) => e.candidate)).toBe(false);
+    expect(plain.index).toBe(0);
+    const cut = pickWithCut({ ladder, depthCut: true, ...common });
+    expect(cut.index).toBe(2);
+    expect(cut.safetyNet).toBeUndefined();
+    const slow = ladderOf(rungs(200), flat(800), 800);
+    expect(pickWithCut({ ladder: slow, depthCut: true, ...common }).index).toBe(1);
+  });
+
+  it("goes to the safety net when E' is under K'", () => {
+    const ladder = ladderOf(rungs(100), flat(2000), 2000);
+    expect(pickWithCut({ ladder, depthCut: true, ...common })).toMatchObject({ safetyNet: true });
+  });
+
+  it('is the plain search while a candidate remains or the depth is not cut', () => {
+    const deep = ladderOf(rungs(480), flat(2000), 2000);
+    const plain = pickRung({ ladder: deep, ...common });
+    expect(pickWithCut({ ladder: deep, depthCut: true, ...common }).plan).toEqual(plain.plan);
+  });
+});
