@@ -120,19 +120,27 @@ const endBRun = (state, cut) => {
  * result, and `feasibleFor(pair)(bFilmS)` whether "b for `bFilmS` seconds of film, then a" is feasible now for the
  * pair in force (see `mixFeasibility`). Idempotent until a fragment lands. The plan goes through the hold's clip (see
  * `clip`) first. Returns `{ which: 'a' | 'b', rung, state }`.
+ *
+ * `holdA` (the re-bank's refill is held at the pair's a, gear-rebank-plan.md decision 2): the run state changes only
+ * by a fall, which runs `adoptPair` as always. The answer is a and no b-run ever starts; a rise is refused (the pair
+ * and the state stay, a is returned); the floor pair whose floor test has passed still returns its b. Clearing it, the
+ * next call goes on from the state as left.
  */
-export function nextRung({ state, pair: plan, floorPassed = false, feasibleFor }) {
+export function nextRung({ state, pair: plan, floorPassed = false, feasibleFor, holdA = false }) {
   if (!Number.isFinite(plan.f)) throw new Error('nextRung: the pair carries no share f');
   const open = state.hold && state.hold.heldS >= DROP_HOLD_S ? { ...state, hold: null } : state;
   const pair = clip(open.hold, plan);
-  let s = adoptPair(open, pair);
+  const refused =
+    holdA && open.pair && !samePair(open.pair, pair) && comparePairs(pair, open.pair) >= 0;
+  let s = refused ? open : adoptPair(open, pair);
   const answer = (which, next) => ({ which, rung: next.pair[which], state: next });
   // The floor pair (u - 1, u) of the floor chain (`floor`, a plan with floorTest and f > 0) leaves its lower rung at
   // the first fragment u alone passes the floor test (`floorPassed`; u is 360p, or 352p after the chain steps down):
   // the search then returns u alone, and u plays steady.
-  if (pair.floor && pair.f > 0 && floorPassed) {
+  if (!refused && pair.floor && pair.f > 0 && floorPassed) {
     return answer('b', { ...s, phase: 'a', runS: Infinity, pending: null, bPlayedS: MIN_RUN_S });
   }
+  if (holdA) return answer('a', s);
   if (s.phase === 'b') {
     const complete = s.runS + EPS >= MIN_RUN_S;
     // Cut: "b for one more fragment, then a" no longer holds on the near-term supply.

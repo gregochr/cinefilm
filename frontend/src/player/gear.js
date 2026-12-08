@@ -119,23 +119,44 @@ function segmentAt(supply, t, rung) {
   return { endS: seg.toS, gain: filmGain(seg, rung) };
 }
 
-// The wall time at which `needS` film seconds of work started at `fromS` are done, or Infinity if never.
-function landingTime(supply, fromS, needS, rung) {
+// The first wall time at or after `t` with live supply (a link with bytes), and its film gain at `rung`; `atS` is
+// Infinity when the supply is never live again.
+function firstLive(supply, t, rung) {
+  let from = t;
+  for (;;) {
+    const { endS, gain } = segmentAt(supply, from, rung);
+    if (gain > 0) return { atS: from, gain };
+    if (endS === Infinity) return { atS: Infinity, gain: 0 };
+    from = endS;
+  }
+}
+
+// The wall time at which `needS` film seconds of work started at `fromS` are done (Infinity if never), `landingTime`
+// in the plans. It also charges the session's expiry (gear-rebank-plan.md, "Session expiry"): `sendS` is the send of
+// the last fetch that began on live supply; where a dead span ends with this fetch still live and `endS - sendS` has
+// reached `expiryS`, one restart of `restartS` is paid from that end (the fetch's work resumes after it) and the end
+// is the new send. Returns the landing and the send as it stands. With `expiryS` Infinity nothing is charged.
+function landingWithExpiry(supply, fromS, needS, rung, { expiryS, restartS, sendS }) {
   let t = fromS;
   let left = needS;
+  let send = sendS;
   while (left > EPS) {
     const { endS, gain } = segmentAt(supply, t, rung);
     if (gain <= 0) {
-      if (endS === Infinity) return Infinity;
+      if (endS === Infinity) return { landS: Infinity, sendS: send };
       t = endS;
+      if (segmentAt(supply, t, rung).gain > 0 && t - send + EPS >= expiryS) {
+        send = t;
+        t += restartS;
+      }
     } else if (t + left / gain <= endS) {
-      return t + left / gain;
+      return { landS: t + left / gain, sendS: send };
     } else {
       left -= gain * (endS - t);
       t = endS;
     }
   }
-  return t;
+  return { landS: t, sendS: send };
 }
 
 /**
@@ -143,8 +164,37 @@ function landingTime(supply, fromS, needS, rung) {
  * length when it lands, and fetches while `p < D(t)` and film is left. Tested just before each landing adds its
  * film (`{ tS, pS }`, landings at or before `horizonS`) and at `horizonS` (`final`); no test once all the film is
  * fetched, and nothing is fetched past the film's end. `filmLeftS` is Φ.
+ *
+ * The optional restart schedule of the re-bank (gear-rebank-plan.md, decision 2), off unless an option is given; all
+ * wall times are from the start of the simulation, and nothing is fetched while a charge is paid:
+ * - `chargeS`: paid as wall time from the first live supply instant at or after 0 (the server's restart at the cut);
+ * - `startWallS`: only the switch (> 0) for the start's fragment: one fragment of `rung` (its `deltaS` of work) paid
+ *   after the charge through the landing walk, so a dead span stretches it as it stretches any fetch and a link
+ *   that changes gain is followed;
+ * - `firstRestartFilmS` of 0 or less: the very first request restarts the server, a charged cut: `restartS` is paid
+ *   from the first live instant at or after 0, before the start's fragment, unless `chargeS` already pays it;
+ * - `firstRestartFilmS`, `restartEveryFilmS`: a further restart falls due on the landing that brings the film fetched
+ *   to `firstRestartFilmS`, then every `restartEveryFilmS` more, and costs `restartS` from the first live supply
+ *   instant at or after it falls due; none once p has reached D (checked on a landing before a restart due on it);
+ * - `expiryS`, `lastRequestAgeS`: a fetch live at the end of a dead span that brings the idle time to `expiryS` pays
+ *   one restart from that end, whatever p; idle runs from the send of the last fetch that began on live supply, before
+ *   the first from `lastRequestAgeS` ago, and a restarted fetch's send is the time its restart fell due.
  */
-export function simulate({ rung, depth, supply, hS, filmLeftS, horizonS }) {
+export function simulate({
+  rung,
+  depth,
+  supply,
+  hS,
+  filmLeftS,
+  horizonS,
+  restartS = 0,
+  startWallS = 0,
+  chargeS = 0,
+  expiryS = Infinity,
+  lastRequestAgeS = 0,
+  firstRestartFilmS = Infinity,
+  restartEveryFilmS = Infinity,
+}) {
   const toFetchS = Math.max(0, filmLeftS - hS);
   const points = [];
   const landings = [];
@@ -152,6 +202,35 @@ export function simulate({ rung, depth, supply, hS, filmLeftS, horizonS }) {
   let fetchedS = 0;
   let doneAtS = toFetchS <= EPS ? 0 : null;
   let startNow = false;
+  let sendS = -lastRequestAgeS;
+  let restarted = false; // the next fetch is a restarted one: its send is the time its restart fell due
+  let reachedD = false;
+  let nextRestartFilmS = firstRestartFilmS;
+  const isLive = (atS) => segmentAt(supply, atS, rung).gain > 0;
+  const dueAtStart = firstRestartFilmS <= EPS;
+  const startChargeS = chargeS > 0 ? chargeS : dueAtStart ? restartS : 0;
+  if (dueAtStart) nextRestartFilmS = restartEveryFilmS;
+  if (doneAtS === null && startChargeS > 0) {
+    t = firstLive(supply, 0, rung).atS + startChargeS;
+    sendS = 0;
+    restarted = true;
+  }
+  if (doneAtS === null && startWallS > 0) {
+    const { atS } = firstLive(supply, t, rung);
+    if (atS < Infinity) {
+      if (!restarted && atS === t) sendS = t;
+      const start = landingWithExpiry(supply, t, rung.deltaS, rung, {
+        expiryS,
+        restartS,
+        sendS,
+      });
+      t = start.landS;
+      sendS = start.sendS;
+    } else {
+      t = Infinity;
+    }
+    restarted = false;
+  }
   while (doneAtS === null) {
     const p = hS + fetchedS - t;
     const fullS = depth.at(t);
@@ -167,14 +246,28 @@ export function simulate({ rung, depth, supply, hS, filmLeftS, horizonS }) {
     }
     startNow = false;
     const lengthS = Math.min(rung.deltaS, toFetchS - fetchedS);
-    const landS = landingTime(supply, t, lengthS, rung);
+    if (!restarted && isLive(t)) sendS = t;
+    restarted = false;
+    const fetch = landingWithExpiry(supply, t, lengthS, rung, { expiryS, restartS, sendS });
+    sendS = fetch.sendS;
+    const landS = fetch.landS;
     if (landS > horizonS) break;
     t = landS;
     const beforeS = hS + fetchedS - t;
     fetchedS += lengthS;
     points.push({ tS: t, pS: beforeS });
     landings.push({ tS: t, beforeS, afterS: beforeS + lengthS });
-    if (toFetchS - fetchedS <= EPS) doneAtS = t;
+    if (toFetchS - fetchedS <= EPS) {
+      doneAtS = t;
+    } else {
+      if (beforeS + lengthS + EPS >= depth.at(t)) reachedD = true;
+      if (!reachedD && fetchedS + EPS >= nextRestartFilmS) {
+        sendS = t;
+        restarted = true;
+        t = firstLive(supply, t, rung).atS + restartS;
+        nextRestartFilmS += restartEveryFilmS;
+      }
+    }
   }
   if (doneAtS === null) points.push({ tS: horizonS, pS: hS + fetchedS - horizonS, final: true });
   return { points, landings, fetchedS, doneAtS };
@@ -224,6 +317,11 @@ export function keepAt({ mS, wS, kS, filmLeftS, tS }) {
  * Options: `floor` drops the end target (the floor test); `endOverrideS` replaces E (the depth cut's E'); `wOverrideS`
  * replaces `w_c` (a pair's is its upper rung's); `lowSim`, the lowest rung's own simulation on this `hS`, `filmLeftS` and
  * `horizonS` (the search makes it once and hands it on; it does not depend on the keep).
+ * The re-bank's options (gear-rebank-plan.md, decision 2), off unless given: `keepFromHS` simulates the lowest rung's
+ * path, and from it M, the keep and λ, from that film in hand, while only the candidate's p starts from `hS` (and the
+ * candidate is then always simulated on its own); the restart schedule of `simulate` (`restartS`, `startWallS`,
+ * `chargeS`, `expiryS`, `lastRequestAgeS`, `firstRestartFilmS`, `restartEveryFilmS`) applies to the candidate's
+ * simulation from `hS` only, never to the lowest path.
  */
 export function evaluateRung({
   rung,
@@ -239,11 +337,28 @@ export function evaluateRung({
   endOverrideS = null,
   wOverrideS = null,
   lowSim: givenLowSim = null,
+  keepFromHS = null,
+  ...schedule
 }) {
-  const run = (r, d, s) => simulate({ rung: r, depth: d, supply: s, hS, filmLeftS, horizonS });
-  const lowSim = givenLowSim ?? run(lowest.rung, lowest.depth, lowest.supply);
-  const sim = rung === lowest.rung ? lowSim : run(rung, depth, supply);
-  const path = lowestPath(lowSim, hS);
+  const lowHS = keepFromHS ?? hS;
+  const lowSim =
+    givenLowSim ??
+    simulate({
+      rung: lowest.rung,
+      depth: lowest.depth,
+      supply: lowest.supply,
+      hS: lowHS,
+      filmLeftS,
+      horizonS,
+    });
+  // The candidate is the lowest rung's own simulation only when nothing sets it apart: `keepFromHS` or a restart
+  // schedule (the candidate's alone, never the lowest path's) makes it start from its own `hS`.
+  const apart = keepFromHS != null || Object.values(schedule).some((v) => v !== undefined);
+  const sim =
+    rung === lowest.rung && !apart
+      ? lowSim
+      : simulate({ rung, depth, supply, hS, filmLeftS, horizonS, ...schedule });
+  const path = lowestPath(lowSim, lowHS);
   const wS = wOverrideS ?? fragmentWallS(estimate, rung);
   const endS = endOverrideS ?? endReserveS({ depthS: depth.at(0), horizonS, filmLeftS });
   const candidate = isCandidate({ depthS: depth.at(0), kS });

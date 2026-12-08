@@ -387,7 +387,7 @@ c\*; a pair whose a is c\* is left to `holdA`.
   film (a known stretch starting just after it); **an uncharged cut:** feasible with the first further restart at
   x + 180 and refused with it at min(lastStart, oldEnd) − x (the rule's); lastStart reset by a restart to an earlier
   segment (`SessionManager.java:458`); **a restart due inside a stretch that starts now** charged
-  from the stretch's end (G's link, a charged cut at h′ 300 instead: first points 75.6 and 77.4, not 95.6 and 97.4); **the start's w**
+  from the stretch's end (G's link, a charged cut at h′ 300 instead: first points 75.56 and 77.34, not 95.56 and 97.34); **the start's w**
   charged on both h′ simulations and never on the path from h; **expiry:** a cut with `lastRequestAgeS` 539.9
   uncharged and 540 charged, whatever x; `lastRequestAgeS` 340 and a 200 s dead span starting now charging the first
   fetch after it, and 339.9 not; a fetch begun on live supply just before a dead span and landing after it charged
