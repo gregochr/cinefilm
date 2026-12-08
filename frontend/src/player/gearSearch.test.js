@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   BAND,
   capLadder,
+  cautiousSupply,
   depthPlan,
   evaluateRung,
+  floorUpperIndex,
+  fragmentWallS,
   largestShare,
   mixRung,
   pairDepth,
@@ -260,8 +263,24 @@ describe('the depth cut', () => {
     const cut = pickWithCut({ ladder, depthCut: true, ...common });
     expect(cut.index).toBe(2);
     expect(cut.safetyNet).toBeUndefined();
+    expect(plain.evaluations[2].feasible).toBe(false);
+    expect(cut.evaluation.feasible).toBe(true);
+    expect(cut.plan).toMatchObject({ a: 2, b: null, f: 0, rateKbps: 1000 });
+    expect(cut.plan.evaluation).toBe(cut.evaluation);
     const slow = ladderOf(rungs(200), flat(800), 800);
     expect(pickWithCut({ ladder: slow, depthCut: true, ...common }).index).toBe(1);
+  });
+
+  it("E' stops at the film's end: Φ - T under D - 30 is all it needs", () => {
+    // 480p gains 0.944: p falls from 200 to about 150 by T. E' of D - 30 = 170 would fail it; with 50 s of film past
+    // T the end needs only 50, and K' 140 is held until the keep shrinks with the film left.
+    const ladder = ladderOf(rungs(200), flat(944), 944);
+    const near = { hS: 200, kS: 180, filmLeftS: 950, horizonS: 900 };
+    const cut = pickWithCut({ ladder, depthCut: true, ...near });
+    expect(cut.index).toBe(2);
+    expect(cut.evaluation.endS).toBe(50);
+    const far = pickWithCut({ ladder, depthCut: true, ...near, filmLeftS: 1e6 });
+    expect(far.index).toBeLessThan(2);
   });
 
   it("goes to the safety net when E' is under K'", () => {
@@ -273,5 +292,185 @@ describe('the depth cut', () => {
     const deep = ladderOf(rungs(480), flat(2000), 2000);
     const plain = pickRung({ ladder: deep, ...common });
     expect(pickWithCut({ ladder: deep, depthCut: true, ...common }).plan).toEqual(plain.plan);
+  });
+});
+
+// Flat 600 kbit/s: 240p gains 1.2, 360p 0.8, 480p 0.6. h 300, K 90, T 400: 360p ends at 220, under the end target of
+// 300 but well over its keep of 90.
+describe('the floor test passing', () => {
+  const rungs = [rungOf('240p', 4, 500), rungOf('360p', 4, 750), rungOf('480p', 4, 1000)];
+  const ladder = ladderOf(rungs, flat(600), 600);
+  const common = { hS: 300, kS: 90, filmLeftS: 1e6, horizonS: 400 };
+
+  it("plays 360p with the floor test's own evaluation, marked", () => {
+    const picked = pickRung({ ladder, ...common });
+    expect(picked.index).toBe(1);
+    expect(picked.evaluations[1].feasible).toBe(false);
+    expect(picked.evaluation.feasible).toBe(true);
+    expect(picked.plan.evaluation).toBe(picked.evaluation);
+    expect(picked.floorTest).toBe(true);
+    expect(picked.plan.floorTest).toBe(true);
+  });
+
+  it('plays 360p alone, with no share of the rung above it', () => {
+    // 480p has a depth of 200: a pair with it ends at E 170 where 360p alone, on 480, needs 300. At 700 kbit/s the
+    // pair (360p, 480p) would hold a share of about 0.1 on the plain test, but 360p alone has failed it.
+    const shallow = [rungOf('240p', 4, 500), rungOf('360p', 4, 750), rungOf('480p', 4, 1000, 200)];
+    const picked = pickRung({ ladder: ladderOf(shallow, flat(700), 700), ...common });
+    expect(picked.index).toBe(1);
+    expect(picked.evaluations[1].feasible).toBe(false);
+    expect(picked.evaluations[2].feasible).toBe(false);
+    expect(picked.plan).toMatchObject({ a: 1, b: 2, f: 0, floorTest: true });
+    expect(picked.plan.rateKbps).toBe(750);
+  });
+
+  it('the band has no floor: a current plan on the floor pair moves to 360p', () => {
+    const picked = pickWithBand({ ladder, current: { a: 0, b: 1 }, ...common });
+    expect(picked.index).toBe(1);
+    expect(picked.plan.f).toBe(0);
+  });
+});
+
+describe('the floor rungs by id', () => {
+  const link = (rungs, kbps = 600) => ladderOf(rungs, flat(kbps), kbps);
+  const common = { hS: 300, kS: 90, filmLeftS: 1e6, horizonS: 400 };
+
+  it('360p by its id, else the lowest rung above the floor ids', () => {
+    const [r240, r352, r360, r480] = [
+      rungOf('240p', 4, 500),
+      rungOf('352p', 4, 600),
+      rungOf('360p', 4, 750),
+      rungOf('480p', 4, 1000),
+    ];
+    expect(floorUpperIndex(link([r240, r360, r480]))).toBe(1);
+    expect(floorUpperIndex(link([r352, r360, r480]))).toBe(1);
+    expect(floorUpperIndex(link([r240, r352, r360, r480]))).toBe(2);
+    expect(floorUpperIndex(link([r240, r480]))).toBe(1);
+    expect(floorUpperIndex(link([r240, r352, r480]))).toBe(2);
+    expect(floorUpperIndex(link([r240, rungOf('288p', 4, 550), r360, r480]))).toBe(2);
+  });
+
+  it('the band guard is the floor test rung too: 352p under 360p has no band', () => {
+    const ladder = link([
+      rungOf('240p', 4, 500),
+      rungOf('352p', 4, 600),
+      rungOf('360p', 4, 750),
+      rungOf('480p', 4, 1000),
+    ]);
+    const picked = pickWithBand({ ladder, current: { a: 1, b: 2 }, ...common });
+    expect(picked.index).toBe(2);
+    expect(picked.plan.f).toBe(0);
+  });
+
+  it('a [240p, 480p] ladder: the floor test is on 480p', () => {
+    const picked = pickRung({
+      ladder: link([rungOf('240p', 4, 500), rungOf('480p', 4, 1000)], 900),
+      ...common,
+    });
+    expect(picked.index).toBe(1);
+    expect(picked.evaluations[1].feasible).toBe(false);
+    expect(picked).toMatchObject({ floorTest: true });
+  });
+
+  it('a [352p, 360p, 480p] ladder: the floor test is on 360p', () => {
+    const picked = pickRung({
+      ladder: link([rungOf('352p', 4, 600), rungOf('360p', 4, 750), rungOf('480p', 4, 1000)]),
+      ...common,
+    });
+    expect(picked.index).toBe(1);
+    expect(picked.floorTest).toBe(true);
+  });
+
+  it('a [240p, 352p, 360p, 480p] ladder: the floor test is on 360p, not the rung at position 1', () => {
+    const picked = pickRung({
+      ladder: link([
+        rungOf('240p', 4, 500),
+        rungOf('352p', 4, 600),
+        rungOf('360p', 4, 750),
+        rungOf('480p', 4, 1000),
+      ]),
+      ...common,
+    });
+    expect(picked.index).toBe(2);
+    expect(picked.floorTest).toBe(true);
+  });
+});
+
+describe('a pair on the cautious merge of both lists', () => {
+  const lo = rungOf('480p', 4, 1000);
+  const hi = rungOf('720p', 4, 1500);
+  const mix = mixRung(lo, hi, 0.5);
+
+  it('takes, over each segment of the union of cut points, the link with the lower gain', () => {
+    const a = [
+      { fromS: 0, toS: 100, waitS: 8, kbps: 20000 },
+      { fromS: 100, toS: 1e9, waitS: 0, kbps: 2000 },
+    ];
+    const b = [
+      { fromS: 0, toS: 60, waitS: 0, kbps: 2000 },
+      { fromS: 60, toS: 200, waitS: 0, kbps: 0 },
+      { fromS: 200, toS: 1e9, waitS: 0, kbps: 2000 },
+    ];
+    expect(cautiousSupply(a, b, mix)).toEqual([
+      { fromS: 0, toS: 60, waitS: 8, kbps: 20000 },
+      { fromS: 60, toS: 200, waitS: 0, kbps: 0 },
+      { fromS: 200, toS: 1e9, waitS: 0, kbps: 2000 },
+    ]);
+  });
+
+  it('stands the last link of the shorter list past its end, and merges equal neighbours', () => {
+    const a = [{ fromS: 0, toS: 50, waitS: 0, kbps: 900 }];
+    const b = [
+      { fromS: 0, toS: 30, waitS: 0, kbps: 5000 },
+      { fromS: 30, toS: 90, waitS: 0, kbps: 5000 },
+    ];
+    expect(cautiousSupply(a, b, mix)).toEqual([{ fromS: 0, toS: 90, waitS: 0, kbps: 900 }]);
+    expect(cautiousSupply([], [], mix)).toEqual([]);
+  });
+
+  it('holds the pair to the worse of both lists, where neither list alone does', () => {
+    const rungs = [rungOf('240p', 4, 500), lo, hi];
+    const dead = (fromS, toS) => [
+      { fromS: 0, toS: fromS, waitS: 0, kbps: 4000 },
+      { fromS, toS, waitS: 0, kbps: 0 },
+      { fromS: toS, toS: 1e9, waitS: 0, kbps: 4000 },
+    ];
+    const listA = dead(10, 140);
+    const listB = dead(160, 290);
+    const entry = (rung, supply) => ({
+      rung,
+      depth: depthPlan(rung),
+      supply,
+      estimate: { waitS: 0, kbps: 4000 },
+    });
+    const ladderWith = (supplyLo, supplyHi) => [
+      entry(rungs[0], flat(4000)),
+      entry(lo, supplyLo),
+      entry(hi, supplyHi),
+    ];
+    const share = (ladder) =>
+      largestShare({ ladder, a: 1, b: 2, hS: 300, kS: 90, filmLeftS: 1e6, horizonS: 600 });
+    const merged = share(ladderWith(listA, listB));
+    expect(merged).toBeLessThan(share(ladderWith(listA, listA)));
+    expect(merged).toBeLessThan(share(ladderWith(listB, listB)));
+  });
+
+  it("w is the larger of the two rungs' fragment times, each on its own estimate", () => {
+    const rungs = [rungOf('240p', 4, 500), rungOf('480p', 4, 1000), rungOf('720p', 4, 1500)];
+    const entries = rungs.map((rung) => ({
+      rung,
+      depth: depthPlan(rung),
+      supply: flat(1200),
+      estimate: { waitS: 0, kbps: 1200 },
+    }));
+    const common = { hS: 250, kS: 250, filmLeftS: 1e6, horizonS: 400 };
+    const picked = pickRung({ ladder: entries, ...common });
+    expect(picked.plan.b).toBe(2);
+    expect(picked.plan.f).toBeGreaterThan(0);
+    const { evaluation } = picked.plan;
+    expect(evaluation.wS).toBe(fragmentWallS(entries[2].estimate, rungs[2]));
+    expect(evaluation.wS).toBeGreaterThan(fragmentWallS(entries[1].estimate, rungs[1]));
+    // The keep binds at M less that fragment time: K 250 is over it.
+    expect(evaluation.points[0].keepS).toBeCloseTo(evaluation.mS - evaluation.wS, 5);
   });
 });

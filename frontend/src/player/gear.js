@@ -264,8 +264,23 @@ export function evaluateRung({
   };
 }
 
-/** The rung the floor pair is built on: the lowest rung (240p) and the one above it (360p), by position. */
-export const FLOOR_UPPER = 1;
+/** The rung ids that are the floor: the floor test applies to the lowest rung above them (decision 1). */
+export const FLOOR_IDS = ['240p', '352p'];
+/** The rung the floor test is made on, the one the floor pair rises to (decision 1). */
+export const FLOOR_TEST_ID = '360p';
+/**
+ * The index of the floor test's rung in an ascending `ladder` of `{ rung: { id, ... }, ... }`: the rung with id
+ * `FLOOR_TEST_ID`, else the lowest rung whose id is not a floor id (`FLOOR_IDS`), at least 1. The floor pair is the
+ * rung just below it and it; the floor test, and the floor pair's least share, are not asked of rungs above it.
+ */
+export function floorUpperIndex(ladder) {
+  const byId = ladder.findIndex((l) => l.rung.id === FLOOR_TEST_ID);
+  if (byId > 0) return byId;
+  return Math.max(
+    1,
+    ladder.findIndex((l) => !FLOOR_IDS.includes(l.rung.id)),
+  );
+}
 /** A pair moves up only past this multiple of its upper rung's rate (decision 5). */
 export const BAND = 1.05;
 /** The train starts at this keep and never falls below it (decision 4). */
@@ -283,14 +298,38 @@ export const mixRung = (a, b, f) => ({
   rateKbps: f * b.rateKbps + (1 - f) * a.rateKbps,
 });
 
-// A pair's plan on its upper rung's list and estimate, the smaller depth and the larger fragment time as `w_c`.
+/**
+ * The cautious merge of two supply lists for a pair's mixed `rung` (decision 3): the union of both lists' cut points,
+ * and over each segment the link with the lower film gain at `rung`. A list's last link stands past its end.
+ */
+export function cautiousSupply(listA, listB, rung) {
+  const DEAD = { waitS: 0, kbps: 0 };
+  const linkAt = (list, t) => list.find((s) => t < s.toS) ?? list.at(-1) ?? DEAD;
+  const cuts = [...new Set([0, ...[...listA, ...listB].flatMap((s) => [s.fromS, s.toS])])]
+    .filter((t) => Number.isFinite(t) && t >= 0)
+    .sort((x, y) => x - y);
+  const out = [];
+  for (let i = 1; i < cuts.length; i++) {
+    const mid = (cuts[i - 1] + cuts[i]) / 2;
+    const [la, lb] = [linkAt(listA, mid), linkAt(listB, mid)];
+    const link = filmGain(la, rung) <= filmGain(lb, rung) ? la : lb;
+    const last = out.at(-1);
+    if (last && sameLink(last, link)) last.toS = cuts[i];
+    else out.push({ fromS: cuts[i - 1], toS: cuts[i], waitS: link.waitS, kbps: link.kbps });
+  }
+  return out;
+}
+
+// A pair's plan on the cautious merge of both rungs' lists, the smaller depth, and as `w_c` the larger of the two
+// rungs' fragment times, each on its own estimate.
 function evaluatePair(ladder, a, b, f, common, options = {}) {
   const [lo, hi] = [ladder[a], ladder[b]];
+  const rung = mixRung(lo.rung, hi.rung, f);
   return evaluateRung({
     ...common,
-    rung: mixRung(lo.rung, hi.rung, f),
+    rung,
     depth: pairDepth(lo.depth, hi.depth),
-    supply: hi.supply,
+    supply: cautiousSupply(lo.supply, hi.supply, rung),
     estimate: hi.estimate,
     lowest: ladder[0],
     wOverrideS: Math.max(fragmentWallS(lo.estimate, lo.rung), fragmentWallS(hi.estimate, hi.rung)),
@@ -315,57 +354,64 @@ export function largestShare({ ladder, a, b, options, ...common }) {
 }
 
 // A plan: the pair (a, b) at share f of b (b null on the top rung), its rate r and its evaluation.
-function planOf(ladder, evaluations, a, b, f, common, options) {
+function planOf(ladder, evaluations, a, b, f, common, { options, evaluation } = {}) {
   const rateKbps =
     b == null
       ? ladder[a].rung.rateKbps
       : (1 - f) * ladder[a].rung.rateKbps + f * ladder[b].rung.rateKbps;
-  const evaluation =
-    b != null && f > 0 ? evaluatePair(ladder, a, b, f, common, options) : evaluations[a];
-  return { a, b, f, rateKbps, evaluation };
+  const own = b != null && f > 0 ? evaluatePair(ladder, a, b, f, common, options) : evaluations[a];
+  return { a, b, f, rateKbps, evaluation: evaluation ?? own };
 }
 
 /**
- * The plan to play (decisions 4 and 5), from the top down. The highest feasible single rung at or above 360p, and
- * the largest share f of the rung above it. When none is: the floor test (360p alone, its keep, no end target), then
- * the floor pair's least 240p share (the largest f at 360p that keeps the same keep), then 240p alone. A stall (the
- * lowest rung's path under 0) is the lowest rung. `ladder` is ascending, each `{ rung, depth, supply, estimate }`;
- * `common` is `{ hS, kS, filmLeftS, horizonS }`. Returns `{ index, evaluation, evaluations, stall, plan }`, `index`
- * the plan's lower rung.
+ * The plan to play (decisions 4 and 5), from the top down. The highest feasible single rung from the floor test's
+ * rung up (`floorUpper`, from `floorUpperIndex(ladder)` unless given), and the largest share f of the rung above it.
+ * When none is: the floor test (that rung alone, its keep, no end target; then it plays alone, with no share of the
+ * rung above), then the floor pair's least lower-rung share (the largest f at the upper rung that keeps the same
+ * keep), then the lower rung alone. A stall (the lowest rung's path under 0) is the lowest rung. `ladder` is
+ * ascending, each `{ rung: { id, ... }, depth, supply, estimate }`; `common` is `{ hS, kS, filmLeftS, horizonS }`.
+ * Returns `{ index, evaluation, evaluations, stall, plan }`, `index` the plan's lower rung; a plan decided by the
+ * floor test or the floor pair carries its floor-test evaluation and `floorTest: true`.
  */
-export function pickRung({ ladder, ...common }) {
+export function pickRung({ ladder, floorUpper = floorUpperIndex(ladder), ...common }) {
   const evaluations = ladder.map((l) => evaluateRung({ ...common, ...l, lowest: ladder[0] }));
   const stall = evaluations[0].stall;
-  const done = (a, b, f, options) => {
-    const plan = planOf(ladder, evaluations, a, b, f, common, options);
-    return { index: a, evaluation: plan.evaluation, evaluations, stall, plan };
+  const done = (a, b, f, details = {}) => {
+    const plan = planOf(ladder, evaluations, a, b, f, common, details);
+    const out = { index: a, evaluation: plan.evaluation, evaluations, stall, plan };
+    if (!details.floorTest) return out;
+    plan.floorTest = true;
+    return { ...out, floorTest: true };
   };
   const above = (a) => (a + 1 < ladder.length ? a + 1 : null);
-  const shareAt = (a, options) =>
-    above(a) == null ? 0 : largestShare({ ladder, a, b: above(a), options, ...common });
+  const shareAt = (a) =>
+    above(a) == null ? 0 : largestShare({ ladder, a, b: above(a), ...common });
   if (stall || ladder.length < 2) return done(0, above(0), 0);
-  const top = evaluations.findLastIndex((e, i) => i >= FLOOR_UPPER && e.feasible);
-  if (top >= FLOOR_UPPER) return done(top, above(top), shareAt(top));
-  const floorOnly = { floor: true };
+  const top = evaluations.findLastIndex((e, i) => i >= floorUpper && e.feasible);
+  if (top >= floorUpper) return done(top, above(top), shareAt(top));
+  const options = { floor: true };
   const floorTest = evaluateRung({
     ...common,
-    ...ladder[FLOOR_UPPER],
+    ...ladder[floorUpper],
     lowest: ladder[0],
-    ...floorOnly,
+    ...options,
   });
-  if (floorTest.feasible) return done(FLOOR_UPPER, above(FLOOR_UPPER), shareAt(FLOOR_UPPER));
-  return done(0, FLOOR_UPPER, shareAt(0, floorOnly), floorOnly);
+  if (floorTest.feasible) {
+    return done(floorUpper, above(floorUpper), 0, { evaluation: floorTest, floorTest: true });
+  }
+  const f = largestShare({ ladder, a: floorUpper - 1, b: floorUpper, options, ...common });
+  return done(floorUpper - 1, floorUpper, f, { options, floorTest: f > 0 });
 }
 
 /**
  * The band (decision 5): `current` is `{ a, b }` of the plan now playing. A pair moves up only when the search's
  * rate is past `BAND` times r(b), and moves down at once, with no band, when its lower rung alone is infeasible; else
- * it stays, at its own largest share. Returns what `pickRung` does.
+ * it stays, at its own largest share. Returns what `pickRung` does. There is no band on or below the floor pair.
  */
-export function pickWithBand({ ladder, current, ...common }) {
-  const found = pickRung({ ladder, ...common });
+export function pickWithBand({ ladder, current, floorUpper = floorUpperIndex(ladder), ...common }) {
+  const found = pickRung({ ladder, floorUpper, ...common });
   const { a, b } = current ?? {};
-  if (a == null || b == null || a < FLOOR_UPPER || !found.evaluations[a].feasible) return found;
+  if (a == null || b == null || a < floorUpper || !found.evaluations[a].feasible) return found;
   if (found.plan.rateKbps > BAND * ladder[b].rung.rateKbps) return found;
   const f = largestShare({ ladder, a, b, ...common });
   const plan = planOf(ladder, found.evaluations, a, b, f, common);
@@ -382,7 +428,7 @@ export function trainState(previous, { stretches, onTrain }) {
 export const capLadder = (ladder, champagneIndex) => ladder.slice(0, champagneIndex + 1);
 export const trainKeepS = (kS, capped) => (capped ? Math.max(kS, TRAIN_KEEP_S) : kS);
 
-/** The depth cut's keep and end at a rung of depth D: `K' = max(90, min(K, D - 60))`, `E' = D - 30`. */
+/** The depth cut's keep and end at a rung of depth D: `K' = max(90, min(K, D - 60))`, `E' = D - 30` (less the film past T). */
 export function reducedKeep({ kS, depthS }) {
   const keepS = Math.max(CUT_KEEP_MIN_S, Math.min(kS, depthS - 60));
   const endS = depthS - 30;
@@ -391,20 +437,22 @@ export function reducedKeep({ kS, depthS }) {
 
 /**
  * `pickRung`, and while hls.js's depth is cut (`depthCut`) with no candidate left, the highest rung that keeps K' and
- * reaches E'; `safetyNet: true` when none does.
+ * reaches `E' = min(D - 30, Φ - T)`: its plan is that rung alone with its cut evaluation. `safetyNet: true` when no
+ * rung does.
  */
 export function pickWithCut({ ladder, depthCut = false, ...common }) {
   const found = pickRung({ ladder, ...common });
   if (!depthCut || found.evaluations.some((e) => e.candidate)) return found;
-  const reduced = ladder.map((l) => {
+  const cutEvaluations = ladder.map((l) => {
     const cut = reducedKeep({ kS: common.kS, depthS: l.depth.at(0) });
-    const endS = Math.min(cut.endS, common.filmLeftS - common.horizonS);
-    return (
-      cut.usable &&
-      evaluateRung({ ...common, ...l, lowest: ladder[0], kS: cut.kS, endOverrideS: endS }).feasible
-    );
+    const endOverrideS = Math.min(cut.endS, common.filmLeftS - common.horizonS);
+    return cut.usable
+      ? evaluateRung({ ...common, ...l, lowest: ladder[0], kS: cut.kS, endOverrideS })
+      : null;
   });
-  const index = reduced.findLastIndex(Boolean);
+  const index = cutEvaluations.findLastIndex((e) => e?.feasible);
   if (index < 0) return { ...found, safetyNet: true };
-  return { ...found, index, evaluation: found.evaluations[index], plan: null };
+  const evaluation = cutEvaluations[index];
+  const plan = { a: index, b: null, f: 0, rateKbps: ladder[index].rung.rateKbps, evaluation };
+  return { ...found, index, evaluation, plan };
 }

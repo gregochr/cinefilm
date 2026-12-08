@@ -133,6 +133,8 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    The supply ahead is built per rung c, from the estimate, Now and near term read at c (decision 2), with the slump,
    judged at the gear's rung, the same in every list; each rung's plan, the lowest rung's path M included, is simulated
    on its own list, and `w_c` is on c's own estimate.
+   A pair (a, b) is simulated on the cautious merge of a's and b's lists (each segment the link with the lower γ at
+   the pair's mixed rung); its `w` is the larger of w(a) on a's estimate and w(b) on b's.
 
 4. **Horizon, keeps and end.**
    - **T** = 900 s past the last merged stretch in view (900 s when none), **at most Φ**.
@@ -178,7 +180,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    - **Reduced depth.** hls.js lowers `maxMaxBufferLength` on a `BUFFER_FULL_ERROR` and in `clearTrackerIfNeeded`
      (`base-stream-controller.ts:628-652, 1516-1531`), and never raises it. The engine watches the config value each
      step and writes `hlsConfig`'s back 600 s after the last change it saw. While it is cut and no candidate remains,
-     `K' = max(90, min(K, D − 60))` and `E' = D − 30` at the cut rung, when `E' ≥ K'`; else the safety net.
+     `K' = max(90, min(K, D − 60))` and `E' = min(D − 30, Φ − T)` at the cut rung, when `D − 30 ≥ K'`; else the safety net.
 
 5. **r* and the pair** (`gear.js`). Every 5 s and on a safety event, searched from the top down on the simulation:
    each rung alone; for each pair whose lower rung alone is feasible, the largest feasible share f (wall time per film
