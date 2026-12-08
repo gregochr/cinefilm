@@ -66,6 +66,15 @@ public final class FfmpegCommandBuilder {
     /** Software H.264 encoder and its preset. */
     static final List<String> SOFTWARE_ENCODER_FLAGS = List.of("libx264", "-preset", "veryfast");
 
+    /** The floor's x264 tuning, after the preset: film grain and detail are kept at the floor's tiny bitrate. */
+    static final List<String> FLOOR_TUNE_FLAGS = List.of("-tune", "film");
+
+    /** The floor's scale algorithm; the other rungs use ffmpeg's default. */
+    static final String FLOOR_SCALE_FLAGS = ":flags=lanczos";
+
+    /** Brings GPU frames back to system memory (8-bit NV12) so an x264 floor can scale them on the CPU. */
+    static final String DOWNLOAD_FILTERS = "hwdownload,format=nv12,";
+
     /** A GOP longer than any gap between cuts, so keyframes come only where they are forced. */
     static final String GOP_SIZE = "9999";
 
@@ -182,9 +191,24 @@ public final class FfmpegCommandBuilder {
         return List.of("-filter_complex", graph.toString());
     }
 
-    /** Scales on the GPU for hardware decode, otherwise on the CPU (then uploaded when VAAPI encodes). */
+    /**
+     * Whether libx264 encodes this rung as a floor: the floor rung of a SOFTWARE plan (which ignores the plan's floor
+     * encoder), or of any plan whose floor encoder is x264. A plan with an encoded rung is never UNAVAILABLE.
+     */
+    static boolean x264Floor(TranscodePlan plan, Rung rung) {
+        return rung.isFloor() && (plan.mode() == EncoderMode.SOFTWARE || plan.floorEncoder() == FloorEncoder.X264);
+    }
+
+    /**
+     * Scales on the GPU for hardware decode, otherwise on the CPU (then uploaded when VAAPI encodes). An x264 floor
+     * scales on the CPU with lanczos, after a download when the frames are on the GPU.
+     */
     private static String scale(TranscodePlan plan, Rung rung) {
         String size = "=w=-2:h=" + rung.height();
+        if (x264Floor(plan, rung)) {
+            String download = plan.mode() == EncoderMode.VAAPI && plan.hardwareDecode() ? DOWNLOAD_FILTERS : "";
+            return download + "scale" + size + FLOOR_SCALE_FLAGS + ",format=yuv420p";
+        }
         if (plan.mode() != EncoderMode.VAAPI) {
             // 8-bit 4:2:0 so a 10-bit source cannot come out as High 10, which browsers will not decode.
             return "scale" + size + ",format=yuv420p";
@@ -200,13 +224,22 @@ public final class FfmpegCommandBuilder {
             flags.addAll(COPY_VIDEO_FLAGS);
         } else {
             flags.addAll(List.of("-map", "[v" + transcodedIndex + "]", "-map", "0:a:" + plan.audioIndex(), "-c:v"));
-            if (plan.mode() == EncoderMode.VAAPI) {
+            boolean floor = x264Floor(plan, rung);
+            if (plan.mode() == EncoderMode.VAAPI && !floor) {
                 flags.add(VAAPI_ENCODER);
             } else {
                 flags.addAll(SOFTWARE_ENCODER_FLAGS);
+                if (floor) {
+                    flags.addAll(FLOOR_TUNE_FLAGS);
+                }
                 flags.addAll(List.of("-threads", Integer.toString(plan.threads())));
             }
-            flags.addAll(List.of("-b:v", Long.toString(rung.videoBitrate()), "-g", GOP_SIZE));
+            flags.addAll(List.of("-b:v", Long.toString(rung.videoBitrate())));
+            if (floor) {
+                flags.addAll(List.of("-maxrate", Long.toString(Rung.FLOOR_MAX_RATE), "-bufsize",
+                    Long.toString(Rung.FLOOR_BUFSIZE)));
+            }
+            flags.addAll(List.of("-g", GOP_SIZE));
             String forced = cutTimes(plan, 0);
             if (!forced.isEmpty()) {
                 flags.addAll(List.of("-force_key_frames", forced));

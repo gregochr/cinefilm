@@ -83,7 +83,7 @@ public class PlaybackHealthService {
 
     /** Quality ids by the rung code of a {@code minutes} row (code 1 is the first); code 0 means unknown. */
     private static final List<String> RUNG_IDS = List.of(Ladder.ORIGINAL, Ladder.Q_1080, Ladder.Q_720, Ladder.Q_480,
-        Ladder.Q_360, Ladder.Q_240);
+        Ladder.Q_360, Ladder.Q_240, Ladder.Q_352);
 
     /** Index of "rung played" in a {@code minutes} row. */
     private static final int RUNG_PLAYED = 2;
@@ -297,11 +297,11 @@ public class PlaybackHealthService {
     }
 
     private static String qualityOf(HealthReport report) {
-        // A stored report passed HealthRules: minutes is present, every row has the rung played, codes are 0 to 6.
+        // A stored report passed HealthRules: minutes is present, every row has the rung played, codes are 0 to 7.
         List<List<Long>> minutes = report.minutes();
         if (!minutes.isEmpty()) {
             long code = minutes.get(minutes.size() - 1).get(RUNG_PLAYED);
-            if (code >= 1) {
+            if (code >= 1 && code <= RUNG_IDS.size()) {
                 return RUNG_IDS.get((int) code - 1);
             }
         }

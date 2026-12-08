@@ -30,7 +30,9 @@ describe('rungName', () => {
 });
 
 describe('isSlowRung', () => {
-  it.each(['480p', '360p', '240p'])('%s is slow', (id) => expect(isSlowRung(id)).toBe(true));
+  it.each(['480p', '360p', '352p', '240p'])('%s is slow', (id) =>
+    expect(isSlowRung(id)).toBe(true),
+  );
   it.each(['original', '1080p', '720p', 'auto'])('%s is not slow', (id) =>
     expect(isSlowRung(id)).toBe(false),
   );

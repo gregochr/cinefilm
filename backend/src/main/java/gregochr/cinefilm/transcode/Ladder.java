@@ -34,8 +34,14 @@ public final class Ladder {
      */
     public static final String Q_240 = "240p";
 
+    /**
+     * Quality id: 352 lines, the planned floor rung of a ladder whose top rung is above 352 lines. The id is readable
+     * everywhere but no ladder carries it yet.
+     */
+    public static final String Q_352 = "352p";
+
     /** Every quality id the API accepts, in the order the player lists them. */
-    public static final List<String> QUALITY_IDS = List.of(AUTO, ORIGINAL, Q_1080, Q_720, Q_480, Q_360, Q_240);
+    public static final List<String> QUALITY_IDS = List.of(AUTO, ORIGINAL, Q_1080, Q_720, Q_480, Q_360, Q_352, Q_240);
 
     /** Source heights above this are transcoded at this height. */
     static final int MAX_TRANSCODED_HEIGHT = 1080;
@@ -43,7 +49,7 @@ public final class Ladder {
     /** Used for the copy rung when the file's bitrate is unknown. */
     static final long DEFAULT_COPY_BITRATE = 5_000_000;
 
-    private static final Set<String> SOFTWARE_IDS = Set.of(Q_480, Q_360, Q_240);
+    private static final Set<String> SOFTWARE_IDS = Set.of(Q_480, Q_360, Q_352, Q_240);
 
     private record Level(String id, int height, long bitrate) {
     }

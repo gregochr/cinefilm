@@ -92,6 +92,15 @@ describe('bucketShares', () => {
     });
   });
 
+  it('counts 352p time in the low bucket', () => {
+    expect(bucketShares({ original: 50, '352p': 50 })).toEqual({
+      original: 0.5,
+      p1080: 0,
+      p720: 0,
+      low: 0.5,
+    });
+  });
+
   it('adds up to one whenever there is time', () => {
     const shares = bucketShares({ original: 1, '720p': 2, '360p': 4 });
     expect(Object.values(shares).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
@@ -417,6 +426,11 @@ describe('minuteStrip', () => {
     expect(strip.bands.map((b) => b.bucket)).toEqual(['original', 'p720', 'low']);
     expect(strip.stalls).toEqual([{ x: 500, size: 8, minute: 1 }]);
     expect(strip.line).toBe('M166.7 56L166.7 56L500 24L833.3 72');
+  });
+
+  it('puts codes 6 and 7 (240p and 352p) in the low bucket', () => {
+    const strip = minuteStrip([seven(0, 300, 6), seven(1, 300, 7)]);
+    expect(strip.bands.map((b) => b.bucket)).toEqual(['low', 'low']);
   });
 
   it('reads rows of five figures to the same strip', () => {

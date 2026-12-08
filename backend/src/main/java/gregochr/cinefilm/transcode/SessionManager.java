@@ -485,7 +485,7 @@ public class SessionManager {
         TranscodePlan plan = new TranscodePlan(source.source(), session.dir, spec.rungs(), source.audioIndex(),
             film.part(part), segment - firstSegment, transcoder.mode(), settings.threads(), source.fps(),
             spec.hardwareDecode(), settings.device(), film.partStartMs(part), firstSegment,
-            part < film.partCount() - 1);
+            part < film.partCount() - 1, transcoder.floorEncoder());
         run.process = transcoder.start(plan, new RunListener(session, run));
         session.run = run;
         session.awaitingFirstRun = false;

@@ -5,7 +5,7 @@ export const ORIGINAL = 'original';
 export const AUTO = 'auto';
 /** Rungs the handover calls slow: 480p and everything below it. */
 // Stryker disable ArrayDeclaration: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
-const SLOW_RUNGS = new Set(['480p', '360p', '240p']);
+const SLOW_RUNGS = new Set(['480p', '360p', '352p', '240p']);
 // Stryker restore ArrayDeclaration
 
 // Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)

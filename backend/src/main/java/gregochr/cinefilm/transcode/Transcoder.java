@@ -9,6 +9,13 @@ public interface Transcoder {
     EncoderMode mode();
 
     /**
+     * What encodes the floor rung, resolved once: the configured {@code cinefilm.transcode.floor-encoder}, or
+     * {@link FloorEncoder#VAAPI} when {@code x264} is set but this server has no libx264. In
+     * {@link EncoderMode#SOFTWARE} the floor is libx264 whatever this says.
+     */
+    FloorEncoder floorEncoder();
+
+    /**
      * Creates each rung's directory under the plan's output directory, then starts one ffmpeg making every rung
      * of the plan.
      *
