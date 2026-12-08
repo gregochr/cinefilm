@@ -30,16 +30,26 @@ RUN --mount=type=cache,target=/root/.m2 chmod +x mvnw && ./mvnw -B --no-transfer
     && cp target/cinefilm-*.jar /build/app.jar
 
 # --- 3. Speech map maker: a venv of hash-pinned wheels and the pinned `tiny` model --------------------------------------
-# Same base as the runtime stage, so the venv's python (a symlink to /usr/bin/python3) is the runtime's own. The wheels
-# are Linux x86_64 cp312 only; `--require-hashes --no-deps` installs exactly the locked files and nothing else. The
-# build needs the network (PyPI, Hugging Face); the image never does at run time.
+# The base image's own python is newer than 3.12 (its apt carries Ubuntu 26.04's), and the wheels are cp312, so the
+# stage unpacks a relocatable CPython 3.12 (astral-sh/python-build-standalone, pinned by URL and SHA-256) into
+# /app/speechmap/python and builds the venv from it; the venv's python then links inside /app/speechmap, which is
+# copied whole. The wheels are Linux x86_64 cp312 only; `--require-hashes --no-deps` installs exactly the locked files
+# and nothing else. The build needs the network (GitHub, PyPI, Hugging Face); the image never does at run time.
 FROM eclipse-temurin:25-jre AS speechmap
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-venv curl ca-certificates \
+    && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
-    python3 --version | grep -qE '^Python 3\.12\.'; \
-    python3 -m venv /app/speechmap/venv
+    tarball=cpython-3.12.16%2B20261201-x86_64-unknown-linux-gnu-install_only.tar.gz; \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/python.tar.gz \
+        "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/$tarball"; \
+    echo "ed82eead6b80ced86c75b6c7ecaa204e2dc4cb5b780eea0475f68414595afe55  /tmp/python.tar.gz" | sha256sum -c - \
+        || { echo "SHA-256 MISMATCH for the CPython tarball: refusing to continue" >&2; exit 1; }; \
+    mkdir -p /app/speechmap/python; \
+    tar -xzf /tmp/python.tar.gz -C /app/speechmap/python --strip-components=1; \
+    rm -f /tmp/python.tar.gz; \
+    /app/speechmap/python/bin/python3 --version | grep -qE '^Python 3\.12\.'; \
+    /app/speechmap/python/bin/python3 -m venv /app/speechmap/venv
 COPY scripts/speechmap/requirements.lock /tmp/requirements.lock
 RUN set -eux; \
     /app/speechmap/venv/bin/python -m pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: \
@@ -52,7 +62,7 @@ RUN set -eux; \
     dest=/app/speechmap/models/tiny; \
     mkdir -p "$dest"; \
     fetch() { \
-      curl -fL --retry 3 -sS -o "$dest/$1" "https://huggingface.co/Systran/faster-whisper-tiny/resolve/$rev/$1"; \
+      curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/$1" "https://huggingface.co/Systran/faster-whisper-tiny/resolve/$rev/$1"; \
       echo "$2  $dest/$1" | sha256sum -c - || { echo "SHA-256 MISMATCH for tiny/$1: refusing to continue" >&2; exit 1; }; \
     }; \
     fetch model.bin dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1; \
@@ -63,12 +73,12 @@ COPY scripts/speechmap/speech_map.py /app/speechmap/speech_map.py
 # Root owns everything and nothing is writable: readable (and the venv runnable) by uid 1001.
 RUN set -eux; chown -R root:root /app/speechmap; chmod -R go-w,a+rX /app/speechmap
 
-# --- 4. Runtime: Ubuntu (noble) JRE, with ffmpeg/ffprobe and the legacy Intel VAAPI driver for later phases ---------
+# --- 4. Runtime: Ubuntu JRE (the base's current LTS; apt ffmpeg is 8.0.1), with ffmpeg/ffprobe and the legacy Intel VAAPI
+# driver for later phases -------------------------------------------------------------------------------------------
 FROM eclipse-temurin:25-jre
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl tzdata ffmpeg i965-va-driver vainfo python3 \
+    && apt-get install -y --no-install-recommends curl tzdata ffmpeg i965-va-driver vainfo \
     && rm -rf /var/lib/apt/lists/* \
-    && python3 --version | grep -qE '^Python 3\.12\.' \
     && groupadd -g 1001 cinefilm \
     && useradd -u 1001 -g 1001 -r -M -s /usr/sbin/nologin cinefilm \
     && mkdir -p /app/logs /app/cache \
