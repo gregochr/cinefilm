@@ -14,6 +14,15 @@ export const WINDOW_S = 60;
 
 const CANCELLED = { outcome: 'cancelled' };
 
+// The cause an attempt's outcome is reported under (`onAttempt`).
+function causeOf(res) {
+  if (res.outcome === 'ok') return 'completed';
+  if (res.outcome === 'timeout') return 'timeout';
+  if (res.outcome !== 'status') return 'failure';
+  if (res.status !== 503) return 'failure';
+  return res.retryAfter > 0 ? 'retry-after' : 'pause';
+}
+
 function parsePlaylist(text, playlistUrl) {
   const base = new URL(playlistUrl, globalThis.location.href);
   const segments = new Map();
@@ -41,6 +50,15 @@ function parsePlaylist(text, playlistUrl) {
  * `onThroughput(kbps)` follows each completed fetch; `onStopped()` a 410, `onSessionLost()` a 404.
  * `onFetched({ rung, rate, film, w, d })`, optional, follows each completed in-order fetch with the window's own
  * entry (`rate` the rung's kbit/s).
+ * `onAttempt(report)`, optional, hears every network attempt at a segment (a boundary copy and an out-of-order fetch
+ * included; a playlist is not film), once, as it ends, in the shape of `attemptLoader.js`
+ * (gearing-plan.md, decision 2): `{ startMs, endMs, waitS, transferS, bytes, cause, generation }`, the wait to the
+ * first byte (the whole attempt when none came) and the transfer split. `cause` is `completed`, `timeout`, `failure`
+ * (a network error, or any answer but a 503), `retry-after` (a 503 with Retry-After: the encoder after a start or
+ * seek), `pause` (a plain 503: the front pauses) or `aborted` (a position change, a stop, a boundary copy giving
+ * way). Only the first three, with `abandoned`, are evidence of the link (`linkSupply.js`); a retry wait or a pause
+ * is idle time between attempts and is reported as no attempt at all. `generation()` is stamped on each attempt
+ * (`networkGeneration`). This feeds nothing the link window `w` and `window()` read: they are as they were.
  * Calls: `arm()` fetches the playlists; `start({ seq, rung })` begins fetching at `seq`; `movePast(seq)` says
  * film up to and including `seq` is held or asked for elsewhere; `update({ filmAhead, need })` tells it the film
  * ahead of the playhead and the need F (call it again as the bank drops film, for the limit); `setRung(id)`
@@ -84,6 +102,8 @@ export function createBankFront({
   onStopped = () => {},
   onSessionLost = () => {},
   onFetched,
+  onAttempt = () => {},
+  generation = () => 0,
 }) {
   const eligible = rungs.filter((r) => r.height <= FRONT_MAX_HEIGHT);
   const byId = new Map(eligible.map((r) => [r.id, r]));
@@ -118,6 +138,7 @@ export function createBankFront({
   // The next fetch is out of order (`start({ outOfOrder })`: a request hls.js waits on at a rung it asked for):
   // it is not measured and leaves no boundary copy due.
   let outOfOrder = false;
+  const flights = new Set(); // the segment attempts under way: { startedAt, trace, generation }
   const boundaryListeners = new Map(); // seq -> listeners of a boundary fetch of it (`subscribeBoundary`)
 
   // The rungs come in the server's order (best first); the front's best is the greatest height up to 480p.
@@ -222,7 +243,7 @@ export function createBankFront({
     resetWatch();
   }
 
-  async function attempt(url, { ctx, controller, limit, notify }) {
+  async function attempt(url, { ctx, controller, limit, notify, trace }) {
     const startedAt = now();
     limit(FIRST_BYTE_MS);
     const response = await fetchFn(url, {
@@ -245,10 +266,12 @@ export function createBankFront({
       if (done || ctx.aborted) break;
       if (firstAt === null) {
         firstAt = now();
+        trace.firstAt = firstAt;
         notify('onFirstByte');
       }
       chunks.push(value);
       loaded += value.byteLength;
+      trace.loaded = loaded;
       notify('onProgress', loaded);
       limit(NO_PROGRESS_MS);
     }
@@ -279,11 +302,6 @@ export function createBankFront({
         controller.abort();
       }, ms);
     };
-    ctx.cancel = () => {
-      ctx.aborted = true;
-      stopTimer();
-      controller.abort();
-    };
     const notify = (name, ...args) => {
       if (seq === null || ctx.aborted) return;
       if (boundary) emitBoundary(seq, name, ...args);
@@ -291,14 +309,40 @@ export function createBankFront({
     };
     current = ctx;
     const startedAt = now();
+    // The attempt's own record (a playlist is not film: no report): what the in-flight reading and the report read.
+    const trace = { firstAt: null, loaded: 0 };
+    const flight = seq === null ? null : { startedAt, trace, generation: generation() };
+    if (flight !== null) flights.add(flight);
+    // Once per attempt: the first ending wins, so a cancel's report is not repeated when the fetch settles.
+    const finish = (cause) => {
+      if (flight === null || !flights.delete(flight)) return;
+      const endMs = now();
+      const first = trace.firstAt;
+      onAttempt({
+        startMs: startedAt,
+        endMs,
+        waitS: Math.max(0, (first ?? endMs) - startedAt) / 1000,
+        transferS: first === null ? 0 : Math.max(0, endMs - first) / 1000,
+        bytes: first === null ? 0 : trace.loaded,
+        cause,
+        generation: flight.generation,
+      });
+    };
+    ctx.cancel = () => {
+      ctx.aborted = true;
+      stopTimer();
+      controller.abort();
+      finish('aborted');
+    };
     let result;
     try {
-      result = await attempt(url, { ctx, controller, limit, notify });
+      result = await attempt(url, { ctx, controller, limit, notify, trace });
     } catch {
       result = { outcome: timedOut ? 'timeout' : 'network', startedAt };
       notify('onError', result.outcome);
     }
     stopTimer();
+    finish(causeOf(result));
     return ctx.aborted ? CANCELLED : result;
   }
 
@@ -675,6 +719,17 @@ export function createBankFront({
         boundaryListeners.delete(seq);
       };
     },
+    /**
+     * The segment attempts under way now, `[{ startMs, firstMs, bytes, generation }]` (`firstMs` 0 before the first
+     * byte), as `attemptLoader.inFlight()` gives them: for `linkSupply`'s in-flight reading.
+     */
+    inFlight: () =>
+      [...flights].map((f) => ({
+        startMs: f.startedAt,
+        firstMs: f.trace.firstAt ?? 0,
+        bytes: f.trace.loaded,
+        generation: f.generation,
+      })),
     serverAnswered: resume,
     pause,
     isPaused: () => paused,

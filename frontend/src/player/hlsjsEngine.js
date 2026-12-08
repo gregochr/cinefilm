@@ -232,12 +232,12 @@ export function startHlsJs({
   // The link window (buffer-curve-plan.md, decision 1), fed by hls.js's own fragment loads and by the bank front's.
   // Nothing reads it yet.
   const linkWindow = createLinkWindow({ now });
-  // The link supply estimate (gearing-plan.md, G1a), fed by every network attempt hls.js's own loader makes. Nothing
-  // reads it yet: the level rule is still 'caps'.
+  // The link supply estimate (gearing-plan.md, G1a, G1b), fed by every network attempt hls.js's own loader makes and
+  // by the bank front's (with the bank on). Nothing reads it yet: the level rule is still 'caps'.
   const supply = createLinkSupply({
     now: clock,
     generation: networkGeneration,
-    inFlight: () => attempts.inFlight(),
+    inFlight: () => [...attempts.inFlight(), ...(episode?.front.inFlight() ?? [])],
   });
   const attempts = createAttemptLoader(createNoProgressLoader(Hls.DefaultConfig.loader), {
     now: clock,
@@ -1103,6 +1103,8 @@ export function startHlsJs({
       reconnectMs,
       onThroughput: (kbps) => handlers.onThroughput(kbps),
       onFetched: (entry) => linkWindow.add(entry),
+      onAttempt: supply.record,
+      generation: networkGeneration,
       onStopped: endStopped,
       onSessionLost: endLost,
     });
