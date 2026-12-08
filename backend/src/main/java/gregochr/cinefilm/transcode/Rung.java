@@ -28,6 +28,17 @@ public record Rung(String id, int height, long videoBitrate, boolean copy) {
     /** AAC bits per second on the 360p rung and on a 240p rung above the floor bitrate. */
     public static final long LOW_AUDIO_BITRATE = 96_000;
 
+    /** Peak video bits per second of an x264 floor rung ({@code -maxrate}): 1.2 times its target. */
+    public static final long FLOOR_MAX_RATE = 300_000;
+
+    /** Rate-control buffer in bits of an x264 floor rung ({@code -bufsize}). */
+    public static final long FLOOR_BUFSIZE = 500_000;
+
+    /** True for a transcoded rung at or below {@link #FLOOR_VIDEO_BITRATE}: the floor of the film's ladder. */
+    public boolean isFloor() {
+        return !copy && videoBitrate <= FLOOR_VIDEO_BITRATE;
+    }
+
     /** AAC stereo bits per second for this rung. */
     public long audioBitrate() {
         if (!copy && videoBitrate <= FLOOR_VIDEO_BITRATE) {

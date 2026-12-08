@@ -10,6 +10,7 @@ avoids goldenhour's). Backups, backup verification and the daily health workflow
 |---|---|
 | Host | dockermacmini (Ubuntu), shared with goldenhour production |
 | Image | `ghcr.io/gregochr/cinefilm:vX.Y.Z` (also `:latest`), one image: Spring Boot serves the SPA |
+| Speech map maker | In the app image at `/app/speechmap` (root-owned, read-only): a pinned standalone CPython 3.12 (python-build-standalone, SHA-256 checked; the base image's own python is newer) and a venv of hash-pinned wheels (`scripts/speechmap/requirements.lock`), the `tiny` model at a pinned Hugging Face revision (SHA-256 checked at build) and `speech_map.py`. The backend runs it as a child process (from D2b on); it needs no network at run time. A few hundred MiB larger image (CI prints the size) |
 | Proxy image | `ghcr.io/gregochr/cinefilm-caddy:vX.Y.Z` (same tag as the app): Caddy 2.11.8 + `caddy-dns/cloudflare` v0.2.4, built from `deploy/caddy/` |
 | Containers | `cinefilm-db` (postgres:17, no published port), `cinefilm` (`127.0.0.1:8090` to 8080; 8086 is used by vbgone on dockermacmini), `cinefilm-proxy` (Caddy, host network, binds only the two tailnet addresses on 443) |
 | Compose | `~/cinefilm/docker-compose.yml` (copied from `deploy/` by every deploy), project `cinefilm`, secrets in `~/cinefilm/.env` |
@@ -803,3 +804,19 @@ The container transcodes with Intel Quick Sync (`h264_vaapi`, i965 driver). The 
 `unavailable` means ffmpeg itself is unusable and the player shows "worker offline" (original direct-plays).
 The same panel shows keyframe-index progress, running sessions (Stop per session) and the size of `cache/hls`
 (capped at 5 GB, idle sessions evicted; leftovers are deleted at start-up).
+
+**Floor encoder.** `cinefilm.transcode.floor-encoder` (`CINEFILM_TRANSCODE_FLOOR_ENCODER` in `~/cinefilm/.env`) says what
+encodes the floor rung, the lowest 250 kbit/s one: `vaapi` (the default: the floor is encoded like every other rung)
+or `x264` (libx264 at `veryfast`, tuned for film, scaled with lanczos on the CPU: a better picture, but it costs CPU).
+If `x264` is set and ffmpeg lists no libx264, the server uses `vaapi` and logs one line
+(`floor-encoder=x264 but ffmpeg lists no libx264`). In `software` mode the floor is always libx264 and the setting is
+ignored. To change it, edit `.env`, then recreate the container: a restart does not reread `.env`, and compose needs
+`CINEFILM_VERSION`. Do it when nothing is playing, because recreating drops a playing film.
+
+```bash
+cd ~/cinefilm
+[ -z "$(tail -c1 .env)" ] || echo >> .env                          # make sure the last line ends in a newline
+sed -i '/^CINEFILM_TRANSCODE_FLOOR_ENCODER=/d' .env                # drop any old value
+echo 'CINEFILM_TRANSCODE_FLOOR_ENCODER=vaapi' >> .env              # or x264
+export CINEFILM_VERSION=$(cat .deployed-version) && docker compose up -d cinefilm
+```

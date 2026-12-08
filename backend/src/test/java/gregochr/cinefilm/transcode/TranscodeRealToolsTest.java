@@ -125,7 +125,7 @@ class TranscodeRealToolsTest {
     }
 
     private SessionManager newManager(Path hls, Clock managerClock) {
-        Transcoder transcoder = new FfmpegTranscoder(null, new ProcessEncoderFactory(0), "ffmpeg", "software");
+        Transcoder transcoder = new FfmpegTranscoder(null, new ProcessEncoderFactory(0), "ffmpeg", "software", "x264");
         manager = new SessionManager(transcoder, new NioSegmentFiles(), new PollingSegmentWaiter(real),
             new FakeScheduler(), managerClock, new SessionSettings(Duration.ofMinutes(2), Duration.ofMinutes(10),
             Long.MAX_VALUE, 2, "/dev/dri/renderD128"), new NioFileStamps(), hls, UUID::randomUUID);
