@@ -237,7 +237,11 @@ export function startHlsJs({
   const supply = createLinkSupply({
     now: clock,
     generation: networkGeneration,
-    inFlight: () => [...attempts.inFlight(), ...(episode?.front.inFlight() ?? [])],
+    inFlight: () => [
+      ...attempts.inFlight(),
+      ...(episode?.front.inFlight() ?? []),
+      ...[...finishing].flatMap((front) => front.inFlight()), // a closed episode's front, still finishing a fetch
+    ],
   });
   const attempts = createAttemptLoader(createNoProgressLoader(Hls.DefaultConfig.loader), {
     now: clock,
