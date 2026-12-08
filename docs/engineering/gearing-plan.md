@@ -94,8 +94,10 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    2. **Quality, spread evenly**, with **240p far worse than its rate says**: the gear goes below 360p only when 360p
       fails the *floor test*: 360p steady over the horizon, **keeping the same keep as any rung** at every test point,
       with no end target (owner: decided). 360p never spends the reserve that K protects; 240p takes only the rest.
-   3. **Least 240p**: when 360p fails, the (240p, 360p) mix with the least 240p share that keeps the same keep;
-      240p is left at the first fragment the floor test passes; the safety net prefers 360p whenever Now carries it.
+   3. **Least 240p**: when 360p fails, the floor chain (decision 5): the (352p, 360p) mix, then 352p alone, then the
+      (240p, 352p) mix with the least 240p share that keeps the same keep, then 240p alone; on a ladder whose floor is
+      240p it is the (240p, 360p) mix. The lower rung is left at the first fragment its upper rung passes the floor
+      test; the safety net prefers 360p whenever Now carries it.
    4. **Few switches**: fixed runs at the pair's upper rung (decision 6).
 
 2. **The supply estimate** (`linkSupply.js`, pure).
@@ -148,8 +150,10 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      - where `M(t) ≥ 45`: `keep_c(t) = min(max(45, min(K, M(t) − w_c)), Φ − t)`;
      - where `M(t) < 45`: `keep_c(t) = max(0, min(K, M(t) − w_c, Φ − t))`.
 
-     The lowest rung always meets its own keep unless its path goes under 0 (a stall no rung can avoid); then the gear
-     takes **the lowest rung**, the least stall. Otherwise the highest feasible plan plays, as everywhere. A loss forced
+     The lowest rung always meets its own keep unless its path goes under 0 (a stall in the lowest rung, reported as
+     `stall`); the highest feasible plan plays, as everywhere, even then (a higher rung on longer fragments can hold
+     where the lowest rung stalls). Only when no rung or pair is feasible does the gear take **the lowest rung**, the
+     least stall. A loss forced
      later lowers the keep only from when it happens: before a stretch after which M is 30, the keep is still K.
    - **Worked cases** (each a G2a1 test):
      - h 300, K 180, a dead slump 120 s old (remainder 120 s), then γ(480p) 1.5: every rung is at 180 when the slump
@@ -184,8 +188,12 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
 
 5. **r* and the pair** (`gear.js`). Every 5 s and on a safety event, searched from the top down on the simulation:
    each rung alone; for each pair whose lower rung alone is feasible, the largest feasible share f (wall time per film
-   second is linear in f, so bisection is sound). r* is the best feasible plan. At or below 360p: the floor test, then
-   the floor pair's least 240p share, then 240p alone. **A pair moves up only past 1.05 × r(b); it moves down at once,
+   second is linear in f, so bisection is sound). r* is the best feasible plan. At or below 360p, the **floor chain**
+   (`pickRung`): the floor test on 360p (360p alone, its keep, no end target), then the (352p, 360p) pair at f > 0,
+   then 352p alone on the floor test, then the (240p, 352p) pair's least 240p share, then 240p alone. Under
+   `floor-rung-plan.md` a ladder has 352p or 240p as its floor, never both; the chain handles both, and on today's
+   ladders (240p as the floor) it reduces to the old two steps: the floor test, the (240p, 360p) pair's least 240p
+   share, then 240p alone. **A pair moves up only past 1.05 × r(b); it moves down at once,
    with no band,** when its lower rung alone is infeasible.
 
    G2b adds **R(t)** at r* (film in hand needed at t to stay at or above keep(t) thereafter), **needed** and the pinch.
@@ -195,7 +203,10 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    - **An a-run lasts `MIN_RUN_S × (1 − f) / f`** with the current f; under f = 0.05, a only.
    - **A b-run is cut** at the first fragment where "b for one more fragment, then a" is infeasible on the near-term
      supply.
-   - On the floor pair the same rule, with b = 360p; 240p ends when the floor test passes.
+   - On a floor pair (a plan with `floorTest` true and f > 0, the pair (u − 1, u) of the floor chain) the same rule,
+     with b = u, 360p or, after the chain steps down, 352p. `floorTest` means the plan came from the floor chain, not
+     from a rung feasible on the plain test; the lowest rung alone carries no mark. The lower rung ends when u alone
+     passes the floor test: the search then returns u alone (f = 0, `floorTest` true, the floor test's evaluation).
    - A pair change goes to the new lower rung: at once on a fall, after the b-run on a rise.
    - Runs count fetched film: hls.js's with the bank off, the front's with it on; held answers count nothing.
    - **Steady reserve:** the rolling plan steers h toward E, so at a mix h sits near E less up to one b-run's drawdown,
@@ -347,15 +358,15 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    fails; the keep before the stretch is K (180: M less one fragment on the estimate, about 185 with 4 s fragments, is above it), not 30**; **a pair's cap, E and
    candidacy from the smaller depth**; **a late turn-on: hls.js's depth until L, the front need after**.
 4. **G2a2, the search** (`gear.js`: pairs, floor test, train cap, depth cut, the band). ~120: **420–480**. Tests: r*
-   2,093 and f 0.54; monotone in f; **the floor test keeping K: 360p failing where it would pass at 90 s, and 240p's
-   least share keeping K**; **down the moment a alone is infeasible; r* at 1.04 r(b) staying, at 1.06 r(b) moving
+   2,093 and f 0.54; monotone in f; **the floor test keeping K: 360p failing where it would pass at 90 s, and the lower rung's
+   least share keeping K; the floor chain on a ladder with 352p (the 240p/352p mix, 352p alone, 240p alone)**; **down the moment a alone is infeasible; r* at 1.04 r(b) staying, at 1.06 r(b) moving
    up**; the train cap from a list (sticky) and from `onTrain` (not sticky); K' never under 90.
 5. **G2b, R, needed, the pinch** (`gear.js`). ~70: **245–280**. Tests: R by hand; needed at the far end of the view;
    hysteresis at 480/420 and at 240/180 after a cut; the front need; the pinch.
 6. **G3, the mix** (`gearMix.js`, on G2a1's simulator). ~110: **385–440**. Tests: realised share within 5% of f at
    0.1, 0.42, 0.8; the train case settling at 247–300 s, not near K; the b-run exactly `MIN_RUN_S`; the a-run length
-   and one fragment before; a fall to a fifth cutting a b-run at the next fragment; 240p left when the floor test
-   passes; pair changes.
+   and one fragment before; a fall to a fifth cutting a b-run at the next fragment; the lower rung of a floor pair left when its upper rung passes the floor test
+   (360p, or 352p after the chain steps down); pair changes.
 7. **G4a1, the gear in the engine, bank off** (`hlsjsEngine.js`, `useStream.js`): the level and cap writes, the
    step, `fetched`, the marks, the first 20 s, `onTrain`, the depth watch and write-back, the playback-scoped memory.
    ~180: **630–720**. Tests: each write moment, never in `LEVEL_SWITCHING`; mechanism D (back to 480p at the next

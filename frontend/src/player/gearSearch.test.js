@@ -758,3 +758,39 @@ describe('the thresholds', () => {
     });
   });
 });
+
+describe('a stall in 240p is not a stall in the ladder', () => {
+  // 240p (2 s fragments) pays a 2 s first byte every 2 s on 1,500 kbit/s and stalls; 360p and 480p (6 s fragments) do not.
+  const rungs = [rungOf('240p', 2, 500), rungOf('360p', 6, 750), rungOf('480p', 6, 1000)];
+  const link = { waitS: 2, kbps: 1500 };
+  const supply = [{ fromS: 0, toS: 1e9, ...link }];
+  const common = { hS: 100, kS: 90, filmLeftS: 1e6, horizonS: 2000 };
+
+  it('plays the highest feasible rung and still reports the lowest rung stalling', () => {
+    const ladder = rungs.map((rung) => ({
+      rung,
+      depth: depthPlan(rung),
+      supply,
+      estimate: link,
+    }));
+    const picked = pickRung({ ladder, ...common });
+    expect(picked.stall).toBe(true);
+    expect(picked.evaluations[0].stall).toBe(true);
+    expect(picked.index).toBe(1);
+    expect(picked.plan).toMatchObject({ a: 1, b: 2 });
+    // 360p takes 5/6 s of wall time a film second and 480p 1.0: p must end at E 300 from h 100 over 2,000 s, so the
+    // wall time per film second is at most 1/1.1: a 480p share of at most 0.4545, a fragment less.
+    expect(picked.plan.f).toBeCloseTo(0.4496, 3);
+    expect(picked.evaluations[1].feasible).toBe(true);
+    expect(picked.evaluations[2].feasible).toBe(false);
+  });
+
+  it('is the lowest rung alone when every rung stalls', () => {
+    const dead = ladderOf(rungs, flat(0), 0);
+    const picked = pickRung({ ladder: dead, ...common });
+    expect(picked.stall).toBe(true);
+    expect(picked.evaluations.every((e) => !e.feasible)).toBe(true);
+    expect(picked.index).toBe(0);
+    expect(picked.plan).toMatchObject({ a: 0, f: 0 });
+  });
+});

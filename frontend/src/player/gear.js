@@ -387,7 +387,7 @@ export function pickRung({ ladder, floorUpper = floorUpperIndex(ladder), ...comm
   const above = (a) => (a + 1 < ladder.length ? a + 1 : null);
   const shareAt = (a) =>
     above(a) == null ? 0 : largestShare({ ladder, a, b: above(a), ...common });
-  if (stall || ladder.length < 2) return done(0, above(0), 0);
+  if (ladder.length < 2) return done(0, above(0), 0);
   const top = evaluations.findLastIndex((e, i) => i >= floorUpper && e.feasible);
   if (top >= floorUpper) return done(top, above(top), shareAt(top));
   const options = { floor: true };
