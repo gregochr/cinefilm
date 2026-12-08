@@ -183,6 +183,36 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     assert.deepEqual(rows.slice(1).map((r) => r.plan), new Array(4).fill({ a: '360p', b: '480p', f: 1 }));
   });
 
+  test('a slow but positive spell does not leave a burst: the first minute after it buys 40 s of film, not the 72 s a leftover would', () => {
+    const at = (t, kbps) => segment(t, { bytes: (kbps * 2000) / 8, ttfbMs: 100, totalMs: 2000 });
+    const list = [
+      ...Array.from({ length: 10 }, (_, i) => at(T0 + i * 9000, 600)),
+      ...Array.from({ length: 96 }, (_, i) => at(T0 + 90000 + i * 5000, 8)), // 8 kbit/s for 8 minutes
+      ...Array.from({ length: 12 }, (_, i) => at(T0 + 570000 + i * 9000, 600)),
+    ];
+    const rows = offlineGear(readSegments(fileOf(list)), { holdS: 60 });
+    assert.deepEqual(rows[9].played, { '240p': 40 });
+    assert.equal(rows[9].hS, 11);
+    assert.deepEqual(rows[10].played, { '240p': 88 });
+  });
+
+  test('a cancelled download after its first byte leaves its rung\'s B at the completed fragments\': its wait only is counted', () => {
+    const fragments = Array.from({ length: 10 }, (_, i) => segment(T0 + i * 3000, { bytes: 250000, ttfbMs: 100, totalMs: 2000 }));
+    const cancelled = segment(T0 + 40000, { status: null, bytes: null, ttfbMs: 100, totalMs: 15000, canceled: true });
+    const without = offlineGear(readSegments(fileOf(fragments))).at(-1);
+    const withCancelled = offlineGear(readSegments(fileOf([...fragments, cancelled]))).at(-1);
+    // 250,000 bytes over a 1.9 s transfer is 1,052.6 kbit/s, x 0.8
+    const expected = { waitS: 0.12499999999999999, kbps: (250000 * 8 * 0.8) / 1000 / 1.9 };
+    for (const window of ['long', 'mid']) {
+      assert.ok(Math.abs(withCancelled.real['480p'][window].kbps - expected.kbps) < 1e-6, window);
+      assert.ok(Math.abs(withCancelled.real['480p'][window].waitS - expected.waitS) < 1e-9, window);
+      assert.ok(Math.abs(without.real['480p'][window].kbps - expected.kbps) < 1e-6, window);
+    }
+    // the gear's own estimate keeps the cautious timeout: 14.9 s of transfer with no bytes takes B to 19 / 33.9 of it
+    const ratio = withCancelled.links['480p'].kbps / without.links['480p'].kbps;
+    assert.ok(Math.abs(ratio - 19 / 33.9) < 1e-6, String(ratio));
+  });
+
   test('with no attempt that counts there are no minutes', () => {
     assert.deepEqual(offlineGear([]), []);
   });

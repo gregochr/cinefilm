@@ -728,7 +728,9 @@ describe('windowReadings', () => {
     const { long, mid } = windowReadings(items);
     expect(mid.kbps).toBeCloseTo(4000 * RATE_CAUTION, 6);
     expect(mid.waitS).toBeCloseTo(1 * WAIT_CAUTION, 6);
-    expect(long.kbps).toBeGreaterThan(1000 * RATE_CAUTION);
-    expect(long.kbps).toBeLessThan(mid.kbps);
+    // Long is the newest 55 attempts (605 s of active time reaches 600): the 17 recent and 38 of the old, every
+    // transfer 10 s, so its rate is their mean of 4,000 and 1,000 kbit/s.
+    expect(long.kbps).toBeCloseTo(((17 * 4000 + 38 * 1000) / 55) * RATE_CAUTION, 6);
+    expect(long.waitS).toBeCloseTo(1 * WAIT_CAUTION, 6);
   });
 });

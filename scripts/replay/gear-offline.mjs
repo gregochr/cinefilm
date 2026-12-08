@@ -137,7 +137,9 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
     remaining = remaining.filter((attempt) => attempt.endMs > t);
     for (const attempt of due) {
       supply.record(attempt);
-      byRung.get(attempt.rung)?.push(attempt);
+      // A cancelled download has no byte count, so for the per-rung report it is its wait only: its transfer time with no
+      // bytes would pull that rung's B down. The gear's own supply keeps the cautious timeout above.
+      byRung.get(attempt.rung)?.push(attempt.cause === 'timeout' ? { ...attempt, transferS: 0 } : attempt);
     }
     const minute = Math.floor((t - first) / 60000);
     if (row === null || row.minute !== minute) {
@@ -163,8 +165,11 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
     const feasibleFor = mixFeasibility({ entryOf: (r) => ladder.find((l) => l.rung.id === r.id), lowest: ladder[0], ...common });
     // Fetching: this step's wall seconds buy fragments on the link now (else the estimate's), while h is under the depth.
     const link = views[a].now ?? views[a].estimate ?? DEAD;
+    // What an earlier step left over is kept to at most one fragment's wall time on the link now (a slow spell's part-spent
+    // fragment would otherwise buy a burst after it), and to nothing on a dead link; then this step's seconds are added.
+    let wallS = fragmentWallS(link, nextRung({ state: mix, pair, floorPassed: false, feasibleFor }).rung);
+    budgetS = Number.isFinite(wallS) ? Math.min(budgetS, wallS) : 0;
     budgetS += STEP_S;
-    let wallS = Infinity;
     for (;;) {
       if (hS >= DEPTH_S) {
         budgetS = 0;
@@ -179,8 +184,8 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
       playing = next.rung;
       row.played[next.rung.id] = (row.played[next.rung.id] ?? 0) + FRAGMENT_S;
     }
-    // What a step left over is kept to at most one fragment's part-spent time: a dead gap buys nothing after it.
-    budgetS = Number.isFinite(wallS) ? Math.min(budgetS, wallS) : 0;
+    // A dead link buys nothing after it.
+    if (!Number.isFinite(wallS)) budgetS = 0;
     hS -= STEP_S;
     if (hS <= 0) {
       row.stall = true;
