@@ -203,6 +203,16 @@ export function evaluateMix({
       horizonS - offS,
     );
     tagged.push(...second.points.map((pt) => ({ ...pt, tS: pt.tS + offS, entry: a })));
+  } else if (first.doneAtS !== null && hS + bFilmS + EPS < filmLeftS) {
+    // The b film ends at the horizon with film still to fetch: the first run takes its run boundary for the film's end
+    // and emits no final point, and the second run is skipped, so judge the horizon here, as a final point (E applies).
+    const handoverS = first.landings.at(-1)?.afterS ?? hS;
+    tagged.push({
+      tS: horizonS,
+      pS: handoverS - (horizonS - first.doneAtS),
+      final: true,
+      entry: a,
+    });
   }
   const endS = endReserveS({ depthS: depth.at(0), horizonS, filmLeftS });
   const points = tagged.map((pt) => {

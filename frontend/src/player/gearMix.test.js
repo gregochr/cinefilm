@@ -988,6 +988,52 @@ describe('evaluateMix', () => {
     expect(result.points.at(-1).needS).toBeGreaterThanOrEqual(result.points.at(-1).keepS);
   });
 
+  describe('the b film ends exactly at the horizon', () => {
+    // 360p (a, 750 kbit/s) and 480p (b, 1,000) on a flat 800 kbit/s link, depth 480: 240 s of b film takes 300 s,
+    // so the b film ends at a horizon of 300 s with h 350 - 60 = 290 in hand, against E = 300.
+    const flat = FLAT(800);
+    const a = entryOf(P360, flat, { waitS: 0, kbps: 800 });
+    const b = entryOf(P480, flat, { waitS: 0, kbps: 800 });
+    const at = (extra) =>
+      evaluateMix({
+        a,
+        b,
+        lowest: a,
+        hS: 350,
+        kS: 180,
+        filmLeftS: 1000,
+        bFilmS: 240,
+        horizonS: 300,
+        ...extra,
+      });
+
+    it("Codex's example is infeasible: the point at the horizon is final and needs E", () => {
+      const result = at({});
+      expect(result.feasible).toBe(false);
+      expect(result.firstFailS).toBe(300);
+      const last = result.points.at(-1);
+      expect(last).toMatchObject({ tS: 300, needS: 300 });
+      expect(last.pS).toBeCloseTo(290, 6);
+    });
+
+    it('horizons just below and just above still fail', () => {
+      expect(at({ horizonS: 299.9 }).feasible).toBe(false);
+      expect(at({ horizonS: 300.1 }).feasible).toBe(false);
+    });
+
+    it('a floor pair at the boundary is not held to E', () => {
+      const result = at({ floor: true });
+      expect(result.feasible).toBe(true);
+      expect(result.points.at(-1).needS).toBeLessThan(300);
+    });
+
+    it('when all the remaining film has been fetched the end handling is unchanged: no final point, no E', () => {
+      const result = at({ filmLeftS: 590 });
+      expect(result.points.some((pt) => pt.final)).toBe(false);
+      expect(result.feasible).toBe(true);
+    });
+  });
+
   it('plays the b film from the film left when little is left', () => {
     const result = evaluateMix({ ...entries(2000), ...base, bFilmS: 240, filmLeftS: 220 });
     expect(result.feasible).toBe(true);
