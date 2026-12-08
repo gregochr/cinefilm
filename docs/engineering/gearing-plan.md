@@ -94,9 +94,10 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    2. **Quality, spread evenly**, with **240p far worse than its rate says**: the gear goes below 360p only when 360p
       fails the *floor test*: 360p steady over the horizon, **keeping the same keep as any rung** at every test point,
       with no end target (owner: decided). 360p never spends the reserve that K protects; 240p takes only the rest.
-   3. **Least 240p**: when 360p fails, the floor chain (decision 5): the (352p, 360p) mix, then 352p alone, then the
-      (240p, 352p) mix with the least 240p share that keeps the same keep, then 240p alone; on a ladder whose floor is
-      240p it is the (240p, 360p) mix. The lower rung is left at the first fragment its upper rung passes the floor
+   3. **Least 240p**: when 360p fails, the floor chain (decision 5). On a ladder whose floor is 240p it is the
+      (240p, 360p) mix with the least 240p share that keeps the same keep, then 240p alone; on one whose floor is 352p,
+      the (352p, 360p) mix with the least 352p share, then 352p alone. (The full five-step chain, with both rungs, is
+      for a ladder holding both, which no planned ladder has.) The lower rung is left at the first fragment its upper rung passes the floor
       test; the safety net prefers 360p whenever Now carries it.
    4. **Few switches**: fixed runs at the pair's upper rung (decision 6).
 
@@ -191,9 +192,11 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    second is linear in f, so bisection is sound). r* is the best feasible plan. At or below 360p, the **floor chain**
    (`pickRung`): the floor test on 360p (360p alone, its keep, no end target), then the (352p, 360p) pair at f > 0,
    then 352p alone on the floor test, then the (240p, 352p) pair's least 240p share, then 240p alone. Under
-   `floor-rung-plan.md` a ladder has 352p or 240p as its floor, never both; the chain handles both, and on today's
-   ladders (240p as the floor) it reduces to the old two steps: the floor test, the (240p, 360p) pair's least 240p
-   share, then 240p alone. **A pair moves up only past 1.05 × r(b); it moves down at once,
+   `floor-rung-plan.md` a ladder has 352p or 240p as its floor, never both. On today's ladders (240p as the floor,
+   `floorUpperIndex` 1) the chain reduces to three steps: the floor test, the (240p, 360p) pair's least 240p share,
+   then 240p alone. On a 352p-floored ladder (`floorUpperIndex` 1 too) it is the floor test on 360p, the (352p, 360p)
+   pair's least 352p share, then 352p alone, unmarked (no `floorTest`). The full chain above exists only for a ladder
+   holding both rungs: the code handles it, but no planned ladder has it. **A pair moves up only past 1.05 × r(b); it moves down at once,
    with no band,** when its lower rung alone is infeasible.
 
    G2b adds **R(t)** at r* (film in hand needed at t to stay at or above keep(t) thereafter), **needed** and the pinch.
@@ -359,7 +362,7 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    candidacy from the smaller depth**; **a late turn-on: hls.js's depth until L, the front need after**.
 4. **G2a2, the search** (`gear.js`: pairs, floor test, train cap, depth cut, the band). ~120: **420–480**. Tests: r*
    2,093 and f 0.54; monotone in f; **the floor test keeping K: 360p failing where it would pass at 90 s, and the lower rung's
-   least share keeping K; the floor chain on a ladder with 352p (the 240p/352p mix, 352p alone, 240p alone)**; **down the moment a alone is infeasible; r* at 1.04 r(b) staying, at 1.06 r(b) moving
+   least share keeping K; the floor chain on the 240p- and 352p-floored ladders; the two-floor ladder (the 240p/352p mix, 352p alone, 240p alone) is a generalisation test**; **down the moment a alone is infeasible; r* at 1.04 r(b) staying, at 1.06 r(b) moving
    up**; the train cap from a list (sticky) and from `onTrain` (not sticky); K' never under 90.
 5. **G2b, R, needed, the pinch** (`gear.js`). ~70: **245–280**. Tests: R by hand; needed at the far end of the view;
    hysteresis at 480/420 and at 240/180 after a cut; the front need; the pinch.

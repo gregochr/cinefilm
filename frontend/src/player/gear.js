@@ -211,7 +211,7 @@ export function keepAt({ mS, wS, kS, filmLeftS, tS }) {
 /**
  * A rung's plan against its keep and the end: feasible when it is a candidate and p is at or above the keep at every
  * test point, and at T also at or above E. `supply` is the list built at this rung and `estimate` its own
- * (`w_c` is on it); `lowest` is `{ rung, depth, supply }` of the ladder's lowest rung, whose path on its own list is M. A stall is the lowest rung's path going under 0, which no rung can avoid.
+ * (`w_c` is on it); `lowest` is `{ rung, depth, supply }` of the ladder's lowest rung, whose path on its own list is M. A stall is the lowest rung's path going under 0: it is reported, and the highest feasible plan plays anyway.
  * Options: `floor` drops the end target (the floor test); `endOverrideS` replaces E (the depth cut's E'); `wOverrideS`
  * replaces `w_c` (a pair's is its upper rung's).
  */
@@ -369,7 +369,7 @@ function planOf(ladder, evaluations, a, b, f, common, { options, evaluation } = 
  * When none is: the floor test (that rung alone, its keep, no end target; then it plays alone, with no share of the
  * rung above), then the floor pair's least lower-rung share (the largest f at the upper rung that keeps the same
  * keep); when that fails, the same two steps one floor rung down (352p alone, then the pair of it and the rung
- * below), and at the end the lowest rung alone. A stall (the lowest rung's path under 0) is the lowest rung. `ladder` is
+ * below), and at the end the lowest rung alone. A stall (the lowest rung's path under 0) is reported in `stall`; the highest feasible plan still plays, and the lowest rung alone only when nothing is feasible. `ladder` is
  * ascending, each `{ rung: { id, ... }, depth, supply, estimate }`; `common` is `{ hS, kS, filmLeftS, horizonS }`.
  * Returns `{ index, evaluation, evaluations, stall, plan }`, `index` the plan's lower rung; a plan decided by the
  * floor test or the floor pair carries its floor-test evaluation and `floorTest: true`.
