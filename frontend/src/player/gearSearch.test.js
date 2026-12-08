@@ -571,3 +571,190 @@ describe('the floor pair on its lower rung alone', () => {
     expect(picked.plan.evaluation).toBe(picked.evaluations[0]);
   });
 });
+
+describe('the floor chain on a ladder with 352p under 360p', () => {
+  const rung = (id, rateKbps, depthS = 480) => rungOf(id, 4, rateKbps, depthS);
+  const common = { hS: 200, kS: 180, filmLeftS: 1e6, horizonS: 400 };
+  const pick = (rungs, kbps) => pickRung({ ladder: ladderOf(rungs, flat(kbps), kbps), ...common });
+
+  it("the 240p/352p mix when nothing above holds: Codex's case, 510 kbit/s", () => {
+    const picked = pick(
+      [rung('240p', 500), rung('352p', 600), rung('360p', 750), rung('480p', 1000)],
+      510,
+    );
+    expect(picked.stall).toBe(false);
+    expect(picked.index).toBe(0);
+    expect(picked.floorTest).toBe(true);
+    expect(picked.evaluation.feasible).toBe(true);
+    expect(picked.plan).toMatchObject({ a: 0, b: 1, floorTest: true });
+    // Fluid: p(400) = 200 + 400 (gamma - 1) >= 180 keeps wall time per film second under 1.0526: share of 352p
+    // (1.176 against 240p's 0.98) at most 0.37; the test point just before a landing costs about one 4 s fragment more.
+    expect(picked.plan.f).toBeGreaterThan(0.3);
+    expect(picked.plan.f).toBeLessThan(0.37);
+    expect(picked.plan.f).toBeCloseTo(0.3147, 3);
+  });
+
+  it('352p alone when it holds and 360p does not, whatever share 360p is given', () => {
+    const picked = pick(
+      [rung('240p', 500), rung('352p', 600), rung('360p', 750, 100), rung('480p', 1000)],
+      600,
+    );
+    expect(picked.index).toBe(1);
+    expect(picked.plan).toMatchObject({ a: 1, b: 2, f: 0, floorTest: true });
+    expect(picked.evaluation.feasible).toBe(true);
+    expect(picked.evaluation).toBe(picked.plan.evaluation);
+  });
+
+  it('240p alone when no share of 352p or 360p holds, and not a stall', () => {
+    const picked = pick(
+      [rung('240p', 500), rung('352p', 600, 100), rung('360p', 750, 100), rung('480p', 1000)],
+      510,
+    );
+    expect(picked.stall).toBe(false);
+    expect(picked.index).toBe(0);
+    expect(picked.plan).toMatchObject({ a: 0, f: 0 });
+    expect(picked.floorTest).toBeUndefined();
+    expect(picked.evaluation).toBe(picked.evaluations[0]);
+  });
+});
+
+// Below, at and above each threshold of the search.
+describe('the thresholds', () => {
+  it.each([
+    [1049, false],
+    [1050, false],
+    [1051, true],
+  ])('the band: a plan of %i kbit/s over r(b) 1,000 moves up: %s', (rateKbps, moves) => {
+    const rungs = [
+      rungOf('240p', 4, 500),
+      rungOf('360p', 4, 750),
+      rungOf('480p', 4, 1000),
+      rungOf('720p', 4, rateKbps),
+    ];
+    const picked = pickWithBand({
+      ladder: ladderOf(rungs, flat(5000), 5000),
+      current: { a: 1, b: 2 },
+      hS: 300,
+      kS: 90,
+      filmLeftS: 1e6,
+      horizonS: 900,
+    });
+    expect(picked.plan.a).toBe(moves ? 3 : 1);
+    expect(picked.index).toBe(moves ? 3 : 1);
+  });
+
+  it.each([
+    [149, 90],
+    [150, 90],
+    [151, 91],
+  ])("K' with D %i is max(90, min(300, D - 60)): %i", (depthS, keepS) => {
+    expect(reducedKeep({ kS: 300, depthS }).kS).toBe(keepS);
+  });
+
+  it.each([
+    [119, false],
+    [120, true],
+    [121, true],
+  ])("E' = D - 30 reaches K' 90 at D %i: %s", (depthS, usable) => {
+    expect(reducedKeep({ kS: 90, depthS }).usable).toBe(usable);
+  });
+
+  it.each([
+    [209, true],
+    [210, false],
+  ])('the cut applies only with no candidate: D %i, K 180: cut %s', (depthS, cut) => {
+    const rungs = [
+      rungOf('240p', 4, 500, depthS),
+      rungOf('360p', 4, 750, depthS),
+      rungOf('480p', 4, 1000, depthS),
+    ];
+    const ladder = ladderOf(rungs, flat(2000), 2000);
+    const common = { hS: 170, kS: 180, filmLeftS: 1e6, horizonS: 900 };
+    const plain = pickRung({ ladder, ...common });
+    expect(plain.evaluations.every((e) => !e.candidate)).toBe(cut);
+    const picked = pickWithCut({ ladder, depthCut: true, ...common });
+    if (cut) expect(picked.index).toBe(2);
+    else expect(picked).toEqual(plain);
+  });
+
+  it('the cut applies only with no candidate at all: one deep rung is enough to stay on the plain search', () => {
+    const rungs = [
+      rungOf('240p', 4, 500, 480),
+      rungOf('360p', 4, 750, 200),
+      rungOf('480p', 4, 1000, 200),
+    ];
+    const ladder = ladderOf(rungs, flat(2000), 2000);
+    const common = { hS: 170, kS: 180, filmLeftS: 1e6, horizonS: 900 };
+    const plain = pickRung({ ladder, ...common });
+    expect(plain.evaluations.map((e) => e.candidate)).toEqual([true, false, false]);
+    expect(pickWithCut({ ladder, depthCut: true, ...common })).toEqual(plain);
+  });
+
+  it.each([
+    [179, 180],
+    [180, 180],
+    [181, 181],
+  ])('the train keep for K %i is %i', (kS, expected) => {
+    expect(trainKeepS(kS, true)).toBe(expected);
+  });
+
+  it('the ladder is cut after the champagne rung, first and last included', () => {
+    const ladder = ladderOf(
+      [rungOf('240p', 4, 500), rungOf('360p', 4, 750), rungOf('480p', 4, 1000)],
+      flat(1000),
+      1000,
+    );
+    expect(capLadder(ladder, 0)).toHaveLength(1);
+    expect(capLadder(ladder, 2)).toHaveLength(3);
+  });
+
+  it('a 360p in the lowest position is no floor test rung above a floor', () => {
+    const ladder = ladderOf([rungOf('360p', 4, 750), rungOf('480p', 4, 1000)], flat(1000), 1000);
+    expect(floorUpperIndex(ladder)).toBe(1);
+  });
+
+  it('the floor test rung itself is a plain candidate: feasible, it takes a share of the rung above', () => {
+    const rungs = [rungOf('240p', 4, 500), rungOf('360p', 4, 750), rungOf('480p', 4, 1000)];
+    const picked = pickRung({
+      ladder: ladderOf(rungs, flat(800), 800),
+      hS: 300,
+      kS: 90,
+      filmLeftS: 1e6,
+      horizonS: 400,
+    });
+    expect(picked.evaluations[1].feasible).toBe(true);
+    expect(picked.index).toBe(1);
+    expect(picked.plan.f).toBeGreaterThan(0);
+    expect(picked.floorTest).toBeUndefined();
+  });
+
+  it('a tie in gain takes the lower rung list link', () => {
+    // δ 4 at 1,000 kbit/s: W 0 on 2,000 and W 1 on 4,000 both take 2 s a fragment.
+    const first = { fromS: 0, toS: 10, waitS: 0, kbps: 2000 };
+    const second = { fromS: 0, toS: 10, waitS: 1, kbps: 4000 };
+    const rung = rungOf('480p', 4, 1000);
+    expect(cautiousSupply([first], [second], rung)).toEqual([first]);
+  });
+
+  describe('the floor test keep', () => {
+    const rungs = [rungOf('240p', 4, 500), rungOf('360p', 4, 750), rungOf('480p', 4, 1000)];
+    const ladder = ladderOf(rungs, flat(600), 600);
+    const floorOf = (kS) =>
+      evaluateRung({
+        hS: 200,
+        kS,
+        filmLeftS: 1e6,
+        horizonS: 400,
+        ...ladder[1],
+        lowest: ladder[0],
+        floor: true,
+      });
+    const lowP = Math.min(...floorOf(90).points.map((pt) => pt.pS));
+
+    it('passes with the keep just under its lowest p, and at it, fails just over', () => {
+      expect(floorOf(lowP - 0.01).feasible).toBe(true);
+      expect(floorOf(lowP).feasible).toBe(true);
+      expect(floorOf(lowP + 0.01).feasible).toBe(false);
+    });
+  });
+});

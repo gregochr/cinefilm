@@ -368,7 +368,8 @@ function planOf(ladder, evaluations, a, b, f, common, { options, evaluation } = 
  * rung up (`floorUpper`, from `floorUpperIndex(ladder)` unless given), and the largest share f of the rung above it.
  * When none is: the floor test (that rung alone, its keep, no end target; then it plays alone, with no share of the
  * rung above), then the floor pair's least lower-rung share (the largest f at the upper rung that keeps the same
- * keep), then the lower rung alone. A stall (the lowest rung's path under 0) is the lowest rung. `ladder` is
+ * keep); when that fails, the same two steps one floor rung down (352p alone, then the pair of it and the rung
+ * below), and at the end the lowest rung alone. A stall (the lowest rung's path under 0) is the lowest rung. `ladder` is
  * ascending, each `{ rung: { id, ... }, depth, supply, estimate }`; `common` is `{ hS, kS, filmLeftS, horizonS }`.
  * Returns `{ index, evaluation, evaluations, stall, plan }`, `index` the plan's lower rung; a plan decided by the
  * floor test or the floor pair carries its floor-test evaluation and `floorTest: true`.
@@ -390,17 +391,15 @@ export function pickRung({ ladder, floorUpper = floorUpperIndex(ladder), ...comm
   const top = evaluations.findLastIndex((e, i) => i >= floorUpper && e.feasible);
   if (top >= floorUpper) return done(top, above(top), shareAt(top));
   const options = { floor: true };
-  const floorTest = evaluateRung({
-    ...common,
-    ...ladder[floorUpper],
-    lowest: ladder[0],
-    ...options,
-  });
-  if (floorTest.feasible) {
-    return done(floorUpper, above(floorUpper), 0, { evaluation: floorTest, floorTest: true });
+  // Down the floor rungs from the floor test's own: a rung alone that passes the floor test, else the pair of it and
+  // the rung below at the largest share of it that holds the keep; when nothing holds, the lowest rung alone.
+  for (let u = floorUpper; u >= 1; u--) {
+    const alone = evaluateRung({ ...common, ...ladder[u], lowest: ladder[0], ...options });
+    if (alone.feasible) return done(u, above(u), 0, { evaluation: alone, floorTest: true });
+    const f = largestShare({ ladder, a: u - 1, b: u, options, ...common });
+    if (f > 0) return done(u - 1, u, f, { options, floorTest: true });
   }
-  const f = largestShare({ ladder, a: floorUpper - 1, b: floorUpper, options, ...common });
-  return done(floorUpper - 1, floorUpper, f, { options, floorTest: f > 0 });
+  return done(0, above(0), 0);
 }
 
 /**
