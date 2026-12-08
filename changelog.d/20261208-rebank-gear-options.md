@@ -1,0 +1,3 @@
+### Added — the re-bank's options in the gear and the mix (gear-aware re-bank R1a)
+
+`frontend/src/player/gear.js`: `keepFromHS` on `evaluateRung` (the lowest rung's path, the keep and the forced loss from the film in hand before a flush, the candidate from the film that stays) and an optional restart schedule on `simulate` (the server's restart charge, the start's fragment through the landing, further restarts every 180 s of film until p first reaches D, and the session's expiry). `frontend/src/player/gearMix.js`: `holdA` on `nextRung` (the refill held at the pair's lower rung: a fall runs, a rise is refused, no b-run starts). Pure functions; nothing sets the options yet, so playback is unchanged.
