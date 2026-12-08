@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -24,6 +25,9 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -506,6 +510,14 @@ class SubtitleRetimeServiceUnitTest {
     }
 
     @Test
+    void aDownloadWhoseEditionIsGoneIsLeftOutOfTheTouchedEditions() {
+        when(sidecars.findAllById(Set.of(5L))).thenReturn(List.of(row));
+        when(editions.findWithFilesByIdIn(Set.of(EDITION_ID))).thenReturn(List.of());
+
+        assertThat(service.touchedEditions(Set.of(5L))).isEmpty();
+    }
+
+    @Test
     void anOwnerEditWinsOverAnEnglishTrackAndAnAlreadyDecidedRowIsNeverDecidedAgain() {
         retimedAlready();
         row.setOffsetMs(900);
@@ -929,5 +941,426 @@ class SubtitleRetimeServiceUnitTest {
         assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
         assertThat(row.getRetimedBy()).isNull();
         assertThat(row.getRetime()).isNull();
+    }
+
+    // ---- the drift flag (docs/engineering/subtitle-drift-check-plan.md, "What a flag does") ----
+
+    private static final double FAST = 25 / 23.976;
+
+    private SubtitleRetimeService withDrift(String setting) {
+        return new SubtitleRetimeService(sidecars, editions, rates, downloadChecks, alignments, timing, lock, CLOCK,
+            transactions, setting);
+    }
+
+    /** A flag measured at {@code playedK}, asking for {@code factor} on top. */
+    private void flagged(double playedK, double factor) {
+        row.setDriftPlayedK(playedK);
+        row.setDriftK(factor);
+    }
+
+    /** The row as the flag's rewrite leaves it: the original kept, the cues scaled by {@code by}. */
+    private void correctedBy(double by) {
+        row.setOriginalCuesText(ORIGINAL);
+        row.setCuesText(CueScaler.scale(ORIGINAL, by));
+        row.setRetimedBy(by);
+        row.setRetime(RetimeChoice.AUTO);
+    }
+
+    @Test
+    void aFlaggedRowWithAStatedKOfOneIsRewrittenByTheFlagsFactorAndASecondRunLeavesItAlone() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        neverFit();
+        rowIs();
+        filmRateIs(25.0);
+
+        Outcome first = auto.process(5L, RetimeMode.ON);
+
+        assertThat(first).isEqualTo(Outcome.REWRITTEN);
+        SubtitleSidecar written = saved();
+        assertThat(written.getRetimedBy()).isEqualTo(FAST);
+        assertThat(written.getRetime()).isEqualTo(RetimeChoice.AUTO);
+        assertThat(written.getOriginalCuesText()).isEqualTo(ORIGINAL);
+        assertThat(written.getCuesText()).isEqualTo(CueScaler.scale(ORIGINAL, FAST));
+        assertThat(written.getRetimedForFps()).isEqualTo(25.0);
+
+        Outcome second = auto.process(5L, RetimeMode.ON);
+
+        assertThat(second).isEqualTo(Outcome.UNCHANGED);
+        assertThat(row.getCuesText()).isEqualTo(CueScaler.scale(ORIGINAL, FAST));
+        assertThat(row.getRetimedBy()).isEqualTo(FAST);
+        // The one save is the first run's (saved() verified it once): the second wrote nothing.
+    }
+
+    @Test
+    void theTargetIsTheStatedKTimesTheFlagsFactorAndIsWhatRetimedByIsComparedWith() {
+        SubtitleRetimeService auto = withDrift("auto");
+        retimedAlready();
+        flagged(K, K);
+        rowIs();
+        filmRateIs(25.0);
+
+        Outcome first = auto.process(5L, RetimeMode.ON);
+
+        assertThat(first).isEqualTo(Outcome.REWRITTEN);
+        assertThat(row.getRetimedBy()).isEqualTo(K * K);
+        // Never scaled twice: from the kept original, not from the cues the stated k made.
+        assertThat(row.getOriginalCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getCuesText()).isEqualTo(CueScaler.scale(ORIGINAL, K * K));
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+        assertThat(row.getRetimedBy()).isEqualTo(K * K);
+        assertThat(row.getCuesText()).isEqualTo(CueScaler.scale(ORIGINAL, K * K));
+    }
+
+    @Test
+    void aFlagThatUndoesTheStatedKRestoresTheOriginalAndStaysThere() {
+        SubtitleRetimeService auto = withDrift("auto");
+        retimedAlready();
+        flagged(K, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.RESTORED);
+
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getRetimedBy()).isNull();
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+    }
+
+    @Test
+    void aFlagMeasuredAtAnotherPlayedKIsIgnoredAndTheRowStaysAtItsStatedK() {
+        SubtitleRetimeService auto = withDrift("auto");
+        retimedAlready();
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getRetimedBy()).isEqualTo(K);
+        assertThat(row.getCuesText()).isEqualTo(SCALED);
+    }
+
+    @Test
+    void aCorrectedRowWhoseFlagNoLongerAppliesGoesBackToItsStatedK() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(23.976);
+        correctedBy(FAST);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.REWRITTEN);
+
+        assertThat(row.getRetimedBy()).isEqualTo(K);
+        assertThat(row.getCuesText()).isEqualTo(SCALED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RetimeChoice.class, names = {"OFF", "OFF_FITS"})
+    void anOffOrOffFitsRowIsNeverRewrittenForDrift(RetimeChoice choice) {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setRetime(choice);
+        flagged(1.0, FAST);
+        rowIs();
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getRetimedBy()).isNull();
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void aRowTheOwnerTimedIsNeverRewrittenForDrift() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(25.0);
+        row.setRetime(RetimeChoice.AUTO);
+        row.setOffsetMs(900);
+        row.setOffsetSource(SubtitleSidecar.OffsetSource.OWNER);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getOffsetMs()).isEqualTo(900);
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void aRowTheOwnerVerifiedIsNeverRewrittenForDriftEither() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(25.0);
+        row.setRetime(RetimeChoice.AUTO);
+        row.setOwnerVerifiedAt(NOW);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getOwnerVerifiedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void anUndecidedFlaggedRowWhoseTimingTheOwnerSetIsDecidedOffNotRewritten() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(25.0);
+        row.setOffsetMs(900);
+        row.setOffsetSource(SubtitleSidecar.OffsetSource.OWNER);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.DECIDED_OFF);
+
+        assertThat(saved().getRetime()).isEqualTo(RetimeChoice.OFF);
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+    }
+
+    @Test
+    void aCorrectedRowWhoseTimingTheOwnerSetsAfterwardsKeepsItsCuesAndItsOffsetWhenTheSwitchLeavesAuto() {
+        SubtitleRetimeService auto = withDrift("auto");
+        correctedBy(FAST);
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        row.setOffsetMs(900);
+        row.setOffsetSource(SubtitleSidecar.OffsetSource.OWNER);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+        assertThat(withDrift("report").process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getCuesText()).isEqualTo(CueScaler.scale(ORIGINAL, FAST));
+        assertThat(row.getOffsetMs()).isEqualTo(900);
+        assertThat(row.getOffsetSource()).isEqualTo(SubtitleSidecar.OffsetSource.OWNER);
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void theOwnersUndoPutsACorrectedRowTheyTimedBackToItsStatedKAndClearsWhatTheyTimed() {
+        SubtitleRetimeService auto = withDrift("auto");
+        correctedBy(FAST);
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        row.setDrift(DriftChoice.OFF);
+        row.setOffsetMs(900);
+        row.setOffsetSource(SubtitleSidecar.OffsetSource.OWNER);
+        row.setOwnerVerifiedAt(NOW);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.RESTORED);
+
+        // The offset and the check were set on the corrected cues, which are gone.
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getRetimedBy()).isNull();
+        assertThat(row.getOffsetMs()).isZero();
+        assertThat(row.getOffsetSource()).isNull();
+        assertThat(row.getOwnerVerifiedAt()).isNull();
+    }
+
+    @Test
+    void aRowTheFlagRestoredToItsOriginalCuesKeepsWhatTheOwnerSetsAfterwards() {
+        SubtitleRetimeService auto = withDrift("auto");
+        // Stated 23.976 on a 25 fps film (played k K); the flag asks for 25/23.976, so the target is exactly 1 and the
+        // fix restored the original cues, leaving no retimed_by.
+        row.setRetime(RetimeChoice.AUTO);
+        flagged(K, FAST);
+        row.setOffsetMs(900);
+        row.setOffsetSource(SubtitleSidecar.OffsetSource.OWNER);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getRetimedBy()).isNull();
+        assertThat(row.getOffsetMs()).isEqualTo(900);
+        assertThat(row.getOffsetSource()).isEqualTo(SubtitleSidecar.OffsetSource.OWNER);
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void anUndoneFlagPutsACorrectedRowBackToItsStatedKAtOnce() {
+        SubtitleRetimeService auto = withDrift("auto");
+        correctedBy(FAST);
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        row.setDrift(DriftChoice.OFF);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.RESTORED);
+
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getRetimedBy()).isNull();
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+    }
+
+    @Test
+    void anUndoneFlagPutsACorrectedRowWithAStatedKBackToThatKByARewrite() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(23.976);
+        correctedBy(K * K);
+        flagged(K, K);
+        row.setDrift(DriftChoice.OFF);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.REWRITTEN);
+
+        assertThat(row.getRetimedBy()).isEqualTo(K);
+        assertThat(row.getCuesText()).isEqualTo(SCALED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"report", "off", "sometimes"})
+    void unlessTheSwitchIsAutoAFlagRewritesNothing(String setting) {
+        SubtitleRetimeService notAuto = withDrift(setting);
+        row.setTimedFps(25.0);
+        row.setRetime(RetimeChoice.AUTO);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(notAuto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getRetimedBy()).isNull();
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void theDefaultServiceNeverAppliesAFlag() {
+        row.setTimedFps(25.0);
+        row.setRetime(RetimeChoice.AUTO);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(service.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getRetimedBy()).isNull();
+    }
+
+    @Test
+    void notInAutoACorrectedRowGoesBackToItsStatedK() {
+        SubtitleRetimeService report = withDrift("report");
+        correctedBy(FAST);
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(report.process(5L, RetimeMode.ON)).isEqualTo(Outcome.RESTORED);
+
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+    }
+
+    @Test
+    void aFlaggedRowWithAnUnknownRateIsStillRewrittenForItsFlag() {
+        SubtitleRetimeService auto = withDrift("auto");
+        flagged(1.0, FAST);
+        row.setTimedFps(null);
+        neverFit();
+        rowIs();
+        filmRateIs(null);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.REWRITTEN);
+
+        SubtitleSidecar written = saved();
+        assertThat(written.getRetimedBy()).isEqualTo(FAST);
+        assertThat(written.getRetimedForFps()).isNull();
+        assertThat(written.getCuesText()).isEqualTo(CueScaler.scale(ORIGINAL, FAST));
+        assertThat(written.getRetime()).isEqualTo(RetimeChoice.AUTO);
+    }
+
+    @Test
+    void anUnflaggedRowWithAnUnknownRateIsStillLeftAlone() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(null);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void anUndecidedFlaggedRowWaitsForTheTimingFitAsAnyOtherDoes() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        when(timing.offFitsState(1L, 5L)).thenReturn(OffFitsState.PENDING);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getRetime()).isNull();
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+    }
+
+    @Test
+    void anUndecidedFlaggedRowThatAlreadyFitsIsDecidedOffFitsNotRewritten() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        checkReadTrack(1.0);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.DECIDED_FITS);
+
+        assertThat(saved().getRetime()).isEqualTo(RetimeChoice.OFF_FITS);
+        assertThat(row.getRetimedBy()).isNull();
+    }
+
+    @Test
+    void anUndecidedRowWithAStatedKOtherThanOneGetsOnlyItsStatedKWhateverItsFlag() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(23.976);
+        flagged(1.0, FAST);
+        neverFit();
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.REWRITTEN);
+
+        // The flag was measured at another k than the one the row will play at, so only the stated k applies.
+        assertThat(saved().getRetimedBy()).isEqualTo(K);
+    }
+
+    @Test
+    void aFlagIsLoggedWhenItIsApplied() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        neverFit();
+        rowIs();
+        filmRateIs(25.0);
+        ch.qos.logback.classic.Logger log =
+            (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SubtitleRetimeService.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> logged =
+            new ch.qos.logback.core.read.ListAppender<>();
+        logged.start();
+        log.addAppender(logged);
+        try {
+            auto.process(5L, RetimeMode.ON);
+        } finally {
+            log.detachAppender(logged);
+        }
+
+        assertThat(logged.list).extracting(event -> event.getFormattedMessage())
+            .containsExactly("Drift fix applied to download 5: its cues are scaled by " + FAST);
     }
 }

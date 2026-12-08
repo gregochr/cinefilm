@@ -186,4 +186,19 @@ class DriftCheckRepositoryTest extends ApiTestBase {
 
         assertThat(sidecars.findDriftCandidateIds(8)).containsExactly(eight.getId(), twenty.getId());
     }
+
+    @Test
+    void aDownloadWithOnlyADriftFlagIsARetimeCandidate() {
+        MediaFile heat = savedFile("Heat");
+        SubtitleSidecar flagged = download(heat, SubtitleSidecar.Origin.OPENSUBTITLES, SubtitleKind.FORCED, 20);
+        flagged.setDriftK(23.976 / 25);
+        sidecars.saveAndFlush(flagged);
+        SubtitleSidecar plain = download(heat, SubtitleSidecar.Origin.OPENSUBTITLES, SubtitleKind.FORCED, 20);
+        SubtitleSidecar stated = download(heat, SubtitleSidecar.Origin.OPENSUBTITLES, SubtitleKind.FORCED, 20);
+        stated.setTimedFps(25.0);
+        sidecars.saveAndFlush(stated);
+
+        assertThat(sidecars.findRetimeCandidateIds()).containsExactly(flagged.getId(), stated.getId())
+            .doesNotContain(plain.getId());
+    }
 }
