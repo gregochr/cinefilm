@@ -259,6 +259,7 @@ export function evaluateRung({
     stall: path.m < 0,
     endS,
     wS,
+    kS,
     fetchedS: sim.fetchedS,
     doneAtS: sim.doneAtS,
   };
@@ -463,4 +464,87 @@ export function pickWithCut({ ladder, depthCut = false, ...common }) {
   const evaluation = cutEvaluations[index];
   const plan = { a: index, b: null, f: 0, rateKbps: ladder[index].rung.rateKbps, evaluation };
   return { ...found, index, evaluation, plan };
+}
+
+/** The bank is off once R sits this far under hls.js's depth for `NEEDED_QUIET_STEPS` steps in a row (decision 7). */
+export const NEEDED_OFF_BELOW_S = 60;
+/** Steps (5 s each) in a row under `depth - NEEDED_OFF_BELOW_S` before the bank is off: a quiet minute. */
+export const NEEDED_QUIET_STEPS = 12;
+
+/**
+ * R(t) at the plan's rate r* (decisions 5 and 7): the film in hand needed at t to hold the keep through every later
+ * test point and to reach E at T, **with the forced loss left out** (M taken as unbounded, so a dead stretch and a
+ * slow live spell both give "the keep plus what the link costs"): `keep_R(t) = min(max(45, K), Φ − t)`, K being the
+ * keep the plan was judged on (`plan.evaluation.kS`, K' for a depth-cut plan). Worked backwards over the plan's supply
+ * list on the fluid gain γ of the plan's rung (the pair's mixed rung for a pair):
+ * `chain(t) = max(keep_R(t), chain(next) + (1 − γ) × (next − t))`, `chain(T) = max(keep_R(T), E)` (E left out for a
+ * floor-test plan, as in `evaluateRung`), and **R = chain + w**, one fragment's wall time (the plan's own) added once
+ * everywhere: the fluid chain runs up to about a fragment under the simulation, and the margin errs deeper. Not
+ * capped at the depth, and it may exceed h: that is what "needed" detects. Returns `{ at(t), points, maxS, nowS,
+ * pinchS }`: `points` `[{ tS, rS }]` at the list's cuts, `maxS` the largest R in view, `nowS` R(0), and `pinchS` the
+ * earliest time whose keep or end target sets R(0): the pinch.
+ */
+export function requiredCurve({ plan, ladder, filmLeftS, horizonS }) {
+  if (horizonS <= 0) return { at: () => 0, points: [], maxS: 0, nowS: 0, pinchS: 0 };
+  const paired = plan.b != null && plan.f > 0;
+  const { rung, supply } = paired
+    ? pairInputs(ladder[plan.a], ladder[plan.b], plan.f)
+    : ladder[plan.a];
+  const { wS, endS, kS } = plan.evaluation;
+  const keepOf = (tS) => Math.min(Math.max(KEEP_FLOOR_S, kS), filmLeftS - tS);
+  const finalS = Math.max(keepOf(horizonS), plan.floorTest ? 0 : endS);
+  // keep_R bends where the film left falls to the keep: a point of the chain too.
+  const bendS = filmLeftS - Math.max(KEEP_FLOOR_S, kS);
+  const cuts = [...new Set([0, horizonS, bendS, ...supply.flatMap((s) => [s.fromS, s.toS])])]
+    .filter((t) => Number.isFinite(t) && t >= 0 && t <= horizonS)
+    .sort((x, y) => x - y);
+  const linkAt = (t) => supply.find((s) => t < s.toS) ?? supply.at(-1);
+  let chainS = finalS;
+  let pinchS = horizonS;
+  const segments = [];
+  const points = [{ tS: horizonS, rS: chainS + wS }];
+  for (let i = cuts.length - 1; i >= 1; i--) {
+    const [fromS, toS] = [cuts[i - 1], cuts[i]];
+    const gain = filmGain(linkAt((fromS + toS) / 2), rung);
+    segments.push({ fromS, toS, gain, endChainS: chainS });
+    const carryS = chainS + (1 - gain) * (toS - fromS);
+    const keepS = keepOf(fromS);
+    if (keepS >= carryS) {
+      chainS = keepS;
+      pinchS = fromS;
+    } else {
+      chainS = carryS;
+    }
+    points.unshift({ tS: fromS, rS: chainS + wS });
+  }
+  const at = (t) => {
+    const tS = Math.min(Math.max(t, 0), horizonS);
+    const seg = segments.find((s) => s.fromS <= tS && tS <= s.toS);
+    return wS + Math.max(keepOf(tS), seg.endChainS + (1 - seg.gain) * (seg.toS - tS));
+  };
+  return { at, points, maxS: Math.max(...points.map((p) => p.rS)), nowS: chainS + wS, pinchS };
+}
+
+/**
+ * The bank's need with hysteresis (decision 7). On when R at r* rises above hls.js's current depth `depthS` (480 s,
+ * 240 s after a cut) anywhere in view (`requiredS`, the curve's `maxS`); off after `NEEDED_QUIET_STEPS` steps in a row
+ * under `depthS - NEEDED_OFF_BELOW_S` (420 s, 180 s). A step between the two keeps it as it was and restarts the count.
+ * `previous` is the last answer `{ needed, quietSteps }`.
+ */
+export function neededStep({ requiredS, depthS, previous }) {
+  const { needed = false, quietSteps = 0 } = previous ?? {};
+  if (requiredS > depthS) return { needed: true, quietSteps: 0 };
+  if (!needed) return { needed: false, quietSteps: 0 };
+  if (requiredS >= depthS - NEEDED_OFF_BELOW_S) return { needed: true, quietSteps: 0 };
+  if (quietSteps + 1 >= NEEDED_QUIET_STEPS) return { needed: false, quietSteps: 0 };
+  return { needed: true, quietSteps: quietSteps + 1 };
+}
+
+/**
+ * The front need: R at r* at the start of the next merged stretch (the first one not yet over; a begun one counts
+ * from now), 0 when there is none. `stretches` are merged `{ start, end }` in seconds from now.
+ */
+export function frontNeedS({ curve, stretches }) {
+  const next = stretches.find((s) => s.end > 0);
+  return next ? curve.at(Math.max(0, next.start)) : 0;
 }
