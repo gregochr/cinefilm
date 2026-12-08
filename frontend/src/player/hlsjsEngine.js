@@ -24,6 +24,7 @@
 // from the step gate (decision 5), and a re-bank starts only on a rung the curve calls safe (decision 8). Each step
 // goes to the optional `onCurve` for the replay's chart. With the rung pinned, or while no stretch is ahead, none of
 // it runs and the loaders pass everything through.
+import { createAttemptLoader } from './attemptLoader.js';
 import { FRONT_MAX_HEIGHT, createBankFront } from './bankFront.js';
 import { createBankLoaders } from './bankLoader.js';
 import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
@@ -34,6 +35,7 @@ import { createLinkWindow } from './linkWindow.js';
 import { createFloorHold } from './floorHold.js';
 import { rungForLevel } from './ladder.js';
 import { MAX_RETRY_DELAY_MS, RECONNECT_MS } from './reconnect.js';
+import { createLinkSupply } from './linkSupply.js';
 import { createNoProgressLoader } from './noProgressLoader.js';
 import { REBANK_DONE_AT_S, REBANK_UNDO_BELOW_S, rebankDecision } from './rebank.js';
 import { createRungMarks } from './rungMarks.js';
@@ -230,7 +232,23 @@ export function startHlsJs({
   // The link window (buffer-curve-plan.md, decision 1), fed by hls.js's own fragment loads and by the bank front's.
   // Nothing reads it yet.
   const linkWindow = createLinkWindow({ now });
-  const innerF = createNoProgressLoader(Hls.DefaultConfig.loader);
+  // The link supply estimate (gearing-plan.md, G1a, G1b), fed by every network attempt hls.js's own loader makes and
+  // by the bank front's (with the bank on). Nothing reads it yet: the level rule is still 'caps'.
+  const supply = createLinkSupply({
+    now: clock,
+    generation: networkGeneration,
+    inFlight: () => [
+      ...attempts.inFlight(),
+      ...(episode?.front.inFlight() ?? []),
+      ...[...finishing].flatMap((front) => front.inFlight()), // a closed episode's front, still finishing a fetch
+    ],
+  });
+  const attempts = createAttemptLoader(createNoProgressLoader(Hls.DefaultConfig.loader), {
+    now: clock,
+    onAttempt: supply.record,
+    generation: networkGeneration,
+  });
+  const innerF = attempts.Loader;
   const loaders = auto
     ? createBankLoaders({
         InnerF: innerF,
@@ -1089,6 +1107,8 @@ export function startHlsJs({
       reconnectMs,
       onThroughput: (kbps) => handlers.onThroughput(kbps),
       onFetched: (entry) => linkWindow.add(entry),
+      onAttempt: supply.record,
+      generation: networkGeneration,
       onStopped: endStopped,
       onSessionLost: endLost,
     });
