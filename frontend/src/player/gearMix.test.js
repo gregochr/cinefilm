@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cautiousSupply, depthPlan, evaluateRung, largestShare, pairInputs } from './gear.js';
 import {
   A_ONLY_BELOW_F,
+  DROP_HOLD_S,
   MIN_RUN_S,
   aRunS,
   evaluateMix,
@@ -518,6 +519,79 @@ describe('pair changes', () => {
         feasibleFor: () => YES,
       });
       expect(done.state.pair).toBe(PAIR_480);
+    });
+
+    it('is refused for at most DROP_HOLD_S of film since the cut, even when the pair in force plays a only', () => {
+      expect(DROP_HOLD_S).toBe(aRunS(0.5) + MIN_RUN_S);
+      expect(DROP_HOLD_S).toBe(480);
+      let state = fragmentLanded(cutOnce().state, 4); // 4 s played since the cut
+      // The link dips: the search gives the pair in force with f = 0.03, which plays a only, for one fragment.
+      const dip = nextRung({
+        state,
+        pair: { ...PAIR_480, f: 0.03 },
+        feasibleFor: () => YES,
+      });
+      expect(dip.which).toBe('a');
+      state = fragmentLanded(dip.state, 4); // 8 s
+      let played = 8;
+      let adoptedAt = null;
+      for (let i = 0; i < 200 && adoptedAt == null; i++) {
+        const out = nextRung({ state, pair: NEXT, feasibleFor: () => YES });
+        if (out.state.pair.b === P720) adoptedAt = played;
+        else expect(out.state.pair.f).toBe(0.03);
+        state = fragmentLanded(out.state, 4);
+        played += 4;
+      }
+      // Refused at 476 s of film since the cut, taken at 480.
+      expect(adoptedAt).toBe(DROP_HOLD_S);
+    });
+
+    it('a single rung from the search is no mix: u alone (f 0) is adopted at once after a floor pass', () => {
+      const FLOOR_PAIR = pairOf(P240, P360, true);
+      const cut = nextRung({
+        state: inRun('b', 8, FLOOR_PAIR),
+        pair: PAIR_480,
+        feasibleFor: () => () => false,
+      });
+      expect(cut.state.dropped).toEqual({ aId: '360p', bId: '480p' });
+      let state = fragmentLanded(cut.state, 4);
+      const pass = nextRung({ state, pair: FLOOR_PAIR, floorPassed: true, feasibleFor: () => YES });
+      expect(pass.rung).toBe(P360);
+      state = fragmentLanded(pass.state, 4);
+      for (let i = 0; i < 80; i++) {
+        const out = nextRung({
+          state,
+          pair: pairOf(P360, P480, false, 0),
+          feasibleFor: () => YES,
+        });
+        expect(out.rung).toBe(P360);
+        expect(out.state.pair.a).toBe(P360);
+        state = fragmentLanded(out.state, 4);
+      }
+    });
+
+    it('is refused at f = A_ONLY_BELOW_F and adopted just below it', () => {
+      const state = { ...inRun('a', 8), dropped: DROPPED };
+      const refused = nextRung({
+        state,
+        pair: { ...NEXT, f: A_ONLY_BELOW_F },
+        feasibleFor: () => YES,
+      });
+      expect(refused.state.pair).toBe(PAIR_480);
+      const taken = nextRung({
+        state,
+        pair: { ...NEXT, f: A_ONLY_BELOW_F - 1e-9 },
+        feasibleFor: () => YES,
+      });
+      expect(taken.state.pair.b).toBe(P720);
+    });
+
+    it('a new cut starts the count of film played afresh', () => {
+      const Z = pairOf(P360, P720);
+      const state = { ...inRun('b', 8), dropped: DROPPED, heldS: 400, pending: Z };
+      const out = nextRung({ state, pair: Z, feasibleFor: () => () => false });
+      expect(out.state.dropped).toEqual({ aId: '360p', bId: '720p' });
+      expect(out.state.heldS).toBe(0);
     });
 
     it('a different higher pair clears it and is handled as a normal rise', () => {

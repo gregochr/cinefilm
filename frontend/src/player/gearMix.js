@@ -26,10 +26,17 @@ const EPS = 1e-9;
  */
 export const aRunS = (f, bFilmS = MIN_RUN_S) => (bFilmS * (1 - f)) / f;
 
+/**
+ * A dropped rise is refused for at most this much film played since the cut: a whole cycle at f = 0.5, an a-run and a
+ * b-run. Without a bound a stale low f on the pair in force (a only) could refuse it for ever.
+ */
+export const DROP_HOLD_S = aRunS(0.5) + MIN_RUN_S;
+
 /** The state before the first fragment: in an a-run already complete, so b starts at the first feasible fragment. */
 export const initialMix = () => ({
   pair: null,
   dropped: null,
+  heldS: 0,
   phase: 'a',
   runS: Infinity,
   pending: null,
@@ -37,7 +44,11 @@ export const initialMix = () => ({
 });
 
 /** Film fetched counts, a held answer does not: the caller adds each landed fragment's film to the current run. */
-export const fragmentLanded = (state, filmS) => ({ ...state, runS: state.runS + filmS });
+export const fragmentLanded = (state, filmS) => ({
+  ...state,
+  runS: state.runS + filmS,
+  heldS: state.dropped ? (state.heldS ?? 0) + filmS : 0,
+});
 
 // Order of pairs: by the lower rung's rate, then the upper's. Negative when `next` is the lower pair (a fall).
 const comparePairs = (next, current) =>
@@ -53,30 +64,38 @@ const aRunDone = (state, f) => state.runS + EPS >= aRunS(f, state.bPlayedS);
 /**
  * Settle which pair is in force (decision 6): a fall goes to the new lower rung at once; a rise waits for a b-run in
  * progress to end, and during an a-run goes to the new lower rung first too, with a fresh a-run. A rise a cut
- * dropped (`dropped`, its rungs only: the share f moves a little at every step) is refused. `dropped` clears on a
- * fall, on a rise to other rungs, and when the pair in force completes a b-run; the search returning the pair in
- * force does not clear it, so a flicker between the two cannot take the dropped pair straight back.
+ * dropped (`dropped`, its rungs only: the share f moves a little at every step) is refused while the plan still
+ * mixes (f at `A_ONLY_BELOW_F` or more; a single rung is no mix and is taken as any plan). `dropped` clears on a
+ * fall, on a rise to other rungs, when the pair in force completes a b-run, and after `DROP_HOLD_S` of film played
+ * since the cut; the search returning the pair in force does not clear it, so a flicker between the two cannot take
+ * the dropped pair straight back.
  */
-function adoptPair(state, wanted) {
+function adoptPair(held, wanted) {
+  const state =
+    held.dropped && (held.heldS ?? 0) >= DROP_HOLD_S ? { ...held, dropped: null } : held;
   if (!state.pair) return { ...state, pair: wanted, pending: null, dropped: null };
   // The same pair again: its share f is the search's latest, so the pair in force is the one just given.
   if (samePair(state.pair, wanted)) return { ...state, pair: wanted, pending: null };
   if (comparePairs(wanted, state.pair) < 0) {
     return { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S, dropped: null };
   }
-  if (state.dropped && sameKey(state.dropped, wanted)) return { ...state, pending: null };
+  if (state.dropped && wanted.f >= A_ONLY_BELOW_F && sameKey(state.dropped, wanted)) {
+    return { ...state, pending: null };
+  }
   return state.phase === 'b'
     ? { ...state, pending: wanted, dropped: null }
     : { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S, dropped: null };
 }
 
 // A completed b-run hands over to a waiting rise, with a fresh start. A cut drops it: the higher rung failed, so the
-// rise it waited on is stale; its rungs are remembered as dropped. The old pair stays, its a-run sized by the film
-// played. A completed run is fresh evidence that the rung holds, so it clears `dropped`.
+// rise it waited on is stale; its rungs are remembered as dropped, and the film played since is counted from zero
+// (`heldS`). The old pair stays, its a-run sized by the film played. A completed run is fresh evidence that the rung
+// holds, so it clears `dropped`.
 const endBRun = (state, cut) => {
   if (cut) {
     const dropped = state.pending ? keyOf(state.pending) : state.dropped;
-    return { ...state, phase: 'a', runS: 0, pending: null, bPlayedS: state.runS, dropped };
+    const heldS = state.pending ? 0 : (state.heldS ?? 0);
+    return { ...state, phase: 'a', runS: 0, pending: null, bPlayedS: state.runS, dropped, heldS };
   }
   return state.pending
     ? {

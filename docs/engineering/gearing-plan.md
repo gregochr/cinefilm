@@ -212,10 +212,13 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      passes the floor test: the search then returns u alone (f = 0, `floorTest` true, the floor test's evaluation).
    - A pair change goes to the new lower rung: at once on a fall, after the b-run on a rise. A cut b-run drops a
      waiting rise (the higher rung failed) and keeps the old pair; the mix remembers the dropped rungs (not f, which
-     moves a little at every search step) and refuses a rise to them. The refusal ends only on a fall, on a rise to
-     other rungs, or when the pair in force completes a b-run (fresh evidence that the cut rung holds); the search
-     returning the pair in force does not end it, so a flicker at the band's edge cannot take the dropped pair
-     straight back. A fall is always taken. The pair comes from the
+     moves a little at every search step) and refuses a rise to them, but only a plan that
+     actually mixes (f of at least `A_ONLY_BELOW_F`; a single rung from the search, such as u alone after a floor
+     pass, is taken at once). The refusal ends on a fall, on a rise to other rungs, when the pair in force completes
+     a b-run (fresh evidence that the cut rung holds), or after `DROP_HOLD_S` = 480 s of film played since the cut
+     (a whole cycle at f 0.5, so a stale low f on the pair in force cannot refuse it for ever); the search returning
+     the pair in force does not end it, so a flicker at the band's edge cannot take the dropped pair straight back.
+     A fall is always taken. The pair comes from the
      search's plan with its own f (`{ a, b, f }`); the mix judges the pair in force at its own f, and needs one.
    - An a-run ends when its film reaches `MIN_RUN_S × (1 − f)/f`; after a cut, the a-run lasts `x × (1 − f)/f`, x the b
      film the cut run played. The mix judges "b for x, then a" on the same supply and `w` as the search judges the
