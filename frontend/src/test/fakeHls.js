@@ -60,7 +60,12 @@ export class FakeHls {
     this.currentLevel = -1; // the level last switched to, by the engine's `loadLevel` or by Auto
     this.handlers = {};
     this.levels = [];
-    this.autoLevelCapping = -1;
+    this._cap = -1;
+    this.capWrites = []; // every `autoLevelCapping` written, in order
+    this.writes = []; // every cap and level write, in order: { kind: 'cap' | 'level', value }
+    this.levelWrites = []; // every `loadLevel` written: { level, switching } (inside a LEVEL_SWITCHING dispatch)
+    this.switching = 0; // LEVEL_SWITCHING dispatches in progress
+    this.manualLevel = -1; // hls.js's `manualLevel`: what `loadLevel` was last set to
     this.loadSource = vi.fn();
     this.video = null;
     this.startPosition = -1; // hls.js's `startPosition`: what `startLoad` was last given
@@ -100,7 +105,20 @@ export class FakeHls {
   }
 
   set loadLevel(level) {
+    this.levelWrites.push({ level, switching: this.switching > 0 });
+    this.writes.push({ kind: 'level', value: level });
+    this.manualLevel = level;
     if (level !== -1 && level !== this.currentLevel) this.fetchLevel(level);
+  }
+
+  get autoLevelCapping() {
+    return this._cap;
+  }
+
+  set autoLevelCapping(level) {
+    this.capWrites.push(level);
+    this.writes.push({ kind: 'cap', value: level });
+    this._cap = level;
   }
 
   // Every handler is kept, in the order added, as hls.js does.
@@ -122,7 +140,23 @@ export class FakeHls {
   /** hls.js starts to fetch `level` (automatic choice or not). */
   fetchLevel(level) {
     this.currentLevel = level;
-    this.emit(FakeHls.Events.LEVEL_SWITCHING, { level });
+    this.switching += 1;
+    try {
+      this.emit(FakeHls.Events.LEVEL_SWITCHING, { level });
+    } finally {
+      this.switching -= 1;
+    }
+  }
+
+  /**
+   * hls.js's next idle tick (`stream-controller.ts` `doTickIdle`, :261 and :298): it reads `nextLoadLevel`, which is the
+   * manual level when there is one, and sets it again. A bounce (`fetchLevel(lower)`) is undone here, so the retry
+   * loads at the manual level.
+   */
+  tickIdle() {
+    if (this.manualLevel !== -1 && this.manualLevel !== this.currentLevel) {
+      this.fetchLevel(this.manualLevel);
+    }
   }
 
   /** The playhead reaches `level`. */

@@ -320,10 +320,13 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
       `recoverMediaError`, in the abandon and in the release; never inside `LEVEL_SWITCHING`.
     - With a manual level hls.js's ABR is not consulted (`abr-controller.ts:277`; `level-controller.ts:675-681`).
     - **Bounces.** When the shared retries run out, `getLevelSwitchAction` walks down from `loadLevel − 1`, within the
-      cap, skipping levels under an unexpired error penalty (`error-controller.ts:395-420`): the bounce lands at or
-      under the gear's rung, possibly several rungs down. It changes only `level`; if that rung's playlist has not been
-      loaded, its arrival aborts the retry in flight (`stream-controller.ts:644-652`), cap or no cap. The engine writes
-      the gear's level again at the next `FRAG_LOADED` or step.
+      cap, skipping levels under an unexpired error penalty (`error-controller.ts:395-420`): the bounce picks a rung at
+      or under the gear's, possibly several down. It changes only `level` (`nextLoadLevel`, which leaves the manual level
+      alone, `preserveManualLevelOnError`); if that rung's playlist has not been loaded, its arrival aborts the gear's
+      fragment in flight (`stream-controller.ts:644-652`), cap or no cap. The retry does **not** load at the bounced
+      level: the stream controller goes back to idle, and at its next idle tick `doTickIdle` reads `nextLoadLevel`, which
+      is the manual level, and sets it again (`stream-controller.ts:261, 298`), so hls.js itself restores the gear's
+      rung. The engine writes nothing for a bounce; the gear's own write moments stay as they are.
     - `fetched` follows `FRAG_LOADING`'s level. The forgotten marks stay (hls.js sums `fragmentError` over levels for
       the retry budget).
     - A pinned quality is untouched; the viewer still sees "Auto".
@@ -399,8 +402,11 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    step, `fetched`, the marks, the first 20 s, `onTrain`, the depth watch and write-back, the playback-scoped memory.
    ~180: **630–720**. Tests: each write moment, never in `LEVEL_SWITCHING`; mechanism D (back to 480p at the next
    feasible run); a bounce leaving `fetched` alone; the write-back at 600 s not 599, also after a tracker cut; **the
-   estimate, K and the train flag surviving an engine rebuild**; the train case settling at about 245–305 s, from h 480 and from h 200, f from the search each step, never near K; `'caps'` as today; a pinned quality untouched.
-   Mechanisms A and B are proved in the pane, not here (`fakeHls` has no ABR).
+   estimate, K and the train flag surviving an engine rebuild**; the train case settling, from h 480 and from h 200, f from the search each step, never under K (measured: the band
+   is about 255–316 s, E less one b-run's drawdown give or take; the tests assert 245–320 s after 2,800 s of film, and
+   h at or above K (180) throughout); `'caps'` as today; a pinned quality untouched.
+   Mechanisms A and B are proved in the pane, not here (`fakeHls` has no ABR). The reserve recovers from a disturbance
+   on a timescale of about 15 minutes (about T = 900 s): the closed-loop tests run 3,200 s to settle.
 8. **G4a2, the safety net, bank off.** ~100: **350–400**. Tests: each branch, the train cap in the first, Now's
    branches only with the estimate unusable; entry at 45 s and exit at 60 s; the abandon's calls and the attempt in the
    estimate; **its target the highest rung with a held playlist, and only the level written when none is held**; the
@@ -459,7 +465,8 @@ throttled to 400 kbit/s for 60 s and one timed-out fragment, deep buffer: the ge
 today's reconnect follows**; mid-fragment writes; **the level written with no held playlist: the playlist loads and its
 arrival aborts the fragment in flight**; the abandon with 40 s in hand, bank off and on: hls.js's next
 request at the safety level, no retry delay, and with the bank on one server request and no `bank-rung` answer; a
-bounce with the rung below penalised; a release; a seek; eight fragment errors.
+bounce with the rung below penalised; **a bounce to a level whose playlist is not loaded aborts the gear's fragment in
+flight, and the retry loads at the gear's rung at the next idle tick**; a release; a seek; eight fragment errors.
 
 ## The proof
 
