@@ -13,6 +13,8 @@ export const NOW_RICH_GAIN = 1.5;
 export const ABANDON_MIN_AGE_S = IN_FLIGHT_MIN_AGE_S;
 /** The abandon keeps this much film in hand: a fragment is abandoned when its remaining time exceeds h less this. */
 export const ABANDON_ROOM_S = 20;
+/** A begun fragment's own achieved rate counts once this long has passed since its first byte (TCP slow start before). */
+export const OWN_RATE_MIN_S = 2;
 /** hls.js's own first-byte limit (`fragLoadPolicy`, `hlsjsEngine.js`): the wait term of a fragment with no byte is bounded by it. */
 export const FIRST_BYTE_LIMIT_S = 10;
 

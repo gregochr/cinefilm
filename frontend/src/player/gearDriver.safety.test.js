@@ -704,13 +704,36 @@ describe('the abandon', () => {
   });
 
   it.each([
-    [31, 100, true], // 100 kbit in 30 s: stalled, 4,781 kbit at 3 kbit/s to go
-    [6, 1500, false], // 1,500 kbit in 5 s: the link's own 300 kbit/s, 11.3 s to go, under h − 20
+    [31, 1, 100, true], // 100 kbit in 30 s: stalled, 4,781 kbit at 3 kbit/s to go
+    [6, 1, 1500, false], // 1,500 kbit in 5 s: the link's own 300 kbit/s, 11.3 s to go, under h − 20
   ])(
-    'judges a begun fragment at its own rate: age %i s, %i kbit in, abandoned %s',
-    (ageS, loadedKbit, expected) => {
-      const flight = { ageS, firstAfterS: 1, loadedKbit };
+    'judges a begun fragment at its own rate: age %i s, first byte at %i s, %i kbit in, abandoned %s',
+    (ageS, firstAfterS, loadedKbit, expected) => {
+      const flight = { ageS, firstAfterS, loadedKbit };
       expect(run({ aheadS: 40, link: 300, flight }).abandon).toHaveBeenCalledTimes(
+        expected ? 1 : 0,
+      );
+    },
+  );
+
+  it('keeps the link’s rate for a begun fragment with no byte yet: nothing to measure by', () => {
+    // Headers in 5 s ago, nothing loaded: 4,881.6 kbit at the link's 300 kbit/s take 16.3 s, over h − 20 = 10.
+    const flight = { ageS: 6, firstAfterS: 1, loadedKbit: 0 };
+    expect(run({ aheadS: 30, link: 300, flight }).abandon).toHaveBeenCalledTimes(1);
+  });
+
+  // Link 900 kbit/s, h 30: at the link's rate the 4,770 kbit to go take 5.3 s (under 10); at 112 kbit in the first
+  // 0.3 s (TCP slow start, 373 kbit/s) they would take 12.8 s. The own rate counts from 2 s after the first byte.
+  it.each([
+    [0.3, 112, false], // slow start: the link's rate stands
+    [1.9, 112, false],
+    [2, 112, true], // 112 kbit in 2 s: 56 kbit/s
+    [3, 112, true],
+  ])(
+    'counts the own rate from 2 s after the first byte: first byte %f s ago, %i kbit in, abandoned %s',
+    (sinceFirstS, loadedKbit, expected) => {
+      const flight = { ageS: 6, firstAfterS: 6 - sinceFirstS, loadedKbit };
+      expect(run({ aheadS: 30, link: 900, flight }).abandon).toHaveBeenCalledTimes(
         expected ? 1 : 0,
       );
     },
