@@ -32,7 +32,7 @@ public class FfmpegTranscoder implements Transcoder {
     public FfmpegTranscoder(EncoderProbe probe, EncoderFactory factory,
                             @Value("${cinefilm.tools.ffmpeg:ffmpeg}") String ffmpeg,
                             @Value("${cinefilm.transcode.mode:auto}") String configured,
-                            @Value("${cinefilm.transcode.floor-encoder:vaapi}") String floorEncoder) {
+                            @Value("${cinefilm.transcode.floor-encoder:x264}") String floorEncoder) {
         this.probe = probe;
         this.factory = factory;
         this.ffmpeg = ffmpeg;
