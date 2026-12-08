@@ -28,6 +28,7 @@ import {
   abandonPays,
   abandonRemainingS,
   abandonTarget,
+  OWN_RATE_FLOOR_KBPS,
   OWN_RATE_MIN_S,
   forcedEntry,
   nowBranch,
@@ -299,7 +300,9 @@ export function createGearDriver({
     const reading = supply.abandonReading();
     const firstMs = stats.loading.first;
     if (firstMs > 0 && clock() - firstMs >= OWN_RATE_MIN_S * 1000) {
-      reading.ownKbps = ((stats.loaded ?? 0) * 8) / (clock() - firstMs); // kbit/s since its first byte
+      // kbit/s since its first byte, floored: with nothing loaded the transfer is a trickle, not unmeasured
+      const ownKbps = ((stats.loaded ?? 0) * 8) / (clock() - firstMs);
+      reading.ownKbps = Math.max(ownKbps, OWN_RATE_FLOOR_KBPS);
     }
     const remainingS = abandonRemainingS({
       ageS,

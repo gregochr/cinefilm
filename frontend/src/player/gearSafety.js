@@ -15,6 +15,8 @@ export const ABANDON_MIN_AGE_S = IN_FLIGHT_MIN_AGE_S;
 export const ABANDON_ROOM_S = 20;
 /** A begun fragment's own achieved rate counts once this long has passed since its first byte (TCP slow start before). */
 export const OWN_RATE_MIN_S = 2;
+/** ...floored at this, so a transfer with no bytes at all is let go like a trickle (kbit/s). */
+export const OWN_RATE_FLOOR_KBPS = 1;
 /** hls.js's own first-byte limit (`fragLoadPolicy`, `hlsjsEngine.js`): the wait term of a fragment with no byte is bounded by it. */
 export const FIRST_BYTE_LIMIT_S = 10;
 
