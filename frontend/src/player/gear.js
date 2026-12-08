@@ -168,8 +168,11 @@ function landingWithExpiry(supply, fromS, needS, rung, { expiryS, restartS, send
  * The optional restart schedule of the re-bank (gear-rebank-plan.md, decision 2), off unless an option is given; all
  * wall times are from the start of the simulation, and nothing is fetched while a charge is paid:
  * - `chargeS`: paid as wall time from the first live supply instant at or after 0 (the server's restart at the cut);
- * - `startWallS`: one fragment's wall time on the first live link, paid after the charge as that fragment's work
- *   through the landing walk, so a dead span stretches it as it stretches any fetch;
+ * - `startWallS`: only the switch (> 0) for the start's fragment: one fragment of `rung` (its `deltaS` of work) paid
+ *   after the charge through the landing walk, so a dead span stretches it as it stretches any fetch and a link
+ *   that changes gain is followed;
+ * - `firstRestartFilmS` of 0 or less: the very first request restarts the server, a charged cut: `restartS` is paid
+ *   from the first live instant at or after 0, before the start's fragment, unless `chargeS` already pays it;
  * - `firstRestartFilmS`, `restartEveryFilmS`: a further restart falls due on the landing that brings the film fetched
  *   to `firstRestartFilmS`, then every `restartEveryFilmS` more, and costs `restartS` from the first live supply
  *   instant at or after it falls due; none once p has reached D (checked on a landing before a restart due on it);
@@ -204,16 +207,19 @@ export function simulate({
   let reachedD = false;
   let nextRestartFilmS = firstRestartFilmS;
   const isLive = (atS) => segmentAt(supply, atS, rung).gain > 0;
-  if (doneAtS === null && chargeS > 0) {
-    t = firstLive(supply, 0, rung).atS + chargeS;
+  const dueAtStart = firstRestartFilmS <= EPS;
+  const startChargeS = chargeS > 0 ? chargeS : dueAtStart ? restartS : 0;
+  if (dueAtStart) nextRestartFilmS = restartEveryFilmS;
+  if (doneAtS === null && startChargeS > 0) {
+    t = firstLive(supply, 0, rung).atS + startChargeS;
     sendS = 0;
     restarted = true;
   }
   if (doneAtS === null && startWallS > 0) {
-    const { atS, gain } = firstLive(supply, t, rung);
+    const { atS } = firstLive(supply, t, rung);
     if (atS < Infinity) {
       if (!restarted && atS === t) sendS = t;
-      const start = landingWithExpiry(supply, t, startWallS * gain, rung, {
+      const start = landingWithExpiry(supply, t, rung.deltaS, rung, {
         expiryS,
         restartS,
         sendS,

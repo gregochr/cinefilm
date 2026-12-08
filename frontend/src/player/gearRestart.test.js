@@ -190,6 +190,82 @@ describe('simulate: the session expiry', () => {
   });
 });
 
+describe('simulate: how the charges set the send of the fetches after them', () => {
+  const ex = { restartS: 20, expiryS: 540, horizonS: 1000 };
+  const firstAfter = (times, afterS) => times.find((t) => t > afterS);
+
+  it('a fetch begun live after a charged first one is a send of its own', () => {
+    // Charged 0..20, fetches from 20 on; the last begun live before the span (100..560) is the one at 98, so the span
+    // ends 462 s after a send: no charge, the fetch begun at 100 lands at 562. Were the sends all the first's (0),
+    // 560 s of idle would charge it (582).
+    expect(firstAfter(landed({ ...ex, chargeS: 20, supply: dead(100, 560) }), 100)).toBe(562);
+  });
+
+  it("the start's fragment begun live is a send: an old request age does not count", () => {
+    // Age 600, a span 1..300 right after the start begins at 0 (its send): idle at 300 is 300 s, not 900.
+    // The start has 1 s of its 2 s left at 300 and ends at 301; the fragments land at 303 and 305.
+    const times = landed({ ...ex, startWallS: 2, lastRequestAgeS: 600, supply: dead(1, 300) });
+    expect(times.slice(0, 2)).toEqual([303, 305]);
+  });
+
+  it('a charged start is a send at 0, not at the time its fragment begins', () => {
+    // Charged 0..20, the start's fragment begins at 20 and the span 21..550 ends 550 s after the send at 0: charged,
+    // the fragment ends at 550 + 20 + 1 = 571 and the landings are 573 and 575. A send at 20 (530 s) would not charge.
+    const times = landed({ ...ex, chargeS: 20, startWallS: 2, supply: dead(21, 550) });
+    expect(times.slice(0, 2)).toEqual([573, 575]);
+  });
+
+  it('the first fetch after a charged start is a send of its own', () => {
+    // Charged 0..20 and the start's fragment 20..22; the first fetch begins at 22 (its send) and the span 23..560 ends
+    // 538 s later: no charge, it lands at 561. Were it taken for a restarted one (send 0), 560 s would charge it (581).
+    const times = landed({ ...ex, chargeS: 20, startWallS: 2, supply: dead(23, 560) });
+    expect(times[0]).toBe(561);
+  });
+
+  it('one fetch across two spans: the charge at the first end is the send for the second', () => {
+    // The fetch begins at 0 (send 0); the span 1..540 ends 540 s after it: charged, it resumes at 560 with 1 s left and
+    // lands at 561, exactly where the span 561..900 begins. The next fetch begins in it: its idle is 900 - 540 = 360 s,
+    // so no charge and it lands at 902. Were the charge not the new send (still 0), 900 s would charge it (922).
+    const span = (fromS, toS, kbps) => ({ fromS, toS, waitS: 0, kbps });
+    const supply = [
+      span(0, 1, 2000),
+      span(1, 540, 0),
+      span(540, 561, 2000),
+      span(561, 900, 0),
+      span(900, 1e9, 2000),
+    ];
+    expect(landed({ ...ex, supply }).slice(0, 2)).toEqual([561, 902]);
+  });
+});
+
+describe('simulate: a first restart due at 0 film is the charged cut', () => {
+  it('firstRestartFilmS 0 is the same as chargeS with the first restart at 180', () => {
+    const base = { restartS: 20, startWallS: 2, restartEveryFilmS: 180 };
+    const zero = sim({ ...base, firstRestartFilmS: 0 });
+    expect(zero).toEqual(sim({ ...base, chargeS: 20, firstRestartFilmS: 180 }));
+    // 300 - (20 + 2 + 2) = 276 at the first landing.
+    expect(zero.points[0]).toEqual({ tS: 24, pS: 276 });
+  });
+
+  it('the next restart is then restartEveryFilmS on', () => {
+    const times = landed({ restartS: 20, firstRestartFilmS: 0, restartEveryFilmS: 180 });
+    expect(times[0]).toBe(22);
+    expect(times[45] - times[44]).toBe(22);
+  });
+});
+
+describe("simulate: the start's work is one fragment of the rung", () => {
+  it('startWallS is the switch: a link that changes gain is followed, not the first live gain', () => {
+    // 1,000 kbit/s (gain 1) to 30 s, then 2,000. The start's fragment takes 4 s there, the first fragment 4 more: 8.
+    const supply = [
+      { fromS: 0, toS: 30, waitS: 0, kbps: 1000 },
+      { fromS: 30, toS: 1e9, waitS: 0, kbps: 2000 },
+    ];
+    expect(landed({ startWallS: 2, supply })[0]).toBe(8);
+    expect(landed({ startWallS: 99, supply })[0]).toBe(8);
+  });
+});
+
 // A flat link of the fluid rung, an optional candidate and the lowest rung as one entry.
 const entryOf = (rung, supply, estimate = { waitS: 0, kbps: 2000 }) => ({
   rung,
@@ -257,6 +333,11 @@ describe('evaluateRung: the options', () => {
   });
 
   describe('chargeS and the keep', () => {
+    it('a lowest-rung candidate is charged by the schedule alone, with no keepFromHS', () => {
+      const out = evaluateRung({ ...base(), hS: 300, chargeS: 20, restartS: 20 });
+      expect(out.points[0]).toMatchObject({ tS: 22, pS: 278 });
+    });
+
     const run = (o) => evaluateRung({ ...base(), hS: 100, keepFromHS: 100, restartS: 20, ...o });
 
     it('is feasible without the charge and refused with it', () => {
