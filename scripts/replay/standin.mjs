@@ -67,7 +67,7 @@ const REPORT_NUMBERS = [
   'seekCount', 'seekWaitMs', 'reloadCount', 'reloadMs', 'reconnectCount', 'reconnectMs', 'recoveries', 'stepsDown',
   'stepsUp', 'netErrors', 'timeouts', 'kbpsLow', 'kbpsMedian', 'kbpsHigh', 'kbpsSamples',
   'startPositionMs', 'endPositionMs', 'rebanksStarted', 'rebanksDone', 'rebanksUndone', 'marksForgotten',
-  'lookaheadMinutes', 'bankRungChanges', 'bankBypassRequests',
+  'lookaheadMinutes', 'bankRungChanges', 'bankBypassRequests', 'safetyDrops', 'forcedSafety',
 ];
 // A look-ahead stretch (HealthDtos.LookaheadStretch): two figures and a rung name or null, no more than 50 of them.
 const STRETCH_RUNGS = ['original', '1080p', '720p', '480p', '360p', '352p', '240p'];
@@ -682,7 +682,7 @@ function readStretches(source) {
     .map((e) => ({ needS: e.needS, aheadS: e.aheadS, rung: e.rung }));
 }
 
-const isMinuteRow = (row) => Array.isArray(row) && (row.length === 5 || row.length === 7) && row.every(isNumber);
+const isMinuteRow = (row) => Array.isArray(row) && (row.length === 5 || row.length === 7 || row.length === 8) && row.every(isNumber);
 
 // A fresh object, field by field from the lists above: nothing else the player sent is kept.
 function readReport(value, rungs) {

@@ -507,7 +507,7 @@ The report's `minutes` is a list of rows, one per minute, each a list of numbers
 `[minute, median kbit/s, rung played, ms moved, ms stalled, seconds buffered ahead, rung being fetched]` (rung codes
 0 to 7; 6 is 240p and 7 is 352p). A row of **eight** figures adds the minute's last r*, the gear's rate in kbit/s (a whole number from 0 to 2,000,000,000); a row of **five** figures, without the last two, is still accepted from a tab running a player older than
 `train-link-plan.md`, and is what records stored before it hold; any other length is refused. The full-record
-`GET` returns the rows as they were stored, so a client must read all three lengths (five, seven and eight).
+`GET` returns the rows as they were stored, so a client must read all three lengths (five, seven and eight). Rows may mix lengths in one report, and a minute with no r* (the gear off, before its first step, or an unusable estimate) is sent as seven figures, never with a 0 in the eighth place.
 
 | Route | Contract |
 |---|---|

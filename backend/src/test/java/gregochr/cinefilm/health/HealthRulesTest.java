@@ -414,6 +414,28 @@ class HealthRulesTest {
     }
 
     @Test
+    void theFetchedRungCodeOfAnEightFigureRowPassesAtSevenAndIsRefusedAtEight() {
+        ObjectNode seven = example();
+        ((ArrayNode) minutes(seven).get(0)).add(0).add(7).add(900);
+        assertValid(seven);
+
+        ObjectNode eight = example();
+        ((ArrayNode) minutes(eight).get(0)).add(0).add(8).add(900);
+        assertRefused(eight);
+    }
+
+    @Test
+    void rowsOfFiveSevenAndEightFiguresMayMixInOneReport() {
+        ObjectNode node = example();
+        ArrayNode rows = minutes(node);
+        rows.removeAll();
+        rows.add(fullMinute());
+        ((ArrayNode) rows.add(fullMinute()).get(1)).add(0).add(3);
+        ((ArrayNode) rows.add(fullMinute()).get(2)).add(0).add(3).add(900);
+        assertValid(node);
+    }
+
+    @Test
     void aNullInsideAMinuteIsRefusedAtEveryPosition() {
         for (int position = 0; position < 5; position++) {
             ObjectNode node = example();
