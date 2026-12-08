@@ -293,10 +293,11 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    them, the transfer term is left out and the remaining time is `max(0, 10 − age)`. A slow first byte at h 300 abandons
    nothing, nor does a fragment with no bytes just after a Wi-Fi handover. The attempt is evidence. **It must pay**: its
    remaining time must also exceed a fresh fetch at the target, `min(Ŵ_now, 10) + δ_t × r_t / rate` (the same rate; with
-   none there is nothing to compare, so it pays; for a fragment whose first byte has come, the rate is never above its
-   own achieved rate since then, `loaded × 8 / (now − first byte)`, so a transfer stalled on a dead link is let go), and
-   a fragment with all its bytes (`stats.loaded > 0 && stats.loaded === stats.total`) is left alone, as hls.js's own
-   switch does (`abr-controller.ts:265-268`). **The target is the
+   none there is nothing to compare, so it pays; for a fragment whose first byte has come, once bytes have come and at
+   least 2 s have passed since the first byte (`OWN_RATE_MIN_S`, so TCP slow start does not make a healthy fragment look
+   slow), the rate is never above its own achieved rate since then, `loaded × 8 / (now − first byte)`, so a transfer
+   stalled on a dead link is let go), and a fragment with all its bytes (`stats.loaded > 0 && stats.loaded ===
+   stats.total`) is left alone, as hls.js's own switch does (`abr-controller.ts:265-268`). **The target is the
    highest rung at or below the safety rung whose playlist hls.js holds** (`levels[i].details`): after the abort,
    `doTickIdle` waits for an unloaded playlist on the same bad link (`stream-controller.ts:296-308`), as hls.js's own
    `abortAndSwitch` avoids. With none held, the engine only writes the level; hls.js then loads that playlist, and its
