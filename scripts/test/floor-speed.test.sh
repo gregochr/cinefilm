@@ -396,6 +396,11 @@ for sig in INT TERM HUP; do
     set +m
     BG_PIDS="${BG_PIDS} ${pid}"
     if wait_for_line '^exec|-e|'; then
+        tries=0
+        while [ ! -s "${W}/data/cache/floor-speed/F1-today-whole/pid" ] && [ "$tries" -lt 200 ]; do
+            sleep 0.05
+            tries=$((tries + 1))
+        done
         sleep 0.3
         kill "-${sig}" "$pid"
     fi
@@ -413,6 +418,10 @@ for sig in INT TERM HUP; do
         ok "${sig}: run.sh ended"
     fi
     assert_eq "${sig}: exits 1" 1 "$rc"
+    if [ "$rc" -ne 1 ] || [ -n "$(events | sed -n '/K R/!p')" ]; then
+        sed 's/^/    out: /' "${W}/out.txt"
+        sed 's/^top$//; /^top/d; s/^/    call: /' "$(CALLS)" | head -20
+    fi
     assert_eq "${sig}: the run's pid was killed in the container and its folder removed, nothing started after" "M L K R" "$(events | sed 's/D //g')"
     assert_file_missing "${sig}: the run folder is gone from the host" "${W}/data/cache/floor-speed/F1-today-whole"
     assert_file_missing "${sig}: the second run never started" "${KIT}/times/F1-c-whole/launch"

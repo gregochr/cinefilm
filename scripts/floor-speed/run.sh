@@ -99,6 +99,14 @@ wait_gone() {
 # not after the timeout, and only then rm -rf. A folder whose ffmpeg is still there is left, and the run is reported.
 stop_run() {
     local run="$1" pidfile="${HOST_ROOT}/$1/pid" pid="" stopped=1
+    if [ -n "$LAUNCHER" ] && [ ! -e "${TDIR}/exit" ]; then
+        # A launch that has not written its pid yet must still be found: wait for the pid file, or for the launch to end.
+        local waited=0
+        while [ ! -s "$pidfile" ] && [ ! -e "${TDIR}/exit" ] && [ "$waited" -lt "$PID_TICKS" ]; do
+            sleep "$POLL"
+            waited=$((waited + 1))
+        done
+    fi
     if [ -n "$LAUNCHER" ] && [ ! -e "${TDIR}/exit" ] || own_alive "$run"; then
         if [ -s "$pidfile" ]; then
             pid=$(cat "$pidfile")
