@@ -9,6 +9,7 @@ import {
   keepAt,
   lowestPath,
   pairDepth,
+  pairInputs,
   simulate,
 } from './gear.js';
 
@@ -78,7 +79,9 @@ const endBRun = (state) => ({
 export function nextRung({ state, pair, f, floorPassed = false, feasibleFor }) {
   let s = adoptPair(state, pair);
   const answer = (which, next) => ({ which, rung: next.pair[which], state: next });
-  // 240p is left at the first fragment the floor test passes: the floor pair plays 360p steady.
+  // The floor pair (u - 1, u) of the floor chain (`floor`, a plan with floorTest and f > 0) leaves its lower rung at
+  // the first fragment u alone passes the floor test (`floorPassed`; u is 360p, or 352p after the chain steps down):
+  // the search then returns u alone, and u plays steady.
   if (pair.floor && floorPassed) {
     return answer('b', { ...s, phase: 'a', runS: Infinity, pending: null, bPlayedS: MIN_RUN_S });
   }
@@ -108,7 +111,8 @@ const shiftDepth = (depth, byS) => ({
 /**
  * The plan "b for `bFilmS` seconds of film, then a to the horizon" against the keep and the end, as `evaluateRung`
  * judges a single rung. `a`, `b` and `lowest` are ladder entries `{ rung, depth, supply, estimate }`; the pair caps
- * p, E and candidacy by its smaller depth. `bFilmS` of 0 is a alone. `pairSupply` and `pairW`, when given, are the
+ * p, E and candidacy by its smaller depth. `bFilmS` of 0 is a alone. `floor` (a floor pair) drops the end target, as
+ * the floor test does. `pairSupply` and `pairW`, when given, are the
  * pair's own list and fragment wall time (the cautious merge of a's and b's), used for both phases in place of each
  * rung's own.
  */
@@ -123,6 +127,7 @@ export function evaluateMix({
   horizonS,
   pairSupply = null,
   pairW = null,
+  floor = false,
 }) {
   const depth = pairDepth(a.depth, b.depth);
   const run = (entry, d, supply, h, left, horizon) =>
@@ -154,7 +159,7 @@ export function evaluateMix({
   const points = tagged.map((pt) => {
     const wS = pairW ?? fragmentWallS(pt.entry.estimate, pt.entry.rung);
     const keepS = keepAt({ mS: path.at(pt.tS), wS, kS, filmLeftS, tS: pt.tS });
-    const needS = pt.final ? Math.max(keepS, endS) : keepS;
+    const needS = pt.final && !floor ? Math.max(keepS, endS) : keepS;
     return { tS: pt.tS, pS: pt.pS, keepS, needS, ok: pt.pS + EPS >= needS };
   });
   const failed = points.find((pt) => !pt.ok);
@@ -164,18 +169,23 @@ export function evaluateMix({
 
 /**
  * `feasibleFor` for `nextRung`: `pair => bFilmS => boolean`, the plan "b for `bFilmS`, then a" on the simulator, from
- * the film in hand now. `entryOf(rung)` gives the rung's ladder entry `{ rung, depth, supply, estimate }`;
- * `pairSupplyOf(pair)` and `pairWOf(pair)`, when given, are that pair's own merged list and fragment wall time.
+ * the film in hand now. `entryOf(rung)` gives the rung's ladder entry `{ rung, depth, supply, estimate }`. The pair is
+ * judged as the search judges it (`pairInputs`, at the share `f`): on the cautious merge of a's and b's lists at the
+ * mixed rung, with `w` the larger of the two rungs' own. `pairSupplyOf(pair)` and `pairWOf(pair)` override them.
  */
 export const mixFeasibility =
-  ({ entryOf, pairSupplyOf = () => null, pairWOf = () => null, ...common }) =>
+  ({ entryOf, f = null, pairSupplyOf = null, pairWOf = null, ...common }) =>
   (pair) =>
-  (bFilmS) =>
-    evaluateMix({
+  (bFilmS) => {
+    const [a, b] = [entryOf(pair.a), entryOf(pair.b)];
+    const merged = f == null ? null : pairInputs(a, b, f);
+    return evaluateMix({
       ...common,
-      a: entryOf(pair.a),
-      b: entryOf(pair.b),
+      a,
+      b,
       bFilmS,
-      pairSupply: pairSupplyOf(pair),
-      pairW: pairWOf(pair),
+      floor: Boolean(pair.floor),
+      pairSupply: pairSupplyOf ? pairSupplyOf(pair) : (merged?.supply ?? null),
+      pairW: pairWOf ? pairWOf(pair) : (merged?.wOverrideS ?? null),
     }).feasible;
+  };

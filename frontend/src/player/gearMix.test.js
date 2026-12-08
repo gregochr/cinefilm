@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { depthPlan, evaluateRung } from './gear.js';
+import { cautiousSupply, depthPlan, evaluateRung, largestShare, pairInputs } from './gear.js';
 import {
   A_ONLY_BELOW_F,
   MIN_RUN_S,
@@ -467,6 +467,133 @@ describe('mixFeasibility, per pair', () => {
     });
     expect(feasibleFor(PAIR_480)(240)).toBe(false);
     expect(feasibleFor(TWIN)(240)).toBe(true);
+  });
+});
+
+describe("the mix is judged as the search judges the pair (gear.js's pairInputs)", () => {
+  const LINK = 900;
+  const est = { waitS: 0, kbps: LINK };
+  const flat = FLAT(LINK);
+  const dead = (from, to) => [
+    { fromS: 0, toS: from, waitS: 0, kbps: LINK },
+    { fromS: from, toS: to, waitS: 0, kbps: 0 },
+    { fromS: to, toS: 1e9, waitS: 0, kbps: LINK },
+  ];
+  const ladderOf = (listA, listB, estA = est, estB = est) => {
+    const lists = { '360p': [listA, estA], '480p': [listB, estB] };
+    return (rung) => entryOf(rung, lists[rung.id][0], lists[rung.id][1]);
+  };
+  const run = (entryFor, f, extra = {}) =>
+    mixFeasibility({
+      entryOf: entryFor,
+      lowest: entryFor(P360),
+      hS: 400,
+      kS: 290,
+      filmLeftS: 1e6,
+      horizonS: 900,
+      f,
+      ...extra,
+    })(PAIR_480)(MIN_RUN_S);
+
+  it("uses the cautious merge of both lists: each list's dip counts, though neither alone fails", () => {
+    // a's list dips at 100 s and b's at 350 s (the links swap order between the rungs): each alone is feasible, the
+    // merge carries both dips and is not.
+    expect(run(ladderOf(flat, flat), 0.5)).toBe(true);
+    expect(run(ladderOf(dead(100, 150), flat), 0.5)).toBe(true);
+    expect(run(ladderOf(flat, dead(350, 400)), 0.5)).toBe(true);
+    expect(run(ladderOf(dead(100, 150), dead(350, 400)), 0.5)).toBe(false);
+  });
+
+  it("uses the larger of the two rungs' fragment wall times, whichever rung has it", () => {
+    // hS 300 and K 300: only a long w lets the plan pass. a's estimate has the long first byte, or b's.
+    const long = { waitS: 40, kbps: LINK };
+    const tight = { hS: 300, kS: 300 };
+    expect(run(ladderOf(flat, flat), 0.5, tight)).toBe(false);
+    expect(run(ladderOf(flat, flat, est, long), 0.5, tight)).toBe(true);
+    expect(run(ladderOf(flat, flat, long, est), 0.5, tight)).toBe(true);
+  });
+
+  it('is what gear.js judges the pair on: pairInputs and the largest share agree', () => {
+    const entryFor = ladderOf(dead(100, 150), dead(350, 400));
+    const [lo, hi] = [entryFor(P360), entryFor(P480)];
+    const common = { hS: 400, kS: 250, filmLeftS: 1e6, horizonS: 900 };
+    const ladder = [lo, hi];
+    const f = largestShare({ ladder, a: 0, b: 1, ...common });
+    expect(f).toBeGreaterThan(0);
+    expect(f).toBeLessThan(1);
+    const at = (share) => evaluateRung({ ...common, ...pairInputs(lo, hi, share), lowest: lo });
+    expect(at(f).feasible).toBe(true);
+    expect(at(f + 0.01).feasible).toBe(false);
+    const inputs = pairInputs(lo, hi, f);
+    expect(inputs.supply).toEqual(cautiousSupply(lo.supply, hi.supply, inputs.rung));
+    expect(inputs.wOverrideS).toBe(at(f).wS);
+    // The merged list is neither rung's own.
+    expect(inputs.supply).not.toEqual(lo.supply);
+    expect(inputs.supply).not.toEqual(hi.supply);
+  });
+});
+
+describe('the floor pair on the 240p-floored and the 352p-floored ladders', () => {
+  const P352 = rungOf('352p', 450);
+  const cases = [
+    ['240p-floored', pairOf(P240, P360, true), P240, P360],
+    ['352p-floored', pairOf(P352, P360, true), P352, P360],
+    ['both floors after the chain steps down', pairOf(P240, P352, true), P240, P352],
+  ];
+
+  it.each(cases)(
+    '%s: plays the mix, leaves the lower rung when u alone passes, then plays u',
+    (_n, pair, a, u) => {
+      // Before the floor test passes, b-runs of u alternate with a.
+      const before = drive({ pair, f: 0.5, fragments: 150, gammaOf: () => 1 });
+      expect(runLengths(before, 'b')[0]).toBe(60);
+      expect(before.some((x) => x.rung === a)).toBe(true);
+      // u alone passes at fragment 70, in the middle of the a-run: a is left at once, u plays.
+      const after = drive({ pair, f: 0.5, fragments: 100, gammaOf: () => 1, floorAt: 70 });
+      expect(after.slice(60, 70).every((x) => x.rung === a)).toBe(true);
+      expect(after.slice(70).every((x) => x.which === 'b' && x.rung === u)).toBe(true);
+    },
+  );
+
+  it.each(cases)(
+    '%s: the search then returns u alone (u, above) at f = 0, which plays u only',
+    (_n, pair, a, u) => {
+      let state = initialMix();
+      const play = (wanted, floorPassed) => {
+        const out = nextRung({
+          state,
+          pair: wanted,
+          f: wanted.f,
+          floorPassed,
+          feasibleFor: () => YES,
+        });
+        state = fragmentLanded(out.state, 4);
+        return out.rung;
+      };
+      expect(play({ ...pair, f: 0.5 }, false)).toBe(u);
+      expect(play({ ...pair, f: 0.5 }, true)).toBe(u);
+      const alone = { a: u, b: P480, floor: true, f: 0 };
+      for (let i = 0; i < 100; i++) expect(play(alone, false)).toBe(u);
+      expect(a).not.toBe(u);
+    },
+  );
+
+  it('a floor pair is judged without the end target, as the floor test is', () => {
+    // 1,000 kbit/s on two 1,000 kbit/s rungs holds h at 200: it keeps 90 but never reaches E = 300 at the horizon.
+    const low = { ...rungOf('352p', 1000), depthS: 480 };
+    const high = rungOf('360p', 1000);
+    const flat = [{ fromS: 0, toS: 1e9, waitS: 0, kbps: 1000 }];
+    const entryFor = (rung) => entryOf(rung, flat, { waitS: 0, kbps: 1000 });
+    const common = {
+      entryOf: entryFor,
+      lowest: entryFor(low),
+      hS: 200,
+      kS: 90,
+      filmLeftS: 1e6,
+      horizonS: 900,
+    };
+    expect(mixFeasibility(common)(pairOf(low, high, false))(MIN_RUN_S)).toBe(false);
+    expect(mixFeasibility(common)(pairOf(low, high, true))(MIN_RUN_S)).toBe(true);
   });
 });
 
