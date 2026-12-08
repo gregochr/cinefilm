@@ -32,14 +32,16 @@ class HealthRulesTest {
     private static final String[] NULLABLE_TOP_LEVEL = {"operator", "latencyMs", "engine", "startupMs", "kbpsLow",
         "kbpsMedian", "kbpsHigh", "startPositionMs", "endPositionMs", "rebanksStarted", "rebanksDone",
         "rebanksUndone", "marksForgotten", "lookaheadMinutes", "lookaheadStretches", "bankRungChanges",
-        "bankBypassRequests"};
+        "bankBypassRequests",
+        "safetyDrops", "forcedSafety"};
 
     /** Every figure at the top level except seq and editionId (those start at 1), nullable or not. */
     private static final String[] FIGURES = {"elapsedMs", "latencyMs", "startupMs", "watchedMs", "stallCount",
         "stallMs", "longestStallMs", "seekCount", "seekWaitMs", "reloadCount", "reloadMs", "reconnectCount",
         "reconnectMs", "recoveries", "stepsDown", "stepsUp", "netErrors", "timeouts", "kbpsLow", "kbpsMedian",
         "kbpsHigh", "kbpsSamples", "startPositionMs", "endPositionMs", "rebanksStarted", "rebanksDone",
-        "rebanksUndone", "marksForgotten", "lookaheadMinutes", "bankRungChanges", "bankBypassRequests"};
+        "rebanksUndone", "marksForgotten", "lookaheadMinutes", "bankRungChanges", "bankBypassRequests",
+        "safetyDrops", "forcedSafety"};
 
     private static void assertValid(ObjectNode node) {
         assertThatCode(() -> HealthRules.validate(report(node))).doesNotThrowAnyException();
@@ -366,7 +368,7 @@ class HealthRulesTest {
     }
 
     @Test
-    void aMinuteOfFourSixOrEightNumbersIsRefusedFiveAndSevenArePassed() {
+    void aMinuteOfFourSixOrNineNumbersIsRefusedFiveSevenAndEightArePassed() {
         ObjectNode four = example();
         ((ArrayNode) minutes(four).get(0)).remove(4);
         assertRefused(four);
@@ -384,7 +386,31 @@ class HealthRulesTest {
 
         ObjectNode eight = example();
         ((ArrayNode) minutes(eight).get(0)).add(0).add(0).add(0);
-        assertRefused(eight);
+        assertValid(eight);
+
+        ObjectNode nine = example();
+        ((ArrayNode) minutes(nine).get(0)).add(0).add(0).add(0).add(0);
+        assertRefused(nine);
+    }
+
+    @Test
+    void theEighthFigureOfAMinutePassesAtZeroAndAtTheLimitAndIsRefusedBelowAboveOrNull() {
+        for (long ok : new long[] {0, 2_000_000_000L}) {
+            ObjectNode node = example();
+            ((ArrayNode) minutes(node).get(0)).add(0).add(0).add(ok);
+            assertValid(node);
+        }
+        for (Long bad : new Long[] {-1L, 2_000_000_001L, null}) {
+            ObjectNode node = example();
+            ArrayNode row = (ArrayNode) minutes(node).get(0);
+            row.add(0).add(0);
+            if (bad == null) {
+                row.addNull();
+            } else {
+                row.add(bad);
+            }
+            assertRefused(node);
+        }
     }
 
     @Test

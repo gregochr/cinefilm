@@ -27,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 class PlaybackHealthApiTest extends ApiTestBase {
@@ -225,6 +226,37 @@ class PlaybackHealthApiTest extends ApiTestBase {
     @ParameterizedTest
     @CsvSource({"lookaheadMinutes,-1", "bankRungChanges,2000000001", "bankBypassRequests,-1"})
     void aLookaheadCounterBelowZeroOrAboveTheLimitIsA400AndStoresNothing(String field, long value) throws Exception {
+        ObjectNode body = report(finalCut, 4);
+        body.put(field, value);
+
+        mvc.perform(put("/api/playback-health/{id}", ID).content(text(body)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Invalid health report"));
+
+        assertThat(health.count()).isZero();
+    }
+
+    @Test
+    void theGearRecordIsStoredAndReturnedAndAReportWithoutItHasNoSuchFields() throws Exception {
+        ObjectNode withGear = report(finalCut, 4);
+        withGear.put("safetyDrops", 2);
+        withGear.put("forcedSafety", 0);
+        ((ArrayNode) withGear.withArray("minutes").get(0)).add(0).add(0).add(900);
+        send(ID, withGear);
+        send(idOf(2), report(finalCut, 4));
+
+        mvc.perform(get("/api/admin/playback-health/{id}", ID))
+            .andExpect(jsonPath("$.report.safetyDrops").value(2))
+            .andExpect(jsonPath("$.report.forcedSafety").value(0))
+            .andExpect(jsonPath("$.report.minutes[0][7]").value(900));
+        mvc.perform(get("/api/admin/playback-health/{id}", idOf(2)))
+            .andExpect(jsonPath("$.report.safetyDrops").doesNotExist())
+            .andExpect(jsonPath("$.report.forcedSafety").doesNotExist());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"safetyDrops,-1", "forcedSafety,2000000001"})
+    void aGearCounterBelowZeroOrAboveTheLimitIsA400AndStoresNothing(String field, long value) throws Exception {
         ObjectNode body = report(finalCut, 4);
         body.put(field, value);
 
