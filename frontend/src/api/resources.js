@@ -166,7 +166,7 @@ export const adminApi = {
       `/api/admin/playback-health/chart${since ? `?since=${encodeURIComponent(since)}` : ''}`,
       options,
     ),
-  /** One playback's whole record, `report.minutes` included (rows of seven figures, or five in an older record). */
+  /** One playback's whole record, `report.minutes` included (rows of eight, seven or five figures). */
   playbackRecord: (playbackId, options) =>
     get(`/api/admin/playback-health/${pathSegment(playbackId)}`, options),
   /** Every forced subtitle file beside the films, with where it belongs and how it reads. */

@@ -31,6 +31,8 @@ public final class HealthDtos {
      * figures follow the rule above; {@code lookaheadStretches} holds at most 50 entries. No position is ever in a
      * report (SECURITY.md rule 7): an entry holds only {@link LookaheadStretch}'s three fields, and any other field
      * of it is dropped, as it is on the report itself.
+     * {@code safetyDrops} and {@code forcedSafety} count the gear's safety-net entries and the ones the plan had
+     * predicted (gearing-plan.md, decision 8). Both are optional, with the figure rule above.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record HealthReport(Long seq, Long editionId, Long elapsedMs, String environment, String operator,
@@ -50,7 +52,9 @@ public final class HealthDtos {
                                @JsonInclude(JsonInclude.Include.NON_NULL) Long lookaheadMinutes,
                                @JsonInclude(JsonInclude.Include.NON_NULL) List<LookaheadStretch> lookaheadStretches,
                                @JsonInclude(JsonInclude.Include.NON_NULL) Long bankRungChanges,
-                               @JsonInclude(JsonInclude.Include.NON_NULL) Long bankBypassRequests) {
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long bankBypassRequests,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long safetyDrops,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long forcedSafety) {
     }
 
     /**
