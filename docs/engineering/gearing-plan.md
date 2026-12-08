@@ -265,18 +265,20 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      is what reaches it.
    - Counted (`safetyDrops`, a count of entries) only from a planned state (a plan has stood with h back at 60 s since
      the last start, seek, reconnect or rebuild); **every entry while planned counts**, also one soon after a network
-     change that made the estimate unusable. It is judged forced against **the last plan that stood**, kept through an
-     unusable estimate and dropped only with `planned` (a start, seek or reconnect). **As a diagnostic only** (no gate, see the proof), an entry is also marked forced, and counted in
-     `forcedSafety`, when **the plan of the last step before it** predicted the lowest rung's film in hand under 45 s at
-     or before the entry's time. That prediction is judged on the lowest rung's **continuous** path, which falls 1 s a
-     second between landings and through dead time, not on M (whose test points sit just before landings, so it sees a
-     dead stretch only at the first landing after it). Each step computes the path's first crossing of 45 exactly and
-     logs it as `under45AtS` (null when never reached). Decision 4 lets the planned rung c sit up to `w_c` below M at
-     its test points, so its h can cross 45 up to `w_c` before the lowest rung's, and reaches that bound whenever c's
-     real gap between landings is longer than its estimated `w_c` (Now worse than the estimate; a dead stretch starting
-     with both rungs' fragments nearly done). So the slack is exactly that allowance: `slackS = w_c` for the last plan's
-     rung, or **for a pair the larger of w(a) and w(b)** (in practice the upper rung's). An entry is forced when it
-     comes at or after the last plan's `under45AtS − slackS`; otherwise it is avoidable.
+     change that made the estimate unusable. **As a diagnostic only** (no gate, see the proof), an entry is also marked
+     forced, and counted in `forcedSafety`, when **the last search made with the estimate usable** (kept through an
+     unusable estimate, dropped with `planned` on a seek or reconnect) predicted the lowest rung's film in hand under
+     45 s at or before the entry's time; an entry with no such plan counts and is avoidable. That prediction is judged
+     on the lowest rung's **continuous** path, which falls 1 s a second between landings and through dead time, not on
+     M (whose test points sit just before landings, so it sees a dead stretch only at the first landing after it). Each
+     step computes the path's first crossing of 45 exactly and logs it as `under45AtS` (null when never reached).
+     Decision 4 lets the planned rung c sit up to `w_c` below M at its test points, so its h can cross 45 up to `w_c`
+     before the lowest rung's, and reaches that bound whenever c's real gap between landings is longer than its
+     estimated `w_c` (Now worse than the estimate; a dead stretch starting with both rungs' fragments nearly done). So
+     the slack is exactly that allowance: `slackS = w_c` for the last plan's rung, or **for a pair the larger of w(a)
+     and w(b)** (in practice the upper rung's). An entry is forced when it comes at or after the last plan's
+     `under45AtS − slackS`; otherwise it is avoidable. Known limit: a stale plan can mark forced an entry long after its
+     first crossing; this is diagnostic only and accepted.
 
    **The abandon.** The safety rung, in or out of the net, is the rung the net's branches (or, with a usable
    estimate, the plan, decision 4) would choose now. A fragment in flight for at least 4 s, above it, is abandoned
@@ -291,8 +293,10 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    them, the transfer term is left out and the remaining time is `max(0, 10 − age)`. A slow first byte at h 300 abandons
    nothing, nor does a fragment with no bytes just after a Wi-Fi handover. The attempt is evidence. **It must pay**: its
    remaining time must also exceed a fresh fetch at the target, `min(Ŵ_now, 10) + δ_t × r_t / rate` (the same rate; with
-   none there is nothing to compare, so it pays), and a fragment with all its bytes (`stats.loaded > 0 &&
-   stats.loaded === stats.total`) is left alone, as hls.js's own switch does (`abr-controller.ts:265-268`). **The target is the
+   none there is nothing to compare, so it pays; for a fragment whose first byte has come, the rate is never above its
+   own achieved rate since then, `loaded × 8 / (now − first byte)`, so a transfer stalled on a dead link is let go), and
+   a fragment with all its bytes (`stats.loaded > 0 && stats.loaded === stats.total`) is left alone, as hls.js's own
+   switch does (`abr-controller.ts:265-268`). **The target is the
    highest rung at or below the safety rung whose playlist hls.js holds** (`levels[i].details`): after the abort,
    `doTickIdle` waits for an unloaded playlist on the same bad link (`stream-controller.ts:296-308`), as hls.js's own
    `abortAndSwitch` avoids. With none held, the engine only writes the level; hls.js then loads that playlist, and its
