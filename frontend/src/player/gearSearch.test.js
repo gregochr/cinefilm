@@ -473,4 +473,101 @@ describe('a pair on the cautious merge of both lists', () => {
     // The keep binds at M less that fragment time: K 250 is over it.
     expect(evaluation.points[0].keepS).toBeCloseTo(evaluation.mS - evaluation.wS, 5);
   });
+
+  it("w is the lower rung's when that is the larger, on its own estimate and rung", () => {
+    const rungs = [rungOf('240p', 4, 500), rungOf('480p', 4, 1000), rungOf('720p', 4, 1500)];
+    const estimates = [
+      { waitS: 0, kbps: 1200 },
+      { waitS: 6, kbps: 1200 },
+      { waitS: 0, kbps: 1200 },
+    ];
+    const entries = rungs.map((rung, i) => ({
+      rung,
+      depth: depthPlan(rung),
+      supply: flat(1200),
+      estimate: estimates[i],
+    }));
+    const picked = pickRung({
+      ladder: entries,
+      hS: 250,
+      kS: 250,
+      filmLeftS: 1e6,
+      horizonS: 400,
+    });
+    expect(picked.plan.b).toBe(2);
+    expect(picked.plan.f).toBeGreaterThan(0);
+    const wLo = fragmentWallS(estimates[1], rungs[1]);
+    expect(wLo).toBeGreaterThan(fragmentWallS(estimates[2], rungs[2]));
+    expect(picked.plan.evaluation.wS).toBe(wLo);
+  });
+
+  describe('the merge reads each link at the pair mixed rung', () => {
+    // δ 4: X (W 2, B 4,000) and Y (W 0, B 2,000) cross at 2,000 kbit/s; X2 (W 2.4, B 2,000) and Y2 (W 0, B 1,000) at
+    // 1,200. The lower gain is X below 2,000 and Y above; X2 below 1,200 and Y2 above.
+    const X = { waitS: 2, kbps: 4000 };
+    const Y = { waitS: 0, kbps: 2000 };
+    const X2 = { waitS: 2.4, kbps: 2000 };
+    const Y2 = { waitS: 0, kbps: 1000 };
+    const seg = (fromS, toS, link) => ({ fromS, toS, ...link });
+    const listLo = [seg(0, 50, X), seg(50, 100, X2)];
+    const listHi = [seg(0, 50, Y), seg(50, 100, Y2)];
+    const rLo = rungOf('480p', 4, 1000);
+    const rHi = rungOf('720p', 4, 3000);
+
+    it('at a quarter of the film at 3,000 (1,500 kbit/s) takes X then Y2, not what either rung alone would', () => {
+      const mixed = mixRung(rLo, rHi, 0.25);
+      expect(mixed.rateKbps).toBe(1500);
+      expect(cautiousSupply(listLo, listHi, mixed)).toEqual([seg(0, 50, X), seg(50, 100, Y2)]);
+      expect(cautiousSupply(listLo, listHi, rHi)).toEqual([seg(0, 50, Y), seg(50, 100, Y2)]);
+      expect(cautiousSupply(listLo, listHi, rLo)).toEqual([seg(0, 50, X), seg(50, 100, X2)]);
+    });
+
+    it("the pair's evaluation is on the merge at its own mixed rung", () => {
+      const rungs = [rungOf('240p', 4, 500), rLo, rHi];
+      const entries = [
+        { rung: rungs[0], supply: flat(4000) },
+        { rung: rLo, supply: listLo },
+        { rung: rHi, supply: listHi },
+      ].map((e) => ({ ...e, depth: depthPlan(e.rung), estimate: { waitS: 0, kbps: 4000 } }));
+      const common = { hS: 300, kS: 90, filmLeftS: 1e6, horizonS: 100 };
+      const picked = pickRung({ ladder: entries, ...common });
+      expect(picked.plan.b).toBe(2);
+      const f = picked.plan.f;
+      expect(f).toBeGreaterThan(0);
+      expect(f).toBeLessThan(1);
+      const mixed = mixRung(rLo, rHi, f);
+      const direct = evaluateRung({
+        ...common,
+        rung: mixed,
+        depth: pairDepth(entries[1].depth, entries[2].depth),
+        supply: cautiousSupply(listLo, listHi, mixed),
+        estimate: entries[2].estimate,
+        lowest: entries[0],
+        wOverrideS: picked.plan.evaluation.wS,
+      });
+      expect(picked.plan.evaluation.points).toEqual(direct.points);
+      expect(picked.plan.evaluation.fetchedS).toBe(direct.fetchedS);
+    });
+  });
+});
+
+describe('the floor pair on its lower rung alone', () => {
+  it('is not marked as a floor test when no share of 360p holds the keep', () => {
+    // 360p has depth 100: under K 90 it is no candidate, alone or in a pair, so the floor test and every share fail.
+    const rungs = [rungOf('240p', 4, 500), rungOf('360p', 4, 750, 100), rungOf('480p', 4, 1000)];
+    const picked = pickRung({
+      ladder: ladderOf(rungs, flat(600), 600),
+      hS: 300,
+      kS: 90,
+      filmLeftS: 1e6,
+      horizonS: 400,
+    });
+    expect(picked.stall).toBe(false);
+    expect(picked.index).toBe(0);
+    expect(picked.plan).toMatchObject({ a: 0, b: 1, f: 0 });
+    expect(picked.floorTest).toBeUndefined();
+    expect(picked.plan.floorTest).toBeUndefined();
+    expect(picked.evaluation).toBe(picked.evaluations[0]);
+    expect(picked.plan.evaluation).toBe(picked.evaluations[0]);
+  });
 });
