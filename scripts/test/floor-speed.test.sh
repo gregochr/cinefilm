@@ -191,7 +191,7 @@ new_world() {
     KIT="${W}/kit"
     export FS_STUB="${W}/stub" FS_DATA="${W}/data" FS_SCHED="${W}/sched" FS_TIMES="${KIT}/times"
     export FLOOR_SPEED_DATA="${W}/data" FLOOR_SPEED_CLOCK="${BIN}/clock" FLOOR_SPEED_POLL=0.02
-    export FLOOR_SPEED_TAINT_POLLS=1 FLOOR_SPEED_STOP_SLEEP=0.02 FLOOR_SPEED_STOP_TICKS=100
+    export FLOOR_SPEED_TAINT_POLLS=1 FLOOR_SPEED_STOP_SLEEP=0.02 FLOOR_SPEED_STOP_TICKS=500
     unset FS_STUB_FREE_KB FS_STUB_IGNORE_TERM FS_STUB_IGNORE_9 FS_STUB_LINGER FS_STUB_MKDIR_NOOP FS_STUB_PID_GATE FS_STUB_KILL_GATE
     PATH="${BIN}:${ORIGINAL_PATH}"
     export PATH
@@ -431,6 +431,15 @@ assert_file_missing "a clean run has no tainted flag" "${KIT}/times/F1-c-whole/t
 
 # ---- Signals: kill the run, remove its folder, start nothing more ------------------------------------------------------
 
+# signal_events: events, without the segment steps, and with a run of rm -rf squeezed to one. A signal that arrives while
+# bash is forking a subshell (a command substitution or a pipeline of the loop) can run the handler in that child as well
+# as in the shell: the child kills and removes, then the shell's own handler removes again. Bash 3.2 does this (a loop of
+# `$(...)` and pipelines, one TERM each: the handler ran in a second shell in 4 of 300 trials). The stop is idempotent, so a
+# second rm -rf is legal. A signal must still give a kill, the folder removed, and no later mkdir or launch.
+signal_events() {
+    events | sed -e 's/D //g' -e ':a' -e 's/R R/R/' -e 'ta'
+}
+
 # signal_case SIG LABEL EARLY: a run with two runs in runs.txt, the signal sent once the launch has logged its call and
 # written its pid (EARLY empty), or as soon as the ffmpeg is listed but the pid file is not there yet (EARLY set).
 signal_case() {
@@ -481,11 +490,11 @@ signal_case() {
         ok "${label}: run.sh ended"
     fi
     assert_eq "${label}: exits 1" 1 "$rc"
-    if [ "$rc" -ne 1 ] || [ -n "$(events | sed -n '/K R/!p')" ]; then
+    if [ "$rc" -ne 1 ] || [ "$(signal_events)" != "M L K R" ]; then
         sed 's/^/    out: /' "${W}/out.txt"
         sed '/^top/d; s/^/    call: /' "$(CALLS)" | head -20
     fi
-    assert_eq "${label}: the run's pid was killed in the container and its folder removed, nothing started after" "M L K R" "$(events | sed 's/D //g')"
+    assert_eq "${label}: the run's pid was killed in the container and its folder removed, nothing started after" "M L K R" "$(signal_events)"
     assert_file_missing "${label}: the run folder is gone from the host" "${W}/data/cache/floor-speed/F1-today-whole"
     assert_file_missing "${label}: the second run never started" "${KIT}/times/F1-c-whole/launch"
     unset FS_STUB_PID_GATE

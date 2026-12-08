@@ -148,7 +148,8 @@ stop_run() {
 # session) stops it in its own handler and then exits 1, so the stop does not depend on the EXIT trap after a trap's
 # `exit` (on CI's bash 5.2 it once did not run for HUP; cause unproven). A signal during any stop (the end of a seek run, a
 # low-disk stop, a die) runs the stop again, which is idempotent: kill, wait, rm -rf. Further signals are ignored while it
-# runs. No further run starts: the handler never returns to the loop.
+# runs. No further run starts: the handler never returns to the loop. A signal that lands while bash forks a subshell of the
+# loop can run the handler in that child too (bash 3.2), so a second rm -rf after the first is expected and harmless.
 cleanup() {
     if [ -n "$CURRENT" ]; then
         stop_run "$CURRENT"
