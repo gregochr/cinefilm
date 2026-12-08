@@ -806,8 +806,9 @@ The same panel shows keyframe-index progress, running sessions (Stop per session
 (capped at 5 GB, idle sessions evicted; leftovers are deleted at start-up).
 
 **Floor encoder.** `cinefilm.transcode.floor-encoder` (`CINEFILM_TRANSCODE_FLOOR_ENCODER` in `~/cinefilm/.env`) says what
-encodes the floor rung, the lowest 250 kbit/s one: `vaapi` (the default: the floor is encoded like every other rung)
-or `x264` (libx264 at `veryfast`, tuned for film, scaled with lanczos on the CPU: a better picture, but it costs CPU).
+encodes the floor rung, the lowest 250 kbit/s one (352p, or 240p on a film of 353 lines or fewer): `x264` (the
+default: libx264 at `veryfast`, tuned for film, scaled with lanczos on the CPU: a better picture, but it costs CPU) or
+`vaapi` (the floor is encoded like every other rung, the fallback if the CPU cannot keep up).
 If `x264` is set and ffmpeg lists no libx264, the server uses `vaapi` and logs one line
 (`floor-encoder=x264 but ffmpeg lists no libx264`). In `software` mode the floor is always libx264 and the setting is
 ignored. To change it, edit `.env`, then recreate the container: a restart does not reread `.env`, and compose needs
