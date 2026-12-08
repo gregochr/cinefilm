@@ -376,7 +376,7 @@ jobs:
         if: needs.changes.outputs.docs_only != 'true'
         run: |
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 \
-            -x -o check-unassigned-uppercase scripts/*.sh scripts/lib/*.sh scripts/test/*.sh
+            -x -o check-unassigned-uppercase scripts/*.sh scripts/lib/*.sh scripts/floor-speed/*.sh scripts/test/*.sh
 
       # PINNED like ShellCheck above. The image bundles shellcheck, so `run:` blocks are shellchecked too.
       # Run `actionlint` locally from the repo root; it reads .github/actionlint.yaml.

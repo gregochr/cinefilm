@@ -1,0 +1,3 @@
+### Added — the floor-speed kit's run script and manual
+
+The owner-run speed proof for the 352-line floor gains its run script. `scripts/floor-speed/run.sh` runs the printer's commands one by one in the container at nice 10, writes the launch, exit and segment times that `read.mjs` reads, deletes each segment once the next has appeared, refuses to start while anything else is encoding or the disk is under 10 GB free, marks a run tainted when a foreign ffmpeg appears, and stops and cleans up after itself on Ctrl-C. `dev-and-testing.md` gains the kit's four steps. Nothing changes in the server or the player.
