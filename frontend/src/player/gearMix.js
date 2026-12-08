@@ -27,16 +27,15 @@ const EPS = 1e-9;
 export const aRunS = (f, bFilmS = MIN_RUN_S) => (bFilmS * (1 - f)) / f;
 
 /**
- * A dropped rise is refused for at most this much film fetched since the cut: a whole cycle at f = 0.5, an a-run and a
- * b-run. Without a bound a stale low f on the pair in force (a only) could refuse it for ever.
+ * A hold (the cap on rungs a cut sets) lasts at most this much film fetched since the cut: a whole cycle at f = 0.5,
+ * an a-run and a b-run. Without a bound a stale plan could keep the cap for ever.
  */
 export const DROP_HOLD_S = aRunS(0.5) + MIN_RUN_S;
 
 /** The state before the first fragment: in an a-run already complete, so b starts at the first feasible fragment. */
 export const initialMix = () => ({
   pair: null,
-  dropped: null,
-  heldS: 0,
+  hold: null,
   phase: 'a',
   runS: Infinity,
   pending: null,
@@ -47,7 +46,7 @@ export const initialMix = () => ({
 export const fragmentLanded = (state, filmS) => ({
   ...state,
   runS: state.runS + filmS,
-  heldS: state.dropped ? (state.heldS ?? 0) + filmS : 0,
+  hold: state.hold ? { ...state.hold, heldS: state.hold.heldS + filmS } : null,
 });
 
 // Order of pairs: by the lower rung's rate, then the upper's. Negative when `next` is the lower pair (a fall).
@@ -55,81 +54,72 @@ const comparePairs = (next, current) =>
   next.a.rateKbps - current.a.rateKbps || next.b.rateKbps - current.b.rateKbps;
 
 const samePair = (x, y) => x.a.id === y.a.id && x.b.id === y.b.id;
-const keyOf = (pair) => ({ aId: pair.a.id, bId: pair.b.id });
-const sameKey = (key, pair) => key.aId === pair.a.id && key.bId === pair.b.id;
 
 // An a-run ends when its film reaches its length, at the first fragment boundary at or after it.
 const aRunDone = (state, f) => state.runS + EPS >= aRunS(f, state.bPlayedS);
 
 /**
- * Settle which pair is in force (decision 6): a fall goes to the new lower rung at once; a rise waits for a b-run in
- * progress to end, and during an a-run goes to the new lower rung first too, with a fresh a-run. A rise a cut
- * dropped (`dropped`, its rungs only: the share f moves a little at every step) is refused while the plan mixes (f at
- * `A_ONLY_BELOW_F` or more). Below that the plan is a single rung, which plays a only: it is taken at once (during an
- * a-run), but `dropped` and `heldS` stay, and while the pair in force has the dropped rungs no b-run starts (see
- * `nextRung`). A fall carries `dropped` and `heldS` through, so
- * a dip and a return to the old pair cannot lift the hold. `dropped` clears on a rise to other rungs, after
- * `DROP_HOLD_S` of film fetched since the cut, and when the pair in force completes a b-run. The search returning the pair in force does not clear
- * it, so a flicker between the two cannot take the dropped pair straight back.
+ * The hold is a cap on rungs, not a refusal of plans. After a cut of a b-run that had a rise waiting (the cut b-rung
+ * failed), the cap is that rung until `DROP_HOLD_S` of film has been fetched or a b-run on the cap rung completes.
+ * Every plan from the search passes through the clip first, then the ordinary rules: a plan whose b is above the cap
+ * and whose a is at or under it plays a only (f = 0, still a pair); a plan whose a is above the cap is clipped to the
+ * cap rung alone (f = 0, the plan's a as its upper rung); the rest is untouched. Nothing else is refused, so falls,
+ * rises, flickers and dips are all ordinary, and no sequence of them can reach a rung above the cap.
  */
-function adoptPair(held, wanted) {
-  const state =
-    held.dropped && (held.heldS ?? 0) >= DROP_HOLD_S ? { ...held, dropped: null } : held;
-  if (!state.pair) return { ...state, pair: wanted, pending: null, dropped: null };
-  // The same pair again: its share f is the search's latest, so the pair in force is the one just given.
-  if (samePair(state.pair, wanted)) return { ...state, pair: wanted, pending: null };
-  if (comparePairs(wanted, state.pair) < 0) {
-    // A fall carries the hold through: the dropped rungs stay refused, and the count of film goes on.
-    return {
-      pair: wanted,
-      phase: 'a',
-      runS: 0,
-      pending: null,
-      bPlayedS: MIN_RUN_S,
-      dropped: state.dropped ?? null,
-      heldS: state.heldS ?? 0,
-    };
-  }
-  if (state.dropped && sameKey(state.dropped, wanted)) {
-    if (wanted.f >= A_ONLY_BELOW_F || state.phase === 'b') return { ...state, pending: null };
-    return { ...state, pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
-  }
-  return state.phase === 'b'
-    ? { ...state, pending: wanted, dropped: null }
-    : { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S, dropped: null };
+function clip(hold, plan) {
+  if (!hold) return plan;
+  const cap = hold.capRung.rateKbps;
+  if (plan.a.rateKbps > cap) return { a: hold.capRung, b: plan.a, f: 0, floor: false };
+  if (plan.b.rateKbps > cap) return { ...plan, f: 0 };
+  return plan;
 }
 
-// A completed b-run hands over to a waiting rise, with a fresh start. A cut drops it: the higher rung failed, so the
-// rise it waited on is stale; its rungs are remembered as dropped, and the film fetched since is counted from zero
-// (`heldS`). The old pair stays, its a-run sized by the film played. A completed run is fresh evidence that the rung
-// holds, so it clears `dropped`.
+/**
+ * Settle which pair is in force (decision 6): a fall goes to the new lower rung at once; a rise waits for a b-run in
+ * progress to end, and during an a-run goes to the new lower rung first too, with a fresh a-run.
+ */
+function adoptPair(state, wanted) {
+  if (!state.pair) return { ...state, pair: wanted, pending: null };
+  // The same pair again: its share f is the search's latest, so the pair in force is the one just given.
+  if (samePair(state.pair, wanted)) return { ...state, pair: wanted, pending: null };
+  const fresh = {
+    pair: wanted,
+    phase: 'a',
+    runS: 0,
+    pending: null,
+    bPlayedS: MIN_RUN_S,
+    hold: state.hold,
+  };
+  if (comparePairs(wanted, state.pair) < 0) return fresh;
+  return state.phase === 'b' ? { ...state, pending: wanted } : fresh;
+}
+
+// A completed b-run hands over to a waiting rise, with a fresh start, and a b-run on the cap rung ends the hold (fresh
+// evidence that the rung holds). A cut drops a waiting rise: the cut b-rung is the new cap, counted from zero, and the
+// old pair stays, its a-run sized by the film played. A cut with nothing waiting keeps the hold, if any, as it is.
 const endBRun = (state, cut) => {
   if (cut) {
-    const dropped = state.pending ? keyOf(state.pending) : state.dropped;
-    const heldS = state.pending ? 0 : (state.heldS ?? 0);
-    return { ...state, phase: 'a', runS: 0, pending: null, bPlayedS: state.runS, dropped, heldS };
+    const hold = state.pending ? { capRung: state.pair.b, heldS: 0 } : (state.hold ?? null);
+    return { ...state, phase: 'a', runS: 0, pending: null, bPlayedS: state.runS, hold };
   }
+  const hold = state.hold?.capRung.id === state.pair.b.id ? null : state.hold;
   return state.pending
-    ? {
-        pair: state.pending,
-        phase: 'a',
-        runS: 0,
-        pending: null,
-        bPlayedS: MIN_RUN_S,
-        dropped: null,
-      }
-    : { ...state, phase: 'a', runS: 0, bPlayedS: MIN_RUN_S, dropped: null };
+    ? { pair: state.pending, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S, hold }
+    : { ...state, phase: 'a', runS: 0, bPlayedS: MIN_RUN_S, hold };
 };
 
 /**
- * The rung for the next fragment. `pair` is the search's plan `{ a, b, f, floor }` (rungs `{ id, deltaS, rateKbps }`,
- * `f` the share at b, `floor` a floor pair); the pair in force carries its own latest f. `floorPassed` the floor test's result, and `feasibleFor(pair)(bFilmS)` whether "b for
- * `bFilmS` seconds of film, then a" is feasible now for the pair in force (see `mixFeasibility`). Idempotent until a fragment lands.
- * Returns `{ which: 'a' | 'b', rung, state }`.
+ * The rung for the next fragment. `plan` is the search's plan `{ a, b, f, floor }` (rungs `{ id, deltaS, rateKbps }`,
+ * `f` the share at b, `floor` a floor pair); the pair in force carries its own latest f. `floorPassed` the floor test's
+ * result, and `feasibleFor(pair)(bFilmS)` whether "b for `bFilmS` seconds of film, then a" is feasible now for the
+ * pair in force (see `mixFeasibility`). Idempotent until a fragment lands. The plan goes through the hold's clip (see
+ * `clip`) first. Returns `{ which: 'a' | 'b', rung, state }`.
  */
-export function nextRung({ state, pair, floorPassed = false, feasibleFor }) {
-  if (!Number.isFinite(pair.f)) throw new Error('nextRung: the pair carries no share f');
-  let s = adoptPair(state, pair);
+export function nextRung({ state, pair: plan, floorPassed = false, feasibleFor }) {
+  if (!Number.isFinite(plan.f)) throw new Error('nextRung: the pair carries no share f');
+  const open = state.hold && state.hold.heldS >= DROP_HOLD_S ? { ...state, hold: null } : state;
+  const pair = clip(open.hold, plan);
+  let s = adoptPair(open, pair);
   const answer = (which, next) => ({ which, rung: next.pair[which], state: next });
   // The floor pair (u - 1, u) of the floor chain (`floor`, a plan with floorTest and f > 0) leaves its lower rung at
   // the first fragment u alone passes the floor test (`floorPassed`; u is 360p, or 352p after the chain steps down):
@@ -145,9 +135,7 @@ export function nextRung({ state, pair, floorPassed = false, feasibleFor }) {
     s = endBRun(s, cut);
   }
   const f = s.pair.f;
-  // While the pair in force has the dropped rungs and the hold has not run out, a only, whatever f the search gives.
-  const held = Boolean(s.dropped) && sameKey(s.dropped, s.pair);
-  if (held || f < A_ONLY_BELOW_F || !aRunDone(s, f) || !feasibleFor(s.pair)(MIN_RUN_S)) {
+  if (f < A_ONLY_BELOW_F || !aRunDone(s, f) || !feasibleFor(s.pair)(MIN_RUN_S)) {
     return answer('a', s);
   }
   return answer('b', { ...s, phase: 'b', runS: 0 });

@@ -451,254 +451,179 @@ describe('pair changes', () => {
     expect(out.rung).toBe(P360);
   });
 
-  describe('a rise a cut dropped', () => {
-    const DROPPED = { aId: '480p', bId: '720p' };
+  describe('the hold after a cut is a cap on rungs', () => {
+    const P1080 = rungOf('1080p', 4000);
+    const capped = (heldS = 0) => ({ capRung: P480, heldS });
     const cutOnce = () =>
       nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor: () => () => false });
+    // Plays plans from `plans` (one per fragment, the last repeated) from `state`; returns what each fragment was.
+    const play = (state0, plans, fragments = plans.length, feasibleFor = () => YES) => {
+      let state = state0;
+      const out = [];
+      for (let i = 0; i < fragments; i++) {
+        const plan = plans[Math.min(i, plans.length - 1)];
+        const r = nextRung({ state, pair: plan, feasibleFor });
+        out.push({ rung: r.rung, state: r.state, fetchedS: 4 * i });
+        state = fragmentLanded(r.state, 4);
+      }
+      return out;
+    };
+    const firstOf = (steps, rung) => steps.find((x) => x.rung === rung)?.fetchedS ?? null;
 
-    it('is refused when the search gives the same rungs at f a little off, again and again', () => {
+    it('a cut with a rise waiting caps at the cut b-rung, counted from zero', () => {
       const cut = cutOnce();
-      expect(cut.state.dropped).toEqual(DROPPED);
-      let state = fragmentLanded(cut.state, 4);
-      for (let i = 0; i < 12; i++) {
-        const f = 0.5 + (i % 2 ? 1e-7 : -1e-7) * (i + 1);
-        const out = nextRung({ state, pair: { ...NEXT, f }, feasibleFor: () => YES });
-        expect(out.state.pair).toBe(PAIR_480);
-        expect(out.state.pending).toBeNull();
-        expect(out.rung.id).not.toBe('720p');
-        state = fragmentLanded(out.state, 4);
-      }
+      expect(cut.state.hold).toEqual(capped());
     });
 
-    it('is refused when the search flickers between the pair in force and it', () => {
-      let state = fragmentLanded(cutOnce().state, 4);
-      for (let i = 0; i < 8; i++) {
-        const out = nextRung({
-          state,
-          pair: i % 2 ? NEXT : PAIR_480,
-          feasibleFor: () => YES,
-        });
-        expect(out.state.pair).toBe(PAIR_480);
-        expect(out.state.dropped).toEqual(DROPPED);
-        state = fragmentLanded(out.state, 4);
-      }
-    });
-
-    it('is clear once the b-run of the pair in force completes, and the next ask is adopted', () => {
-      let state = fragmentLanded(cutOnce().state, 4);
-      let bFragments = 0;
-      let adoptedAfter = null;
-      for (let i = 0; i < 120 && adoptedAfter == null; i++) {
-        const out = nextRung({ state, pair: NEXT, feasibleFor: () => YES });
-        if (out.state.pair === NEXT) adoptedAfter = bFragments;
-        else {
-          expect(out.state.pair).toBe(PAIR_480);
-          if (out.which === 'b') bFragments++;
-        }
-        state = fragmentLanded(out.state, 4);
-      }
-      expect(adoptedAfter).toBe(60);
-    });
-
-    it('is kept by a second cut with nothing pending', () => {
-      const state = { ...inRun('b', 8), dropped: DROPPED };
-      const out = nextRung({ state, pair: PAIR_480, feasibleFor: () => () => false });
-      expect(out.which).toBe('a');
-      expect(out.state.dropped).toEqual(DROPPED);
-    });
-
-    it('refused again while another rise waits drops that one too, and it is not adopted later', () => {
-      const Z = pairOf(P360, P720);
-      const state = { ...inRun('b', 8), pending: Z, dropped: DROPPED };
-      const out = nextRung({ state, pair: NEXT, feasibleFor: () => YES });
-      expect(out.state.pending).toBeNull();
-      expect(out.state.dropped).toEqual(DROPPED);
-      const done = nextRung({
-        state: { ...out.state, runS: 244 },
-        pair: NEXT,
-        feasibleFor: () => YES,
+    it('a cut with nothing waiting sets no hold', () => {
+      const out = nextRung({
+        state: inRun('b', 8),
+        pair: PAIR_480,
+        feasibleFor: () => () => false,
       });
-      expect(done.state.pair).toBe(PAIR_480);
+      expect(out.state.hold).toBeNull();
     });
 
-    it('is refused for at most DROP_HOLD_S of film since the cut, even when the pair in force plays a only', () => {
+    it('a plan above the cap with a at the cap plays a only, and a plan at or under it is untouched', () => {
+      const state = { ...inRun('a', 0), hold: capped() };
+      const above = nextRung({ state, pair: { ...NEXT, f: 0.8 }, feasibleFor: () => YES });
+      expect(above.rung).toBe(P480);
+      expect(above.state.pair).toMatchObject({ f: 0 });
+      const under = nextRung({ state, pair: { ...PAIR_480, f: 0.8 }, feasibleFor: () => YES });
+      expect(under.state.pair.f).toBe(0.8);
+    });
+
+    it('a plan whose a is above the cap is clipped to the cap rung alone', () => {
+      const state = { ...inRun('a', 0), hold: capped() };
+      const out = nextRung({ state, pair: pairOf(P720, P1080), feasibleFor: () => YES });
+      expect(out.rung).toBe(P480);
+      expect(out.state.pair).toMatchObject({ f: 0 });
+      expect(out.state.pair.a).toBe(P480);
+      expect(out.state.pair.b).toBe(P720);
+    });
+
+    it('cut, fall to (240p, 360p), then (480p, 720p): 480p within a fragment, 720p only when the hold ends', () => {
+      const start = fragmentLanded(cutOnce().state, 4);
+      const steps = play(start, [LOWER, { ...NEXT, f: 0.5 }], 200);
+      expect(steps[0].rung).toBe(P240);
+      expect(steps[1].rung).toBe(P480);
+      const first720 = firstOf(steps, P720);
+      // The cut fragment and the first call are 8 s in by the second call; the hold ends at DROP_HOLD_S since the cut.
+      expect(first720 + 4).toBe(DROP_HOLD_S);
+      expect(steps.filter((x) => x.fetchedS + 4 < DROP_HOLD_S).some((x) => x.rung === P720)).toBe(
+        false,
+      );
+    });
+
+    it('cut, (240p, 360p), (360p, 480p), (480p, 720p): no 720p before DROP_HOLD_S', () => {
+      const start = fragmentLanded(cutOnce().state, 4);
+      const steps = play(start, [LOWER, PAIR_480, { ...NEXT, f: 0.5 }], 200);
+      const first720 = firstOf(steps, P720);
+      expect(first720).not.toBeNull();
+      expect(first720 + 4).toBeGreaterThanOrEqual(DROP_HOLD_S);
+    });
+
+    it('f jitter on the dropped rungs changes nothing', () => {
+      const start = fragmentLanded(cutOnce().state, 4);
+      const plans = Array.from({ length: 100 }, (_, i) => ({
+        ...NEXT,
+        f: 0.5 + (i % 2 ? 1e-7 : -1e-7) * (i + 1),
+      }));
+      const steps = play(start, plans);
+      expect(steps.some((x) => x.rung === P720)).toBe(false);
+    });
+
+    it('a flicker between the pair in force and the dropped one changes nothing', () => {
+      const start = fragmentLanded(cutOnce().state, 4);
+      const plans = Array.from({ length: 100 }, (_, i) => (i % 2 ? NEXT : PAIR_480));
+      const steps = play(start, plans);
+      expect(steps.some((x) => x.rung === P720)).toBe(false);
+    });
+
+    it('a dip to f 0.04 and a recovery to f 0.8: 720p only when the hold ends', () => {
+      const start = fragmentLanded(cutOnce().state, 4);
+      const steps = play(
+        start,
+        [
+          { ...NEXT, f: 0.04 },
+          { ...NEXT, f: 0.8 },
+        ],
+        200,
+      );
+      expect(firstOf(steps, P720) + 4).toBe(DROP_HOLD_S);
+    });
+
+    it('the hold ends at exactly DROP_HOLD_S of film, not a fragment before', () => {
       expect(DROP_HOLD_S).toBe(aRunS(0.5) + MIN_RUN_S);
       expect(DROP_HOLD_S).toBe(480);
-      let state = fragmentLanded(cutOnce().state, 4); // 4 s played since the cut
-      // The link dips: the search gives the pair in force with f = 0.03, which plays a only, for one fragment.
-      const dip = nextRung({
-        state,
-        pair: { ...PAIR_480, f: 0.03 },
+      const before = { ...inRun('a', 400), hold: capped(DROP_HOLD_S - 4) };
+      const held = nextRung({ state: before, pair: { ...NEXT, f: 0.8 }, feasibleFor: () => YES });
+      expect(held.state.hold).not.toBeNull();
+      expect(held.state.pair.f).toBe(0);
+      const done = nextRung({
+        state: { ...before, hold: capped(DROP_HOLD_S) },
+        pair: { ...NEXT, f: 0.8 },
         feasibleFor: () => YES,
       });
-      expect(dip.which).toBe('a');
-      state = fragmentLanded(dip.state, 4); // 8 s
-      let played = 8;
-      let adoptedAt = null;
-      for (let i = 0; i < 200 && adoptedAt == null; i++) {
-        const out = nextRung({ state, pair: NEXT, feasibleFor: () => YES });
-        if (out.state.pair.b === P720) adoptedAt = played;
-        else expect(out.state.pair.f).toBe(0.03);
-        state = fragmentLanded(out.state, 4);
-        played += 4;
-      }
-      // Refused at 476 s of film since the cut, taken at 480.
-      expect(adoptedAt).toBe(DROP_HOLD_S);
+      expect(done.state.hold).toBeNull();
+      expect(done.state.pair.f).toBe(0.8);
     });
 
-    it('a single rung from the search is no mix: u alone (f 0) is adopted at once after a floor pass', () => {
+    it('after the hold ends 720p is fetched normally', () => {
+      const start = fragmentLanded(cutOnce().state, 4);
+      const steps = play(start, [{ ...NEXT, f: 0.5 }], 400);
+      const b720 = steps.filter((x) => x.rung === P720);
+      expect(b720.length).toBeGreaterThan(40);
+      expect(b720[0].state.hold).toBeNull();
+    });
+
+    it('a second cut with nothing waiting keeps the cap and the count', () => {
+      const state = { ...inRun('b', 8), hold: capped(300) };
+      const out = nextRung({ state, pair: PAIR_480, feasibleFor: () => () => false });
+      expect(out.which).toBe('a');
+      expect(out.state.hold).toEqual(capped(300));
+    });
+
+    it('a new cut with a rise waiting starts a fresh hold at the new cut rung', () => {
+      const state = { ...inRun('b', 8, LOWER), hold: capped(400), pending: PAIR_480 };
+      const out = nextRung({ state, pair: PAIR_480, feasibleFor: () => () => false });
+      expect(out.state.hold).toEqual({ capRung: P360, heldS: 0 });
+    });
+
+    it('a completed b-run on the cap rung ends the hold, one on another rung does not', () => {
+      const onCap = nextRung({
+        state: { ...inRun('b', 244), hold: capped(100) },
+        pair: PAIR_480,
+        feasibleFor: () => YES,
+      });
+      expect(onCap.state.hold).toBeNull();
+      const elsewhere = nextRung({
+        state: { ...inRun('b', 244, LOWER), hold: capped(100) },
+        pair: LOWER,
+        feasibleFor: () => YES,
+      });
+      expect(elsewhere.state.hold).toEqual(capped(100));
+    });
+
+    it('the film fetched since the cut is counted by fragmentLanded, and only while a hold stands', () => {
+      expect(fragmentLanded({ ...inRun('a', 0), hold: capped(8) }, 4).hold.heldS).toBe(12);
+      expect(fragmentLanded(inRun('a', 0), 4).hold).toBeNull();
+    });
+
+    it('the floor sequence: a cut under the floor pair, a floor pass, then 360p alone is adopted at once', () => {
       const FLOOR_PAIR = pairOf(P240, P360, true);
       const cut = nextRung({
         state: inRun('b', 8, FLOOR_PAIR),
         pair: PAIR_480,
         feasibleFor: () => () => false,
       });
-      expect(cut.state.dropped).toEqual({ aId: '360p', bId: '480p' });
+      expect(cut.state.hold).toEqual({ capRung: P360, heldS: 0 });
       let state = fragmentLanded(cut.state, 4);
       const pass = nextRung({ state, pair: FLOOR_PAIR, floorPassed: true, feasibleFor: () => YES });
       expect(pass.rung).toBe(P360);
       state = fragmentLanded(pass.state, 4);
-      for (let i = 0; i < 80; i++) {
-        const out = nextRung({
-          state,
-          pair: pairOf(P360, P480, false, 0),
-          feasibleFor: () => YES,
-        });
-        expect(out.rung).toBe(P360);
-        expect(out.state.pair.a).toBe(P360);
-        state = fragmentLanded(out.state, 4);
-      }
-    });
-
-    it('is refused at f = A_ONLY_BELOW_F and adopted just below it', () => {
-      const state = { ...inRun('a', 8), dropped: DROPPED };
-      const refused = nextRung({
-        state,
-        pair: { ...NEXT, f: A_ONLY_BELOW_F },
-        feasibleFor: () => YES,
-      });
-      expect(refused.state.pair).toBe(PAIR_480);
-      const taken = nextRung({
-        state,
-        pair: { ...NEXT, f: A_ONLY_BELOW_F - 1e-9 },
-        feasibleFor: () => YES,
-      });
-      expect(taken.state.pair.b).toBe(P720);
-    });
-
-    it('a dip to f 0.04 adopts the pair but keeps the hold: no b-rung of it before DROP_HOLD_S', () => {
-      let state = fragmentLanded(cutOnce().state, 4);
-      const dip = nextRung({ state, pair: { ...NEXT, f: 0.04 }, feasibleFor: () => YES });
-      expect(dip.state.pair.b).toBe(P720);
-      expect(dip.state.dropped).toEqual(DROPPED);
-      expect(dip.rung).toBe(P480);
-      state = fragmentLanded(dip.state, 4);
-      let fetched = 8;
-      let firstB = null;
-      for (let i = 0; i < 200 && firstB == null; i++) {
-        const out = nextRung({ state, pair: { ...NEXT, f: 0.8 }, feasibleFor: () => YES });
-        if (out.rung === P720) firstB = fetched;
-        else expect(out.rung).toBe(P480);
-        state = fragmentLanded(out.state, 4);
-        fetched += 4;
-      }
-      expect(firstB).toBe(DROP_HOLD_S);
-    });
-
-    it('a dip answer in the middle of a b-run neither waits nor interrupts it', () => {
-      const state = { ...inRun('b', 40), dropped: DROPPED, heldS: 100 };
-      const out = nextRung({ state, pair: { ...NEXT, f: 0.04 }, feasibleFor: () => YES });
-      expect(out.which).toBe('b');
-      expect(out.state).toMatchObject({ pending: null, dropped: DROPPED, heldS: 100, runS: 40 });
-      expect(out.state.pair).toBe(PAIR_480);
-    });
-
-    it('a dip, a return to the old pair and the dropped pair again at f 0.8 do not lift the hold', () => {
-      let state = fragmentLanded(cutOnce().state, 4);
-      const dip = nextRung({ state, pair: { ...NEXT, f: 0.04 }, feasibleFor: () => YES });
-      state = fragmentLanded(dip.state, 4); // 8 s fetched since the cut
-      const back = nextRung({ state, pair: { ...PAIR_480, f: 0.04 }, feasibleFor: () => YES });
-      expect(back.state.pair.a).toBe(P360);
-      expect(back.state.dropped).toEqual(DROPPED);
-      expect(back.state.heldS).toBe(8);
-      state = fragmentLanded(back.state, 4);
-      let fetched = 12;
-      let firstB = null;
-      for (let i = 0; i < 200 && firstB == null; i++) {
-        const out = nextRung({ state, pair: { ...NEXT, f: 0.8 }, feasibleFor: () => YES });
-        if (out.state.pair.b === P720) firstB = fetched;
-        else expect(out.rung).not.toBe(P720);
-        state = fragmentLanded(out.state, 4);
-        fetched += 4;
-      }
-      // The pair is taken the moment the hold ends (its own a-run then comes first, so its b-rung is later still).
-      expect(firstB).toBe(DROP_HOLD_S);
-    });
-
-    it('a fall carries the hold and the count of film through', () => {
-      const state = { ...inRun('a', 8), dropped: DROPPED, heldS: 100 };
-      const out = nextRung({ state, pair: LOWER, feasibleFor: () => YES });
-      expect(out.state).toMatchObject({ pair: LOWER, dropped: DROPPED, heldS: 100 });
-    });
-
-    it('a rise to other rungs clears it, also while the pair in force has the dropped rungs', () => {
-      const P1080 = rungOf('1080p', 4000);
-      const dip = nextRung({
-        state: fragmentLanded(cutOnce().state, 4),
-        pair: { ...NEXT, f: 0.04 },
-        feasibleFor: () => YES,
-      });
-      const out = nextRung({
-        state: fragmentLanded(dip.state, 4),
-        pair: pairOf(P720, P1080),
-        feasibleFor: () => YES,
-      });
-      expect(out.state.pair.a).toBe(P720);
-      expect(out.state.dropped).toBeNull();
-    });
-
-    it('a second cut of the pair in force keeps the count: the dropped pair is taken (or waits) 180 s later', () => {
-      const state = { ...inRun('b', 8), dropped: DROPPED, heldS: 300, pending: null };
-      const cut = nextRung({ state, pair: PAIR_480, feasibleFor: () => () => false });
-      expect(cut.state.heldS).toBe(300);
-      expect(cut.state.dropped).toEqual(DROPPED);
-      let st = cut.state;
-      let fetched = 0;
-      let takenAt = null;
-      for (let i = 0; i < 100 && takenAt == null; i++) {
-        st = fragmentLanded(st, 4);
-        fetched += 4;
-        const out = nextRung({ state: st, pair: NEXT, feasibleFor: () => YES });
-        if (out.state.pair.b === P720 || out.state.pending?.b === P720) takenAt = fetched;
-        st = out.state;
-      }
-      expect(takenAt).toBe(180);
-    });
-
-    it('a new cut starts the count of film played afresh', () => {
-      const Z = pairOf(P360, P720);
-      const state = { ...inRun('b', 8), dropped: DROPPED, heldS: 400, pending: Z };
-      const out = nextRung({ state, pair: Z, feasibleFor: () => () => false });
-      expect(out.state.dropped).toEqual({ aId: '360p', bId: '720p' });
-      expect(out.state.heldS).toBe(0);
-    });
-
-    it('a different higher pair clears it and is handled as a normal rise', () => {
-      const Z = pairOf(P360, P720);
-      const waiting = nextRung({
-        state: { ...inRun('b', 8), dropped: DROPPED },
-        pair: Z,
-        feasibleFor: () => YES,
-      });
-      expect(waiting.state.pending).toBe(Z);
-      expect(waiting.state.dropped).toBeNull();
-      const taken = nextRung({
-        state: { ...inRun('a', 8), dropped: DROPPED },
-        pair: Z,
-        feasibleFor: () => YES,
-      });
-      expect(taken.state.pair).toBe(Z);
-      expect(taken.state.dropped).toBeNull();
+      const steps = play(state, [pairOf(P360, P480, false, 0)], 80);
+      expect(steps.every((x) => x.rung === P360)).toBe(true);
     });
   });
 
@@ -706,12 +631,7 @@ describe('pair changes', () => {
     const cut = nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor: () => () => false });
     const fall = nextRung({ state: cut.state, pair: LOWER, feasibleFor: () => YES });
     expect(fall.rung).toBe(P240);
-    expect(fall.state).toMatchObject({
-      pair: LOWER,
-      phase: 'a',
-      runS: 0,
-      dropped: { aId: '480p', bId: '720p' },
-    });
+    expect(fall.state).toMatchObject({ pair: LOWER, phase: 'a', runS: 0, hold: { capRung: P480 } });
   });
 
   it('a completed b-run with no rise waiting is a full b-run, even past MIN_RUN_S', () => {

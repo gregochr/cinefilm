@@ -210,16 +210,17 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      with b = u, 360p or, after the chain steps down, 352p. `floorTest` means the plan came from the floor chain, not
      from a rung feasible on the plain test; the lowest rung alone carries no mark. The lower rung ends when u alone
      passes the floor test: the search then returns u alone (f = 0, `floorTest` true, the floor test's evaluation).
-   - A pair change goes to the new lower rung: at once on a fall, after the b-run on a rise. A cut b-run drops a
-     waiting rise (the higher rung failed) and keeps the old pair; the mix remembers the dropped rungs (not f, which
-     moves a little at every search step) and refuses a rise to them while the plan mixes (f of at least
-     `A_ONLY_BELOW_F`). A single-rung answer below that (u alone after a floor pass, or a dip) is taken at once during an
-     a-run, but the refusal stays: while the pair in force has the dropped rungs no b-run starts, whatever f the search
-     gives, so a only. The refusal ends on a rise to other rungs, on a completed b-run of the pair in
-     force, or after `DROP_HOLD_S` = 480 s of film fetched since the cut (a whole cycle at f 0.5, so a stale low f
-     cannot hold it for ever). A fall is always taken but carries the refusal and its count through, and neither the
-     search returning the pair in force nor a dip and a return ends it, so a flicker at the band's edge cannot take
-     the dropped pair straight back. The pair comes from the
+   - A pair change goes to the new lower rung: at once on a fall, after the b-run on a rise. Falls, rises, flickers
+     and dips are all ordinary; the only memory of a failure is **the hold, a cap on rungs**. A cut of a b-run that had
+     a rise waiting drops the rise, keeps the old pair, and caps rungs at the cut b-rung (480p when (360p, 480p)'s
+     480p b-run was cut), counted from zero in film fetched. While it stands every plan from the search is clipped
+     before the ordinary rules: a plan whose b is above the cap and whose a is at or under it plays a only (f = 0, still
+     a pair); a plan whose a is above the cap becomes the cap rung alone (f = 0); a plan at or under the cap is
+     untouched. So no sequence of plans reaches a rung above the cap, and none is pinned below it. The hold ends after
+     `DROP_HOLD_S` = 480 s of film fetched since the cut (a whole cycle at f 0.5, so it cannot last for ever), or when a
+     b-run on the cap rung completes (fresh evidence that it holds). A cut with nothing waiting sets no hold; a second
+     cut during a hold keeps the count and the cap; a new cut with a rise waiting starts a fresh hold. The pair comes
+     from the
      search's plan with its own f (`{ a, b, f }`); the mix judges the pair in force at its own f, and needs one.
    - An a-run ends when its film reaches `MIN_RUN_S × (1 − f)/f`; after a cut, the a-run lasts `x × (1 − f)/f`, x the b
      film the cut run played. The mix judges "b for x, then a" on the same supply and `w` as the search judges the
