@@ -68,6 +68,16 @@ function newestWithin(items, windowS) {
   return items.slice(from);
 }
 
+/**
+ * Long's and Mid's readings of a list of attempts (oldest first, `{ waitS, transferS, bytes }`), as the estimate takes
+ * them: `{ long, mid }`, each `{ waitS, kbps }` with the cautions on, or null with no attempt. For reports; the supply
+ * itself reads them in `view`.
+ */
+export const windowReadings = (items) => ({
+  long: reading(newestWithin(items, LONG_S)),
+  mid: reading(newestWithin(items, MID_S)),
+});
+
 const activeS = (items) => items.reduce((sum, it) => sum + it.waitS + it.transferS, 0);
 
 // B̂, the estimate's own rate: the more cautious of Long and Mid, null with no attempts.

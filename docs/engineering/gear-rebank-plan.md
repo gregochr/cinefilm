@@ -307,7 +307,7 @@ K + w (about 93 s).
 
 **F. The end of the film.** Φ = 380, all fetched (hls.js ended), h = 380 < D, film [312, 380) at 360p, the gear at
 480p. Idle (all fetched). x = 312, h′ = 312, U = 68 ≥ 30, F = 68. From 312 the plan fetches 68 s and nothing more; the cut is uncharged, so a further restart is charged after
-min(376, 380) − 312 = 64 s of film (the rule errs safe: a finished part needs none), and the least point is about 307.8 (the start's w included);
+min(376, 380) − 312 = 64 s of film (the rule errs safe: a finished part needs none), and the least point is about 307.7 (the start's w included);
 its test points keep min(K, Φ − t) (gearing decision 4). lastStart 376 and x = 312 ≥ 376 + 4 − 120, so the server still
 holds it: no first restart. Feasible: flush, **an end-of-film re-bank**, counted apart; hls.js leaves `ENDED` on the flush
 (`base-stream-controller.ts:2386`).
@@ -363,7 +363,7 @@ constants) and its test; `gear.js`
 `nextRung`) and its test. ~190 lines of code: **about 700 changed; briefed at 1,200.** **Pre-agreed split** if it nears
 1,500: **R1a**, the options in `gear.js` and `gearMix.js` with their tests, then **R1b**, `gearRebank.js`. Returns `{ cutS, lowS, flushS, chargeS, allFetched }` or `{ no }`, `no` being **the first reason in decision 5's
 order** (the cheap gates first, then `'better'` and `'small'`, then `'keep'`, then `'loss'`); `lossCheck` is exported
-so `'loss'` is tested on its own for A, C, F and G. `heldPlan` writes c\* only when the plan's lower rung is above
+so `'loss'` is tested on its own for A, C, F and G. `chargeS` is the restart charge paid at the cut's start (20 for a charged cut or an uncharged one restarting at once, else 0). `heldPlan` writes c\* only when the plan's lower rung is above
 c\*; a pair whose a is c\* is left to `holdA`.
 
 **Tests:**
@@ -387,7 +387,7 @@ c\*; a pair whose a is c\* is left to `holdA`.
   film (a known stretch starting just after it); **an uncharged cut:** feasible with the first further restart at
   x + 180 and refused with it at min(lastStart, oldEnd) − x (the rule's); lastStart reset by a restart to an earlier
   segment (`SessionManager.java:458`); **a restart due inside a stretch that starts now** charged
-  from the stretch's end (G's link, a charged cut at h′ 300 instead: first points 75.6 and 77.4, not 95.6 and 97.4); **the start's w**
+  from the stretch's end (G's link, a charged cut at h′ 300 instead: first points 75.56 and 77.34, not 95.56 and 97.34); **the start's w**
   charged on both h′ simulations and never on the path from h; **expiry:** a cut with `lastRequestAgeS` 539.9
   uncharged and 540 charged, whatever x; `lastRequestAgeS` 340 and a 200 s dead span starting now charging the first
   fetch after it, and 339.9 not; a fetch begun on live supply just before a dead span and landing after it charged
@@ -395,7 +395,7 @@ c\*; a pair whose a is c\* is left to `holdA`.
   when it ends 540 s after the time the restart fell due (a span of 520 s), and not at 519.9; **the start's w
   through `landingTime`:** a stretch starting 0.1 s in, and the candidate's first point after it the full w (2.22 s on
   G's link) under the same run without the start's w, not 0.1 s as a wall-time charge would give; **on the h′ simulations only:** a case where the keep from h holds K uncharged and the charged
-  candidate falls under it, refused, which charging M as well would have lowered the keep to and passed;
+  candidate falls under it, refused, the same evaluation with the lowest path charged too shows a lower keep at the failing point;
 - **`heldPlan`:** a single-rung plan rising above c\* while held writes c\*; a pair rising while held writes c\*;
   a fall passes through; no hold, the plan unchanged;
 - **`holdA`:** while set, `nextRung` returns the pair's a and never starts a b-run, the state unchanged on the same

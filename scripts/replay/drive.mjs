@@ -6,9 +6,11 @@
 //   --start     the record minute the replay begins at (0 is 17:56:53)            default 0
 //   --minutes   how long to run, in minutes of real time                            default 15
 //   --trace     sampled (clean minutes at the sampled speed) or cautious (0.6 of it)  default sampled
-//               (flat:<kbit/s> is a steady link, for checking the rig itself)
+//               (flat:<kbit/s> is a steady link, for checking the rig itself; jitter:<kbit/s>:<spread> is one figure
+//               a minute drawn evenly from kbit/s x (1 - spread) to kbit/s x (1 + spread), from a fixed seed, so two
+//               builds meet the same link: spread 0 to 0.99)
 //   --name      the folder under scripts/replay/out/ for the results; the default is
-//               run-<start>-<minutes>-<trace>, with the colon of a flat trace written as a dash
+//               run-<start>-<minutes>-<trace>, with the colons of a flat or jitter trace written as dashes
 //   --tmp       where the browser's throwaway profile is made                       default the system temp folder
 //   --fill      media (padding inside the picture's stream, so the browser's buffer weighs what a real rung
 //               would) or null (padding the player's demuxer drops)                 default media
@@ -71,7 +73,7 @@ import { makeTemplate, TEMPLATE_PATH } from './make-template.mjs';
 import { startStandIn } from './standin.mjs';
 import { isRunName, printable } from './text.mjs';
 import { assertOutsideCheckout, inCheckout } from './outside.mjs';
-import { BUNDLED_LADDER, LADDERS, clockOf, loadRecord, rowsByMinute, traces, WIRE } from './trace.mjs';
+import { BUNDLED_LADDER, LADDERS, clockOf, jitterTrace, loadRecord, rowsByMinute, traces, WIRE } from './trace.mjs';
 import { loadTemplate } from './ts.mjs';
 import { isAway } from '../../frontend/src/player/environment.js';
 
@@ -98,6 +100,7 @@ const FLAG_OPTIONS = new Set(['rebuild', 'away']);
 const WHOLE = /^\d{1,9}$/;
 const DECIMAL = /^\d{1,3}(?:\.\d{1,6})?$/;
 const FLAT = /^flat:\d{1,7}$/;
+const JITTER = /^jitter:([1-9]\d{0,6}):(0(?:\.\d{1,2})?)$/;
 
 // Reads the option at argv[i]: puts its raw text (or `true`, for a flag) in `given` and returns how many
 // arguments it took. Refuses what it does not know, a repeat, and an option without its value.
@@ -140,8 +143,8 @@ function oneOf(given, name, fallback, allowed) {
 
 function traceOption(given) {
   const text = given.get('trace') ?? 'sampled';
-  if (text !== 'sampled' && text !== 'cautious' && !FLAT.test(text)) {
-    throw new Error('--trace must be sampled, cautious or flat:<whole kbit/s>');
+  if (text !== 'sampled' && text !== 'cautious' && !FLAT.test(text) && !JITTER.test(text)) {
+    throw new Error('--trace must be sampled, cautious, flat:<whole kbit/s> or jitter:<whole kbit/s>:<spread from 0 to 0.99>');
   }
   return text;
 }
@@ -245,7 +248,7 @@ export function options(argv) {
     start,
     minutes,
     trace,
-    name: nameOption(given, `run-${start}-${minutes}-${trace.replace(':', '-')}`),
+    name: nameOption(given, `run-${start}-${minutes}-${trace.replaceAll(':', '-')}`),
     tmp: tmpOption(given),
     fill: oneOf(given, 'fill', 'media', ['media', 'null']),
     wire: wireOption(given),
@@ -297,9 +300,12 @@ export function resultsDir(opt) {
  */
 export function traceFor(opt, record) {
   const flat = /^flat:(\d+)$/.exec(opt.trace);
+  const jitter = JITTER.exec(opt.trace);
   let trace;
   if (flat) {
     trace = new Array(FLAT_MINUTES).fill(Number(flat[1]));
+  } else if (jitter) {
+    trace = jitterTrace({ kbps: Number(jitter[1]), spread: Number(jitter[2]), minutes: FLAT_MINUTES });
   } else {
     // A record from outside has the film's own rate on the original rung, which it does not carry: no figure there.
     const both = traces(record, opt.ladder, opt.record ? null : undefined);
@@ -801,7 +807,7 @@ async function replay({ opt, record, standIn, stop, run, held, secure, target })
   await page.send('Page.enable');
   await page.send('Runtime.enable');
   listenToPage(page, run);
-  await collectCurve(page, run.curve);
+  await collectCurve(page, run.curve, standIn);
   const last = opt.start + opt.minutes;
   say(`replaying record minutes ${opt.start} to ${last - 1} (${momentOf(opt, record, opt.start)} to `
     + `${momentOf(opt, record, last)}), ${opt.trace} trace, ${opt.minutes} minutes of real time`);
