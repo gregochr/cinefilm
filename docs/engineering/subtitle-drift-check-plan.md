@@ -270,6 +270,13 @@ at about 800):
    file). `SpeechMapRepository.findDue` lists every original file of an edition that has a forced OpenSubtitles download
    and no current map, newest download first. `SpeechMaps.current(id)` returns the current map's `List<SpeechStretch>`
    for D3a.
+   *As built, part 2 (the job):* `SpeechMapJob` is started hourly by `SpeechMapScheduler` on a thread of its own, and
+   the scheduler is a bean only when `cinefilm.subtitles.drift` is not `off` (default `off`; `report` and `auto` get
+   their meaning in D3a) and the scan schedule is on. A failed file (non-zero exit, bad JSON, timeout, not on disk) is
+   left alone for 6 hours unless its size changes (in memory, as in the credits job); a child stopped for playback
+   leaves no trace. Paths are `cinefilm.subtitles.speech-map.python|script|model-dir`, defaulting to
+   `/app/speechmap/...`. The container's `mem_limit` is 2g with a 512 MB heap (`deploy/docker-compose.yml`); the map
+   maker peaks near 620 MB, so a map and a transcode together are tight.
 4. **D3a, the check and the fix** (about 900). The result table, `drift_k` and `drift` on the download, the job that
    measures, the `SubtitleRetimeService` changes above, the switch.
 5. **D3b, the Admin** (about 600). The line, its reason, the undo route, backend and frontend.

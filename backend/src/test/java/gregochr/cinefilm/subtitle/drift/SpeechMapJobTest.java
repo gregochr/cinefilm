@@ -1,0 +1,607 @@
+package gregochr.cinefilm.subtitle.drift;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import gregochr.cinefilm.credits.PlaybackGuard;
+import gregochr.cinefilm.film.MediaFile;
+import gregochr.cinefilm.film.MediaFileRepository;
+import gregochr.cinefilm.library.LibraryRoot;
+import gregochr.cinefilm.subtitle.drift.SpeechMapRepository.DueFile;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The speech map job: the files it is handed are mapped in order, one at a time, by a child process it starts, polls
+ * and stops (on playback, on the 3 hour limit, on interruption); nothing is stored from a child that was stopped,
+ * failed, wrote a bad map, or mapped a file that changed; a failed file is left alone for 6 hours unless it changes.
+ * The child is a fake that the test scripts; the last tests start a real short-lived child.
+ */
+@ExtendWith(MockitoExtension.class)
+class SpeechMapJobTest {
+
+    private static final Instant START = Instant.parse("2026-12-08T10:00:00Z");
+    private static final Path HEAT_FILE = Path.of("/library/Heat.mkv");
+    private static final Path TAKEN_FILE = Path.of("/library/Taken.mkv");
+    private static final DueFile HEAT = new DueFile(7L, "Heat.mkv", 1000L);
+    private static final DueFile TAKEN = new DueFile(8L, "Taken.mkv", 2000L);
+    private static final String MAP = "{\"model\":\"tiny\",\"stretches\":[{\"start_ms\":0,\"end_ms\":1500,"
+        + "\"vad_p\":0.9,\"p_en\":0.1,\"no_speech_p\":0.02}],\"versions\":{\"faster_whisper\":\"1.2.1\"},"
+        + "\"settings\":{\"compute_type\":\"int8\"},\"cpu_seconds\":12.5,\"wall_seconds\":20.0}";
+    private static final Duration POLL = Duration.ofSeconds(30);
+
+    @Mock
+    private SpeechMapRepository maps;
+
+    @Mock
+    private MediaFileRepository files;
+
+    @Mock
+    private LibraryRoot root;
+
+    @Mock
+    private PlaybackGuard guard;
+
+    @Captor
+    private ArgumentCaptor<SpeechMap> saved;
+
+    private final Logger jobLog = (Logger) LoggerFactory.getLogger(SpeechMapJob.class);
+    private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
+    private final List<FakeChild> children = new ArrayList<>();
+    private final List<List<String>> started = new ArrayList<>();
+    private Instant now = START;
+    private final Clock clock = new Clock() {
+        @Override
+        public ZoneId getZone() {
+            return ZoneId.of("UTC");
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    };
+    private SpeechMapJob job;
+
+    /** A child the test scripts: it ends after a number of full polls, or at once when stopped. */
+    private final class FakeChild implements SpeechMapLauncher.Running {
+        int pollsBeforeEnd;
+        boolean ignoresTerm;
+        boolean interrupts;
+        int exit;
+        String out = MAP;
+        String err = "";
+        boolean outUnreadable;
+        boolean destroyed;
+        boolean killed;
+        boolean closed;
+        final List<Duration> waits = new ArrayList<>();
+
+        @Override
+        public boolean waitFor(Duration limit) throws InterruptedException {
+            waits.add(limit);
+            if (interrupts) {
+                throw new InterruptedException("stop");
+            }
+            if (destroyed && !ignoresTerm) {
+                return true;
+            }
+            if (!destroyed && pollsBeforeEnd == 0) {
+                return true;
+            }
+            pollsBeforeEnd = Math.max(0, pollsBeforeEnd - 1);
+            now = now.plus(limit);
+            return false;
+        }
+
+        @Override
+        public int exitValue() {
+            return exit;
+        }
+
+        @Override
+        public String stdout() throws IOException {
+            if (outUnreadable) {
+                throw new IOException("gone");
+            }
+            return out;
+        }
+
+        @Override
+        public String stderrTail() {
+            return err;
+        }
+
+        @Override
+        public void destroy() {
+            destroyed = true;
+        }
+
+        @Override
+        public void destroyForcibly() {
+            killed = true;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    private FakeChild child() {
+        FakeChild child = new FakeChild();
+        children.add(child);
+        return child;
+    }
+
+    @BeforeEach
+    void setUp() throws IOException {
+        SpeechMapLauncher fake = command -> {
+            started.add(command);
+            return children.get(started.size() - 1);
+        };
+        job = new SpeechMapJob(maps, files, root, guard, fake, clock, "/py", "/speech_map.py", "/models/tiny", POLL,
+            Duration.ofHours(3), Duration.ofSeconds(10));
+        logged.start();
+        jobLog.addAppender(logged);
+    }
+
+    private void resolves(DueFile... dues) {
+        for (DueFile due : dues) {
+            when(root.resolveFile(due.path())).thenReturn(Optional.of(Path.of("/library/" + due.path())));
+        }
+    }
+
+    private void due(DueFile... dues) {
+        when(maps.findDue("tiny")).thenReturn(List.of(dues));
+        resolves(dues);
+    }
+
+    @AfterEach
+    void detachLog() {
+        jobLog.detachAppender(logged);
+    }
+
+    private List<String> messages() {
+        return logged.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    private MediaFile fileOfSize(long size) {
+        MediaFile file = new MediaFile();
+        file.setSizeBytes(size);
+        return file;
+    }
+
+    @Test
+    void filesAreMappedInTheOrderGivenAndEachMapIsStoredWithItsSize() {
+        due(TAKEN, HEAT);
+        when(files.findById(8L)).thenReturn(Optional.of(fileOfSize(2000L)));
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
+        when(maps.findByMediaFileIdAndModel(any(), any())).thenReturn(Optional.empty());
+        child();
+        child();
+
+        job.run();
+
+        assertThat(started).containsExactly(
+            List.of("nice", "-n", "19", "/py", "/speech_map.py", "--media", "/library/Taken.mkv", "--model-dir",
+                "/models/tiny"),
+            List.of("nice", "-n", "19", "/py", "/speech_map.py", "--media", "/library/Heat.mkv", "--model-dir",
+                "/models/tiny"));
+        verify(maps, times(2)).save(saved.capture());
+        SpeechMap taken = saved.getAllValues().get(0);
+        assertThat(taken.getMediaFileId()).isEqualTo(8L);
+        assertThat(taken.getModel()).isEqualTo("tiny");
+        assertThat(taken.getSourceSize()).isEqualTo(2000L);
+        assertThat(taken.getStretches()).isEqualTo(
+            "[{\"start_ms\":0,\"end_ms\":1500,\"vad_p\":0.9,\"p_en\":0.1,\"no_speech_p\":0.02}]");
+        assertThat(taken.getVersions()).isEqualTo("{\"faster_whisper\":\"1.2.1\"}");
+        assertThat(taken.getSettings()).isEqualTo("{\"compute_type\":\"int8\"}");
+        assertThat(taken.getMadeAt()).isEqualTo(START);
+        assertThat(taken.getCpuSeconds()).isEqualTo(12.5);
+        assertThat(taken.getWallSeconds()).isEqualTo(20.0);
+        assertThat(saved.getAllValues().get(1).getMediaFileId()).isEqualTo(7L);
+        assertThat(children).allSatisfy(c -> assertThat(c.closed).isTrue());
+        assertThat(messages()).containsExactly("Speech map of file 8 made in 0 s", "Speech map of file 7 made in 0 s");
+    }
+
+    @Test
+    void aResizedFileHasItsOldRowReplacedNotAddedTo() {
+        SpeechMap old = new SpeechMap();
+        old.setId(99L);
+        old.setSourceSize(500L);
+        due(HEAT);
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.of(old));
+        child();
+
+        job.run();
+
+        verify(maps).save(saved.capture());
+        assertThat(saved.getValue()).isSameAs(old);
+        assertThat(old.getId()).isEqualTo(99L);
+        assertThat(old.getSourceSize()).isEqualTo(1000L);
+    }
+
+    @Test
+    void aMapThatEndsAfterSeveralPollsReportsItsWallTime() {
+        due(HEAT);
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
+        FakeChild slow = child();
+        slow.pollsBeforeEnd = 4;
+
+        job.run();
+
+        assertThat(slow.waits).containsExactly(POLL, POLL, POLL, POLL, POLL);
+        verify(guard, times(5)).check();
+        assertThat(messages()).containsExactly("Speech map of file 7 made in 120 s");
+    }
+
+    @Test
+    void busyBeforeTheStartLeavesTheChildUnstarted() {
+        when(maps.findDue("tiny")).thenReturn(List.of(HEAT));
+        doThrow(new PlaybackGuard.Busy("a film is being transcoded")).when(guard).check();
+
+        job.run();
+
+        assertThat(started).isEmpty();
+        verify(maps).findDue("tiny");
+        verifyNoMoreInteractions(maps);
+        verifyNoInteractions(files);
+        assertThat(messages()).containsExactly("Speech maps wait: a film is being transcoded");
+    }
+
+    @Test
+    void busyWhileTheChildRunsStopsItKeepsNothingAndEndsTheRun() {
+        when(maps.findDue("tiny")).thenReturn(List.of(HEAT, TAKEN));
+        resolves(HEAT);
+        doNothing().doNothing().doThrow(new PlaybackGuard.Busy("a film was played in the last 5 minutes"))
+            .when(guard).check();
+        FakeChild running = child();
+        running.pollsBeforeEnd = 10;
+        running.out = MAP;
+
+        job.run();
+
+        assertThat(started).hasSize(1);
+        assertThat(running.destroyed).isTrue();
+        assertThat(running.killed).isFalse();
+        assertThat(running.waits).containsExactly(POLL, POLL, Duration.ofSeconds(10));
+        assertThat(running.closed).isTrue();
+        verify(maps).findDue("tiny");
+        verifyNoMoreInteractions(maps);
+        verifyNoInteractions(files);
+        assertThat(messages()).containsExactly("Speech maps wait: a film was played in the last 5 minutes");
+    }
+
+    @Test
+    void aChildThatIgnoresTheRequestToStopIsKilledAfterTenSeconds() {
+        due(HEAT);
+        doNothing().doThrow(new PlaybackGuard.Busy("busy")).when(guard).check();
+        FakeChild stubborn = child();
+        stubborn.pollsBeforeEnd = 10;
+        stubborn.ignoresTerm = true;
+
+        job.run();
+
+        assertThat(stubborn.destroyed).isTrue();
+        assertThat(stubborn.killed).isTrue();
+        assertThat(stubborn.closed).isTrue();
+        verifyNoMoreInteractions(maps);
+    }
+
+    @Test
+    void aChildThatRunsForThreeHoursIsKilledAndItsFileLeftAloneForSixHours() {
+        due(HEAT);
+        FakeChild forever = child();
+        forever.pollsBeforeEnd = Integer.MAX_VALUE;
+        forever.ignoresTerm = true;
+
+        job.run();
+
+        assertThat(forever.waits).hasSize(360 + 1);
+        assertThat(forever.destroyed).isTrue();
+        assertThat(forever.killed).isTrue();
+        assertThat(messages()).containsExactly(
+            "Could not make the speech map of file 7: the map maker ran longer than 3 hours and was stopped");
+        verify(maps).findDue("tiny");
+        verifyNoMoreInteractions(maps);
+
+        job.run();
+        assertThat(started).hasSize(1);
+
+        now = now.plus(Duration.ofHours(6));
+        FakeChild again = child();
+        again.pollsBeforeEnd = 0;
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
+        job.run();
+        assertThat(started).hasSize(2);
+        verify(maps).save(saved.capture());
+        assertThat(saved.getValue().getMediaFileId()).isEqualTo(7L);
+    }
+
+    @Test
+    void aFailedFileThatChangedSizeIsTriedAgainAtOnce() {
+        when(maps.findDue("tiny")).thenReturn(List.of(HEAT), List.of(new DueFile(7L, "Heat.mkv", 1500L)));
+        resolves(HEAT);
+        FakeChild bad = child();
+        bad.exit = 1;
+        FakeChild good = child();
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1500L)));
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
+
+        job.run();
+        job.run();
+
+        assertThat(started).hasSize(2);
+        assertThat(good.closed).isTrue();
+        verify(maps).save(saved.capture());
+        assertThat(saved.getValue().getSourceSize()).isEqualTo(1500L);
+    }
+
+    @Test
+    void aNonZeroExitStoresNothingAndLogsTheEndOfStandardError() {
+        due(HEAT, TAKEN);
+        FakeChild bad = child();
+        bad.exit = 2;
+        bad.err = "Traceback: no audio stream";
+        FakeChild good = child();
+        when(files.findById(8L)).thenReturn(Optional.of(fileOfSize(2000L)));
+        when(maps.findByMediaFileIdAndModel(8L, "tiny")).thenReturn(Optional.empty());
+
+        job.run();
+
+        assertThat(messages().get(0)).isEqualTo(
+            "Could not make the speech map of file 7: the map maker exited with 2: Traceback: no audio stream");
+        verify(maps).save(saved.capture());
+        assertThat(saved.getValue().getMediaFileId()).isEqualTo(8L);
+        assertThat(good.closed).isTrue();
+        assertThat(bad.closed).isTrue();
+    }
+
+    @Test
+    void outputThatIsNotAGoodMapStoresNothing() {
+        due(HEAT);
+        FakeChild garbage = child();
+        garbage.out = "not json";
+
+        job.run();
+
+        assertThat(messages()).containsExactly("Could not make the speech map of file 7: the output is not JSON");
+        verify(maps).findDue("tiny");
+        verifyNoMoreInteractions(maps);
+    }
+
+    @Test
+    void outputThatCannotBeReadStoresNothing() {
+        due(HEAT);
+        FakeChild unreadable = child();
+        unreadable.outUnreadable = true;
+
+        job.run();
+
+        assertThat(messages()).containsExactly(
+            "Could not make the speech map of file 7: the map maker's output could not be read: gone");
+        verifyNoMoreInteractions(maps);
+    }
+
+    @Test
+    void aFileThatChangedSizeWhileMappedGetsNoMap() {
+        due(HEAT);
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1001L)));
+        child();
+
+        job.run();
+
+        assertThat(messages()).containsExactly(
+            "Speech map of file 7 not stored: the file changed or went while it was mapped");
+        verify(maps).findDue("tiny");
+        verifyNoMoreInteractions(maps);
+    }
+
+    @Test
+    void aFileDeletedWhileMappedGetsNoMap() {
+        due(HEAT);
+        when(files.findById(7L)).thenReturn(Optional.empty());
+        child();
+
+        job.run();
+
+        verify(maps).findDue("tiny");
+        verifyNoMoreInteractions(maps);
+    }
+
+    @Test
+    void aFileThatCannotBeFoundOnDiskFailsWithoutStartingAChild() {
+        when(maps.findDue("tiny")).thenReturn(List.of(new DueFile(9L, "Gone.mkv", 5L)));
+        when(root.resolveFile("Gone.mkv")).thenReturn(Optional.empty());
+
+        job.run();
+
+        assertThat(started).isEmpty();
+        assertThat(messages()).containsExactly(
+            "Could not make the speech map of file 9: the film file cannot be found");
+    }
+
+    @Test
+    void aChildThatCannotBeStartedFailsTheFile() {
+        due(HEAT);
+        SpeechMapLauncher broken = command -> {
+            throw new IOException("no such program");
+        };
+        SpeechMapJob brokenJob = new SpeechMapJob(maps, files, root, guard, broken, clock, "/py", "/s", "/m", POLL,
+            Duration.ofHours(3), Duration.ofSeconds(10));
+
+        brokenJob.run();
+
+        assertThat(messages()).containsExactly(
+            "Could not make the speech map of file 7: the map maker could not be started: no such program");
+    }
+
+    @Test
+    void aStoppedThreadKillsTheChildAndEndsTheRunAsABusyOne() {
+        due(HEAT);
+        FakeChild stopped = child();
+        stopped.interrupts = true;
+
+        job.run();
+
+        assertThat(stopped.killed).isTrue();
+        assertThat(stopped.closed).isTrue();
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(messages()).containsExactly("Speech maps wait: the run was interrupted");
+    }
+
+    @Test
+    void aRunThatStartsWhileAnotherIsGoingDoesNothing() {
+        due(HEAT);
+        FakeChild only = child();
+        only.pollsBeforeEnd = 1;
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
+        doNothing().doAnswer(invocation -> {
+            job.run();
+            return null;
+        }).when(guard).check();
+
+        job.run();
+
+        verify(maps).findDue("tiny");
+        assertThat(started).hasSize(1);
+    }
+
+    @Test
+    void aRunThatCannotListItsFilesLogsAnErrorAndCanRunAgain() {
+        when(maps.findDue("tiny")).thenThrow(new IllegalStateException("database down")).thenReturn(List.of());
+
+        job.run();
+        job.run();
+
+        assertThat(logged.list.get(0).getFormattedMessage()).isEqualTo("Speech map run failed");
+        assertThat(logged.list).hasSize(1);
+        verify(maps, times(2)).findDue("tiny");
+    }
+
+    @Test
+    void aRealChildThatWritesALotAndAMapIsReadWithoutBlocking(@TempDir Path dir) throws IOException {
+        Path maker = script(dir, "maker.sh", "head -c 3000000 /dev/zero >&2\n"
+            + "printf '{\"model\":\"tiny\",\"stretches\":[{\"start_ms\":1,\"end_ms\":2}]}'\n");
+        due(HEAT);
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
+        SpeechMapJob real = new SpeechMapJob(maps, files, root, guard, advancing(Duration.ofHours(1)),
+            clock, maker.toString(), "unused", "/m", Duration.ofSeconds(5), Duration.ofHours(10),
+            Duration.ofSeconds(5));
+
+        real.run();
+
+        verify(maps).save(saved.capture());
+        assertThat(saved.getValue().getStretches()).isEqualTo("[{\"start_ms\":1,\"end_ms\":2}]");
+    }
+
+    @Test
+    void aRealChildThatRunsTooLongIsKilledAndNothingIsStored(@TempDir Path dir) throws IOException {
+        Path maker = script(dir, "slow.sh", "exec sleep 60\n");
+        due(HEAT);
+        SpeechMapJob real = new SpeechMapJob(maps, files, root, guard, advancing(Duration.ofHours(1)),
+            clock, maker.toString(), "unused", "/m", Duration.ofMillis(50), Duration.ofHours(3),
+            Duration.ofSeconds(5));
+
+        real.run();
+
+        assertThat(messages()).containsExactly(
+            "Could not make the speech map of file 7: the map maker ran longer than 3 hours and was stopped");
+        verify(maps).findDue("tiny");
+        verifyNoMoreInteractions(maps);
+    }
+
+    /** The real launcher whose children's waits also move the test clock on, so no real clock is read. */
+    private SpeechMapLauncher advancing(Duration step) {
+        SpeechMapLauncher real = new ProcessSpeechMapLauncher();
+        return command -> {
+            SpeechMapLauncher.Running child = real.start(command);
+            return new SpeechMapLauncher.Running() {
+                @Override
+                public boolean waitFor(Duration limit) throws InterruptedException {
+                    boolean ended = child.waitFor(limit);
+                    if (!ended) {
+                        now = now.plus(step);
+                    }
+                    return ended;
+                }
+
+                @Override
+                public int exitValue() {
+                    return child.exitValue();
+                }
+
+                @Override
+                public String stdout() throws IOException {
+                    return child.stdout();
+                }
+
+                @Override
+                public String stderrTail() throws IOException {
+                    return child.stderrTail();
+                }
+
+                @Override
+                public void destroy() {
+                    child.destroy();
+                }
+
+                @Override
+                public void destroyForcibly() {
+                    child.destroyForcibly();
+                }
+
+                @Override
+                public void close() {
+                    child.close();
+                }
+            };
+        };
+    }
+
+    private static Path script(Path dir, String name, String body) throws IOException {
+        Path file = dir.resolve(name);
+        Files.writeString(file, "#!/bin/sh\n" + body);
+        assertThat(file.toFile().setExecutable(true)).isTrue();
+        return file;
+    }
+}
