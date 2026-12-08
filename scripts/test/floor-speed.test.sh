@@ -161,7 +161,16 @@ case "$1" in
         # sh -c SCRIPT sh PID: the in-container kill
         case "$3" in
             'kill -9'*) : >"$S/killed9" ;;
-            *) : >"$S/killed" ;;
+            *)
+                if [ -n "${FS_STUB_KILL_GATE:-}" ]; then
+                    gate=0
+                    while [ ! -e "$S/kill-go" ] && [ "$gate" -lt 500 ]; do
+                        sleep 0.01
+                        gate=$((gate + 1))
+                    done
+                fi
+                : >"$S/killed"
+                ;;
         esac
         ;;
 esac
@@ -183,7 +192,7 @@ new_world() {
     export FS_STUB="${W}/stub" FS_DATA="${W}/data" FS_SCHED="${W}/sched" FS_TIMES="${KIT}/times"
     export FLOOR_SPEED_DATA="${W}/data" FLOOR_SPEED_CLOCK="${BIN}/clock" FLOOR_SPEED_POLL=0.02
     export FLOOR_SPEED_TAINT_POLLS=1 FLOOR_SPEED_STOP_SLEEP=0.02 FLOOR_SPEED_STOP_TICKS=100
-    unset FS_STUB_FREE_KB FS_STUB_IGNORE_TERM FS_STUB_IGNORE_9 FS_STUB_LINGER FS_STUB_MKDIR_NOOP FS_STUB_PID_GATE
+    unset FS_STUB_FREE_KB FS_STUB_IGNORE_TERM FS_STUB_IGNORE_9 FS_STUB_LINGER FS_STUB_MKDIR_NOOP FS_STUB_PID_GATE FS_STUB_KILL_GATE
     PATH="${BIN}:${ORIGINAL_PATH}"
     export PATH
 }
@@ -500,21 +509,17 @@ stop_signal_case() {
     add_run F1-today-seek50 seek 240p 2 720p 240p
     schedule F1-c-seek50 "1 seg 720p 2" "1 seg 352p 2" "2 seg 720p 3" "2 seg 352p 3"
     schedule F1-today-seek50 "1 seg 720p 2" "1 seg 240p 2" "2 seg 720p 3" "2 seg 240p 3"
-    export FS_STUB_LINGER=15
+    export FS_STUB_LINGER=15 FS_STUB_KILL_GATE=1
     set -m
     "$RUN_BASH" "$RUN_SH" "${KIT}/plans.json" >"${W}/out.txt" 2>&1 &
     pid=$!
     set +m
     BG_PIDS="${BG_PIDS} ${pid}"
     if wait_for_line '^exec|cinefilm|sh|-c|kill "'; then
-        # The handler kills again: a second kill line. Under load the first INT can arrive too early to be handled, so it is
-        # sent again (a signal that comes while the handler runs is ignored by design).
-        sends=0
-        while [ "$sends" -lt 5 ] && [ "$(grep -c '^exec|cinefilm|sh|-c|kill "' "$(CALLS)")" -lt 2 ]; do
-            kill -INT "$pid" 2>/dev/null
-            sends=$((sends + 1))
-            sleep 0.2
-        done
+        # The first kill blocks in the stub (FS_STUB_KILL_GATE) while the one INT is sent; when the kill returns, bash runs the
+        # trap, so the single INT is handled inside the first stop.
+        kill -INT "$pid"
+        : >"${FS_STUB}/kill-go"
     fi
     ticks=0
     while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 400 ]; do
@@ -529,7 +534,7 @@ stop_signal_case() {
     fi
     wait "$pid" 2>/dev/null
     rc=$?
-    unset FS_STUB_LINGER
+    unset FS_STUB_LINGER FS_STUB_KILL_GATE
     if [ "$rc" -ne 1 ] || [ "$(events)" != "M L K K R" ]; then
         sed 's/^/    out: /' "${W}/out.txt"
         sed '/^top/d; s/^/    call: /' "$(CALLS)" | head -20
