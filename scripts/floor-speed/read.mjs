@@ -3,11 +3,14 @@
 // prints each run's speed and the gate's verdict. `plans.json` comes from the kit's command printer, `times/` from
 // the run script. times/<run>/ holds (times are seconds on one clock, with a fraction):
 //   launch    the time the run's ffmpeg was launched (one number)
-//   exit      the time it exited (one number; a seek run is stopped, so it may have none)
+//   exit      `<time> <exit code>`: when ffmpeg ended and the code it ended with (a seek run that the kit stops is
+//             killed, so its code is not 0 and is ignored; it may have no exit file at all)
 //   tainted   present (any content) when a foreign ffmpeg or ffprobe ran during the run
 //   segments  one line per segment file seen, `<rung id> <segment number> <time it appeared>`; the floor rung's on a
 //             whole-film run, every rung's on a seek run
-// A segment is finished when the next one appears (as SessionManager decides it); the last at the process's exit.
+// A segment is finished when the next one appears (as SessionManager decides it); the last at the process's exit. A
+// whole-film run counts only with exit code 0 and every segment of its floor rung; a seek run that ends at its exit
+// (it starts in the last segment) only with exit code 0 and that segment on every rung. Otherwise it is incomplete.
 // Never from -progress. A tainted run is shown as such and gets no verdict.
 // Exit code: 0 the gate passes, 1 it fails, 3 it cannot be decided (a run is tainted, missing or incomplete), 2 a bad
 // argument or an unreadable plans.json.
@@ -29,6 +32,14 @@ const number = (text, what) => {
   if (text.trim() === '' || !Number.isFinite(value)) throw new Error(`${what} is not a number: ${JSON.stringify(text.trim().slice(0, 40))}`);
   return value;
 };
+
+// `<time> <exit code>` from the exit file, or nulls when there is none.
+function parseExit(text) {
+  if (text === null) return { exit: null, exitCode: null };
+  const [time, code, ...extra] = text.trim().split(/\s+/);
+  if (code === undefined || extra.length > 0) throw new Error(`exit is not "<time> <exit code>": ${JSON.stringify(text.trim().slice(0, 40))}`);
+  return { exit: number(time, 'exit'), exitCode: number(code, 'exit code') };
+}
 
 /**
  * Reads one run's folder under `timesDir`. Returns null when the run has no folder; otherwise
@@ -52,7 +63,7 @@ export function loadTimes(timesDir, run) {
     }
     return {
       launch: launch === null ? null : number(launch, 'launch'),
-      exit: exit === null ? null : number(exit, 'exit'),
+      ...parseExit(exit),
       tainted: existsSync(join(dir, 'tainted')),
       segments,
     };
@@ -73,6 +84,7 @@ const segmentEnds = (film) => film.cuts.map((_, n) => (n + 1 < film.cuts.length 
 export function wholeSpeed(film, run, times) {
   if (times.launch === null) return { incomplete: 'no launch time' };
   if (times.exit === null) return { incomplete: 'no exit time' };
+  if (times.exitCode !== 0) return { incomplete: `ffmpeg failed (exit code ${times.exitCode})` };
   const appeared = times.segments.get(run.floorRung) ?? new Map();
   const ends = segmentEnds(film);
   for (let n = 0; n < ends.length; n++) {
@@ -98,7 +110,12 @@ export function wholeSpeed(film, run, times) {
 export function firstSegment(film, run, times) {
   if (times.launch === null) return { incomplete: 'no launch time' };
   if (run.startSegment + 1 >= film.cuts.length) {
-    return times.exit === null ? { incomplete: 'no exit time' } : { seconds: times.exit - times.launch };
+    if (times.exit === null) return { incomplete: 'no exit time' };
+    if (times.exitCode !== 0) return { incomplete: `ffmpeg failed (exit code ${times.exitCode})` };
+    for (const rung of run.rungs) {
+      if (!times.segments.get(rung)?.has(run.startSegment)) return { incomplete: `segment ${run.startSegment} of ${rung} never appeared` };
+    }
+    return { seconds: times.exit - times.launch };
   }
   let last = -Infinity;
   for (const rung of run.rungs) {

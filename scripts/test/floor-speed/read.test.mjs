@@ -18,7 +18,7 @@ const run = (more = {}) => ({
   rungs: ['original', '352p'], startSegment: 0, ...more,
 });
 const segs = (rung, pairs) => new Map([[rung, new Map(pairs)]]);
-const times = (launch, appearances, exit) => ({ launch, exit, tainted: false, segments: segs('352p', appearances.map((t, n) => [n, t])) });
+const times = (launch, appearances, exit, exitCode = 0) => ({ launch, exit, exitCode: exit === null ? null : exitCode, tainted: false, segments: segs('352p', appearances.map((t, n) => [n, t])) });
 
 describe('wholeSpeed', () => {
   test('a segment finishes when the next one appears and the last at exit: mean and slowest window', () => {
@@ -63,6 +63,12 @@ describe('wholeSpeed', () => {
     assert.equal(result.mean, 236 / 80);
   });
 
+  test('a run ffmpeg aborted is not a measurement: a non-zero exit code, or no segments in a moment', () => {
+    assert.deepEqual(wholeSpeed(FILM, run(), times(1, [1, 2, 3, 4, 5], 6, 1)), { incomplete: 'ffmpeg failed (exit code 1)' });
+    assert.deepEqual(wholeSpeed(FILM, run(), times(10, [], 10.1)), { incomplete: 'segment 0 of 352p never appeared' });
+    assert.deepEqual(wholeSpeed(FILM, run(), times(1, [1, 2, 3, 4], 6)), { incomplete: 'segment 4 of 352p never appeared' });
+  });
+
   test('says what is missing: launch, exit, or a segment', () => {
     assert.deepEqual(wholeSpeed(FILM, run(), { ...times(1, [1, 2, 3, 4, 5], 6), launch: null }), { incomplete: 'no launch time' });
     assert.deepEqual(wholeSpeed(FILM, run(), times(1, [1, 2, 3, 4, 5], null)), { incomplete: 'no exit time' });
@@ -73,8 +79,8 @@ describe('wholeSpeed', () => {
 
 describe('firstSegment', () => {
   const seek = (more = {}) => run({ run: 'F1-c-seek50', kind: 'seek', seekPercent: 50, startSegment: 2, rungs: ['original', '352p'], ...more });
-  const both = (a, b, launch = 103, exit = null) => ({
-    launch, exit, tainted: false,
+  const both = (a, b, launch = 103, exit = null, exitCode = 0) => ({
+    launch, exit, exitCode: exit === null ? null : exitCode, tainted: false,
     segments: new Map([['original', new Map([[3, a]])], ['352p', new Map([[3, b]])]]),
   });
 
@@ -82,16 +88,25 @@ describe('firstSegment', () => {
     assert.deepEqual(firstSegment(FILM, seek(), both(103.2, 104.55)), { seconds: 104.55 - 103 });
   });
 
-  test('a run that starts at the last segment ends at its exit', () => {
+  test('a run that starts at the last segment ends at its exit, with code 0 and its segment on every rung', () => {
     const last = seek({ startSegment: 4 });
+    const at = (code, rungs = ['original', '352p']) => ({
+      launch: 10, exit: 12.5, exitCode: code, tainted: false, segments: new Map(rungs.map((rung) => [rung, new Map([[4, 11]])])),
+    });
 
-    assert.deepEqual(firstSegment(FILM, last, both(0, 0, 10, 12.5)), { seconds: 2.5 });
+    assert.deepEqual(firstSegment(FILM, last, at(0)), { seconds: 2.5 });
     assert.deepEqual(firstSegment(FILM, last, both(0, 0, 10, null)), { incomplete: 'no exit time' });
+    assert.deepEqual(firstSegment(FILM, last, at(1)), { incomplete: 'ffmpeg failed (exit code 1)' });
+    assert.deepEqual(firstSegment(FILM, last, at(0, ['original'])), { incomplete: 'segment 4 of 352p never appeared' });
+  });
+
+  test('a seek run that the kit stopped is killed, so its exit code is ignored', () => {
+    assert.deepEqual(firstSegment(FILM, seek(), both(103.2, 104.55, 103, 105, 137)), { seconds: 104.55 - 103 });
   });
 
   test('says what is missing: launch, or a rung with no second segment', () => {
     assert.deepEqual(firstSegment(FILM, seek(), { ...both(1, 2), launch: null }), { incomplete: 'no launch time' });
-    assert.deepEqual(firstSegment(FILM, seek(), { launch: 1, exit: null, tainted: false, segments: segs('original', [[3, 2]]) }), {
+    assert.deepEqual(firstSegment(FILM, seek(), { launch: 1, exit: null, exitCode: null, tainted: false, segments: segs('original', [[3, 2]]) }), {
       incomplete: 'segment 3 of 352p never appeared',
     });
   });
@@ -105,14 +120,14 @@ describe('loadTimes', () => {
   };
 
   test('reads launch, exit, segments and the tainted flag; a run with no folder is null', () => {
-    write('ok', { launch: '100.5\n', exit: '180.25\n', segments: '352p 0 100.75\n352p 1 110.5\noriginal 0 100.5\n' });
+    write('ok', { launch: '100.5\n', exit: '180.25 0\n', segments: '352p 0 100.75\n352p 1 110.5\noriginal 0 100.5\n' });
     write('foreign', { launch: '1', tainted: '' });
 
     assert.deepEqual(loadTimes(dir, 'ok'), {
-      launch: 100.5, exit: 180.25, tainted: false,
+      launch: 100.5, exit: 180.25, exitCode: 0, tainted: false,
       segments: new Map([['352p', new Map([[0, 100.75], [1, 110.5]])], ['original', new Map([[0, 100.5]])]]),
     });
-    assert.deepEqual(loadTimes(dir, 'foreign'), { launch: 1, exit: null, tainted: true, segments: new Map() });
+    assert.deepEqual(loadTimes(dir, 'foreign'), { launch: 1, exit: null, exitCode: null, tainted: true, segments: new Map() });
     assert.equal(loadTimes(dir, 'nothing'), null);
   });
 
@@ -121,11 +136,13 @@ describe('loadTimes', () => {
     write('bad-line', { segments: '352p 0\n' });
     write('bad-extra', { segments: '352p 0 1 2\n' });
     write('empty-exit', { exit: '  \n' });
+    write('no-code', { exit: '180.25\n' });
 
     assert.match(loadTimes(dir, 'bad-launch').error, /launch is not a number/);
     assert.match(loadTimes(dir, 'bad-line').error, /segments line/);
     assert.match(loadTimes(dir, 'bad-extra').error, /segments line/);
-    assert.match(loadTimes(dir, 'empty-exit').error, /exit is not a number/);
+    assert.match(loadTimes(dir, 'empty-exit').error, /exit is not "<time> <exit code>"/);
+    assert.match(loadTimes(dir, 'no-code').error, /exit is not "<time> <exit code>"/);
   });
 });
 
@@ -294,7 +311,7 @@ describe('format and main', () => {
   const writeRun = (dir, name, { launch, exit, segments, tainted = false }) => {
     mkdirSync(join(dir, name), { recursive: true });
     writeFileSync(join(dir, name, 'launch'), `${launch}\n`);
-    if (exit !== null) writeFileSync(join(dir, name, 'exit'), `${exit}\n`);
+    if (exit !== null) writeFileSync(join(dir, name, 'exit'), `${exit} 0\n`);
     writeFileSync(join(dir, name, 'segments'), segments.map((s) => s.join(' ')).join('\n'));
     if (tainted) writeFileSync(join(dir, name, 'tainted'), '');
   };
