@@ -14,6 +14,8 @@ export const END_DEPTH_MARGIN_S = 30;
 export const HORIZON_PAST_S = 900;
 
 const EPS = 1e-9;
+/** Two test points this close in time are the same instant (a path is read at a point's time plus this). */
+export const TIME_EPS_S = 1e-6;
 
 /** Wall seconds one fragment of `rung` takes on a link of `{ waitS, kbps }`: `W + δ × r / B`; infinite when dead. */
 export const fragmentWallS = ({ waitS, kbps }, { deltaS, rateKbps }) =>
@@ -363,7 +365,7 @@ export function evaluateRung({
   const endS = endOverrideS ?? endReserveS({ depthS: depth.at(0), horizonS, filmLeftS });
   const candidate = isCandidate({ depthS: depth.at(0), kS });
   const points = sim.points.map((pt) => {
-    const keepS = keepAt({ mS: path.at(pt.tS), wS, kS, filmLeftS, tS: pt.tS });
+    const keepS = keepAt({ mS: path.at(pt.tS + TIME_EPS_S), wS, kS, filmLeftS, tS: pt.tS });
     const needS = pt.final && !floor ? Math.max(keepS, endS) : keepS;
     return {
       tS: pt.tS,

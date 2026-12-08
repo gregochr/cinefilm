@@ -526,4 +526,28 @@ describe('evaluateRung: the options', () => {
       expect(s.points.at(-1).pS).toBe(480);
     });
   });
+
+  // The lowest path dips at 10 + `dipS`; the candidate's landing is at 10 (its keep there is read from that path).
+  const keepAtTen = (dipS) =>
+    evaluateRung({
+      rung: F,
+      depth: depthPlan(F),
+      supply: FLAT(2000),
+      estimate: { waitS: 0, kbps: 2000 },
+      lowest: { rung: F },
+      lowSim: { points: [{ tS: 10 + dipS, pS: 20 }] },
+      hS: 300,
+      keepFromHS: 300,
+      kS: 100,
+      filmLeftS: 100000,
+      horizonS: 20,
+    }).points.find((pt) => pt.tS === 10).keepS;
+
+  it('reads the lowest path within rounding noise of a step, not the step before', () => {
+    near(keepAtTen(1e-10), 20 - fragmentWallS({ waitS: 0, kbps: 2000 }, F)); // M 20 less w 2, not K 100
+  });
+
+  it('but not a real later dip: 0.0001 s after the point the keep stays K', () => {
+    expect(keepAtTen(1e-4)).toBe(100);
+  });
 });
