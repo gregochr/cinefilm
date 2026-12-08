@@ -211,7 +211,8 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      from a rung feasible on the plain test; the lowest rung alone carries no mark. The lower rung ends when u alone
      passes the floor test: the search then returns u alone (f = 0, `floorTest` true, the floor test's evaluation).
    - A pair change goes to the new lower rung: at once on a fall, after the b-run on a rise. A cut b-run drops a
-     waiting rise (the higher rung failed; the search asks again) and keeps the old pair. The pair comes from the
+     waiting rise (the higher rung failed) and keeps the old pair; the mix remembers the dropped plan (its rungs and
+     f) and refuses it until the search gives a different one (other rungs, or another f). A fall is always taken. The pair comes from the
      search's plan with its own f (`{ a, b, f }`); the mix judges the pair in force at its own f, and needs one.
    - An a-run ends when its film reaches `MIN_RUN_S × (1 − f)/f`; after a cut, the a-run lasts `x × (1 − f)/f`, x the b
      film the cut run played. The mix judges "b for x, then a" on the same supply and `w` as the search judges the

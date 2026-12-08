@@ -29,6 +29,7 @@ export const aRunS = (f, bFilmS = MIN_RUN_S) => (bFilmS * (1 - f)) / f;
 /** The state before the first fragment: in an a-run already complete, so b starts at the first feasible fragment. */
 export const initialMix = () => ({
   pair: null,
+  dropped: null,
   phase: 'a',
   runS: Infinity,
   pending: null,
@@ -43,32 +44,52 @@ const comparePairs = (next, current) =>
   next.a.rateKbps - current.a.rateKbps || next.b.rateKbps - current.b.rateKbps;
 
 const samePair = (x, y) => x.a.id === y.a.id && x.b.id === y.b.id;
+const keyOf = (pair) => ({ aId: pair.a.id, bId: pair.b.id, f: pair.f });
+const sameKey = (key, pair) => key.aId === pair.a.id && key.bId === pair.b.id && key.f === pair.f;
 
 // An a-run ends when its film reaches its length, at the first fragment boundary at or after it.
 const aRunDone = (state, f) => state.runS + EPS >= aRunS(f, state.bPlayedS);
 
 /**
  * Settle which pair is in force (decision 6): a fall goes to the new lower rung at once; a rise waits for a b-run in
- * progress to end, and during an a-run goes to the new lower rung first too, with a fresh a-run.
+ * progress to end, and during an a-run goes to the new lower rung first too, with a fresh a-run. A rise a cut
+ * dropped is refused until the search's plan changes.
  */
 function adoptPair(state, wanted) {
-  if (!state.pair) return { ...state, pair: wanted, pending: null };
+  if (!state.pair) return { ...state, pair: wanted, pending: null, dropped: null };
+  // A plan a cut dropped stays dropped until the search gives a different one (other rungs, or another share).
+  const isDropped = Boolean(state.dropped) && sameKey(state.dropped, wanted);
+  const settled = { ...state, dropped: isDropped ? state.dropped : null };
   // The same pair again: its share f is the search's latest, so the pair in force is the one just given.
-  if (samePair(state.pair, wanted)) return { ...state, pair: wanted, pending: null };
+  if (samePair(state.pair, wanted)) return { ...settled, pair: wanted, pending: null };
   if (comparePairs(wanted, state.pair) < 0) {
-    return { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
+    return { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S, dropped: null };
   }
+  if (isDropped) return { ...settled, pending: null };
   return state.phase === 'b'
-    ? { ...state, pending: wanted }
-    : { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
+    ? { ...settled, pending: wanted }
+    : { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S, dropped: null };
 }
 
 // A completed b-run hands over to a waiting rise, with a fresh start. A cut drops it: the higher rung failed, so the
-// rise it waited on is stale and the search asks again; the old pair stays, its a-run sized by the film played.
-const endBRun = (state, cut) =>
-  cut || !state.pending
-    ? { ...state, phase: 'a', runS: 0, pending: null, bPlayedS: state.runS }
-    : { pair: state.pending, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
+// rise it waited on is stale; it is remembered as dropped and not taken until the search's plan changes. The old pair
+// stays, its a-run sized by the film played.
+const endBRun = (state, cut) => {
+  if (cut) {
+    const dropped = state.pending ? keyOf(state.pending) : state.dropped;
+    return { ...state, phase: 'a', runS: 0, pending: null, bPlayedS: state.runS, dropped };
+  }
+  return state.pending
+    ? {
+        pair: state.pending,
+        phase: 'a',
+        runS: 0,
+        pending: null,
+        bPlayedS: MIN_RUN_S,
+        dropped: null,
+      }
+    : { ...state, phase: 'a', runS: 0, bPlayedS: MIN_RUN_S };
+};
 
 /**
  * The rung for the next fragment. `pair` is the search's plan `{ a, b, f, floor }` (rungs `{ id, deltaS, rateKbps }`,
