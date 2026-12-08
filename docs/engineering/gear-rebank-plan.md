@@ -288,7 +288,7 @@ nothing in flight, h = 480 (a top-up has just landed; lastStart 476). In hand: [
 stretch, about 128 after it: under K 180. **Infeasible: no
 re-bank.** Without it the gear keeps 480 at the stretch and leaves it with about 250.
 
-**C. Hotel, 720p, a pair.** 720p at 2,840 kbit/s, D 256, so E° 226; K 90; link 6 Mbit/s. The gear has just risen
+**C. Hotel, 720p, a pair** (with `aboveBaseAllowed` true; false, the default, refuses it `'above480'`). 720p at 2,840 kbit/s, D 256, so E° 226; K 90; link 6 Mbit/s. The gear has just risen
 from 480p to the plan (720p, 1080p) with f about 0.5, h = 478, all of it 480p; c\* = 720p. hls.js is idle: 478 is past
 both levels' depth (720p's 256, 1080p's 130), so nothing has been asked for in the 30 s since the rise. x = 228,
 h′ = 228, U = F = 250; lastStart 474, and 228 < 474 + 4 − 120, so a restart. On the cautious 4,800 kbit/s,
@@ -489,10 +489,11 @@ re-measured, and split if need be, in "R2 design and review".
 - **R4, the chart and the analysis** (the gear's step, `curveStep.js`, `analyse.mjs`): `rebank`, `rebankCutS`,
   `rebankLowS`, `rebankFlushS`, `rebankNo`, `rebankAtMs`, `rebankAllFetched`; the per-re-bank listing. After R2b2
   and G5c. About 385–440.
-- **R5, the flip** (`rebankRule` default `'gear'`; "replaced by" lines in `patch-rebank-plan.md` and
+- **R5, the flip** (`rebankRule` default `'gear'`, and the `aboveBaseAllowed` default true only if the proof's
+  `jitter:6000:0.3` hotel line passed with a taken above-480p re-bank; "replaced by" lines in `patch-rebank-plan.md` and
   `step-up-bank-plan.md`). After the proof and the owner's yes. 50–150.
 - **The proof** after R4 and G4c: both builds (`rebankRule 'off'` and R5's default) on the three journeys, home, two
-  hotels (`jitter:3000:0.5`, `jitter:6000:0.3`, G5c's seed), and each journey with its map less its longest stretch.
+  hotels (`jitter:3000:0.5`, `jitter:6000:0.3`, G5c's seed; only these two runs set `aboveBaseAllowed` true), and each journey with its map less its longest stretch.
 - **The deletions, after R5 and question 2, serially:** X1a (the old re-bank's conditions on today's rules, ~500) →
   X1b (the old re-bank in the engine, ~960) → X1c (`rebank.js`, the rest, ~470) → X2a (the 480p hold, ~450) → X2b
   (the floor hold, ~970) → X3 (the step gate and the champagne ceiling but `champagneBase`, ~1,190) → X4a (the curve's
@@ -533,6 +534,8 @@ re-measured, and split if need be, in "R2 design and review".
       during `WAITING_LEVEL`, a flush racing a back-buffer flush, a 503 during a restart (since #357 no pinned rung).
 
 **The rest of the engine (R2b2, R2a)**
+- [ ] `aboveBaseAllowed` reaches `rebankChoice` from an engine default that R5 can flip (false until then), and the
+      rig can set it for one run (the mechanism, an engine option `drive.mjs` passes, named in R2 design).
 - [ ] `REBANK_GAP_S` after every ending but a seek (done, cut, failed flush, reconnect, rebuild, the net); the time in
       the playback-scoped memory, **written on destroy** with a re-bank under way, reset on Play again or a change of
       edition or pinned quality, kept on a network change.
@@ -635,7 +638,8 @@ lines when they add at most 200; 4: above 480p only if the `jitter:6000:0.3` hot
    train the re-bank may fire rarely: hls.js is full there only after the plan has been 480p alone long enough to fill
    480 s, and the gear settles a train mix at about 250–300 s. G0 runs R1's decision offline over the gearing proof's
    three journeys and adds up the low seconds it would have replaced, end-of-film re-banks apart; the figure is read
-   as an upper bound with a 20% margin (under 4 minutes no-go, 4 to 5 to you, 5 or more a go). Under the threshold the engine is not designed and the plan comes back to you. **Recommended:
+   as an upper bound with a 20% margin (under 4 minutes no-go, 4 to 5 to you, 5 or more a go). Under 4 minutes the
+   engine is not designed and the plan comes back to you. **Recommended:
    5 minutes over the three journeys**; less is under one example-A re-bank (100 s) per journey, too little to justify
    five engine, record and chart PRs of at least about 1,900 changed lines by their floors (R2b1 likely more), a proof
    and a flip.
