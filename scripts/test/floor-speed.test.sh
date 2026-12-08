@@ -191,7 +191,7 @@ new_world() {
     KIT="${W}/kit"
     export FS_STUB="${W}/stub" FS_DATA="${W}/data" FS_SCHED="${W}/sched" FS_TIMES="${KIT}/times"
     export FLOOR_SPEED_DATA="${W}/data" FLOOR_SPEED_CLOCK="${BIN}/clock" FLOOR_SPEED_POLL=0.02
-    export FLOOR_SPEED_TAINT_POLLS=1 FLOOR_SPEED_STOP_SLEEP=0.02 FLOOR_SPEED_STOP_TICKS=100
+    export FLOOR_SPEED_TAINT_POLLS=1 FLOOR_SPEED_STOP_SLEEP=0.02 FLOOR_SPEED_STOP_TICKS=500
     unset FS_STUB_FREE_KB FS_STUB_IGNORE_TERM FS_STUB_IGNORE_9 FS_STUB_LINGER FS_STUB_MKDIR_NOOP FS_STUB_PID_GATE FS_STUB_KILL_GATE
     PATH="${BIN}:${ORIGINAL_PATH}"
     export PATH
@@ -481,7 +481,7 @@ signal_case() {
         ok "${label}: run.sh ended"
     fi
     assert_eq "${label}: exits 1" 1 "$rc"
-    if [ "$rc" -ne 1 ] || [ -n "$(events | sed -n '/K R/!p')" ]; then
+    if [ "$rc" -ne 1 ] || [ "$(events | sed 's/D //g')" != "M L K R" ]; then
         sed 's/^/    out: /' "${W}/out.txt"
         sed '/^top/d; s/^/    call: /' "$(CALLS)" | head -20
     fi
@@ -548,6 +548,32 @@ stop_signal_case() {
 for n in 1 2 3 4 5; do
     stop_signal_case "$n"
 done
+
+# ---- A handler that runs in a forked child does nothing ---------------------------------------------------------------------
+
+# Bash 3.2 can run a trap in a command substitution or pipeline child that was forked as the signal landed; $$ is the main
+# shell's there too. The real functions are cut out of run.sh and called in a child and in the main shell of a small harness.
+HARNESS="${TMP}/harness.sh"
+{
+    cat <<'HEAD'
+STOPS="$1"; CURRENT=run-x; LAUNCHER=""
+stop_run() { echo "$1" >>"$STOPS"; CURRENT=""; }
+HEAD
+    for fn in is_main cleanup on_signal; do
+        sed -n "/^${fn}() {/,/^}/p" "$RUN_SH"
+    done
+    cat <<'TAIL'
+MAIN_PID=$(exec sh -c 'echo $PPID')
+if [ "$2" = child ]; then ( on_signal; echo "child went on" ); ( cleanup ); else on_signal; fi
+TAIL
+} >"$HARNESS"
+rm -f "${TMP}/stops-child" "${TMP}/stops-main"
+CHILD_OUT="$("$RUN_BASH" "$HARNESS" "${TMP}/stops-child" child)"
+assert_eq "a handler and a cleanup in a forked child stop nothing and the child goes on" "child went on" "$CHILD_OUT"
+assert_file_missing "no stop was recorded by the child" "${TMP}/stops-child"
+"$RUN_BASH" "$HARNESS" "${TMP}/stops-main" main
+assert_eq "the handler in the main shell exits 1" 1 "$?"
+assert_eq "the handler in the main shell stops the run once" "run-x" "$(cat "${TMP}/stops-main")"
 
 # ---- End to end: run.sh's own times/, read by read.mjs ------------------------------------------------------------------
 
