@@ -243,6 +243,7 @@ function world({
   extraLevels = [],
   fillMarginS,
   now,
+  levelRule,
 } = {}) {
   const video = document.createElement('video');
   const state = { time: 0, ranges: [] };
@@ -288,6 +289,7 @@ function world({
     clock: () => Date.now(),
     ...(now ? { now } : {}), // the engine's own default otherwise
     fillMarginS, // undefined: the engine's default
+    ...(levelRule ? { levelRule } : {}), // undefined: the engine's default
   });
   engines.push(engine);
   const hls = FakeHls.last;
@@ -495,6 +497,16 @@ describe('arming', () => {
 });
 
 describe('turning on', () => {
+  it('never turns on under the gear (G4a1: the bank stays off until G4b): armed, with every condition met', async () => {
+    const env = world({ levelRule: 'gear' });
+    await turnedOn(env);
+
+    expect(env.handlers.onCurve.mock.lastCall[0].bankState).toBe('armed');
+    expect(segmentCalls(env)).toEqual([]);
+    expect(env.levelWrites()).toEqual([]); // the bank's manual level (`loadLevel:2` in the test below) is never written
+    expect(env.handlers.onBankBypass).not.toHaveBeenCalled();
+  });
+
   it('turns on with every condition met: the front fetches the first film not held at hls.js’s rung', async () => {
     const env = world();
     await turnedOn(env);
