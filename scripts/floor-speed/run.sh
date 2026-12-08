@@ -143,14 +143,23 @@ stop_run() {
     [ "$stopped" -eq 1 ]
 }
 
-# Cleanup is on EXIT only: a signal exits (below), and the EXIT trap then stops the run that is going.
+# The run that is going is stopped on EXIT (a normal end, or a die). A signal (Ctrl-C, or the HUP of a dropped SSH
+# session) stops it in its own handler and then exits 1, so the stop does not depend on an EXIT trap running after a
+# signal's `exit` (it did not, in CI's bash on Linux, for HUP). Further signals are ignored while it stops, and
+# stop_run clears CURRENT, so nothing is stopped twice. No further run starts: the handler never returns to the loop.
 cleanup() {
     if [ -n "$CURRENT" ]; then
         stop_run "$CURRENT"
     fi
 }
+on_signal() {
+    trap '' INT TERM HUP
+    trap - EXIT
+    cleanup
+    exit 1
+}
 trap cleanup EXIT
-trap 'exit 1' INT TERM HUP
+trap on_signal INT TERM HUP
 
 die() {
     warn "$2"
