@@ -17,24 +17,37 @@ export const CHART_FILE = 'chart.html';
 // A run of hours at one step per 5 s is under 10,000 steps: more is a runaway page, and is not kept.
 export const MAX_STEPS = 100000;
 
-/** Parses the payload of one binding call (text); null when it is not a step. */
+/**
+ * The step with its `rigMs` (milliseconds on the stand-in's clock, the clock `requests.json`'s `ms` is on) set to
+ * `rigMs`, or with none when it is not a whole non-negative number (the clock has not started). `parseStep` keeps only
+ * the step's own fields, so the stamp is attached after it.
+ */
+const stamped = ({ rigMs: _own, ...step }, rigMs) => (Number.isFinite(rigMs) && rigMs >= 0 ? { ...step, rigMs } : step);
+
+/**
+ * Parses the payload of one binding call, or one line of `curve.jsonl` (text); null when it is not a step. A `rigMs`
+ * in the text is kept when it is a number of 0 or more.
+ */
 export function parseCall(payload) {
   try {
-    return parseStep(JSON.parse(payload));
+    const value = JSON.parse(payload);
+    const step = parseStep(value);
+    return step === null ? null : stamped(step, value.rigMs);
   } catch {
     return null;
   }
 }
 
 /**
- * Binds the name on the page and appends each step it is called with to `steps`. Call after `Runtime.enable`.
- * A call that is not a step is dropped.
+ * Binds the name on the page and appends each step it is called with to `steps`, stamped `rigMs` with `standIn.clockMs()` (the
+ * stand-in's clock, null before it starts; no stand-in, no stamp) at the call; a `rigMs` the page sent is never believed. Call after
+ * `Runtime.enable`. A call that is not a step is dropped.
  */
-export async function collectCurve(page, steps) {
+export async function collectCurve(page, steps, standIn = null) {
   page.on('Runtime.bindingCalled', (p) => {
     if (p?.name !== CURVE_BINDING || steps.length >= MAX_STEPS) return;
     const step = parseCall(p.payload);
-    if (step) steps.push(step);
+    if (step) steps.push(stamped(step, standIn?.clockMs()));
   });
   await page.send('Runtime.addBinding', { name: CURVE_BINDING });
 }
