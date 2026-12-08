@@ -407,13 +407,20 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
 11. **G5b, the chart and the record's client side** (`curveStep.js`, the engine's step, `health.js`,
     `useHealthReport.js`, `analyse.mjs`). ~120: **420–480**. Tests include the listing: a made-up run with one
     safety-net entry and one low-h spell, each listed with the last step's `keepS`, `under45AtS`, `slackS` and rung or
-    pair; a spell in the film's last 45 s or the minute after a seek not listed.
+    pair; a spell in the film's last 45 s or the minute after a seek not listed. A minute with no r* is sent as
+    seven figures, never with a 0 in the eighth place (the server accepts a 0, so the test is on `health.js`).
 12. **G5c, the offline gear and a jittery trace** (`scripts/replay/gear-offline.mjs`; `drive.mjs` accepting
     `--trace jitter:<whole kbit/s>:<spread>`; `trace.mjs` building it). The rig's link is one figure a minute
     (`link.mjs`), so the jitter is **one draw a minute**, evenly from `kbps × (1 − spread)` to `kbps × (1 + spread)`,
     from a fixed seed constant (`JITTER_SEED`) in `trace.mjs`. The offline gear is refused inside a checkout. ~150:
     **525–600**. Tests: the same seed gives the same sequence; every rate in range; one figure per minute; a bad
-    `--trace` refused; the offline gear's per-minute output on a made-up `segments.json`.
+    `--trace` refused; the offline gear's per-minute output on a made-up `segments.json`. **Also the chart's rig-clock
+    stamp** (for the re-bank's gate G0, `gear-rebank-plan.md`): `collectCurve` (`scripts/replay/curve.mjs:31-39`)
+    adds `rigMs`, from `standIn.clockMs()` passed in at `drive.mjs:804`, to each step it writes to `curve.jsonl`, so
+    steps join `requests.json`'s `ms` (`standin.mjs:142, 229`); the step's own `atMs` is `performance.now()` shifted
+    by `curveOffsetMs` (`useStream.js:326-328, 370`) and cannot. `parseStep` (`curveStep.js:24-43`) keeps only the
+    step's own fields, so `rigMs` is attached after the parse and kept by `parseCall` and `readSteps`. Tests: a step's
+    `rigMs` is the stand-in's clock at the binding call, and it survives the parse, the write and the read back.
 13. **G4c, the flip** and the "replaced by" lines. **100–200**, after the proof and the owner's yes.
 
 **Adversarial review against hls.js 1.7.4** (G4a1, G4a2, G4b; the reviewer gets `node_modules/hls.js/src`): the level
@@ -440,7 +447,9 @@ is judged how.
 never in the repository, a PR or an issue.
 
 **Runs** (owner: decided: the three logged journeys, plus a home and a hotel replay), on `main` after G5c
-(`'caps'`) and on the flip branch, same options:
+(`'caps'`) and on the flip branch, same options. **Precondition:** `curve.jsonl` carries `rigMs` (G5c). If G5c
+shipped without it, the fallback is an offset fit: the shift that best matches the chart's `filmAheadS` against
+`samples.json`'s film ahead on the rig's clock, fitted per run and reported with its residual.
 - each of the three logged journeys: `drive.mjs --record … --ladder current --trace sampled --encoder 19
   --encoder-start-ms 2000 --session-expiry 10 --away --positions … --map … --out-dir …`;
 - **home**: `--trace flat:40000`, 30 minutes, no `--away`;
