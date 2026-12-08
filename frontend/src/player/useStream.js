@@ -6,6 +6,7 @@ import { measureThroughput } from './probe.js';
 import { leaveNativeFullscreen } from './fullscreen.js';
 import { createWaiter, reachable } from './retry.js';
 import { reportCurve } from './curveBinding.js';
+import { createGearMemory } from './gearMemory.js';
 import { startStream } from './streamSource.js';
 import {
   addSample,
@@ -57,6 +58,10 @@ export const RECOVERY_WINDOW_MS = 60000;
  * `pendingSeekRef` holds the film position (ms) to seek to once the new source has loaded metadata; the
  * caller applies it and clears it. Returns the active rung, its renditions, the reconnecting flag, the median
  * measured throughput and `restart()` (a new session at the current position, e.g. after an audio change).
+ *
+ * `onTrain` is the place answer `train` while it stands (`useEnvironment`); the gear caps quality at 480p on it
+ * (gearing-plan.md, decision 4). The gear's memory (the link estimate, K and the train flag) is the playback's: every
+ * engine this hook builds gets the same one, and it is reset on another edition or pinned quality and on Play again.
  */
 export function useStream({
   videoRef,
@@ -68,6 +73,7 @@ export function useStream({
   onToast,
   health = NO_HEALTH,
   lookahead = null,
+  onTrain = false,
 }) {
   const [stream, setStream] = useState({ mode: 'loading', rung: null, renditions: [] });
   const [reconnecting, setReconnecting] = useState(false);
@@ -86,6 +92,13 @@ export function useStream({
   // so "Play again" and the scrubber keep it.
   const stoppedAtRef = useRef(null);
   const curveOriginRef = useRef(null); // when this playback's first engine was built: the chart's time origin
+  // The gear's memory (gearing-plan.md, decision 11): one for the playback, handed to each engine it builds.
+  const gearMemoryRef = useRef(null);
+  gearMemoryRef.current ??= createGearMemory({
+    now: () => performance.now(),
+    generation: networkGeneration,
+  });
+  const memoryKeyRef = useRef(null); // the edition and quality the memory belongs to; null: reset before the next engine
   // Whether the new source should start playing once it has metadata: true for the first load (autoplay), and
   // after a restart or reload whatever the viewer had at that moment (a paused film stays paused).
   const resumeRef = useRef({ play: true, held: false });
@@ -94,6 +107,10 @@ export function useStream({
   useEffect(() => {
     latest.current = { edition, audioStreamId, getPositionMs, onToast, health, lookahead };
   });
+  // The place answer reaches the gear at its next step: it can come after the engine is built.
+  useEffect(() => {
+    gearMemoryRef.current.onTrain = onTrain === true;
+  }, [onTrain]);
 
   const editionId = edition.id;
   useEffect(() => {
@@ -120,6 +137,12 @@ export function useStream({
     };
     clearReconnecting();
     stoppedAtRef.current = null;
+    // A rebuild (an expired session, an audio change) keeps what the gear learned; another edition or quality does not.
+    const memoryKey = `${editionId}|${quality}`;
+    if (memoryKeyRef.current !== memoryKey) {
+      gearMemoryRef.current.reset();
+      memoryKeyRef.current = memoryKey;
+    }
 
     const holdPlayState = () => {
       // Only the first change counts: a source swapped out before its metadata arrived reads paused, wrongly.
@@ -331,6 +354,7 @@ export function useStream({
         session: created,
         auto: quality === AUTO,
         startSeconds: startMs / 1000,
+        gearMemory: gearMemoryRef.current,
         isCancelled: () => cancelled,
         reachable: serverAnswers,
         onRetrying: setNotice,
@@ -449,6 +473,7 @@ export function useStream({
       // Stryker disable next-line ArrayDeclaration: the only read filters by `now - at < RECOVERY_WINDOW_MS` first, and a non-number gives NaN, which fails it, so a stand-in entry is dropped before anything counts it
       recoveriesRef.current = [];
       resumeRef.current = { play: true, held: true };
+      memoryKeyRef.current = null; // Play again starts the gear's memory afresh
       setStream({ mode: 'loading', rung: null, renditions: [] });
       setGeneration((g) => g + 1);
     },
