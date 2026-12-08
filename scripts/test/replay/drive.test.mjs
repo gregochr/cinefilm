@@ -229,7 +229,7 @@ describe('pickFinal', () => {
 
 // A record and a run of two minutes (record minutes 5 and 6) with made-up figures. A replay row is
 // [minute, kbit/s, rung played, ms moved, ms stalled, seconds ahead, rung fetched]
-// (rungs: 4 is 480p, 5 is 360p, 6 is 240p).
+// (rungs: 4 is 480p, 5 is 360p, 6 is 240p, 7 is 352p).
 const RECORD = { startedAt: '2026-11-12T17:56:53.000Z', report: { minutes: [[5, 700, 5, 40000, 12000], [6, 2000, 4, 60000, 0]] } };
 const OPT = { start: 5, minutes: 2, trace: 'sampled', fill: 'media', wire: 1.08 };
 const TRACE = [0, 0, 0, 0, 0, 640, 2000];
@@ -259,6 +259,18 @@ const run = (more = {}) => summarise({
 const HEADER = 'Replay of record minutes 5 to 6 (18:01:53 to 18:03:53), sampled trace, media padding, '
   + 'segments at 1.08 of their rung\'s average bitrate';
 const TABLE_HEAD = 'minute clock     link   | replay: stalled played fetched ahead  asked(net) | 12 Nov: stalled played';
+
+describe('summarise: the 352p floor', () => {
+  test('names code 7 as 352 in the table, and counts its segments by rung id', () => {
+    const report = { ...REPORT, minutes: [[0, 500, 7, 55000, 3000, 20, 7], [1, 800, 6, 60000, 0, 140, 6]] };
+    const lines = run({
+      final: { report }, requests: [...REQUESTS, { kind: 'segment', ms: 62000, rung: '352p', aborted: false }],
+    });
+    assert.match(lines[3], /\s352\s+352\s/);
+    assert.match(lines[4], /\s240\s+240\s/);
+    assert.ok(lines.some((l) => l.endsWith('by rung: 480p 2, 360p 1, 240p 1, 352p 1')));
+  });
+});
 
 describe('summarise: a minute past the end of the trace', () => {
   // Pins `summarise` alone: it is exported and takes any input, although `traceFor` now refuses to start such a run.

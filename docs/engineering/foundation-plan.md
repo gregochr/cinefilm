@@ -247,7 +247,7 @@ The "Dim the lights" switch is stored in the play request (`?dim=0`) and has no 
   "Group as editions", Admin: Library scan panel, Films needing attention, Fix match (TMDB search with runtime).
 - **Phase 3 — transcoding and network resilience (owner's top priority, 2026-11-09).** Plan:
   `docs/engineering/transcoding-plan.md` — one HLS stream per playback whose top rung is the original (video copied)
-  and whose lower rungs (1080p/720p/480p/360p/240p) are transcoded live with VAAPI on dockermacmini, ABR in hls.js and
+  and whose lower rungs (1080p/720p/480p/360p/352p) are transcoded live with VAAPI on dockermacmini, ABR in hls.js and
   Safari, the same policy at home and away. Server-side pre-made "travel copies" (decision 15) are replaced by a later
   "Download for offline"; the separate worker and workhorse failover wait until dockermacmini proves too slow.
   The frontend loads the light build (`hls.js/light`, about 65 KB smaller gzipped, parsed on every first play): it

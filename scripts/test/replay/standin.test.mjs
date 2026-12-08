@@ -140,7 +140,7 @@ describe('the ladder of a 1080p source', () => {
       { id: '720p', height: 720, video: 2_500_000, copy: false, audio: 128_000, average: 2_628_000, peak: 3_128_000, width: 1280, codecs: 'avc1.64001f,mp4a.40.2' },
       { id: '480p', height: 480, video: 1_000_000, copy: false, audio: 128_000, average: 1_128_000, peak: 1_328_000, width: 852, codecs: 'avc1.64001e,mp4a.40.2' },
       { id: '360p', height: 360, video: 600_000, copy: false, audio: 96_000, average: 696_000, peak: 816_000, width: 640, codecs: 'avc1.64001e,mp4a.40.2' },
-      { id: '240p', height: 240, video: 250_000, copy: false, audio: 64_000, average: 314_000, peak: 364_000, width: 426, codecs: 'avc1.64001e,mp4a.40.2' },
+      { id: '352p', height: 352, video: 250_000, copy: false, audio: 64_000, average: 314_000, peak: 364_000, width: 626, codecs: 'avc1.64001e,mp4a.40.2' },
     ]);
   });
 
@@ -162,20 +162,20 @@ describe('startRung', () => {
     assert.equal(pick(3910), '720p');
     assert.equal(pick(1660), '480p');
     assert.equal(pick(1020), '360p');
-    assert.equal(pick(455), '240p');
+    assert.equal(pick(455), '352p');
   });
 
   test('one kbit/s under a rung\'s figure picks the rung below', () => {
     assert.equal(pick(18909), '720p');
     assert.equal(pick(3909), '480p');
     assert.equal(pick(1659), '360p');
-    assert.equal(pick(1019), '240p');
-    assert.equal(pick(454), '240p');
+    assert.equal(pick(1019), '352p');
+    assert.equal(pick(454), '352p');
   });
 
   test('starts on the floor under every rung, and on the top with no probe', () => {
-    assert.equal(pick(0), '240p');
-    assert.equal(pick(1), '240p');
+    assert.equal(pick(0), '352p');
+    assert.equal(pick(1), '352p');
     assert.equal(startRung(rungs, null).id, 'original');
     assert.equal(startRung(rungs, undefined).id, 'original');
     assert.equal(pick(1_000_000), 'original');
@@ -198,8 +198,8 @@ describe('the playlists', () => {
       '720p/index.m3u8',
       '#EXT-X-STREAM-INF:BANDWIDTH=816000,AVERAGE-BANDWIDTH=696000,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2"',
       '360p/index.m3u8',
-      '#EXT-X-STREAM-INF:BANDWIDTH=364000,AVERAGE-BANDWIDTH=314000,RESOLUTION=426x240,CODECS="avc1.64001e,mp4a.40.2"',
-      '240p/index.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=364000,AVERAGE-BANDWIDTH=314000,RESOLUTION=626x352,CODECS="avc1.64001e,mp4a.40.2"',
+      '352p/index.m3u8',
       '',
     ].join('\n'));
   });
@@ -263,7 +263,7 @@ describe('what it plays', () => {
     const standIn = await start();
     assert.equal(standIn.segmentMs, 4000);
     assert.equal(standIn.segmentCount, 2550);
-    assert.deepEqual(standIn.rungs.map((r) => r.id), ['original', '720p', '480p', '360p', '240p']);
+    assert.deepEqual(standIn.rungs.map((r) => r.id), ['original', '720p', '480p', '360p', '352p']);
   });
 
   test('answers the sign-in check and the sign-in with fixed bodies', async () => {
@@ -293,22 +293,22 @@ describe('a session', () => {
       { id: '720p', height: 720, bitrate: 2_500_000, copy: false },
       { id: '480p', height: 480, bitrate: 1_000_000, copy: false },
       { id: '360p', height: 360, bitrate: 600_000, copy: false },
-      { id: '240p', height: 240, bitrate: 250_000, copy: false },
+      { id: '352p', height: 352, bitrate: 250_000, copy: false },
     ]);
   });
 
   test('starts on the rung the probe allows, the top with no probe and the floor for a probe of 0', async () => {
     const standIn = await start();
-    assert.equal((await newSession(standIn, { quality: 'auto', probeKbps: 0 })).startRung, '240p');
+    assert.equal((await newSession(standIn, { quality: 'auto', probeKbps: 0 })).startRung, '352p');
     assert.equal((await newSession(standIn, { quality: 'auto', probeKbps: 1020 })).startRung, '360p');
-    assert.equal((await newSession(standIn, { quality: 'auto', probeKbps: 1019 })).startRung, '240p');
+    assert.equal((await newSession(standIn, { quality: 'auto', probeKbps: 1019 })).startRung, '352p');
     assert.equal((await newSession(standIn, { quality: 'auto', probeKbps: null })).startRung, 'original');
     assert.equal((await newSession(standIn, { quality: 'auto' })).startRung, 'original');
   });
 
   test('takes any other number as a probe as it is: a fraction, or the largest safe integer', async () => {
     const standIn = await start();
-    assert.equal((await newSession(standIn, { quality: 'auto', probeKbps: 1019.9 })).startRung, '240p');
+    assert.equal((await newSession(standIn, { quality: 'auto', probeKbps: 1019.9 })).startRung, '352p');
     assert.equal((await newSession(standIn, { quality: 'auto', probeKbps: 1020.5 })).startRung, '360p');
     const largest = await newSession(standIn, { quality: 'auto', probeKbps: Number.MAX_SAFE_INTEGER });
     assert.equal(largest.startRung, 'original');
@@ -467,7 +467,7 @@ describe('a segment', () => {
     assert.equal(a.body.length, 375_812); // 696,000 x 1.08 / 2 = 375,840 bytes, down to 1,999 packets
     assert.equal(a.body[0], 0x47);
     assert.ok(a.body.equals(buildSegment(template, 3, 375_840, 'media')));
-    assert.equal((await request(standIn.port, { path: `${prefix}/240p/seg-0.ts` })).body.length, 169_388); // 169,560
+    assert.equal((await request(standIn.port, { path: `${prefix}/352p/seg-0.ts` })).body.length, 169_388); // 169,560
   });
 
   test('weighs the bare average bitrate at weight 1', async () => {
@@ -488,26 +488,26 @@ describe('a segment', () => {
   test('is padded with null packets when the stand-in is made with fill null', async () => {
     const standIn = await start({ fill: 'null' });
     const { sessionId } = await newSession(standIn);
-    const a = await request(standIn.port, { path: `/api/sessions/${sessionId}/240p/seg-2.ts` });
+    const a = await request(standIn.port, { path: `/api/sessions/${sessionId}/352p/seg-2.ts` });
     assert.ok(a.body.equals(buildSegment(template, 2, 169_560, 'null')));
   });
 
   test('the last segment answers and the one after it does not', async () => {
     const standIn = await start();
-    const { sessionId } = await newSession(standIn, { quality: '240p' });
+    const { sessionId } = await newSession(standIn, { quality: '352p' });
     const prefix = `/api/sessions/${sessionId}`;
-    assert.equal((await request(standIn.port, { path: `${prefix}/240p/seg-2549.ts` })).status, 200);
-    const after2549 = await request(standIn.port, { path: `${prefix}/240p/seg-2550.ts` });
+    assert.equal((await request(standIn.port, { path: `${prefix}/352p/seg-2549.ts` })).status, 200);
+    const after2549 = await request(standIn.port, { path: `${prefix}/352p/seg-2550.ts` });
     assert.equal(after2549.status, 404);
     assert.equal(after2549.body.toString(), '{"error":"Not found"}');
-    assert.equal((await request(standIn.port, { path: `${prefix}/240p/seg-99999999999999999999.ts` })).status, 404);
+    assert.equal((await request(standIn.port, { path: `${prefix}/352p/seg-99999999999999999999.ts` })).status, 404);
     assert.equal((await request(standIn.port, { path: `${prefix}/999p/seg-0.ts` })).status, 404);
   });
 
   test('an error while making it is a fixed 500 that says nothing of the error', async () => {
     const standIn = await start({ template: makeTemplate({ silence: 'not bytes' }) });
     const { sessionId } = await newSession(standIn);
-    const answer = await request(standIn.port, { path: `/api/sessions/${sessionId}/240p/seg-0.ts` });
+    const answer = await request(standIn.port, { path: `/api/sessions/${sessionId}/352p/seg-0.ts` });
     assert.equal(answer.status, 500);
     assert.equal(answer.headers['content-type'], 'text/plain');
     assert.equal(answer.body.toString(), 'Internal error');
@@ -518,11 +518,11 @@ describe('a segment', () => {
 describe('a segment\'s sound', () => {
   const noisy = makeTemplate({ noise: makeNoise() });
 
-  test('weighs what its rung\'s audio does: 128 kbit/s for the original, 720p and 480p, 96 for 360p, 64 for 240p', async () => {
+  test('weighs what its rung\'s audio does: 128 kbit/s for the original, 720p and 480p, 96 for 360p, 64 for 352p', async () => {
     const standIn = await start({ template: noisy });
     const { sessionId } = await newSession(standIn);
     const prefix = `/api/sessions/${sessionId}`;
-    const expected = { original: 128, '720p': 128, '480p': 128, '360p': 96, '240p': 64 };
+    const expected = { original: 128, '720p': 128, '480p': 128, '360p': 96, '352p': 64 };
     for (const rung of standIn.rungs) {
       const answer = await request(standIn.port, { path: `${prefix}/${rung.id}/seg-3.ts` });
       const bytes = Math.round((rung.average * WIRE * standIn.segmentMs) / 8000);
@@ -543,7 +543,7 @@ describe('a segment\'s sound', () => {
     const { sessionId } = await newSession(standIn);
     const prefix = `/api/sessions/${sessionId}`;
     assert.equal((await request(standIn.port, { path: `${prefix}/360p/seg-3.ts` })).body.length, 375_812);
-    assert.equal((await request(standIn.port, { path: `${prefix}/240p/seg-0.ts` })).body.length, 169_388);
+    assert.equal((await request(standIn.port, { path: `${prefix}/352p/seg-0.ts` })).body.length, 169_388);
   });
 });
 
@@ -648,8 +648,8 @@ describe('the server\'s one playhead per session', () => {
     const { sessionId } = await newSession(standIn);
     await request(standIn.port, { path: segmentOf(sessionId, '480p', 0) });
     await request(standIn.port, { path: segmentOf(sessionId, '480p', 500) }); // far past the run's newest: ahead
-    await request(standIn.port, { path: segmentOf(sessionId, '240p', 1) }); // another rung, before the new run's start
-    await request(standIn.port, { path: segmentOf(sessionId, '240p', 2) }); // inside the run that began at 1: waited for
+    await request(standIn.port, { path: segmentOf(sessionId, '352p', 1) }); // another rung, before the new run's start
+    await request(standIn.port, { path: segmentOf(sessionId, '352p', 2) }); // inside the run that began at 1: waited for
     assert.deepEqual(segments(standIn).map((r) => r.restart), [undefined, 'ahead', 'behind', undefined]);
     assert.deepEqual(segments(standIn).map((r) => r.status), [503, 503, 503, 503]);
   });
@@ -666,7 +666,7 @@ describe('the server\'s one playhead per session', () => {
   test('a request waits for the encoder, and is answered when it has made the segment', async () => {
     const standIn = await start({ encoderSpeed: 50 }); // 80 ms a segment
     const { sessionId } = await newSession(standIn);
-    const answer = await request(standIn.port, { path: segmentOf(sessionId, '240p', 2) }); // made 240 ms in
+    const answer = await request(standIn.port, { path: segmentOf(sessionId, '352p', 2) }); // made 240 ms in
     assert.equal(answer.status, 200);
     const [entry] = segments(standIn);
     assert.ok(entry.waitMs >= 200, `waited ${entry.waitMs} ms`);
@@ -676,7 +676,7 @@ describe('the server\'s one playhead per session', () => {
   test('a far request waits one period after the restart, not for the old run', async () => {
     const standIn = await start({ encoderSpeed: 50 });
     const { sessionId } = await newSession(standIn);
-    const answer = await request(standIn.port, { path: segmentOf(sessionId, '240p', 900) });
+    const answer = await request(standIn.port, { path: segmentOf(sessionId, '352p', 900) });
     assert.equal(answer.status, 200);
     const [entry] = segments(standIn);
     assert.equal(entry.restart, 'ahead');
@@ -855,7 +855,7 @@ describe('the server\'s one playhead per session', () => {
   test('an error while making a segment the encoder has made is the fixed 500, from a timer too', async () => {
     const standIn = await start({ encoderSpeed: 200_000, template: makeTemplate({ silence: 'not bytes' }) });
     const { sessionId } = await newSession(standIn);
-    const answer = await request(standIn.port, { path: segmentOf(sessionId, '240p', 0) });
+    const answer = await request(standIn.port, { path: segmentOf(sessionId, '352p', 0) });
     assert.equal(answer.status, 500);
     assert.equal(answer.body.toString(), 'Internal error');
   });
@@ -1025,7 +1025,7 @@ describe('a health report', () => {
     assert.deepEqual((await report(standIn, { engine: 7 })).entry.report, { engine: 'other' });
     assert.deepEqual((await report(standIn, { engine: null })).entry.report, {});
     assert.deepEqual((await report(standIn, {})).entry.report, {});
-    for (const [engine, environment, quality] of [['native', 'home', '1080p'], ['direct', 'away', 'original'], ['hlsjs', 'unknown', '240p']]) {
+    for (const [engine, environment, quality] of [['native', 'home', '1080p'], ['direct', 'away', 'original'], ['hlsjs', 'unknown', '352p'], ['hlsjs', 'unknown', '240p']]) {
       assert.deepEqual((await report(standIn, { engine, environment, quality })).entry.report, { engine, environment, quality });
     }
   });
@@ -1038,9 +1038,9 @@ describe('a health report', () => {
 
   test('keeps time on a rung only by the ladder\'s own ids, as figures', async () => {
     const standIn = await start();
-    const rungMs = { original: 1, '720p': 2, '480p': 3, '360p': 4, '240p': 5, '1080p': 6, bogus: 7, '': 8 };
-    assert.deepEqual((await report(standIn, { rungMs })).entry.report.rungMs, { original: 1, '720p': 2, '480p': 3, '360p': 4, '240p': 5 });
-    assert.deepEqual((await report(standIn, { rungMs: { '360p': 'a lot', '240p': null } })).entry.report.rungMs, {});
+    const rungMs = { original: 1, '720p': 2, '480p': 3, '360p': 4, '352p': 5, '240p': 9, '1080p': 6, bogus: 7, '': 8 };
+    assert.deepEqual((await report(standIn, { rungMs })).entry.report.rungMs, { original: 1, '720p': 2, '480p': 3, '360p': 4, '352p': 5 });
+    assert.deepEqual((await report(standIn, { rungMs: { '360p': 'a lot', '352p': null } })).entry.report.rungMs, {});
     assert.equal('rungMs' in (await report(standIn, { rungMs: [1, 2] })).entry.report, false);
     assert.equal('rungMs' in (await report(standIn, { rungMs: 'x' })).entry.report, false);
   });
@@ -1068,7 +1068,7 @@ describe('a health report', () => {
     const kept = (await report(standIn, { lookaheadStretches: stretches })).entry.report.lookaheadStretches;
     assert.deepEqual(kept, [{ needS: 900, aheadS: 120, rung: '480p' }, { needS: 1, aheadS: 2, rung: null }]);
     assert.equal('lookaheadStretches' in (await report(standIn, { lookaheadStretches: 'x' })).entry.report, false);
-    const many = Array.from({ length: 80 }, (_, i) => ({ needS: i, aheadS: 0, rung: '240p' }));
+    const many = Array.from({ length: 80 }, (_, i) => ({ needS: i, aheadS: 0, rung: '352p' }));
     assert.equal((await report(standIn, { lookaheadStretches: many })).entry.report.lookaheadStretches.length, 50);
   });
 
@@ -1312,7 +1312,7 @@ describe('the request log', () => {
     const prefix = `/api/sessions/${created.sessionId}`;
     await request(standIn.port, { path: `${prefix}/master.m3u8` });
     await request(standIn.port, { path: `${prefix}/720p/index.m3u8` });
-    await request(standIn.port, { path: `${prefix}/240p/seg-1.ts` });
+    await request(standIn.port, { path: `${prefix}/352p/seg-1.ts` });
     await put(standIn.port, '/api/playback-health/22222222-2222-2222-2222-222222222222', { seq: 1 });
     await post(standIn.port, '/api/films/1/progress', { positionMs: 9 });
     await request(standIn.port, { method: 'PUT', path: '/api/preferences', body: '{}' });

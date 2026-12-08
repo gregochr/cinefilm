@@ -442,6 +442,7 @@ describe('section 3: the six bad spells', () => {
     const fetched = (codes) => figures({ elapsedMs: 600000, minutes: withRungs(codes) }, samplesTo(8))[0].fetched;
     assert.deepEqual(fetched([0, 99, 5]), ['360p']);
     assert.deepEqual(fetched([6, 0, 5]), ['240p', '360p']);
+    assert.deepEqual(fetched([7, 0, 5]), ['352p', '360p']);
     assert.deepEqual(fetched([5, 5, 5]), ['360p']);
   });
 
@@ -495,7 +496,7 @@ describe('section 3: the six bad spells', () => {
 });
 
 describe('section 4: screen, rungs and bytes', () => {
-  test('240p on screen counts five seconds a sample, and the link at 2,000 kbit/s is good, 1,999 is not', () => {
+  test('the floor on screen counts five seconds a sample, and the link at 2,000 kbit/s is good, 1,999 is not', () => {
     const screen = screenAgainstLink([
       at(0, { pill: 'Auto - 240p', kbps: 1999 }), at(5000, { pill: 'Auto - 240p', kbps: 2000 }),
       at(10000, { pill: 'Auto - 480p', kbps: 5000 }), at(15000, { pill: null, kbps: 5000 }),
@@ -503,6 +504,17 @@ describe('section 4: screen, rungs and bytes', () => {
     assert.equal(screen.floorShown, 10);
     assert.equal(screen.floorOnGoodLink, 5);
     assert.equal(screen.holdOnGoodLink, 0);
+  });
+
+  test('the floor is 352p now and 240p in a record made before it: both count, and nothing else does', () => {
+    const screen = screenAgainstLink([
+      at(0, { pill: 'Auto - 352p', kbps: 1999 }), at(5000, { pill: 'Auto - 352p', kbps: 2000 }),
+      at(10000, { pill: 'Auto - 240p', kbps: 2000 }), at(15000, { pill: 'Auto - 360p', kbps: 5000 }),
+      at(20000, { pill: 'Auto - 3520p', kbps: 5000 }),
+    ]);
+    assert.equal(screen.floorShown, 15);
+    assert.equal(screen.floorOnGoodLink, 10);
+    assert.equal(screen.holdOnGoodLink, 5);
   });
 
   test('360p on screen with the link at 2,000 kbit/s or more is the hold on a good link', () => {
@@ -585,7 +597,7 @@ describe('describe: the lines of an analysis', () => {
         + 'fetched 360p, 240p',
       '',
       '== 4. Screen, rungs and bytes ==',
-      '  240p on screen 85 s, 0 s of it with the link at 2 Mbit/s or more; 360p on screen with the link at 2 Mbit/s or more: 0 s',
+      '  floor rung (352p or 240p) on screen 85 s, 0 s of it with the link at 2 Mbit/s or more; 360p on screen with the link at 2 Mbit/s or more: 0 s',
       '  toasts caught by the five-second samples: 1 x "Slow link"',
       '  replay: 2 stalls, 5 s stalled, longest 3.5 s, 470 s watched, steps down 1, up 1, timeouts 0',
       '          seconds on each rung: 480p 400, 240p 70',

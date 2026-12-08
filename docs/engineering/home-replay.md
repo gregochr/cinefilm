@@ -16,7 +16,7 @@ change to the player's rules can then meet a known bad journey before it meets a
 |---|---|
 | **Real** | The app itself: the Player screen, the hls.js engine and its rules, the speed probe and the playback-health recorder, built for production from this checkout (`drive.mjs` runs Vite's build into `scripts/replay/dist/`) and run in the installed Chrome, headless, with a throwaway profile (`cdp.mjs`). The driver only looks at the page every five seconds; it clicks once, to wave away the "Where are you watching?" card. |
 | **Stand-in: the server** | `standin.mjs` answers the few API calls the Player makes (the film, the session, progress, the health report) and serves the film. No CineFilm server, no sign-in, no watch history. It listens on `127.0.0.1` only. |
-| **Stand-in: the film** | A 1080p source as `Ladder.java` and `Rung.java` ladder it: the original copied at 10 Mbit/s, then 720p, 480p, 360p and the 240p floor, with playlists written as `PlaylistWriter.java` writes them and four-second MPEG-TS segments of H.264 and AAC (`ts.mjs`). Every segment is the same four seconds of a drawn picture and of AAC noise with its own time stamps, padded to the size its rung's average bitrate implies, times 1.08 for the wrapping. The noise is made at the rung's own audio rate (64 kbit/s on the 240p floor, 96 on 360p, 128 on the others, 48 kHz stereo), so the sound weighs what the rung's does and Chrome's audio buffer, which binds before the video's, fills as it really does (`train-lookahead-plan.md`, step 0.2); the picture's padding makes up the rest of the size. |
+| **Stand-in: the film** | A 1080p source as `Ladder.java` and `Rung.java` ladder it: the original copied at 10 Mbit/s, then 720p, 480p, 360p and the 352p floor, with playlists written as `PlaylistWriter.java` writes them and four-second MPEG-TS segments of H.264 and AAC (`ts.mjs`). Every segment is the same four seconds of a drawn picture and of AAC noise with its own time stamps, padded to the size its rung's average bitrate implies, times 1.08 for the wrapping. The noise is made at the rung's own audio rate (64 kbit/s on the 352p floor, 96 on 360p, 128 on the others, 48 kHz stereo), so the sound weighs what the rung's does and Chrome's audio buffer, which binds before the video's, fills as it really does (`train-lookahead-plan.md`, step 0.2); the picture's padding makes up the rest of the size. |
 | **Stand-in: the link** | One shared allowance for everything the player asks for (`link.mjs`): API answers, playlists, segments and the speed probe. It is refilled at the trace's rate for the current replay minute, saves no more than a twentieth of a second of it for later, and gives nothing at all in a dead minute. Each answer first waits 115 ms, the round trip the record measured. The app's own files are served at once: loading the app is not under test. |
 
 ## The link, one figure a minute
@@ -155,11 +155,11 @@ The second has the feed but no map: the answer is a map with no journeys, so the
 Only runs of the same record, player, minutes and options are comparable. Read one with
 `node scripts/replay/analyse.mjs with-lookahead ~/train-feed-logger/ride/runs`.
 
-**The ladder.** A record carries rung codes (1 original, 2 1080p, 3 720p, 4 480p, 5 360p, 6 240p) and no rates, and the
+**The ladder.** A record carries rung codes (1 original, 2 1080p, 3 720p, 4 480p, 5 360p, 6 240p, 7 352p) and no rates, and the
 trace rebuilds a stalled minute from the rate of the rung played, so the run must be told which ladder the viewing played
 on: `--ladder 2026-11-12`, the ladder before the 240p floor of #123 (code 6 was 400 kbit/s of video and 96 of audio, 496
-in all, and is what the bundled record has) or `--ladder current` (code 6 is the floor: 250 and 64, 314 in all; every
-record made after that change). Codes 2 to 5 are the same in both. The original (code 1) is in neither: its rate is the film's own (its average bitrate, or
+in all, and is what the bundled record has) or `--ladder current` (code 6 is the 240p floor and code 7 the 352p floor, both 250 and 64, 314 in all; every
+record made after #123). Codes 2 to 5 are the same in both. The original (code 1) is in neither: its rate is the film's own (its average bitrate, or
 5 Mbit/s when unknown), which a record does not carry. The bundled record's trace weighs it as the rig's stand-in film
 (10 Mbit/s and 128 kbit/s of audio, as before); for a run given `--record` a minute that stalled on the original gets no
 figure and is filled from its neighbours, the lower of the two, as a minute with no row is (unless nothing moved, which is 0

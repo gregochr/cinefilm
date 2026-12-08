@@ -27,7 +27,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const RUNS_DIR = join(HERE, 'out');
 // 1e9 ms is over 11 days: a longer time is a damaged file, and would make an absurdly long array of minutes.
 const MAX_SAMPLE_MS = 1000000000;
-const RUNG = { 1: 'orig', 2: '1080p', 3: '720p', 4: '480p', 5: '360p', 6: '240p' };
+const RUNG = { 1: 'orig', 2: '1080p', 3: '720p', 4: '480p', 5: '360p', 6: '240p', 7: '352p' };
+// The floor rungs: 352p now; a record made before that change has a 240p floor, so both count as the floor. This is the
+// one place that knows their ids.
+const FLOOR_IDS = ['352p', '240p'];
+const FLOOR_PILL = new RegExp(FLOOR_IDS.join('|'));
 const LINE_LIMIT = 2000; // the list of thin minutes of a long run is one long line
 const LONG_GAP_MS = 6500; // a sample taken more than this after the one before means a busy or sleeping machine
 const IDLE_GAP_MS = 30000;
@@ -287,7 +291,7 @@ function oneSpell({ first, last, rows, old, link, samples, start }) {
 // ---- 4. screen, rungs and bytes ----------------------------------------------------------------------------------
 
 /**
- * The seconds the pill said 240p (and how many of them with the link at 2 Mbit/s or more), the seconds it said 360p
+ * The seconds the pill named a floor rung, 352p or 240p (and how many of them with the link at 2 Mbit/s or more), the seconds it said 360p
  * with the link at 2 Mbit/s or more, and the toasts the samples caught, as `[text, count]`. Each sample counts for
  * five seconds.
  */
@@ -296,7 +300,7 @@ export function screenAgainstLink(samples) {
   let floorOnGoodLink = 0;
   let holdOnGoodLink = 0;
   for (const s of samples) {
-    const floor = /240p/.test(s.pill ?? '');
+    const floor = FLOOR_PILL.test(s.pill ?? '');
     const good = s.kbps >= GOOD_LINK_KBPS;
     if (floor) floorShown += SAMPLE_SECONDS;
     if (floor && good) floorOnGoodLink += SAMPLE_SECONDS;
@@ -387,7 +391,7 @@ function screenLines({ screen, fetched, report, before }) {
   const bytes = fetched.bytes.map(([rung, b]) => `${rung} ${(b / 1e6).toFixed(0)} MB`).join(', ');
   return [
     '', '== 4. Screen, rungs and bytes ==',
-    `  240p on screen ${screen.floorShown} s, ${screen.floorOnGoodLink} s of it with the link at 2 Mbit/s or more; `
+    `  floor rung (${FLOOR_IDS.join(' or ')}) on screen ${screen.floorShown} s, ${screen.floorOnGoodLink} s of it with the link at 2 Mbit/s or more; `
       + `360p on screen with the link at 2 Mbit/s or more: ${screen.holdOnGoodLink} s`,
     `  toasts caught by the five-second samples: ${toasts}`,
     `  ${totalsLine('replay', report)}`,

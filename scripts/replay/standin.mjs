@@ -3,7 +3,7 @@
 // link trace. It listens on 127.0.0.1 only and has no sign-in.
 //
 // The film is a 1080p source as CineFilm would ladder it (Ladder.java, Rung.java): the original copied at
-// 10 Mbit/s, then 720p, 480p, 360p and the 240p floor. Playlists are written as PlaylistWriter.java writes them.
+// 10 Mbit/s, then 720p, 480p, 360p and the 352p floor. Playlists are written as PlaylistWriter.java writes them.
 // Segments are four seconds of MPEG-TS built by ts.mjs, each with sound as heavy as its rung's audio.
 //
 // With `encoderSpeed` set, the server's one encoder playhead per session is modelled (playhead.mjs, which says which
@@ -70,13 +70,13 @@ const REPORT_NUMBERS = [
   'lookaheadMinutes', 'bankRungChanges', 'bankBypassRequests',
 ];
 // A look-ahead stretch (HealthDtos.LookaheadStretch): two figures and a rung name or null, no more than 50 of them.
-const STRETCH_RUNGS = ['original', '1080p', '720p', '480p', '360p', '240p'];
+const STRETCH_RUNGS = ['original', '1080p', '720p', '480p', '360p', '352p', '240p'];
 const MAX_STRETCHES = 50;
 const REPORT_FLAGS = ['autoplayRefused', 'fellBack'];
 const REPORT_WORDS = [
   ['engine', ['hlsjs', 'native', 'direct']],
   ['environment', ['home', 'train', 'away', 'unknown']],
-  ['quality', ['auto', 'original', '1080p', '720p', '480p', '360p', '240p']],
+  ['quality', ['auto', 'original', '1080p', '720p', '480p', '360p', '352p', '240p']],
 ];
 
 const ZEROS = Buffer.alloc(64 * 1024);
@@ -100,7 +100,7 @@ export function ladder(sourceBitrate) {
     { id: '720p', height: 720, video: 2_500_000, copy: false },
     { id: '480p', height: 480, video: 1_000_000, copy: false },
     { id: '360p', height: 360, video: 600_000, copy: false },
-    { id: '240p', height: 240, video: FLOOR_VIDEO, copy: false },
+    { id: '352p', height: 352, video: FLOOR_VIDEO, copy: false },
   ];
   return steps.map((step) => {
     const audio = audioBitrate(step);
@@ -341,7 +341,7 @@ function apiFilm(ctx) {
 }
 
 // The quality ids CineFilm knows (Ladder.QUALITY_IDS).
-const QUALITY_IDS = ['auto', 'original', '1080p', '720p', '480p', '360p', '240p'];
+const QUALITY_IDS = ['auto', 'original', '1080p', '720p', '480p', '360p', '352p', '240p'];
 
 // SessionService.create's three messages are used as they are: "Invalid quality" for a quality that is missing or
 // is no id CineFilm knows, "Quality not available for this film" (a 400 there too) for a known id this ladder lacks,
