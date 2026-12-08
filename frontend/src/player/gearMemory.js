@@ -7,11 +7,12 @@ import { createLinkSupply } from './linkSupply.js';
 
 /**
  * `now` is the clock the attempts are stamped with (the engine's `clock`) and `generation` the network generation.
- * Returns `{ supply, inFlight, onTrain, train, reset }`:
+ * Returns `{ supply, inFlight, onTrain, train, known, reset }`:
  * - `supply` the link estimate;
  * - `inFlight`, the attempts in flight, which the running engine sets (an older engine's reads are dropped with it);
  * - `onTrain`, the place answer `train` while it stands, set by `useStream` and read at each step;
- * - `train`, `{ fromList }`, the sticky "a stretch list was handed to an engine" (`gear.js` `trainState`).
+ * - `train`, `{ fromList }`, the sticky "a stretch list was handed to an engine" (`gear.js` `trainState`);
+ * - `known`, the stretches the estimate keeps its evidence out of, `[{ startMs, endMs }]` in the clock (the engine's).
  */
 export function createGearMemory({ now, generation }) {
   const memory = {
@@ -19,9 +20,11 @@ export function createGearMemory({ now, generation }) {
     inFlight: () => [],
     onTrain: false,
     train: { fromList: false },
+    known: [],
     reset() {
       memory.supply.reset();
       memory.train = { fromList: false };
+      memory.known = [];
     },
   };
   memory.supply = createLinkSupply({ now, generation, inFlight: () => memory.inFlight() });

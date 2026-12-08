@@ -75,7 +75,7 @@ function makeVideo() {
   return { video, state };
 }
 
-function world(rungs, { auto = true } = {}) {
+function world(rungs, { auto = true, levelRule } = {}) {
   const { video, state } = makeVideo();
   let t = 0;
   const handlers = {
@@ -96,6 +96,7 @@ function world(rungs, { auto = true } = {}) {
     now: () => t,
     clock: () => t,
     fetch: () => new Promise(() => {}), // the bank's front, once armed, waits for ever
+    ...(levelRule ? { levelRule } : {}), // undefined: the engine's default
   });
   const hls = FakeHls.last;
   hls.manifest(levelsOf(rungs), 0);
@@ -181,6 +182,27 @@ describe('re-banking one rung up', () => {
       },
     ]);
     expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
+  });
+
+  it('does not run under the gear (gearing-plan.md): the steps that flush under caps flush nothing', () => {
+    // The `gear` guard in `rebankStep` is belt and braces: under the gear `applied` is never set (`applyCap` returns
+    // at once), so `rebankDecision` declines in any case. The twin pins the outcome, not the guard.
+    const steps = (levelRule) => {
+      const env = world(plain, { levelRule });
+      ready(env, 0);
+      env.tick();
+      env.tick();
+      return env;
+    };
+
+    const caps = steps('caps');
+    expect(caps.flushes).toHaveLength(1);
+    expect(caps.handlers.onRebank).toHaveBeenCalledWith('started');
+
+    const gear = steps('gear');
+    expect(gear.handlers.onRebank).not.toHaveBeenCalled();
+    expect(gear.flushes).toEqual([]);
+    expect(gear.hls.config.minAutoBitrate).toBe(0);
   });
 
   it('starts the flush at a fragment start after the playhead plus 300 s, not mid-fragment', () => {
