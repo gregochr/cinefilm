@@ -376,6 +376,22 @@ describe('pair changes', () => {
     expect(out.state).toMatchObject({ pair: NEXT, phase: 'a', runS: 0, pending: null });
   });
 
+  it('a pair change, fall or rise, starts afresh: the a-run is MIN_RUN_S x (1 - f) / f again', () => {
+    // After a cut at 20 s of b film the a-run would be 20 s; the pair changes, and the new run is as for a full b-run.
+    const afterCut = { pair: PAIR_480, phase: 'a', runS: 0, pending: null, bPlayedS: 20 };
+    const fall = nextRung({ state: afterCut, pair: LOWER, f: 0.5, feasibleFor: () => YES });
+    expect(fall.state.bPlayedS).toBe(MIN_RUN_S);
+    const rise = nextRung({ state: afterCut, pair: NEXT, f: 0.5, feasibleFor: () => YES });
+    expect(rise.state.bPlayedS).toBe(MIN_RUN_S);
+    // Five fragments in, the old length (20 s) would be over and 720p would start; the full one is not.
+    let state = rise.state;
+    for (let i = 0; i < 5; i++) {
+      const out = nextRung({ state, pair: NEXT, f: 0.5, feasibleFor: () => YES });
+      expect(out.which).toBe('a');
+      state = fragmentLanded(out.state, 4);
+    }
+  });
+
   it('asks the pair that takes over, once the b-run it waited for has ended', () => {
     const asked = [];
     const feasibleFor = (pair) => (bFilmS) => {
@@ -411,6 +427,46 @@ describe('pair changes', () => {
     const out = nextRung({ state: initialMix(), pair: PAIR_480, f: 0.5, feasibleFor: () => YES });
     expect(out.state.pair).toBe(PAIR_480);
     expect(out.which).toBe('b');
+  });
+});
+
+describe('mixFeasibility, per pair', () => {
+  const LINK = 900;
+  const flat = FLAT(LINK);
+  const spell = [
+    { fromS: 0, toS: 300, waitS: 0, kbps: LINK },
+    { fromS: 300, toS: 400, waitS: 0, kbps: 0 },
+    { fromS: 400, toS: 1e9, waitS: 0, kbps: LINK },
+  ];
+  const TWIN = pairOf(P360, P480);
+  const entryFor = (rung) => entryOf(rung, flat, { waitS: 0, kbps: LINK });
+  const common = {
+    entryOf: entryFor,
+    lowest: entryFor(P360),
+    hS: 400,
+    kS: 290,
+    filmLeftS: 1e6,
+    horizonS: 900,
+  };
+
+  it('gives each pair its own merged list: the take-over pair is judged on its own', () => {
+    const feasibleFor = mixFeasibility({
+      ...common,
+      pairSupplyOf: (pair) => (pair === TWIN ? spell : null),
+    });
+    expect(feasibleFor(PAIR_480)(240)).toBe(true);
+    expect(feasibleFor(TWIN)(240)).toBe(false);
+  });
+
+  it('gives each pair its own fragment wall time', () => {
+    // A long w lowers the keep (M less w) and lets a film that is a little low pass; a short one does not.
+    const strict = { ...common, hS: 300, kS: 300 };
+    const feasibleFor = mixFeasibility({
+      ...strict,
+      pairWOf: (pair) => (pair === TWIN ? 500 : 1),
+    });
+    expect(feasibleFor(PAIR_480)(240)).toBe(false);
+    expect(feasibleFor(TWIN)(240)).toBe(true);
   });
 });
 
@@ -547,6 +603,26 @@ describe('evaluateMix', () => {
     });
   });
 
+  it('the a film is cut by the film left after the b film: all the film is fetched, then no more tests', () => {
+    // Link 2,000: 100 s of b film done by 50 s; the film ends at 400 s of film, so 200 s of a film follow and no more.
+    const flat = FLAT(2000);
+    const a = entryOf(P360, flat, { waitS: 0, kbps: 2000 });
+    const b = entryOf(P480, flat, { waitS: 0, kbps: 2000 });
+    const result = evaluateMix({
+      a,
+      b,
+      lowest: a,
+      hS: 100,
+      kS: 90,
+      bFilmS: 100,
+      filmLeftS: 400,
+      horizonS: 900,
+    });
+    // 25 landings of b and 50 of a, none after, and no test at the horizon.
+    expect(result.points).toHaveLength(75);
+    expect(result.points.every((pt) => pt.tS < 200)).toBe(true);
+  });
+
   describe("the pair's own list and fragment wall time", () => {
     const flat = FLAT(900);
     const spell = [
@@ -581,10 +657,26 @@ describe('evaluateMix', () => {
       expect(evaluateMix({ ...args, bFilmS: 240, pairSupply: early }).feasible).toBe(false);
     });
 
-    it('its w stands for every keep', () => {
+    it('is used for the b film on b own list: a spell inside the b film that only b has', () => {
+      const early = [
+        { fromS: 0, toS: 100, waitS: 0, kbps: 900 },
+        { fromS: 100, toS: 200, waitS: 0, kbps: 0 },
+        { fromS: 200, toS: 1e9, waitS: 0, kbps: 900 },
+      ];
+      const b = entryOf(P480, early, { waitS: 0, kbps: 900 });
+      const result = evaluateMix({ ...args, b, bFilmS: 240 });
+      expect(result.feasible).toBe(false);
+      expect(result.firstFailS).toBeLessThan(266);
+    });
+
+    it('its w stands for every keep, the a film after the b film as well', () => {
       const small = evaluateMix({ ...args, bFilmS: 240, pairW: 1 });
       const large = evaluateMix({ ...args, bFilmS: 240, pairW: 500 });
       expect(small.points[0].keepS).toBeGreaterThan(large.points[0].keepS);
+      const lastSmall = small.points.at(-1);
+      const lastLarge = large.points.at(-1);
+      expect(lastSmall.tS).toBeGreaterThan(266.7);
+      expect(lastSmall.keepS).toBeGreaterThan(lastLarge.keepS);
     });
   });
 });

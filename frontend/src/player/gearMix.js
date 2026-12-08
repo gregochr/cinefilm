@@ -58,7 +58,7 @@ function adoptPair(state, wanted) {
   }
   return state.phase === 'b'
     ? { ...state, pending: wanted }
-    : { ...state, pair: wanted, phase: 'a', runS: 0, pending: null };
+    : { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
 }
 
 const endBRun = (state) => ({
@@ -164,10 +164,18 @@ export function evaluateMix({
 
 /**
  * `feasibleFor` for `nextRung`: `pair => bFilmS => boolean`, the plan "b for `bFilmS`, then a" on the simulator, from
- * the film in hand now. `entryOf(rung)` gives the rung's ladder entry `{ rung, depth, supply, estimate }`.
+ * the film in hand now. `entryOf(rung)` gives the rung's ladder entry `{ rung, depth, supply, estimate }`;
+ * `pairSupplyOf(pair)` and `pairWOf(pair)`, when given, are that pair's own merged list and fragment wall time.
  */
 export const mixFeasibility =
-  ({ entryOf, ...common }) =>
+  ({ entryOf, pairSupplyOf = () => null, pairWOf = () => null, ...common }) =>
   (pair) =>
   (bFilmS) =>
-    evaluateMix({ ...common, a: entryOf(pair.a), b: entryOf(pair.b), bFilmS }).feasible;
+    evaluateMix({
+      ...common,
+      a: entryOf(pair.a),
+      b: entryOf(pair.b),
+      bFilmS,
+      pairSupply: pairSupplyOf(pair),
+      pairW: pairWOf(pair),
+    }).feasible;
