@@ -426,7 +426,7 @@ assert_file_missing "a clean run has no tainted flag" "${KIT}/times/F1-c-whole/t
 # written its pid (EARLY empty), or as soon as the ffmpeg is listed but the pid file is not there yet (EARLY set).
 signal_case() {
     local sig="$1" label="$2" early="$3" pid tries ticks rc
-    new_world "signal-${label}"
+    new_world "signal-${label// /-}"
     add_run F1-today-whole whole 240p 0 720p 240p
     add_run F1-c-whole whole 352p 0 720p 352p
     schedule F1-today-whole "1 seg 240p 0" "2 seg 240p 1" "3 seg 240p 2" "4 seg 240p 3" "5 seg 240p 4" "6 seg 240p 5"
@@ -451,7 +451,7 @@ signal_case() {
                 sleep 0.05
                 tries=$((tries + 1))
             done
-            sleep 0.3
+            wait_for_line '^exec|cinefilm|rm|-f|'
         fi
         kill "-${sig}" "$pid"
         if [ -n "$early" ]; then
@@ -483,9 +483,13 @@ signal_case() {
 }
 
 for sig in INT TERM HUP; do
-    signal_case "$sig" "$sig" ""
+    for n in 1 2 3 4 5 6 7 8 9 10; do
+        signal_case "$sig" "$sig $n" ""
+    done
 done
-signal_case INT "INT before the pid file exists" 1
+for n in 1 2 3 4 5; do
+    signal_case INT "INT before the pid file exists $n" 1
+done
 
 # ---- End to end: run.sh's own times/, read by read.mjs ------------------------------------------------------------------
 
