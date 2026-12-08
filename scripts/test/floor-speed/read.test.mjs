@@ -63,16 +63,15 @@ describe('wholeSpeed', () => {
     assert.equal(result.mean, 236 / 80);
   });
 
-  test('a run ffmpeg aborted is not a measurement: a non-zero exit code, or no segments in a moment', () => {
+  test('a whole-film run whose ffmpeg exited non-zero is incomplete', () => {
     assert.deepEqual(wholeSpeed(FILM, run(), times(1, [1, 2, 3, 4, 5], 6, 1)), { incomplete: 'ffmpeg failed (exit code 1)' });
-    assert.deepEqual(wholeSpeed(FILM, run(), times(10, [], 10.1)), { incomplete: 'segment 0 of 352p never appeared' });
-    assert.deepEqual(wholeSpeed(FILM, run(), times(1, [1, 2, 3, 4], 6)), { incomplete: 'segment 4 of 352p never appeared' });
   });
 
   test('says what is missing: launch, exit, or a segment', () => {
     assert.deepEqual(wholeSpeed(FILM, run(), { ...times(1, [1, 2, 3, 4, 5], 6), launch: null }), { incomplete: 'no launch time' });
     assert.deepEqual(wholeSpeed(FILM, run(), times(1, [1, 2, 3, 4, 5], null)), { incomplete: 'no exit time' });
     assert.deepEqual(wholeSpeed(FILM, run(), times(1, [1, 2, 3, 4], 6)), { incomplete: 'segment 4 of 352p never appeared' });
+    assert.deepEqual(wholeSpeed(FILM, run(), times(10, [], 10.1)), { incomplete: 'segment 0 of 352p never appeared' });
     assert.deepEqual(wholeSpeed(FILM, run({ floorRung: '240p' }), times(1, [1, 2, 3, 4, 5], 6)), { incomplete: 'segment 0 of 240p never appeared' });
   });
 });
@@ -137,11 +136,15 @@ describe('loadTimes', () => {
     write('bad-extra', { segments: '352p 0 1 2\n' });
     write('empty-exit', { exit: '  \n' });
     write('no-code', { exit: '180.25\n' });
+    write('hex-code', { exit: '180.25 0x0\n' });
+    write('twice', { segments: '352p 1 5\n352p 1 6\n' });
 
     assert.match(loadTimes(dir, 'bad-launch').error, /launch is not a number/);
     assert.match(loadTimes(dir, 'bad-line').error, /segments line/);
     assert.match(loadTimes(dir, 'bad-extra').error, /segments line/);
     assert.match(loadTimes(dir, 'empty-exit').error, /exit is not "<time> <exit code>"/);
+    assert.match(loadTimes(dir, 'hex-code').error, /exit code is not an integer/);
+    assert.match(loadTimes(dir, 'twice').error, /segment 1 of 352p appears twice/);
     assert.match(loadTimes(dir, 'no-code').error, /exit is not "<time> <exit code>"/);
   });
 });

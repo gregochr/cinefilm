@@ -38,12 +38,13 @@ function parseExit(text) {
   if (text === null) return { exit: null, exitCode: null };
   const [time, code, ...extra] = text.trim().split(/\s+/);
   if (code === undefined || extra.length > 0) throw new Error(`exit is not "<time> <exit code>": ${JSON.stringify(text.trim().slice(0, 40))}`);
-  return { exit: number(time, 'exit'), exitCode: number(code, 'exit code') };
+  if (!/^\d+$/.test(code)) throw new Error(`exit code is not an integer: ${JSON.stringify(code.slice(0, 20))}`);
+  return { exit: number(time, 'exit'), exitCode: Number(code) };
 }
 
 /**
  * Reads one run's folder under `timesDir`. Returns null when the run has no folder; otherwise
- * `{ launch, exit, tainted, segments }`, `segments` being a Map from rung id to a Map from segment number to time. A
+ * `{ launch, exit, exitCode, tainted, segments }`, `segments` being a Map from rung id to a Map from segment number to time. A
  * file that cannot be read gives `{ error }` instead.
  */
 export function loadTimes(timesDir, run) {
@@ -59,7 +60,10 @@ export function loadTimes(timesDir, run) {
       const [rung, n, time, ...extra] = line.trim().split(/\s+/);
       if (extra.length > 0 || time === undefined) throw new Error(`a segments line is not "<rung> <n> <time>": ${JSON.stringify(line.slice(0, 60))}`);
       if (!segments.has(rung)) segments.set(rung, new Map());
-      segments.get(rung).set(number(n, 'a segment number'), number(time, 'a segment time'));
+      const seen = segments.get(rung);
+      const index = number(n, 'a segment number');
+      if (seen.has(index)) throw new Error(`segment ${index} of ${rung} appears twice`);
+      seen.set(index, number(time, 'a segment time'));
     }
     return {
       launch: launch === null ? null : number(launch, 'launch'),
