@@ -198,19 +198,21 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
 
   test('a cancelled download after its first byte leaves its rung\'s B at the completed fragments\': its wait only is counted', () => {
     const fragments = Array.from({ length: 10 }, (_, i) => segment(T0 + i * 3000, { bytes: 250000, ttfbMs: 100, totalMs: 2000 }));
-    const cancelled = segment(T0 + 40000, { status: null, bytes: null, ttfbMs: 100, totalMs: 15000, canceled: true });
+    const cancelled = segment(T0 + 40000, { status: null, bytes: null, ttfbMs: 1200, totalMs: 15000, canceled: true });
     const without = offlineGear(readSegments(fileOf(fragments))).at(-1);
     const withCancelled = offlineGear(readSegments(fileOf([...fragments, cancelled]))).at(-1);
     // 250,000 bytes over a 1.9 s transfer is 1,052.6 kbit/s, x 0.8
-    const expected = { waitS: 0.12499999999999999, kbps: (250000 * 8 * 0.8) / 1000 / 1.9 };
+    // the mean wait counts all eleven downloads: ten of 0.1 s and the cancelled one's 1.2 s, x 1.25
+    const expected = { waitS: ((10 * 0.1 + 1.2) / 11) * 1.25, kbps: (250000 * 8 * 0.8) / 1000 / 1.9 };
     for (const window of ['long', 'mid']) {
       assert.ok(Math.abs(withCancelled.real['480p'][window].kbps - expected.kbps) < 1e-6, window);
       assert.ok(Math.abs(withCancelled.real['480p'][window].waitS - expected.waitS) < 1e-9, window);
       assert.ok(Math.abs(without.real['480p'][window].kbps - expected.kbps) < 1e-6, window);
+      assert.ok(Math.abs(without.real['480p'][window].waitS - 0.125) < 1e-9, window);
     }
-    // the gear's own estimate keeps the cautious timeout: 14.9 s of transfer with no bytes takes B to 19 / 33.9 of it
+    // the gear's own estimate keeps the cautious timeout: 13.8 s of transfer (15 s less the 1.2 s wait) with no bytes takes B to 19 / 32.8 of it
     const ratio = withCancelled.links['480p'].kbps / without.links['480p'].kbps;
-    assert.ok(Math.abs(ratio - 19 / 33.9) < 1e-6, String(ratio));
+    assert.ok(Math.abs(ratio - 19 / 32.8) < 1e-6, String(ratio));
   });
 
   test('with no attempt that counts there are no minutes', () => {
