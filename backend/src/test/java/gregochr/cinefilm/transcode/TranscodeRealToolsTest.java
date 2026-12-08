@@ -167,11 +167,12 @@ class TranscodeRealToolsTest {
             .orElseThrow(() -> new AssertionError("no video packet in " + segment));
     }
 
-    private static String videoHeight(Path segment) throws IOException {
+    /** The heights ffprobe prints: a transport stream lists the stream twice (top level and in its program). */
+    private static List<String> videoHeights(Path segment) throws IOException {
         CommandRunner.Result probed = RUNNER.run(List.of("ffprobe", "-v", "error", "-select_streams", "v:0",
             "-show_entries", "stream=height", "-of", "csv=p=0", segment.toString()), TOOL_TIMEOUT);
         assertThat(probed.succeeded()).as("ffprobe of %s", segment).isTrue();
-        return probed.stdout().strip();
+        return probed.stdout().lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
     }
 
     private static void assertDecodes(Path segment) throws IOException {
@@ -224,7 +225,8 @@ class TranscodeRealToolsTest {
             assertDecodes(copy);
             assertDecodes(small);
             assertDecodes(floor);
-            assertThat(videoHeight(floor)).as("height of segment %d on the 352p floor", n).isEqualTo("352");
+            assertThat(videoHeights(floor)).as("height of segment %d on the 352p floor", n).isNotEmpty()
+                .allMatch("352"::equals);
             assertThat(firstVideoPts(small)).as("first video pts of segment %d on 360p vs the copy", n)
                 .isEqualTo(firstVideoPts(copy));
             assertThat(firstVideoPts(floor)).as("first video pts of segment %d on 352p vs the copy", n)
