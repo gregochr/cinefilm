@@ -126,7 +126,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      stands for Now: the gear holds its rung unless that reading cannot fill it, when the safety net's branches choose.
    - **It lives for the playback, not the engine** (decision 11).
 
-3. **The supply ahead** (`gear.js`): `supplyAhead({ estimate, now, slump, stretches, horizonS, filmLeftS })` gives
+3. **The supply ahead** (`gear.js`): `supplyAhead({ estimate, now, nearTerm, slump, stretches, horizonS, filmLeftS, kS })` gives
    `[{ fromS, toS, waitS, kbps }]`: the slump or Now's 60 s; **no supply through each merged stretch in view that starts
    before the film ends**, dead for `max(end − start, need − K)`; the estimate elsewhere. **Stage 2's seam:** the gear
    takes only this list.
