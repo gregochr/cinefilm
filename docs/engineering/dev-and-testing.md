@@ -416,10 +416,10 @@ switch); it changes nothing in the library or the database.
    it exits (if its ffmpeg will not die even after `kill -9`, the folder is left and the script says so). It writes only inside the container's `/app/cache/floor-speed/` (and
    removes it again: a whole film never sits on the disk), and `out/times/<run>/` on the host. After a crash, a leftover
    folder is removed with `docker exec cinefilm rm -rf /app/cache/floor-speed`. If docker itself hangs, `kill -9` the script.
-4. **Mac: read.** `scp -r <server>:floor-speed/out/times ~/floor-speed/`, then
+4. **Mac: read.** `rm -rf ~/floor-speed/times && scp -r <server>:floor-speed/out/times ~/floor-speed/` (the `rm` first: `scp` never deletes, so a run made again would keep its old `tainted` file), then
    `node scripts/floor-speed/read.mjs ~/floor-speed/out/plans.json ~/floor-speed/times`. It prints each run's mean and
    slowest 120 s window, each seek's first segment, and the verdict of the gate (exit 0 pass, 1 fail, 3 not decidable,
-   because a run is tainted, missing or incomplete: do those runs again by name and copy `times/` over again).
+   because a run is tainted, missing or incomplete: do those runs again by name and copy `times/` over again the same way, `rm` first).
 
 `scripts/test/floor-speed.test.sh` runs `run.sh` under the Mac's bash 3.2 against a stubbed `docker`, `df` and clock,
 and reads its `times/` with `read.mjs`; `scripts/test/floor-speed-read.test.sh` covers the reader.
