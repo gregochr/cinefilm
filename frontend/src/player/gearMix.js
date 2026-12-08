@@ -27,7 +27,7 @@ const EPS = 1e-9;
 export const aRunS = (f, bFilmS = MIN_RUN_S) => (bFilmS * (1 - f)) / f;
 
 /**
- * A dropped rise is refused for at most this much film played since the cut: a whole cycle at f = 0.5, an a-run and a
+ * A dropped rise is refused for at most this much film fetched since the cut: a whole cycle at f = 0.5, an a-run and a
  * b-run. Without a bound a stale low f on the pair in force (a only) could refuse it for ever.
  */
 export const DROP_HOLD_S = aRunS(0.5) + MIN_RUN_S;
@@ -64,11 +64,12 @@ const aRunDone = (state, f) => state.runS + EPS >= aRunS(f, state.bPlayedS);
 /**
  * Settle which pair is in force (decision 6): a fall goes to the new lower rung at once; a rise waits for a b-run in
  * progress to end, and during an a-run goes to the new lower rung first too, with a fresh a-run. A rise a cut
- * dropped (`dropped`, its rungs only: the share f moves a little at every step) is refused while the plan still
- * mixes (f at `A_ONLY_BELOW_F` or more; a single rung is no mix and is taken as any plan). `dropped` clears on a
- * fall, on a rise to other rungs, when the pair in force completes a b-run, and after `DROP_HOLD_S` of film played
- * since the cut; the search returning the pair in force does not clear it, so a flicker between the two cannot take
- * the dropped pair straight back.
+ * dropped (`dropped`, its rungs only: the share f moves a little at every step) is refused while the plan mixes (f at
+ * `A_ONLY_BELOW_F` or more). Below that the plan is a single rung, which plays a only: it is taken at once (during an
+ * a-run), but `dropped` and `heldS` stay, and while the pair in force has the dropped rungs no b-run starts (see
+ * `nextRung`). `dropped` clears on a fall, on a rise to other rungs, and after `DROP_HOLD_S` of film fetched since
+ * the cut; a completed b-run of another pair clears it too. The search returning the pair in force does not clear
+ * it, so a flicker between the two cannot take the dropped pair straight back.
  */
 function adoptPair(held, wanted) {
   const state =
@@ -79,8 +80,9 @@ function adoptPair(held, wanted) {
   if (comparePairs(wanted, state.pair) < 0) {
     return { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S, dropped: null };
   }
-  if (state.dropped && wanted.f >= A_ONLY_BELOW_F && sameKey(state.dropped, wanted)) {
-    return { ...state, pending: null };
+  if (state.dropped && sameKey(state.dropped, wanted)) {
+    if (wanted.f >= A_ONLY_BELOW_F || state.phase === 'b') return { ...state, pending: null };
+    return { ...state, pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
   }
   return state.phase === 'b'
     ? { ...state, pending: wanted, dropped: null }
@@ -88,7 +90,7 @@ function adoptPair(held, wanted) {
 }
 
 // A completed b-run hands over to a waiting rise, with a fresh start. A cut drops it: the higher rung failed, so the
-// rise it waited on is stale; its rungs are remembered as dropped, and the film played since is counted from zero
+// rise it waited on is stale; its rungs are remembered as dropped, and the film fetched since is counted from zero
 // (`heldS`). The old pair stays, its a-run sized by the film played. A completed run is fresh evidence that the rung
 // holds, so it clears `dropped`.
 const endBRun = (state, cut) => {
@@ -133,7 +135,9 @@ export function nextRung({ state, pair, floorPassed = false, feasibleFor }) {
     s = endBRun(s, cut);
   }
   const f = s.pair.f;
-  if (f < A_ONLY_BELOW_F || !aRunDone(s, f) || !feasibleFor(s.pair)(MIN_RUN_S)) {
+  // While the pair in force has the dropped rungs and the hold has not run out, a only, whatever f the search gives.
+  const held = Boolean(s.dropped) && sameKey(s.dropped, s.pair);
+  if (held || f < A_ONLY_BELOW_F || !aRunDone(s, f) || !feasibleFor(s.pair)(MIN_RUN_S)) {
     return answer('a', s);
   }
   return answer('b', { ...s, phase: 'b', runS: 0 });

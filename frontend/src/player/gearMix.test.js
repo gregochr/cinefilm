@@ -586,6 +586,67 @@ describe('pair changes', () => {
       expect(taken.state.pair.b).toBe(P720);
     });
 
+    it('a dip to f 0.04 adopts the pair but keeps the hold: no b-rung of it before DROP_HOLD_S', () => {
+      let state = fragmentLanded(cutOnce().state, 4);
+      const dip = nextRung({ state, pair: { ...NEXT, f: 0.04 }, feasibleFor: () => YES });
+      expect(dip.state.pair.b).toBe(P720);
+      expect(dip.state.dropped).toEqual(DROPPED);
+      expect(dip.rung).toBe(P480);
+      state = fragmentLanded(dip.state, 4);
+      let fetched = 8;
+      let firstB = null;
+      for (let i = 0; i < 200 && firstB == null; i++) {
+        const out = nextRung({ state, pair: { ...NEXT, f: 0.8 }, feasibleFor: () => YES });
+        if (out.rung === P720) firstB = fetched;
+        else expect(out.rung).toBe(P480);
+        state = fragmentLanded(out.state, 4);
+        fetched += 4;
+      }
+      expect(firstB).toBe(DROP_HOLD_S);
+    });
+
+    it('a dip answer in the middle of a b-run neither waits nor interrupts it', () => {
+      const state = { ...inRun('b', 40), dropped: DROPPED, heldS: 100 };
+      const out = nextRung({ state, pair: { ...NEXT, f: 0.04 }, feasibleFor: () => YES });
+      expect(out.which).toBe('b');
+      expect(out.state).toMatchObject({ pending: null, dropped: DROPPED, heldS: 100, runS: 40 });
+      expect(out.state.pair).toBe(PAIR_480);
+    });
+
+    it('a rise to other rungs clears it, also while the pair in force has the dropped rungs', () => {
+      const P1080 = rungOf('1080p', 4000);
+      const dip = nextRung({
+        state: fragmentLanded(cutOnce().state, 4),
+        pair: { ...NEXT, f: 0.04 },
+        feasibleFor: () => YES,
+      });
+      const out = nextRung({
+        state: fragmentLanded(dip.state, 4),
+        pair: pairOf(P720, P1080),
+        feasibleFor: () => YES,
+      });
+      expect(out.state.pair.a).toBe(P720);
+      expect(out.state.dropped).toBeNull();
+    });
+
+    it('a second cut of the pair in force keeps the count: the dropped pair is taken (or waits) 180 s later', () => {
+      const state = { ...inRun('b', 8), dropped: DROPPED, heldS: 300, pending: null };
+      const cut = nextRung({ state, pair: PAIR_480, feasibleFor: () => () => false });
+      expect(cut.state.heldS).toBe(300);
+      expect(cut.state.dropped).toEqual(DROPPED);
+      let st = cut.state;
+      let fetched = 0;
+      let takenAt = null;
+      for (let i = 0; i < 100 && takenAt == null; i++) {
+        st = fragmentLanded(st, 4);
+        fetched += 4;
+        const out = nextRung({ state: st, pair: NEXT, feasibleFor: () => YES });
+        if (out.state.pair.b === P720 || out.state.pending?.b === P720) takenAt = fetched;
+        st = out.state;
+      }
+      expect(takenAt).toBe(180);
+    });
+
     it('a new cut starts the count of film played afresh', () => {
       const Z = pairOf(P360, P720);
       const state = { ...inRun('b', 8), dropped: DROPPED, heldS: 400, pending: Z };
