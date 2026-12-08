@@ -217,7 +217,8 @@ class SpeechMapJobTest {
         due(TAKEN, HEAT);
         when(files.findById(8L)).thenReturn(Optional.of(fileOfSize(2000L)));
         when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
-        when(maps.findByMediaFileIdAndModel(any(), any())).thenReturn(Optional.empty());
+        when(maps.findByMediaFileIdAndModel(8L, "tiny")).thenReturn(Optional.empty());
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
         child();
         child();
 
@@ -523,7 +524,8 @@ class SpeechMapJobTest {
 
         assertThat(running.killed).isTrue();
         assertThat(running.closed).isTrue();
-        assertThat(messages()).containsExactly("Could not make the speech map of file 7: IllegalStateException");
+        assertThat(messages()).containsExactly(
+            "Could not make the speech map of file 7: IllegalStateException: pool closed");
     }
 
     @Test
@@ -531,7 +533,8 @@ class SpeechMapJobTest {
         due(HEAT, TAKEN);
         when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
         when(files.findById(8L)).thenReturn(Optional.of(fileOfSize(2000L)));
-        when(maps.findByMediaFileIdAndModel(any(), any())).thenReturn(Optional.empty());
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
+        when(maps.findByMediaFileIdAndModel(8L, "tiny")).thenReturn(Optional.empty());
         when(maps.save(any())).thenThrow(new IllegalStateException("file deleted")).thenReturn(new SpeechMap());
         child();
         child();
@@ -544,7 +547,7 @@ class SpeechMapJobTest {
         assertThat(started.get(2)).contains("/library/Taken.mkv");
         verify(maps, times(3)).save(saved.capture());
         assertThat(saved.getAllValues()).extracting(SpeechMap::getMediaFileId).containsExactly(7L, 8L, 8L);
-        assertThat(messages()).contains("Could not make the speech map of file 7: IllegalStateException");
+        assertThat(messages()).contains("Could not make the speech map of file 7: IllegalStateException: file deleted");
     }
 
     @Test

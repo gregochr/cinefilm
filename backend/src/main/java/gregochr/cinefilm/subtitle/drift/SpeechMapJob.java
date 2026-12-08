@@ -132,7 +132,7 @@ public class SpeechMapJob {
                 } catch (RuntimeException e) {
                     failedAt.put(due.id(), new Failure(due.sizeBytes(), clock.instant()));
                     LOG.warn("Could not make the speech map of file {}: {}", due.id(),
-                        e instanceof Failed ? e.getMessage() : e.getClass().getSimpleName());
+                        e instanceof Failed ? e.getMessage() : describe(e));
                 }
             }
         } catch (PlaybackGuard.Busy e) {
@@ -142,6 +142,11 @@ public class SpeechMapJob {
         } finally {
             running.set(false);
         }
+    }
+
+    /** An unexpected exception as one log line: its class and its message, whitespace collapsed. */
+    private static String describe(RuntimeException e) {
+        return e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()).replaceAll("\\s+", " ");
     }
 
     private boolean heldBack(DueFile due) {
