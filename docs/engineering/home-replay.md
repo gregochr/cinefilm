@@ -47,9 +47,9 @@ be 22 or newer; nothing else is installed.
 | Option | |
 |---|---|
 | `--start` | The record minute to begin at; 0 is 17:56:53 on 12 November (`node scripts/replay/trace.mjs` lists them). Default 0. |
-| `--minutes` | How long to run. A replay runs in real time: the whole viewing is `--start 0 --minutes 143`, two hours and 23 minutes. Default 15. It must end within the trace (152 minutes for the record's two traces, 400 for a flat one). |
-| `--trace` | `sampled`, `cautious`, or `flat:<kbit/s>` for a steady link, which is for checking the rig itself. Default `sampled`. |
-| `--name` | The folder under `scripts/replay/out/` for the results: 1 to 60 letters, digits, dots, dashes and underscores. Default `run-<start>-<minutes>-<trace>`, with the colon of a flat trace written as a dash. |
+| `--minutes` | How long to run. A replay runs in real time: the whole viewing is `--start 0 --minutes 143`, two hours and 23 minutes. Default 15. It must end within the trace (152 minutes for the record's two traces, 400 for a flat or jitter one). |
+| `--trace` | `sampled`, `cautious`, `flat:<kbit/s>` for a steady link (for checking the rig itself), or `jitter:<kbit/s>:<spread>` (spread 0 to 0.99): one figure a minute drawn evenly from kbit/s x (1 - spread) to kbit/s x (1 + spread) from a fixed seed (`JITTER_SEED` in `trace.mjs`), so two builds meet the same link. Default `sampled`. |
+| `--name` | The folder under `scripts/replay/out/` for the results: 1 to 60 letters, digits, dots, dashes and underscores. Default `run-<start>-<minutes>-<trace>`, with the colons of any trace written as dashes. |
 | `--wire` | How heavy a segment is, as a multiple of its quality's average bitrate. Default 1.08, the weight the trace assumes; `--wire 1` is the bare average. |
 | `--fill` | `media` (the default: padding inside the picture's stream, which the browser keeps) or `null` (padding the player's demuxer throws away, so the browser's buffer stays tiny however heavy the quality). |
 | `--tmp` | Where the browser's throwaway profile is made and removed. Default: the system's temporary folder. |
@@ -271,12 +271,45 @@ the checkout: see "Riding a journey"):
   were sent.
 - `curve.jsonl`: only when the player emitted the buffer curve's steps (one per 5 s, numbers only, never a
   position: the contract is at the top of `frontend/src/player/curveStep.js`); the driver reads them from the page binding
-  `__cinefilmCurve`. A player that emits none leaves no file.
+  `__cinefilmCurve`. A player that emits none leaves no file. Each step also carries `rigMs`, the stand-in's clock
+  (the clock `requests.json`'s `ms` is on) at the moment the driver received it; the step's own `atMs` is the page's
+  and cannot be joined to the stand-in's records.
 
 `analyse.mjs` turns `curve.jsonl` into `chart.html` beside it (and skips it when there is none): inline SVG, no
 library, opens from `file://`, light and dark. The top panel is film ahead (solid) and R (dashed) in seconds with
 the stretches ahead shaded; below it, on the same time axis, the ceiling and the rung on screen as levels, the bank
 state as a labelled strip, and the link growth at the fetched rung, net (dotted line: 0, just keeping up). Hover for the values.
+
+## The offline gear (`gear-offline.mjs`)
+
+```
+node scripts/replay/gear-offline.mjs <segments.json> [--home] [--hold-s 120] [--film-left-s 7200]
+```
+
+Runs the player's own gear over the train viewer's `segments.json` and prints one line a minute: K, the film in hand
+h, the pair and its share, the film fetched at each rung, a STALL mark, each rung's estimate as the gear read it (B, W
+and whether Long or Mid is the more cautious at that rung), and after `||` Long's and Mid's W and B for each rung from
+the downloads made at that rung alone. Each download is replayed as an attempt, in start order, through the player's
+`createLinkSupply` on a clock driven from the attempts' own times:
+- a 2xx is `completed`, with the first byte's wait;
+- a failed download, or a non-2xx answer other than a 503, is a `failure` of 0 bytes;
+- a cancelled download is a `timeout` of 0 bytes (its wait is the time to the first byte if there was one, else the
+  whole time). Chrome reports every abandon by the engine as cancelled (hls.js and bank-front timeouts, the safety net,
+  a seek), so this errs cautious, on the side opposite the re-bank's gate, as a train viewer rarely seeks. The per-rung
+  Long and Mid columns count a cancelled download's wait only (the file has no byte count for it, so its transfer
+  time would pull that rung's B down); the gear's own estimate keeps the timeout;
+- a 503 is left out; a download unfinished at the file's end is in flight to it;
+- the downloads running at a step are the supply's in-flight list, so a request that hangs drops Now and stops the
+  fetching before it ends.
+
+Every 5 s the estimate, Now, the near term and the slump are read and `pickWithBand` and the mix choose the rung; h
+carries forward on the link of the moment (a leftover of fetching time is kept to one fragment's wall time on the link now,
+and a dead link keeps none, so a slow or dead spell buys no burst after it); playback runs between the fragments' landings, so a
+stall is the buffer running dry before the next one lands (the minute shows the seconds it stood still). `--film-left-s` is
+the film's length: the film left to play falls as it is watched, nothing is fetched past it and the run ends when it has been
+watched. The band keeps the pair
+in force in both modes. The train's rules are on unless `--home`: the ladder is cut at 480p and K is at least 180 s.
+The file is a real journey's, so it must be outside the checkout; the program refuses a path inside one.
 
 ## Reading a run
 
