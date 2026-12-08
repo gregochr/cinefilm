@@ -90,8 +90,38 @@ export class FakeHls {
       if (started && time) this.startLoad(time);
     });
     this.destroy = vi.fn();
-    this.trigger = vi.fn(); // what the engine asks hls.js to do (the buffer flush)
+    this.idleTicks = 0; // stream-controller IDLE-and-tick after an emergency abort (`onFragLoadEmergencyAborted`)
+    // What the engine asks hls.js to do (the buffer flush). hls.js's `trigger` emits to every listener at once; only the
+    // emergency abort is modelled: `stream-controller.ts:1087-1096` goes IDLE and `tickImmediate`s, with no retry and no
+    // backoff (the state and the error controller's counts are not touched).
+    this.trigger = vi.fn((event, data) => {
+      if (event !== FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED) return;
+      this.idleTicks += 1;
+      this.emit(event, data);
+    });
     FakeHls.instances.push(this);
+  }
+
+  /**
+   * Gives `frag` hls.js's `abortRequests()` (`fragment.ts:397`): the loader's abort, which sets `stats.aborted` and
+   * reaches the attempt loader's `onAbort` at once, and whose promise rejection raises the non-fatal `aborted` error
+   * (`fragment-loader.ts:133-146`, `base-stream-controller.ts:1244-1253`) a microtask later, after whatever the caller
+   * does in the same task. No error controller action follows it: no `fragmentError` count, no retry.
+   */
+  abortable(frag) {
+    return Object.assign(frag, {
+      abortRequests: vi.fn(() => {
+        frag.stats.aborted = true;
+        Promise.resolve().then(() =>
+          this.emit(FakeHls.Events.ERROR, {
+            type: FakeHls.ErrorTypes.NETWORK_ERROR,
+            details: FakeHls.ErrorDetails.INTERNAL_ABORTED,
+            fatal: false,
+            frag,
+          }),
+        );
+      }),
+    });
   }
 
   // hls.ts `loadingEnabled`: whether loading is running.
