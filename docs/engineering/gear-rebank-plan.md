@@ -42,7 +42,7 @@ rarely, and G0 is there to find that out before the engine is designed.
 ## Terms
 
 As `gearing-plan.md` ("Terms"): rung c, δ(c), r(c), W, B, γ, h, Φ, K, E, T, D(c, t), the plan (a, b, f), the safety
-net, the slump, Now and the near term. File references are to main at `2c543a96` (#449, G2a2 merged) unless named.
+net, the slump, Now and the near term. File references are to main at `082289a3` (#451, G5a merged) unless named.
 New here:
 
 - **The target c\*:** the plan's lower rung a (the rung the plan can afford alone; a single-rung plan's rung). Never a
@@ -76,7 +76,7 @@ New here:
   keeps pace; a request that begins more than a fragment and its wall time under D is hls.js catching up, not topping
   up. 30 s is about seven top-ups of 4 s fragments. A window with no request at all (after a rise to a rung with a
   smaller D, example C) passes. Today's re-bank asks the same once per tick, film ahead ≥ 470 s and nothing in flight
-  (`rebank.js:65`). A step finds nothing in flight with a chance of about 1 − w/δ (about half in example A).
+  (`rebank.js:13, 67`). A step finds nothing in flight with a chance of about 1 − w/δ (about half in example A).
   **The island race:** `banked` gets each fragment in the `FRAG_BUFFERED` handler that also clears `loadingFrag`, so
   with nothing in flight `banked` is current; `loadingFrag` is also cleared by an emergency abort and a fragment
   error, after which an append may have been partial, so `banked`'s last end must sit within a tolerance of the
@@ -245,9 +245,11 @@ the re-bank's (two more in example A) and are charged (below).
    - **Nothing better is thrown away:** any banked fragment above c\* in [x, oldEnd) refuses (`'better'`). Film at c\*
      after x is flushed and fetched again (F − U).
    - **Worth a flush:** U ≥ `REBANK_MIN_GAIN_S` = 30 s (`'small'`).
-   - **Above 480p only if the owner says so** (question 4): the same rule with that rung's D and E°; if not, a c\*
-     above `champagneBase` is refused (`'above480'`) and example C becomes a refusal test. The train cap keeps c\* at
-     or below `champagneBase` there either way.
+   - **Above 480p only if the hotel replay shows it** (question 4, answered: conditional): R1 takes an input
+     **`aboveBaseAllowed`**, default false, set at R5 only if the proof's `jitter:6000:0.3` hotel replay shows at least
+     one taken above-480p re-bank and passes every line (the proof's hotel runs set it true). Allowed, the same rule
+     with that rung's D and E°; not allowed, a c\* above `champagneBase` is refused (`'above480'`). The train cap keeps
+     c\* at or below `champagneBase` there either way.
 
 5. **When not** (each a refusal reason; all inputs plain, so all of it is R1's pure function):
    - not Auto, `levelRule` not `'gear'`, or `rebankRule` not `'gear'`;
@@ -262,7 +264,7 @@ the re-bank's (two more in example A) and are charged (below).
    - within `REBANK_GAP_S` = 300 s of the last re-bank's end by anything but a seek (a flush is irreversible; a link
      that rises and falls would otherwise flush at each rise);
    - a re-bank under way; a b-run under way (`'brun'`);
-   - c\* a floor rung by id, or above `champagneBase` without the owner's yes (`'above480'`, decision 4); no low film at or after playhead + E°; `'better'`; `'small'`;
+   - c\* a floor rung by id, or above `champagneBase` with `aboveBaseAllowed` false (`'above480'`, decision 4); no low film at or after playhead + E°; `'better'`; `'small'`;
    - `'keep'` or `'loss'` (decision 2).
 
 ## Worked examples (each an R1 test; invented numbers, 4 s fragments, W 0.5 s)
@@ -366,8 +368,8 @@ c\*; a pair whose a is c\* is left to `holdA`.
 
 **Tests:**
 - worked examples A–G exactly: A flushes at 300 with U 100 and F 180, its least point about 275.7 with the restart and w
-  charged; B `'keep'`; C (the pair (720p, 1080p)) flushes at 228 with c\* 720p, or `'above480'` if question 4 is
-  answered no; D `'small'`; E `'better'`; F flushes at 312, `allFetched`; G `'keep'` (its failing point's keep 180,
+  charged; B `'keep'`; C (the pair (720p, 1080p)) both ways: `aboveBaseAllowed` true, it flushes at 228 with c\* 720p;
+  false (the default), `'above480'`; D `'small'`; E `'better'`; F flushes at 312, `allFetched`; G `'keep'` (its failing point's keep 180,
   p about 155.6) and `lossCheck` `'loss'` (M′ about 157.4), an uncharged cut with five further restarts and p first
   at D about 831 s; **the mutant that ignores `keepFromHS`,** defined in the test as `evaluateRung` from h′ with the
   lowest path uncharged: its failing point's keep about 156.5 (short 0.9 s), so asserting the keep 180 fails it;
@@ -379,20 +381,20 @@ c\*; a pair whose a is c\* is left to `holdA`.
   option unchanged (the gear's own tests untouched and green); the candidate's p simulated from h′, not h;
 - **`chargeS`:** charged at x = lastStart + δ − 120.1 and not at lastStart + δ − 120; a case feasible without the charge and
   refused with it; **the further restarts:** the first falls due on the landing that brings film fetched past x to
-`firstRestartFilmS` (180: the 45th landing; 180.1: the 46th); on a landing where p reaches D and a restart falls
-due, none charged (C); none after p first
-reaches D (a case where p reaches D, falls in a stretch and climbs again: no restart charged), and a case feasible with the first charge alone and refused with one more 20 s after the first 180 s of
-film (a known stretch starting just after it); **an uncharged cut:** feasible with the first further restart at
-x + 180 and refused with it at min(lastStart, oldEnd) − x (the rule's); lastStart reset by a restart to an earlier
-segment (`SessionManager.java:458`); **a restart due inside a stretch that starts now** charged
-from the stretch's end (G's link, a charged cut at h′ 300 instead: first points 75.6 and 77.4, not 95.6 and 97.4); **the start's w**
-charged on both h′ simulations and never on the path from h; **expiry:** a cut with `lastRequestAgeS` 539.9
-uncharged and 540 charged, whatever x; `lastRequestAgeS` 340 and a 200 s dead span starting now charging the first
-fetch after it, and 339.9 not; a fetch begun on live supply just before a dead span and landing after it charged
-when the span ends 540 s after its send, and not at 539.9; an expiry charge after p reached D still made; a dead span starting right after a restart's 20 s pause charged
-when it ends 540 s after the time the restart fell due (a span of 520 s), and not at 519.9; **the start's w
-through `landingTime`:** a stretch starting 0.1 s in, and the candidate's first point after it the full w (2.22 s on
-G's link) under the same run without the start's w, not 0.1 s as a wall-time charge would give; **on the h′ simulations only:** a case where the keep from h holds K uncharged and the charged
+  `firstRestartFilmS` (180: the 45th landing; 180.1: the 46th); on a landing where p reaches D and a restart falls
+  due, none charged (C); none after p first
+  reaches D (a case where p reaches D, falls in a stretch and climbs again: no restart charged), and a case feasible with the first charge alone and refused with one more 20 s after the first 180 s of
+  film (a known stretch starting just after it); **an uncharged cut:** feasible with the first further restart at
+  x + 180 and refused with it at min(lastStart, oldEnd) − x (the rule's); lastStart reset by a restart to an earlier
+  segment (`SessionManager.java:458`); **a restart due inside a stretch that starts now** charged
+  from the stretch's end (G's link, a charged cut at h′ 300 instead: first points 75.6 and 77.4, not 95.6 and 97.4); **the start's w**
+  charged on both h′ simulations and never on the path from h; **expiry:** a cut with `lastRequestAgeS` 539.9
+  uncharged and 540 charged, whatever x; `lastRequestAgeS` 340 and a 200 s dead span starting now charging the first
+  fetch after it, and 339.9 not; a fetch begun on live supply just before a dead span and landing after it charged
+  when the span ends 540 s after its send, and not at 539.9; an expiry charge after p reached D still made; a dead span starting right after a restart's 20 s pause charged
+  when it ends 540 s after the time the restart fell due (a span of 520 s), and not at 519.9; **the start's w
+  through `landingTime`:** a stretch starting 0.1 s in, and the candidate's first point after it the full w (2.22 s on
+  G's link) under the same run without the start's w, not 0.1 s as a wall-time charge would give; **on the h′ simulations only:** a case where the keep from h holds K uncharged and the charged
   candidate falls under it, refused, which charging M as well would have lowered the keep to and passed;
 - **`heldPlan`:** a single-rung plan rising above c\* while held writes c\*; a pair rising while held writes c\*;
   a fall passes through; no hold, the plan unchanged;
@@ -482,8 +484,8 @@ re-measured, and split if need be, in "R2 design and review".
 - **R2b2, the rest of the engine** (`hlsjsEngine.js`): settle, the gap and its memory, the bank turn-on deferral,
   `holdA` and `heldPlan` wiring (at G4a1's level writes), `onRebank` details, the bounded relabel and in-flight filter. After R2b1. About 420–500.
 - **R3, the record** (`HealthDtos.java`, `HealthRules.java`, `health.js` (it owns `rebank(kind, details)`), `useHealthReport.js`,
-  `scripts/replay/standin.mjs:69`, `foundation-plan.md`): `rebanksCut`, `rebankFlushedS`, `rebankLowS` (0 to
-  2,000,000,000), `rebanksUndone` kept for old reports. After G5a and G5b; beside R2 (no shared file). About 265–300.
+  `scripts/replay/standin.mjs:65-71` (`REPORT_NUMBERS`), `foundation-plan.md`): `rebanksCut`, `rebankFlushedS`, `rebankLowS` (0 to
+  2,000,000,000), `rebanksUndone` kept for old reports. After G5b (G5a merged, #451); beside R2 (no shared file). About 265–300.
 - **R4, the chart and the analysis** (the gear's step, `curveStep.js`, `analyse.mjs`): `rebank`, `rebankCutS`,
   `rebankLowS`, `rebankFlushS`, `rebankNo`, `rebankAtMs`, `rebankAllFetched`; the per-re-bank listing. After R2b2
   and G5c. About 385–440.
@@ -496,8 +498,8 @@ re-measured, and split if need be, in "R2 design and review".
   (the floor hold, ~970) → X3 (the step gate and the champagne ceiling but `champagneBase`, ~1,190) → X4a (the curve's
   ceiling, ~360) → M1, M2 (moves of kept bank tests to `'gear'`, measured) → X4b1, X4b2 (the bank's curve under
   `'caps'`, ~400 and ~1,000) → X4c (`linkWindow.js`, ~400) → X4d (`bufferCurve.js` but `mergeStretches`, ~950) → X5
-  (the seams, ~600–900). Sizes measured on main `0c15838e`; every row re-measured after R5, split over 1,500.
-  Rollback by flip until X1a, a release rollback after.
+  (the seams, ~600–900). Sizes measured on main `0c15838e`; every row re-measured after R5, regrouped then (question 3):
+  deletion-only PRs adding 200 lines or fewer split over 3,000 changed, M1, M2 and any adding more over 1,500. Rollback by flip until X1a, a release rollback after.
 
 ### Requirements carried forward (checklist)
 
@@ -563,14 +565,14 @@ re-measured, and split if need be, in "R2 design and review".
       within T; no unpredicted net entry or low-h spell.
 - [ ] Journeys: at least one taken re-bank on two of the three, end-of-film not counted; floor rung (by id) on screen
       **not higher** than the gear alone; floor plus 360p **lower over the three**.
-- [ ] Hotels: top rung's share not lower; the `jitter:6000:0.3` hotel's above-480p re-banks decide question 4 only.
+- [ ] Hotels: top rung's share not lower; the `jitter:6000:0.3` hotel's above-480p re-banks decide `aboveBaseAllowed` only.
 - [ ] The encoder outruns the refill (speed > γ(c\*)) in every run, above 480p included, and any optional speed cap
       the R2 design adds is exercised.
 - [ ] Restart dead time ≤ 20 s (it checks the path, not the start-up); no cut on a link at or above the estimate
       (server-caused cuts apart).
 - [ ] The unseen spell: each journey with its map less its longest stretch, removed from every track that carries it
-      (the tool that writes that copy is still to be written; `feed.mjs:162-179` is only `parseMap`'s shape check;
-      never no map, `drive.mjs:22-27`); a run counts only with a flush within T before the spell. **R5 needs at least
+      (the tool that writes that copy is still to be written; `feed.mjs:170-180` is only `parseMap`'s shape check;
+      never no map, `drive.mjs:22-28`); a run counts only with a flush within T before the spell. **R5 needs at least
       one conclusive unseen-spell run, or the owner decides.**
 - [ ] Home is a regression check only (180 s of evidence takes most of 30 minutes).
 
@@ -578,12 +580,12 @@ re-measured, and split if need be, in "R2 design and review".
 - [ ] The old re-bank first (X1a–X1c), while every rule it reads is whole; then no rule PR touches re-bank code.
 - [ ] `headroom` goes in X3 (the ceiling still reads it after X1c).
 - [ ] `HEALTHY_MS` moves to `rungMarks.js` in X3; its importers listed by `git grep` at X3's brief, those left after
-      X1–X2 re-pointed (on `2c543a96`: `rungMarks.js:5`, `rungMarks.test.js:3`, `stepGate.test.js:2` and five engine test
+      X1–X2 re-pointed (on `082289a3`: `rungMarks.js:5`, `rungMarks.test.js:3`, `stepGate.test.js:2` and five engine test
       files).
 - [ ] X2b removes the floor-hold assertions in the bank test files; X3 the step-gate mock and cases in
       `hlsjsEngine.bankWiring.test.js`; M1, M2 move kept bank cases to `'gear'` before X4b deletes `'caps'`'s bank.
 - [ ] X4b2 moves `quietSteps`, `offDecided` and `answer.ceiling` to the gear's bank step where the gear reads them.
-- [ ] Every PR re-measured after R5 and split over 1,500; `banked`, `pruneBanked`, `loadingFrag`, `rungMarks.js`,
+- [ ] Every PR re-measured after R5 and regrouped: deletion-only PRs adding 200 or fewer split over 3,000 changed; M1, M2 and any adding more over 1,500; `banked`, `pruneBanked`, `loadingFrag`, `rungMarks.js`,
       `champagneBase`, `mergeStretches`, the bank and its loaders stay.
 
 ## Risks
@@ -596,8 +598,8 @@ re-measured, and split if need be, in "R2 design and review".
   `REBANK_GAP_S` bounds repeats.
 - **The server's restarts:** 20 s charged at the cut and per 180 s of film climbed, sized from path 1 with a start-up
   up to about 18 s; unmeasured.
-- **Unhandled, rare: `evictIdle`** (`SessionManager.java:372-385`). When `hls/` is over its 5 GB cap, sessions
-  idle for `idleStop` (2 minutes) are expired oldest first (`MAX_SESSIONS` 3): with one viewer it needs a pause of
+- **Unhandled, rare: `evictIdle`** (`SessionManager.java:371-385`). When `hls/` is over its 5 GB cap, sessions
+  idle for `idleStop` (2 minutes) are expired oldest first: with one viewer it needs a pause of
   2 minutes or more while `hls/` is over the cap. R1 does not model it; a cut then pays a rebuild it did not charge.
 - **Judgement, not measurement:** `REBANK_RESTART_S` 20, `REBANK_IDLE_S` 30, `REBANK_MIN_GAIN_S` 30,
   `REBANK_SETTLE_S` 60, `REBANK_GAP_S` 300, 180 s of evidence, E° as the cut floor.

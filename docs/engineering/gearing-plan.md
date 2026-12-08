@@ -412,8 +412,8 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
 12. **G5c, the offline gear and a jittery trace** (`scripts/replay/gear-offline.mjs`; `drive.mjs` accepting
     `--trace jitter:<whole kbit/s>:<spread>`; `trace.mjs` building it). The rig's link is one figure a minute
     (`link.mjs`), so the jitter is **one draw a minute**, evenly from `kbps × (1 − spread)` to `kbps × (1 + spread)`,
-    from a fixed seed constant (`JITTER_SEED`) in `trace.mjs`. The offline gear is refused inside a checkout. ~150:
-    **525–600**. Tests: the same seed gives the same sequence; every rate in range; one figure per minute; a bad
+    from a fixed seed constant (`JITTER_SEED`) in `trace.mjs`. The offline gear is refused inside a checkout. ~170
+    with the rig-clock stamp below: **600–680** (the stamp is the split candidate if it nears the limit). Tests: the same seed gives the same sequence; every rate in range; one figure per minute; a bad
     `--trace` refused; the offline gear's per-minute output on a made-up `segments.json`. **Also the chart's rig-clock
     stamp** (for the re-bank's gate G0, `gear-rebank-plan.md`): `collectCurve` (`scripts/replay/curve.mjs:31-39`)
     adds `rigMs`, from `standIn.clockMs()` passed in at `drive.mjs:804`, to each step it writes to `curve.jsonl`, so
