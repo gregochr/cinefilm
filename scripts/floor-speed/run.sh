@@ -149,18 +149,26 @@ stop_run() {
 # `exit` (on CI's bash 5.2 it once did not run for HUP; cause unproven). A signal during any stop (the end of a seek run, a
 # low-disk stop, a die) runs the stop again, which is idempotent: kill, wait, rm -rf. Further signals are ignored while it
 # runs. No further run starts: the handler never returns to the loop. A signal that lands while bash forks a subshell of the
-# loop can run the handler in that child too (bash 3.2), so a second rm -rf after the first is expected and harmless.
+# loop can run the handler in that child too (bash 3.2): $$ is the main shell's in every subshell, so the handler and
+# cleanup ask is_main (the parent of a fresh sh is the shell running this code) and do nothing in a child.
+# is_main: this code runs in the main shell, not in a subshell it forked (a command substitution or a pipeline).
+is_main() {
+    [ "$(exec sh -c 'echo $PPID')" = "$MAIN_PID" ]
+}
 cleanup() {
+    is_main || return 0
     if [ -n "$CURRENT" ]; then
         stop_run "$CURRENT"
     fi
 }
 on_signal() {
+    is_main || return 0
     trap '' INT TERM HUP
     trap - EXIT
     cleanup
     exit 1
 }
+MAIN_PID=$(exec sh -c 'echo $PPID')
 trap cleanup EXIT
 trap on_signal INT TERM HUP
 

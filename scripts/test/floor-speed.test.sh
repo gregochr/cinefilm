@@ -431,15 +431,6 @@ assert_file_missing "a clean run has no tainted flag" "${KIT}/times/F1-c-whole/t
 
 # ---- Signals: kill the run, remove its folder, start nothing more ------------------------------------------------------
 
-# signal_events: events, without the segment steps, and with a run of rm -rf squeezed to one. A signal that arrives while
-# bash is forking a subshell (a command substitution or a pipeline of the loop) can run the handler in that child as well
-# as in the shell: the child kills and removes, then the shell's own handler removes again. Bash 3.2 does this (a loop of
-# `$(...)` and pipelines, one TERM each: the handler ran in a second shell in 4 of 300 trials). The stop is idempotent, so a
-# second rm -rf is legal. A signal must still give a kill, the folder removed, and no later mkdir or launch.
-signal_events() {
-    events | sed -e 's/D //g' -e ':a' -e 's/R R/R/' -e 'ta'
-}
-
 # signal_case SIG LABEL EARLY: a run with two runs in runs.txt, the signal sent once the launch has logged its call and
 # written its pid (EARLY empty), or as soon as the ffmpeg is listed but the pid file is not there yet (EARLY set).
 signal_case() {
@@ -490,11 +481,11 @@ signal_case() {
         ok "${label}: run.sh ended"
     fi
     assert_eq "${label}: exits 1" 1 "$rc"
-    if [ "$rc" -ne 1 ] || [ "$(signal_events)" != "M L K R" ]; then
+    if [ "$rc" -ne 1 ] || [ "$(events | sed 's/D //g')" != "M L K R" ]; then
         sed 's/^/    out: /' "${W}/out.txt"
         sed '/^top/d; s/^/    call: /' "$(CALLS)" | head -20
     fi
-    assert_eq "${label}: the run's pid was killed in the container and its folder removed, nothing started after" "M L K R" "$(signal_events)"
+    assert_eq "${label}: the run's pid was killed in the container and its folder removed, nothing started after" "M L K R" "$(events | sed 's/D //g')"
     assert_file_missing "${label}: the run folder is gone from the host" "${W}/data/cache/floor-speed/F1-today-whole"
     assert_file_missing "${label}: the second run never started" "${KIT}/times/F1-c-whole/launch"
     unset FS_STUB_PID_GATE
@@ -557,6 +548,32 @@ stop_signal_case() {
 for n in 1 2 3 4 5; do
     stop_signal_case "$n"
 done
+
+# ---- A handler that runs in a forked child does nothing ---------------------------------------------------------------------
+
+# Bash 3.2 can run a trap in a command substitution or pipeline child that was forked as the signal landed; $$ is the main
+# shell's there too. The real functions are cut out of run.sh and called in a child and in the main shell of a small harness.
+HARNESS="${TMP}/harness.sh"
+{
+    cat <<'HEAD'
+STOPS="$1"; CURRENT=run-x; LAUNCHER=""
+stop_run() { echo "$1" >>"$STOPS"; CURRENT=""; }
+HEAD
+    for fn in is_main cleanup on_signal; do
+        sed -n "/^${fn}() {/,/^}/p" "$RUN_SH"
+    done
+    cat <<'TAIL'
+MAIN_PID=$(exec sh -c 'echo $PPID')
+if [ "$2" = child ]; then ( on_signal; echo "child went on" ); ( cleanup ); else on_signal; fi
+TAIL
+} >"$HARNESS"
+rm -f "${TMP}/stops-child" "${TMP}/stops-main"
+CHILD_OUT="$("$RUN_BASH" "$HARNESS" "${TMP}/stops-child" child)"
+assert_eq "a handler and a cleanup in a forked child stop nothing and the child goes on" "child went on" "$CHILD_OUT"
+assert_file_missing "no stop was recorded by the child" "${TMP}/stops-child"
+"$RUN_BASH" "$HARNESS" "${TMP}/stops-main" main
+assert_eq "the handler in the main shell exits 1" 1 "$?"
+assert_eq "the handler in the main shell stops the run once" "run-x" "$(cat "${TMP}/stops-main")"
 
 # ---- End to end: run.sh's own times/, read by read.mjs ------------------------------------------------------------------
 
