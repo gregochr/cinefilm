@@ -452,6 +452,34 @@ describe('a slump', () => {
     expect(supply.longestSlumpS()).toBe(0);
   });
 
+  it('is not ended by a stretch whose tail ended 61 s before it began, but is by one that ended 59 s before', () => {
+    const over = slumpAt(226);
+    over.supply.read(RUNG);
+    const t0 = over.state.t;
+    over.supply.setKnownStretches([{ startMs: t0 - 200000, endMs: t0 - 61000 - 60000 }]);
+    over.state.t += 1000;
+    expect(over.supply.read(RUNG).slump).not.toBeNull();
+    const inTail = slumpAt(226);
+    inTail.supply.read(RUNG);
+    const t1 = inTail.state.t;
+    inTail.supply.setKnownStretches([{ startMs: t1 - 200000, endMs: t1 - 59000 }]);
+    expect(inTail.supply.read(RUNG).slump).toBeNull();
+    expect(inTail.supply.longestSlumpS()).toBe(0);
+  });
+
+  it('runs on past a stretch not begun yet, then ends at its start', () => {
+    const { supply, state } = slumpAt(226);
+    supply.read(RUNG);
+    const t0 = state.t;
+    supply.setKnownStretches([{ startMs: t0 + 100000, endMs: t0 + 150000 }]);
+    state.t = t0 + 10000;
+    expect(supply.read(RUNG).slump.ageS).toBe(10);
+    expect(supply.longestSlumpS()).toBe(10);
+    state.t = t0 + 120000;
+    expect(supply.read(RUNG).slump).toBeNull();
+    expect(supply.longestSlumpS()).toBe(100);
+  });
+
   it('ends a slump at the earliest matching stretch start, whatever the list order', () => {
     const { supply, state } = slumpAt(226);
     supply.read(RUNG);
