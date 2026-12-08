@@ -53,7 +53,8 @@ const aRunDone = (state, f) => state.runS + EPS >= aRunS(f, state.bPlayedS);
  */
 function adoptPair(state, wanted) {
   if (!state.pair) return { ...state, pair: wanted, pending: null };
-  if (samePair(state.pair, wanted)) return { ...state, pending: null };
+  // The same pair again: its share f is the search's latest, so the pair in force is the one just given.
+  if (samePair(state.pair, wanted)) return { ...state, pair: wanted, pending: null };
   if (comparePairs(wanted, state.pair) < 0) {
     return { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
   }
@@ -62,21 +63,21 @@ function adoptPair(state, wanted) {
     : { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
 }
 
-const endBRun = (state) => ({
-  pair: state.pending ?? state.pair,
-  phase: 'a',
-  runS: 0,
-  pending: null,
-  bPlayedS: state.runS,
-});
+// A completed b-run hands over to a waiting rise, with a fresh start. A cut drops it: the higher rung failed, so the
+// rise it waited on is stale and the search asks again; the old pair stays, its a-run sized by the film played.
+const endBRun = (state, cut) =>
+  cut || !state.pending
+    ? { ...state, phase: 'a', runS: 0, pending: null, bPlayedS: state.runS }
+    : { pair: state.pending, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
 
 /**
- * The rung for the next fragment. `pair` is `{ a, b, floor }` (rungs `{ id, deltaS, rateKbps }`; `floor` marks the
- * (240p, 360p) pair), `f` the share at b, `floorPassed` the floor test's result, and `feasibleFor(pair)(bFilmS)` whether "b for
+ * The rung for the next fragment. `pair` is the search's plan `{ a, b, f, floor }` (rungs `{ id, deltaS, rateKbps }`,
+ * `f` the share at b, `floor` a floor pair); the pair in force carries its own latest f. `floorPassed` the floor test's result, and `feasibleFor(pair)(bFilmS)` whether "b for
  * `bFilmS` seconds of film, then a" is feasible now for the pair in force (see `mixFeasibility`). Idempotent until a fragment lands.
  * Returns `{ which: 'a' | 'b', rung, state }`.
  */
-export function nextRung({ state, pair, f, floorPassed = false, feasibleFor }) {
+export function nextRung({ state, pair, floorPassed = false, feasibleFor }) {
+  if (!Number.isFinite(pair.f)) throw new Error('nextRung: the pair carries no share f');
   let s = adoptPair(state, pair);
   const answer = (which, next) => ({ which, rung: next.pair[which], state: next });
   // The floor pair (u - 1, u) of the floor chain (`floor`, a plan with floorTest and f > 0) leaves its lower rung at
@@ -90,8 +91,9 @@ export function nextRung({ state, pair, f, floorPassed = false, feasibleFor }) {
     // Cut: "b for one more fragment, then a" no longer holds on the near-term supply.
     const cut = !complete && s.runS > 0 && !feasibleFor(s.pair)(s.pair.b.deltaS);
     if (!complete && !cut) return answer('b', s);
-    s = endBRun(s);
+    s = endBRun(s, cut);
   }
+  const f = s.pair.f;
   if (f < A_ONLY_BELOW_F || !aRunDone(s, f) || !feasibleFor(s.pair)(MIN_RUN_S)) {
     return answer('a', s);
   }
@@ -170,22 +172,23 @@ export function evaluateMix({
 /**
  * `feasibleFor` for `nextRung`: `pair => bFilmS => boolean`, the plan "b for `bFilmS`, then a" on the simulator, from
  * the film in hand now. `entryOf(rung)` gives the rung's ladder entry `{ rung, depth, supply, estimate }`. The pair is
- * judged as the search judges it (`pairInputs`, at the share `f`): on the cautious merge of a's and b's lists at the
- * mixed rung, with `w` the larger of the two rungs' own. `pairSupplyOf(pair)` and `pairWOf(pair)` override them.
+ * judged as the search judges it (`pairInputs`, at the pair's own share `pair.f`, which is required): on the cautious
+ * merge of a's and b's lists at the mixed rung, with `w` the larger of the two rungs' own.
  */
 export const mixFeasibility =
-  ({ entryOf, f = null, pairSupplyOf = null, pairWOf = null, ...common }) =>
-  (pair) =>
-  (bFilmS) => {
+  ({ entryOf, ...common }) =>
+  (pair) => {
+    if (!Number.isFinite(pair.f)) throw new Error('mixFeasibility: the pair carries no share f');
     const [a, b] = [entryOf(pair.a), entryOf(pair.b)];
-    const merged = f == null ? null : pairInputs(a, b, f);
-    return evaluateMix({
-      ...common,
-      a,
-      b,
-      bFilmS,
-      floor: Boolean(pair.floor),
-      pairSupply: pairSupplyOf ? pairSupplyOf(pair) : (merged?.supply ?? null),
-      pairW: pairWOf ? pairWOf(pair) : (merged?.wOverrideS ?? null),
-    }).feasible;
+    const merged = pairInputs(a, b, pair.f);
+    return (bFilmS) =>
+      evaluateMix({
+        ...common,
+        a,
+        b,
+        bFilmS,
+        floor: Boolean(pair.floor),
+        pairSupply: merged.supply,
+        pairW: merged.wOverrideS,
+      }).feasible;
   };

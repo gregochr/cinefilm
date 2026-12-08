@@ -18,7 +18,7 @@ const P240 = rungOf('240p', 500);
 const P360 = rungOf('360p', 750);
 const P480 = rungOf('480p', 1000);
 const P720 = rungOf('720p', 2000);
-const pairOf = (a, b, floor = false) => ({ a, b, floor });
+const pairOf = (a, b, floor = false, f = 0.5) => ({ a, b, floor, f });
 const PAIR_480 = pairOf(P360, P480);
 const FLOOR = pairOf(P240, P360, true);
 const YES = () => true;
@@ -46,7 +46,7 @@ function drive({
   let h = hS;
   const trace = [];
   for (let i = 0; i < fragments; i++) {
-    const out = nextRung({ state, pair, f, floorPassed: i >= floorAt, feasibleFor });
+    const out = nextRung({ state, pair: { ...pair, f }, floorPassed: i >= floorAt, feasibleFor });
     const { deltaS } = out.rung;
     h += deltaS - deltaS / gammaOf(out.rung);
     state = fragmentLanded(out.state, deltaS);
@@ -105,7 +105,7 @@ describe('the a-run and the share', () => {
     for (let i = 0; i < 12; i++) {
       const cutNow = i === 5;
       const feasibleFor = () => (bFilmS) => bFilmS === MIN_RUN_S || !cutNow;
-      const out = nextRung({ state, pair: PAIR_480, f: 0.5, feasibleFor });
+      const out = nextRung({ state, pair: PAIR_480, feasibleFor });
       picks.push(out.which);
       state = fragmentLanded(out.state, 4);
     }
@@ -115,8 +115,8 @@ describe('the a-run and the share', () => {
 
   it('a held answer counts nothing: asking again without a landing gives the same rung and state', () => {
     const state = fragmentLanded(initialMix(), 0);
-    const first = nextRung({ state, pair: PAIR_480, f: 0.5, feasibleFor: () => YES });
-    const again = nextRung({ state: first.state, pair: PAIR_480, f: 0.5, feasibleFor: () => YES });
+    const first = nextRung({ state, pair: PAIR_480, feasibleFor: () => YES });
+    const again = nextRung({ state: first.state, pair: PAIR_480, feasibleFor: () => YES });
     expect(again.which).toBe('b');
     expect(again.state).toEqual(first.state);
     expect(first.state.runS).toBe(0);
@@ -154,13 +154,13 @@ describe('the b-run', () => {
     };
     let state = initialMix();
     for (let i = 0; i < 5; i++) {
-      const out = nextRung({ state, pair: PAIR_480, f: 0.5, feasibleFor });
+      const out = nextRung({ state, pair: PAIR_480, feasibleFor });
       expect(out.which).toBe('a');
       state = fragmentLanded(out.state, 4);
     }
     expect(asked).toEqual([MIN_RUN_S, MIN_RUN_S, MIN_RUN_S, MIN_RUN_S, MIN_RUN_S]);
     ok = true;
-    const out = nextRung({ state, pair: PAIR_480, f: 0.5, feasibleFor });
+    const out = nextRung({ state, pair: PAIR_480, feasibleFor });
     expect(out.which).toBe('b');
     expect(out.state.phase).toBe('b');
   });
@@ -176,7 +176,7 @@ describe('the b-run', () => {
     const picks = [];
     for (let i = 0; i < 12; i++) {
       ok = i < 7;
-      const out = nextRung({ state, pair: PAIR_480, f: 0.5, feasibleFor });
+      const out = nextRung({ state, pair: PAIR_480, feasibleFor });
       picks.push(out.which);
       state = fragmentLanded(out.state, out.rung.deltaS);
     }
@@ -192,16 +192,15 @@ describe('the b-run', () => {
       asked.push(bFilmS);
       return bFilmS === MIN_RUN_S;
     };
-    const first = nextRung({ state: initialMix(), pair: PAIR_480, f: 0.5, feasibleFor });
+    const first = nextRung({ state: initialMix(), pair: PAIR_480, feasibleFor });
     expect(first.which).toBe('b');
     // Asked again with no landing (a held answer): still b, and still nothing asked about 4 s.
-    const again = nextRung({ state: first.state, pair: PAIR_480, f: 0.5, feasibleFor });
+    const again = nextRung({ state: first.state, pair: PAIR_480, feasibleFor });
     expect(again.which).toBe('b');
     expect(asked).toEqual([MIN_RUN_S]);
     const second = nextRung({
       state: fragmentLanded(again.state, 4),
       pair: PAIR_480,
-      f: 0.5,
       feasibleFor,
     });
     expect(second.which).toBe('a');
@@ -216,7 +215,7 @@ describe('the b-run', () => {
     const picks = [];
     for (let i = 0; i < 6; i++) {
       const feasibleFor = () => () => i < 3;
-      const out = nextRung({ state, pair: PAIR_480, f: 1, feasibleFor });
+      const out = nextRung({ state, pair: { ...PAIR_480, f: 1 }, feasibleFor });
       picks.push(out.which);
       state = fragmentLanded(out.state, 4);
     }
@@ -250,14 +249,12 @@ describe('a fall to a fifth on the real simulator', () => {
     const steady = nextRung({
       state,
       pair: PAIR_480,
-      f: 0.5,
       feasibleFor: mixFeasibility(common(flat)),
     });
     expect(steady.which).toBe('b');
     const fallen = nextRung({
       state: fragmentLanded(steady.state, 4),
       pair: PAIR_480,
-      f: 0.5,
       feasibleFor: mixFeasibility(common(dips)),
     });
     expect(fallen.which).toBe('a');
@@ -287,7 +284,7 @@ describe('the floor pair', () => {
   it('returns to the mix when the floor test fails again', () => {
     let state = initialMix();
     const play = (floorPassed) => {
-      const out = nextRung({ state, pair: FLOOR, f: 0.5, floorPassed, feasibleFor: () => YES });
+      const out = nextRung({ state, pair: FLOOR, floorPassed, feasibleFor: () => YES });
       state = fragmentLanded(out.state, 4);
       return out.which;
     };
@@ -326,7 +323,7 @@ describe('pair changes', () => {
   const inRun = (phase, runS, pair = PAIR_480) => ({ pair, phase, runS, pending: null });
 
   it('a fall goes to the new lower rung at once, even in the middle of a b-run', () => {
-    const out = nextRung({ state: inRun('b', 100), pair: LOWER, f: 0.5, feasibleFor: () => YES });
+    const out = nextRung({ state: inRun('b', 100), pair: LOWER, feasibleFor: () => YES });
     expect(out.which).toBe('a');
     expect(out.rung).toBe(P240);
     expect(out.state).toMatchObject({ pair: LOWER, phase: 'a', runS: 0, pending: null });
@@ -338,7 +335,6 @@ describe('pair changes', () => {
     const out = nextRung({
       state: inRun('b', 100, wasB),
       pair: lowerB,
-      f: 0.5,
       feasibleFor: () => YES,
     });
     expect(out.state.pair).toBe(lowerB);
@@ -349,7 +345,7 @@ describe('pair changes', () => {
     let state = inRun('b', 0);
     const picks = [];
     for (let i = 0; i < 62; i++) {
-      const out = nextRung({ state, pair: NEXT, f: 0.5, feasibleFor: () => YES });
+      const out = nextRung({ state, pair: NEXT, feasibleFor: () => YES });
       picks.push([out.which, out.rung.id]);
       if (i === 0) expect(out.state.pending).toBe(NEXT);
       state = fragmentLanded(out.state, 4);
@@ -366,27 +362,36 @@ describe('pair changes', () => {
     // starts at 480p, not 720p.
     let state = initialMix();
     for (let i = 0; i < 50; i++) {
-      const out = nextRung({ state, pair: PAIR_480, f: 0.9, feasibleFor: () => () => false });
+      const out = nextRung({
+        state,
+        pair: { ...PAIR_480, f: 0.9 },
+        feasibleFor: () => () => false,
+      });
       expect(out.rung).toBe(P360);
       state = fragmentLanded(out.state, 4);
     }
-    const out = nextRung({ state, pair: NEXT, f: 0.9, feasibleFor: () => YES });
+    const out = nextRung({ state, pair: { ...NEXT, f: 0.9 }, feasibleFor: () => YES });
     expect(out.which).toBe('a');
     expect(out.rung).toBe(P480);
-    expect(out.state).toMatchObject({ pair: NEXT, phase: 'a', runS: 0, pending: null });
+    expect(out.state).toMatchObject({
+      pair: expect.objectContaining({ a: P480, b: P720, f: 0.9 }),
+      phase: 'a',
+      runS: 0,
+      pending: null,
+    });
   });
 
   it('a pair change, fall or rise, starts afresh: the a-run is MIN_RUN_S x (1 - f) / f again', () => {
     // After a cut at 20 s of b film the a-run would be 20 s; the pair changes, and the new run is as for a full b-run.
     const afterCut = { pair: PAIR_480, phase: 'a', runS: 0, pending: null, bPlayedS: 20 };
-    const fall = nextRung({ state: afterCut, pair: LOWER, f: 0.5, feasibleFor: () => YES });
+    const fall = nextRung({ state: afterCut, pair: LOWER, feasibleFor: () => YES });
     expect(fall.state.bPlayedS).toBe(MIN_RUN_S);
-    const rise = nextRung({ state: afterCut, pair: NEXT, f: 0.5, feasibleFor: () => YES });
+    const rise = nextRung({ state: afterCut, pair: NEXT, feasibleFor: () => YES });
     expect(rise.state.bPlayedS).toBe(MIN_RUN_S);
     // Five fragments in, the old length (20 s) would be over and 720p would start; the full one is not.
     let state = rise.state;
     for (let i = 0; i < 5; i++) {
-      const out = nextRung({ state, pair: NEXT, f: 0.5, feasibleFor: () => YES });
+      const out = nextRung({ state, pair: NEXT, feasibleFor: () => YES });
       expect(out.which).toBe('a');
       state = fragmentLanded(out.state, 4);
     }
@@ -399,7 +404,7 @@ describe('pair changes', () => {
       return true;
     };
     // f = 1: no a-run, so the start test comes in the same call as the take-over.
-    const out = nextRung({ state: inRun('b', MIN_RUN_S), pair: NEXT, f: 1, feasibleFor });
+    const out = nextRung({ state: inRun('b', MIN_RUN_S), pair: { ...NEXT, f: 1 }, feasibleFor });
     expect(out.rung).toBe(P720);
     expect(asked).toEqual([['720p', MIN_RUN_S]]);
   });
@@ -410,63 +415,106 @@ describe('pair changes', () => {
       asked.push([pair.b.id, bFilmS]);
       return true;
     };
-    const out = nextRung({ state: inRun('b', 8), pair: NEXT, f: 0.5, feasibleFor });
+    const out = nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor });
     expect(out.state.pending).toBe(NEXT);
     expect(asked).toEqual([['480p', 4]]);
   });
 
   it('a rise that is withdrawn before the b-run ends is forgotten', () => {
-    const waiting = nextRung({ state: inRun('b', 8), pair: NEXT, f: 0.5, feasibleFor: () => YES });
+    const waiting = nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor: () => YES });
     expect(waiting.state.pending).toBe(NEXT);
-    const back = nextRung({ state: waiting.state, pair: PAIR_480, f: 0.5, feasibleFor: () => YES });
+    const back = nextRung({ state: waiting.state, pair: PAIR_480, feasibleFor: () => YES });
     expect(back.state.pending).toBeNull();
     expect(back.state.pair).toBe(PAIR_480);
   });
 
+  it('a cut while a rise waits drops the rise and keeps the old pair, its a-run sized by the film played', () => {
+    // (360p, 480p) in force, 8 s into a b-run, (480p, 720p) waiting; 480p fails the next fragment.
+    const feasibleFor = () => () => false;
+    const out = nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor });
+    expect(out.which).toBe('a');
+    expect(out.rung).toBe(P360);
+    expect(out.state).toMatchObject({ pending: null, phase: 'a', runS: 0, bPlayedS: 8 });
+    expect(out.state.pair).toBe(PAIR_480);
+  });
+
+  it('after a cut the old pair is sized by its own f, not the waiting pair f', () => {
+    // The waiting pair says f = 1 (no a-run at all); the old pair, at 0.5, still owes an a-run as long as the b film.
+    const feasibleFor = () => (bFilmS) => bFilmS === MIN_RUN_S;
+    const out = nextRung({
+      state: inRun('b', 8),
+      pair: { ...NEXT, f: 1 },
+      feasibleFor,
+    });
+    expect(out.which).toBe('a');
+    expect(out.rung).toBe(P360);
+  });
+
+  it('a completed b-run hands over to the waiting rise, as a fresh start', () => {
+    const cutBefore = { ...inRun('b', MIN_RUN_S), bPlayedS: 20 };
+    const out = nextRung({ state: cutBefore, pair: NEXT, feasibleFor: () => () => false });
+    expect(out.rung).toBe(P480);
+    expect(out.which).toBe('a');
+    expect(out.state).toMatchObject({ phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S });
+    expect(out.state.pair).toBe(NEXT);
+  });
+
   it('the first call adopts the pair', () => {
-    const out = nextRung({ state: initialMix(), pair: PAIR_480, f: 0.5, feasibleFor: () => YES });
+    const out = nextRung({ state: initialMix(), pair: PAIR_480, feasibleFor: () => YES });
     expect(out.state.pair).toBe(PAIR_480);
     expect(out.which).toBe('b');
   });
 });
 
-describe('mixFeasibility, per pair', () => {
-  const LINK = 900;
-  const flat = FLAT(LINK);
-  const spell = [
-    { fromS: 0, toS: 300, waitS: 0, kbps: LINK },
-    { fromS: 300, toS: 400, waitS: 0, kbps: 0 },
-    { fromS: 400, toS: 1e9, waitS: 0, kbps: LINK },
-  ];
-  const TWIN = pairOf(P360, P480);
-  const entryFor = (rung) => entryOf(rung, flat, { waitS: 0, kbps: LINK });
+describe('mixFeasibility, per pair and at the pair own share', () => {
+  // 360p on a 1,000 kbit/s link, 480p on 1,200 kbit/s with a 0.6 s first byte: which link has the lower film gain at
+  // the mixed rung depends on f (B below A at 0.05, A below B at 0.95), so the merged list changes with the share.
+  const A = [{ fromS: 0, toS: 1e9, waitS: 0, kbps: 1000 }];
+  const B = [{ fromS: 0, toS: 1e9, waitS: 0.6, kbps: 1200 }];
+  const lists = { '360p': A, '480p': B };
+  const entryFor = (rung) => entryOf(rung, lists[rung.id], { waitS: 0.97, kbps: 1e9 });
   const common = {
     entryOf: entryFor,
     lowest: entryFor(P360),
-    hS: 400,
-    kS: 290,
+    hS: 300,
+    kS: 300,
     filmLeftS: 1e6,
     horizonS: 900,
   };
 
-  it('gives each pair its own merged list: the take-over pair is judged on its own', () => {
-    const feasibleFor = mixFeasibility({
-      ...common,
-      pairSupplyOf: (pair) => (pair === TWIN ? spell : null),
-    });
-    expect(feasibleFor(PAIR_480)(240)).toBe(true);
-    expect(feasibleFor(TWIN)(240)).toBe(false);
+  it('judges a pair at its own f: the same rungs at 0.05 and at 0.95 are judged on different merges', () => {
+    const feasibleFor = mixFeasibility(common);
+    expect(feasibleFor(pairOf(P360, P480, false, 0.05))(MIN_RUN_S)).toBe(true);
+    expect(feasibleFor(pairOf(P360, P480, false, 0.95))(MIN_RUN_S)).toBe(false);
   });
 
-  it('gives each pair its own fragment wall time', () => {
-    // A long w lowers the keep (M less w) and lets a film that is a little low pass; a short one does not.
-    const strict = { ...common, hS: 300, kS: 300 };
-    const feasibleFor = mixFeasibility({
-      ...strict,
-      pairWOf: (pair) => (pair === TWIN ? 500 : 1),
-    });
-    expect(feasibleFor(PAIR_480)(240)).toBe(false);
-    expect(feasibleFor(TWIN)(240)).toBe(true);
+  it('the pair in force is judged at its own f while a rise waits, not at the waiting pair', () => {
+    const asked = [];
+    const feasibleFor = (pair) => (bFilmS) => {
+      asked.push([pair.b.id, pair.f, bFilmS]);
+      return true;
+    };
+    const inForce = pairOf(P360, P480, false, 0.3);
+    const waiting = pairOf(P480, P720, false, 0.7);
+    const state = { pair: inForce, phase: 'b', runS: 8, pending: null, bPlayedS: MIN_RUN_S };
+    const out = nextRung({ state, pair: waiting, feasibleFor });
+    expect(out.state.pending).toBe(waiting);
+    expect(asked).toEqual([['480p', 0.3, 4]]);
+  });
+
+  it('the same pair again with a new f is the pair in force from then on', () => {
+    // f 0.5: a-run 240 s; the search now says 0.1: 2,160 s. 100 s into the a-run it is still an a-run.
+    const state = { pair: pairOf(P360, P480, false, 0.5), phase: 'a', runS: 300, pending: null };
+    const out = nextRung({ state, pair: pairOf(P360, P480, false, 0.1), feasibleFor: () => YES });
+    expect(out.which).toBe('a');
+    expect(out.state.pair.f).toBe(0.1);
+  });
+
+  it('throws when the pair carries no f', () => {
+    expect(() => mixFeasibility(common)({ a: P360, b: P480 })).toThrow('no share f');
+    expect(() =>
+      nextRung({ state: initialMix(), pair: { a: P360, b: P480 }, feasibleFor: () => YES }),
+    ).toThrow('no share f');
   });
 });
 
@@ -530,6 +578,30 @@ describe("the mix is judged as the search judges the pair (gear.js's pairInputs)
     // The merged list is neither rung's own.
     expect(inputs.supply).not.toEqual(lo.supply);
     expect(inputs.supply).not.toEqual(hi.supply);
+  });
+});
+
+describe('the floor pass in the middle of a b-run', () => {
+  it('that then fails again starts a fresh b-run, not a stuck state', () => {
+    // 40 s into a b-run of the floor pair, the floor test passes; two fragments later it fails.
+    let state = { pair: FLOOR, phase: 'b', runS: 40, pending: null, bPlayedS: MIN_RUN_S };
+    const passed = nextRung({ state, pair: FLOOR, floorPassed: true, feasibleFor: () => YES });
+    expect(passed.which).toBe('b');
+    expect(passed.state.phase).toBe('a');
+    state = fragmentLanded(passed.state, 4);
+    const failed = nextRung({ state, pair: FLOOR, floorPassed: false, feasibleFor: () => YES });
+    // The a-run (as if complete) is over: a fresh b-run starts at once, runs MIN_RUN_S, and then an a-run follows.
+    expect(failed.which).toBe('b');
+    expect(failed.state).toMatchObject({ phase: 'b', runS: 0 });
+    let st = fragmentLanded(failed.state, 4);
+    const picks = [];
+    for (let i = 0; i < 70; i++) {
+      const out = nextRung({ state: st, pair: FLOOR, feasibleFor: () => YES });
+      picks.push(out.which);
+      st = fragmentLanded(out.state, 4);
+    }
+    expect(picks.slice(0, 59).every((x) => x === 'b')).toBe(true);
+    expect(picks.slice(59, 70).every((x) => x === 'a')).toBe(true);
   });
 });
 
