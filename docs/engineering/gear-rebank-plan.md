@@ -481,8 +481,9 @@ re-measured, and split if need be, in "R2 design and review".
   own state and matcher, failed and timed-out flushes, the clamp, the store drop, endings while flushing, done, cut,
   ended; `rebankRule` default `'off'`. After R2a, R1, G0, G3, G4a2, G4b, G5b. About 600–700 (#310's simpler re-bank
   was 167 engine and 610 test lines).
-- **R2b2, the rest of the engine** (`hlsjsEngine.js`): settle, the gap and its memory, the bank turn-on deferral,
-  `holdA` and `heldPlan` wiring (at G4a1's level writes), `onRebank` details, the bounded relabel and in-flight filter. After R2b1. About 420–500.
+- **R2b2, the rest of the engine** (`hlsjsEngine.js`; `scripts/replay/drive.mjs` for the per-run `aboveBaseAllowed`
+  switch, which no rig option carries today, its mechanism chosen and sized in R2 design): settle, the gap and its memory, the bank turn-on deferral,
+  `holdA` and `heldPlan` wiring (at G4a1's level writes), `onRebank` details, the bounded relabel and in-flight filter. After R2b1. About 420–500, plus the rig switch.
 - **R3, the record** (`HealthDtos.java`, `HealthRules.java`, `health.js` (it owns `rebank(kind, details)`), `useHealthReport.js`,
   `scripts/replay/standin.mjs:65-71` (`REPORT_NUMBERS`), `foundation-plan.md`): `rebanksCut`, `rebankFlushedS`, `rebankLowS` (0 to
   2,000,000,000), `rebanksUndone` kept for old reports. After G5b (G5a merged, #451); beside R2 (no shared file). About 265–300.
