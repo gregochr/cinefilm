@@ -482,6 +482,8 @@ The owner's rules:
 - **A PR is 1,500 changed lines or fewer, tests included** (additions plus deletions, as GitHub counts them; owner,
   2026-11-16). A plan splits a phase that would be bigger. The target before was half of phase 4a's size (#118,
   about 8,000 lines), which allowed about 4,000.
+  **One exception** (owner, 2026-12-08): a deletion-only PR may be up to 3,000 changed lines when it adds at most
+  200. It applies only to the deletions planned in `gear-rebank-plan.md` (X1a–X5).
 - **Nits ride along.** The fresh reviewer's nits go to Sonnet with that round's bugs, and a round with only nits is
   fixed and pushed without another review (owner, 2026-11-15; step 3 above, with its exception for a docs-only PR).
   Codex's findings are not nits in this sense: all of one review's findings go into the fix push (`CLAUDE.md`
