@@ -32,7 +32,9 @@ describe('readSegments: each download as an attempt of the player\'s link estima
   const one = (more) => readSegments(fileOf([segment(T0, more)]));
 
   test('a 2xx is completed: wait to the first byte, the rest transfer, bytes on the wire', () => {
-    assert.deepEqual(one(), [{ startMs: T0, endMs: T0 + 2200, waitS: 0.2, transferS: 2, bytes: 500000, cause: 'completed' }]);
+    assert.deepEqual(one(), [{
+      startMs: T0, endMs: T0 + 2200, waitS: 0.2, transferS: 2, bytes: 500000, cause: 'completed', rung: '480p', firstMs: 200,
+    }]);
   });
 
   test('no first-byte time is no wait; one past the total is the whole time as wait; one under 0 is no wait', () => {
@@ -42,15 +44,32 @@ describe('readSegments: each download as an attempt of the player\'s link estima
   });
 
   test('a failed download that was not cancelled, and any non-2xx answer but a 503, is a failure: 0 bytes, its time as wait', () => {
-    const failure = { startMs: T0, endMs: T0 + 1000, waitS: 1, transferS: 0, bytes: 0, cause: 'failure' };
+    const failure = { startMs: T0, endMs: T0 + 1000, waitS: 1, transferS: 0, bytes: 0, cause: 'failure', rung: '480p', firstMs: null };
     assert.deepEqual(one({ failed: true, status: null, bytes: null, ttfbMs: null, totalMs: 1000 }), [failure]);
     for (const status of [300, 404, 500, 502, 599]) assert.deepEqual(one({ status, totalMs: 1000 }), [failure], String(status));
   });
 
-  test('cancelled and unfinished downloads, a 503, a status that is not an answer, no bytes and no time are left out', () => {
+  test('a cancelled download is a timeout of 0 bytes: the wait is the time to the first byte, else the whole time', () => {
+    const timeout = (waitS, transferS, firstMs) => [{
+      startMs: T0, endMs: T0 + 2200, waitS, transferS, bytes: 0, cause: 'timeout', rung: '480p', firstMs,
+    }];
+    assert.deepEqual(one({ canceled: true, status: null, bytes: null, ttfbMs: null }), timeout(2.2, 0, null));
+    assert.deepEqual(one({ canceled: true, status: null, bytes: null, ttfbMs: 200 }), timeout(0.2, 2, 200));
+    assert.deepEqual(one({ canceled: true, status: null, bytes: null, ttfbMs: 9000 }), timeout(2.2, 0, 2200));
+    assert.deepEqual(one({ canceled: true, status: null, bytes: null, ttfbMs: 0 }), timeout(0, 2.2, 0));
+  });
+
+  test('an unfinished download is running to the file\'s end: it has no end and nothing was received', () => {
+    assert.deepEqual(one({ unfinished: true, status: null, bytes: null, totalMs: null, ttfbMs: 300 }), [{
+      startMs: T0, endMs: Infinity, waitS: 0, transferS: 0, bytes: 0, cause: 'unfinished', rung: '480p', firstMs: 300,
+    }]);
+    assert.equal(one({ unfinished: true, ttfbMs: null })[0].firstMs, null);
+  });
+
+  test('a 503, a status that is not an answer, no bytes, no time and no start are left out', () => {
     for (const more of [
-      { canceled: true }, { unfinished: true }, { status: 503 }, { status: 199 }, { status: 600 }, { status: null }, { bytes: null },
-      { bytes: 0 }, { totalMs: 0 }, { totalMs: null }, { startMs: null }, { failed: true, canceled: true },
+      { status: 503 }, { status: 199 }, { status: 600 }, { status: null }, { bytes: null }, { bytes: 0 }, { totalMs: 0 },
+      { totalMs: null }, { startMs: null }, { canceled: true, totalMs: 0 },
     ]) assert.deepEqual(one(more), [], JSON.stringify(more));
     assert.deepEqual(readSegments(fileOf([null, 5, 'x'])), []);
   });
@@ -83,12 +102,85 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     assert.equal(rows[0].stall, false);
   });
 
-  test('an attempt that spans two minutes counts in the minute it ends in, by its active time', () => {
+  test('an attempt that spans two minutes is read while it runs, and counted whole in the minute it ends in', () => {
     const rows = offlineGear(readSegments(fileOf([segment(T0, { totalMs: 70000, ttfbMs: 1000, bytes: 3000000 })])));
     assert.deepEqual(rows.map((r) => r.minute), [0, 1]);
-    assert.equal(rows[0].links['240p'], null);
-    // 3,000,000 bytes over 69 s, x 0.8; one wait of 1 s, x 1.25
-    assert.deepEqual(rows[1].links['240p'], { waitS: 1.25, kbps: 278.26086956521743, source: 'long' });
+    // in flight at 55 s: a 1 s wait, then 54 of its 69 s of transfer and the same share of its bytes (278.26 = x 0.8)
+    const spanning = { waitS: 1.25, kbps: 278.26086956521743, source: 'long' };
+    assert.deepEqual(rows[0].links['240p'], spanning);
+    assert.deepEqual(rows[1].links['240p'], spanning);
+    // it is recorded only when it ends: no minute holds a figure for the rung it was asked at before that
+    assert.equal(rows[0].real['480p'], null);
+    assert.deepEqual(rows[1].real['480p'].long, { waitS: 1.25, kbps: 278.26086956521743 });
+  });
+
+  test('a run of cancelled downloads is a run of timeouts: a slump, K at its top and stalls, as failures would be', () => {
+    const ok = (t) => segment(t, { bytes: 500000, ttfbMs: 100, totalMs: 2000 });
+    const cancelled = (t) => segment(t, { status: null, bytes: null, ttfbMs: null, totalMs: 19000, canceled: true });
+    const list = [
+      ...Array.from({ length: 20 }, (_, i) => ok(T0 + i * 9000)),
+      ...Array.from({ length: 36 }, (_, i) => cancelled(T0 + 180000 + i * 20000)),
+      ok(T0 + 180000 + 36 * 20000 + 1000),
+    ];
+    const rows = offlineGear(readSegments(fileOf(list)), { holdS: 120 });
+    assert.equal(rows.length, 16);
+    assert.deepEqual(rows.map((r) => r.stall), [...new Array(6).fill(false), ...new Array(10).fill(true)]);
+    assert.deepEqual(rows.slice(6).map((r) => [r.kS, r.hS]), new Array(10).fill([240, 0]).map((x, i) => (i === 9 ? [240, 15] : x)));
+    assert.deepEqual(rows[4].kS, 180);
+    assert.deepEqual(rows[8].played, {});
+    assert.deepEqual(rows[8].links['240p'], { waitS: 23.25, kbps: 0, source: 'mid' });
+  });
+
+  test('nothing is bought through a dead gap, and a step\'s leftover is a fragment at most: the first minute after it is not a burst', () => {
+    const good = (t) => segment(t, { bytes: 150000, ttfbMs: 100, totalMs: 2000 }); // 600 kbit/s
+    const bad = (t) => segment(t, { status: 500, bytes: null, ttfbMs: null, totalMs: 4000 });
+    const list = [
+      ...Array.from({ length: 10 }, (_, i) => good(T0 + i * 9000)),
+      ...Array.from({ length: 96 }, (_, i) => bad(T0 + 90000 + i * 5000)),
+      ...Array.from({ length: 12 }, (_, i) => good(T0 + 570000 + i * 9000)),
+    ];
+    const rows = offlineGear(readSegments(fileOf(list)), { holdS: 60 });
+    assert.deepEqual(rows.slice(3, 9).map((r) => [r.stall, r.played]), new Array(6).fill([true, {}]));
+    assert.deepEqual([rows[9].played, rows[9].hS], [{ '240p': 32 }, 8]); // a burst would be 504 s, to the depth
+    assert.deepEqual(rows[10].played, { '240p': 88 });
+  });
+
+  test('a download hanging for two minutes drops Now and stops the fetching before it ends', () => {
+    const good = (t) => segment(t, { bytes: 750000, ttfbMs: 100, totalMs: 2000 }); // 3,000 kbit/s
+    const hang = segment(T0 + 90000, { bytes: 100000, ttfbMs: null, totalMs: 120000 });
+    const list = [...Array.from({ length: 10 }, (_, i) => good(T0 + i * 9000)), hang, ...Array.from({ length: 6 }, (_, i) => good(T0 + 230000 + i * 9000))];
+    const rows = offlineGear(readSegments(fileOf(list)), { holdS: 60 });
+    assert.deepEqual(rows[2].played, {}); // minute 2 is wholly inside the hang (90 s to 210 s)
+    assert.equal(rows[2].hS, 88);
+    assert.equal(rows[1].links['480p'].kbps < rows[0].links['480p'].kbps, true);
+  });
+
+  test('each rung\'s Long and Mid come from the downloads made at that rung alone', () => {
+    // 480p: 60 downloads at 1,000 kbit/s then 60 at 4,000 (Mid holds the newest 180 s of active time: 90 of them);
+    // 240p: 20 at 700. Every download is 2 s with the first byte after 0.1 s: a 1.9 s transfer.
+    const at = (i, kbps, rung) => segment(T0 + i * 3000, { rung, bytes: (kbps * 2000) / 8, ttfbMs: 100, totalMs: 2000 });
+    const list = [
+      ...Array.from({ length: 120 }, (_, i) => at(i, i < 60 ? 1000 : 4000, '480p')),
+      ...Array.from({ length: 20 }, (_, i) => ({ ...at(i, 700, '240p'), startMs: T0 + i * 3000 + 1000 })),
+    ];
+    const last = offlineGear(readSegments(fileOf(list))).at(-1);
+    const kbps = (bytes, n) => (bytes * 8 * 0.8) / 1000 / (n * 1.9);
+    const near = (actual, expected) => {
+      assert.equal(Object.keys(actual).length, 2);
+      assert.ok(Math.abs(actual.waitS - expected.waitS) < 1e-9 && Math.abs(actual.kbps - expected.kbps) < 1e-6, JSON.stringify(actual));
+    };
+    near(last.real['480p'].long, { waitS: 0.125, kbps: kbps(60 * 250000 + 60 * 1000000, 120) });
+    near(last.real['480p'].mid, { waitS: 0.125, kbps: kbps(30 * 250000 + 60 * 1000000, 90) });
+    near(last.real['240p'].long, { waitS: 0.125, kbps: kbps(20 * 175000, 20) });
+    near(last.real['240p'].mid, { waitS: 0.125, kbps: kbps(20 * 175000, 20) });
+    assert.equal(last.real['360p'], null);
+  });
+
+  test('the band keeps the pair in force after a rise: 1,500 then 2,500 kbit/s plays 360p and 480p whole, never 480p alone', () => {
+    const rate = (i) => (i < 10 ? 1500 : 2500);
+    const list = Array.from({ length: 30 }, (_, i) => segment(T0 + i * 9000, { bytes: (rate(i) * 2000) / 8, ttfbMs: 100, totalMs: 2000 }));
+    const rows = offlineGear(readSegments(fileOf(list)), { holdS: 300 });
+    assert.deepEqual(rows.slice(1).map((r) => r.plan), new Array(4).fill({ a: '360p', b: '480p', f: 1 }));
   });
 
   test('with no attempt that counts there are no minutes', () => {
@@ -101,7 +193,7 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     const rows = offlineGear(six);
     assert.deepEqual(rows.map((r) => r.kS), [180, 180]);
     assert.deepEqual(rows.map((r) => r.plan), [{ a: '480p', b: null, f: 0 }, { a: '480p', b: null, f: 0 }]);
-    assert.deepEqual(rows.map((r) => r.played), [{ '480p': 220 }, { '480p': 52 }]);
+    assert.deepEqual(rows.map((r) => r.played), [{ '480p': 200 }, { '480p': 56 }]);
     assert.deepEqual(Object.keys(rows[0].links), ['240p', '360p', '480p']);
     assert.deepEqual(offlineGear(six, { train: true }), rows);
   });
@@ -110,7 +202,7 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     const rows = offlineGear(six, { train: false });
     assert.deepEqual(rows.map((r) => r.kS), [90, 90]);
     assert.deepEqual(rows.map((r) => r.plan.a + '+' + r.plan.b), ['720p+1080p', '720p+1080p']);
-    assert.deepEqual(rows.map((r) => r.played), [{ '720p': 16, '1080p': 44 }, { '1080p': 12 }]);
+    assert.deepEqual(rows.map((r) => r.played), [{ '720p': 32, '1080p': 28 }, { '1080p': 16 }]);
     assert.deepEqual(Object.keys(rows[0].links), ['240p', '360p', '480p', '720p', '1080p']);
     assert.deepEqual(rows[0].links['1080p'], { waitS: 0.12499999999999999, kbps: 5052.631578947368, source: 'long' });
   });
@@ -118,9 +210,9 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
   test('the floor pair\'s dropped end target decides its fragments: 360p is played; without the flag 240p would be', () => {
     const rows = offlineGear(readSegments(fileOf(steady(460, 10))), { holdS: 450 });
     assert.deepEqual(rows.map((r) => r.plan.a + '+' + r.plan.b), ['240p+360p', '240p+360p']);
-    assert.deepEqual(rows.map((r) => r.played), [{ '360p': 28 }, { '360p': 16 }]);
+    assert.deepEqual(rows.map((r) => r.played), [{ '360p': 24 }, { '360p': 16 }]);
     // a shorter hold does not pass the same test at the same link
-    assert.deepEqual(offlineGear(readSegments(fileOf(steady(460, 10))), { holdS: 200 }).map((r) => r.played), [{ '240p': 64 }, { '240p': 32 }]);
+    assert.deepEqual(offlineGear(readSegments(fileOf(steady(460, 10))), { holdS: 200 }).map((r) => r.played), [{ '240p': 60 }, { '240p': 32 }]);
   });
 
   test('h falls a second a second and a link that gives nothing is a stall, not a stall before it', () => {
@@ -135,21 +227,23 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
 describe('formatMinute', () => {
   const row = (more) => ({
     minute: 3, kS: 180, hS: 211.6, stall: false, plan: { a: '720p', b: '1080p', f: 0.4303 }, played: { '720p': 60 },
-    links: { '240p': { kbps: 1600.4, waitS: 1.0833, source: 'long' }, '360p': null }, ...more,
+    links: { '240p': { kbps: 1600.4, waitS: 1.0833, source: 'long' }, '360p': null },
+    real: { '240p': { long: { kbps: 1600.4, waitS: 1.0833 }, mid: { kbps: 1000, waitS: 0.5 } }, '360p': null }, ...more,
   });
+  const tail = '  || 240p long 1600 kbit/s w1.08 mid 1000 kbit/s w0.5; 360p none';
 
   test('K, h, the pair and its share, the film at each rung and each rung\'s estimate', () => {
-    assert.equal(formatMinute(row()), '   3 K 180 h 212  720p+1080p f=0.43  720p 60s  | 240p 1600 kbit/s w1.08 long; 360p none');
+    assert.equal(formatMinute(row()), '   3 K 180 h 212  720p+1080p f=0.43  720p 60s  | 240p 1600 kbit/s w1.08 long; 360p none' + tail);
     assert.equal(
       formatMinute(row({ played: { '1080p': 20, '720p': 40 } })),
-      '   3 K 180 h 212  720p+1080p f=0.43  1080p 20s, 720p 40s  | 240p 1600 kbit/s w1.08 long; 360p none',
+      '   3 K 180 h 212  720p+1080p f=0.43  1080p 20s, 720p 40s  | 240p 1600 kbit/s w1.08 long; 360p none' + tail,
     );
   });
 
   test('a rung alone, nothing fetched, and a stall', () => {
     assert.equal(
       formatMinute(row({ plan: { a: '480p', b: null, f: 0 }, played: {}, stall: true })),
-      '   3 K 180 h 212  480p               nothing fetched  STALL  | 240p 1600 kbit/s w1.08 long; 360p none',
+      '   3 K 180 h 212  480p               nothing fetched  STALL  | 240p 1600 kbit/s w1.08 long; 360p none' + tail,
     );
   });
 });

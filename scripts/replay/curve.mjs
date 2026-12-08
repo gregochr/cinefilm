@@ -19,7 +19,7 @@ export const MAX_STEPS = 100000;
 
 /**
  * The step with its `rigMs` (milliseconds on the stand-in's clock, the clock `requests.json`'s `ms` is on) set to
- * `rigMs`, or with none when it is not a whole non-negative number (the clock has not started). `parseStep` keeps only
+ * `rigMs`, or with none when it is not a number of 0 or more (the clock has not started). `parseStep` keeps only
  * the step's own fields, so the stamp is attached after it.
  */
 const stamped = ({ rigMs: _own, ...step }, rigMs) => (Number.isFinite(rigMs) && rigMs >= 0 ? { ...step, rigMs } : step);

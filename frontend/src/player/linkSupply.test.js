@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { KEEP_MAX_S, RATE_CAUTION, WAIT_CAUTION, createLinkSupply, gamma } from './linkSupply.js';
+import {
+  KEEP_MAX_S,
+  RATE_CAUTION,
+  WAIT_CAUTION,
+  createLinkSupply,
+  gamma,
+  windowReadings,
+} from './linkSupply.js';
 
 // 240p as the plan's example has it: 6 s fragments at 300 kbit/s x 1.08.
 const RUNG = { deltaS: 6, rateKbps: 324 };
@@ -702,5 +709,26 @@ describe('reset', () => {
     run(20);
     state.generation = 4;
     expect(supply.read(RUNG).estimate).toBeNull();
+  });
+});
+
+describe('windowReadings', () => {
+  const attempt = (waitS, kbps) => ({ waitS, transferS: 10, bytes: (kbps * 1000 * 10) / 8 });
+
+  it('reads nothing from no attempt', () => {
+    expect(windowReadings([])).toEqual({ long: null, mid: null });
+  });
+
+  it('reads Mid from the newest 180 s of active time and Long from the newest 600 s, each with the cautions on', () => {
+    // 60 old attempts of 11 s active at 1,000 kbit/s, then 17 recent ones at 4,000 (187 s): Mid holds only the recent.
+    const items = [
+      ...Array.from({ length: 60 }, () => attempt(1, 1000)),
+      ...Array.from({ length: 17 }, () => attempt(1, 4000)),
+    ];
+    const { long, mid } = windowReadings(items);
+    expect(mid.kbps).toBeCloseTo(4000 * RATE_CAUTION, 6);
+    expect(mid.waitS).toBeCloseTo(1 * WAIT_CAUTION, 6);
+    expect(long.kbps).toBeGreaterThan(1000 * RATE_CAUTION);
+    expect(long.kbps).toBeLessThan(mid.kbps);
   });
 });

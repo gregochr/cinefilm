@@ -287,14 +287,23 @@ node scripts/replay/gear-offline.mjs <segments.json> [--home] [--hold-s 120] [--
 ```
 
 Runs the player's own gear over the train viewer's `segments.json` and prints one line a minute: K, the film in hand
-h, the pair and its share, the film fetched at each rung, a STALL mark, and each rung's link estimate (B, W and
-whether Long or Mid is the more cautious at that rung). Each download is replayed as an attempt, in start order, through
-the player's `createLinkSupply` on a clock driven from the attempts' own times (a 2xx is `completed`, with the first
-byte's wait; a failed or non-2xx answer other than a 503 is a `failure` of 0 bytes; cancelled, unfinished and 503
-answers are left out). Every 5 s the estimate, Now, the near term and the slump are read and `pickWithBand` and the mix
-choose the rung; h carries forward on the link of the moment and a stall is h reaching 0. The train's rules are on
-unless `--home`: the ladder is cut at 480p, K is at least 180 s and the band keeps the pair in force. The file is a
-real journey's, so it must be outside the checkout; the program refuses a path inside one.
+h, the pair and its share, the film fetched at each rung, a STALL mark, each rung's estimate as the gear read it (B, W
+and whether Long or Mid is the more cautious at that rung), and after `||` Long's and Mid's W and B for each rung from
+the downloads made at that rung alone. Each download is replayed as an attempt, in start order, through the player's
+`createLinkSupply` on a clock driven from the attempts' own times:
+- a 2xx is `completed`, with the first byte's wait;
+- a failed download, or a non-2xx answer other than a 503, is a `failure` of 0 bytes;
+- a cancelled download is a `timeout` of 0 bytes (its wait is the time to the first byte if there was one, else the
+  whole time). Chrome reports every abandon by the engine as cancelled (hls.js and bank-front timeouts, the safety net,
+  a seek), so this errs cautious, on the side opposite the re-bank's gate, as a train viewer rarely seeks;
+- a 503 is left out; a download unfinished at the file's end is in flight to it;
+- the downloads running at a step are the supply's in-flight list, so a request that hangs drops Now and stops the
+  fetching before it ends.
+
+Every 5 s the estimate, Now, the near term and the slump are read and `pickWithBand` and the mix choose the rung; h
+carries forward on the link of the moment (a dead gap buys nothing) and a stall is h reaching 0. The band keeps the pair
+in force in both modes. The train's rules are on unless `--home`: the ladder is cut at 480p and K is at least 180 s.
+The file is a real journey's, so it must be outside the checkout; the program refuses a path inside one.
 
 ## Reading a run
 
