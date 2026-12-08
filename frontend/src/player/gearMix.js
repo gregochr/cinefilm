@@ -19,11 +19,20 @@ export const A_ONLY_BELOW_F = 0.05;
 
 const EPS = 1e-9;
 
-/** An a-run lasts `MIN_RUN_S × (1 − f) / f` seconds of film, so b gets the share f of the film. */
-export const aRunS = (f) => (MIN_RUN_S * (1 - f)) / f;
+/**
+ * An a-run lasts `x × (1 − f) / f` seconds of film, x the b film the run before it played (`MIN_RUN_S`, or less when
+ * it was cut), so b gets the share f of the film.
+ */
+export const aRunS = (f, bFilmS = MIN_RUN_S) => (bFilmS * (1 - f)) / f;
 
 /** The state before the first fragment: in an a-run already complete, so b starts at the first feasible fragment. */
-export const initialMix = () => ({ pair: null, phase: 'a', runS: Infinity, pending: null });
+export const initialMix = () => ({
+  pair: null,
+  phase: 'a',
+  runS: Infinity,
+  pending: null,
+  bPlayedS: MIN_RUN_S,
+});
 
 /** Film fetched counts, a held answer does not: the caller adds each landed fragment's film to the current run. */
 export const fragmentLanded = (state, filmS) => ({ ...state, runS: state.runS + filmS });
@@ -34,22 +43,22 @@ const comparePairs = (next, current) =>
 
 const samePair = (x, y) => x.a.id === y.a.id && x.b.id === y.b.id;
 
-// Whether an a-run is complete, to the nearest fragment: it may end one fragment before the exact length.
-const aRunDone = (state, f, deltaS) => state.runS + deltaS / 2 + EPS >= aRunS(f);
+// An a-run ends when its film reaches its length, at the first fragment boundary at or after it.
+const aRunDone = (state, f) => state.runS + EPS >= aRunS(f, state.bPlayedS);
 
 /**
  * Settle which pair is in force (decision 6): a fall goes to the new lower rung at once; a rise waits for a b-run in
- * progress to end, and is taken at once during an a-run.
+ * progress to end, and during an a-run goes to the new lower rung first too, with a fresh a-run.
  */
 function adoptPair(state, wanted) {
   if (!state.pair) return { ...state, pair: wanted, pending: null };
   if (samePair(state.pair, wanted)) return { ...state, pending: null };
   if (comparePairs(wanted, state.pair) < 0) {
-    return { pair: wanted, phase: 'a', runS: 0, pending: null };
+    return { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S };
   }
   return state.phase === 'b'
     ? { ...state, pending: wanted }
-    : { ...state, pair: wanted, pending: null };
+    : { ...state, pair: wanted, phase: 'a', runS: 0, pending: null };
 }
 
 const endBRun = (state) => ({
@@ -57,30 +66,30 @@ const endBRun = (state) => ({
   phase: 'a',
   runS: 0,
   pending: null,
+  bPlayedS: state.runS,
 });
 
 /**
  * The rung for the next fragment. `pair` is `{ a, b, floor }` (rungs `{ id, deltaS, rateKbps }`; `floor` marks the
- * (240p, 360p) pair), `f` the share at b, `floorPassed` the floor test's result, and `feasible(bFilmS)` whether "b for
- * `bFilmS` seconds of film, then a" is feasible now (see `mixFeasibility`). Idempotent until a fragment lands.
+ * (240p, 360p) pair), `f` the share at b, `floorPassed` the floor test's result, and `feasibleFor(pair)(bFilmS)` whether "b for
+ * `bFilmS` seconds of film, then a" is feasible now for the pair in force (see `mixFeasibility`). Idempotent until a fragment lands.
  * Returns `{ which: 'a' | 'b', rung, state }`.
  */
-export function nextRung({ state, pair, f, floorPassed = false, feasible }) {
+export function nextRung({ state, pair, f, floorPassed = false, feasibleFor }) {
   let s = adoptPair(state, pair);
   const answer = (which, next) => ({ which, rung: next.pair[which], state: next });
   // 240p is left at the first fragment the floor test passes: the floor pair plays 360p steady.
   if (pair.floor && floorPassed) {
-    return answer('b', { ...s, phase: 'a', runS: Infinity, pending: null });
+    return answer('b', { ...s, phase: 'a', runS: Infinity, pending: null, bPlayedS: MIN_RUN_S });
   }
   if (s.phase === 'b') {
     const complete = s.runS + EPS >= MIN_RUN_S;
     // Cut: "b for one more fragment, then a" no longer holds on the near-term supply.
-    const cut = !complete && s.runS > 0 && !feasible(s.pair.b.deltaS);
+    const cut = !complete && s.runS > 0 && !feasibleFor(s.pair)(s.pair.b.deltaS);
     if (!complete && !cut) return answer('b', s);
     s = endBRun(s);
   }
-  if (f >= 1) return answer('b', s);
-  if (f < A_ONLY_BELOW_F || !aRunDone(s, f, s.pair.a.deltaS) || !feasible(MIN_RUN_S)) {
+  if (f < A_ONLY_BELOW_F || !aRunDone(s, f) || !feasibleFor(s.pair)(MIN_RUN_S)) {
     return answer('a', s);
   }
   return answer('b', { ...s, phase: 'b', runS: 0 });
@@ -99,22 +108,42 @@ const shiftDepth = (depth, byS) => ({
 /**
  * The plan "b for `bFilmS` seconds of film, then a to the horizon" against the keep and the end, as `evaluateRung`
  * judges a single rung. `a`, `b` and `lowest` are ladder entries `{ rung, depth, supply, estimate }`; the pair caps
- * p, E and candidacy by its smaller depth. `bFilmS` of 0 is a alone.
+ * p, E and candidacy by its smaller depth. `bFilmS` of 0 is a alone. `pairSupply` and `pairW`, when given, are the
+ * pair's own list and fragment wall time (the cautious merge of a's and b's), used for both phases in place of each
+ * rung's own.
  */
-export function evaluateMix({ a, b, bFilmS, lowest, hS, kS, filmLeftS, horizonS }) {
+export function evaluateMix({
+  a,
+  b,
+  bFilmS,
+  lowest,
+  hS,
+  kS,
+  filmLeftS,
+  horizonS,
+  pairSupply = null,
+  pairW = null,
+}) {
   const depth = pairDepth(a.depth, b.depth);
   const run = (entry, d, supply, h, left, horizon) =>
     simulate({ rung: entry.rung, depth: d, supply, hS: h, filmLeftS: left, horizonS: horizon });
   const lowSim = run(lowest, lowest.depth, lowest.supply, hS, filmLeftS, horizonS);
   const path = lowestPath(lowSim, hS);
-  const first = run(b, depth, b.supply, hS, Math.min(filmLeftS, hS + bFilmS), horizonS);
+  const first = run(
+    b,
+    depth,
+    pairSupply ?? b.supply,
+    hS,
+    Math.min(filmLeftS, hS + bFilmS),
+    horizonS,
+  );
   const tagged = first.points.map((pt) => ({ ...pt, entry: b }));
   if (first.doneAtS !== null && horizonS - first.doneAtS > EPS) {
     const offS = first.doneAtS;
     const second = run(
       a,
       shiftDepth(depth, offS),
-      shiftSupply(a.supply, offS),
+      shiftSupply(pairSupply ?? a.supply, offS),
       first.landings.at(-1)?.afterS ?? hS,
       filmLeftS - offS,
       horizonS - offS,
@@ -123,7 +152,7 @@ export function evaluateMix({ a, b, bFilmS, lowest, hS, kS, filmLeftS, horizonS 
   }
   const endS = endReserveS({ depthS: depth.at(0), horizonS, filmLeftS });
   const points = tagged.map((pt) => {
-    const wS = fragmentWallS(pt.entry.estimate, pt.entry.rung);
+    const wS = pairW ?? fragmentWallS(pt.entry.estimate, pt.entry.rung);
     const keepS = keepAt({ mS: path.at(pt.tS), wS, kS, filmLeftS, tS: pt.tS });
     const needS = pt.final ? Math.max(keepS, endS) : keepS;
     return { tS: pt.tS, pS: pt.pS, keepS, needS, ok: pt.pS + EPS >= needS };
@@ -133,5 +162,12 @@ export function evaluateMix({ a, b, bFilmS, lowest, hS, kS, filmLeftS, horizonS 
   return { feasible: candidate && !failed, candidate, firstFailS: failed?.tS ?? null, points };
 }
 
-/** `feasible(bFilmS)` for `nextRung`: the plan "b for `bFilmS`, then a" on the simulator, from the film in hand now. */
-export const mixFeasibility = (common) => (bFilmS) => evaluateMix({ ...common, bFilmS }).feasible;
+/**
+ * `feasibleFor` for `nextRung`: `pair => bFilmS => boolean`, the plan "b for `bFilmS`, then a" on the simulator, from
+ * the film in hand now. `entryOf(rung)` gives the rung's ladder entry `{ rung, depth, supply, estimate }`.
+ */
+export const mixFeasibility =
+  ({ entryOf, ...common }) =>
+  (pair) =>
+  (bFilmS) =>
+    evaluateMix({ ...common, a: entryOf(pair.a), b: entryOf(pair.b), bFilmS }).feasible;
