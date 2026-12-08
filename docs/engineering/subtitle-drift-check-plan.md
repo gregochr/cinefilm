@@ -265,6 +265,11 @@ at about 800):
    `speech_map.py`, emitting the map as JSON on stdout) with its Python tests run in CI's Shell job.
 3. **D2b, maps stored** (about 900). The map table and migration, the job that picks media files, the child process
    with its timeout and `PlaybackGuard` polling, and their tests. Runs only when the switch is not `off`.
+   *As built, part 1 (the table):* `speech_map` (V41: one row per media file and model, `source_size` = the file's
+   `size_bytes` when mapped, `stretches`/`versions`/`settings` as JSON text, unique on file and model, rows go with the
+   file). `SpeechMapRepository.findDue` lists every original file of an edition that has a forced OpenSubtitles download
+   and no current map, newest download first. `SpeechMaps.current(id)` returns the current map's `List<SpeechStretch>`
+   for D3a.
 4. **D3a, the check and the fix** (about 900). The result table, `drift_k` and `drift` on the download, the job that
    measures, the `SubtitleRetimeService` changes above, the switch.
 5. **D3b, the Admin** (about 600). The line, its reason, the undo route, backend and frontend.
