@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { simulate } from './gear.js';
 import {
+  abandonPays,
   abandonRemainingS,
   abandonTarget,
   forcedEntry,
@@ -9,8 +10,6 @@ import {
   under45At,
 } from './gearSafety.js';
 
-// The safety net's pure rules (gearing-plan.md, decision 8): Now's branches, the lowest rung's crossing of 45 s, the
-// forced mark and the abandon's remaining time.
 describe("Now's branches", () => {
   // Levels 240p, 360p, 480p, 720p (the 360p level is index 1), Now's film gain at each.
   const choose = (gains, candidates = 4) => nowBranch({ gains, floorUpper: 1, candidates });
@@ -112,31 +111,42 @@ describe('forced or avoidable', () => {
   });
 });
 
+describe('forced or avoidable, at the plan’s given slack', () => {
+  // The plan's cases, as boundaries of the rule (the real search cannot plan 480p alone at γ 0.5 with a lower rung).
+  it.each([
+    ['a steady decline, 480p at γ 0.5 (w 8)', 8, 4, true],
+    ['the same 10 s before', 8, 10, false],
+    ['480p estimated at w 5 (Now worse than the estimate): 4 s before', 5, 4, true],
+    ['the same 6 s before', 5, 6, false],
+  ])('%s', (_name, slackS, beforeS, forced) => {
+    expect(forcedEntry({ sinceS: 245 - beforeS, under45AtS: 245, slackS })).toBe(forced);
+  });
+});
+
 describe('the abandon’s remaining time', () => {
   const reading = { nowWaitS: 8, nowKbps: 1000, kbps: 500, previousKbps: 250 };
+  const remaining = (r, over) =>
+    abandonRemainingS({
+      ageS: 6,
+      begun: false,
+      leftKbit: 4000,
+      reading: { ...reading, ...r },
+      ...over,
+    });
 
-  it('is the wait still to come, up to 10 s, plus the data left at the rate', () => {
-    expect(abandonRemainingS({ ageS: 6, begun: false, reading, leftKbit: 4000 })).toBe(2 + 4);
-    expect(abandonRemainingS({ ageS: 9, begun: false, reading, leftKbit: 4000 })).toBe(0 + 4);
-  });
-
-  it('bounds the wait at 10 s whatever Now’s wait: 12.5 counts as 10', () => {
-    const slow = { ...reading, nowWaitS: 12.5 };
-    expect(abandonRemainingS({ ageS: 6, begun: false, reading: slow, leftKbit: 4000 })).toBe(4 + 4);
-  });
-
-  it('counts the wait as 10 s when Now holds no other attempt', () => {
-    const none = { ...reading, nowWaitS: null };
-    expect(abandonRemainingS({ ageS: 6, begun: false, reading: none, leftKbit: 4000 })).toBe(4 + 4);
+  it('is the wait still to come, up to 10 s (12.5 and none count as 10), plus the data left at the rate', () => {
+    expect(remaining({})).toBe(2 + 4);
+    expect(remaining({}, { ageS: 9 })).toBe(0 + 4);
+    expect(remaining({ nowWaitS: 12.5 })).toBe(4 + 4);
+    expect(remaining({ nowWaitS: null })).toBe(4 + 4);
   });
 
   it('has no wait term once the first byte has come', () => {
-    expect(abandonRemainingS({ ageS: 6, begun: true, reading, leftKbit: 4000 })).toBe(4);
+    expect(remaining({}, { begun: true })).toBe(4);
   });
 
   it('takes the rate from Now, else the estimate, else the previous generation', () => {
-    const at = (r) =>
-      abandonRemainingS({ ageS: 20, begun: true, reading: { ...reading, ...r }, leftKbit: 1000 });
+    const at = (r) => remaining(r, { ageS: 20, begun: true, leftKbit: 1000 });
     expect(at({})).toBe(1);
     expect(at({ nowKbps: 0 })).toBe(2);
     expect(at({ nowKbps: 0, kbps: 0 })).toBe(4);
@@ -144,8 +154,30 @@ describe('the abandon’s remaining time', () => {
 
   it('leaves the transfer out with no rate at all: the time to the first byte’s limit', () => {
     const none = { nowWaitS: null, nowKbps: 0, kbps: 0, previousKbps: 0 };
-    expect(abandonRemainingS({ ageS: 6, begun: false, reading: none, leftKbit: 4000 })).toBe(4);
-    expect(abandonRemainingS({ ageS: 12, begun: false, reading: none, leftKbit: 4000 })).toBe(0);
+    expect(remaining(none)).toBe(4);
+    expect(remaining(none, { ageS: 12 })).toBe(0);
+  });
+});
+
+describe('whether the abandon pays', () => {
+  // A fresh fetch takes min(Ŵ_now, 10) + the target's film / rate: 8 + 1,000 / 1,000 = 9 s here.
+  const pays = (remainingS, over) =>
+    abandonPays({
+      remainingS,
+      targetKbit: 1000,
+      reading: { nowWaitS: 8, nowKbps: 1000, kbps: 0, previousKbps: 0, ...over },
+    });
+
+  it('needs more time to go than a fresh fetch takes', () => {
+    expect(pays(9.01)).toBe(true);
+    expect(pays(8.99)).toBe(false);
+    expect(pays(14, { nowWaitS: 12.5 })).toBe(true); // the wait counts as 10: 11 s
+    expect(pays(10.9, { nowWaitS: 12.5 })).toBe(false);
+    expect(pays(10.5, { nowWaitS: null })).toBe(false); // none counts as 10
+  });
+
+  it('always pays with no rate to compare by', () => {
+    expect(pays(0, { nowKbps: 0 })).toBe(true);
   });
 });
 

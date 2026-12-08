@@ -67,12 +67,28 @@ export const forcedEntry = ({ sinceS, under45AtS, slackS }) =>
  * is left out and the remaining time is `max(0, 10 − age)`.
  */
 export function abandonRemainingS({ ageS, begun, reading, leftKbit }) {
-  const rate = [reading.nowKbps, reading.kbps, reading.previousKbps].find((kbps) => kbps > 0);
+  const rate = rateOf(reading);
   if (rate === undefined) return Math.max(0, FIRST_BYTE_LIMIT_S - ageS);
   const waitS = begun
     ? 0
     : Math.max(0, Math.min(reading.nowWaitS ?? FIRST_BYTE_LIMIT_S, FIRST_BYTE_LIMIT_S) - ageS);
   return waitS + leftKbit / rate;
+}
+
+/** The rate the abandon reads: the first of Now's, the estimate's and the previous generation's above 0, else undefined. */
+export const rateOf = (reading) =>
+  [reading.nowKbps, reading.kbps, reading.previousKbps].find((kbps) => kbps > 0);
+
+/**
+ * Whether the abandon pays: the fragment's remaining time exceeds a fresh fetch at the target, `min(Ŵ_now, 10)` of wait
+ * and `targetKbit` (its length times its rate) at the same rate. With no rate there is no transfer to compare: it pays.
+ */
+export function abandonPays({ remainingS, reading, targetKbit }) {
+  const rate = rateOf(reading);
+  if (rate === undefined) return true;
+  const freshS =
+    Math.min(reading.nowWaitS ?? FIRST_BYTE_LIMIT_S, FIRST_BYTE_LIMIT_S) + targetKbit / rate;
+  return remainingS > freshS;
 }
 
 /** Whether a fragment is abandoned: old enough, and its remaining time over the film in hand less the room kept. */

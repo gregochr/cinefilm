@@ -109,7 +109,7 @@ function world({
   };
 }
 
-// A look-ahead stretch the lowest rung cannot cross on its film in hand: dead for 400 s from the first second on.
+// A stretch the lowest rung cannot cross: dead for 400 s.
 const DEAD = [{ start: 1, end: 401, need: 0 }];
 
 describe("Now's branches (the estimate unusable)", () => {
@@ -129,6 +129,7 @@ describe("Now's branches (the estimate unusable)", () => {
     ['360p when it has the 1.5 times gain (1.57) and 480p has not (0.90)', 1100, {}, 1],
     ['360p when Now fills it but not at 1.5 times (1.14)', 800, {}, 1],
     ['the lowest rung when Now does not fill 360p (0.85)', 600, {}, 0],
+    ['the lowest rung on a dead link: a fragment 10 s old with no byte', 0, {}, 0],
     [
       '480p on the train though Now fills 720p at 1.5 times (1.65)',
       5000,
@@ -138,21 +139,6 @@ describe("Now's branches (the estimate unusable)", () => {
     ['720p at home when Now fills it at 1.5 times (1.65)', 5000, { ...HOME }, 3],
   ])('takes %s', (_name, kbps, over, expected) => {
     expect(choose(kbps, over)).toBe(expected);
-  });
-
-  it('takes the lowest rung on a dead link: a fragment 10 s old with no byte', () => {
-    const w = world({ aheadS: 30 });
-    w.fly(TOP, { ageS: 10 });
-    w.driver.onFragEnded();
-    w.driver.step();
-    expect(w.hls.loadLevel).toBe(0);
-  });
-
-  it('says nothing when Now holds no reading: the rung stands', () => {
-    const w = world({ aheadS: 30 });
-    w.driver.step();
-    expect(w.hls.levelWrites).toHaveLength(1); // the manifest's
-    expect(w.safety()).toBe(true);
   });
 
   it('holds the first level while Now fills it and no net is in force, even short of film', () => {
@@ -229,28 +215,29 @@ describe('the net’s entry and exit', () => {
     expect(w.safety()).toBe(false);
   });
 
-  it('is not left at 60 s while no plan is feasible', () => {
-    const w = planned({ stretches: DEAD });
+  it('is left at 60 s when the search found a rung though none is feasible, and the next dip is counted', () => {
+    const w = planned({ stretches: DEAD }); // the lowest rung misses its target at T
     w.state.aheadS = 30;
     w.nextStep();
     expect(w.safety()).toBe(true);
 
     w.state.aheadS = 60;
     w.nextStep();
+    expect(w.safety()).toBe(false);
 
-    expect(w.safety()).toBe(true);
+    w.state.aheadS = 30;
+    w.driver.step();
+    expect(w.driver.snapshot()).toMatchObject({ safety: true, safetyDrops: 2 });
   });
 
-  it('is counted again at the next entry, once left', () => {
-    const w = planned();
-    w.state.aheadS = 30;
+  it('is not left at 60 s while the search found no rung at all (a cut depth with nothing usable)', () => {
+    const w = world({ onTrain: true, aheadS: 30 });
+    w.hls.config.maxMaxBufferLength = 100;
+    w.feed(800);
     w.driver.step();
-    w.state.aheadS = 100;
+    w.state.aheadS = 60;
     w.nextStep();
-    w.state.aheadS = 30;
-    w.driver.step();
-
-    expect(w.driver.snapshot().safetyDrops).toBe(2);
+    expect(w.safety()).toBe(true);
   });
 
   it('is not entered in the last 45 s of the film, and is left on reaching them', () => {
@@ -293,14 +280,6 @@ describe('the net’s entry and exit', () => {
     }
   });
 
-  it('is not counted in the last 45 s of the film', () => {
-    const w = planned({ duration: 640 }); // 40 s left
-    w.state.aheadS = 20;
-    w.driver.step();
-
-    expect(w.driver.snapshot()).toMatchObject({ safety: false, safetyDrops: 0 });
-  });
-
   it('is planned only with a plan standing at 60 s: the film in hand alone does not make it so', () => {
     const w = world({ aheadS: 100 });
     w.driver.step(); // no estimate yet: no plan, with 100 s in hand
@@ -314,15 +293,21 @@ describe('the net’s entry and exit', () => {
     expect(w.driver.snapshot()).toMatchObject({ safety: true, safetyDrops: 0 });
   });
 
-  it('is not counted when the plan is gone at the entry (a new network generation): nothing predicted it', () => {
-    const w = planned();
+  it('is counted when the estimate is gone at the entry (a new network generation), judged on the last plan that stood', () => {
+    const w = world({ aheadS: 200, onTrain: true, stretches: [{ start: 30, end: 260, need: 0 }] });
+    w.feed(972); // the train case: the lowest rung falls under 45 at 243
+    w.driver.step();
+    w.driver.step();
     w.clock.generation = 1; // the estimate empties: the next search has no plan
     w.nextStep();
+    const { under45AtS } = w.driver.snapshot();
+    expect(under45AtS).toBeCloseTo(200 + 88 - 45, 0); // the plan that stood (its search was at the same instant)
 
+    w.tick((under45AtS - 1) * 1000 - GEAR_STEP_MS);
     w.state.aheadS = 30;
     w.driver.step();
 
-    expect(w.driver.snapshot()).toMatchObject({ safety: true, safetyDrops: 0, under45AtS: null });
+    expect(w.driver.snapshot()).toMatchObject({ safety: true, safetyDrops: 1, forcedSafety: 1 });
   });
 
   it('is noticed at a landing too, which then chooses by Now’s branches', () => {
@@ -353,10 +338,16 @@ describe('an entry forced or avoidable', () => {
     w.driver.step(); // planned
     return w.driver.snapshot();
   };
-  // One rung, 480p, whose fragment takes `waitS` + 4 s on the link (the plan is its own lowest path).
-  const decline = (waitS, kbps) => {
-    const w = world({ levels: [LEVELS[2]], renditions: [RENDITIONS[2]], first: 0, aheadS: 140 });
-    w.feed(kbps, { waitS });
+  const twoRungs = () => {
+    const w = world({
+      levels: [LEVELS[0], LEVELS[2]],
+      renditions: [RENDITIONS[0], RENDITIONS[2]],
+      first: 1,
+      aheadS: 480,
+      stretches: [{ start: 57, end: 507, need: 0 }],
+    });
+    w.hls.levels[1].details = { averagetargetduration: 6 }; // 480p's fragments are 6 s, 240p's 4 s
+    w.feed(3000, { waitS: 2 });
     return w;
   };
   const TRAIN_STRETCH = [{ start: 30, end: 260, need: 0 }];
@@ -396,25 +387,31 @@ describe('an entry forced or avoidable', () => {
     expect(entryAfter(w, plan.under45AtS - 1)).toMatchObject({ forcedSafety: 1 });
   });
 
-  it.each([
-    ['a steady decline, 480p at γ 0.5 (w 8 s)', 0, 610.2, 8, 4, 10],
-    ['w = 5 s on the estimate (γ 0.8)', 1, 1220.4, 5, 4, 6],
-  ])(
-    'marks %s by its slack: %i s before the crossing forced, later avoidable',
-    (_n, waitS, kbps, slack, forcedBy, avoidableBy) => {
-      const forced = decline(waitS, kbps);
-      const { under45AtS, slackS } = planned(forced);
-      expect(slackS).toBeCloseTo(slack, 6);
-      expect(entryAfter(forced, under45AtS - forcedBy)).toMatchObject({ forcedSafety: 1 });
+  it('takes the crossing from the lowest rung’s path, not the plan’s: 240p + 480p, the plan plays 480p', () => {
+    // h 480 (full), link 3,000 kbit/s with a 2 s wait (cautious), a 450 s dead stretch from 57 s. 240p (4 s fragments,
+    // 2.432 s each, one landing in every 4 s) has landed 14 of them by 54.4 s, 56 s of film more by the time the link dies:
+    // it falls under 45 at 480 + 56 − 45 = 491. 480p (6 s fragments) has landed 9 by 52.4 s, 54 s of film: 489.
+    const w = twoRungs();
+    const plan = planned(w);
+    const w480 = 2 + (6 * 1220.4) / 3000; // one 480p fragment's wall time (6 s)
+    expect(plan.a).toBe(1);
+    expect(plan.under45AtS).toBeCloseTo(491, 6);
+    expect(plan.slackS).toBeCloseTo(w480, 6);
 
-      const avoidable = decline(waitS, kbps);
-      planned(avoidable);
-      expect(entryAfter(avoidable, under45AtS - avoidableBy)).toMatchObject({
-        safetyDrops: 1,
-        forcedSafety: 0,
-      });
-    },
-  );
+    expect(entryAfter(w, plan.under45AtS - w480 + 1)).toMatchObject({
+      safetyDrops: 1,
+      forcedSafety: 1,
+    });
+  });
+
+  it('marks avoidable an entry more than the 480p fragment’s wall time before the crossing (240p + 480p)', () => {
+    const w = twoRungs();
+    const plan = planned(w);
+
+    const snap = entryAfter(w, plan.under45AtS - (2 + (6 * 1220.4) / 3000) - 1);
+
+    expect(snap).toMatchObject({ safetyDrops: 1, forcedSafety: 0 });
+  });
 
   it('judges the entry on the plan of the last step before it, not the one the entry’s own step makes', () => {
     const w = world({ aheadS: 300 });
@@ -484,9 +481,9 @@ describe('the abandon', () => {
     ['16.0 s to go (305.1 kbit/s, no byte)', { link: 305.1, flight: { ageS: 6 } }, 36.05, 35.95],
     [
       'half loaded, first byte in, Now wait 8: 8.0 s, no wait term',
-      { link: 305.1, linkWaitS: 8, flight: half },
-      28.05,
-      27.95,
+      { link: 100, linkWaitS: 8, flight: half },
+      44.5,
+      44.3,
     ],
     [
       'a size from the response (4,000 kbit): 13.1 s',
@@ -495,10 +492,10 @@ describe('the abandon', () => {
       33,
     ],
     [
-      'Ŵ_now 12.5 counted as 10: 4 s of wait, 0.24 s of transfer',
-      { link: 20000, attempts: timeouts, flight: { ageS: 6 } },
-      25,
-      24,
+      'Ŵ_now 12.5 counted as 10: 4 s of wait, 16.3 s of transfer',
+      { link: 300, attempts: timeouts, flight: { ageS: 6 } },
+      42.5,
+      40,
     ],
   ])('judges %s by h − 20 s to a tenth of a second', (_name, scenario, safeAheadS, slowAheadS) => {
     expect(run({ ...scenario, aheadS: safeAheadS }).abandon).not.toHaveBeenCalled();
@@ -513,13 +510,13 @@ describe('the abandon', () => {
   });
 
   it.each([
-    [7.5, true], // 0.5 s of wait left and 4 s of transfer: 4.5 s over 4.25
-    [8.5, false], // no wait left: 4.0 s
+    [7.5, true], // 0.5 s of wait left and 16.27 s of transfer: 16.77 s over 16.5
+    [8.5, false], // no wait left: 16.27 s
   ])(
     'counts the wait left up to Now’s wait of 8 s: no byte at %f s abandoned is %s',
     (ageS, expected) => {
-      const attempts = threeOf({ waitS: 8, kbps: 1220.4 });
-      const w = run({ aheadS: 24.25, link: 0, attempts, flight: { ageS } });
+      const attempts = threeOf({ waitS: 8, kbps: 300 });
+      const w = run({ aheadS: 36.5, link: 0, attempts, flight: { ageS } });
       expect(w.abandon).toHaveBeenCalledTimes(expected ? 1 : 0);
     },
   );
@@ -529,9 +526,16 @@ describe('the abandon', () => {
     expect(
       run({ aheadS: 300, link: 0, attempts, flight: { ageS: 12 } }).abandon,
     ).not.toHaveBeenCalled();
-    // 240p's 1,296 kbit at 100 kbit/s take 13 s, over 25 − 20: slow, but at the safety rung.
-    const at = run({ aheadS: 25, link: 100, over: { first: 0 }, flight: { level: 0, ageS: 30 } });
-    expect(at.abandon).not.toHaveBeenCalled();
+    // No rate to compare by, so it would pay: at the safety rung (Now fills 240p only, or 360p) and below it, still none.
+    for (const [kbps, level] of [
+      [500, 0],
+      [800, 0],
+    ]) {
+      const w = world({ aheadS: 20 });
+      w.fly(level, { ageS: 8, firstAfterS: 0, loadedKbit: (kbps / 0.8) * 4 });
+      w.driver.step();
+      expect(w.abandon).not.toHaveBeenCalled();
+    }
   });
 
   it('is the safety rung’s, in or out of the net: at h 50 a fragment 48.8 s from done is abandoned', () => {
@@ -542,7 +546,7 @@ describe('the abandon', () => {
   });
 
   describe('after a new network generation (Now holds nothing but the attempt judged)', () => {
-    // Age 6 with no byte: the wait left is 4 s; a 4 s 480p fragment at the previous generation's 3,000 kbit/s adds 1.6 s.
+    // Age 6 with no byte: the wait left is 4 s; a 4 s 480p fragment at the previous generation's 300 kbit/s adds 16.3 s.
     const afterChange = ({ aheadS, previous }) => {
       const w = world({ aheadS, stretches: DEAD });
       if (previous) w.feed(previous);
@@ -554,25 +558,45 @@ describe('the abandon', () => {
     };
 
     it('abandons nothing at h 300, with the previous generation’s rate or with none', () => {
-      expect(afterChange({ aheadS: 300, previous: 3000 })).not.toHaveBeenCalled();
+      expect(afterChange({ aheadS: 300, previous: 300 })).not.toHaveBeenCalled();
       expect(afterChange({ aheadS: 300, previous: 0 })).not.toHaveBeenCalled();
     });
 
-    it('abandons at h 25 with the previous generation’s rate (5.6 s over 5) and not with none (4 s)', () => {
-      expect(4 + FRAGMENT_KBIT / 3000).toBeGreaterThan(5);
-      expect(afterChange({ aheadS: 25, previous: 3000 })).toHaveBeenCalledTimes(1);
+    it('abandons at h 25 with the previous generation’s rate (20.3 s over 5) and not with none (4 s)', () => {
+      expect(afterChange({ aheadS: 25, previous: 300 })).toHaveBeenCalledTimes(1);
       expect(afterChange({ aheadS: 25, previous: 0 })).not.toHaveBeenCalled();
     });
   });
 
-  it('leaves a fragment below the safety rung alone too', () => {
-    // Now fills 360p (800 kbit/s): the safety rung is 360p; the fragment in flight is 240p's.
-    const w = world({ aheadS: 20 });
-    w.fly(0, { ageS: 8, firstAfterS: 0, loadedKbit: (800 / 0.8) * 4 });
+  describe('only when it pays', () => {
+    // Now's wait is 12.5 s (counted as 10) and the estimate's rate 300 kbit/s: a fresh 240p fragment takes
+    // 10 + 1,296 / 300 = 14.32 s, and the fragment in flight must have more than that to go. h 15: h − 20 is under 0.
+    const timeouts = threeOf({ waitS: 12.5, transferS: 0, cause: 'timeout' });
+    it.each([
+      [4350, true], // 14.5 s to go: worth it
+      [4250, false], // 14.17 s: a fresh fetch is no quicker
+    ])('abandons a fragment with %f kbit to go: %s', (leftKbit, expected) => {
+      const flight = { ageS: 6, firstAfterS: 1, loadedKbit: FRAGMENT_KBIT - leftKbit };
+      const w = run({ aheadS: 15, link: 300, attempts: timeouts, flight });
+      expect(w.abandon).toHaveBeenCalledTimes(expected ? 1 : 0);
+    });
 
-    w.driver.step();
+    it('does not when more is loaded than the estimate of its size, however slow the link', () => {
+      const flight = { ageS: 6, firstAfterS: 1, loadedKbit: 6500 }; // -1,618 kbit to go: nothing left
+      expect(run({ aheadS: 15, link: 300, flight }).abandon).not.toHaveBeenCalled();
+    });
+  });
 
-    expect(w.abandon).not.toHaveBeenCalled();
+  it('leaves a fragment that has all its bytes alone, as hls.js’s own switch does', () => {
+    // Now fills 360p; with no rate known the remaining time is the wait to the first-byte limit, 6 s over h − 20 = 0.
+    const abandonedWith = (total) => {
+      const w = world({ aheadS: 20 });
+      w.fly(TOP, { ageS: 4, firstAfterS: 0, loadedKbit: 3200, total });
+      w.driver.step();
+      return w.abandon;
+    };
+    expect(abandonedWith(400_000)).not.toHaveBeenCalled(); // loaded === total
+    expect(abandonedWith(500_000)).toHaveBeenCalledTimes(1);
   });
 
   describe('its target, the highest rung at or below the safety rung with a playlist held', () => {

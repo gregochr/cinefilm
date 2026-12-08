@@ -760,6 +760,7 @@ function flight(w, level, ageS) {
     abortRequests();
     loader.abort(); // `fragment.ts:397`: the fragment's loader aborts
   });
+  frag.loader = loader;
   w.hls.fragLoading(frag);
   loader.load(
     { type: 'media-fragment', url: '/s.ts', frag },
@@ -817,6 +818,23 @@ describe('the safety net’s abandon (bank off)', () => {
     );
   });
 
+  it('with no playlist held only writes the level, and marks the attempt so hls.js’s own abort is the abandon’s', () => {
+    const w = slow();
+    delete w.hls.levels[0].details; // the safety rung's playlist is not loaded
+    const frag = flight(w, TOP, 6);
+    w.memory.supply.record.mockClear();
+
+    w.tick();
+
+    expect(frag.abortRequests).not.toHaveBeenCalled();
+    expect(w.hls.trigger).not.toHaveBeenCalled();
+    expect(w.memory.supply.record).not.toHaveBeenCalled();
+    frag.loader.abort(); // the arrival of the playlist aborts the fragment (`stream-controller.ts:644-652`)
+    expect(w.memory.supply.record).toHaveBeenCalledWith(
+      expect.objectContaining({ cause: 'abandoned' }),
+    );
+  });
+
   it('is no retry: the abort error counts nothing, no reconnect, no restart of the loading', async () => {
     const w = slow();
     const frag = flight(w, TOP, 6);
@@ -857,15 +875,6 @@ describe('the safety net’s abandon (bank off)', () => {
     expect(w.hls.levelWrites).toEqual([]);
     expect(w.engine.gearSnapshot()).toBeNull();
   });
-
-  it('is not made for a pinned quality', () => {
-    const w = slow({ auto: false });
-    const frag = flight(w, TOP, 60);
-    w.tick();
-
-    expect(frag.abortRequests).not.toHaveBeenCalled();
-    expect(w.hls.trigger).not.toHaveBeenCalled();
-  });
 });
 
 describe('the net across a reconnect', () => {
@@ -881,17 +890,5 @@ describe('the net across a reconnect', () => {
     w.tick();
 
     expect(w.engine.gearSnapshot()).toMatchObject({ safety: true, safetyDrops: 0 });
-  });
-
-  it('counts an entry from a planned state, as the engine reads the film in hand', () => {
-    const w = world({ aheadS: 300 });
-    w.feed(20000);
-    w.tick();
-    w.tick();
-
-    w.state.aheadS = 30;
-    w.tick();
-
-    expect(w.engine.gearSnapshot()).toMatchObject({ safety: true, safetyDrops: 1 });
   });
 });

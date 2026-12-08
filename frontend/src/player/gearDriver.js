@@ -25,6 +25,7 @@ import { fragmentLanded, initialMix, mixFeasibility, nextRung } from './gearMix.
 import {
   SAFETY_EXIT_S,
   SAFETY_S,
+  abandonPays,
   abandonRemainingS,
   abandonTarget,
   forcedEntry,
@@ -52,7 +53,8 @@ const UNKNOWN_FILM_LEFT_S = 1e9;
  * element, `memory` the playback's (`gearMemory.js`), `clock` the engine's clock in ms, `renditions` the session's,
  * `filmAheadS()` the film in hand h and `stretches()` the merged look-ahead stretches `[{ start, end, need }]` (seconds
  * from now; empty with none). `abandon(frag)` gives up the fragment in flight (the engine marks its attempt, aborts it
- * and tells hls.js, which asks again at the level written).
+ * and tells hls.js, which asks again at the level written); `markAbandon(frag)` marks its attempt as abandoned alone,
+ * for the abort hls.js makes itself when the playlist of the level written arrives.
  */
 export function createGearDriver({
   hls,
@@ -63,6 +65,7 @@ export function createGearDriver({
   filmAheadS,
   stretches,
   abandon = () => {},
+  markAbandon = () => {},
 }) {
   const { supply } = memory;
   const originalDepthS = hls.config.maxMaxBufferLength;
@@ -79,7 +82,7 @@ export function createGearDriver({
   let capped = false; // the train cap stands (a stretch list was handed in, or the place answer)
   let inNet = false; // the safety net: entered under SAFETY_S of film in hand, left at SAFETY_EXIT_S with a feasible plan
   let planned = false; // a plan has stood with the film in hand back at SAFETY_EXIT_S since a start, a seek or a reconnect
-  let lastPlan = null; // the last search's { atMs, under45AtS, slackS }, null while the estimate is unusable
+  let lastPlan = null; // the last plan that stood: { atMs, under45AtS, slackS }; null from a start, seek or reconnect
   let safetyDrops = 0; // entries into the net from a planned state
   let forcedSafety = 0; // of them, those the plan's own path predicted
 
@@ -154,7 +157,6 @@ export function createGearDriver({
     capped = train.capped;
     if (!read.usable) {
       plan = null;
-      lastPlan = null;
       return;
     }
     const filmLeftS = filmLeftNow();
@@ -264,15 +266,15 @@ export function createGearDriver({
     }
     if (!inNet && hS < SAFETY_S) {
       inNet = true;
-      if (planned && lastPlan) {
+      if (planned) {
         safetyDrops += 1;
         const sinceS = (clock() - lastPlan.atMs) / 1000;
         if (forcedEntry({ sinceS, ...lastPlan })) forcedSafety += 1;
       }
     } else if (hS >= SAFETY_EXIT_S && plan) {
       if (!inNet) planned = true;
-      // A plan is feasible when its evaluation is (a search that found no rung at all has none that is).
-      else if (plan.found.plan.evaluation.feasible) {
+      // Left once the estimate is usable and the search found a rung, feasible or not (decision 8).
+      else if (!plan.found.safetyNet) {
         inNet = false;
         planned = true;
       }
@@ -288,22 +290,27 @@ export function createGearDriver({
     const start = frag?.stats?.loading?.start;
     if (!frag || !(start > 0)) return;
     const { stats } = frag;
+    if (stats.loaded > 0 && stats.loaded === stats.total) return; // whole: hls.js's own guard, `abr-controller.ts:265-268`
     const ageS = (clock() - start) / 1000;
     const rung = rungOf(frag.level);
     const totalKbit =
       stats.total > 0 ? (stats.total * 8) / 1000 : (frag.duration || rung.deltaS) * rung.rateKbps;
+    const reading = supply.abandonReading();
     const remainingS = abandonRemainingS({
       ageS,
       begun: stats.loading.first > 0,
-      reading: supply.abandonReading(),
-      leftKbit: Math.max(0, totalKbit - ((stats.loaded ?? 0) * 8) / 1000),
+      reading,
+      leftKbit: totalKbit - ((stats.loaded ?? 0) * 8) / 1000,
     });
     if (!slowForAbandon({ ageS, remainingS, hS: filmAheadS() })) return;
     const pick = choose();
     if (pick === null || pick.level >= frag.level) return;
     const held = (index) => Boolean(hls.levels[index].details);
     const target = abandonTarget({ safety: pick.level, held });
+    const toRung = rungOf(target < 0 ? pick.level : target);
+    if (!abandonPays({ remainingS, reading, targetKbit: toRung.deltaS * toRung.rateKbps })) return;
     if (target < 0) {
+      markAbandon(frag); // hls.js aborts the fragment itself when the playlist arrives: that abort is the abandon's
       write(pick.level);
       return;
     }
@@ -367,6 +374,7 @@ export function createGearDriver({
      */
     onSeeking() {
       planned = false; // the film in hand is the seek's, not the plan's
+      lastPlan = null;
       watchDepth(clock());
       lastStepAt = clock();
       search();
@@ -376,6 +384,7 @@ export function createGearDriver({
     /** The loading restarts after a fatal network error (the reconnect): the film in hand is no longer the plan's. */
     onRestart() {
       planned = false;
+      lastPlan = null;
     },
 
     /** Before `recoverMediaError` reloads from the playhead: the rung it loads at is the gear's. */

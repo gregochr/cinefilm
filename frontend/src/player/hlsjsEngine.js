@@ -1088,10 +1088,9 @@ export function startHlsJs({
         renditions,
         filmAheadS: filmAheadNow,
         stretches: () => mergeStretches(stretchList ?? []),
-        // The safety net's abandon (gearing-plan.md, decision 8), bank off: the attempt is marked (its abort is evidence),
-        // the fragment's request aborted, and hls.js told as its own emergency switch tells it (`abr-controller.ts:469`):
-        // it goes IDLE and ticks (`stream-controller.ts:1087-1096`), with no retry and no backoff, and asks again at the
-        // level the gear has written.
+        // The safety net's abandon (decision 8), bank off: mark the attempt (its abort is evidence), abort the request and
+        // tell hls.js as its own emergency switch does (`abr-controller.ts:469`: IDLE and a tick, no retry, no backoff).
+        markAbandon: (frag) => attempts.abandon(frag),
         abandon: (frag) => {
           attempts.abandon(frag);
           frag.abortRequests();

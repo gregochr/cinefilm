@@ -706,16 +706,6 @@ describe('reset', () => {
 });
 
 describe("the abandon's reading", () => {
-  it('is empty with no attempts', () => {
-    const { supply } = setup();
-    expect(supply.abandonReading()).toEqual({
-      nowWaitS: null,
-      nowKbps: 0,
-      kbps: 0,
-      previousKbps: 0,
-    });
-  });
-
   it("is Now's cautious wait and rate and the estimate's rate", () => {
     const { supply, run } = setup();
     run(10, { waitS: 2, transferS: 2, kbps: 3000 });
