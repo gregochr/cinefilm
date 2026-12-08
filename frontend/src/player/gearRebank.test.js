@@ -186,7 +186,7 @@ describe('worked example F: the end of the film', () => {
     expect(rebankChoice(at(379.4)).allFetched).toBe(false);
   });
 
-  it('keeps min(K, film left): its least point is about 307.8, the start fragment included', () => {
+  it('keeps min(K, film left): its least point is about 307.7, the start fragment included', () => {
     const evaluation = cutEvaluation(ending(), 312);
     expect(evaluation.feasible).toBe(true);
     near(leastP(evaluation), 312 - 2 * w480); // the start's fragment and the first one, no restart
