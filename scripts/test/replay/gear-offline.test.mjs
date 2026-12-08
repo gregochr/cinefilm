@@ -125,7 +125,7 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     const rows = offlineGear(readSegments(fileOf(list)), { holdS: 120 });
     assert.equal(rows.length, 16);
     assert.deepEqual(rows.map((r) => r.stall), [...new Array(6).fill(false), ...new Array(10).fill(true)]);
-    assert.deepEqual(rows.slice(6).map((r) => [r.kS, r.hS]), new Array(10).fill([240, 0]).map((x, i) => (i === 9 ? [240, 15] : x)));
+    assert.deepEqual(rows.slice(6).map((r) => [r.kS, Math.round(r.hS)]), new Array(10).fill([240, 0]).map((x, i) => (i === 9 ? [240, 16] : x)));
     assert.deepEqual(rows[4].kS, 180);
     assert.deepEqual(rows[8].played, {});
     assert.deepEqual(rows[8].links['240p'], { waitS: 23.25, kbps: 0, source: 'mid' });
@@ -141,7 +141,7 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     ];
     const rows = offlineGear(readSegments(fileOf(list)), { holdS: 60 });
     assert.deepEqual(rows.slice(3, 9).map((r) => [r.stall, r.played]), new Array(6).fill([true, {}]));
-    assert.deepEqual([rows[9].played, rows[9].hS], [{ '240p': 32 }, 8]); // a burst would be 504 s, to the depth
+    assert.deepEqual([rows[9].played, Math.round(rows[9].hS)], [{ '240p': 32 }, 10]); // a burst would be 504 s, to the depth
     assert.deepEqual(rows[10].played, { '240p': 88 });
   });
 
@@ -151,7 +151,7 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     const list = [...Array.from({ length: 10 }, (_, i) => good(T0 + i * 9000)), hang, ...Array.from({ length: 6 }, (_, i) => good(T0 + 230000 + i * 9000))];
     const rows = offlineGear(readSegments(fileOf(list)), { holdS: 60 });
     assert.deepEqual(rows[2].played, {}); // minute 2 is wholly inside the hang (90 s to 210 s)
-    assert.equal(rows[2].hS, 88);
+    assert.equal(Math.round(rows[2].hS), 88);
     assert.equal(rows[1].links['480p'].kbps < rows[0].links['480p'].kbps, true);
   });
 
@@ -215,6 +215,41 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     assert.ok(Math.abs(ratio - 19 / 32.8) < 1e-6, String(ratio));
   });
 
+  test('the film left advances as it is watched: nothing is fetched past the film\'s end, and the run ends with it', () => {
+    // Codex's case: a 1 s film and nothing in hand. 1 s is fetched (the last fragment is the 1 s that is left), not 284.
+    const rows = offlineGear(readSegments(fileOf(steady(6000, 8))), { holdS: 0, filmLeftS: 1 });
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0].played, { '240p': 1 });
+    // a 400 s film at 1,200 kbit/s with 120 s in hand: all of it is fetched, and not a second more
+    const list = readSegments(fileOf(steady(1200, 30)));
+    const near = offlineGear(list, { holdS: 120, filmLeftS: 400 });
+    const fetched = near.flatMap((r) => Object.values(r.played)).reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(fetched + 120 - 400) < 1e-6, String(fetched));
+    // once all of it is fetched nothing more lands: no fragment of 0 s is listed
+    assert.ok(near.flatMap((r) => Object.values(r.played)).every((s) => s > 1e-6));
+  });
+
+  test('the plan changes as the end approaches: the end reserve falls away and the mix climbs to 480p alone', () => {
+    const list = readSegments(fileOf(steady(1200, 30)));
+    const share = (rows) => rows.map((r) => Math.round(r.plan.f * 100));
+    assert.deepEqual(share(offlineGear(list, { holdS: 120, filmLeftS: 7200 })), [14, 17, 20, 23, 24]);
+    const near = offlineGear(list, { holdS: 120, filmLeftS: 400 });
+    assert.deepEqual(share(near), [51, 52, 57, 100, 100]);
+    assert.equal(Math.round(near[3].played['480p']), 4);
+    assert.equal(offlineGear(list, { holdS: 120, filmLeftS: 7200 })[3].played['480p'], undefined);
+  });
+
+  test('a buffer that runs dry before the next fragment lands is a stall: 6 s in hand and a slow first fragment', () => {
+    const one = readSegments(fileOf([segment(T0, { bytes: 300000, ttfbMs: 100, totalMs: 2000 })]));
+    const [dry] = offlineGear(one, { holdS: 6 });
+    assert.equal(dry.stall, true);
+    assert.ok(Math.abs(dry.stalledS - 0.5) < 0.05, String(dry.stalledS));
+    // the same download with 30 s in hand: the first fragment lands in time
+    const [fed] = offlineGear(one, { holdS: 30 });
+    assert.equal(fed.stall, false);
+    assert.equal(fed.stalledS, 0);
+  });
+
   test('with no attempt that counts there are no minutes', () => {
     assert.deepEqual(offlineGear([]), []);
   });
@@ -270,6 +305,10 @@ describe('formatMinute', () => {
       formatMinute(row({ played: { '1080p': 20, '720p': 40 } })),
       '   3 K 180 h 212  720p+1080p f=0.43  1080p 20s, 720p 40s  | 240p 1600 kbit/s w1.08 long; 360p none' + tail,
     );
+  });
+
+  test('a stall shows the seconds it stood still when the row has them', () => {
+    assert.ok(formatMinute(row({ stall: true, stalledS: 3.24 })).includes('STALL 3.2s  |'));
   });
 
   test('a rung alone, nothing fetched, and a stall', () => {

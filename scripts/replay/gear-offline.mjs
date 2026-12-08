@@ -18,7 +18,7 @@
 // recorded, the ones still running are the supply's in-flight list (a download unfinished at the file's end runs to
 // it), then each rung's estimate, Now and the near term are read (`at`), the slump is advanced (`read`, at the rung
 // last played) and K is `keepS()`. The film in hand h starts at `--hold-s`, grows by the film the played rungs fetch
-// on Now's link (else the estimate's) and falls 1 s a second, capped at the depth; a stall is h reaching 0. The
+// on Now's link (else the estimate's) and falls 1 s a second, capped at the depth; a stall is the buffer running dry before the next fragment lands. The film's length is `--film-left-s`: the run ends when it has been watched, and nothing is fetched past it. The
 // ladder is cut at the champagne base (480p) and K is at least 180 s on the train rules, which are on unless `--home`;
 // the band keeps the pair in force in both. Besides the gear's columns, each minute lists Long's and Mid's W and B for
 // each rung from the downloads made at that rung alone.
@@ -40,6 +40,7 @@ export const DEPTH_S = 480;
 export const STEP_S = 5;
 const MAX_SEGMENTS = 100000;
 const DEAD = { waitS: 0, kbps: 0 };
+const EPS = 1e-9;
 
 // The ladder of the player, lowest first: ids by `trace.mjs`'s rung codes 6 (the floor), 5, 4, 3 and 2, at their wire rates.
 const RUNG_CODES = [['240p', 6, 240], ['360p', 5, 360], ['480p', 4, 480], ['720p', 3, 720], ['1080p', 2, 1080]];
@@ -112,7 +113,7 @@ export function readSegments(text) {
  * What the gear does at each 5 s step, kept by minute (from the first attempt's start): `{ minute, links, kS, plan,
  * played, stall, hS }`. `links` is each rung's estimate (`{ waitS, kbps, source }`, the more cautious of Long and Mid at
  * that rung, or null with no attempt yet), `real` each rung's Long and Mid (`{ long, mid }`, each `{ waitS, kbps }` or null) from the downloads made at that rung alone, `plan` the search's `{ a, b, f }` as rung ids and share, `played` the film
- * seconds fetched in the minute at each rung id, `stall` whether h reached 0 in it, `hS` the film in hand at its end.
+ * seconds fetched in the minute at each rung id, `stall` whether the buffer ran dry in it (`stalledS` the seconds it stood still), `hS` the film in hand at its end.
  * Options: `train` (default true), `holdS` (h at the start), `filmLeftS`.
  */
 export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7200 } = {}) {
@@ -127,7 +128,7 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
   const depth = depthPlan({ depthS: DEPTH_S, bankS: null });
   let remaining = attempts;
   let mix = initialMix();
-  let [hS, budgetS, current, playing] = [holdS, 0, null, rungs[0]];
+  let [hS, progressS, watchedS, current, playing] = [holdS, 0, 0, null, rungs[0]];
   const rows = [];
   let row = null;
   for (let t = first; t <= last + STEP_S * 1000; t += STEP_S * 1000) {
@@ -141,20 +142,25 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
       // bytes would pull that rung's B down. The gear's own supply keeps the cautious timeout above.
       byRung.get(attempt.rung)?.push(attempt.cause === 'timeout' ? { ...attempt, transferS: 0 } : attempt);
     }
+    // Film left to play: the film's length (`filmLeftS` at the start) less what has been watched. When none is left the film
+    // is over and so is the run.
+    const filmNowS = () => filmLeftS - watchedS;
+    if (filmNowS() <= EPS) break;
     const minute = Math.floor((t - first) / 60000);
     if (row === null || row.minute !== minute) {
-      row = { minute, links: {}, real: {}, kS: 0, plan: null, played: {}, stall: false, hS };
+      row = { minute, links: {}, real: {}, kS: 0, plan: null, played: {}, stall: false, stalledS: 0, hS };
       rows.push(row);
     }
     const { slump } = supply.read(playing);
     const kS = trainKeepS(supply.keepS(), train);
-    const horizonS = horizonOf({ stretches: [], filmLeftS });
-    const common = { hS, kS, filmLeftS, horizonS };
+    const planFilmS = filmNowS();
+    const horizonS = horizonOf({ stretches: [], filmLeftS: planFilmS });
+    const common = { hS, kS, filmLeftS: planFilmS, horizonS };
     const views = rungs.map((rung) => supply.at(rung));
     const ladder = rungs.map((rung, i) => {
       const estimate = views[i].estimate ? { waitS: views[i].estimate.waitS, kbps: views[i].estimate.kbps } : DEAD;
       const list = supplyAhead({
-        estimate, now: views[i].now, nearTerm: views[i].nearTerm, slump, stretches: [], horizonS, filmLeftS, kS,
+        estimate, now: views[i].now, nearTerm: views[i].nearTerm, slump, stretches: [], horizonS, filmLeftS: planFilmS, kS,
       });
       return { rung, depth, supply: list, estimate };
     });
@@ -163,33 +169,49 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
     current = { a, b };
     const pair = { a: rungs[a], b: rungs[b ?? a], f: b === null ? 0 : f, floor: Boolean(found.plan.floorTest) };
     const feasibleFor = mixFeasibility({ entryOf: (r) => ladder.find((l) => l.rung.id === r.id), lowest: ladder[0], ...common });
-    // Fetching: this step's wall seconds buy fragments on the link now (else the estimate's), while h is under the depth.
+    // The step's wall seconds, landing by landing: fragments are fetched on the link now (else the estimate's) while h is under
+    // the depth and film is left to fetch, and playback runs between them, so a buffer that runs dry before the next
+    // fragment lands is a stall. What an earlier step left of a part-fetched fragment is kept to one fragment's wall time on
+    // the link now (a slow spell's would otherwise buy a burst after it), and to nothing on a dead link.
     const link = views[a].now ?? views[a].estimate ?? DEAD;
-    // What an earlier step left over is kept to at most one fragment's wall time on the link now (a slow spell's part-spent
-    // fragment would otherwise buy a burst after it), and to nothing on a dead link; then this step's seconds are added.
-    let wallS = fragmentWallS(link, nextRung({ state: mix, pair, floorPassed: false, feasibleFor }).rung);
-    budgetS = Number.isFinite(wallS) ? Math.min(budgetS, wallS) : 0;
-    budgetS += STEP_S;
+    const advance = (dtS) => {
+      const wantedS = Math.min(dtS, filmNowS());
+      const playedS = Math.min(wantedS, hS);
+      watchedS += playedS;
+      hS -= playedS;
+      if (wantedS - playedS > EPS) {
+        row.stall = true;
+        row.stalledS += wantedS - playedS;
+      }
+    };
+    let timeLeftS = STEP_S;
     for (;;) {
-      if (hS >= DEPTH_S) {
-        budgetS = 0;
+      if (hS >= DEPTH_S || hS >= filmNowS() - EPS) {
+        progressS = 0;
+        advance(timeLeftS);
         break;
       }
       const next = nextRung({ state: mix, pair, floorPassed: false, feasibleFor });
-      wallS = fragmentWallS(link, next.rung);
-      if (!(wallS <= budgetS)) break;
-      budgetS -= wallS;
-      mix = fragmentLanded(next.state, FRAGMENT_S);
-      hS = Math.min(DEPTH_S, hS + FRAGMENT_S);
+      const wallS = fragmentWallS(link, next.rung);
+      if (!Number.isFinite(wallS)) {
+        progressS = 0;
+        advance(timeLeftS);
+        break;
+      }
+      progressS = Math.min(progressS, wallS);
+      if (wallS - progressS > timeLeftS) {
+        progressS += timeLeftS;
+        advance(timeLeftS);
+        break;
+      }
+      advance(wallS - progressS);
+      timeLeftS -= wallS - progressS;
+      progressS = 0;
+      const filmS = Math.min(FRAGMENT_S, filmNowS() - hS);
+      mix = fragmentLanded(next.state, filmS);
+      hS = Math.min(DEPTH_S, hS + filmS);
       playing = next.rung;
-      row.played[next.rung.id] = (row.played[next.rung.id] ?? 0) + FRAGMENT_S;
-    }
-    // A dead link buys nothing after it.
-    if (!Number.isFinite(wallS)) budgetS = 0;
-    hS -= STEP_S;
-    if (hS <= 0) {
-      row.stall = true;
-      hS = 0;
+      row.played[next.rung.id] = (row.played[next.rung.id] ?? 0) + filmS;
     }
     row.hS = hS;
     row.kS = kS;
@@ -206,7 +228,7 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
 const round = (n, places = 2) => Math.round(n * 10 ** places) / 10 ** places;
 
 /** One line for a minute. */
-export function formatMinute({ minute, kS, plan, played, stall, hS, links, real = {} }) {
+export function formatMinute({ minute, kS, plan, played, stall, stalledS, hS, links, real = {} }) {
   const mix = Object.entries(played).map(([id, s]) => `${id} ${s}s`).join(', ') || 'nothing fetched';
   const pair = plan.b === null ? plan.a : `${plan.a}+${plan.b} f=${plan.f.toFixed(2)}`;
   const link = Object.entries(links)
@@ -216,7 +238,7 @@ export function formatMinute({ minute, kS, plan, played, stall, hS, links, real 
   const own = Object.entries(real)
     .map(([id, e]) => (e === null ? `${id} none` : `${id} long ${figure(e.long)} mid ${figure(e.mid)}`))
     .join('; ');
-  return `${String(minute).padStart(4)} K ${Math.round(kS)} h ${Math.round(hS)}  ${pair.padEnd(18)} ${mix}${stall ? '  STALL' : ''}  | ${link}  || ${own}`;
+  return `${String(minute).padStart(4)} K ${Math.round(kS)} h ${Math.round(hS)}  ${pair.padEnd(18)} ${mix}${stall ? `  STALL${typeof stalledS === 'number' ? ` ${round(stalledS, 1)}s` : ''}` : ''}  | ${link}  || ${own}`;
 }
 
 const NUMBER_OPTIONS = { 'hold-s': ['holdS', 0], 'film-left-s': ['filmLeftS', 1] };

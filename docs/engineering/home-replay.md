@@ -304,7 +304,10 @@ the downloads made at that rung alone. Each download is replayed as an attempt, 
 
 Every 5 s the estimate, Now, the near term and the slump are read and `pickWithBand` and the mix choose the rung; h
 carries forward on the link of the moment (a leftover of fetching time is kept to one fragment's wall time on the link now,
-and a dead link keeps none, so a slow or dead spell buys no burst after it) and a stall is h reaching 0. The band keeps the pair
+and a dead link keeps none, so a slow or dead spell buys no burst after it); playback runs between the fragments' landings, so a
+stall is the buffer running dry before the next one lands (the minute shows the seconds it stood still). `--film-left-s` is
+the film's length: the film left to play falls as it is watched, nothing is fetched past it and the run ends when it has been
+watched. The band keeps the pair
 in force in both modes. The train's rules are on unless `--home`: the ladder is cut at 480p and K is at least 180 s.
 The file is a real journey's, so it must be outside the checkout; the program refuses a path inside one.
 
