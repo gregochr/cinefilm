@@ -359,6 +359,70 @@ The whole path with an answer (feed, map, match, input to the engine, a rebuilt 
 by `useLookahead.test.jsx` and `useStream.lookahead.test.js`, with made-up coordinates; the first full look is
 PR 4's replay rig. Nothing about the position goes to the console, the health record or any request.
 
+## The floor-speed kit (owner-run, by hand)
+
+The speed proof for the 352-line floor (`floor-rung-plan.md` section 3, with its gate). Four steps on two machines
+(the Mac has no Docker; files move by `scp`, as in `operations.md`'s auto-check kit). **Every file the kit reads or
+writes holds film paths, so it all lives outside the worktree and the repository**, in `~/floor-speed/` on both
+machines: `in/` (the CSVs), `out/` (the printer's files and, on the server, `out/times/`), and `times/` back on the Mac.
+
+**Before you start.** Pick single-file films only: at least three whole 1080p 8-bit H.264 films (one grainy with lots
+of motion, one dark, one ordinary) and one 10-bit or HEVC file for the software-decode path. Nothing else may encode
+while the kit runs (no film playing; the credits and keyframe jobs idle): `run.sh` refuses to start a run while
+`docker top cinefilm` shows an ffmpeg or ffprobe, and while `~/cinefilm-data` has under 10 GB free, and a foreign one
+that appears during a run marks that run tainted. The kit needs the release that holds PR 2a (the floor-encoder
+switch); it changes nothing in the library or the database.
+
+1. **Server: export one CSV per film** (the film's edition id in place of `101`, `202`, `303`; F1, F2 and so on name the
+   films in the table, with no titles). `\copy` takes the rest of its line as its argument, so the query is one long
+   line; the columns are the printer's header, `path,cuts,duration_ms,fps,height,codec,pixel_format`, and `codec` is
+   the stored display name (`H.264`). An edition with more than one file gives a CSV with only a header: check each is
+   two lines.
+
+   ```bash
+   mkdir -p ~/floor-speed/in && i=0
+   for edition in 101 202 303; do
+     i=$((i + 1))
+     docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -v ON_ERROR_STOP=1 -q <<SQL > ~/floor-speed/in/F$i.csv
+   \copy (SELECT m.path, k.cuts, m.duration_ms, k.fps, m.height, m.video_codec AS codec, m.pixel_format FROM media_file m JOIN media_keyframes k ON k.media_file_id = m.id WHERE m.edition_id = ${edition} AND m.kind = 'ORIGINAL' AND m.presence = 'PRESENT' AND (SELECT count(*) FROM media_file o WHERE o.edition_id = m.edition_id AND o.kind = 'ORIGINAL' AND o.presence = 'PRESENT') = 1) TO STDOUT WITH (FORMAT csv, HEADER)
+   SQL
+   done
+   wc -l ~/floor-speed/in/*.csv
+   ```
+
+   Then on the Mac: `mkdir -p ~/floor-speed && scp -r <server>:floor-speed/in ~/floor-speed/`.
+2. **Mac: print the commands.** From the real command builder, one run per variant and film (today, C, E; seeks at
+   10, 25, 50, 75 and 90 percent for today and C; one SOFTWARE-mode run). Spell the home directory out (Maven does not
+   expand `~`):
+
+   ```bash
+   cd backend && ./mvnw test -Dtest=FloorSpeedPrintTest -Dfloorspeed.in=/Users/me/floor-speed/in -Dfloorspeed.out=/Users/me/floor-speed/out
+   ```
+
+   It writes `plans.json`, `runs.txt` and `args/` (one NUL-separated command and one `.info` per run) into `out/`.
+3. **Server: run.** Copy `out/` and `scripts/floor-speed/run.sh` over, and run it from a session that survives a dropped
+   connection (`tmux` or `screen`; or `nohup bash ... > run.log 2>&1 &`). It takes several hours: a whole-film run lasts
+   about a quarter to half of the film's length.
+
+   ```bash
+   # on the Mac:
+   scp -r ~/floor-speed/out <server>:floor-speed/ && scp scripts/floor-speed/run.sh <server>:floor-speed/
+   # on the server:
+   cd ~/floor-speed/out && bash ../run.sh plans.json
+   ```
+
+   `bash ../run.sh plans.json RUN...` runs only the named runs (do this for a tainted or interrupted one). Ctrl-C stops
+   the run that is going and removes its folder. It writes only inside the container's `/app/cache/floor-speed/` (and
+   removes it again: a whole film never sits on the disk), and `out/times/<run>/` on the host. After a crash, a leftover
+   folder is removed with `docker exec cinefilm rm -rf /app/cache/floor-speed`.
+4. **Mac: read.** `scp -r <server>:floor-speed/out/times ~/floor-speed/`, then
+   `node scripts/floor-speed/read.mjs ~/floor-speed/out/plans.json ~/floor-speed/times`. It prints each run's mean and
+   slowest 120 s window, each seek's first segment, and the verdict of the gate (exit 0 pass, 1 fail, 3 not decidable,
+   because a run is tainted, missing or incomplete: do those runs again by name and copy `times/` over again).
+
+`scripts/test/floor-speed.test.sh` runs `run.sh` under the Mac's bash 3.2 against a stubbed `docker`, `df` and clock,
+and reads its `times/` with `read.mjs`; `scripts/test/floor-speed-read.test.sh` covers the reader.
+
 ## Review before every push (Codex runs only on the PR)
 
 Codex's review quota is small and shared by local and PR runs; it ran out twice on 2026-11-12/13. So Codex reviews
@@ -609,7 +673,7 @@ cancels superseded runs of the same ref.
 |---|---|---|
 | `changes` | `Detect docs-only change` | Classifies the PR diff. |
 | `backend` | `Backend — Build, Test & Coverage` | `./mvnw clean verify` in full (Checkstyle, tests incl. Testcontainers integration, JaCoCo per class and bundle, SpotBugs + FindSecBugs), then the integration test count, then on PRs diff-cover at 90% of changed `backend/src/main` lines (JaCoCo XML). Uploads the JaCoCo and SpotBugs reports. 25 min timeout (was 20 before the ffmpeg retry budget). |
-| `shell` | `Shell — ShellCheck & script tests` | Pinned ShellCheck v0.11.0 (`-o check-unassigned-uppercase`) over `scripts/*.sh`, `scripts/lib/*.sh` and `scripts/test/*.sh`, then `bash scripts/test/run-all.sh`: the tests stub `npx`/`sleep` on PATH to prove `npm-audit.sh` (clean passes, findings fail without retry, transport errors retry with 15s/30s backoff, exhausted retries fail) and run `ci-docs-only.sh` against throwaway git repos. Run both locally the same way. Also runs a pinned actionlint (`rhysd/actionlint:1.7.12`, which shellchecks `run:` blocks too) over `.github/workflows/`: run `actionlint` locally before pushing a workflow change; `.github/actionlint.yaml` lists the self-hosted runner label (`cinefilm-prod`). It first sets up Node 24, because `replay-rig.test.sh` runs the home replay rig's tests with `node --test` (the rig's and the train viewer's: `home-replay.md`, `train-viewer.md`); run locally they need Node 22 or newer. |
+| `shell` | `Shell — ShellCheck & script tests` | Pinned ShellCheck v0.11.0 (`-o check-unassigned-uppercase`) over `scripts/*.sh`, `scripts/lib/*.sh`, `scripts/floor-speed/*.sh` and `scripts/test/*.sh`, then `bash scripts/test/run-all.sh`: the tests stub `npx`/`sleep` on PATH to prove `npm-audit.sh` (clean passes, findings fail without retry, transport errors retry with 15s/30s backoff, exhausted retries fail) and run `ci-docs-only.sh` against throwaway git repos. Run both locally the same way. Also runs a pinned actionlint (`rhysd/actionlint:1.7.12`, which shellchecks `run:` blocks too) over `.github/workflows/`: run `actionlint` locally before pushing a workflow change; `.github/actionlint.yaml` lists the self-hosted runner label (`cinefilm-prod`). It first sets up Node 24, because `replay-rig.test.sh` runs the home replay rig's tests with `node --test` (the rig's and the train viewer's: `home-replay.md`, `train-viewer.md`); run locally they need Node 22 or newer. |
 | `frontend` | `Frontend — Lint, Test & Build` | `npm ci --ignore-scripts`, `npm run lint`, `npm run format:check` (Prettier), `npm run test:coverage` (95/90 per file plus the global floor), on PRs diff-cover at 90% of changed `frontend/src` lines (lcov, with the `SF:` prefix rewrite), `scripts/npm-audit.sh frontend high`, `npm run build`. 20 min timeout. |
 | `docker` | `Docker — image builds` | Builds the production `Dockerfile` (SPA, jar, ffmpeg runtime) without pushing, then checks it runs as uid 1001 with `ffmpeg`, `ffprobe` and `vainfo` present, and that the speech map maker works as uid 1001: its venv imports `faster_whisper`, `ctranslate2`, `av` and `numpy` at the versions in `scripts/speechmap/requirements.lock`, `speech_map.py --help` exits 0, and `/app/speechmap` is not writable. The Mac has no Docker, so this is the only proof the image builds. 20 min timeout. |
 | `sonar` | `SonarQube Cloud — Analysis` | Needs `backend` and `frontend`. Downloads their artifacts (`backend-sonar-inputs`: classes, test classes and dependency jars; `jacoco-report`; `frontend-lcov`), rewrites the lcov `SF:` paths, and runs the pinned `sonarqube-scan-action` with `sonar.qualitygate.wait=true`, so the job fails when the quality gate on **new code** fails. Config: `sonar-project.properties` (backend, frontend, `scripts/`, Dockerfiles, `deploy/`, `.github/`). **Advisory, not a required check** (see `code-quality-plan.md` phase 4). Skips and reports success when `SONAR_TOKEN` is empty: fork PRs, and `deploy.yml`'s reuse of this workflow. 15 min timeout. |
