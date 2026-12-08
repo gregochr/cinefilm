@@ -196,12 +196,12 @@ describe('the gate', () => {
   // Five seeks on F1, today at 1.0 s, C at 1.0 s plus each difference.
   const seeksWith = (diffs) => [10, 25, 50, 75, 90].flatMap((p, i) => [seek('c', p, 1 + diffs[i]), seek('today', p, 1)]);
 
-  test('a seek is judged pair by pair: C minus today, in median and worst case, at most 1.0 s each', () => {
+  test('a seek is judged pair by pair: C minus today, no seek over 1.0 s', () => {
     const ok = verdict([...good(), ...seeksWith([0.2, 0.5, 0.3, 0.6, 0.9])]);
 
     assert.equal(ok.verdict, 'PASS');
     assert.match(check(ok, 'first segment').name, /5 seeks/);
-    assert.match(check(ok, 'first segment').detail, /median 0\.50 s, worst 0\.90 s/);
+    assert.match(check(ok, 'first segment').detail, /median 0\.50 s \(information\), worst 0\.90 s/);
   });
 
   test('the worst seek passes at exactly today plus 1.0 s and fails at plus 1.01 s', () => {
@@ -210,14 +210,6 @@ describe('the gate', () => {
 
     assert.equal(check(over, 'first segment').verdict, 'fail');
     assert.equal(over.verdict, 'FAIL');
-  });
-
-  test('the median seek passes at exactly today plus 1.0 s and fails at plus 1.01 s', () => {
-    assert.equal(check(verdict([...good(), ...seeksWith([0, 0, 1, 1, 1])]), 'first segment').verdict, 'pass');
-    const over = verdict([...good(), ...seeksWith([0, 0, 1.01, 1.01, 1.01])]);
-
-    assert.match(check(over, 'first segment').detail, /median 1\.01 s/);
-    assert.equal(check(over, 'first segment').verdict, 'fail');
   });
 
   test('a slow software-decode film does not widen the bar for the others', () => {
@@ -234,11 +226,10 @@ describe('the gate', () => {
     assert.equal(result.verdict, 'FAIL');
   });
 
-  test('an even number of seeks takes the middle two for the median', () => {
-    const result = verdict([...good(), seek('c', 10, 1), seek('today', 10, 1), seek('c', 25, 3), seek('today', 25, 1), seek('c', 50, 1), seek('today', 50, 1), seek('c', 75, 1), seek('today', 75, 1)]);
+  test('an even number of seeks prints the mean of the middle two as the median', () => {
+    const result = verdict([...good(), ...[10, 25, 50, 75].flatMap((p, i) => [seek('c', p, 1 + [0, 0.2, 0.6, 2][i]), seek('today', p, 1)])]);
 
-    // The differences are 0, 2, 0, 0: median 0, worst 2.
-    assert.match(check(result, 'first segment').detail, /median 0\.00 s, worst 2\.00 s/);
+    assert.match(check(result, 'first segment').detail, /median 0\.40 s \(information\), worst 2\.00 s/);
     assert.equal(result.verdict, 'FAIL');
   });
 
@@ -274,7 +265,7 @@ describe('the gate', () => {
     assert.equal(check(verdict([...good(), seek('c', 10, 1, { status: 'tainted' }), seek('today', 10, 1)]), 'first segment').verdict, 'none');
   });
 
-  test('information runs (E, software, pinned) never count, tainted or not', () => {
+  test('information runs (E and software) never count, tainted or not', () => {
     const result = verdict([...good(), whole('F1', 'e', 1, 0.5, { gate: false, status: 'tainted' }), whole('F1', 'software', 0.5, 0.2, { gate: false })]);
 
     assert.equal(result.verdict, 'PASS');

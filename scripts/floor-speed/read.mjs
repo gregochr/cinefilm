@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 
 // The gate (section 3): C's whole-film mean, as a multiple of real time, on every 8-bit H.264 film; on the
 // software-decode film the lower of that and this share of today's own mean; the slowest window (of WINDOW_S seconds of
-// film time) on every film; and C's first segment after a seek, at most this many seconds slower than today's.
+// film time) on every film; and, for every seek, C's first segment at most this many seconds slower than today's (the median is printed only).
 export const MEAN_BAR = 4.0;
 export const SOFTWARE_DECODE_SHARE = 0.95;
 export const WINDOW_BAR = 2.0;
@@ -180,8 +180,8 @@ export function gate(plans, measured) {
     const worstDiff = Math.max(...diffs);
     checks.push({
       name: `first segment after a seek (${pairs.length} seeks)`,
-      verdict: medianDiff <= SEEK_TOLERANCE_S && worstDiff <= SEEK_TOLERANCE_S ? 'pass' : 'fail',
-      detail: `C minus today, seek by seek: median ${medianDiff.toFixed(2)} s, worst ${worstDiff.toFixed(2)} s, each allowed ${SEEK_TOLERANCE_S.toFixed(1)} s`,
+      verdict: worstDiff <= SEEK_TOLERANCE_S ? 'pass' : 'fail',
+      detail: `C minus today, seek by seek: median ${medianDiff.toFixed(2)} s (information), worst ${worstDiff.toFixed(2)} s, none may be over ${SEEK_TOLERANCE_S.toFixed(1)} s`,
     });
   }
   const gateRuns = measured.runs.filter((r) => r.gate);
