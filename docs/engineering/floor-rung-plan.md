@@ -101,8 +101,8 @@ All code read at origin/main e8e88799.
 - foundation-plan.md:250; dev-and-testing.md; home-replay.md:158-160 (PR 2c); home-replay.md:19 (with the stand-in).
 - operations.md: the new setting and how to apply it (§7).
 - The handover: README.md:164-165 lists "360p and 240p" in the Quality menu, and the slow-connection row (README.md:206)
-  quotes the card. README.md:214 says Auto has a 240p floor and "does not step down to 240p until …". The menu
-  will list 360p and 352p side by side. The owner approved the edit (decision 1): PR 2c updates all three to
+  quotes the card (a 480p example, so it needs no change: the card prints the rung that is playing). README.md:214 says Auto has a 240p floor and "does not step down to 240p until …". The menu
+  will list 360p and 352p side by side. The owner approved the edit (decision 1): PR 2c updates the other two to
   "352p".
 
 ## 2. The ffmpeg changes (FfmpegCommandBuilder only)
@@ -311,8 +311,8 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
    - Merged only after §3's gate.
 6. **PR 2c: the replay on the new floor, and docs** (about 550–800). The stand-in's 352p ladder with every floor
    `240p` in standin.test.mjs and home-replay.md:19; analyse.mjs and drive.mjs and their tests;
-   foundation-plan.md:250, dev-and-testing.md, home-replay.md:158-160; the handover's Quality wording, slow-connection
-   card and README.md:214 updated to "352p" (decision 1). Merged before PR 2b's release is tagged.
+   foundation-plan.md:250, dev-and-testing.md, home-replay.md:158-160; the handover's Quality wording and
+   README.md:214 (the slow-connection card row needs no change) updated to "352p" (decision 1). Merged before PR 2b's release is tagged.
 
 ## 7. Release and rollback
 
@@ -332,7 +332,7 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
 The owner chose the recommendation on every question.
 
 1. **Label:** the floor shows as "352p" in the menu, the pill and the slow-connection card. PR 2c updates the
-   handover's Quality and card wording to match.
+   handover's Quality wording to match; the card row (README.md:206) is a 480p example, and the card prints the rung that is playing, so it needs no change.
 2. **Floor hold:** Auto keeps holding 360p for now. The gearing plan reworks it; revisit after its replays.
 3. **Gearing plan:** its floor rule and strict floor test are not relaxed yet. Decide after the replays run with the
    new floor.

@@ -162,7 +162,7 @@ Custom controls over HTML5 `<video>`.
 
 **Quality menu**
 - Options: Auto (default), Original, 1080p, 720p, 480p. Below them, 360p and 352p for the worst links: every film
-  above 352 lines lists both (owner, 2026-11-12; `docs/engineering/train-link-plan.md`). A film lists only the
+  above 360 lines lists both; a film of about 241 to 353 lines ends at a 240p floor instead (owner, 2026-11-12; `docs/engineering/train-link-plan.md`). A film lists only the
   qualities below its own height.
 - Each row shows its bitrate in mono. Auto shows what it's currently using ("now Original").
 - The current choice gets an amber tick.

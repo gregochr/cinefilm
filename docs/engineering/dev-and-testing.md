@@ -320,7 +320,7 @@ Once per change to the ladder or the buffer (`train-link-plan.md`):
 16. On Auto with no throttling, wait until about eight minutes are buffered, then switch to "Train, bad". Auto
     steps down to 360p and stays there, not 352p, while the buffered bar shrinks; once under four minutes are
     buffered it goes to 352p. In the Full record the seventh figure of the minute rows (the rung being fetched) is 5
-    (360p) while the sixth is above 352, and 7 (352p) after.
+    (360p) while the sixth is above 240, and 7 (352p) after.
 17. With Auto fetching 360p or above, block the 360p segment address in DevTools (Network, Block request URL)
     for one fragment and unblock it. Auto drops to 352p; with no further trouble it is fetching 360p again within
     about a minute and a half, and the Full record's seventh figure shows it.
