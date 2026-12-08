@@ -450,49 +450,93 @@ describe('pair changes', () => {
     expect(out.rung).toBe(P360);
   });
 
-  it('the same plan, asked again after the cut, stays dropped: the old pair serves the a-run sized by x', () => {
-    const cut = nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor: () => () => false });
-    expect(cut.state.dropped).toEqual({ aId: '480p', bId: '720p', f: 0.5 });
-    let state = fragmentLanded(cut.state, 4);
-    const picks = [];
-    for (let i = 0; i < 12; i++) {
+  describe('a rise a cut dropped', () => {
+    const DROPPED = { aId: '480p', bId: '720p' };
+    const cutOnce = () =>
+      nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor: () => () => false });
+
+    it('is refused when the search gives the same rungs at f a little off, again and again', () => {
+      const cut = cutOnce();
+      expect(cut.state.dropped).toEqual(DROPPED);
+      let state = fragmentLanded(cut.state, 4);
+      for (let i = 0; i < 12; i++) {
+        const f = 0.5 + (i % 2 ? 1e-7 : -1e-7) * (i + 1);
+        const out = nextRung({ state, pair: { ...NEXT, f }, feasibleFor: () => YES });
+        expect(out.state.pair).toBe(PAIR_480);
+        expect(out.state.pending).toBeNull();
+        expect(out.rung.id).not.toBe('720p');
+        state = fragmentLanded(out.state, 4);
+      }
+    });
+
+    it('is refused when the search flickers between the pair in force and it', () => {
+      let state = fragmentLanded(cutOnce().state, 4);
+      for (let i = 0; i < 8; i++) {
+        const out = nextRung({
+          state,
+          pair: i % 2 ? NEXT : PAIR_480,
+          feasibleFor: () => YES,
+        });
+        expect(out.state.pair).toBe(PAIR_480);
+        expect(out.state.dropped).toEqual(DROPPED);
+        state = fragmentLanded(out.state, 4);
+      }
+    });
+
+    it('is clear once the b-run of the pair in force completes, and the next ask is adopted', () => {
+      let state = fragmentLanded(cutOnce().state, 4);
+      let bFragments = 0;
+      let adoptedAfter = null;
+      for (let i = 0; i < 120 && adoptedAfter == null; i++) {
+        const out = nextRung({ state, pair: NEXT, feasibleFor: () => YES });
+        if (out.state.pair === NEXT) adoptedAfter = bFragments;
+        else {
+          expect(out.state.pair).toBe(PAIR_480);
+          if (out.which === 'b') bFragments++;
+        }
+        state = fragmentLanded(out.state, 4);
+      }
+      expect(adoptedAfter).toBe(60);
+    });
+
+    it('is kept by a second cut with nothing pending', () => {
+      const state = { ...inRun('b', 8), dropped: DROPPED };
+      const out = nextRung({ state, pair: PAIR_480, feasibleFor: () => () => false });
+      expect(out.which).toBe('a');
+      expect(out.state.dropped).toEqual(DROPPED);
+    });
+
+    it('refused again while another rise waits drops that one too, and it is not adopted later', () => {
+      const Z = pairOf(P360, P720);
+      const state = { ...inRun('b', 8), pending: Z, dropped: DROPPED };
       const out = nextRung({ state, pair: NEXT, feasibleFor: () => YES });
-      expect(out.state.pair).toBe(PAIR_480);
       expect(out.state.pending).toBeNull();
-      picks.push(out.rung.id);
-      state = fragmentLanded(out.state, 4);
-    }
-    // The cut fragment was 360p (4 s of the 8 s a-run); one more, then b (480p) of the old pair; 720p never.
-    expect(picks.slice(0, 2)).toEqual(['360p', '480p']);
-    expect(picks).not.toContain('720p');
-  });
-
-  it('a changed plan, a new f or other rungs, is handled as usual after a cut', () => {
-    const cut = nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor: () => () => false });
-    const newF = nextRung({
-      state: cut.state,
-      pair: { ...NEXT, f: 0.6 },
-      feasibleFor: () => YES,
+      expect(out.state.dropped).toEqual(DROPPED);
+      const done = nextRung({
+        state: { ...out.state, runS: 244 },
+        pair: NEXT,
+        feasibleFor: () => YES,
+      });
+      expect(done.state.pair).toBe(PAIR_480);
     });
-    expect(newF.rung).toBe(P480);
-    expect(newF.state.pair.f).toBe(0.6);
-    expect(newF.state.pair.b).toBe(P720);
-    expect(newF.state.dropped).toBeNull();
-    const other = nextRung({
-      state: cut.state,
-      pair: pairOf(P360, P720),
-      feasibleFor: () => YES,
-    });
-    expect(other.state.pair.b).toBe(P720);
-    expect(other.state.dropped).toBeNull();
-  });
 
-  it('a plan that is dropped and then changed back is no longer dropped', () => {
-    const cut = nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor: () => () => false });
-    const back = nextRung({ state: cut.state, pair: PAIR_480, feasibleFor: () => YES });
-    expect(back.state.dropped).toBeNull();
-    const again = nextRung({ state: back.state, pair: NEXT, feasibleFor: () => YES });
-    expect(again.state.pair.a).toBe(P480);
+    it('a different higher pair clears it and is handled as a normal rise', () => {
+      const Z = pairOf(P360, P720);
+      const waiting = nextRung({
+        state: { ...inRun('b', 8), dropped: DROPPED },
+        pair: Z,
+        feasibleFor: () => YES,
+      });
+      expect(waiting.state.pending).toBe(Z);
+      expect(waiting.state.dropped).toBeNull();
+      const taken = nextRung({
+        state: { ...inRun('a', 8), dropped: DROPPED },
+        pair: Z,
+        feasibleFor: () => YES,
+      });
+      expect(taken.state.pair).toBe(Z);
+      expect(taken.state.dropped).toBeNull();
+    });
   });
 
   it('a fall right after the cut is adopted at once', () => {
