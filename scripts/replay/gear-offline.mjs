@@ -209,7 +209,7 @@ export function offlineGear(attempts, { train = true, holdS = 120, filmLeftS = 7
       progressS = 0;
       const filmS = Math.min(FRAGMENT_S, filmNowS() - hS);
       mix = fragmentLanded(next.state, filmS);
-      hS = Math.min(DEPTH_S, hS + filmS);
+      hS += filmS; // as hls.js does, h may pass the depth by less than a fragment: the check above bounds it
       playing = next.rung;
       row.played[next.rung.id] = (row.played[next.rung.id] ?? 0) + filmS;
     }
@@ -229,7 +229,7 @@ const round = (n, places = 2) => Math.round(n * 10 ** places) / 10 ** places;
 
 /** One line for a minute. */
 export function formatMinute({ minute, kS, plan, played, stall, stalledS, hS, links, real = {} }) {
-  const mix = Object.entries(played).map(([id, s]) => `${id} ${s}s`).join(', ') || 'nothing fetched';
+  const mix = Object.entries(played).map(([id, s]) => `${id} ${round(s, 1)}s`).join(', ') || 'nothing fetched';
   const pair = plan.b === null ? plan.a : `${plan.a}+${plan.b} f=${plan.f.toFixed(2)}`;
   const link = Object.entries(links)
     .map(([id, e]) => (e === null ? `${id} none` : `${id} ${Math.round(e.kbps)} kbit/s w${round(e.waitS)} ${e.source}`))

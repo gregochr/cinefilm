@@ -220,6 +220,11 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     const rows = offlineGear(readSegments(fileOf(steady(6000, 8))), { holdS: 0, filmLeftS: 1 });
     assert.equal(rows.length, 1);
     assert.deepEqual(rows[0].played, { '240p': 1 });
+    // it stood still for the second a 1 s film has left to play before any data (the first step), and then for the first
+    // fragment's wait on the link as the estimate reads it: 0.1 s x 1.25, and 4 s of 339 kbit/s over 6,000 kbit/s x 0.8
+    // of a 1.9 s transfer. Time after the film's end is not a stall.
+    const bytesPerS = ((6000 * 2000) / 8 / 1.9) * 8 / 1000;
+    assert.ok(Math.abs(rows[0].stalledS - (1 + 0.125 + (4 * 339) / (bytesPerS * 0.8))) < 1e-6, String(rows[0].stalledS));
     // a 400 s film at 1,200 kbit/s with 120 s in hand: all of it is fetched, and not a second more
     const list = readSegments(fileOf(steady(1200, 30)));
     const near = offlineGear(list, { holdS: 120, filmLeftS: 400 });
@@ -227,6 +232,19 @@ describe('offlineGear: the player\'s own estimate on the real attempts', () => {
     assert.ok(Math.abs(fetched + 120 - 400) < 1e-6, String(fetched));
     // once all of it is fetched nothing more lands: no fragment of 0 s is listed
     assert.ok(near.flatMap((r) => Object.values(r.played)).every((s) => s > 1e-6));
+  });
+
+  test('what is fetched is exactly the film: a fragment near the depth does not lose film, and each minute\'s film adds up', () => {
+    // 6,000 kbit/s is far faster than the film plays: h reaches the depth. A 900 s film with 120 s in hand.
+    const rows = offlineGear(readSegments(fileOf(steady(6000, 60))), { holdS: 120, filmLeftS: 900 });
+    const fetched = rows.flatMap((r) => Object.values(r.played)).reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(fetched + 120 - 900) < 1e-6, String(fetched));
+    // each full minute: h at its start + what it fetched - h at its end + the seconds it stood still = the 60 s it lasted
+    rows.slice(0, -1).forEach((row, i) => {
+      const start = i === 0 ? 120 : rows[i - 1].hS;
+      const minuteFetched = Object.values(row.played).reduce((a, b) => a + b, 0);
+      assert.ok(Math.abs(start + minuteFetched - row.hS + row.stalledS - 60) < 1e-6, `minute ${i}`);
+    });
   });
 
   test('the plan changes as the end approaches: the end reserve falls away and the mix climbs to 480p alone', () => {
@@ -309,6 +327,7 @@ describe('formatMinute', () => {
 
   test('a stall shows the seconds it stood still when the row has them', () => {
     assert.ok(formatMinute(row({ stall: true, stalledS: 3.24 })).includes('STALL 3.2s  |'));
+    assert.ok(formatMinute(row({ played: { '720p': 3.9999999999999147, '1080p': 56.05 } })).includes('720p 4s, 1080p 56.1s'));
   });
 
   test('a rung alone, nothing fetched, and a stall', () => {
