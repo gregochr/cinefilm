@@ -130,10 +130,21 @@ describe('R by hand', () => {
     expect(curve.at(290)).toBeCloseTo(250 / 3 + 0.5, 9);
   });
 
-  it('treats a pair with no share as its lower rung alone', () => {
-    const alone = curveOf({ a: 1, b: null, f: 0, evaluation: EVAL });
-    const noShare = curveOf({ a: 1, b: 1, f: 0, evaluation: EVAL });
+  it('treats a pair with no share as its lower rung alone, not the cautious merge', () => {
+    const entry = (rung, list) => ({
+      rung,
+      depth: depthPlan(rung),
+      supply: list,
+      estimate: { waitS: 0, kbps: 600 },
+    });
+    const ladder = [entry(LOW, [{ fromS: 0, toS: 1e9, waitS: 0, kbps: 600 }]), entry(MID, supply)];
+    const curveFor = (plan) => requiredCurve({ plan, ladder, filmLeftS: 1e6, horizonS: 300 });
+    const alone = curveFor({ a: 0, b: null, f: 0, evaluation: EVAL });
+    const noShare = curveFor({ a: 0, b: 1, f: 0, evaluation: EVAL });
+    // 240p at γ 4 on its own flat list: R is the keep 60 plus w throughout; the merged list's dead spell adds more.
+    expect(alone.nowS).toBe(60.5);
     expect(noShare.points).toEqual(alone.points);
+    expect(curveFor({ a: 0, b: 1, f: 0.5, evaluation: EVAL }).nowS).toBeGreaterThan(100);
   });
 });
 
@@ -353,6 +364,21 @@ describe('the keep a depth cut leaves', () => {
     expect(cut.plan.evaluation.wS).toBe(2);
     expect(curve.nowS).toBe(182);
     expect(curve.at(900)).toBe(212);
+  });
+});
+
+describe("where keep_R bends near the film's end", () => {
+  it('is a point of the chain: R(0) is 670, not 580, at γ 0.5 with Φ = T 1160 and K 180', () => {
+    // The film left falls to the keep 180 at t = 980; from there R is 180 + 0.5 × 980 back to now.
+    const curve = requiredCurve({
+      plan: planOf(0, { wS: 0, endS: 0, kS: 180 }),
+      ladder: ladderOf([LOW, MID], [{ fromS: 0, toS: 1e9, waitS: 0, kbps: 75 }], 75),
+      filmLeftS: 1160,
+      horizonS: 1160,
+    });
+    expect(curve.nowS).toBe(670);
+    expect(curve.pinchS).toBe(980);
+    expect(curve.at(980)).toBe(180);
   });
 });
 

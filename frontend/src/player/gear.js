@@ -493,7 +493,9 @@ export function requiredCurve({ plan, ladder, filmLeftS, horizonS }) {
   const { wS, endS, kS } = plan.evaluation;
   const keepOf = (tS) => Math.min(Math.max(KEEP_FLOOR_S, kS), filmLeftS - tS);
   const finalS = Math.max(keepOf(horizonS), plan.floorTest ? 0 : endS);
-  const cuts = [...new Set([0, horizonS, ...supply.flatMap((s) => [s.fromS, s.toS])])]
+  // keep_R bends where the film left falls to the keep: a point of the chain too.
+  const bendS = filmLeftS - Math.max(KEEP_FLOOR_S, kS);
+  const cuts = [...new Set([0, horizonS, bendS, ...supply.flatMap((s) => [s.fromS, s.toS])])]
     .filter((t) => Number.isFinite(t) && t >= 0 && t <= horizonS)
     .sort((x, y) => x - y);
   const linkAt = (t) => supply.find((s) => t < s.toS) ?? supply.at(-1);

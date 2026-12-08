@@ -207,7 +207,8 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    pair's mixed rung): `chain(t) = max(keep_R(t), chain(next) + (1 − γ) × (next − t))`, `chain(T) = max(keep_R(T), E)`
    (E dropped for a floor-test plan); **R = chain + w**, w the plan's one-fragment wall time, added once everywhere (the
    fluid chain runs about a fragment under the simulation; the margin errs deeper, the safe side for the bank). R(0) may
-   exceed h: that is what needed detects. **The pinch** is the earliest time whose keep or end target sets R(0).
+   exceed h: that is what needed detects. The chain also has a point where keep_R bends, at t = Φ − max(45, K) (where
+   the film left falls to the keep), besides the supply list's cuts. **The pinch** is the earliest time whose keep or end target sets R(0).
 
 6. **The mix** (`gearMix.js`, pure). Committed runs, sized by f:
    - **A b-run is fixed at `MIN_RUN_S` = 240 s of film**, started only when "b for `MIN_RUN_S`, then a" is feasible.
