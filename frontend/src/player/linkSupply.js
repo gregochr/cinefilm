@@ -73,7 +73,7 @@ const activeS = (items) => items.reduce((sum, it) => sum + it.waitS + it.transfe
 /**
  * `now()` is the clock in ms (the clock the attempts are stamped with); `generation()` the network generation
  * (`networkGeneration`), which empties the windows when it moves; `inFlight()` the attempts in flight,
- * `[{ startMs, firstMs, bytes }]` (`firstMs` 0 before the first byte). An attempt report carries the `generation`
+ * `[{ startMs, firstMs, bytes, generation }]` (`firstMs` 0 before the first byte). An attempt report carries the `generation`
  * it began on; one from an older generation is dropped.
  */
 export function createLinkSupply({ now, generation = () => 0, inFlight = () => [] }) {
@@ -108,8 +108,13 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
     }
     if (slump !== null) {
       const t = now();
-      const hit = stretches.find((s) => s.startMs >= slump.startedMs && s.startMs <= t);
-      if (hit !== undefined) endSlump(seq, hit.startMs);
+      // Any stretch that has begun and whose tail reaches into the slump, even one that began before it did.
+      const hits = stretches.filter(
+        (s) => s.startMs <= t && s.endMs + ms(STRETCH_AFTER_S) >= slump.startedMs,
+      );
+      if (hits.length > 0) {
+        endSlump(seq, Math.max(slump.startedMs, Math.min(...hits.map((s) => s.startMs))));
+      }
     }
   };
 
@@ -121,6 +126,7 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
     const t = now();
     const out = [];
     for (const f of inFlight()) {
+      if (f.generation !== undefined && f.generation !== generation()) continue; // began on another link
       const age = (t - f.startMs) / 1000;
       if (age < IN_FLIGHT_MIN_AGE_S || overlapsStretch(f.startMs, t)) continue;
       const began = f.firstMs > 0;

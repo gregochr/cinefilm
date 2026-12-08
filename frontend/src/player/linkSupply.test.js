@@ -12,7 +12,14 @@ function setup({ inFlight = [] } = {}) {
     inFlight: () => state.inFlight,
   });
   // One attempt of `waitS` then `transferS` at `kbps`, ending `endMs` (default: now), of `cause`.
-  const add = ({ waitS = 1, transferS = 2, kbps = 3000, cause = 'completed', endMs } = {}) => {
+  const add = ({
+    waitS = 1,
+    transferS = 2,
+    kbps = 3000,
+    cause = 'completed',
+    endMs,
+    generation,
+  } = {}) => {
     const end = endMs ?? state.t;
     supply.record({
       startMs: end - (waitS + transferS) * 1000,
@@ -21,6 +28,7 @@ function setup({ inFlight = [] } = {}) {
       transferS,
       bytes: Math.round(((kbps * 1000) / 8) * transferS),
       cause,
+      generation,
     });
   };
   // `n` attempts back to back, the clock moving to the end of each.
@@ -435,6 +443,29 @@ describe('a slump', () => {
     expect(supply.longestSlumpS()).toBe(30);
   });
 
+  it('ends a slump that a stretch began before, with age 0', () => {
+    const { supply, state } = slumpAt(226);
+    supply.read(RUNG);
+    supply.setKnownStretches([{ startMs: state.t - 5000, endMs: state.t + 20000 }]);
+    state.t += 1000;
+    expect(supply.read(RUNG).slump).toBeNull();
+    expect(supply.longestSlumpS()).toBe(0);
+  });
+
+  it('ends a slump at the earliest matching stretch start, whatever the list order', () => {
+    const { supply, state } = slumpAt(226);
+    supply.read(RUNG);
+    const t0 = state.t;
+    supply.setKnownStretches([
+      { startMs: t0 + 40000, endMs: t0 + 50000 },
+      { startMs: t0 + 20000, endMs: t0 + 30000 },
+      { startMs: t0 + 900000, endMs: t0 + 950000 }, // not begun yet
+    ]);
+    state.t = t0 + 60000;
+    expect(supply.read(RUNG).slump).toBeNull();
+    expect(supply.longestSlumpS()).toBe(20);
+  });
+
   it('begins no slump inside a known stretch or the minute after it', () => {
     const { supply, state } = slumpAt(226);
     const t = state.t;
@@ -540,6 +571,44 @@ describe('the keep K', () => {
     expect(supply.keepS()).toBe(90);
     state.t += 100000;
     expect(supply.longestSlumpS()).toBe(50);
+  });
+
+  it('leaves out an in-flight attempt of the old generation, in read and in at, before any sync', () => {
+    const { supply, state, run } = setup();
+    run(60);
+    state.inFlight = [
+      { startMs: state.t - 25000, firstMs: state.t - 24000, bytes: 300000, generation: 0 }, // 100 kbit/s
+    ];
+    expect(supply.read(RUNG).usable).toBe(true);
+    state.generation = 1;
+    expect(supply.at(RUNG)).toMatchObject({ usable: false, estimate: null, now: null });
+    expect(supply.read(RUNG)).toMatchObject({
+      usable: false,
+      estimate: null,
+      now: null,
+      slump: null,
+    });
+    state.inFlight.push({ startMs: state.t - 5000, firstMs: 0, bytes: 0, generation: 1 });
+    expect(supply.read(RUNG).now).toMatchObject({ waitS: 5 * WAIT_CAUTION, kbps: 0 }); // the new flight only
+  });
+
+  it('lets an old-generation flight neither begin nor end a slump', () => {
+    const { supply, state, run } = setup();
+    state.generation = 1;
+    run(60, { generation: 1 });
+    const dead = { startMs: state.t - 40000, firstMs: 0, bytes: 0, generation: 0 };
+    state.inFlight = [dead];
+    expect(supply.read(RUNG).slump).toBeNull(); // a dead old flight begins nothing
+    state.inFlight = [];
+    run(1, { waitS: 1, transferS: 39, kbps: 226, generation: 1 });
+    expect(supply.read(RUNG).slump).not.toBeNull();
+    state.t += 10000;
+    state.inFlight = [
+      { startMs: state.t - 6000, firstMs: state.t - 5000, bytes: 1875000, generation: 0 }, // 3,000 kbit/s
+    ];
+    expect(supply.read(RUNG).slump).not.toBeNull(); // a good old flight ends nothing
+    state.inFlight = [{ ...state.inFlight[0], generation: 1 }];
+    expect(supply.read(RUNG).slump).toBeNull(); // the same flight on this link does
   });
 
   it('drops an attempt that began on the old network generation', () => {

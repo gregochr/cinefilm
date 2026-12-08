@@ -254,17 +254,17 @@ describe('the attempt loader', () => {
   it('lists the attempts in flight with their start, first byte and bytes so far', () => {
     const { clock, attempts, start } = setup();
     const first = start();
-    expect(attempts.inFlight()).toEqual([{ startMs: 1000, firstMs: 0, bytes: 0 }]);
+    expect(attempts.inFlight()).toEqual([{ startMs: 1000, firstMs: 0, bytes: 0, generation: 0 }]);
     first.inner.stats.loading.first = 1800;
     first.inner.stats.loaded = 4096;
     clock.t = 2000;
     const second = start();
     expect(attempts.inFlight()).toEqual([
-      { startMs: 1000, firstMs: 1800, bytes: 4096 },
-      { startMs: 2000, firstMs: 0, bytes: 0 },
+      { startMs: 1000, firstMs: 1800, bytes: 4096, generation: 0 },
+      { startMs: 2000, firstMs: 0, bytes: 0, generation: 0 },
     ]);
     first.inner.callbacks.onSuccess({}, first.inner.stats, mediaContext, null);
-    expect(attempts.inFlight()).toEqual([{ startMs: 2000, firstMs: 0, bytes: 0 }]);
+    expect(attempts.inFlight()).toEqual([{ startMs: 2000, firstMs: 0, bytes: 0, generation: 0 }]);
     second.loader.destroy();
     expect(attempts.inFlight()).toEqual([]);
   });

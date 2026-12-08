@@ -19,7 +19,7 @@ const retryAfter = (details) =>
 /**
  * `now()` is the clock the attempt is stamped in, the same one hls.js stamps `stats.loading` with.
  * `onAttempt(report)` hears every ended attempt. Returns `{ Loader, inFlight, abandon }`: the loader class;
- * `inFlight()`, `[{ startMs, firstMs, bytes }]` for the attempts running now (`firstMs` 0 before the first byte);
+ * `inFlight()`, `[{ startMs, firstMs, bytes, generation }]` for the attempts running now (`firstMs` 0 before the first byte);
  * `abandon(frag)`, which marks the attempts now in flight for that fragment, so their abort is `abandoned`
  * (hls.js reuses one fragment object, so a later attempt is not marked). `generation()` is stamped on each attempt.
  */
@@ -122,7 +122,12 @@ export function createAttemptLoader(Base, { now, onAttempt, generation = () => 0
       [...live].map((a) => {
         const stats = a.loader.inner.stats;
         const first = stats?.loading?.first;
-        return { startMs: a.startMs, firstMs: first > 0 ? first : 0, bytes: stats?.loaded ?? 0 };
+        return {
+          startMs: a.startMs,
+          firstMs: first > 0 ? first : 0,
+          bytes: stats?.loaded ?? 0,
+          generation: a.generation,
+        };
       }),
     abandon: (frag) => {
       for (const a of live) if (a.frag === frag) a.abandoned = true;
