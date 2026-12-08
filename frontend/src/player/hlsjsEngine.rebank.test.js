@@ -184,18 +184,25 @@ describe('re-banking one rung up', () => {
     expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
   });
 
-  it('does not run under the gear (gearing-plan.md): the same full bank on the same rung flushes nothing', () => {
+  it('does not run under the gear (gearing-plan.md): the steps that flush under caps flush nothing', () => {
     // The `gear` guard in `rebankStep` is belt and braces: under the gear `applied` is never set (`applyCap` returns
-    // at once), so `rebankDecision` declines in any case. The test pins the outcome, not the guard.
-    const env = world(plain, { levelRule: 'gear' });
-    ready(env, 0);
-    env.hls.fragLoading({ sn: 100, level: 1, type: 'main', start: 480, duration: 10 }); // above the banked rung
-    env.tick();
-    env.tick();
+    // at once), so `rebankDecision` declines in any case. The twin pins the outcome, not the guard.
+    const steps = (levelRule) => {
+      const env = world(plain, { levelRule });
+      ready(env, 0);
+      env.tick();
+      env.tick();
+      return env;
+    };
 
-    expect(env.handlers.onRebank).not.toHaveBeenCalled();
-    expect(env.flushes).toEqual([]);
-    expect(env.hls.config.minAutoBitrate).toBe(0);
+    const caps = steps('caps');
+    expect(caps.flushes).toHaveLength(1);
+    expect(caps.handlers.onRebank).toHaveBeenCalledWith('started');
+
+    const gear = steps('gear');
+    expect(gear.handlers.onRebank).not.toHaveBeenCalled();
+    expect(gear.flushes).toEqual([]);
+    expect(gear.hls.config.minAutoBitrate).toBe(0);
   });
 
   it('starts the flush at a fragment start after the playhead plus 300 s, not mid-fragment', () => {
