@@ -28,6 +28,9 @@ public interface SpeechMapLauncher {
         /** The last part of what the child wrote to standard error. */
         String stderrTail() throws IOException;
 
+        /** True while the child has not ended. */
+        boolean isAlive();
+
         /** Asks the child to stop. */
         void destroy();
 

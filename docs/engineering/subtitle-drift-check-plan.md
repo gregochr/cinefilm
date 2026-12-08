@@ -243,7 +243,7 @@ restore), and no later run sets it again. No line when not flagged.
   build fails if `python3` is not 3.12. No network at run time.
 - The backend starts it as a child process per media file (`nice -n 19`, one at a time, a timeout of 3 hours of wall
   time), reading the file it would play. It starts only when `PlaybackGuard.check()` passes; while the child runs, the job
-  calls `check()` every 30 s and, on `Busy`, destroys the child (forcibly after 10 s), keeps nothing of its output, and
+  calls `check()` every 5 s (one indexed query) and, on `Busy`, destroys the child (forcibly after 10 s), keeps nothing of its output, and
   tries the film again later.
 - The map (stretches with start, end, Silero probability, p(en), no-speech probability) is stored per media file with
   its `size_bytes` and model name; a replaced file is mapped again.

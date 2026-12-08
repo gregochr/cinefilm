@@ -67,6 +67,11 @@ public class ProcessSpeechMapLauncher implements SpeechMapLauncher {
         }
 
         @Override
+        public boolean isAlive() {
+            return process.isAlive();
+        }
+
+        @Override
         public void destroy() {
             process.destroy();
         }

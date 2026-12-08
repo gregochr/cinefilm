@@ -33,7 +33,8 @@ import org.springframework.stereotype.Service;
  * {@value #KILL_GRACE_SECONDS} seconds if it will not), nothing of its output is kept, and the run ends: the film is
  * tried again on a later run. A child that runs for {@value #TIMEOUT_HOURS} hours is killed and its file is left alone
  * for {@value #BACKOFF_HOURS} hours (unless it changes), so one bad file cannot block the queue. A file that changed
- * size while it was mapped gets no map. Nothing here throws to its caller.
+ * size while it was mapped gets no map. A file that fails for any other reason (a database error on save, say) is
+ * held back the same way, and the run goes on to the next. Nothing here throws to its caller.
  */
 @Service
 public class SpeechMapJob {
@@ -41,7 +42,7 @@ public class SpeechMapJob {
     private static final Logger LOG = LoggerFactory.getLogger(SpeechMapJob.class);
 
     /** How often playback is checked while a child runs, in seconds. */
-    static final int POLL_SECONDS = 30;
+    static final int POLL_SECONDS = 5;
     /** How long a child may run, in hours. */
     static final int TIMEOUT_HOURS = 3;
     /** How long a stopped child has to end before it is killed, in seconds. */
@@ -126,9 +127,12 @@ public class SpeechMapJob {
                 try {
                     map(due);
                     failedAt.remove(due.id());
-                } catch (Failed e) {
+                } catch (PlaybackGuard.Busy e) {
+                    throw e;
+                } catch (RuntimeException e) {
                     failedAt.put(due.id(), new Failure(due.sizeBytes(), clock.instant()));
-                    LOG.warn("Could not make the speech map of file {}: {}", due.id(), e.getMessage());
+                    LOG.warn("Could not make the speech map of file {}: {}", due.id(),
+                        e instanceof Failed ? e.getMessage() : e.getClass().getSimpleName());
                 }
             }
         } catch (PlaybackGuard.Busy e) {
@@ -161,6 +165,10 @@ public class SpeechMapJob {
             Parsed parsed = parse(output);
             store(due, parsed, Duration.between(started, clock.instant()).toSeconds());
         } finally {
+            // Whatever ended the run (a database error, a closed pool), no child is left running unowned.
+            if (child.isAlive()) {
+                child.destroyForcibly();
+            }
             child.close();
         }
     }

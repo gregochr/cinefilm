@@ -108,6 +108,7 @@ class SpeechMapJobTest {
         boolean destroyed;
         boolean killed;
         boolean closed;
+        boolean ended;
         final List<Duration> waits = new ArrayList<>();
 
         @Override
@@ -120,6 +121,7 @@ class SpeechMapJobTest {
                 return true;
             }
             if (!destroyed && pollsBeforeEnd == 0) {
+                ended = true;
                 return true;
             }
             pollsBeforeEnd = Math.max(0, pollsBeforeEnd - 1);
@@ -143,6 +145,11 @@ class SpeechMapJobTest {
         @Override
         public String stderrTail() {
             return err;
+        }
+
+        @Override
+        public boolean isAlive() {
+            return !ended && !killed && !(destroyed && !ignoresTerm);
         }
 
         @Override
@@ -506,6 +513,56 @@ class SpeechMapJobTest {
     }
 
     @Test
+    void aGuardThatFailsForAnyOtherReasonStillLeavesNoChildRunning() {
+        due(HEAT);
+        doNothing().doThrow(new IllegalStateException("pool closed")).when(guard).check();
+        FakeChild running = child();
+        running.pollsBeforeEnd = 10;
+
+        job.run();
+
+        assertThat(running.killed).isTrue();
+        assertThat(running.closed).isTrue();
+        assertThat(messages()).containsExactly("Could not make the speech map of file 7: IllegalStateException");
+    }
+
+    @Test
+    void aFileWhoseMapCannotBeSavedIsBackedOffAndTheNextFileIsStillMapped() {
+        due(HEAT, TAKEN);
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
+        when(files.findById(8L)).thenReturn(Optional.of(fileOfSize(2000L)));
+        when(maps.findByMediaFileIdAndModel(any(), any())).thenReturn(Optional.empty());
+        when(maps.save(any())).thenThrow(new IllegalStateException("file deleted")).thenReturn(new SpeechMap());
+        child();
+        child();
+        child();
+
+        job.run();
+        job.run();
+
+        assertThat(started).hasSize(3);
+        assertThat(started.get(2)).contains("/library/Taken.mkv");
+        verify(maps, times(3)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(SpeechMap::getMediaFileId).containsExactly(7L, 8L, 8L);
+        assertThat(messages()).contains("Could not make the speech map of file 7: IllegalStateException");
+    }
+
+    @Test
+    void theRealJobPollsEveryFiveSecondsAndLeavesTheChildTenSecondsToStop() {
+        due(HEAT);
+        doNothing().doNothing().doThrow(new PlaybackGuard.Busy("busy")).when(guard).check();
+        FakeChild running = child();
+        running.pollsBeforeEnd = 10;
+        SpeechMapLauncher fake = command -> running;
+        SpeechMapJob defaults = new SpeechMapJob(maps, files, root, guard, fake, clock, "/py", "/s", "/m");
+
+        defaults.run();
+
+        assertThat(running.waits).containsExactly(Duration.ofSeconds(5), Duration.ofSeconds(5),
+            Duration.ofSeconds(10));
+    }
+
+    @Test
     void aRunThatCannotListItsFilesLogsAnErrorAndCanRunAgain() {
         when(maps.findDue("tiny")).thenThrow(new IllegalStateException("database down")).thenReturn(List.of());
 
@@ -578,6 +635,11 @@ class SpeechMapJobTest {
                 @Override
                 public String stderrTail() throws IOException {
                     return child.stderrTail();
+                }
+
+                @Override
+                public boolean isAlive() {
+                    return child.isAlive();
                 }
 
                 @Override
