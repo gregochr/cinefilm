@@ -104,12 +104,12 @@ class FloorSpeedPlansTest {
             "F1-today-whole", "F1-c-whole", "F1-e-whole",
             "F1-today-seek10", "F1-c-seek10", "F1-today-seek25", "F1-c-seek25", "F1-today-seek50", "F1-c-seek50",
             "F1-today-seek75", "F1-c-seek75", "F1-today-seek90", "F1-c-seek90",
-            "F1-software-whole", "F1-today-pinned-whole", "F1-c-pinned-whole",
+            "F1-software-whole",
             "F2-today-whole", "F2-c-whole",
             "F2-today-seek10", "F2-c-seek10", "F2-today-seek25", "F2-c-seek25", "F2-today-seek50", "F2-c-seek50",
             "F2-today-seek75", "F2-c-seek75", "F2-today-seek90", "F2-c-seek90");
         assertThat(runs.stream().filter(run -> !run.gate()).map(Run::name)).containsExactly("F1-e-whole",
-            "F1-software-whole", "F1-today-pinned-whole", "F1-c-pinned-whole");
+            "F1-software-whole");
     }
 
     @Test
@@ -123,10 +123,6 @@ class FloorSpeedPlansTest {
             reference(source, "F1-c-whole", FLOOR_352, 0, EncoderMode.VAAPI, 25.0, true, FloorEncoder.X264)));
         assertThat(named(runs, "F1-e-whole").args()).isEqualTo(FfmpegCommandBuilder.build("ffmpeg",
             reference(source, "F1-e-whole", FLOOR_352, 0, EncoderMode.VAAPI, 25.0, true, FloorEncoder.VAAPI)));
-        assertThat(named(runs, "F1-c-pinned-whole").args()).isEqualTo(FfmpegCommandBuilder.build("ffmpeg",
-            reference(source, "F1-c-pinned-whole", List.of(FLOOR_352.get(4)), 0, EncoderMode.VAAPI, 25.0, true,
-                FloorEncoder.X264)));
-        assertThat(named(runs, "F1-today-pinned-whole").plan().rungs()).containsExactly(TODAY.get(4));
     }
 
     @Test
@@ -222,7 +218,7 @@ class FloorSpeedPlansTest {
         assertThat(seek.get("run").asText()).isEqualTo("F1-today-seek25");
         assertThat(seek.get("seekPercent").asInt()).isEqualTo(25);
         assertThat(seek.get("startSegment").asInt()).isEqualTo(2);
-        assertThat(root.get("runs").get(runs.size() - 3).get("gate").asBoolean()).isFalse();
+        assertThat(root.get("runs").get(runs.size() - 2).get("gate").asBoolean()).isFalse();
 
         assertThat(Files.readAllLines(dir.resolve("runs.txt"))).isEqualTo(names(runs));
         for (Run run : runs) {
@@ -235,7 +231,5 @@ class FloorSpeedPlansTest {
             "kind=whole\nfloor=352p\nrungs=original 720p 480p 360p 352p\nstartNumber=0\n");
         assertThat(Files.readString(dir.resolve("args/F1-c-seek50.info"))).startsWith("kind=seek\n").endsWith(
             "startNumber=5\n");
-        assertThat(Files.readString(dir.resolve("args/F1-today-pinned-whole.info"))).isEqualTo(
-            "kind=whole\nfloor=240p\nrungs=240p\nstartNumber=0\n");
     }
 }

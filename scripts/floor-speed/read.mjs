@@ -175,15 +175,13 @@ export function gate(plans, measured) {
   if (pairs.length === 0) {
     if (measured.runs.some((r) => r.kind === 'seek' && r.gate)) checks.push({ name: 'first segment after a seek', verdict: 'none', detail: 'no seek has both its runs ok' });
   } else {
-    const cMedian = median(pairs.map((p) => p.c));
-    const todayMedian = median(pairs.map((p) => p.today));
-    const cWorst = Math.max(...pairs.map((p) => p.c));
-    const todayWorst = Math.max(...pairs.map((p) => p.today));
-    const fine = cMedian <= todayMedian + SEEK_TOLERANCE_S && cWorst <= todayWorst + SEEK_TOLERANCE_S;
+    const diffs = pairs.map((p) => p.c - p.today);
+    const medianDiff = median(diffs);
+    const worstDiff = Math.max(...diffs);
     checks.push({
       name: `first segment after a seek (${pairs.length} seeks)`,
-      verdict: fine ? 'pass' : 'fail',
-      detail: `median ${cMedian.toFixed(2)} s against today's ${todayMedian.toFixed(2)} s, worst ${cWorst.toFixed(2)} s against ${todayWorst.toFixed(2)} s, each allowed ${SEEK_TOLERANCE_S.toFixed(1)} s more`,
+      verdict: medianDiff <= SEEK_TOLERANCE_S && worstDiff <= SEEK_TOLERANCE_S ? 'pass' : 'fail',
+      detail: `C minus today, seek by seek: median ${medianDiff.toFixed(2)} s, worst ${worstDiff.toFixed(2)} s, each allowed ${SEEK_TOLERANCE_S.toFixed(1)} s`,
     });
   }
   const gateRuns = measured.runs.filter((r) => r.gate);

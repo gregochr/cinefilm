@@ -53,6 +53,16 @@ describe('wholeSpeed', () => {
     assert.equal(result.mean, 2);
   });
 
+  test('spans just under the window are skipped: the window runs on to a longer span', () => {
+    // Segments of 59 s, at wall time 0, 10, 60, 70, 80. No 118 s span counts, so the slow 118/60 is not the window.
+    const film = { durationMs: 236_000, cuts: [0, 59_000, 118_000, 177_000], hardwareDecode: true };
+
+    const result = wholeSpeed(film, run(), times(0, [0, 10, 60, 70], 80));
+
+    assert.equal(result.window, 177 / 70);
+    assert.equal(result.mean, 236 / 80);
+  });
+
   test('says what is missing: launch, exit, or a segment', () => {
     assert.deepEqual(wholeSpeed(FILM, run(), { ...times(1, [1, 2, 3, 4, 5], 6), launch: null }), { incomplete: 'no launch time' });
     assert.deepEqual(wholeSpeed(FILM, run(), times(1, [1, 2, 3, 4, 5], null)), { incomplete: 'no exit time' });
@@ -142,7 +152,7 @@ describe('measure', () => {
 describe('the gate', () => {
   const films = { F1: FILM, F2: { ...FILM, hardwareDecode: false } };
   const whole = (film, variant, mean, window = 3, more = {}) => ({ film, variant, kind: 'whole', seekPercent: null, gate: true, status: 'ok', mean, window, ...more });
-  const seek = (variant, percent, seconds, more = {}) => ({ film: 'F1', variant, kind: 'seek', seekPercent: percent, gate: true, status: 'ok', seconds, ...more });
+  const seek = (variant, percent, seconds, more = {}) => ({ film: more.film ?? 'F1', variant, kind: 'seek', seekPercent: percent, gate: true, status: 'ok', seconds, ...more });
   const good = () => [whole('F1', 'c', 4.21), whole('F1', 'today', 6.4), whole('F2', 'c', 3.9), whole('F2', 'today', 4.0)];
   const verdict = (runs) => gate({ films }, { runs });
   const check = (result, name) => result.checks.find((c) => c.name.startsWith(name));
@@ -183,24 +193,52 @@ describe('the gate', () => {
     assert.equal(check(f2, 'F2 slowest 120 s window').verdict, 'fail');
   });
 
-  test('a seek is fine when C is within 1.0 s of today in median and worst case', () => {
-    const seeks = (c, today) => [10, 25, 50, 75, 90].flatMap((p, i) => [seek('c', p, c[i]), seek('today', p, today[i])]);
-    const ok = verdict([...good(), ...seeks([1.4, 1.5, 1.3, 1.6, 2.0], [0.8, 0.8, 0.8, 0.8, 1.0])]);
-    const medianOver = verdict([...good(), ...seeks([1.9, 1.9, 1.9, 1.9, 1.9], [0.8, 0.8, 0.8, 0.8, 0.8])]);
-    const worstOver = verdict([...good(), ...seeks([0.8, 0.8, 0.8, 0.8, 2.0], [0.8, 0.8, 0.8, 0.8, 0.9])]);
+  // Five seeks on F1, today at 1.0 s, C at 1.0 s plus each difference.
+  const seeksWith = (diffs) => [10, 25, 50, 75, 90].flatMap((p, i) => [seek('c', p, 1 + diffs[i]), seek('today', p, 1)]);
+
+  test('a seek is judged pair by pair: C minus today, in median and worst case, at most 1.0 s each', () => {
+    const ok = verdict([...good(), ...seeksWith([0.2, 0.5, 0.3, 0.6, 0.9])]);
 
     assert.equal(ok.verdict, 'PASS');
     assert.match(check(ok, 'first segment').name, /5 seeks/);
-    assert.equal(check(medianOver, 'first segment').verdict, 'fail');
-    assert.equal(check(worstOver, 'first segment').verdict, 'fail');
-    assert.equal(worstOver.verdict, 'FAIL');
+    assert.match(check(ok, 'first segment').detail, /median 0\.50 s, worst 0\.90 s/);
+  });
+
+  test('the worst seek passes at exactly today plus 1.0 s and fails at plus 1.01 s', () => {
+    assert.equal(check(verdict([...good(), ...seeksWith([0, 0, 0, 0, 1])]), 'first segment').verdict, 'pass');
+    const over = verdict([...good(), ...seeksWith([0, 0, 0, 0, 1.01])]);
+
+    assert.equal(check(over, 'first segment').verdict, 'fail');
+    assert.equal(over.verdict, 'FAIL');
+  });
+
+  test('the median seek passes at exactly today plus 1.0 s and fails at plus 1.01 s', () => {
+    assert.equal(check(verdict([...good(), ...seeksWith([0, 0, 1, 1, 1])]), 'first segment').verdict, 'pass');
+    const over = verdict([...good(), ...seeksWith([0, 0, 1.01, 1.01, 1.01])]);
+
+    assert.match(check(over, 'first segment').detail, /median 1\.01 s/);
+    assert.equal(check(over, 'first segment').verdict, 'fail');
+  });
+
+  test('a slow software-decode film does not widen the bar for the others', () => {
+    const percents = [10, 25, 50, 75, 90];
+    const h264 = ['F1', 'F2', 'F3'].flatMap((film) => percents.flatMap((p) => [
+      seek('today', p, 0.8, { film }), seek('c', p, film === 'F1' && p === 10 ? 3.4 : 1.3, { film }),
+    ]));
+    const hevc = percents.flatMap((p) => [seek('today', p, 2.5, { film: 'F4' }), seek('c', p, 2.6, { film: 'F4' })]);
+
+    const result = verdict([...good(), ...h264, ...hevc]);
+
+    assert.match(check(result, 'first segment').detail, /worst 2\.60 s/);
+    assert.equal(check(result, 'first segment').verdict, 'fail');
+    assert.equal(result.verdict, 'FAIL');
   });
 
   test('an even number of seeks takes the middle two for the median', () => {
     const result = verdict([...good(), seek('c', 10, 1), seek('today', 10, 1), seek('c', 25, 3), seek('today', 25, 1), seek('c', 50, 1), seek('today', 50, 1), seek('c', 75, 1), seek('today', 75, 1)]);
 
-    // C: 1, 1, 1, 3 -> median 1, worst 3; today: 1, 1, 1, 1 -> worst 1, so 3 > 1 + 1.
-    assert.match(check(result, 'first segment').detail, /median 1\.00 s against today's 1\.00 s, worst 3\.00 s against 1\.00 s/);
+    // The differences are 0, 2, 0, 0: median 0, worst 2.
+    assert.match(check(result, 'first segment').detail, /median 0\.00 s, worst 2\.00 s/);
     assert.equal(result.verdict, 'FAIL');
   });
 

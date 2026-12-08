@@ -40,8 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p><b>Runs</b> per film: whole-film today (the builder at {@code vaapi}, today's ladder), C (x264 floor at 352) and
  * E (h264_vaapi floor at 352; hardware-decode films only), and seeks at 10, 25, 50, 75 and 90 percent for today and
  * C, each moved back to the cut at or before it. Today and C are the gate's runs ({@code gate} true); E is
- * information only, as are, on the first film, a SOFTWARE-mode run and runs of the floor rung alone, as a pinned
- * session makes.
+ * information only, as is, on the first film, a SOFTWARE-mode run.
  */
 final class FloorSpeedPlans {
 
@@ -209,10 +208,6 @@ final class FloorSpeedPlans {
                     film.pixelFormat(), () -> cuts, EncoderMode.SOFTWARE));
                 runs.add(run(film, cuts, "software", "whole", null, false, software, EncoderMode.SOFTWARE,
                     FloorEncoder.X264, 0));
-                runs.add(run(film, cuts, "today-pinned", "whole", null, false, List.of(floorOf(today)),
-                    EncoderMode.VAAPI, FloorEncoder.VAAPI, 0));
-                runs.add(run(film, cuts, "c-pinned", "whole", null, false, List.of(floorOf(floor352)),
-                    EncoderMode.VAAPI, FloorEncoder.X264, 0));
             }
         }
         return List.copyOf(runs);
