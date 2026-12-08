@@ -117,7 +117,13 @@ if [ "$1" = -e ]; then
     cp "$S/tick" "$S/base"
     echo 0 >"$S/applied"
     echo "4242 1001 4200 0 10:00 ? 00:00:01 nice -n 10 $*" >"$S/alive"
-    sleep "${FS_STUB_PID_DELAY:-0}"
+    if [ -n "${FS_STUB_PID_GATE:-}" ]; then
+        gate=0
+        while [ ! -e "$S/pid-go" ] && [ "$gate" -lt 500 ]; do
+            sleep 0.01
+            gate=$((gate + 1))
+        done
+    fi
     echo 4242 >"$(hostpath "$pidpath")"
     loops=0
     status=0
@@ -177,7 +183,7 @@ new_world() {
     export FS_STUB="${W}/stub" FS_DATA="${W}/data" FS_SCHED="${W}/sched" FS_TIMES="${KIT}/times"
     export FLOOR_SPEED_DATA="${W}/data" FLOOR_SPEED_CLOCK="${BIN}/clock" FLOOR_SPEED_POLL=0.02
     export FLOOR_SPEED_TAINT_POLLS=1 FLOOR_SPEED_STOP_SLEEP=0.02 FLOOR_SPEED_STOP_TICKS=100
-    unset FS_STUB_FREE_KB FS_STUB_IGNORE_TERM FS_STUB_IGNORE_9 FS_STUB_LINGER FS_STUB_MKDIR_NOOP FS_STUB_PID_DELAY
+    unset FS_STUB_FREE_KB FS_STUB_IGNORE_TERM FS_STUB_IGNORE_9 FS_STUB_LINGER FS_STUB_MKDIR_NOOP FS_STUB_PID_GATE
     PATH="${BIN}:${ORIGINAL_PATH}"
     export PATH
 }
@@ -425,7 +431,7 @@ signal_case() {
     add_run F1-c-whole whole 352p 0 720p 352p
     schedule F1-today-whole "1 seg 240p 0" "2 seg 240p 1" "3 seg 240p 2" "4 seg 240p 3" "5 seg 240p 4" "6 seg 240p 5"
     if [ -n "$early" ]; then
-        export FS_STUB_PID_DELAY=0.6
+        export FS_STUB_PID_GATE=1
     fi
     set -m
     "$RUN_BASH" "$RUN_SH" "${KIT}/plans.json" >"${W}/out.txt" 2>&1 &
@@ -448,6 +454,9 @@ signal_case() {
             sleep 0.3
         fi
         kill "-${sig}" "$pid"
+        if [ -n "$early" ]; then
+            : >"${FS_STUB}/pid-go"
+        fi
     fi
     ticks=0
     while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 400 ]; do
@@ -470,7 +479,7 @@ signal_case() {
     assert_eq "${label}: the run's pid was killed in the container and its folder removed, nothing started after" "M L K R" "$(events | sed 's/D //g')"
     assert_file_missing "${label}: the run folder is gone from the host" "${W}/data/cache/floor-speed/F1-today-whole"
     assert_file_missing "${label}: the second run never started" "${KIT}/times/F1-c-whole/launch"
-    unset FS_STUB_PID_DELAY
+    unset FS_STUB_PID_GATE
 }
 
 for sig in INT TERM HUP; do

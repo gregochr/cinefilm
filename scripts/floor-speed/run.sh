@@ -367,7 +367,12 @@ run_one() {
     if foreign_present "$run"; then
         : >"${TDIR}/tainted"
     fi
-    stop_run "$run" || die 1 "the run's ffmpeg would not stop; stop it in the container before running again"
+    if ! stop_run "$run"; then
+        if [ "$lowdisk" -eq 1 ]; then
+            die 1 "the run's ffmpeg would not stop (and under 5 GB is free on ${DATA}); stop it in the container before running again"
+        fi
+        die 1 "the run's ffmpeg would not stop; stop it in the container before running again"
+    fi
     if [ "$lowdisk" -eq 1 ]; then
         die 5 "under 5 GB free on ${DATA} during ${run}: the run was stopped and is marked tainted (free some space, then run it again by name)"
     fi
