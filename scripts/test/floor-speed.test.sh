@@ -63,6 +63,7 @@ if [ ! -e "$S/ended" ]; then
                     rm -f "$S/alive"
                     : >"$S/ended"
                     ;;
+                lowdisk) echo 1000000 >"$S/free" ;;
                 foreign) echo "9999 1001 1 0 10:00 ? 00:00:01 ffprobe -i /media/other.mkv" >>"$S/foreign" ;;
             esac
             applied=$((applied + 1))
@@ -76,7 +77,9 @@ STUB
 cat >"${BIN}/df" <<'STUB'
 #!/bin/bash
 echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
-echo "/dev/stub 1000000000 1 ${FS_STUB_FREE_KB:-500000000} 1% /"
+free="${FS_STUB_FREE_KB:-500000000}"
+[ -s "$FS_STUB/free" ] && free=$(cat "$FS_STUB/free")
+echo "/dev/stub 1000000000 1 ${free} 1% /"
 STUB
 
 cat >"${BIN}/docker" <<'STUB'
@@ -114,11 +117,13 @@ if [ "$1" = -e ]; then
     cp "$S/tick" "$S/base"
     echo 0 >"$S/applied"
     echo "4242 1001 4200 0 10:00 ? 00:00:01 nice -n 10 $*" >"$S/alive"
+    sleep "${FS_STUB_PID_DELAY:-0}"
     echo 4242 >"$(hostpath "$pidpath")"
     loops=0
     status=0
     while [ ! -e "$S/ended" ] && [ "$loops" -lt 2000 ]; do
-        if [ -e "$S/killed9" ] || { [ -e "$S/killed" ] && [ -z "${FS_STUB_IGNORE_TERM:-}" ] &&
+        [ -e "$S/release" ] && break
+        if { [ -e "$S/killed9" ] && [ -z "${FS_STUB_IGNORE_9:-}" ]; } || { [ -e "$S/killed" ] && [ -z "${FS_STUB_IGNORE_TERM:-}" ] &&
             [ "$(cat "$S/linger")" -ge "${FS_STUB_LINGER:-0}" ]; }; then
             rm -f "$S/alive"
             : >"$S/ended"
@@ -133,7 +138,7 @@ shift # the container
 case "$1" in
     mkdir)
         shift 2
-        for p in "$@"; do mkdir -p "$(hostpath "$p")"; done
+        [ -n "${FS_STUB_MKDIR_NOOP:-}" ] || for p in "$@"; do mkdir -p "$(hostpath "$p")"; done
         ;;
     rm)
         flag="$2"
@@ -172,7 +177,7 @@ new_world() {
     export FS_STUB="${W}/stub" FS_DATA="${W}/data" FS_SCHED="${W}/sched" FS_TIMES="${KIT}/times"
     export FLOOR_SPEED_DATA="${W}/data" FLOOR_SPEED_CLOCK="${BIN}/clock" FLOOR_SPEED_POLL=0.02
     export FLOOR_SPEED_TAINT_POLLS=1 FLOOR_SPEED_STOP_SLEEP=0.02 FLOOR_SPEED_STOP_TICKS=100
-    unset FS_STUB_FREE_KB FS_STUB_IGNORE_TERM FS_STUB_LINGER
+    unset FS_STUB_FREE_KB FS_STUB_IGNORE_TERM FS_STUB_IGNORE_9 FS_STUB_LINGER FS_STUB_MKDIR_NOOP FS_STUB_PID_DELAY
     PATH="${BIN}:${ORIGINAL_PATH}"
     export PATH
 }
@@ -357,6 +362,32 @@ assert_eq "the timeout is waited out before the kill -9" "ok" \
     "$([ "$(tops_between 'kill "$1"' 'kill -9')" -ge 4 ] && echo ok || echo bad)"
 assert_eq "after the kill -9 the run still ends well" 0 "$RC"
 
+new_world unkillable
+add_run F1-today-seek50 seek 240p 2 720p 240p
+add_run F1-c-seek50 seek 352p 2 720p 352p
+schedule F1-today-seek50 "1 seg 720p 2" "1 seg 240p 2" "2 seg 720p 3" "3 seg 240p 3"
+FS_STUB_IGNORE_TERM=1 FS_STUB_IGNORE_9=1 FLOOR_SPEED_STOP_TICKS=3 go
+: >"${FS_STUB}/release"
+assert_eq "an ffmpeg that ignores kill and kill -9 stops the script with 1" 1 "$RC"
+assert_eq "the unkillable run's folder is left and no further run starts" "M L K 9" "$(events)"
+assert_file_missing "the run after an unkillable one never started" "${KIT}/times/F1-c-seek50/launch"
+assert_contains "the script says to stop it in the container" "$(cat "$OUT")" "would not stop"
+sleep 0.2
+
+new_world no-folders
+add_run F1-c-whole whole 352p 0 720p 352p
+FS_STUB_MKDIR_NOOP=1 go
+assert_eq "folders that are not there on the host stop the script with 1" 1 "$RC"
+assert_eq "no launch when the host cannot see the run's folders" "M R" "$(events)"
+
+new_world low-disk
+add_run F1-c-whole whole 352p 0 720p 352p
+schedule F1-c-whole "1 seg 352p 0" "2 lowdisk"
+go
+assert_eq "free space under 5 GB during a run stops the script with 5" 5 "$RC"
+assert_eq "the run is killed and its folder removed (segment steps aside)" "M L K R" "$(events | sed 's/D //g')"
+assert_file_exists "the stopped run is marked tainted, which read.mjs gives no verdict" "${KIT}/times/F1-c-whole/tainted"
+
 # ---- A foreign ffmpeg: tainted, ignored by the wait, and the next run refused ------------------------------------------
 
 new_world taint
@@ -385,11 +416,17 @@ assert_file_missing "a clean run has no tainted flag" "${KIT}/times/F1-c-whole/t
 
 # ---- Signals: kill the run, remove its folder, start nothing more ------------------------------------------------------
 
-for sig in INT TERM HUP; do
-    new_world "signal-${sig}"
+# signal_case SIG LABEL EARLY: a run with two runs in runs.txt, the signal sent once the launch has logged its call and
+# written its pid (EARLY empty), or as soon as the ffmpeg is listed but the pid file is not there yet (EARLY set).
+signal_case() {
+    local sig="$1" label="$2" early="$3" pid tries ticks rc
+    new_world "signal-${label}"
     add_run F1-today-whole whole 240p 0 720p 240p
     add_run F1-c-whole whole 352p 0 720p 352p
     schedule F1-today-whole "1 seg 240p 0" "2 seg 240p 1" "3 seg 240p 2" "4 seg 240p 3" "5 seg 240p 4" "6 seg 240p 5"
+    if [ -n "$early" ]; then
+        export FS_STUB_PID_DELAY=0.6
+    fi
     set -m
     "$RUN_BASH" "$RUN_SH" "${KIT}/plans.json" >"${W}/out.txt" 2>&1 &
     pid=$!
@@ -397,11 +434,19 @@ for sig in INT TERM HUP; do
     BG_PIDS="${BG_PIDS} ${pid}"
     if wait_for_line '^exec|-e|'; then
         tries=0
-        while [ ! -s "${W}/data/cache/floor-speed/F1-today-whole/pid" ] && [ "$tries" -lt 200 ]; do
-            sleep 0.05
-            tries=$((tries + 1))
-        done
-        sleep 0.3
+        if [ -n "$early" ]; then
+            while [ ! -e "${FS_STUB}/alive" ] && [ "$tries" -lt 200 ]; do
+                sleep 0.01
+                tries=$((tries + 1))
+            done
+            assert_file_missing "${label}: the signal comes before the pid file exists" "${W}/data/cache/floor-speed/F1-today-whole/pid"
+        else
+            while [ ! -s "${W}/data/cache/floor-speed/F1-today-whole/pid" ] && [ "$tries" -lt 200 ]; do
+                sleep 0.05
+                tries=$((tries + 1))
+            done
+            sleep 0.3
+        fi
         kill "-${sig}" "$pid"
     fi
     ticks=0
@@ -413,19 +458,25 @@ for sig in INT TERM HUP; do
     rc=$?
     if [ "$ticks" -ge 400 ]; then
         kill -9 "$pid" 2>/dev/null
-        bad "${sig}: run.sh ended (it did not)"
+        bad "${label}: run.sh ended (it did not)"
     else
-        ok "${sig}: run.sh ended"
+        ok "${label}: run.sh ended"
     fi
-    assert_eq "${sig}: exits 1" 1 "$rc"
+    assert_eq "${label}: exits 1" 1 "$rc"
     if [ "$rc" -ne 1 ] || [ -n "$(events | sed -n '/K R/!p')" ]; then
         sed 's/^/    out: /' "${W}/out.txt"
-        sed 's/^top$//; /^top/d; s/^/    call: /' "$(CALLS)" | head -20
+        sed '/^top/d; s/^/    call: /' "$(CALLS)" | head -20
     fi
-    assert_eq "${sig}: the run's pid was killed in the container and its folder removed, nothing started after" "M L K R" "$(events | sed 's/D //g')"
-    assert_file_missing "${sig}: the run folder is gone from the host" "${W}/data/cache/floor-speed/F1-today-whole"
-    assert_file_missing "${sig}: the second run never started" "${KIT}/times/F1-c-whole/launch"
+    assert_eq "${label}: the run's pid was killed in the container and its folder removed, nothing started after" "M L K R" "$(events | sed 's/D //g')"
+    assert_file_missing "${label}: the run folder is gone from the host" "${W}/data/cache/floor-speed/F1-today-whole"
+    assert_file_missing "${label}: the second run never started" "${KIT}/times/F1-c-whole/launch"
+    unset FS_STUB_PID_DELAY
+}
+
+for sig in INT TERM HUP; do
+    signal_case "$sig" "$sig" ""
 done
+signal_case INT "INT before the pid file exists" 1
 
 # ---- End to end: run.sh's own times/, read by read.mjs ------------------------------------------------------------------
 

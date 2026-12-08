@@ -25,8 +25,9 @@
 # (date +%s.%N: seconds with a fraction), FLOOR_SPEED_POLL (0.25 s between polls), FLOOR_SPEED_TAINT_POLLS (a docker
 # top every 12 polls), FLOOR_SPEED_STOP_TICKS and FLOOR_SPEED_STOP_SLEEP (50 waits of 0.2 s, the 10 s timeout).
 #
-# Exit status: 0 every run done; 1 a signal, or a run that cannot be started or stopped; 2 a bad argument or kit file;
-# 4 the container is busy; 5 not enough free space.
+# Exit status: 0 every run done; 1 a signal, or a run that cannot be started or stopped (an ffmpeg that will not die
+# stops the script); 2 a bad argument or kit file;
+# 4 the container is busy; 5 not enough free space (before a run, or under 5 GB during one).
 
 set -u
 
@@ -47,6 +48,7 @@ STOP_TICKS="${FLOOR_SPEED_STOP_TICKS:-50}"
 STOP_SLEEP="${FLOOR_SPEED_STOP_SLEEP:-0.2}"
 PID_TICKS=100
 MIN_FREE_KB=10485760
+LOW_FREE_KB=5242880   # during a run: under 5 GB free stops it
 NAME_PATTERN='^[A-Za-z0-9_-][A-Za-z0-9_-]*$'
 PROCESS_PATTERN='(^|[[:space:]/])(ffmpeg|ffprobe)([[:space:]]|$)'
 
@@ -138,6 +140,7 @@ stop_run() {
     fi
     CURRENT=""
     LAUNCHER=""
+    [ "$stopped" -eq 1 ]
 }
 
 # Cleanup is on EXIT only: a signal exits (below), and the EXIT trap then stops the run that is going.
@@ -154,6 +157,9 @@ die() {
     exit "$1"
 }
 
+# free_kb: free kilobytes on the data disk (empty when df cannot say).
+free_kb() { df -Pk "$DATA" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+
 # check_before_run: the two refusals, before every run.
 check_before_run() {
     local free
@@ -163,7 +169,7 @@ check_before_run() {
     if processes | grep -q .; then
         die 4 "the container is busy: docker top shows an ffmpeg or ffprobe (a credits or keyframe job?). Wait and run again."
     fi
-    free=$(df -Pk "$DATA" 2>/dev/null | awk 'NR == 2 { print $4 }')
+    free=$(free_kb)
     case "$free" in
         '' | *[!0-9]*)
             die 1 "cannot read the free space of ${DATA}"
@@ -255,7 +261,7 @@ seek_complete() {
 
 # run_one RUN KITDIR TIMES
 run_one() {
-    local run="$1" kit="$2" times="$3" args=() arg rung rungpaths=() tick=0 t dead complete=0 waited=0 rc
+    local run="$1" kit="$2" times="$3" lowdisk=0 free args=() arg rung rungpaths=() tick=0 t dead complete=0 waited=0 rc
     if ! [[ "$run" =~ $NAME_PATTERN ]]; then
         die 2 "bad run name: ${run}"
     fi
@@ -286,6 +292,9 @@ run_one() {
     done
     if ! box mkdir -p "${rungpaths[@]}" >/dev/null 2>&1; then
         die 1 "cannot make the run's folders inside the container"
+    fi
+    if [ ! -d "${HOST_ROOT}/${run}/${FLOOR}" ]; then
+        die 1 "the run's folders are not there on the host (${HOST_ROOT}/${run}/${FLOOR}): is the cache volume where this script looks?"
     fi
 
     if [ "$KIND" = whole ]; then
@@ -334,8 +343,22 @@ run_one() {
         if [ "$dead" -eq 1 ] || [ "$complete" -eq 1 ]; then
             break
         fi
-        if [ $((tick % TAINT_POLLS)) -eq 0 ] && foreign_present "$run"; then
-            : >"${TDIR}/tainted"
+        if [ $((tick % TAINT_POLLS)) -eq 0 ]; then
+            if foreign_present "$run"; then
+                : >"${TDIR}/tainted"
+            fi
+            free=$(free_kb)
+            case "$free" in
+                '' | *[!0-9]*) ;;
+                *)
+                    if [ "$free" -lt "$LOW_FREE_KB" ]; then
+                        # Not a measurement any more: read.mjs gives a tainted run no verdict.
+                        : >"${TDIR}/tainted"
+                        lowdisk=1
+                        break
+                    fi
+                    ;;
+            esac
         fi
         tick=$((tick + 1))
         sleep "$POLL"
@@ -344,7 +367,10 @@ run_one() {
     if foreign_present "$run"; then
         : >"${TDIR}/tainted"
     fi
-    stop_run "$run"
+    stop_run "$run" || die 1 "the run's ffmpeg would not stop; stop it in the container before running again"
+    if [ "$lowdisk" -eq 1 ]; then
+        die 5 "under 5 GB free on ${DATA} during ${run}: the run was stopped and is marked tainted (free some space, then run it again by name)"
+    fi
     if [ -e "${TDIR}/tainted" ]; then
         say "${run}: done, TAINTED (another ffmpeg or ffprobe ran)"
     elif [ "$KIND" = whole ] && [ "$(cut -d" " -f2 "${TDIR}/exit" 2>/dev/null)" != 0 ]; then
