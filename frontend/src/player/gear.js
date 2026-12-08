@@ -320,19 +320,28 @@ export function cautiousSupply(listA, listB, rung) {
   return out;
 }
 
-// A pair's plan on the cautious merge of both rungs' lists, the smaller depth, and as `w_c` the larger of the two
-// rungs' fragment times, each on its own estimate.
-function evaluatePair(ladder, a, b, f, common, options = {}) {
-  const [lo, hi] = [ladder[a], ladder[b]];
+/**
+ * What a pair's plan at share `f` is judged on (decisions 3 and 4): the mixed fluid rung, the smaller depth, the
+ * cautious merge of both lists at that rung, and as `w_c` the larger of the two rungs' fragment times, each on its
+ * own estimate. `lo` and `hi` are ladder entries `{ rung, depth, supply, estimate }`.
+ */
+export function pairInputs(lo, hi, f) {
   const rung = mixRung(lo.rung, hi.rung, f);
-  return evaluateRung({
-    ...common,
+  return {
     rung,
     depth: pairDepth(lo.depth, hi.depth),
     supply: cautiousSupply(lo.supply, hi.supply, rung),
     estimate: hi.estimate,
-    lowest: ladder[0],
     wOverrideS: Math.max(fragmentWallS(lo.estimate, lo.rung), fragmentWallS(hi.estimate, hi.rung)),
+  };
+}
+
+// A pair's plan on its `pairInputs`.
+function evaluatePair(ladder, a, b, f, common, options = {}) {
+  return evaluateRung({
+    ...common,
+    ...pairInputs(ladder[a], ladder[b], f),
+    lowest: ladder[0],
     ...options,
   });
 }

@@ -210,7 +210,23 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      with b = u, 360p or, after the chain steps down, 352p. `floorTest` means the plan came from the floor chain, not
      from a rung feasible on the plain test; the lowest rung alone carries no mark. The lower rung ends when u alone
      passes the floor test: the search then returns u alone (f = 0, `floorTest` true, the floor test's evaluation).
-   - A pair change goes to the new lower rung: at once on a fall, after the b-run on a rise.
+   - A pair change goes to the new lower rung: at once on a fall, after the b-run on a rise. Falls, rises, flickers
+     and dips are all ordinary; the only memory of a failure is **the hold, a cap on rungs**. A cut of a b-run that had
+     a rise waiting drops the rise, keeps the old pair, and caps rungs at the cut b-rung (480p when (360p, 480p)'s
+     480p b-run was cut), counted from zero in film fetched. While it stands every plan from the search is clipped
+     before the ordinary rules: a plan whose b is above the cap and whose a is at or under it plays a only (f = 0, still
+     a pair); a plan whose a is above the cap becomes the cap rung alone (f = 0); a plan at or under the cap is
+     untouched; a clipped plan is never a floor plan. During an a-run, a pair that plays a only takes another
+     pair with the same a at once, with its run going on (so a far-off upper rung in one plan cannot reset the
+     a-run). So no sequence of plans reaches a rung above the cap, and none is pinned below it. The hold ends after
+     `DROP_HOLD_S` = 480 s of film fetched since the cut (a whole cycle at f 0.5, so it cannot last for ever), or when a
+     b-run on the cap rung completes (fresh evidence that it holds). A cut with nothing waiting sets no hold; a second
+     cut during a hold keeps the count and the cap; a new cut with a rise waiting starts a fresh hold. The pair comes
+     from the
+     search's plan with its own f (`{ a, b, f }`); the mix judges the pair in force at its own f, and needs one.
+   - An a-run ends when its film reaches `MIN_RUN_S × (1 − f)/f`; after a cut, the a-run lasts `x × (1 − f)/f`, x the b
+     film the cut run played. The mix judges "b for x, then a" on the same supply and `w` as the search judges the
+     pair: the cautious merge of a's and b's lists, `w` = max(w(a), w(b)).
    - Runs count fetched film: hls.js's with the bank off, the front's with it on; held answers count nothing.
    - **Steady reserve:** the rolling plan steers h toward E, so at a mix h sits near E less up to one b-run's drawdown,
      `MIN_RUN_S × (1/γ(b) − 1)`: about 247–300 s on a train with γ(480p) 0.82 and γ(360p) 1.43.
@@ -367,14 +383,14 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
 5. **G2b, R, needed, the pinch** (`gear.js`). ~70: **245–280**. Tests: R by hand; needed at the far end of the view;
    hysteresis at 480/420 and at 240/180 after a cut; the front need; the pinch.
 6. **G3, the mix** (`gearMix.js`, on G2a1's simulator). ~110: **385–440**. Tests: realised share within 5% of f at
-   0.1, 0.42, 0.8; the train case settling at 247–300 s, not near K; the b-run exactly `MIN_RUN_S`; the a-run length
-   and one fragment before; a fall to a fifth cutting a b-run at the next fragment; the lower rung of a floor pair left when its upper rung passes the floor test
-   (360p, or 352p after the chain steps down); pair changes.
+   0.1, 0.42, 0.8; the train case's drawdown: from h 300 at the balance share, one b-run takes h to 247 and the a-run returns it to 300 (open loop); settling is G4a1's test, with f from the search each step; the b-run exactly `MIN_RUN_S`; the a-run length
+   and one fragment before; a fall to a fifth cutting a b-run at the next fragment; the lower rung of a floor pair left
+   when its upper rung passes the floor test (360p, or 352p after the chain steps down); pair changes.
 7. **G4a1, the gear in the engine, bank off** (`hlsjsEngine.js`, `useStream.js`): the level and cap writes, the
    step, `fetched`, the marks, the first 20 s, `onTrain`, the depth watch and write-back, the playback-scoped memory.
    ~180: **630–720**. Tests: each write moment, never in `LEVEL_SWITCHING`; mechanism D (back to 480p at the next
    feasible run); a bounce leaving `fetched` alone; the write-back at 600 s not 599, also after a tracker cut; **the
-   estimate, K and the train flag surviving an engine rebuild**; `'caps'` as today; a pinned quality untouched.
+   estimate, K and the train flag surviving an engine rebuild**; the train case settling at about 245–305 s, from h 480 and from h 200, f from the search each step, never near K; `'caps'` as today; a pinned quality untouched.
    Mechanisms A and B are proved in the pane, not here (`fakeHls` has no ABR).
 8. **G4a2, the safety net, bank off.** ~100: **350–400**. Tests: each branch, the train cap in the first, Now's
    branches only with the estimate unusable; entry at 45 s and exit at 60 s; the abandon's calls and the attempt in the
