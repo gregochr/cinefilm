@@ -785,6 +785,8 @@ describe("the abandon's reading", () => {
 
     supply.reset();
     expect(supply.abandonReading().previousKbps).toBe(0);
+  });
+});
 
 describe('windowReadings', () => {
   const attempt = (waitS, kbps) => ({ waitS, transferS: 10, bytes: (kbps * 1000 * 10) / 8 });
