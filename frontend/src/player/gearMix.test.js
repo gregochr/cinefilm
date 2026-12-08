@@ -613,6 +613,34 @@ describe('pair changes', () => {
       expect(out.state.pair).toBe(PAIR_480);
     });
 
+    it('a dip, a return to the old pair and the dropped pair again at f 0.8 do not lift the hold', () => {
+      let state = fragmentLanded(cutOnce().state, 4);
+      const dip = nextRung({ state, pair: { ...NEXT, f: 0.04 }, feasibleFor: () => YES });
+      state = fragmentLanded(dip.state, 4); // 8 s fetched since the cut
+      const back = nextRung({ state, pair: { ...PAIR_480, f: 0.04 }, feasibleFor: () => YES });
+      expect(back.state.pair.a).toBe(P360);
+      expect(back.state.dropped).toEqual(DROPPED);
+      expect(back.state.heldS).toBe(8);
+      state = fragmentLanded(back.state, 4);
+      let fetched = 12;
+      let firstB = null;
+      for (let i = 0; i < 200 && firstB == null; i++) {
+        const out = nextRung({ state, pair: { ...NEXT, f: 0.8 }, feasibleFor: () => YES });
+        if (out.state.pair.b === P720) firstB = fetched;
+        else expect(out.rung).not.toBe(P720);
+        state = fragmentLanded(out.state, 4);
+        fetched += 4;
+      }
+      // The pair is taken the moment the hold ends (its own a-run then comes first, so its b-rung is later still).
+      expect(firstB).toBe(DROP_HOLD_S);
+    });
+
+    it('a fall carries the hold and the count of film through', () => {
+      const state = { ...inRun('a', 8), dropped: DROPPED, heldS: 100 };
+      const out = nextRung({ state, pair: LOWER, feasibleFor: () => YES });
+      expect(out.state).toMatchObject({ pair: LOWER, dropped: DROPPED, heldS: 100 });
+    });
+
     it('a rise to other rungs clears it, also while the pair in force has the dropped rungs', () => {
       const P1080 = rungOf('1080p', 4000);
       const dip = nextRung({
@@ -678,7 +706,12 @@ describe('pair changes', () => {
     const cut = nextRung({ state: inRun('b', 8), pair: NEXT, feasibleFor: () => () => false });
     const fall = nextRung({ state: cut.state, pair: LOWER, feasibleFor: () => YES });
     expect(fall.rung).toBe(P240);
-    expect(fall.state).toMatchObject({ pair: LOWER, phase: 'a', runS: 0, dropped: null });
+    expect(fall.state).toMatchObject({
+      pair: LOWER,
+      phase: 'a',
+      runS: 0,
+      dropped: { aId: '480p', bId: '720p' },
+    });
   });
 
   it('a completed b-run with no rise waiting is a full b-run, even past MIN_RUN_S', () => {

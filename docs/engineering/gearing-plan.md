@@ -215,10 +215,11 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      moves a little at every search step) and refuses a rise to them while the plan mixes (f of at least
      `A_ONLY_BELOW_F`). A single-rung answer below that (u alone after a floor pass, or a dip) is taken at once during an
      a-run, but the refusal stays: while the pair in force has the dropped rungs no b-run starts, whatever f the search
-     gives, so a only. The refusal ends on a fall, on a rise to other rungs, or after `DROP_HOLD_S` = 480 s of film
-     fetched since the cut (a whole cycle at f 0.5, so a stale low f cannot hold it for ever); a completed b-run of
-     another pair clears it too. The search returning the pair in force does not end it, so a flicker at the band's
-     edge cannot take the dropped pair straight back. A fall is always taken. The pair comes from the
+     gives, so a only. The refusal ends on a rise to other rungs, on a completed b-run of the pair in
+     force, or after `DROP_HOLD_S` = 480 s of film fetched since the cut (a whole cycle at f 0.5, so a stale low f
+     cannot hold it for ever). A fall is always taken but carries the refusal and its count through, and neither the
+     search returning the pair in force nor a dip and a return ends it, so a flicker at the band's edge cannot take
+     the dropped pair straight back. The pair comes from the
      search's plan with its own f (`{ a, b, f }`); the mix judges the pair in force at its own f, and needs one.
    - An a-run ends when its film reaches `MIN_RUN_S × (1 − f)/f`; after a cut, the a-run lasts `x × (1 − f)/f`, x the b
      film the cut run played. The mix judges "b for x, then a" on the same supply and `w` as the search judges the

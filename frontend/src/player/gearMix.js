@@ -67,8 +67,9 @@ const aRunDone = (state, f) => state.runS + EPS >= aRunS(f, state.bPlayedS);
  * dropped (`dropped`, its rungs only: the share f moves a little at every step) is refused while the plan mixes (f at
  * `A_ONLY_BELOW_F` or more). Below that the plan is a single rung, which plays a only: it is taken at once (during an
  * a-run), but `dropped` and `heldS` stay, and while the pair in force has the dropped rungs no b-run starts (see
- * `nextRung`). `dropped` clears on a fall, on a rise to other rungs, and after `DROP_HOLD_S` of film fetched since
- * the cut; a completed b-run of another pair clears it too. The search returning the pair in force does not clear
+ * `nextRung`). A fall carries `dropped` and `heldS` through, so
+ * a dip and a return to the old pair cannot lift the hold. `dropped` clears on a rise to other rungs, after
+ * `DROP_HOLD_S` of film fetched since the cut, and when the pair in force completes a b-run. The search returning the pair in force does not clear
  * it, so a flicker between the two cannot take the dropped pair straight back.
  */
 function adoptPair(held, wanted) {
@@ -78,7 +79,16 @@ function adoptPair(held, wanted) {
   // The same pair again: its share f is the search's latest, so the pair in force is the one just given.
   if (samePair(state.pair, wanted)) return { ...state, pair: wanted, pending: null };
   if (comparePairs(wanted, state.pair) < 0) {
-    return { pair: wanted, phase: 'a', runS: 0, pending: null, bPlayedS: MIN_RUN_S, dropped: null };
+    // A fall carries the hold through: the dropped rungs stay refused, and the count of film goes on.
+    return {
+      pair: wanted,
+      phase: 'a',
+      runS: 0,
+      pending: null,
+      bPlayedS: MIN_RUN_S,
+      dropped: state.dropped ?? null,
+      heldS: state.heldS ?? 0,
+    };
   }
   if (state.dropped && sameKey(state.dropped, wanted)) {
     if (wanted.f >= A_ONLY_BELOW_F || state.phase === 'b') return { ...state, pending: null };
