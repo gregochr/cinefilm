@@ -70,7 +70,7 @@ function clip(hold, plan) {
   if (!hold) return plan;
   const cap = hold.capRung.rateKbps;
   if (plan.a.rateKbps > cap) return { a: hold.capRung, b: plan.a, f: 0, floor: false };
-  if (plan.b.rateKbps > cap) return { ...plan, f: 0 };
+  if (plan.b.rateKbps > cap) return { ...plan, f: 0, floor: false };
   return plan;
 }
 
@@ -82,6 +82,12 @@ function adoptPair(state, wanted) {
   if (!state.pair) return { ...state, pair: wanted, pending: null };
   // The same pair again: its share f is the search's latest, so the pair in force is the one just given.
   if (samePair(state.pair, wanted)) return { ...state, pair: wanted, pending: null };
+  // A pair that plays a only (f under `A_ONLY_BELOW_F`) and another with the same a are one and the same play: the new
+  // upper rung is taken without a fresh run, so a far-off upper rung in one plan (the hold's clip builds the pair
+  // from the plan's a) cannot reset the a-run.
+  if (state.phase === 'a' && state.pair.f < A_ONLY_BELOW_F && state.pair.a.id === wanted.a.id) {
+    return { ...state, pair: wanted, pending: null };
+  }
   const fresh = {
     pair: wanted,
     phase: 'a',
@@ -124,7 +130,7 @@ export function nextRung({ state, pair: plan, floorPassed = false, feasibleFor }
   // The floor pair (u - 1, u) of the floor chain (`floor`, a plan with floorTest and f > 0) leaves its lower rung at
   // the first fragment u alone passes the floor test (`floorPassed`; u is 360p, or 352p after the chain steps down):
   // the search then returns u alone, and u plays steady.
-  if (pair.floor && floorPassed) {
+  if (pair.floor && pair.f > 0 && floorPassed) {
     return answer('b', { ...s, phase: 'a', runS: Infinity, pending: null, bPlayedS: MIN_RUN_S });
   }
   if (s.phase === 'b') {

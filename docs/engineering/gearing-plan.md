@@ -216,7 +216,8 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      480p b-run was cut), counted from zero in film fetched. While it stands every plan from the search is clipped
      before the ordinary rules: a plan whose b is above the cap and whose a is at or under it plays a only (f = 0, still
      a pair); a plan whose a is above the cap becomes the cap rung alone (f = 0); a plan at or under the cap is
-     untouched. So no sequence of plans reaches a rung above the cap, and none is pinned below it. The hold ends after
+     untouched; a clipped plan is never a floor plan. A pair that plays a only takes another pair with the same a at
+     once, with its run going on (so a far-off upper rung in one plan cannot reset the a-run). So no sequence of plans reaches a rung above the cap, and none is pinned below it. The hold ends after
      `DROP_HOLD_S` = 480 s of film fetched since the cut (a whole cycle at f 0.5, so it cannot last for ever), or when a
      b-run on the cap rung completes (fresh evidence that it holds). A cut with nothing waiting sets no hold; a second
      cut during a hold keeps the count and the cap; a new cut with a rise waiting starts a fresh hold. The pair comes

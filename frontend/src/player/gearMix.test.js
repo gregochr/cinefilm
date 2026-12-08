@@ -605,6 +605,75 @@ describe('pair changes', () => {
       expect(elsewhere.state.hold).toEqual(capped(100));
     });
 
+    it('a floor plan under a cap at its lower rung plays that rung, not the floor pass above the cap', () => {
+      const P352 = rungOf('352p', 450);
+      const state = {
+        ...inRun('a', 0, pairOf(P352, P360, true)),
+        hold: { capRung: P352, heldS: 0 },
+      };
+      const out = nextRung({
+        state,
+        pair: pairOf(P352, P360, true, 0.3),
+        floorPassed: true,
+        feasibleFor: () => YES,
+      });
+      expect(out.rung).toBe(P352);
+    });
+
+    it('one transient far-above plan in a hold does not delay the dropped pair: the first 720p is at DROP_HOLD_S', () => {
+      const P1440 = rungOf('1440p', 8000);
+      const start = fragmentLanded(cutOnce().state, 4);
+      const plans = [
+        ...Array.from({ length: 110 }, () => ({ ...NEXT, f: 0.5 })),
+        pairOf(P1080, P1440),
+        { ...NEXT, f: 0.5 },
+      ];
+      const steps = play(start, plans, 200);
+      expect(firstOf(steps, P720) + 4).toBe(DROP_HOLD_S);
+    });
+
+    describe('a pair that plays a only and another with the same a', () => {
+      const SLOW = pairOf(P360, P480, false, 0.04);
+      const UP = pairOf(P360, P720, false, 0.5);
+
+      it('in an a-run the new upper rung is taken and the run goes on', () => {
+        const out = nextRung({ state: inRun('a', 100, SLOW), pair: UP, feasibleFor: () => YES });
+        expect(out.state.pair).toBe(UP);
+        expect(out.state.runS).toBe(100);
+      });
+
+      it('in the middle of a b-run it waits as an ordinary rise', () => {
+        const out = nextRung({ state: inRun('b', 40, SLOW), pair: UP, feasibleFor: () => YES });
+        expect(out.state.pair).toBe(SLOW);
+        expect(out.state.pending).toBe(UP);
+      });
+
+      it('when the pair in force mixes it is an ordinary rise with a fresh run', () => {
+        const out = nextRung({ state: inRun('a', 100), pair: UP, feasibleFor: () => YES });
+        expect(out.state.pair).toBe(UP);
+        expect(out.state.runS).toBe(0);
+      });
+    });
+
+    it('a completed b-run on the cap rung with a rise waiting ends the hold and hands over', () => {
+      const out = nextRung({
+        state: { ...inRun('b', 244), hold: capped(100), pending: NEXT },
+        pair: NEXT,
+        feasibleFor: () => YES,
+      });
+      expect(out.state.hold).toBeNull();
+      expect(out.state.pair).toMatchObject({ a: P480, b: P720 });
+    });
+
+    it('the cap is the cut b-rung, not a rung of the waiting plan', () => {
+      const out = nextRung({
+        state: inRun('b', 8),
+        pair: pairOf(P720, P1080),
+        feasibleFor: () => () => false,
+      });
+      expect(out.state.hold).toEqual({ capRung: P480, heldS: 0 });
+    });
+
     it('the film fetched since the cut is counted by fragmentLanded, and only while a hold stands', () => {
       expect(fragmentLanded({ ...inRun('a', 0), hold: capped(8) }, 4).hold.heldS).toBe(12);
       expect(fragmentLanded(inRun('a', 0), 4).hold).toBeNull();
