@@ -250,7 +250,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      `hlsjsEngine.js:627-630, 1449-1450`). The gear acts only through `requests.setRung`, a rise at most once a minute,
      and writes neither level nor cap: else hls.js would ask for film at a rung the bank does not hold, answered with
      a `bank-rung` 503 and counted in the shared backoff.
-   - **The release** writes the gear's level and cap, never `-1`.
+   - **The release** writes the gear's level and cap, never `-1`: only once hls.js holds that level's playlist; until then the bank's level stands and the next landing writes it.
    - The fill margin is retired.
 
 8. **The safety net.** Entered when h < `SAFETY_S` (45 s); left when h is back at 60 s with the estimate usable and the

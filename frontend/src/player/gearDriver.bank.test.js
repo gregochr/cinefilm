@@ -438,6 +438,19 @@ describe('the front need the search plans on', () => {
     reset.driver.resetNeeded();
     expect(levelAfterSearch(reset)).toBe(0);
   });
+
+  it('is forgotten while no stretch is in view: the first search after one comes back plans on hls.js’s depth', () => {
+    const w = planned();
+    w.driver.step();
+    w.driver.bankAnswer(); // a front need of the stretch
+    w.state.stretches = [];
+    w.nextStep(); // none in view: the engine asks for no answer, and the need is cleared
+    w.state.stretches = STRETCH;
+
+    w.nextStep();
+
+    expect(w.driver.snapshot()).toMatchObject({ f: 0, floorTest: false });
+  });
 });
 
 describe('a landing of the front’s', () => {
@@ -469,7 +482,9 @@ describe('the front’s need and R', () => {
 
     const answer = w.driver.bankAnswer();
 
-    expect(answer.frontNeedS).toBeGreaterThan(0);
-    expect(answer.frontNeedS).toBeLessThan(answer.requiredS);
+    // By hand: the keep is 180 s, one 240p fragment takes 4 × 324 / 3,000 = 0.432 s. At t = 60 the 40 dead seconds of the
+    // first stretch are still to come: 180 + 40 + 0.432. The second stretch is 500 dead seconds on the keep: 680.432.
+    expect(answer.frontNeedS).toBeCloseTo(220.432, 3);
+    expect(answer.requiredS).toBeCloseTo(680.432, 3);
   });
 });

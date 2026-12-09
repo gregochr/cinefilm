@@ -216,6 +216,9 @@ export function createGearDriver({
     });
     const ladder = train.capped ? capLadder(all, champagneBase(levels)) : all;
     const common = { hS: filmAheadS(), kS, filmLeftS, horizonS };
+    // No stretch in view: the engine does not ask `bankAnswer` for a front need, so the last one is cleared here, else the
+    // first search after a stretch comes back would plan on it.
+    if (list.length === 0) lastFrontNeedS = 0;
     const depthCut = hls.config.maxMaxBufferLength < originalDepthS;
     const indexOfId = (rung) => ladder.findIndex((entry) => entry.rung.id === rung.id);
     // The plan now playing, for the band: the pair in force (a top rung has no upper rung).

@@ -11,6 +11,7 @@ const made = vi.hoisted(() => ({
   fronts: [],
   requests: [],
   stores: [],
+  drivers: [],
   recording: (key, list) => async (original) => {
     const real = await original();
     return {
@@ -26,6 +27,7 @@ const made = vi.hoisted(() => ({
 vi.mock('./bankFront.js', made.recording('createBankFront', made.fronts));
 vi.mock('./bankRequests.js', made.recording('createBankRequests', made.requests));
 vi.mock('./segmentBank.js', made.recording('createSegmentBank', made.stores));
+vi.mock('./gearDriver.js', made.recording('createGearDriver', made.drivers));
 
 const playlistUrl = (id) => `https://film.test/api/s/1/${id}/index.m3u8`;
 const segUrl = (id, n) => `https://film.test/api/s/1/${id}/seg-${n}.ts`;
@@ -37,7 +39,7 @@ const LEVELS_WITH_URI = LEVELS.map((level, i) => ({
 const playlistText = () =>
   `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n${Array.from(
     { length: 400 },
-    (_, i) => `#EXTINF:4.000,\nseg-${i}.ts`,
+    (_, i) => `#EXTINF:${(4).toFixed(3)},\nseg-${i}.ts`,
   ).join('\n')}\n#EXT-X-ENDLIST\n`;
 
 class InnerLoader {
@@ -68,6 +70,7 @@ function makeServer() {
         reject(new DOMException('aborted', 'AbortError'));
       });
       call.respond = (bytes) => {
+        call.responded = true;
         let sent = false;
         const reader = {
           read: () => {
@@ -110,6 +113,7 @@ beforeEach(() => {
   made.fronts.length = 0;
   made.requests.length = 0;
   made.stores.length = 0;
+  made.drivers.length = 0;
 });
 afterEach(() => {
   engines.splice(0).forEach((engine) => engine.destroy());
@@ -358,6 +362,21 @@ describe('while the bank is on', () => {
   });
 });
 
+describe('the front’s landings and the mix', () => {
+  it('are handed to the gear with the film and the rung they were fetched at', async () => {
+    const env = world();
+    await turnedOn(env); // the front fetches 118 at 360p
+    const landed = vi.spyOn(made.drivers[0], 'onBankFetched');
+
+    await answer(
+      env.server.calls.findLast((c) => !c.responded && !c.aborted),
+      new Uint8Array(100),
+    );
+
+    expect(landed).toHaveBeenCalledWith(4, '360p');
+  });
+});
+
 describe('the rise of the front’s rung', () => {
   it('is at most once a minute: the gear’s b-run waits for the minute since the bank turned on, and a fall does not', async () => {
     const env = world({ fillMarginS: 5000 }); // a margin that would show at once, on the top banked rung
@@ -397,8 +416,8 @@ describe('the front’s need', () => {
 
     const { need } = update.mock.lastCall[0];
     const { requiredS } = env.handlers.onCurve.mock.lastCall[0];
-    expect(need).toBeGreaterThan(0);
-    expect(need).toBeLessThan(requiredS);
+    expect(requiredS).toBeCloseTo(680.432, 3); // the keep and the second stretch's 500 dead seconds, and a fragment
+    expect(need).toBeCloseTo(220.432, 3); // R at 60 s: the keep, the first stretch's 40 dead seconds, and a fragment
   });
 });
 
