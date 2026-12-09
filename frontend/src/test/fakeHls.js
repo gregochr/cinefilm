@@ -12,6 +12,7 @@ export class FakeHls {
     MANIFEST_PARSED: 'hlsManifestParsed',
     LEVEL_SWITCHING: 'hlsLevelSwitching',
     LEVEL_SWITCHED: 'hlsLevelSwitched',
+    LEVEL_LOADED: 'hlsLevelLoaded',
     FRAG_LOADING: 'hlsFragLoading',
     FRAG_LOAD_EMERGENCY_ABORTED: 'hlsFragLoadEmergencyAborted',
     FRAG_LOADED: 'hlsFragLoaded',
@@ -60,7 +61,12 @@ export class FakeHls {
     this.currentLevel = -1; // the level last switched to, by the engine's `loadLevel` or by Auto
     this.handlers = {};
     this.levels = [];
-    this.autoLevelCapping = -1;
+    this._cap = -1;
+    this.capWrites = []; // every `autoLevelCapping` written, in order
+    this.writes = []; // every cap and level write, in order: { kind: 'cap' | 'level', value }
+    this.levelWrites = []; // every `loadLevel` written: { level, switching } (inside a LEVEL_SWITCHING dispatch)
+    this.switching = 0; // LEVEL_SWITCHING dispatches in progress
+    this.manualLevel = -1; // hls.js's `manualLevel`: what `loadLevel` was last set to
     this.loadSource = vi.fn();
     this.video = null;
     this.startPosition = -1; // hls.js's `startPosition`: what `startLoad` was last given
@@ -84,8 +90,37 @@ export class FakeHls {
       if (started && time) this.startLoad(time);
     });
     this.destroy = vi.fn();
-    this.trigger = vi.fn(); // what the engine asks hls.js to do (the buffer flush)
+    this.idleTicks = 0; // stream-controller IDLE-and-tick after an emergency abort (`onFragLoadEmergencyAborted`)
+    // What the engine asks hls.js to do (the buffer flush); `trigger` emits at once. Only the emergency abort is modelled
+    // (`stream-controller.ts:1087-1096`: IDLE and a tick, no retry, no backoff).
+    this.trigger = vi.fn((event, data) => {
+      if (event !== FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED) return;
+      this.idleTicks += 1;
+      this.emit(event, data);
+    });
     FakeHls.instances.push(this);
+  }
+
+  /**
+   * Gives `frag` hls.js's `abortRequests()` (`fragment.ts:397`): `stats.aborted`, and a microtask later the non-fatal
+   * `aborted` error (`fragment-loader.ts:133-146`, `base-stream-controller.ts:1244-1253`), with no error-controller
+   * action: no `fragmentError` count, no retry.
+   */
+  abortable(frag) {
+    return Object.assign(frag, {
+      abortRequests: vi.fn(() => {
+        frag.stats.aborted = true;
+        frag.loader?.abort(); // hls.js's `abortRequests` aborts its loader: the loader's own cancel path runs
+        Promise.resolve().then(() =>
+          this.emit(FakeHls.Events.ERROR, {
+            type: FakeHls.ErrorTypes.NETWORK_ERROR,
+            details: FakeHls.ErrorDetails.INTERNAL_ABORTED,
+            fatal: false,
+            frag,
+          }),
+        );
+      }),
+    });
   }
 
   // hls.ts `loadingEnabled`: whether loading is running.
@@ -100,7 +135,20 @@ export class FakeHls {
   }
 
   set loadLevel(level) {
+    this.levelWrites.push({ level, switching: this.switching > 0 });
+    this.writes.push({ kind: 'level', value: level });
+    this.manualLevel = level;
     if (level !== -1 && level !== this.currentLevel) this.fetchLevel(level);
+  }
+
+  get autoLevelCapping() {
+    return this._cap;
+  }
+
+  set autoLevelCapping(level) {
+    this.capWrites.push(level);
+    this.writes.push({ kind: 'cap', value: level });
+    this._cap = level;
   }
 
   // Every handler is kept, in the order added, as hls.js does.
@@ -122,7 +170,23 @@ export class FakeHls {
   /** hls.js starts to fetch `level` (automatic choice or not). */
   fetchLevel(level) {
     this.currentLevel = level;
-    this.emit(FakeHls.Events.LEVEL_SWITCHING, { level });
+    this.switching += 1;
+    try {
+      this.emit(FakeHls.Events.LEVEL_SWITCHING, { level });
+    } finally {
+      this.switching -= 1;
+    }
+  }
+
+  /**
+   * hls.js's next idle tick (`stream-controller.ts` `doTickIdle`, :261 and :298): it reads `nextLoadLevel`, which is the
+   * manual level when there is one, and sets it again. A bounce (`fetchLevel(lower)`) is undone here, so the retry
+   * loads at the manual level.
+   */
+  tickIdle() {
+    if (this.manualLevel !== -1 && this.manualLevel !== this.currentLevel) {
+      this.fetchLevel(this.manualLevel);
+    }
   }
 
   /** The playhead reaches `level`. */

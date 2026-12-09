@@ -36,6 +36,7 @@ const INPUTS = [
   'lookaheadHeld',
   'bankRungChanged',
   'bankBypassed',
+  'gear',
   'throughput',
 ];
 

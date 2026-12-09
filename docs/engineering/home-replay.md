@@ -16,7 +16,7 @@ change to the player's rules can then meet a known bad journey before it meets a
 |---|---|
 | **Real** | The app itself: the Player screen, the hls.js engine and its rules, the speed probe and the playback-health recorder, built for production from this checkout (`drive.mjs` runs Vite's build into `scripts/replay/dist/`) and run in the installed Chrome, headless, with a throwaway profile (`cdp.mjs`). The driver only looks at the page every five seconds; it clicks once, to wave away the "Where are you watching?" card. |
 | **Stand-in: the server** | `standin.mjs` answers the few API calls the Player makes (the film, the session, progress, the health report) and serves the film. No CineFilm server, no sign-in, no watch history. It listens on `127.0.0.1` only. |
-| **Stand-in: the film** | A 1080p source as `Ladder.java` and `Rung.java` ladder it: the original copied at 10 Mbit/s, then 720p, 480p, 360p and the 240p floor, with playlists written as `PlaylistWriter.java` writes them and four-second MPEG-TS segments of H.264 and AAC (`ts.mjs`). Every segment is the same four seconds of a drawn picture and of AAC noise with its own time stamps, padded to the size its rung's average bitrate implies, times 1.08 for the wrapping. The noise is made at the rung's own audio rate (64 kbit/s on the 240p floor, 96 on 360p, 128 on the others, 48 kHz stereo), so the sound weighs what the rung's does and Chrome's audio buffer, which binds before the video's, fills as it really does (`train-lookahead-plan.md`, step 0.2); the picture's padding makes up the rest of the size. |
+| **Stand-in: the film** | A 1080p source as `Ladder.java` and `Rung.java` ladder it: the original copied at 10 Mbit/s, then 720p, 480p, 360p and the 352p floor, with playlists written as `PlaylistWriter.java` writes them and four-second MPEG-TS segments of H.264 and AAC (`ts.mjs`). Every segment is the same four seconds of a drawn picture and of AAC noise with its own time stamps, padded to the size its rung's average bitrate implies, times 1.08 for the wrapping. The noise is made at the rung's own audio rate (64 kbit/s on the 352p floor, 96 on 360p, 128 on the others, 48 kHz stereo), so the sound weighs what the rung's does and Chrome's audio buffer, which binds before the video's, fills as it really does (`train-lookahead-plan.md`, step 0.2); the picture's padding makes up the rest of the size. |
 | **Stand-in: the link** | One shared allowance for everything the player asks for (`link.mjs`): API answers, playlists, segments and the speed probe. It is refilled at the trace's rate for the current replay minute, saves no more than a twentieth of a second of it for later, and gives nothing at all in a dead minute. Each answer first waits 115 ms, the round trip the record measured. The app's own files are served at once: loading the app is not under test. |
 
 ## The link, one figure a minute
@@ -47,9 +47,9 @@ be 22 or newer; nothing else is installed.
 | Option | |
 |---|---|
 | `--start` | The record minute to begin at; 0 is 17:56:53 on 12 November (`node scripts/replay/trace.mjs` lists them). Default 0. |
-| `--minutes` | How long to run. A replay runs in real time: the whole viewing is `--start 0 --minutes 143`, two hours and 23 minutes. Default 15. It must end within the trace (152 minutes for the record's two traces, 400 for a flat one). |
-| `--trace` | `sampled`, `cautious`, or `flat:<kbit/s>` for a steady link, which is for checking the rig itself. Default `sampled`. |
-| `--name` | The folder under `scripts/replay/out/` for the results: 1 to 60 letters, digits, dots, dashes and underscores. Default `run-<start>-<minutes>-<trace>`, with the colon of a flat trace written as a dash. |
+| `--minutes` | How long to run. A replay runs in real time: the whole viewing is `--start 0 --minutes 143`, two hours and 23 minutes. Default 15. It must end within the trace (152 minutes for the record's two traces, 400 for a flat or jitter one). |
+| `--trace` | `sampled`, `cautious`, `flat:<kbit/s>` for a steady link (for checking the rig itself), or `jitter:<kbit/s>:<spread>` (spread 0 to 0.99): one figure a minute drawn evenly from kbit/s x (1 - spread) to kbit/s x (1 + spread) from a fixed seed (`JITTER_SEED` in `trace.mjs`), so two builds meet the same link. Default `sampled`. |
+| `--name` | The folder under `scripts/replay/out/` for the results: 1 to 60 letters, digits, dots, dashes and underscores. Default `run-<start>-<minutes>-<trace>`, with the colons of any trace written as dashes. |
 | `--wire` | How heavy a segment is, as a multiple of its quality's average bitrate. Default 1.08, the weight the trace assumes; `--wire 1` is the bare average. |
 | `--fill` | `media` (the default: padding inside the picture's stream, which the browser keeps) or `null` (padding the player's demuxer throws away, so the browser's buffer stays tiny however heavy the quality). |
 | `--tmp` | Where the browser's throwaway profile is made and removed. Default: the system's temporary folder. |
@@ -155,11 +155,11 @@ The second has the feed but no map: the answer is a map with no journeys, so the
 Only runs of the same record, player, minutes and options are comparable. Read one with
 `node scripts/replay/analyse.mjs with-lookahead ~/train-feed-logger/ride/runs`.
 
-**The ladder.** A record carries rung codes (1 original, 2 1080p, 3 720p, 4 480p, 5 360p, 6 240p) and no rates, and the
+**The ladder.** A record carries rung codes (1 original, 2 1080p, 3 720p, 4 480p, 5 360p, 6 240p, 7 352p) and no rates, and the
 trace rebuilds a stalled minute from the rate of the rung played, so the run must be told which ladder the viewing played
 on: `--ladder 2026-11-12`, the ladder before the 240p floor of #123 (code 6 was 400 kbit/s of video and 96 of audio, 496
-in all, and is what the bundled record has) or `--ladder current` (code 6 is the floor: 250 and 64, 314 in all; every
-record made after that change). Codes 2 to 5 are the same in both. The original (code 1) is in neither: its rate is the film's own (its average bitrate, or
+in all, and is what the bundled record has) or `--ladder current` (code 6 is the 240p floor and code 7 the 352p floor, both 250 and 64, 314 in all; every
+record made after #123). Codes 2 to 5 are the same in both. The original (code 1) is in neither: its rate is the film's own (its average bitrate, or
 5 Mbit/s when unknown), which a record does not carry. The bundled record's trace weighs it as the rig's stand-in film
 (10 Mbit/s and 128 kbit/s of audio, as before); for a run given `--record` a minute that stalled on the original gets no
 figure and is filled from its neighbours, the lower of the two, as a minute with no row is (unless nothing moved, which is 0
@@ -262,7 +262,7 @@ the checkout: see "Riding a journey"):
   was asked for; and beside them the 12 November record's stalled seconds and quality for the same minute.
 - `health.json`: how many playback-health reports the stand-in kept and from how many viewings, and the last
   report of the last viewing: when it arrived, and the figures kept of it.
-- `samples.json`: every five seconds, the playhead, the film buffered ahead and what the screen says, as
+- `samples.json`: every five seconds, the playhead, the film's length, the film buffered ahead and what the screen says, as
   printable ASCII (a few common signs, such as the dot between the parts of the quality pill, are written as
   their plain equivalents; anything else outside ASCII becomes `?`).
 - `requests.json`: every answer the stand-in sent, with its kind, size and timing, and whether the player cut it
@@ -271,12 +271,45 @@ the checkout: see "Riding a journey"):
   were sent.
 - `curve.jsonl`: only when the player emitted the buffer curve's steps (one per 5 s, numbers only, never a
   position: the contract is at the top of `frontend/src/player/curveStep.js`); the driver reads them from the page binding
-  `__cinefilmCurve`. A player that emits none leaves no file.
+  `__cinefilmCurve`. A player that emits none leaves no file. Each step also carries `rigMs`, the stand-in's clock
+  (the clock `requests.json`'s `ms` is on) at the moment the driver received it; the step's own `atMs` is the page's
+  and cannot be joined to the stand-in's records.
 
 `analyse.mjs` turns `curve.jsonl` into `chart.html` beside it (and skips it when there is none): inline SVG, no
 library, opens from `file://`, light and dark. The top panel is film ahead (solid) and R (dashed) in seconds with
 the stretches ahead shaded; below it, on the same time axis, the ceiling and the rung on screen as levels, the bank
 state as a labelled strip, and the link growth at the fetched rung, net (dotted line: 0, just keeping up). Hover for the values.
+
+## The offline gear (`gear-offline.mjs`)
+
+```
+node scripts/replay/gear-offline.mjs <segments.json> [--home] [--hold-s 120] [--film-left-s 7200]
+```
+
+Runs the player's own gear over the train viewer's `segments.json` and prints one line a minute: K, the film in hand
+h, the pair and its share, the film fetched at each rung, a STALL mark, each rung's estimate as the gear read it (B, W
+and whether Long or Mid is the more cautious at that rung), and after `||` Long's and Mid's W and B for each rung from
+the downloads made at that rung alone. Each download is replayed as an attempt, in start order, through the player's
+`createLinkSupply` on a clock driven from the attempts' own times:
+- a 2xx is `completed`, with the first byte's wait;
+- a failed download, or a non-2xx answer other than a 503, is a `failure` of 0 bytes;
+- a cancelled download is a `timeout` of 0 bytes (its wait is the time to the first byte if there was one, else the
+  whole time). Chrome reports every abandon by the engine as cancelled (hls.js and bank-front timeouts, the safety net,
+  a seek), so this errs cautious, on the side opposite the re-bank's gate, as a train viewer rarely seeks. The per-rung
+  Long and Mid columns count a cancelled download's wait only (the file has no byte count for it, so its transfer
+  time would pull that rung's B down); the gear's own estimate keeps the timeout;
+- a 503 is left out; a download unfinished at the file's end is in flight to it;
+- the downloads running at a step are the supply's in-flight list, so a request that hangs drops Now and stops the
+  fetching before it ends.
+
+Every 5 s the estimate, Now, the near term and the slump are read and `pickWithBand` and the mix choose the rung; h
+carries forward on the link of the moment (a leftover of fetching time is kept to one fragment's wall time on the link now,
+and a dead link keeps none, so a slow or dead spell buys no burst after it); playback runs between the fragments' landings, so a
+stall is the buffer running dry before the next one lands (the minute shows the seconds it stood still). `--film-left-s` is
+the film's length: the film left to play falls as it is watched, nothing is fetched past it and the run ends when it has been
+watched. The band keeps the pair
+in force in both modes. The train's rules are on unless `--home`: the ladder is cut at 480p and K is at least 180 s.
+The file is a real journey's, so it must be outside the checkout; the program refuses a path inside one.
 
 ## Reading a run
 

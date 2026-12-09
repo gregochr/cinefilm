@@ -187,9 +187,9 @@ final class FloorSpeedPlans {
             Film film = films.get(i);
             CutList cuts = CutList.parse(film.cuts(), film.durationMs());
             boolean hardware = SourceFormat.isH264Yuv420(film.codec(), film.pixelFormat());
-            List<Rung> today = Ladder.forSource(film.height(), 0, film.codec(), film.pixelFormat(), () -> cuts,
-                EncoderMode.VAAPI);
-            List<Rung> floor352 = withFloor(today);
+            List<Rung> floor352 = withFloor(Ladder.forSource(film.height(), 0, film.codec(), film.pixelFormat(),
+                () -> cuts, EncoderMode.VAAPI));
+            List<Rung> today = withFloor240(floor352);
             runs.add(run(film, cuts, "today", "whole", null, true, today, EncoderMode.VAAPI, FloorEncoder.VAAPI, 0));
             runs.add(run(film, cuts, "c", "whole", null, true, floor352, EncoderMode.VAAPI, FloorEncoder.X264, 0));
             if (hardware) {
@@ -219,6 +219,16 @@ final class FloorSpeedPlans {
         int last = rungs.size() - 1;
         if (last > 0 && rungs.get(last).isFloor() && FLOOR_HEIGHT < rungs.get(0).height()) {
             rungs.set(last, new Rung(FLOOR_ID, FLOOR_HEIGHT, Rung.FLOOR_VIDEO_BITRATE, false));
+        }
+        return rungs;
+    }
+
+    /** Today's ladder before the 352p floor: a 352p floor goes back to the 240p one at the same bitrate. */
+    static List<Rung> withFloor240(List<Rung> ladder) {
+        List<Rung> rungs = new ArrayList<>(ladder);
+        int last = rungs.size() - 1;
+        if (last > 0 && FLOOR_ID.equals(rungs.get(last).id())) {
+            rungs.set(last, new Rung(Ladder.Q_240, 240, Rung.FLOOR_VIDEO_BITRATE, false));
         }
         return rungs;
     }

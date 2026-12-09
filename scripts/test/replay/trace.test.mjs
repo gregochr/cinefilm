@@ -8,7 +8,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
-  CAUTIOUS_FACTOR, RECORD_PATH, SPELLS, WIRE, BUNDLED_LADDER, LADDERS, STAND_IN_ORIGINAL_KBPS, buildTrace, clockOf, loadRecord, rowsByMinute, spellAverage, traces,
+  CAUTIOUS_FACTOR, JITTER_SEED, RECORD_PATH, SPELLS, WIRE, BUNDLED_LADDER, LADDERS, STAND_IN_ORIGINAL_KBPS, buildTrace, clockOf, jitterTrace, loadRecord, rowsByMinute, spellAverage, traces,
 } from '../../replay/trace.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -259,8 +259,9 @@ describe('the ladders a record may have been played on', () => {
     });
 
     test('the floor rung of the ladder is built from Rung.FLOOR_VIDEO_BITRATE, which code 6 is read from', () => {
+      assert.match(ladder, /FLOOR_352 = new Level\(Q_352, 352, Rung\.FLOOR_VIDEO_BITRATE\)/);
       assert.match(ladder, /FLOOR_240 = new Level\(Q_240, 240, Rung\.FLOOR_VIDEO_BITRATE\)/);
-      assert.match(ladder, /List<Level> LOWER = List\.of\(TOP_720, TOP_480, TOP_360, FLOOR_240\)/);
+      assert.match(ladder, /List<Level> LOWER = List\.of\(TOP_720, TOP_480, TOP_360, FLOOR_352, FLOOR_240\)/);
     });
 
     test('code 6 is the floor, with the floor\'s own audio', () => {
@@ -313,5 +314,64 @@ describe('the ladders a record may have been played on', () => {
       assert.throws(() => buildTrace(recordOf([[0, 1000, 1, 30000, 30000]]), { originalKbps: null }), { message });
       assert.throws(() => buildTrace(recordOf([[0, 0, 4, 60000, 0]])), { message });
     });
+  });
+});
+
+describe('jitterTrace', () => {
+  test('the seed is a fixed constant, and the same seed gives the same sequence', () => {
+    assert.equal(JITTER_SEED, 20261208);
+    const first = jitterTrace({ kbps: 3000, spread: 0.5, minutes: 6 });
+    assert.deepEqual(first, [3128, 3186, 3846, 3526, 2729, 1818]);
+    assert.deepEqual(jitterTrace({ kbps: 3000, spread: 0.5, minutes: 6 }), first);
+    assert.deepEqual(jitterTrace({ kbps: 3000, spread: 0.5, minutes: 6, seed: JITTER_SEED }), first);
+  });
+
+  test('another seed gives another sequence, and a longer trace begins with the shorter one', () => {
+    assert.deepEqual(jitterTrace({ kbps: 3000, spread: 0.5, minutes: 6, seed: 1 }), [3381, 1508, 3082, 4443, 4405, 2343]);
+    assert.deepEqual(jitterTrace({ kbps: 3000, spread: 0.5, minutes: 10 }).slice(0, 6), jitterTrace({ kbps: 3000, spread: 0.5, minutes: 6 }));
+  });
+
+  test('there is one whole figure a minute', () => {
+    for (const minutes of [1, 2, 400]) {
+      const trace = jitterTrace({ kbps: 3000, spread: 0.5, minutes });
+      assert.equal(trace.length, minutes);
+      assert.ok(trace.every(Number.isInteger));
+    }
+  });
+
+  test('every rate is from kbps x (1 - spread) to kbps x (1 + spread), and the draws reach both ends', () => {
+    const trace = jitterTrace({ kbps: 3000, spread: 0.5, minutes: 100000 });
+    assert.equal(Math.min(...trace), 1500);
+    assert.equal(Math.max(...trace), 4500);
+    const narrow = jitterTrace({ kbps: 1000, spread: 0.1, minutes: 20000 });
+    assert.equal(Math.min(...narrow), 900);
+    assert.equal(Math.max(...narrow), 1100);
+  });
+
+  test('the draws are even: each tenth of the range holds about a tenth of them', () => {
+    const trace = jitterTrace({ kbps: 3000, spread: 0.5, minutes: 100000 });
+    for (let tenth = 0; tenth < 10; tenth += 1) {
+      const inTenth = trace.filter((v) => v >= 1500 + tenth * 300 && v < 1800 + tenth * 300 + (tenth === 9 ? 1 : 0)).length;
+      assert.ok(inTenth > 9500 && inTenth < 10500, `${tenth}: ${inTenth}`);
+    }
+  });
+
+  test('a spread of 0 is the rate itself', () => {
+    assert.deepEqual(jitterTrace({ kbps: 100, spread: 0, minutes: 3 }), [100, 100, 100]);
+  });
+
+  test('a rate under 1, a fractional rate, a spread outside 0 to under 1 and no minutes are refused', () => {
+    const base = { kbps: 3000, spread: 0.5, minutes: 3 };
+    const rate = { message: 'the jitter rate must be a whole number of kbit/s, 1 or more' };
+    assert.throws(() => jitterTrace({ ...base, kbps: 0 }), rate);
+    assert.throws(() => jitterTrace({ ...base, kbps: 1.5 }), rate);
+    assert.equal(jitterTrace({ ...base, kbps: 1, spread: 0 })[0], 1);
+    for (const spread of [-0.01, 1, 1.5, Number.NaN, undefined]) {
+      assert.throws(() => jitterTrace({ ...base, spread }), { message: 'the jitter spread must be from 0 to under 1' }, String(spread));
+    }
+    assert.equal(jitterTrace({ ...base, spread: 0.99 }).length, 3);
+    for (const minutes of [0, -1, 1.5]) {
+      assert.throws(() => jitterTrace({ ...base, minutes }), { message: 'the jitter trace needs a whole number of minutes, 1 or more' });
+    }
   });
 });

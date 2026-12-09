@@ -224,6 +224,12 @@ export function createBankRequests({
     return wait(request, reply);
   }
 
+  // Where `restartAt` goes: `chosen`, never above the front's own rung (a rise is the bank's, once a minute).
+  function restartRung(chosen) {
+    const own = ownRung ?? front.chosenRung();
+    return levelOfRung(chosen) > levelOfRung(own) ? own : chosen;
+  }
+
   return {
     setMode(next) {
       if (next === mode) return;
@@ -246,6 +252,23 @@ export function createBankRequests({
       if (ownRung !== null) ownRung = rung;
       else front.setRung(rung);
     },
+    /**
+     * The front goes to `sn` at `chosen` (the gear's abandon with the bank on, gearing-plan.md decision 8), or at the
+     * front's own rung when that is lower: a rung-boundary gap ends (its kept rung is replaced) and the front is
+     * started once. A request waiting on `sn` is kept by the front (one new server request); the gap's need of 0
+     * stays until the start is made, then is restored. The caller passes the first segment not held (`sn` itself
+     * when it is not), and must not call this while hls.js waits on a boundary copy: `front.start` drops it.
+     */
+    restartAt(sn, chosen) {
+      const inGap = gap;
+      const rung = restartRung(chosen);
+      gap = false;
+      gapHighest = -1;
+      ownRung = null;
+      front.start({ seq: sn, rung });
+      if (inGap) frontUpdate(lastUpdate);
+    },
+    restartRung,
     /** The rung `setRung` last chose: the kept one during a boundary fetch, else the front's own. */
     chosenRung: () => ownRung ?? front.chosenRung(),
 

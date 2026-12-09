@@ -4,6 +4,7 @@ import { chooseCurve } from './bufferCurve.js';
 import { CURVE_EVERY_MS, FILL_MARGIN_S, RECONNECT_MS, startHlsJs } from './hlsjsEngine.js';
 import { HEALTHY_MS } from './stepGate.js';
 import { parseStep } from './curveStep.js';
+import { networkGeneration } from './throughput.js';
 
 // The real bank wired by the engine over a fake hls.js, server and inner loader; the modules are wrapped only to
 // capture what the engine builds.
@@ -13,6 +14,7 @@ const made = vi.hoisted(() => ({
   stores: [],
   links: [],
   gates: [],
+  supplies: [],
   recording: (key, list) => async (original) => {
     const real = await original();
     return {
@@ -48,6 +50,19 @@ vi.mock('./linkWindow.js', async (original) => {
       const built = real.createLinkWindow(options);
       vi.spyOn(built, 'add');
       made.links.push(built);
+      return built;
+    },
+  };
+});
+// The link supply estimate: the real one, its `record` watched and the options the engine built it with kept.
+vi.mock('./linkSupply.js', async (original) => {
+  const real = await original();
+  return {
+    ...real,
+    createLinkSupply: (options) => {
+      const built = real.createLinkSupply(options);
+      vi.spyOn(built, 'record');
+      made.supplies.push({ options, built });
       return built;
     },
   };
@@ -187,6 +202,7 @@ beforeEach(() => {
   made.stores.length = 0;
   made.links.length = 0;
   made.gates.length = 0;
+  made.supplies.length = 0;
   chooseCurve.mockReset();
   chooseCurve.mockReturnValue(NEEDED);
 });
@@ -227,6 +243,7 @@ function world({
   extraLevels = [],
   fillMarginS,
   now,
+  levelRule,
 } = {}) {
   const video = document.createElement('video');
   const state = { time: 0, ranges: [] };
@@ -272,6 +289,7 @@ function world({
     clock: () => Date.now(),
     ...(now ? { now } : {}), // the engine's own default otherwise
     fillMarginS, // undefined: the engine's default
+    ...(levelRule ? { levelRule } : {}), // undefined: the engine's default
   });
   engines.push(engine);
   const hls = FakeHls.last;
@@ -479,6 +497,16 @@ describe('arming', () => {
 });
 
 describe('turning on', () => {
+  it('does not turn on under the gear without its need (G4b: R at r*; no usable estimate, none): armed, with every other condition met', async () => {
+    const env = world({ levelRule: 'gear' });
+    await turnedOn(env);
+
+    expect(env.handlers.onCurve.mock.lastCall[0].bankState).toBe('armed');
+    expect(segmentCalls(env)).toEqual([]);
+    expect(env.levelWrites()).toEqual([]); // the bank's manual level (`loadLevel:2` in the test below) is never written
+    expect(env.handlers.onBankBypass).not.toHaveBeenCalled();
+  });
+
   it('turns on with every condition met: the front fetches the first film not held at hls.js’s rung', async () => {
     const env = world();
     await turnedOn(env);
@@ -1163,6 +1191,47 @@ describe('the front never fetches film the store holds', () => {
     await answerSegment(env.server.calls.at(-1)); // 10
     await answerSegment(env.server.calls.at(-1)); // 11
     expect(asked(env)).toEqual([10, 11, 15]); // 12 to 14 are held
+  });
+});
+
+describe('the link supply fed by the bank front (gearing G1b)', () => {
+  const supplyOf = () => made.supplies.at(-1);
+
+  it("hears the front's attempt, stamped with the network generation it began on", async () => {
+    window.dispatchEvent(new Event('offline')); // a generation that is not the default 0
+    const env = world();
+    await turnedOn(env);
+    expect(networkGeneration()).toBeGreaterThan(0);
+    const before = supplyOf().built.record.mock.calls.length;
+    await answerSegment(env.server.calls.at(-1), 2000, 300);
+    const reports = supplyOf()
+      .built.record.mock.calls.slice(before)
+      .map((c) => c[0]);
+    expect(reports[0]).toMatchObject({
+      cause: 'completed',
+      bytes: 2000,
+      generation: networkGeneration(),
+    });
+  });
+
+  it("reads the current front's fetch in flight", async () => {
+    const env = world();
+    await turnedOn(env);
+    expect(env.front().inFlight()).toHaveLength(1);
+    expect(supplyOf().options.inFlight()).toEqual(expect.arrayContaining(env.front().inFlight()));
+  });
+
+  it('reads the fetch of a front still finishing after its episode closed', async () => {
+    const env = world();
+    await turnedOn(env);
+    const old = env.front();
+    request(env, 10);
+    await flush();
+    env.seekTo(500); // released: the old front finishes the fetch in flight
+    expect(old.inFlight()).toHaveLength(1);
+    expect(supplyOf().options.inFlight()).toEqual(expect.arrayContaining(old.inFlight()));
+    await answerSegment(env.server.calls.at(-1), 700, 40);
+    expect(supplyOf().options.inFlight()).toEqual([]);
   });
 });
 

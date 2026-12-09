@@ -8,7 +8,7 @@ import java.util.Locale;
  * {@link EncoderMode#SOFTWARE} the floor is always libx264, so the setting means nothing there.
  */
 public enum FloorEncoder {
-    /** {@code libx264}: slower, but a better picture at the floor's bitrate. */
+    /** {@code libx264}: an opt-in; a better picture at the floor's bitrate, but too slow to be the default. */
     X264,
     /** {@code h264_vaapi}, like every other transcoded rung. */
     VAAPI;
