@@ -101,6 +101,7 @@ class SpeechMapJobTest {
         int pollsBeforeEnd;
         boolean ignoresTerm;
         Duration exitsAfterTerm = Duration.ZERO;
+        Duration extraOnFirstPoll = Duration.ZERO;
         boolean interrupts;
         int exit;
         String out = MAP;
@@ -127,7 +128,8 @@ class SpeechMapJobTest {
                 return true;
             }
             pollsBeforeEnd = Math.max(0, pollsBeforeEnd - 1);
-            now = now.plus(limit);
+            now = now.plus(limit).plus(extraOnFirstPoll);
+            extraOnFirstPoll = Duration.ZERO;
             return false;
         }
 
@@ -414,39 +416,46 @@ class SpeechMapJobTest {
         assertThat(started).containsExactly(command("Heat.mkv"), command("Heat.mkv"));
     }
 
-    /** Runs a child that never ends, polled every hour, with the given limit; returns the child. */
-    private FakeChild neverEndingUnder(Duration limit) {
-        SpeechMapJob hourly = new SpeechMapJob(maps, files, root, guard, command -> children.get(0), clock, "/py",
-            "/speech_map.py", "/models/tiny", Duration.ofHours(1), limit, Duration.ofSeconds(10));
+    /** Runs the real job on a child that never ends; its first 5 s poll takes the given extra time. */
+    private FakeChild neverEndingWithFirstPollTaking(Duration extra) {
         due(HEAT);
         FakeChild forever = child();
         forever.pollsBeforeEnd = Integer.MAX_VALUE;
-        hourly.run();
+        forever.extraOnFirstPoll = extra;
+        SpeechMapJob real = new SpeechMapJob(maps, files, root, guard, command -> forever, clock, "/py", "/s", "/m");
+        real.run();
         return forever;
     }
 
-    @Test
-    void aChildIsNotStoppedBeforeTheLimitHasPassed() {
-        FakeChild child = neverEndingUnder(Duration.ofHours(3).plusMillis(1));
+    private static final int POLLS_IN_THREE_HOURS = 3 * 3600 / 5;
 
-        assertThat(child.waits).containsExactly(Duration.ofHours(1), Duration.ofHours(1), Duration.ofHours(1),
-            Duration.ofHours(1), Duration.ofSeconds(10));
+    @Test
+    void theRealJobDoesNotStopAChildOneMillisecondBeforeThreeHours() {
+        FakeChild child = neverEndingWithFirstPollTaking(Duration.ofMillis(-1));
+
+        assertThat(child.waits).hasSize(POLLS_IN_THREE_HOURS + 1 + 1);
+        assertThat(child.waits.get(POLLS_IN_THREE_HOURS)).isEqualTo(Duration.ofSeconds(5));
+        assertThat(child.waits.get(POLLS_IN_THREE_HOURS + 1)).isEqualTo(Duration.ofSeconds(10));
+        assertThat(child.destroyed).isTrue();
     }
 
     @Test
-    void aChildIsStoppedAtExactlyTheLimit() {
-        FakeChild child = neverEndingUnder(Duration.ofHours(3));
+    void theRealJobStopsAChildAtExactlyThreeHours() {
+        FakeChild child = neverEndingWithFirstPollTaking(Duration.ZERO);
 
-        assertThat(child.waits).containsExactly(Duration.ofHours(1), Duration.ofHours(1), Duration.ofHours(1),
-            Duration.ofSeconds(10));
+        assertThat(child.waits).hasSize(POLLS_IN_THREE_HOURS + 1);
+        assertThat(child.waits.get(POLLS_IN_THREE_HOURS)).isEqualTo(Duration.ofSeconds(10));
+        assertThat(child.destroyed).isTrue();
+        assertThat(messages()).containsExactly(
+            "Could not make the speech map of file 7: the map maker ran longer than 3 hours and was stopped");
     }
 
     @Test
-    void aChildIsStoppedAtTheFirstCheckAfterTheLimit() {
-        FakeChild child = neverEndingUnder(Duration.ofHours(3).minusMillis(1));
+    void theRealJobStopsAChildOneMillisecondAfterThreeHours() {
+        FakeChild child = neverEndingWithFirstPollTaking(Duration.ofMillis(1));
 
-        assertThat(child.waits).containsExactly(Duration.ofHours(1), Duration.ofHours(1), Duration.ofHours(1),
-            Duration.ofSeconds(10));
+        assertThat(child.waits).hasSize(POLLS_IN_THREE_HOURS + 1);
+        assertThat(child.waits.get(POLLS_IN_THREE_HOURS)).isEqualTo(Duration.ofSeconds(10));
     }
 
     private FakeChild busyChildThatEndsAfterTerm(Duration exitsAfter) {
