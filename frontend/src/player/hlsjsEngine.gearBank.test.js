@@ -876,6 +876,34 @@ describe('the abandon with the bank on', () => {
     });
   });
 
+  describe('the age of the front’s fetch', () => {
+    // The film in hand falls to 100 s, the front's fetch of 118 lands and it starts 119 at 360p; the link then goes slow.
+    async function slowAfter(ageS) {
+      const env = world();
+      await turnedOn(env);
+      const { restart } = await spied(env);
+      env.state.ranges = [[0, 100]];
+      env.store().dropAfter(100);
+      await vi.advanceTimersByTimeAsync(4500);
+      await answer(
+        env.server.calls.findLast((c) => !c.responded && !c.aborted),
+        new Uint8Array(100),
+      );
+      await vi.advanceTimersByTimeAsync(ageS * 1000); // 119 is this old
+      env.feed(20, 120, { stay: true });
+      env.setTime(10);
+      return restart;
+    }
+
+    it('is not abandoned under 4 s old, however slow the link', async () => {
+      expect(await slowAfter(1)).not.toHaveBeenCalled();
+    });
+
+    it('is abandoned at 4 s or more', async () => {
+      expect(await slowAfter(4.5)).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('the front’s own progress', () => {
     // The front's fetch of 118 at 360p is 351,000 bytes (2,808 kbit) and 85 s of film are in hand: its bytes so far, and
     // the time since its first byte, tell a fetch that is nearly done from one that has stalled.
