@@ -203,7 +203,8 @@ public class ForcedResolver {
             sides.add(new DownloadSide(d.getId(), assessment));
         }
         boolean embedded = hasEmbeddedForced(edition);
-        Decision decision = ForcedChoice.decide(new ForcedChoice.Input(fileSide, sides, embedded));
+        Decision decision = ForcedChoice.decide(new ForcedChoice.Input(fileSide, sides, embedded,
+            Downloads.isNotNeeded(edition)));
         Map<Long, String> reasons = reasons(edition, found, filePick, decision);
         Long fileReferenceFileId = fileCheck == null ? null : referenceById.get(fileRow.getReferenceId()).getOsFileId();
         return new Resolution(edition, partIds, filePick, fileVersion, fileAssessment, fileCheck, fileReferenceFileId,
@@ -260,7 +261,7 @@ public class ForcedResolver {
                 String reason = decision.downloadReasons().get(s.getId());
                 reasons.put(s.getId(), reason != null ? reason
                     : s.getPresence() != Presence.PRESENT ? "Not used: the download is missing"
-                    : Downloads.isNotNeeded(edition) ? "Not used: you marked this film as not needing forced subtitles"
+                    : Downloads.isNotNeeded(edition) ? ForcedChoice.NOT_NEEDED_REASON
                     : !Downloads.madeFor(edition, s) ? "Not used: it was made for another edition"
                     : "Not used: it was fetched for another IMDb id");
             } else if (slotIds.contains(s.getId())) {

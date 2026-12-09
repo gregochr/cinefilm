@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.film.Film;
+import gregochr.cinefilm.film.ForcedNeedChoice;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -33,6 +34,18 @@ class ForcedSubtitleApiTest extends SubtitleTestBase {
             .andExpect(jsonPath("$.editions[0].forcedSubtitle.source").value("SIDECAR"))
             .andExpect(jsonPath("$.editions[0].forcedSubtitle.ownerVerified").value(false))
             .andExpect(jsonPath("$.editions[0].forcedSubtitle.version").isNumber());
+    }
+
+    @Test
+    void theFilmDetailOffersNoForcedSubtitleWhenTheOwnerMarkedTheFilmNotNeeded() throws Exception {
+        Film taken = filmWithParts("Taken", 1, 90);
+        sidecar("Taken.en.forced.srt", fileId(taken, 1), false);
+        taken.setForcedNeedOwner(ForcedNeedChoice.NOT_NEEDED);
+        films.saveAndFlush(taken);
+
+        mvc.perform(get("/api/films/{id}", taken.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.editions[0].forcedSubtitle").value((Object) null));
     }
 
     @Test

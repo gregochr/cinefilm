@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.film.FilmDtos.ForcedSubtitleDto;
 import gregochr.cinefilm.film.Film;
+import gregochr.cinefilm.film.ForcedNeedChoice;
 import gregochr.cinefilm.film.Presence;
 import gregochr.cinefilm.opensubtitles.OpenSubtitlesReference;
 import gregochr.cinefilm.subtitle.ForcedChoice.Source;
@@ -349,5 +350,22 @@ class ForcedResolverTest extends ForcedDownloadTestBase {
         assertThat(both.get(edition(towers).getId()).reasons()).hasSize(1);
         assertThat(both.get(edition(taken).getId()).decision().step()).isEqualTo(Step.UNCHECKED_FILE);
         assertThat(both.get(edition(towers).getId()).decision().step()).isEqualTo(Step.UNCHECKED_DOWNLOAD);
+    }
+
+    @Test
+    void aFilmTheOwnerMarkedNotNeededServesNothingEvenWithAPresentOwnerFile() {
+        Film film = film();
+        SubtitleSidecar owner = sidecar("Taken.en.forced.srt", fileId(film, 1), false);
+        film.setForcedNeedOwner(ForcedNeedChoice.NOT_NEEDED);
+        films.saveAndFlush(film);
+
+        Resolution resolution = resolve(film);
+
+        assertThat(resolution.decision().step()).isEqualTo(Step.OWNER_NOT_NEEDED);
+        assertThat(resolution.decision().source()).isEqualTo(Source.NONE);
+        assertThat(resolution.reasons().get(owner.getId()))
+            .isEqualTo("Not used: you marked this film as not needing forced subtitles");
+        assertThat(forced.forEditions(film.getEditions())).doesNotContainKey(edition(film).getId());
+        assertThat(forced.playableEditionIds(film.getEditions())).isEmpty();
     }
 }
