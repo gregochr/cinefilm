@@ -19,6 +19,10 @@ a checklist of every requirement the reviews found. Those PRs get their detailed
 that design, only after G0 passes ("R2 design and review" in the order below): on the train the re-bank may fire
 rarely, and G0 is there to find that out before the engine is designed.
 
+> **Status: parked (owner, 2026-12-09)**, with the gear it runs under: the gearing proof failed its journey line, so
+> the gear is not the default (`gearing-plan.md`, "Status", which says what would unpark it). R1 (#458, #459) is merged
+> and stays in the code, unused; G0 and everything after it wait for the gear. `'caps'` keeps today's re-bank.
+
 ## Why
 
 - **The rung on screen lags the decision by the film in hand.** On the second logged journey 240p played from a full
@@ -343,6 +347,8 @@ simulations' first fragments wait for the stretch's end (decision 2).
 
 ## Order
 
+Parked (see "Status"): G0 and the steps after it wait for the gear to be unparked.
+
 A PR may be built beside another only when they share no file (`CLAUDE.md` step 7).
 1. **R1** after G2b and G3 merge (G2a2 is merged, #449): it edits `gear.js`, which G2b also edits, and `gearMix.js`,
    which G3 adds. **Before R1 is branched,** the planner checks every open gearing PR's file list for `gear.js` and
@@ -635,7 +641,7 @@ lines when they add at most 200; 4: above 480p only if the `jitter:6000:0.3` hot
    deep 480p buffer into 720p on screen sooner (example C), at the cost of the 480p bytes (about 38 MB there) and a
    226 s reserve. **Recommended: yes, provided the `jitter:6000:0.3` hotel replay shows at least one taken above-480p
    re-bank and passes every line; otherwise c\* capped at 480p.**
-5. **What G0 figure is enough to go on to "R2 design and review"?** This is the question that matters now. On the
+5. **What G0 figure is enough to go on to "R2 design and review"?** It matters again when the gear is unparked. On the
    train the re-bank may fire rarely: hls.js is full there only after the plan has been 480p alone long enough to fill
    480 s, and the gear settles a train mix at about 250–300 s. G0 runs R1's decision offline over the gearing proof's
    three journeys and adds up the low seconds it would have replaced, end-of-film re-banks apart; the figure is read

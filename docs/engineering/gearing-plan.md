@@ -5,6 +5,25 @@ code red for play back". The owner's idea, approved as stage 1: integrate the li
 best steady rate it can pay for (the pinch), and gear between the two rungs either side of it. No profile, no mode,
 nothing for the viewer to pick: one rule set, driven by the link.
 
+
+> **Status: parked after the proof (owner, 2026-12-09). The flip (G4c) is not made; `'caps'` stays the default.**
+> Every PR but the flip (G1a–G4b, G5a–G5c) is merged; they stay in the code, unused unless `levelRule: 'gear'` is passed. The short runs of the proof:
+> no stalls in any run, but on a logged journey's 31-minute slice the gear showed the 352p floor for 908 s against
+> the baseline's 840 s, and switched 11 times against 6, failing the journey line (more time on the floor and more switches); the 480p
+> share, reported only, fell from 917 s to 104 s.
+> At home it held the top rung throughout (the baseline stepped down once); the hotel run is void (an accidental media
+> key paused the replay's browser). The loss is the design's own caution, not a coding slip: away from the known
+> stretches the supply ahead is one flat, cautious figure, whose Long window of active time reaches back past old slow
+> minutes once the bank is full; every candidate is judged over the long horizon T on it, and on the front need of the
+> plan already in force, which keeps a higher rung from passing a long stretch. The baseline judges only 60 s ahead
+> and rides the full bank. The long journey runs were not made.
+>
+> **What would unpark it: the speed map (stage 2).** A check of the logged journeys with positions, each predicted
+> from the others by speed by place, did no better than one flat figure (typical error about 2–4×, the thin minutes
+> mostly missed): away from the known stretches, the link varied more with the day than with the place. The check is
+> rerun after each journey imported; when the map beats the flat figure, the speed map is planned and the gear proved
+> on it. The gear-aware re-bank (`gear-rebank-plan.md`) is parked with the gear.
+
 **Replaces**, in Auto once the gear is the default: hls.js's own level choice (its ABR); the step gate
 (`stepGate.js`); both floor-hold tiers (`floorHold.js`); the champagne ceiling (`champagne.js` but `champagneBase`);
 the buffer curve's ceiling, margin, `needed` and front need (`bufferCurve.js` but `mergeStretches`); the bank's fill
@@ -18,7 +37,7 @@ margin.
   (`hlsjsEngine.js:476`), measures "full" by hls.js's buffer, and raises a floor for hls.js's ABR to obey; under the
   gear it would meet the mix and the manual level, which every review round found new interactions in. It is kept,
   not deleted: `rebank.js`, its engine code, `onRebank`, its health counters, DTO and rules, and everything it reads
-  under `'caps'`. **The gear-aware re-bank plan comes straight after this one** (see "Not in this plan").
+  under `'caps'`. The gear-aware re-bank plan was to come straight after this one; it is parked with the gear (see "Status").
 - **The speed map** (stage 2). Decision 3 leaves its seam.
 - **The floor rung** (decided: the owner said "Yes, run the floor-rung trial now"; under way separately). The gear
   treats the floor as "the lowest rung" by position, whatever its height.
@@ -369,8 +388,8 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
 ## The seam and the flip
 
 An internal engine option, `levelRule: 'caps' | 'gear'`, **default `'caps'`** until G4c; no caller, setting, URL or
-stored value can set it (owner: decided). The proof runs on a branch whose only change is the default. G4c flips it
-after the proof and the owner's yes, and adds the older plans' "replaced by" lines.
+stored value can set it (owner: decided). The proof runs on a branch whose only change is the default. G4c was to flip it
+after the proof and the owner's yes (not made: parked, see "Status"), and adds the older plans' "replaced by" lines.
 
 **What is deleted, and when.** The re-bank runs only under `'caps'`, and there it reads nearly every part of today's
 rules: the floor-hold tiers (`tierEngaged`, `hlsjsEngine.js:358, 449-456, 507`), the curve (`curveSafe` through
@@ -383,7 +402,7 @@ gear-aware re-bank plan, once its re-bank replaces the old one.
 ## Pull requests (aimed at 1,200 changed lines, code × 3.5–4)
 
 Order: G1a → G1b; G2a1 → G2a2 → G2b; G3 after G2a1 (it tests on the real simulator); G4a1 after G1a, G2a2 and G3;
-G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
+G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c (not made: parked, see "Status").
 
 1. **G1a, the estimate** (`linkSupply.js`; hls.js loader attempts; in-flight read). ~170: **595–680**. Tests: γ 3.6
    not 9.3; means with zeros; idle not evidence; a timeout split; an abandon recorded; seek-abort, held answer,
@@ -478,7 +497,7 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
     by `curveOffsetMs` (`useStream.js:326-328, 370`) and cannot. `parseStep` (`curveStep.js:24-43`) keeps only the
     step's own fields, so `rigMs` is attached after the parse and kept by `parseCall` and `readSteps`. Tests: a step's
     `rigMs` is the stand-in's clock at the binding call, and it survives the parse, the write and the read back.
-13. **G4c, the flip** and the "replaced by" lines. **100–200**, after the proof and the owner's yes.
+13. **G4c, the flip** and the "replaced by" lines. **100–200**, after the proof and the owner's yes. Not made: parked (see "Status").
 
 **Adversarial review against hls.js 1.7.4** (G4a1, G4a2, G4b; the reviewer gets `node_modules/hls.js/src`): the level
 written between fragments, mid-fragment with a held playlist, and to an unvisited one; no ABR under a manual level;
@@ -538,7 +557,8 @@ waits.
   bound. Any stall in the proof's replays blocks the flip.
 - **The place answer now changes quality**, per operator.
 - **An unrecognised train** is a hotel link, 720p possible; K still grows with its slumps.
-- **No re-bank under the gear** until the next plan: a 240p patch stays until it plays. The proof measures how much.
+- **No re-bank under the gear**: the gear-aware re-bank plan is parked with it (see "Status"); a 240p patch stays
+  until it plays. The proof measures how much.
 - **Today's rules stay in the code** after the flip, reachable only from tests, until the gear-aware re-bank plan
   deletes them.
 - **Writing the depth back** may meet the same cut again; 600 s bounds how often.
@@ -549,7 +569,7 @@ waits.
 
 ## Not in this plan
 
-- **The gear-aware re-bank plan**, straight after this one: a re-bank that runs under the gear, and the deletion of
+- **The gear-aware re-bank plan**, parked with the gear (see "Status"): a re-bank that runs under the gear, and the deletion of
   `'caps'`, the seam, the step gate, the floor hold, the champagne ceiling but `champagneBase`, the curve's leftovers
   and the old re-bank once the new one replaces it.
 - The speed map (stage 2): a learned per-position speed shape feeding `supplyAhead`, and the Admin route speed chart.
@@ -563,7 +583,7 @@ waits.
 - **480p and below on the train**; 720p and above for home and hotel links.
 - **The floor test keeps K**, like any rung; 240p takes only the rest.
 - **The steady reserve** of about 250–300 s at a mix on the train is accepted; any stall in the proof blocks the flip.
-- **The re-bank** is kept and does not run under the gear; the gear-aware re-bank plan comes next.
+- **The re-bank** is kept and does not run under the gear; the gear-aware re-bank plan is parked with the gear (see "Status").
 - **Caution**: the mean with zeros, wait × 1.25, rate × 0.8, Now standing for the next minute when lower.
 - **The seam and the flip**: today's rules stay the default until a one-line flip after the proof.
 - **The proof**: the three logged journeys, plus the home and hotel replays.
