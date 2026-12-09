@@ -288,6 +288,9 @@ at about 800):
    retime to catch up, or already corrected, is left as it is). The offset is the row's `offset_ms` (the applied fit, or
    the owner's, as the kit's `candidate_ms` took it). A row with `drift` OFF is never measured. The switch's default is
    now `report`: it also starts the speech map job and the nightly check; nothing is rewritten until part 2.
+   *As built, part 2 (the comparisons):* a drift-corrected download is compared as served in the timing fit and the
+   forced-download check (`RateComparison.Side.driftFixed`), so a fit after the fix belongs to the corrected cues and an
+   unknown stated rate still gets a verdict; `subtitle-frame-rate-plan.md` "How two files are compared" notes the exception.
    *As built, part 2 (the fix):* `SubtitleRetimeService` applies a flag only in `auto`, when the row still plays at the
    k it was measured at (`drift_played_k`), `drift` is not OFF and the owner's timing is not on the row: the target is
    `drift_played_k` x `drift_k`, compared with and written to `retimed_by`, from the kept original, so a second run
