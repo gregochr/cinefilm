@@ -5,7 +5,7 @@ import { IN_FLIGHT_MIN_AGE_S } from './linkSupply.js';
 
 /** The net is entered when the film in hand falls under this (decision 8). */
 export const SAFETY_S = 45;
-/** The net is left when the film in hand is back at this and a plan is feasible. */
+/** The net is left when the film in hand is back at this, the estimate is usable and the search found a rung (feasible or not). */
 export const SAFETY_EXIT_S = 60;
 /** Now's gain at 360p from which the net takes the highest rung Now fills at this gain. */
 export const NOW_RICH_GAIN = 1.5;

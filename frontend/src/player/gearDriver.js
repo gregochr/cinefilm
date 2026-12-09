@@ -82,7 +82,9 @@ export function createGearDriver({
   let busy = false; // inside a write of ours (which fires LEVEL_SWITCHING at once): nothing nested writes
   let pendingWrite = false; // a write that was refused, tried again at the next step
   let capped = false; // the train cap stands (a stretch list was handed in, or the place answer)
-  let inNet = false; // the safety net: entered under SAFETY_S of film in hand, left at SAFETY_EXIT_S with a feasible plan
+  // The safety net: entered under SAFETY_S of film in hand, left at SAFETY_EXIT_S once the estimate is usable and the
+  // search found a rung, feasible or not.
+  let inNet = false;
   let planned = false; // a plan has stood with the film in hand back at SAFETY_EXIT_S since a start, a seek or a reconnect
   let lastPlan = null; // the last plan that stood: { atMs, under45AtS, slackS }; null from a start, seek or reconnect
   let safetyDrops = 0; // entries into the net from a planned state
@@ -292,7 +294,9 @@ export function createGearDriver({
     const start = frag?.stats?.loading?.start;
     if (!frag || !(start > 0)) return;
     const { stats } = frag;
-    if (stats.loaded > 0 && stats.loaded === stats.total) return; // whole: hls.js's own guard, `abr-controller.ts:265-268`
+    // hls.js's own guards (`abr-controller.ts:265-268`): a fragment that is whole, or already aborted (a seek out of the
+    // buffer aborts it with no event of ours), is left alone.
+    if (stats.aborted || (stats.loaded > 0 && stats.loaded === stats.total)) return;
     const ageS = (clock() - start) / 1000;
     const rung = rungOf(frag.level);
     const totalKbit =
