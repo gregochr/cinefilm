@@ -1012,14 +1012,14 @@ describe('filmEvents', () => {
     assert.deepEqual(filmEvents({ steps, samples }), { seeks: [21000], endMs: 26000 });
   });
 
-  test('a playhead 10 s from what the clock allows is not a seek, 10.1 s is; a paused one before it is not', () => {
+  test('a playhead 10 s from what the clock allows is not a seek, 10.1 s is; so is one made while paused', () => {
     const steps = [{ atMs: 10000, rigMs: 0 }];
     const jump = (by, more) => filmEvents({ steps, samples: [sample(0, 0, more), sample(5000, 5 + by)] }).seeks.length;
 
     assert.equal(jump(10), 0);
     assert.equal(jump(10.1), 1);
     assert.equal(jump(-10.1), 1);
-    assert.equal(jump(100, { paused: true }), 0);
+    assert.equal(jump(100, { paused: true }), 1); // a jump made while paused is a seek
   });
 
   test('a stall across a long sampling gap (the playhead stood still) is not a seek, and the spell after it is listed', () => {
@@ -1030,6 +1030,21 @@ describe('filmEvents', () => {
 
     const low = (s) => (s >= 100 && s <= 110 ? { filmAheadS: 30 } : {});
     assert.equal(safetyListing({ steps: gearRun(low), seeks })[0].atMs, 100000);
+  });
+
+  test('a 30 s pause (the playhead frozen) and the resume are not a seek', () => {
+    const steps = [{ atMs: 10000, rigMs: 0 }];
+    const samples = [sample(0, 100), sample(30000, 100, { paused: true }), sample(35000, 105)];
+
+    assert.deepEqual(filmEvents({ steps, samples }).seeks, []);
+  });
+
+  test('a step back of 0.5 s is not a seek and one of 0.6 s is', () => {
+    const steps = [{ atMs: 10000, rigMs: 0 }];
+    const back = (to) => filmEvents({ steps, samples: [sample(0, 100), sample(1000, to)] }).seeks.length;
+
+    assert.equal(back(99.5), 0);
+    assert.equal(back(99.4), 1);
   });
 
   test('knows nothing with no stamped step or no samples', () => {

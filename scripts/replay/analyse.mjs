@@ -458,7 +458,7 @@ export function filmEvents({ steps, samples }) {
     const moved = samples[i].t - samples[i - 1].t;
     const wall = (samples[i].ms - samples[i - 1].ms) / 1000;
     // Backwards, or further than the clock allows: a stall across a long gap (a playhead that stood still) is neither.
-    if (Number.isFinite(moved) && (moved < -SEEK_BACK_S || moved - wall > SEEK_JUMP_S) && !samples[i - 1].paused) {
+    if (Number.isFinite(moved) && (moved < -SEEK_BACK_S || moved - wall > SEEK_JUMP_S)) {
       seeks.push(samples[i].ms + shift);
     }
   }
