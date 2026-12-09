@@ -263,7 +263,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    - On a dead link above the lowest rung, hls.js resolves its errors by switching level, not fatally
      (`error-controller.ts:592-598`), so today's reconnect does not fire at 360p or 480p; the net's lowest-rung branch
      is what reaches it.
-   - Counted (`safetyDrops`, a count of entries) only from a planned state (a search with the estimate usable has stood with h back at 60 s since
+   - Counted (`safetyDrops`, a count of entries) only from a planned state (a search with the estimate usable has stood with h back at 60 s outside the net, or as the net is left, since
      the last start, seek, reconnect or rebuild); **every entry while planned counts**, also one soon after a network
      change that made the estimate unusable. **As a diagnostic only** (no gate, see the proof), an entry is also marked
      forced, and counted in `forcedSafety`, when **the last search made with the estimate usable** (kept through an
