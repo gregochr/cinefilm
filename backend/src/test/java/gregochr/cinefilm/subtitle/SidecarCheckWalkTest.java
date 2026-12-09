@@ -35,6 +35,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -762,6 +764,32 @@ class SidecarCheckWalkTest {
         Result result = savedResult(due, reference);
         assertThat(result.verdict()).isEqualTo(Verdict.AGREES);
         assertThat(result.bestOffsetMs()).isEqualTo(-500);
+    }
+
+    /** A download the drift fix corrected, of the given stated rate: its served cues are SERVED, as served. */
+    private static DueCheck driftFixedDue(Double statedRate, Set<Long> tried, long... fileIds) {
+        DueCheck plain = due(tried, fileIds);
+        RateComparison.Side side = new RateComparison.Side(RateComparison.Kind.DOWNLOAD, statedRate,
+            RetimeChoice.AUTO, 0.959, SrtParser.format(cues(900_000, SERVED.size())), true);
+        return new DueCheck(FILM, EDITION, IMDB, "Extended Edition", plain.candidates(), tried, "v10", false,
+            SERVED, 77L, side, cues(900_000, SERVED.size()));
+    }
+
+    @ParameterizedTest(name = "stated rate {0}")
+    @CsvSource(value = {"23.976", "NULL"}, nullValues = "NULL")
+    void aDriftCorrectedDownloadIsComparedAsServedWhateverTheRatesAndNeverCountedAsUnknownRate(Double statedRate) {
+        DueCheck due = statingNoRateFor(driftFixedDue(statedRate, Set.of(), 5011), 5011);
+        OpenSubtitlesReference reference = stored(8, 5011, SERVED);
+        storedIs(reference);
+        savingEverything();
+
+        run(due);
+
+        Result result = savedResult(due, reference);
+        assertThat(result.verdict()).isEqualTo(Verdict.AGREES);
+        assertThat(result.bestOffsetMs()).isZero();
+        assertThat(messages()).last().asString().contains("1 saved").doesNotContain("unknown rate");
+        verifyNoInteractions(filmRates);
     }
 
     @Test

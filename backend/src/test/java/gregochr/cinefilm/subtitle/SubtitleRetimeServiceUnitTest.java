@@ -1059,6 +1059,64 @@ class SubtitleRetimeServiceUnitTest {
         assertThat(row.getCuesText()).isEqualTo(SCALED);
     }
 
+    /** A row the flag corrected while one of its two rates was unknown: the stated one (true) or the film's. */
+    private void correctedWithAnUnknownRate(boolean statedUnknown) {
+        row.setTimedFps(statedUnknown ? null : 25.0);
+        correctedBy(FAST);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(statedUnknown ? 25.0 : null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void theOwnersUndoPutsACorrectedRowWithAnUnknownRateBackAtOnce(boolean statedUnknown) {
+        correctedWithAnUnknownRate(statedUnknown);
+        row.setDrift(DriftChoice.OFF);
+
+        assertThat(withDrift("auto").process(5L, RetimeMode.ON)).isEqualTo(Outcome.RESTORED);
+
+        SubtitleSidecar written = saved();
+        assertThat(written.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(written.getRetimedBy()).isNull();
+        assertThat(written.getOriginalCuesText()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void theSwitchLeavingAutoPutsACorrectedRowWithAnUnknownRateBack(boolean statedUnknown) {
+        correctedWithAnUnknownRate(statedUnknown);
+
+        assertThat(withDrift("report").process(5L, RetimeMode.ON)).isEqualTo(Outcome.RESTORED);
+
+        SubtitleSidecar written = saved();
+        assertThat(written.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(written.getRetimedBy()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aCorrectedRowWithAnUnknownRateStaysWhileTheFlagStillApplies(boolean statedUnknown) {
+        correctedWithAnUnknownRate(statedUnknown);
+
+        assertThat(withDrift("auto").process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getRetimedBy()).isEqualTo(FAST);
+        assertThat(row.getCuesText()).isEqualTo(CueScaler.scale(ORIGINAL, FAST));
+    }
+
+    @Test
+    void aRetimedRowOfUnknownRateThatNoFlagCorrectedIsStillLeftAsItIs() {
+        retimedAlready();
+        row.setTimedFps(null);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(withDrift("auto").process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getRetimedBy()).isEqualTo(K);
+    }
+
     @ParameterizedTest
     @EnumSource(value = RetimeChoice.class, names = {"OFF", "OFF_FITS"})
     void anOffOrOffFitsRowIsNeverRewrittenForDrift(RetimeChoice choice) {

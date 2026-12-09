@@ -171,8 +171,10 @@ public class SubtitleRetimeService {
         }
         Double film = rates.forEdition(edition.getId());
         Double flagged = flaggedTarget(row, film);
-        if ((film == null || row.getTimedFps() == null) && flagged == null) {
-            // A rate not known for now: a retimed row is left as it is.
+        if ((film == null || row.getTimedFps() == null) && flagged == null
+            && !(retimed && DriftRule.corrected(row))) {
+            // A rate not known for now: a retimed row is left as it is. A drift-corrected one whose flag no longer
+            // applies (the owner's Undo, the switch left auto) is not: it goes on to be put back, at k 1.
             return Outcome.UNCHANGED;
         }
         // 1 on an unknown rate: such a row is only here for its flag.

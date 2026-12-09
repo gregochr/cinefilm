@@ -66,6 +66,31 @@ class DriftRuleTest {
         assertThat(DriftRule.target(flagged)).isNotEqualTo(1.0);
     }
 
+    private static Double targetOf(double product) {
+        SubtitleSidecar flagged = row(null, RetimeChoice.AUTO);
+        flagged.setDriftPlayedK(1.0);
+        flagged.setDriftK(product);
+        return DriftRule.target(flagged);
+    }
+
+    @Test
+    void aProductWithinOneNanoOfOneSnapsToExactlyOneAndOneBeyondItDoesNot() {
+        // The snap is "the distance from 1 is under 1e-9", compared as doubles.
+        assertThat(targetOf(1 + 0.9e-9)).isEqualTo(1.0);
+        assertThat(targetOf(1 - 0.9e-9)).isEqualTo(1.0);
+        assertThat(targetOf(1 + 1.1e-9)).isEqualTo(1 + 1.1e-9);
+        assertThat(targetOf(1 - 1.1e-9)).isEqualTo(1 - 1.1e-9);
+    }
+
+    @Test
+    void aProductOfOnePlusOrMinusOneNanoSitsOnTheEdgeAsTheDoublesFallAndTheSnapIsStrict() {
+        // 1 + 1e-9 is held as 1.000000001, 1.00000008e-9 from 1: just over, so it stays. 1 - 1e-9 is held as
+        // 0.999999999, 9.9999997e-10 from 1: just under, so it snaps.
+        assertThat(targetOf(1 + 1e-9)).isEqualTo(1 + 1e-9);
+        assertThat(targetOf(1 - 1e-9)).isEqualTo(1.0);
+        assertThat(targetOf(Math.nextUp(1.0))).isEqualTo(1.0);
+    }
+
     @Test
     void aRowIsCorrectedOnlyWhenItsCuesWereScaledByExactlyTheTarget() {
         SubtitleSidecar flagged = row(null, RetimeChoice.AUTO);
