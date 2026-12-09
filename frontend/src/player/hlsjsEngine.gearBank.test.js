@@ -218,6 +218,7 @@ function request(env, sn, level) {
   env.hls.fragLoading(frag);
   const loader = new env.hls.config.fLoader(env.hls.config);
   frag.stats = loader.stats;
+  frag.loader = loader; // hls.js's `abortRequests` aborts it
   const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn(), onAbort: vi.fn() };
   loader.load(
     {
@@ -637,6 +638,15 @@ describe('the release', () => {
 // The film in hand falls to 85 s (a seek's worth of the held film is gone) and the link to 20 kbit/s, over the last 36 s:
 // a fragment of the front's at 360p has 2,808 kbit to come, over 85 - 20 s, and the lowest rung (the safety rung) is
 // cheaper to fetch. The clock stays, so a fragment already waiting keeps its age.
+// `fn` called first, then what the fake's `abortRequests` does (the loader's cancel included).
+const callThrough = (mock, fn) => {
+  const real = mock.getMockImplementation();
+  mock.mockImplementation((...args) => {
+    fn();
+    return real(...args);
+  });
+};
+
 async function collapse(env, keepS = 100) {
   env.state.ranges = [[0, Math.min(100, keepS)]];
   env.store().dropAfter(keepS);
@@ -669,7 +679,7 @@ describe('the abandon with the bank on', () => {
     env.store().dropAfter(100); // the film hls.js plays on to is gone: it asks for 25, and the front goes there at 360p
     const { calls, restart } = await spied(env);
     const asked = request(env, 25, 1);
-    asked.frag.abortRequests.mockImplementation(() => calls.push('abort'));
+    callThrough(asked.frag.abortRequests, () => calls.push('abort'));
     await flush();
     const before = env.server.calls.length;
     await collapse(env);
@@ -687,6 +697,8 @@ describe('the abandon with the bank on', () => {
     const fresh = env.server.calls.slice(before).filter((c) => c.url === segUrl('240p', 25));
     expect(fresh).toHaveLength(1);
     expect(fresh[0].aborted).toBe(false); // still on its way: nothing has landed
+    expect(asked.callbacks.onAbort).toHaveBeenCalledTimes(1); // the loader's own cancel: hls.js is aborted, not timed out
+    expect(asked.callbacks.onTimeout).not.toHaveBeenCalled();
 
     // hls.js asks again at the safety level and waits on that fetch: no bank-rung 503.
     const again = request(env, 25, 0);
@@ -718,31 +730,38 @@ describe('the abandon with the bank on', () => {
     expect(env.server.calls.filter((c) => c.url === segUrl('240p', 118))).toHaveLength(1);
   });
 
-  it('while hls.js waits on a boundary copy: no restart until it is answered', async () => {
+  it('while hls.js waits on a boundary copy: no restart and no timeout while it is in flight, its next fetch at the safety rung once it lands', async () => {
     const env = world();
-    await turnedOn(env);
-    env.state.ranges = [[0, 100]];
-    env.store().dropAfter(100);
-    const { restart } = await spied(env);
-    const front = env.front();
-    const fetching = vi.spyOn(front, 'fetching').mockReturnValue(null);
-    vi.spyOn(front, 'boundaryFetching').mockReturnValue({ seq: 25, rung: '360p' });
-    const asked = request(env, 25, 1);
+    await turnedOn(env); // 0 to 117 held at 480p, the front fetching 118 at 360p
+    await answer(env.server.calls.at(-1), new Uint8Array(100)); // it lands: 117's copy at 360p falls due
     await flush();
-    await collapse(env);
+    const copy = env.server.calls.at(-1);
+    expect(copy.url).toBe(segUrl('360p', 117));
+    env.setTime(440); // 32 s in hand
+    const { restart } = await spied(env);
+    const asked = request(env, 117, 1); // hls.js at 360p asks for 117, held at 480p: it waits on the boundary copy
+    vi.setSystemTime(Date.now() + 5000);
+    env.feed(20, 120, { stay: true });
 
-    await secondsOf(env, 8);
+    await secondsOf(env, 4);
 
+    expect(env.front().boundaryFetching()).toEqual({ seq: 117, rung: '360p' });
     expect(restart).not.toHaveBeenCalled();
     expect(asked.frag.abortRequests).not.toHaveBeenCalled();
+    expect(asked.callbacks.onTimeout).not.toHaveBeenCalled();
+    expect(asked.callbacks.onAbort).not.toHaveBeenCalled();
 
-    front.boundaryFetching.mockReturnValue(null); // the copy is answered
-    fetching.mockRestore();
-    await secondsOf(env, 1);
-    expect(restart).toHaveBeenCalledTimes(1);
+    await answer(copy, new Uint8Array(100)); // the copy is answered: hls.js's wait ends with it
+    expect(asked.callbacks.onSuccess).toHaveBeenCalledTimes(1);
+    await secondsOf(env, 6);
+
+    // The abandon was held back, not lost: the front's rung was set meanwhile, so its next fetch is already at the
+    // safety rung and there is nothing to restart.
+    expect(restart).not.toHaveBeenCalled();
+    expect(env.server.calls.filter((c) => c.url === segUrl('240p', 119))).toHaveLength(1);
   });
 
-  it('during a rung-boundary gap a held segment is not fetched again: hls.js is answered from the held copy, the front goes on after the run at the safety rung', async () => {
+  it('in a rung-boundary gap there is no abandon: the front’s rung is set for its next fetch and hls.js’s wait is left alone', async () => {
     const env = world();
     await turnedOn(env); // 0 to 117 held at 480p
     env.store().putSegment({
@@ -753,28 +772,24 @@ describe('the abandon with the bank on', () => {
       bytes: new ArrayBuffer(10),
       timings: { start: 0, first: 1, end: 2 },
     });
-    const { calls, restart } = await spied(env);
+    const { restart } = await spied(env);
     const asked = request(env, 24, 1); // 24 is held at 480p and 25 at 360p: a gap of one, fetched at 360p
-    asked.frag.abortRequests.mockImplementation(() => calls.push('abort'));
     await flush();
-    const gapFetch = env.server.calls.filter((c) => c.url === segUrl('360p', 24));
-    expect(gapFetch).toHaveLength(1);
+    expect(env.server.calls.filter((c) => c.url === segUrl('360p', 24))).toHaveLength(1);
 
     await collapse(env, 104);
     await secondsOf(env, 6);
 
-    expect(restart).toHaveBeenCalledTimes(1);
-    expect(restart).toHaveBeenCalledWith(26, '240p'); // after the held run, not 24 again
-    expect(calls).toEqual(['restart', 'abort', 'event']);
-    expect(env.hls.loadLevel).toBe(2); // the held copy's rung: 480p
-    expect(env.server.calls.filter((c) => c.url === segUrl('240p', 24))).toHaveLength(0);
-    expect(env.server.calls.filter((c) => c.url === segUrl('360p', 24))).toHaveLength(1);
-    expect(env.server.calls.filter((c) => c.url === segUrl('240p', 26))).toHaveLength(1);
-
-    const again = request(env, 24, env.hls.loadLevel);
-    await flush();
-    expect(again.callbacks.onSuccess).toHaveBeenCalledTimes(1); // answered from the held copy
-    expect(again.callbacks.onError).not.toHaveBeenCalled();
+    expect(restart).not.toHaveBeenCalled();
+    expect(asked.frag.abortRequests).not.toHaveBeenCalled();
+    expect(env.hls.trigger).not.toHaveBeenCalledWith(
+      FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED,
+      expect.anything(),
+    );
+    expect(asked.callbacks.onTimeout).not.toHaveBeenCalled();
+    expect(asked.callbacks.onError).not.toHaveBeenCalled();
+    expect(asked.callbacks.onAbort).not.toHaveBeenCalled();
+    expect(env.requests().chosenRung()).toBe('240p'); // for its next fetch
   });
 
   describe('its guards, each on its own', () => {
@@ -809,6 +824,25 @@ describe('the abandon with the bank on', () => {
 
       expect(restart).toHaveBeenCalledTimes(1);
       expect(other.abortRequests).not.toHaveBeenCalled();
+    });
+
+    it('is not made with the bank turning off, whatever hls.js waits on: no restart, no abort, no event', async () => {
+      const env = world();
+      await turnedOn(env);
+      const { restart } = await spied(env);
+      const asked = request(env, 118, env.hls.loadLevel); // hls.js waits on the front's fetch
+      env.engine.bankStretches(null); // turning off
+      await collapse(env, 30);
+
+      await secondsOf(env, 6);
+
+      expect(restart).not.toHaveBeenCalled();
+      expect(asked.frag.abortRequests).not.toHaveBeenCalled();
+      expect(env.hls.trigger).not.toHaveBeenCalledWith(
+        FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED,
+        expect.anything(),
+      );
+      expect(env.hls.trigger).not.toHaveBeenCalled();
     });
 
     it('is not made with the bank turning off: the front’s fetch is not judged', async () => {

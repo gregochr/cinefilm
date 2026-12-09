@@ -1526,6 +1526,20 @@ describe('the bank decider: restartAt (the gear’s abandon with the bank on)', 
     expect(front.start).toHaveBeenCalledWith({ seq: 5, rung: 'r360' });
   });
 
+  it('leaves no stale gap behind: a gap that opens later ends when hls.js asks for the held film above it', async () => {
+    const { requests, front } = await boundaryGap(); // the first gap reached 3
+    requests.restartAt(5, 'r240');
+    await flush();
+
+    ask(requests, 2, 0); // a new gap at 2, behind the front and under the held 3 and 4
+    await flush();
+    expect(front.position().seq).toBe(2);
+    const held = ask(requests, 3, 0); // held film above the gap: answered, and the gap ends
+
+    expect(held.decision.action).toBe('answer');
+    expect(front.position().seq).toBe(5); // back past the held run
+  });
+
   it('is no gap afterwards: a later rung change goes straight to the front, and its need passes as it is', async () => {
     const { requests, front } = await boundaryGap();
     requests.restartAt(3, 'r240');
@@ -1555,11 +1569,13 @@ describe('the bank decider: restartAt (the gear’s abandon with the bank on)', 
   it('with no gap and no need, moves the front once and fetches nothing of its own', async () => {
     const { requests, front, server } = await setup({ seq: 4, rung: 'r480', need: 0 });
     vi.spyOn(front, 'start');
+    vi.spyOn(front, 'update');
 
     requests.restartAt(7, 'r360');
     await flush();
 
     expect(front.start).toHaveBeenCalledTimes(1);
+    expect(front.update).not.toHaveBeenCalled(); // no gap held its need at 0: nothing to restore
     expect(front.position()).toEqual({ seq: 7, rung: 'r360' });
     expect(segmentCalls(server)).toEqual([]);
   });

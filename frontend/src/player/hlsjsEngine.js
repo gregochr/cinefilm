@@ -1419,7 +1419,6 @@ export function startHlsJs({
   // front's fetch can be slow) (not a boundary copy, not a retry wait), as a fragment for the gear's abandon
   // judgement (decision 8): what hls.js waits on, or what the front fetches ahead of it. Null with none.
   const bankFlight = () => {
-    if (episode === null || phase !== 'on') return null;
     const { front } = episode;
     const sn = front.fetching();
     const [attempt] = front.inFlight();
@@ -1444,18 +1443,18 @@ export function startHlsJs({
   // asks again at that level and waits on it (no `bank-rung` 503). A fragment hls.js was answered from held film is
   // left alone, and a wait on a boundary copy is left to run: `front.start` would drop the copy and time it out.
   const abandonBank = ({ sn, level, flying }) => {
-    if (episode === null) return;
-    const { front, requests } = episode;
+    // Only with the bank on: turning off, the front finishes what it has and starts nothing.
+    if (phase !== 'on') return;
+    const { requests } = episode;
     const waitsOnBank = flying !== null && waiting.size > 0;
-    if (waitsOnBank && front.boundaryFetching()?.seq === flying.sn) return;
-    // A segment held at another rung (a rung-boundary gap's) is not fetched again: hls.js is answered from the held copy
-    // (`holdBankLevelAt` names its rung) and the front goes on at the first segment after the run, at the safety rung.
-    const held = store.getSegment(sn);
-    const at = held === null ? sn : store.nextAfterRun(held.start);
-    if (at !== null) requests.restartAt(at, rungOfLevelIndex(level));
+    // In a rung-boundary gap (`sn` held at another rung) there is no abandon, as with no playlist held: restarting the
+    // front would end hls.js's wait with a timeout, and an abort would send it on to the next segment at the held level.
+    // The front's rung is set for its next fetch by the gear's write (`bankRung`). A boundary copy is a copy of a held
+    // segment, so a wait on one is left to run the same way: `front.start` would drop it.
+    if (store.hasSegment(sn)) return;
+    requests.restartAt(sn, rungOfLevelIndex(level));
     if (!waitsOnBank || flying.sn !== sn) return;
-    if (held === null) holdBankLevelAtPlayhead();
-    else holdBankLevelAt(held.start); // the held copy's rung: hls.js asks again and is answered from it
+    holdBankLevelAtPlayhead();
     flying.abortRequests();
     hls.trigger(Events.FRAG_LOAD_EMERGENCY_ABORTED, {
       frag: flying,

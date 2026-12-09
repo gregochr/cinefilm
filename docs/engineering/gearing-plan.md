@@ -321,6 +321,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      may never have loaded 360p or 240p): **no abandon**. The front's rung is set for its next fetch (`setRung`), and
      nothing is restarted, because `front.start` would end hls.js's wait with a timeout, a counted retry and a
      backoff.
+   - In a rung-boundary gap (the segment held at another rung) there is no abandon: the front's rung is set for its next fetch, as when no playlist is held.
    - The first 20 s: `firstLevel` holds unless Now cannot fill it.
 
 9. **Home and hotel links.** The same rule, K from 90: at home the top rung plays steadily; in a hotel at about 3

@@ -110,6 +110,7 @@ export class FakeHls {
     return Object.assign(frag, {
       abortRequests: vi.fn(() => {
         frag.stats.aborted = true;
+        frag.loader?.abort(); // hls.js's `abortRequests` aborts its loader: the loader's own cancel path runs
         Promise.resolve().then(() =>
           this.emit(FakeHls.Events.ERROR, {
             type: FakeHls.ErrorTypes.NETWORK_ERROR,
