@@ -7,7 +7,7 @@ nothing for the viewer to pick: one rule set, driven by the link.
 
 
 > **Status: parked after the proof (owner, 2026-12-09). The flip (G4c) is not made; `'caps'` stays the default.**
-> G1a–G5c are merged and stay in the code, unused unless `levelRule: 'gear'` is passed. The short runs of the proof:
+> Every PR but the flip (G1a–G4b, G5a–G5c) is merged; they stay in the code, unused unless `levelRule: 'gear'` is passed. The short runs of the proof:
 > no stalls in any run, but on a logged journey's 31-minute slice the gear showed the 352p floor for 908 s against
 > the baseline's 840 s, and switched 11 times against 6, failing the journey line (more time on the floor and more switches); the 480p
 > share, reported only, fell from 917 s to 104 s.
@@ -557,7 +557,8 @@ waits.
   bound. Any stall in the proof's replays blocks the flip.
 - **The place answer now changes quality**, per operator.
 - **An unrecognised train** is a hotel link, 720p possible; K still grows with its slumps.
-- **No re-bank under the gear** until the next plan: a 240p patch stays until it plays. The proof measures how much.
+- **No re-bank under the gear**: the gear-aware re-bank plan is parked with it (see "Status"); a 240p patch stays
+  until it plays. The proof measures how much.
 - **Today's rules stay in the code** after the flip, reachable only from tests, until the gear-aware re-bank plan
   deletes them.
 - **Writing the depth back** may meet the same cut again; 600 s bounds how often.
