@@ -157,7 +157,8 @@ public final class FilmMapper {
         return new EditionDto(edition.getId(), edition.getName(), edition.getYear(), edition.getRuntimeMs(),
             edition.getNote(), edition.getCreditsMarkerMs(), state.map(PlaybackState::getPositionMs).orElse(0L),
             state.map(PlaybackState::isWatched).orElse(false), fileInfo(original), audio, subtitles,
-            qualities(edition, mode, cuts), Math.max(1, edition.partCount()), forced, full);
+            qualities(edition, mode, cuts), Math.max(1, edition.partCount()), forced, full,
+            edition.getFilm().ownerMarkedForcedNotNeeded());
     }
 
     private static FileInfo fileInfo(MediaFile original) {
