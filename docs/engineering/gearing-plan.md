@@ -253,7 +253,9 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    - **The release** writes the gear's level and cap, never `-1`.
    - The fill margin is retired.
 
-8. **The safety net.** Entered when h < `SAFETY_S` (45 s); left when h is back at 60 s and a plan is feasible.
+8. **The safety net.** Entered when h < `SAFETY_S` (45 s); left when h is back at 60 s with the estimate usable and the
+   search having found a rung, feasible or not (the net guards the film in hand, not the plan's end target; only a search
+   that found no rung at all, the depth cut with nothing usable, keeps it).
    **Not in the last `SAFETY_S` of the film.** Inside it, and only when the estimate is unusable (the first 20 s, after
    a network change), the Now branches choose; otherwise the plan's choice (decision 4) does.
    - If Now's γ at 360p is 1.5 or more: the highest candidate (480p at most on the train) Now fills at 1.5 ×;
@@ -261,36 +263,47 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    - On a dead link above the lowest rung, hls.js resolves its errors by switching level, not fatally
      (`error-controller.ts:592-598`), so today's reconnect does not fire at 360p or 480p; the net's lowest-rung branch
      is what reaches it.
-   - Counted (`safetyDrops`, a count of entries) only from a planned state; not after a start, seek, reconnect or
-     rebuild. **As a diagnostic only** (no gate, see the proof), an entry is also marked forced, and counted in
-     `forcedSafety`, when **the plan of the last step before it** predicted the lowest rung's film in hand under 45 s at
-     or before the entry's time. That prediction is judged on the lowest rung's **continuous** path, which falls 1 s a
-     second between landings and through dead time, not on M (whose test points sit just before landings, so it sees a
-     dead stretch only at the first landing after it). Each step computes the path's first crossing of 45 exactly and
-     logs it as `under45AtS` (null when never reached). Decision 4 lets the planned rung c sit up to `w_c` below M at
-     its test points, so its h can cross 45 up to `w_c` before the lowest rung's, and reaches that bound whenever c's
-     real gap between landings is longer than its estimated `w_c` (Now worse than the estimate; a dead stretch starting
-     with both rungs' fragments nearly done). So the slack is exactly that allowance: `slackS = w_c` for the last plan's
-     rung, or **for a pair the larger of w(a) and w(b)** (in practice the upper rung's). An entry is forced when it
-     comes at or after the last plan's `under45AtS − slackS`; otherwise it is avoidable.
+   - Counted (`safetyDrops`, a count of entries) only from a planned state (a search with the estimate usable has stood with h back at 60 s outside the net, or as the net is left, since
+     the last start, seek, reconnect or rebuild); **every entry while planned counts**, also one soon after a network
+     change that made the estimate unusable. **As a diagnostic only** (no gate, see the proof), an entry is also marked
+     forced, and counted in `forcedSafety`, when **the last search made with the estimate usable** (kept through an
+     unusable estimate, dropped with `planned` on a seek or reconnect) predicted the lowest rung's film in hand under
+     45 s at or before the entry's time; an entry with no such plan counts and is avoidable. That prediction is judged
+     on the lowest rung's **continuous** path, which falls 1 s a second between landings and through dead time, not on
+     M (whose test points sit just before landings, so it sees a dead stretch only at the first landing after it). Each
+     step computes the path's first crossing of 45 exactly and logs it as `under45AtS` (null when never reached).
+     Decision 4 lets the planned rung c sit up to `w_c` below M at its test points, so its h can cross 45 up to `w_c`
+     before the lowest rung's, and reaches that bound whenever c's real gap between landings is longer than its
+     estimated `w_c` (Now worse than the estimate; a dead stretch starting with both rungs' fragments nearly done). So
+     the slack is exactly that allowance: `slackS = w_c` for the last plan's rung, or **for a pair the larger of w(a)
+     and w(b)** (in practice the upper rung's). An entry is forced when it comes at or after the last plan's
+     `under45AtS − slackS`; otherwise it is avoidable. Known limit: a stale plan can mark forced an entry long after its
+     first crossing; this is diagnostic only and accepted.
 
    **The abandon.** The safety rung, in or out of the net, is the rung the net's branches (or, with a usable
    estimate, the plan, decision 4) would choose now. A fragment in flight for at least 4 s, above it, is abandoned
    when its expected remaining time exceeds h − 20 s:
 
-       max(0, min(Ŵ_now, 10) − age) + remaining bytes × 8 / rate      (see below for Ŵ_now)
+       max(0, min(Ŵ_now, 10) − age) + remaining bytes × 8 / rate      (see below for Ŵ_now; no wait term once the first byte has come)
 
    10 s is hls.js's own first-byte limit (`fragLoadPolicy`, `hlsjsEngine.js:142`), so the wait term is bounded. **Ŵ_now
    here leaves out the attempt being judged** (decision 2 counts it as evidence once 4 s old, and after a network change
    it would be all of Now), and counts as 10 when Now holds no other attempt. The rate is B̂_now if above 0, else B̂,
    else the previous network generation's B̂ (kept in the playback-scoped memory, decision 11, as K is); with none of
-   them, the transfer term is left out and the remaining time is `max(0, 10 − age)`. A slow first byte at h 300 abandons
-   nothing, nor does a fragment with no bytes just after a Wi-Fi handover. The attempt is evidence. **The target is the
+   them, the transfer term is left out and the remaining time is `max(0, 10 − age)`. Where there is a rate, for a
+   fragment whose response has begun (`stats.loading.first` set), from 2 s after that (`OWN_RATE_MIN_S`, so TCP slow
+   start does not make a healthy fragment look slow) it is never above the fragment's own achieved rate, `loaded × 8 /
+   (now − first byte)`, floored at 1 kbit/s, so a transfer stalled on a dead link is let go, one whose headers came with
+   no bytes included. A slow first byte at h 300 abandons nothing, nor does a fragment with no bytes just after a Wi-Fi handover. The attempt is evidence. **It must pay**: its
+   remaining time must also exceed a fresh fetch at the target (at the safety rung when no playlist is held), `min(Ŵ_now, 10) + δ_t × r_t / rate` (the same rate; with
+   none there is nothing to compare, so it pays), and a fragment with all its bytes (`stats.loaded > 0 &&
+   stats.loaded === stats.total`) is left alone, as hls.js's own switch does (`abr-controller.ts:265-268`). **The target is the
    highest rung at or below the safety rung whose playlist hls.js holds** (`levels[i].details`): after the abort,
    `doTickIdle` waits for an unloaded playlist on the same bad link (`stream-controller.ts:296-308`), as hls.js's own
    `abortAndSwitch` avoids. With none held, the engine only writes the level; hls.js then loads that playlist, and its
    arrival aborts the fragment in flight (`stream-controller.ts:644-652`): an abandon one playlist round trip later, by
-   hls.js's hand.
+   hls.js's hand. The engine marks the attempt abandoned first (`markAbandon`), so that abort is recorded as the
+   abandon's evidence and not dropped as an ordinary abort.
    - **Bank off:** write the level and cap to the safety rung; `frag.abortRequests()`; trigger
      `FRAG_LOAD_EMERGENCY_ABORTED` (hls.js's own path: IDLE and a tick, `stream-controller.ts:1087-1096`; no retry,
      no backoff).
@@ -416,15 +429,24 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    no abandon**; **Ŵ_now 12.5, B̂_now 0, age 6, h 300: no abandon**; **a new network generation, no bytes, age 6,
    h 300: no abandon, with the previous generation's B̂ and with none; the same at h 25 with the previous generation's
    B̂: abandoned** (Now holds nothing but the attempt judged, so Ŵ_now is 10; a 4 s 480p fragment at a previous B̂ of
-   3,000 kbit/s: 4 + 1.6 = 5.6 s, over h − 20 = 5); 3.9 s age; the safety rung outside the net; **an entry in the middle
+   300 kbit/s: 4 + 16.3 = 20.3 s, over h − 20 = 5 and over a fresh 240p fetch's 10 + 4.3 = 14.3; at 3,000 kbit/s the
+   5.6 s would not pay against the fresh fetch's 10.4 s, so the pays-rule below keeps it); 3.9 s age; **the
+   abandon pays only when the remaining time exceeds a fresh fetch at the target (both sides), and never for a
+   fragment with all its bytes**; **with no playlist held, the attempt is marked so hls.js's own abort is recorded as
+   abandoned**; **an entry soon after a network change is counted and judged on the last plan that stood**; **the net
+   is left at 60 s though no plan is feasible, a later dip counted again, and kept when the search found no rung**; **the
+   crossing is the lowest rung's, in a 240p + 480p ladder where the plan plays 480p (6 s fragments, link 3,000 kbit/s
+   with a 2 s wait, a dead stretch from 57 s: 491 by hand, slackS = w(480p), an entry at the crossing less w + 1 forced
+   and less w − 1 avoidable)**; the safety rung outside the net; **an entry in the middle
    of a dead stretch, before the landing that sets M, marked forced because the last plan's `under45AtS` came first (the
    train case: about t 245 against M's about 260 + w); an entry after a plan whose `under45AtS` was null or more than
    `slackS` later marked avoidable**; **a higher rung that only just passes a dead stretch (its start `w_low` under the
-   lowest rung's path) entering 1 s before `under45AtS`: forced**; **a steady decline, 480p at γ 0.5 (w_c 8, slackS 8),
-   an entry about 4 s before `under45AtS`: forced**; **Now worse than the estimate** (estimated w_480 5, so slackS 5; on
-   Now the lowest rung's fragment takes 6 s and 480p's 11 s, so 480p's real path can cross 45 up to 5 s before the
-   lowest rung's while meeting every keep): **480p entering at `under45AtS − 4`: forced (4 ≤ 5); at `under45AtS − 6`:
-   avoidable**; not counted after a start or seek, nor in the last 45 s. What hls.js then does (the re-asked level, no
+   lowest rung's path) entering 1 s before `under45AtS`: forced**; **`forcedEntry` boundary cases with given numbers**
+   (a ladder with lower rungs never plans 480p alone at γ 0.5, so these are not driver cases): slackS 8 (a steady
+   decline, w_c 8) an entry 4 s before `under45AtS` forced and 10 s before avoidable; slackS 5 (Now worse than the
+   estimate: estimated w_480 5, on Now the lowest rung's fragment takes 6 s and 480p's 11 s, so 480p's real path can
+   cross 45 up to 5 s before the lowest rung's while meeting every keep) 4 s before forced (4 ≤ 5), 6 s before
+   avoidable; not counted after a start or seek, nor in the last 45 s. What hls.js then does (the re-asked level, no
    retry delay) is the pane's to prove.
 9. **G4b, the bank on the gear** (`hlsjsEngine.js`, `bankRequests.js` `restartAt`). ~180: **630–720**. If it nears
    1,500, the bank-on abandon moves to its own PR. Tests: **with the lowest rung's growth 0, the front's rung equals
