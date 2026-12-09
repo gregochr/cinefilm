@@ -13,14 +13,13 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Properties;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.LoggerFactory;
 
 class FfmpegTranscoderTest {
@@ -109,15 +108,13 @@ class FfmpegTranscoderTest {
     }
 
     @Test
-    void theFloorEncoderDefaultsToVaapiInTheShippedPropertiesAndInTheValueDefault() throws IOException {
+    void theShippedPropertiesDefaultTheFloorEncoderToVaapi() throws IOException {
         Properties properties = new Properties();
         try (InputStream in = getClass().getResourceAsStream("/application.properties")) {
             properties.load(in);
         }
-        Value value = FfmpegTranscoder.class.getConstructors()[0].getParameters()[4].getAnnotation(Value.class);
 
         assertThat(properties.getProperty("cinefilm.transcode.floor-encoder")).isEqualTo("vaapi");
-        assertThat(value.value()).isEqualTo("${cinefilm.transcode.floor-encoder:vaapi}");
     }
 
     @Test

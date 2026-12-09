@@ -306,6 +306,8 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
    (.github/workflows/ci.yml:378-379); the kit's steps in a short manual section of dev-and-testing.md.
 5. **PR 2b: the floor at 352** (about 700–1,000). The ladder rule, the default to `x264`, the existing backend tests
    of §1, and trace.test.mjs:262-263.
+   - Outcome: C failed the speed gate on the server (whole-film means 2.59/2.92/3.06x against the 4.0 bar), so PR 2b
+     ships as E, with the default left at `vaapi`.
    - New tests: LadderTest boundaries (non-copy 352, 353 and 354; copy 241, 352 and 353); TranscodeRealToolsTest
      checks the 352p floor at every segment.
    - Merged only after §3's gate.
@@ -324,6 +326,8 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
   sets it):
   `cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version) && docker compose up -d cinefilm`.
   That gives E with no image change. operations.md says this.
+  (C failed the speed gate on the server, with means of 2.59/2.92/3.06x against the 4.0 bar, so PR 2b ships as E
+  with the default already `vaapi`: this rollback step does not apply.)
 - Otherwise, roll back to the PR 1 image. Never roll back past PR 1 once code 7 has been recorded: the code before
   PR 1 throws on code 7 (PlaybackHealthService.java:305).
 
