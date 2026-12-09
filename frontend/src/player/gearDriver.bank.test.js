@@ -510,3 +510,29 @@ describe('the measured cost of a rung from the front’s landings', () => {
     expect(planAfter(610_200)).toBe(2); // 1,220.4 kbit/s
   });
 });
+
+describe('the measured cost at the rung a landing came from', () => {
+  // The train: the plan is (360p, 480p), the b-run is on and the gear wants 480p, but the front, locked from rising for a
+  // minute, lands at the lower rung: 32 s of film at a cost per second `bytes` of each 4 s landing makes.
+  const after = (rungId, bytes) => {
+    const w = world({ aheadS: 200 });
+    w.feed(1000.7);
+    w.driver.step();
+    w.state.aheadS = 320;
+    w.driver.onBankFetched(4, '360p', 351_000); // the b-run starts: the gear wants 480p
+    expect(w.driver.level()).toBe(2);
+    for (let i = 0; i < 8; i += 1) w.driver.onBankFetched(4, rungId, bytes);
+    w.nextStep();
+    return w.driver.snapshot();
+  };
+
+  it('is the rung the front fetched at, not the one the gear wants: 360p at 6,000 kbit/s ends the plan on 360p', () => {
+    expect(after('360p', 351_000)).toMatchObject({ a: 1, b: 2 }); // its advertised cost
+    expect(after('360p', 3_000_000).a).toBe(0); // 6,000 kbit/s on a link of 1,000
+  });
+
+  it('counts the lowest rung too: 240p at 6,000 kbit/s brings the path under the keep, which its advertised cost does not', () => {
+    expect(after('240p', 162_000).under45AtS).toBeNull(); // 324 kbit/s
+    expect(after('240p', 3_000_000).under45AtS).not.toBeNull();
+  });
+});
