@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, describe, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import {
   aheadAt, analyseRun, deliveryAgainstTrace, describe as describeRun, filmEvents, idleGaps, linkByMinute, notPlaying,
   playheadLag, RUNS_DIR, rungsAndBytes, runDir, safetyLines, safetyListing, samplingGaps, screenAgainstLink, soundness,
@@ -914,14 +914,14 @@ const gearRun = (shape = () => ({}), seconds = 600) => {
   for (let s = 5; s <= seconds; s += 5) {
     steps.push({
       atMs: s * 1000, filmAheadS: 200, requiredS: 0, ceiling: null, rung: 2, bankState: 'off', growth: null, stretches: [],
-      keepS: 60, under45AtS: 240, slackS: 8, lower: 1, upper: 2, share: 0.4, safety: false, ...shape(s),
+      keepS: 60, under45AtS: 240, slackS: 8, lower: 1, upper: 2, share: 0.4, safety: false, safetyDrops: 0, forcedSafety: 0, ...shape(s),
     });
   }
   return steps;
 };
-// One entry at 300 s (h 40 from 300 to 310) and one low-h spell from 400 to 420 s (h 70, the net not entered).
+// One entry at 300 s (h 40 from 300 to 310, a spell too) and one low-h spell from 400 to 420 s (h 70, the net not entered).
 const entryAndSpell = (s) => {
-  if (s >= 300 && s <= 310) return { filmAheadS: 40, safety: true, keepS: 61 };
+  if (s >= 300 && s <= 310) return { filmAheadS: 40, safety: true, keepS: 61, safetyDrops: 1, forcedSafety: 1 };
   if (s >= 400 && s <= 420) return { filmAheadS: 70 };
   if (s === 295) return { under45AtS: 12, slackS: 8, keepS: 62, lower: 0, upper: null, share: null };
   if (s === 395) return { keepS: 63, under45AtS: null, slackS: null };
@@ -929,12 +929,15 @@ const entryAndSpell = (s) => {
 };
 
 describe('safetyListing', () => {
-  test('lists one safety-net entry and one low-h spell, each with the last step before it: keep, under 45 s at, slack and rung or pair', () => {
+  test('lists one safety-net entry, the low-h spell it fell in, and a second spell, each with the last step before it: keep, under 45 s at, slack and rung or pair', () => {
     const listing = safetyListing({ steps: gearRun(entryAndSpell) });
 
     assert.deepEqual(listing, [
       {
         kind: 'entry', atMs: 300000, forced: true, keepS: 62, under45AtS: 12, slackS: 8, lower: 0, upper: null, share: null,
+      },
+      {
+        kind: 'spell', atMs: 300000, toMs: 310000, minAheadS: 40, keepS: 62, under45AtS: 12, slackS: 8, lower: 0, upper: null, share: null,
       },
       {
         kind: 'spell', atMs: 400000, toMs: 420000, minAheadS: 70, keepS: 63, under45AtS: null, slackS: null,
@@ -943,14 +946,15 @@ describe('safetyListing', () => {
     ]);
   });
 
-  test('an entry is forced from the last plan\'s under 45 s less its slack, and avoidable before it or with none predicted', () => {
-    const entryAt = (before) => safetyListing({
-      steps: gearRun((s) => (s === 295 ? before : s >= 300 && s <= 305 ? { filmAheadS: 40, safety: true } : {})),
+  test('an entry is forced when the driver\'s forcedSafety rose since the step before it, whatever under45AtS says', () => {
+    const entryAt = (before, after) => safetyListing({
+      steps: gearRun((s) => (s === 295 ? before : s >= 300 && s <= 305 ? { filmAheadS: 40, safety: true, safetyDrops: 1, ...after } : {})),
     })[0];
 
-    assert.equal(entryAt({ under45AtS: 5 + 8, slackS: 8 }).forced, true); // 5 s from the plan: exactly at 13 - 8
-    assert.equal(entryAt({ under45AtS: 5 + 8 + 0.1, slackS: 8 }).forced, false);
-    assert.equal(entryAt({ under45AtS: null, slackS: 8 }).forced, false);
+    assert.equal(entryAt({ under45AtS: null }, { forcedSafety: 1 }).forced, true); // the time rule would say avoidable
+    assert.equal(entryAt({ under45AtS: 13, slackS: 8 }, { forcedSafety: 0 }).forced, false); // and here forced
+    assert.equal(entryAt({ forcedSafety: 3 }, { forcedSafety: 3 }).forced, false);
+    assert.equal(entryAt({ forcedSafety: 3 }, { forcedSafety: 4 }).forced, true);
   });
 
   test('a run that is never low has nothing listed, and one on the old rules (no safety field) has nothing', () => {
@@ -1018,6 +1022,16 @@ describe('filmEvents', () => {
     assert.equal(jump(100, { paused: true }), 0);
   });
 
+  test('a stall across a long sampling gap (the playhead stood still) is not a seek, and the spell after it is listed', () => {
+    const steps = [{ atMs: 10000, rigMs: 0 }];
+    const samples = [sample(0, 100), sample(5000, 105), sample(17000, 105), sample(22000, 110)]; // 12 s gap, frozen
+    const { seeks } = filmEvents({ steps, samples });
+    assert.deepEqual(seeks, []);
+
+    const low = (s) => (s >= 100 && s <= 110 ? { filmAheadS: 30 } : {});
+    assert.equal(safetyListing({ steps: gearRun(low), seeks })[0].atMs, 100000);
+  });
+
   test('knows nothing with no stamped step or no samples', () => {
     const none = { seeks: [], endMs: null };
     assert.deepEqual(filmEvents({ steps: [{ atMs: 1000 }], samples: [sample(0, 0), sample(5000, 500)] }), none);
@@ -1039,6 +1053,7 @@ describe('safetyLines', () => {
     assert.deepEqual(safetyLines(safetyListing({ steps }), steps), [
       'safety net entries and low-h spells (the last step before each: keep, under 45 s at, slack, rung):',
       '  entry at 5:00 (forced): keep 62 s, under 45 at 12 s, slack 8 s, level 0',
+      '  low-h spell 5:00 to 5:10, h down to 40 s: keep 62 s, under 45 at 12 s, slack 8 s, level 0',
       '  low-h spell 6:40 to 7:00, h down to 70 s: keep 63 s, under 45 at -, slack -, levels 1 and 2, share 0.4',
     ]);
   });

@@ -536,8 +536,11 @@ export function createGearDriver({
         f: chosen?.f ?? null,
         floorTest: Boolean(chosen?.floorTest),
         kS: supply.keepS(),
-        // The keep now (decision 5): at least the net's own, at most the film left.
-        keepS: Math.min(Math.max(SAFETY_S, supply.keepS()), filmLeftNow()),
+        // The keep now (decision 5): K' on a depth-cut plan, else K; at least the net's own, at most the film left.
+        keepS: Math.min(
+          Math.max(SAFETY_S, chosen?.evaluation?.kS ?? supply.keepS()),
+          filmLeftNow(),
+        ),
         // r* in kbit/s, the plan's rate (a pair's mixed rate); null with no plan (an unusable estimate).
         rateKbps: chosen?.rateKbps ?? null,
         phase: mix.phase,

@@ -430,7 +430,8 @@ export function describe({ name, heading, samples, requests, delivered, report, 
 const SPELL_H_S = 90; // a spell is h under min(90, film left)
 const AFTER_START_MS = 60000; // the minute after a start or a seek
 const FILM_END_MS = 45000; // the film's last 45 s
-const SEEK_JUMP_S = 10; // the playhead is a seek when it moves this far from what the clock allows
+const SEEK_JUMP_S = 10; // the playhead is a seek when it moves this far past what the clock allows, or
+const SEEK_BACK_S = 0.5; // back by more than this
 
 /** The step's gear figures as they were logged, for a listing. */
 const keptFigures = (step) => ({
@@ -445,8 +446,8 @@ const keptFigures = (step) => ({
 /**
  * When the film's seeks and its end were, on the steps' clock (`atMs`), from the run's samples. The steps' `rigMs` is
  * the samples' clock, so the shift between the two is the median of `atMs - rigMs`; with no step stamped, or no samples,
- * nothing is known (`{ seeks: [], endMs: null }`). A seek is a playhead that moved over 10 s from what the clock allows
- * between two samples; the end is the first sample the video reported `ended` at.
+ * nothing is known (`{ seeks: [], endMs: null }`). A seek is a playhead that went back over 0.5 s, or moved over 10 s
+ * further than the clock allows, between two samples; the end is the first sample the video reported `ended` at.
  */
 export function filmEvents({ steps, samples }) {
   const shifts = steps.filter((s) => Number.isFinite(s.rigMs)).map((s) => s.atMs - s.rigMs).sort((a, b) => a - b);
@@ -456,7 +457,8 @@ export function filmEvents({ steps, samples }) {
   for (let i = 1; i < samples.length; i += 1) {
     const moved = samples[i].t - samples[i - 1].t;
     const wall = (samples[i].ms - samples[i - 1].ms) / 1000;
-    if (Number.isFinite(moved) && Math.abs(moved - wall) > SEEK_JUMP_S && !samples[i - 1].paused) {
+    // Backwards, or further than the clock allows: a stall across a long gap (a playhead that stood still) is neither.
+    if (Number.isFinite(moved) && (moved < -SEEK_BACK_S || moved - wall > SEEK_JUMP_S) && !samples[i - 1].paused) {
       seeks.push(samples[i].ms + shift);
     }
   }
@@ -467,10 +469,10 @@ export function filmEvents({ steps, samples }) {
 /**
  * Every safety-net entry and every low-h spell of a run's curve steps, each with what the chart logged at the last step
  * before it (`keepS`, `under45AtS`, `slackS`, and the rung or pair as `lower`, `upper` and `share`). An entry is a step
- * with `safety` after one without; its mark `forced` is the plan's own rule (`forcedEntry` in gearSafety.js) read from
- * the last step before it, which is a guide only. A spell is a run of steps with h under min(90, film left), outside the
+ * with `safety` after one without; it is `forced` when the driver's own count `forcedSafety` rose since the step before
+ * it (the plan's rule, `forcedEntry` in gearSafety.js, a guide only). A spell is a run of steps with h under min(90, film left), outside the
  * minute after a start or a seek (`seeks`, on the steps' clock) and the film's last 45 s (`endMs`, null when unknown);
- * one the net was entered in is listed as that entry only.
+a spell the net was entered in is listed too, beside its entry.
  * Steps without the gear's fields (a run on today's rules) have no entries.
  */
 export function safetyListing({ steps, seeks = [], endMs = null }) {
@@ -488,8 +490,7 @@ export function safetyListing({ steps, seeks = [], endMs = null }) {
     const before = steps[i - 1];
     if (typeof step.safety !== 'boolean') return;
     if (step.safety && before?.safety === false) {
-      const sinceS = (step.atMs - before.atMs) / 1000;
-      const forced = before.under45AtS != null && sinceS >= before.under45AtS - (before.slackS ?? 0);
+      const forced = Number.isFinite(step.forcedSafety) && step.forcedSafety > (before.forcedSafety ?? Infinity);
       items.push({ kind: 'entry', atMs: step.atMs, forced, ...keptFigures(before) });
     }
     if (lowAt(step) && !leftOut(step)) {
@@ -504,11 +505,7 @@ export function safetyListing({ steps, seeks = [], endMs = null }) {
       spell = null;
     }
   });
-  // A low-h run the net was entered in is its entry, not a second item.
-  const entries = items.filter((i) => i.kind === 'entry');
-  return items
-    .filter((i) => i.kind === 'entry' || !entries.some((e) => e.atMs >= i.atMs && e.atMs <= i.toMs))
-    .sort((a, b) => a.atMs - b.atMs);
+  return items.sort((a, b) => a.atMs - b.atMs);
 }
 
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;

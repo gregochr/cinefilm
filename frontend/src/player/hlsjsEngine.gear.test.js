@@ -984,7 +984,9 @@ describe('the chart’s step and the record under the gear (G5b)', () => {
     w.state.aheadS = 30;
     w.tick();
 
-    expect(stepOf(w).safety).toBe(true);
+    const step = stepOf(w);
+    expect(step.safety).toBe(true);
+    expect(step).toMatchObject({ safetyDrops: 1, forcedSafety: 0 });
   });
 
   it('has none of them under the old rules', () => {
@@ -1017,6 +1019,28 @@ describe('the chart’s step and the record under the gear (G5b)', () => {
     const drops = w.handlers.onGear.mock.calls.reduce((sum, [g]) => sum + g.safetyDrops, 0);
     expect(drops).toBe(1);
     expect(w.engine.gearSnapshot().safetyDrops).toBe(1);
+  });
+
+  it('tells a forced entry once, in both counts: the entry comes after the last plan’s under-45 crossing less its slack', () => {
+    // The train case of the driver's tests: link 972 kbit/s, 200 s in hand, a dead stretch from 30 s to 260 s: the
+    // lowest rung falls under 45 s at about 243 s.
+    const w = world({ aheadS: 200, prepare: (memory) => (memory.onTrain = true) });
+    w.engine.bankStretches([{ start: 30, end: 260, need: 0, duration: 230, begun: false }]);
+    w.feed(972);
+    w.tick();
+    w.tick();
+    expect(w.engine.gearSnapshot().under45AtS).toBeGreaterThan(200);
+
+    w.state.aheadS = 44;
+    w.tick(245_000); // the entry, at 245 s after the plan
+    w.tick();
+    w.tick();
+    w.tick();
+
+    const calls = w.handlers.onGear.mock.calls.map(([g]) => g);
+    expect(calls.reduce((sum, g) => sum + g.safetyDrops, 0)).toBe(1);
+    expect(calls.reduce((sum, g) => sum + g.forcedSafety, 0)).toBe(1);
+    expect(w.engine.gearSnapshot()).toMatchObject({ safetyDrops: 1, forcedSafety: 1 });
   });
 
   it('runs without an onGear handler', () => {

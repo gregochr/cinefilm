@@ -968,4 +968,13 @@ describe('the film’s own numbers', () => {
     expect(near.driver.snapshot().keepS).toBe(30); // film left under the keep
     expect(near.driver.snapshot().rateKbps).toBeNull();
   });
+
+  it('gives K′ for the keep on a depth-cut plan, where it differs from K', () => {
+    const w = world({ onTrain: true }); // K starts at 180 on the train
+    w.feed(20000);
+    w.hls.config.maxMaxBufferLength = 180; // a cut: K′ = max(90, min(180, 180 − 60)) = 120
+    w.driver.step();
+
+    expect(w.driver.snapshot()).toMatchObject({ kS: 180, keepS: 120, depthCut: true });
+  });
 });

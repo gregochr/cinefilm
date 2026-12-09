@@ -1394,6 +1394,8 @@ export function startHlsJs({
         upper: g.b,
         share: g.f,
         safety: g.safety,
+        safetyDrops: g.safetyDrops,
+        forcedSafety: g.forcedSafety,
       }),
     });
   };

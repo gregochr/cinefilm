@@ -73,6 +73,8 @@ describe('the gear’s fields', () => {
     upper: 2,
     share: 0.4,
     safety: false,
+    safetyDrops: 2,
+    forcedSafety: 1,
   };
 
   test('are kept when sent, with a null where the plan has none', () => {
@@ -93,6 +95,7 @@ describe('the gear’s fields', () => {
     ['lower as text', { lower: 'a' }],
     ['share an object', { share: {} }],
     ['safety as a number', { safety: 1 }],
+    ['forcedSafety as text', { forcedSafety: '1' }],
   ])('%s makes it no step', (_name, bad) => {
     expect(parseStep(step(1, bad))).toBeNull();
   });

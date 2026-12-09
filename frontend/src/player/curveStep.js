@@ -21,6 +21,7 @@
 //   lower, upper, share   the plan's pair as ladder levels and the share at the upper (upper and share null for one
 //                         rung), or all null when the estimate is unusable
 //   safety      whether the safety net is in force
+//   safetyDrops, forcedSafety   the driver's running counts of safety-net entries and of the forced ones
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const finiteOrNull = (v) => v === null || finite(v);
@@ -28,7 +29,16 @@ const finiteOrNull = (v) => v === null || finite(v);
 export const BANK_STATES = ['off', 'armed', 'on', 'turningOff'];
 export const MAX_STRETCHES = 1000;
 /** The gear's optional fields: each is a number or null when sent. */
-const GEAR_NUMBERS = ['keepS', 'under45AtS', 'slackS', 'lower', 'upper', 'share'];
+const GEAR_NUMBERS = [
+  'keepS',
+  'under45AtS',
+  'slackS',
+  'lower',
+  'upper',
+  'share',
+  'safetyDrops',
+  'forcedSafety',
+];
 
 /** The step as kept (only its own fields), or null when it is not a step. */
 export function parseStep(value) {
