@@ -63,8 +63,9 @@ something outside the page paused it (on the first runs, headphones handed to a 
 and the film sat paused for an hour), so the viewer calls `play()` on the video, at most once a sample. Each is
 counted in the presses line of `summary.txt` ("play after an outside pause") and given a warning with the playhead.
 To make that rare, the viewer's Chrome (not the replay's, not the sign-in window) opens no audio output
-(`--disable-audio-output`; the sound is still decoded and the playhead still moves) and registers with no media keys or
-Now Playing (`--disable-features=HardwareMediaKeyHandling,MediaSessionService`).
+(`--disable-audio-output`; the sound is still decoded and the playhead still moves). The viewer's and the replay's
+Chrome both register with no media keys or Now Playing
+(`--disable-features=HardwareMediaKeyHandling,MediaSessionService`); the sign-in window keeps both.
 
 ## Ending it
 

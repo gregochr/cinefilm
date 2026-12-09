@@ -44,9 +44,20 @@ fresh_home() {
 }
 
 # run_logger ARGS: runs the logger with no terminal. Sets OUT, RC, LOG (its log file), LOGDIR and RUN_HOME.
+# The default now samples the speed from the real site, reading the real traffic counter: so these runs say
+# --no-speed unless the case names --speed-site, and never read the counter (no real network in the tests).
+speed_default() {
+    local arg
+    SPEED_ARGS=(--no-speed --no-traffic-read)
+    for arg in "$@"; do
+        case "$arg" in --speed-site | --no-speed) SPEED_ARGS=(--no-traffic-read); return ;; esac
+    done
+}
+
 run_logger() {
     fresh_home
-    OUT=$(HOME="$RUN_HOME" "$LOGGER" --no-wifi --no-laptop --no-awake "$@" </dev/null 2>&1)
+    speed_default "$@"
+    OUT=$(HOME="$RUN_HOME" "$LOGGER" --no-wifi --no-laptop --no-awake "${SPEED_ARGS[@]}" "$@" </dev/null 2>&1)
     RC=$?
     LOG=""
     for LOG in "$LOGDIR"/*.jsonl; do break; done
@@ -58,8 +69,9 @@ start_bg() {
     local name="$1"
     shift
     mkdir -p "$TMP/$name.home"
+    speed_default "$@"
     (
-        HOME="$TMP/$name.home" "$LOGGER" --no-wifi --no-laptop --no-awake "$@" </dev/null >"$TMP/$name.out" 2>&1
+        HOME="$TMP/$name.home" "$LOGGER" --no-wifi --no-laptop --no-awake "${SPEED_ARGS[@]}" "$@" </dev/null >"$TMP/$name.out" 2>&1
         echo $? >"$TMP/$name.rc"
     ) &
     PIDS+=("$!")
@@ -156,9 +168,10 @@ assert_eq "and only then" false "$(jv "$LOG" '"index" in L[2]')"
 assert_eq "round 1 asked the one address" "[\"$BASE\"]" "$(jv "$LOG" 'L[1]["asked"]')"
 assert_eq "and round 2 too: the log says what was asked every round" "[\"$BASE\"]" "$(jv "$LOG" 'L[2]["asked"]')"
 assert_eq "round 2 says how the address stands" "{\"$BASE\": \"ok\"}" "$(jv "$LOG" 'L[2]["bases"]')"
-assert_eq "no speed sample without a terminal" false "$(jv "$LOG" '"speed" in L[1]')"
+assert_eq "no speed sample with --no-speed" false "$(jv "$LOG" '"speed" in L[1]')"
 assert_eq "start record: version 3" 3 "$(jv "$LOG" 'L[0]["version"]')"
 assert_eq "start record: no speed site" null "$(jv "$LOG" 'L[0]["speed_site"]')"
+assert_eq "start record: the speed mode is off" '"off"' "$(jv "$LOG" 'L[0]["speed_mode"]')"
 assert_eq "start record: nobody said the class (no terminal)" '[null, null]' \
     "$(jv "$LOG" '[L[0]["travel_class"], L[0]["travel_class_from"]]')"
 assert_eq "start record: --no-laptop leaves the device out, and the round has no laptop" '[false, false]' \
@@ -506,7 +519,7 @@ assert_eq "start record names the site" "\"$SITE\"" "$(jv "$LOG" 'L[0]["speed_si
 LINE=$(printf '%s\n' "$OUT" | grep -F "feed answering" | head -1)
 MBIT=$(jv "$LOG" '"%.1f" % (L[1]["speed"]["kbps"] / 1000)' | tr -d '"')
 assert_contains "the line shows the speed" "$LINE" "speed $MBIT Mbit/s"
-assert_contains "the banner says what is downloaded" "$OUT" "first 256 KB of a script from $SITE"
+assert_contains "the banner says what is downloaded" "$OUT" "256 KB of a script from $SITE"
 
 echo "speed sample that stalls"
 serve trickle --site trickle
@@ -586,20 +599,25 @@ run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --speed-site "
 assert_eq "the sample says why" '{"why": "page names no script on its own site"}' "$(jv "$LOG" 'L[1]["speed"]')"
 assert_file_missing "nothing was fetched from the other origin" "$TMP/other.log"
 
-echo "--film wins over everything; --no-film with --speed-site uses the given site"
+echo "--no-speed never samples; old --film and --no-film are accepted and ignored"
 serve film --request-log "$TMP/film.log"
 SITE_F="http://127.0.0.1:$PORT"
-run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --film --speed-site "$SITE_F" --rounds 1
-assert_eq "--film: exits 0" 0 "$RC"
-assert_eq "--film: no speed in the round" false "$(jv "$LOG" '"speed" in L[1]')"
-assert_eq "--film: no speed site in the start record" null "$(jv "$LOG" 'L[0]["speed_site"]')"
-assert_eq "--film: the page was never asked for" 0 "$(grep -cx 'GET /' "$TMP/film.log")"
-assert_file_lacks "--film: nothing downloaded" "$TMP/film.log" "/assets/"
-run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --no-film --speed-site "$SITE_F" --rounds 1
-assert_eq "--no-film with --speed-site: exits 0" 0 "$RC"
-assert_eq "--no-film with --speed-site: sampled from the given site" "$SCRIPT_BYTES" \
-    "$(jv "$LOG" 'L[1]["speed"]["bytes"]')"
-assert_eq "--no-film with --speed-site: the site is recorded" "\"$SITE_F\"" "$(jv "$LOG" 'L[0]["speed_site"]')"
+run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --no-speed --speed-site "$SITE_F" --rounds 2
+assert_eq "--no-speed: exits 0" 0 "$RC"
+assert_eq "--no-speed: no sample in either round" '[false, false]' "$(jv "$LOG" '["speed" in L[1], "speed" in L[2]]')"
+assert_eq "--no-speed: no site and the mode off" '[null, "off"]' "$(jv "$LOG" '[L[0]["speed_site"], L[0]["speed_mode"]]')"
+assert_eq "--no-speed: the page was never asked for" 0 "$(grep -cx 'GET /' "$TMP/film.log")"
+assert_file_lacks "--no-speed: nothing downloaded" "$TMP/film.log" "/assets/"
+for old in --film --no-film; do
+    run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off "$old" --speed-site "$SITE_F" --rounds 1
+    assert_eq "$old: exits 0" 0 "$RC"
+    assert_contains "$old: says it is ignored" "$OUT" "$old is ignored: the speed sample now adapts to the film; --no-speed turns it off"
+    assert_eq "$old: sampled from the given site" "$SCRIPT_BYTES" "$(jv "$LOG" 'L[1]["speed"]["bytes"]')"
+    assert_eq "$old: the site and the adaptive mode are recorded" "[\"$SITE_F\", \"adaptive\"]" \
+        "$(jv "$LOG" '[L[0]["speed_site"], L[0]["speed_mode"]]')"
+    assert_eq "$old: the version stays 3 (the import reads only 2 and 3)" 3 "$(jv "$LOG" 'L[0]["version"]')"
+    assert_eq "$old: the unread counter is a quiet round" '[null, null]' "$(jv "$LOG" '[L[1]["link_busy"], L[1]["rx_bytes"]]')"
+done
 
 echo "pure functions"
 # Stand-ins for curl, each a two-line script that prints one version line.
@@ -679,37 +697,7 @@ SITE = "https://cinefilm.chrisjgregory.dev"
 check("the default site", SITE, m.SPEED_SITE)
 
 
-def decide(film, no_film, site, tty, answers):
-    asked = []
-    queue = list(answers)
-
-    def ask(question):
-        asked.append(question)
-        return queue.pop(0)
-
-    return m.wants_speed(film, no_film, site, tty, ask), asked
-
-
-Q = "Will a film be playing on this laptop during the journey? [Y/n] "
-for name, args, expected, asks in [
-    ("--film beats everything", (True, True, "http://x", True, ["n"]), None, 0),
-    ("--speed-site", (False, False, "http://x", True, ["y"]), "http://x", 0),
-    ("--speed-site beats --no-film", (False, True, "http://x", True, ["y"]), "http://x", 0),
-    ("--no-film", (False, True, None, True, ["y"]), SITE, 0),
-    ("no terminal never asks", (False, False, None, False, ["n"]), None, 0),
-    ("Enter", (False, False, None, True, [""]), None, 1),
-    ("y", (False, False, None, True, ["y"]), None, 1),
-    ("YES with spaces", (False, False, None, True, ["  YES "]), None, 1),
-    ("N", (False, False, None, True, ["N"]), SITE, 1),
-    ("no", (False, False, None, True, ["no"]), SITE, 1),
-    ("garbage then n", (False, False, None, True, ["x", "n"]), SITE, 2),
-    ("garbage three times", (False, False, None, True, ["x", "maybe", "?", "n"]), None, 3),
-    ("no answer is a film", (False, False, None, True, [None]), None, 1),
-    ("no answer after garbage is a film", (False, False, None, True, ["x", None]), None, 2),
-]:
-    got, asked = decide(*args)
-    check("wants_speed: " + name, (expected, asks), (got, len(asked)))
-    check("wants_speed: " + name + " (the question)", [Q] * asks, asked)
+Q = "Standard or first class? [S/f] "
 
 
 def read(stdin_text, ready):
@@ -732,10 +720,10 @@ check("read_answer: it prints the question and nothing more", Q, printed)
 check("read_answer: it waited on stdin for the given time", [([stdin], [], [], 7)], calls)
 answer, printed, _, _ = read("n\n", False)
 check("read_answer: nobody answers", None, answer)
-check("read_answer: it says so", Q + "\nNo answer: assuming a film will play.\n", printed)
+check("read_answer: it says so", Q + "\nNo answer: the class is not recorded.\n", printed)
 answer, printed, _, _ = read("", True)
 check("read_answer: end of input", None, answer)
-check("read_answer: end of input says so too", Q + "\nNo answer: assuming a film will play.\n", printed)
+check("read_answer: end of input says so too", Q + "\nNo answer: the class is not recorded.\n", printed)
 
 
 def with_subprocess(run):
@@ -919,17 +907,15 @@ def reading(answers):
 
 reader, given = reading([(45, "x"), (10, "x"), (20, "x")])
 ask = m.limited_asker(60, lambda: clock["now"], reader)
-check("limited_asker: three askings share one allowance", (None, [60, 15, 5]), (
-    m.wants_speed(False, False, None, True, ask), given))
+check("limited_asker: three askings share one allowance", [60, 15, 5], (ask("q"), ask("q"), ask("q"), given)[3])
 clock["now"] = 0.0
 reader, given = reading([(45, "x"), (30, "x"), (0, None)])
 ask = m.limited_asker(60, lambda: clock["now"], reader)
-check("limited_asker: with nothing left the reader gets 0 and the answer is assumed", (None, [60, 15, 0]), (
-    m.wants_speed(False, False, None, True, ask), given))
+check("limited_asker: with nothing left the reader gets 0", [60, 15, 0], (ask("q"), ask("q"), ask("q"), given)[3])
 clock["now"] = 0.0
 reader, given = reading([(1, "n")])
-check("limited_asker: a prompt answer is used", (m.SPEED_SITE, [60]), (
-    m.wants_speed(False, False, None, True, m.limited_asker(60, lambda: clock["now"], reader)), given))
+check("limited_asker: a prompt answer is passed on", ("n", [60]),
+      (m.limited_asker(60, lambda: clock["now"], reader)("q"), given))
 
 check("failed_line: an escape sequence is made printable", "round failed: ?[31mboom",
       m.failed_line("\x1b[31mboom"))
@@ -1037,7 +1023,7 @@ def round_with_failing_sample(logger):
     return with_fetch(lambda url, timeout, insecure=False, max_size=None: dict(GOOD), lambda: logger.round(1))
 
 
-sample_logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test")
+sample_logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test", quiet_always=True)
 sample_logger.script_url = "http://site.test/assets/a.js"  # as if found in an earlier round
 sample_logger.speed_from_logged = True
 record = round_with_failing_sample(sample_logger)
@@ -1435,12 +1421,12 @@ def read_note(note):
 
 check("read_answer: the class question's own note", (None, m.CLASS_QUESTION + "\nNo answer: the class is not recorded.\n"),
       read_note(dict(unanswered=m.NO_CLASS_NOTE)))
-check("read_answer: the film's note is still the default", (None, m.CLASS_QUESTION + "\nNo answer: assuming a film will play.\n"),
+check("read_answer: the class note is the default", (None, m.CLASS_QUESTION + "\nNo answer: the class is not recorded.\n"),
       read_note({}))
 
 
-def both(film, option, answers):
-    """Asks the way main() does: the film question, then the class question, one allowance for both."""
+def both(option, answers):
+    """Asks the way main() does: the class question, with the one allowance."""
     clock["now"] = 0.0
     given, asked = [], []
 
@@ -1452,21 +1438,177 @@ def both(film, option, answers):
         return text
 
     ask = m.limited_asker(60, lambda: clock["now"], reader)
-    chosen = m.wants_speed(film, False, None, True, ask)
-    return chosen, m.wants_class(option, True, ask), given, asked
+    return m.wants_class(option, True, ask), given, asked
 
 
-chosen, picked, given, asked = both(False, None, [(45, "n"), (10, "f")])
-check("the two questions share one allowance: 60, then 15", (m.SPEED_SITE, ("first", "answer"), [60, 15]), (chosen, picked, given))
-check("the film is asked first, then the class", [Q, m.CLASS_QUESTION], asked)
-chosen, picked, given, asked = both(False, None, [(60, "n"), (5, "f")])
-check("when the film's answer used it all, the class gets 0 seconds", [60, 0], given)
-chosen, picked, given, asked = both(True, None, [(30, "s")])
-check("with --film only the class is asked, with the whole allowance", (None, ("standard", "answer"), [60]), (chosen, picked, given))
-chosen, picked, given, asked = both(True, "first", [])
-check("with --film and --class nothing is asked", (None, ("first", "option"), []), (chosen, picked, given))
-chosen, picked, given, asked = both(False, None, [(20, "x"), (20, "x"), (20, "x"), (5, "f")])
-check("three unclear answers and the class share the one allowance", [60, 40, 20, 0], given)
+picked, given, asked = both(None, [(30, "f")])
+check("the class is asked with the whole allowance", (("first", "answer"), [60], [m.CLASS_QUESTION]), (picked, given, asked))
+picked, given, asked = both("first", [])
+check("with --class nothing is asked", (("first", "option"), []), (picked, given))
+
+
+ROUTE_TEXT = """   route to: default
+destination: default
+       mask: default
+    gateway: 192.168.1.1
+  interface: en0
+      flags: <UP,GATEWAY,DONE,STATIC,PRIVATE>
+"""
+NETSTAT_TEXT = """Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll
+lo0       16384 <Link#1>                            5000     0       6000     5000     0       6000     0
+awdl0     1500  <Link#12>   2e:11:22:33:44:55        100     0        777       90     0        666     0
+en0       1500  <Link#14>   a4:83:e7:00:00:01    1234567     0  987654321   234567     0  123456789     0
+en0       1500  fe80::%en0/64 fe80::1c2b:3d4e:5f60:7182%en0 1234000 - 111111111 234000 - 99999999 -
+en0       1500  192.168.1     192.168.1.20       1234500     -  555555555   234500     -  123456000     -
+utun3     1380  <Link#20>                            100     0       5555       90     0       4444     0
+"""
+check("default interface: read from the route", "en0", m.parse_default_interface(ROUTE_TEXT))
+check("default interface: no route is None", None, m.parse_default_interface("route: not in table\n"))
+check("default interface: unreadable is None", None, m.parse_default_interface(None))
+check("default interface: an odd name is refused", None, m.parse_default_interface("  interface: en0;rm\n"))
+check("received bytes: the Link row, not the IPv4 or IPv6 address rows, and after other interfaces", 987654321,
+      m.parse_received_bytes(NETSTAT_TEXT, "en0"))
+check("received bytes: a Link row without an address", 5555, m.parse_received_bytes(NETSTAT_TEXT, "utun3"))
+check("received bytes: an interface that is not there", None, m.parse_received_bytes(NETSTAT_TEXT, "en9"))
+check("received bytes: address rows alone are not the Link row", None,
+      m.parse_received_bytes("en0 1500 192.168.1 192.168.1.20 1 - 555 1 - 2 -\n", "en0"))
+check("received bytes: no text", None, m.parse_received_bytes(None, "en0"))
+check("received bytes: no interface", None, m.parse_received_bytes(NETSTAT_TEXT, None))
+check("received bytes: a non-number column", None, m.parse_received_bytes("en0 1 <Link#1> 3 4 5 x 7 8 9 10\n", "en0"))
+
+
+def with_tools(texts, play):
+    """Runs play with run_tool giving the text for route and for netstat; returns what it gave and the commands."""
+    commands = []
+
+    def fake(command):
+        commands.append(command)
+        return texts.get(command[0])
+
+    real = m.run_tool
+    m.run_tool = fake
+    try:
+        return play(), commands
+    finally:
+        m.run_tool = real
+
+
+got, commands = with_tools({m.ROUTE: ROUTE_TEXT, m.NETSTAT: NETSTAT_TEXT}, m.read_received_bytes)
+check("read_received_bytes: the interface and its Link row bytes", ("en0", 987654321), got)
+check("read_received_bytes: route, then netstat for that interface",
+      [[m.ROUTE, "-n", "get", "default"], [m.NETSTAT, "-ibn", "-I", "en0"]], commands)
+check("read_received_bytes: no route", (None, None), with_tools({m.NETSTAT: NETSTAT_TEXT}, m.read_received_bytes)[0])
+check("read_received_bytes: no netstat keeps the interface", ("en0", None),
+      with_tools({m.ROUTE: ROUTE_TEXT}, m.read_received_bytes)[0])
+
+
+def adaptive(readings, own=0, seconds=30, settled=False):
+    """Runs rounds against a fake counter and clock: each reading is (interface, bytes received so far). Returns, for
+    each round, (sampled, link_busy, rx_bytes); a sample receives `own` bytes. The start counts as busy for STICKY_S:
+    `settled` lets that pass after the first round."""
+    clock = {"now": 0.0}
+    feed = iter(readings)
+    logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test",
+                      read_rx=lambda: next(feed), clock=lambda: clock["now"])
+    results = []
+    for _ in readings:
+        record = {}
+        due = logger.speed_due(record)
+        if due:
+            logger.own_bytes += own  # what take_speed_sample adds from the sample it took
+        results.append((due, record.get("link_busy"), record.get("rx_bytes")))
+        clock["now"] += seconds + (m.STICKY_S if settled and not results[1:] else 0)
+    return results
+
+
+def en0(*counts):
+    return [("en0", c) for c in counts]
+
+
+check("adaptive: the first round only sets the baseline", [(False, None, None)], adaptive(en0(1000)))
+check("adaptive: quiet rounds sample every round after it", [(False, None, None), (True, False, 0), (True, False, 100)],
+      adaptive(en0(0, 0, 100), settled=True))
+check("adaptive: from the start the link counts as busy: sparse for 600 s even when quiet",
+      [i in (4, 8, 12, 16, 20, 21, 22) for i in range(23)], [r[0] for r in adaptive(en0(*([0] * 23)))])
+# Rounds are 30 s apart; `settled` puts round 2 at 630 s, past the start's 600 s of sparse sampling.
+busy = adaptive(en0(0, 0, 5000000, 10000000, 15000000, 20000000, 25000000), settled=True)
+check("adaptive: busy samples once 120 s after the last sample, not before", [False, True, False, False, False, True, False],
+      [r[0] for r in busy])
+check("adaptive: the busy sample says so and how much", (True, True, 5000000), busy[5])
+# A busy round mid-run (round 3, at 660 s), then quiet: sparse until 600 s after it (1260 s, round 23), then every round.
+sticky = adaptive(en0(0, 0, 5000000, *([5000000] * 22)), settled=True)
+check("adaptive: after a busy round a quiet one stays sparse for 600 s, then every round",
+      [i in (1, 5, 9, 13, 17, 21) or i >= 22 for i in range(25)], [r[0] for r in sticky])
+check("adaptive: a quiet round 300 s after a busy one is still sparse", False, sticky[12][0])
+check("adaptive: every round resumes exactly 600 s after the busy one (30 s after a sample)", (True, True),
+      (sticky[22][0], sticky[23][0]))
+check("adaptive: a sparse sample on a quiet round says it was quiet", (True, False, 0), sticky[5])
+check("adaptive: an unreadable counter is sparse, not every round",
+      [i in (4, 8) for i in range(9)], [r[0] for r in adaptive([(None, None)] * 9)])
+check("adaptive: an interface with no bytes is sparse too",
+      [i in (4, 8) for i in range(9)], [r[0] for r in adaptive([("en0", None)] * 9)])
+check("adaptive: one failed read costs one round, the next has a delta over both",
+      [(False, None, None), (True, False, 100), (False, None, None), (True, False, 100)],
+      adaptive([("en0", 0), ("en0", 100), (None, None), ("en0", 200)], settled=True))
+check("adaptive: another interface is a new baseline, with no decision",
+      [(False, None, None), (True, False, 10), (False, None, None), (True, False, 1)],
+      adaptive([("en0", 0), ("en0", 10), ("en1", 999999999), ("en1", 1000000000)], settled=True))
+check("adaptive: a counter that went down is a new baseline too",
+      [(False, None, None), (False, None, None), (True, False, 50)], adaptive(en0(9000000, 100, 150), settled=True))
+check("adaptive: our own sample's bytes are not busy", [(False, None, None), (True, False, 1000), (True, False, 5000)],
+      adaptive(en0(0, 1000, 1000 + 262144 + 5000), own=262144, settled=True))
+check("adaptive: the player's bytes on top of ours still count (busy: no sample within 120 s)",
+      [(False, None, None), (True, False, 1000), (False, None, None)],
+      adaptive(en0(0, 1000, 1000 + 262144 + 200000), own=262144, settled=True))
+check("adaptive: our samples' bytes are kept across an unreadable round",
+      [(False, None, None), (True, False, 1000), (False, None, None), (True, False, 3000)],
+      adaptive([("en0", 0), ("en0", 1000), (None, None), ("en0", 1000 + 262144 + 3000)], own=262144, settled=True))
+check("adaptive: exactly the busy line is still quiet", (True, False, m.BUSY_BYTES), adaptive(en0(0, 0, m.BUSY_BYTES), settled=True)[2])
+check("adaptive: one byte over is busy, so no sample within 120 s", False, adaptive(en0(0, 0, m.BUSY_BYTES + 1), settled=True)[2][0])
+
+
+def raising_counter():
+    raise OSError("gone")
+
+
+logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test", read_rx=raising_counter)
+check("adaptive: a counter that raises is an unreadable one (sparse)", (False, None), (logger.speed_due({}), logger.rx_before))
+
+
+def never_read():
+    raise AssertionError("the counter was read")
+
+
+logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test", read_rx=never_read,
+                  quiet_always=True)
+record = {}
+check("quiet_always: sampled every round, nothing read, nothing noted but nulls",
+      (True, True, {"link_busy": None, "rx_bytes": None}), (logger.speed_due(record), logger.speed_due({}), record))
+
+# The real path: Logger.round with a fake counter, the page's script found, and a sample that receives 256 KB.
+GOOD_SAMPLE = {"bytes": 262144, "ms": 100, "first_byte_ms": 10, "kbps": 20000}
+counter = iter([("en0", 0), ("en0", 1000), ("en0", 1000 + 262144 + 5000)])
+tick = {"now": 0.0}
+round_logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test",
+                        read_rx=lambda: next(counter), clock=lambda: tick["now"])
+round_logger.script_url = "http://site.test/assets/a.js"
+round_logger.speed_from_logged = True
+real_sample = m.sample_speed
+m.sample_speed = lambda url, timeout: dict(GOOD_SAMPLE)
+rounds = []
+try:
+    for n in (1, 2, 3):
+        rounds.append(with_fetch(lambda url, timeout, insecure=False, max_size=None: dict(GOOD),
+                                 lambda n=n: round_logger.round(n)))
+        tick["now"] += 30 + (m.STICKY_S if n == 1 else 0)
+finally:
+    m.sample_speed = real_sample
+check("Logger.round: round 1 only reads the counter", False, "speed" in rounds[0])
+check("Logger.round: round 2 samples on a quiet link", (GOOD_SAMPLE, False, 1000),
+      (rounds[1].get("speed"), rounds[1].get("link_busy"), rounds[1].get("rx_bytes")))
+check("Logger.round: round 3's rx_bytes is the counter's delta less the sample's bytes", (GOOD_SAMPLE, False, 5000),
+      (rounds[2].get("speed"), rounds[2].get("link_busy"), rounds[2].get("rx_bytes")))
+check("Logger.round: the sample's bytes are noted from the sample", GOOD_SAMPLE["bytes"], round_logger.own_bytes)
 
 
 def run_main(extra, overrides=None):
@@ -1476,7 +1618,7 @@ def run_main(extra, overrides=None):
     overrides = dict({"wifi_link": lambda: None}, **(overrides or {}))
     saved_module = {key: getattr(m, key) for key in overrides}
     saved = (sys.argv, os.environ.get("HOME"), {n: signal.getsignal(getattr(signal, n)) for n in ("SIGINT", "SIGTERM", "SIGHUP")})
-    sys.argv = ["train-feed-logger.py", "--no-awake", "--probe", "off", "--rounds", "1", "--timeout", "3",
+    sys.argv = ["train-feed-logger.py", "--no-awake", "--probe", "off", "--rounds", "1", "--timeout", "3"] + ([] if "--speed-site" in extra else ["--no-speed"]) + [
                 "--base", "http://127.0.0.1:%s/api/jsonp/" % FEED_PORT] + extra
     os.environ["HOME"] = home
     for key, value in overrides.items():
@@ -1522,6 +1664,33 @@ for option in ("standard", "first"):
     records, raw = run_main(["--class", option], GOOD_TOOLS)
     check("a run with --class %s: both keys in the start line" % option, (option, "option"),
           (records[0]["travel_class"], records[0]["travel_class_from"]))
+
+
+def counter_tools(readings, boom=False):
+    feed = iter(readings)
+
+    def read():
+        if boom:
+            raise AssertionError("the counter was read")
+        return next(feed)
+
+    return dict(GOOD_TOOLS, read_received_bytes=read, STICKY_S=0,  # the start's 600 s of sparse sampling, not waited for
+                find_script=lambda url, timeout: ("http://s.test/a.js", None),
+                sample_speed=lambda url, timeout: {"bytes": 262144, "ms": 1, "first_byte_ms": 1, "kbps": 9})
+
+
+speed_args = ["--speed-site", "http://s.test", "--rounds", "3", "--interval", "1"]
+records, raw = run_main(speed_args, counter_tools([("en0", 0), ("en0", 100), ("en0", 100 + 262144 + 7)]))
+check("a run with a counter: adaptive in the start line, no sample in round 1, quiet samples after",
+      ("adaptive", "http://s.test", [False, True, True], [None, False, False], [None, 100, 7]),
+      (records[0]["speed_mode"], records[0]["speed_site"], ["speed" in r for r in records[1:4]],
+       [r.get("link_busy") for r in records[1:4]], [r.get("rx_bytes") for r in records[1:4]]))
+records, raw = run_main(speed_args + ["--no-traffic-read"], counter_tools([], boom=True))
+check("a run with --no-traffic-read: the counter is never read and every round is sampled", [True, True, True],
+      ["speed" in r for r in records[1:4]])
+records, raw = run_main(["--no-speed", "--speed-site", "http://s.test"], counter_tools([], boom=True))
+check("a run with --no-speed: mode off, no site, no sample, the counter never read",
+      ("off", None, False), (records[0]["speed_mode"], records[0]["speed_site"], "speed" in records[1]))
 PY
 )
 assert_eq "the pure functions ran without an error" 0 "$(count_lines "$RESULTS" "Traceback")"
@@ -1532,7 +1701,7 @@ while IFS= read -r line; do
         "FAIL "*) bad "${line#FAIL }"; PURE=$((PURE + 1)) ;;
     esac
 done <<< "$RESULTS"
-assert_eq "all 331 pure checks reported" 331 "$PURE"
+assert_eq "all 342 pure checks reported" 342 "$PURE"
 
 echo "compiles"
 PYTHONPYCACHEPREFIX="$TMP/pyc" python3 -m py_compile "$LOGGER" "$STAND_IN"
