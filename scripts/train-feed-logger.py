@@ -10,9 +10,9 @@ Every 30 seconds by default it asks the train's own Wi-Fi system (Icomera's loca
 name that exists only on the train) where the train is, how strong each of its mobile connections is and how
 many passengers are online, and times one tiny request to the internet. In its first round it also reads this
 Mac's own Wi-Fi link, once: reading it can make the Mac look for other networks, which would disturb the film if
-repeated. When no film will be playing it can also time a download of the first 256 KB, and never more, of
-CineFilm's own page code (it asks at the start, and assumes a film if nobody answers within a minute; --film and
---no-film answer in advance). Each round is one line of JSON in ~/train-feed-logger/logs, written at once, so
+repeated. It also times a download of the first 256 KB, and never more, of CineFilm's own page code: every
+round while this laptop's own traffic is quiet, and at most every 2 minutes while it is busy (a film being fetched).
+--no-speed turns it off. Each round is one line of JSON in ~/train-feed-logger/logs, written at once, so
 nothing is lost if the window closes. The log holds where the train went, so its place is fixed and no option
 moves it: always ~/train-feed-logger/logs, never beside this file, so a run from a checkout cannot put it in the
 repository.
@@ -57,12 +57,17 @@ DEFAULT_SPEED_TIMEOUT_S = 12
 # The owner's own server; its page shell is served without a session.
 SPEED_SITE = "https://cinefilm.chrisjgregory.dev"
 SPEED_BYTES = 262144
+# The speed sample adapts to the laptop's own traffic: the bytes received since the last round, less our own sample.
+BUSY_BYTES = 524288  # more than this and the link is busy (the player is fetching): sample sparsely
+SPARSE_INTERVAL_S = 120  # while busy, at least this long between samples (256 KB per 2 minutes is ~17 kbit/s)
+SPEED_MODE_ADAPTIVE = "adaptive"
+SPEED_MODE_OFF = "off"
+ROUTE = "/sbin/route"
+NETSTAT = "/usr/sbin/netstat"
 FEED_MAX_BYTES = 50000  # a hostile or broken feed must not make us hold a huge body
 PRINT_MAX = 40
-QUESTION = "Will a film be playing on this laptop during the journey? [Y/n] "
 CLASS_QUESTION = "Standard or first class? [S/f] "
 ANSWER_WAIT_S = 60  # the questions, together, must never hold logging up
-NO_FILM_NOTE = "\nNo answer: assuming a film will play."
 NO_CLASS_NOTE = "\nNo answer: the class is not recorded."
 PROBE_TIMEOUT_S = 10
 PROBE_MAX_BYTES = 65536  # only the status and the timing are used: the body is never kept
@@ -345,7 +350,7 @@ def sample_speed(url, timeout):
     return result
 
 
-def read_answer(question, timeout, stdin=None, select_fn=None, unanswered=NO_FILM_NOTE):
+def read_answer(question, timeout, stdin=None, select_fn=None, unanswered=NO_CLASS_NOTE):
     """Prints the question and returns the line typed, or None when nobody answers within timeout or input ends
     (and then prints the note)."""
     stdin = stdin or sys.stdin
@@ -369,28 +374,6 @@ def limited_asker(allowance, clock, reader):
         return reader(question, max(0, deadline - clock()), **more)
 
     return ask
-
-
-def wants_speed(film, no_film, speed_site, is_tty, ask):
-    """The site to take the speed sample from, or None. Asks only on a terminal, and only when not told."""
-    if film:
-        return None
-    if speed_site:
-        return speed_site
-    if no_film:
-        return SPEED_SITE
-    if not is_tty:
-        return None
-    for _ in range(3):
-        answer = ask(QUESTION)
-        if answer is None:  # nobody answered in time, or no input: assume a film
-            return None
-        answer = answer.strip().lower()
-        if answer in ("", "y", "yes"):
-            return None
-        if answer in ("n", "no"):
-            return SPEED_SITE
-    return None
 
 
 def wants_class(option, is_tty, ask):
@@ -445,6 +428,37 @@ def run_tool(command):
     if code != 0:
         return None
     return got[0].decode("utf-8", "replace")
+
+
+def parse_default_interface(text):
+    """The name of the interface carrying the default route, from `route -n get default`, or None."""
+    if text is None:
+        return None
+    for line in text.split("\n"):
+        match = re.fullmatch(r"\s*interface:\s*([A-Za-z0-9]{1,16})\s*", line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def parse_received_bytes(text, interface):
+    """The bytes received on one interface, from `netstat -ibn`: the Ibytes of its first row (the link row). The
+    columns are counted from the end because a row may lack its address. None when it is not there."""
+    if text is None or interface is None:
+        return None
+    for line in text.split("\n"):
+        fields = line.split()
+        if len(fields) >= 10 and fields[0] == interface and re.fullmatch(r"[0-9]{1,18}", fields[-5]):
+            return int(fields[-5])
+    return None
+
+
+def read_received_bytes():
+    """The bytes received so far on the interface carrying the default route, or None when it cannot be read."""
+    interface = parse_default_interface(run_tool([ROUTE, "-n", "get", "default"]))
+    if interface is None:
+        return None
+    return parse_received_bytes(run_tool([NETSTAT, "-ibn", "-I", interface]), interface)
 
 
 def device_text(line):
@@ -636,7 +650,8 @@ class Stop:
 
 class Logger:
     def __init__(self, bases, probe_url, read_wifi, timeout=DEFAULT_TIMEOUT_S, speed_site=None,
-                 speed_timeout=DEFAULT_SPEED_TIMEOUT_S, retry_every=DEFAULT_RETRY_EVERY, laptop=None):
+                 speed_timeout=DEFAULT_SPEED_TIMEOUT_S, retry_every=DEFAULT_RETRY_EVERY, laptop=None,
+                 read_rx=read_received_bytes, clock=time.monotonic):
         self.bases = bases
         self.laptop = laptop  # a function that reads the laptop's state, or None
         self.probe_url = probe_url
@@ -644,6 +659,11 @@ class Logger:
         self.timeout = timeout
         self.speed_site = speed_site
         self.speed_timeout = speed_timeout
+        self.read_rx = read_rx  # a function: bytes received so far, or None
+        self.clock = clock
+        self.rx_before = None  # the counter at the previous round
+        self.speed_last_at = None  # when the last sample was taken, on the clock
+        self.own_bytes = 0  # what the previous round's sample received: not the player's
         self.retry_every = retry_every
         self.script_url = None  # found once, then kept until the site says it is gone
         self.speed_from_logged = False
@@ -776,7 +796,7 @@ class Logger:
             record["wifi"] = side["wifi"]
         if side.get("laptop"):
             record["laptop"] = side["laptop"]
-        if self.speed_site:
+        if self.speed_site and self.speed_due(record):
             # Last, so it cannot disturb the timings above. And it fails closed: it is an extra, and the feed is what
             # the journey is for, so nothing that goes wrong in it may throw the rest of the record away.
             try:
@@ -788,6 +808,27 @@ class Logger:
                 self.speed_from_logged = False
         return record
 
+    def speed_due(self, record):
+        """Decides this round from the laptop's own traffic. A busy link (the player fetching) is sampled at most
+        every SPARSE_INTERVAL_S; a quiet one, or a counter that cannot be read, every round. Notes what it used."""
+        now = self.clock()
+        try:
+            rx = self.read_rx()
+        except Exception:  # pylint: disable=broad-except
+            rx = None
+        delta = None
+        if rx is not None and self.rx_before is not None and rx >= self.rx_before:
+            delta = max(0, rx - self.rx_before - self.own_bytes)
+        self.rx_before = rx
+        busy = None if delta is None else delta > BUSY_BYTES
+        due = not busy or self.speed_last_at is None or now - self.speed_last_at >= SPARSE_INTERVAL_S
+        self.own_bytes = 0
+        if due:
+            self.speed_last_at = now
+            record["link_busy"] = busy
+            record["rx_bytes"] = delta
+        return due
+
     def take_speed_sample(self, record):
         if self.script_url is None:
             self.script_url, why = find_script(self.speed_site, self.timeout)
@@ -798,6 +839,7 @@ class Logger:
             self.speed_from_logged = True
             record["speed_from"] = self.script_url
         record["speed"] = sample_speed(self.script_url, self.speed_timeout)
+        self.own_bytes = record["speed"].get("bytes") or 0
         if re.match(r"answered 4\d\d$", record["speed"].get("why", "")):
             # A release changes the script's hashed name: read the page again next round.
             self.script_url = None
@@ -906,11 +948,13 @@ def main():
     parser.add_argument("--class", dest="travel_class", choices=["standard", "first"],
                         help="the class travelled in: answers the question without asking")
     parser.add_argument("--no-awake", action="store_true", help="do not keep the Mac from idling to sleep")
-    parser.add_argument("--speed-site", help="a site root to time a download from, when no film is playing "
-                                             "(its first script must honour a Range request)")
-    parser.add_argument("--no-film", action="store_true",
-                        help="no film will play: time a download from %s" % SPEED_SITE)
-    parser.add_argument("--film", action="store_true", help="a film will play: take no speed sample and do not ask")
+    parser.add_argument("--speed-site", help="a site root to time a download from, instead of %s "
+                                             "(its first script must honour a Range request)" % SPEED_SITE)
+    parser.add_argument("--no-speed", action="store_true", help="never take a speed sample")
+    parser.add_argument("--no-traffic-read", action="store_true",
+                        help="do not read this laptop's received-bytes counter: every round is then sampled")
+    parser.add_argument("--film", action="store_true", help="ignored; kept for old command lines")
+    parser.add_argument("--no-film", action="store_true", help="ignored; kept for old command lines")
     parser.add_argument("--speed-timeout", type=float, default=DEFAULT_SPEED_TIMEOUT_S,
                         help="seconds allowed for the speed sample (default %g)" % DEFAULT_SPEED_TIMEOUT_S)
     args = parser.parse_args()
@@ -928,7 +972,7 @@ def main():
     try:
         is_tty = sys.stdin.isatty() and sys.stdout.isatty()
         ask = limited_asker(ANSWER_WAIT_S, time.monotonic, read_answer)  # the questions share one allowance
-        speed_site = wants_speed(args.film, args.no_film, args.speed_site, is_tty, ask)
+        speed_site = None if args.no_speed else (args.speed_site or SPEED_SITE)
         travel_class, travel_class_from = wants_class(args.travel_class, is_tty, ask)
     except KeyboardInterrupt:
         return
@@ -980,16 +1024,17 @@ def main():
     say("Asking the train's Wi-Fi system every %g seconds. Away from a train it says the feed is not answering:" % interval)
     say("that is right, and the internet check still runs.")
     if speed_site:
-        say("Speed sample: each round downloads the first 256 KB of a script from %s to time the link."
+        say("Speed sample: 256 KB of a script from %s to time the link; every round while this laptop's own"
             % printable(speed_site, 200))
-        say("Run it only when no film is playing; it would compete with one.")
+        say("traffic is quiet, and at most every %d seconds while it is busy (a film being fetched)." % SPARSE_INTERVAL_S)
     say("")
 
     now = time.time()
     start = {
         "t": int(now * 1000), "event": "start", "tool": "train-feed-logger", "version": VERSION,
         "bases": bases, "parts": PARTS, "probe": probe_url, "interval": interval,
-        "speed_site": speed_site, "timeout": args.timeout, "curl": ".".join(str(part) for part in curl),
+        "speed_site": speed_site, "speed_mode": SPEED_MODE_OFF if args.no_speed else SPEED_MODE_ADAPTIVE,
+        "timeout": args.timeout, "curl": ".".join(str(part) for part in curl),
         "macos": platform.mac_ver()[0], "python": platform.python_version(),
         "travel_class": travel_class, "travel_class_from": travel_class_from,
     }
@@ -998,7 +1043,8 @@ def main():
     write(start)
 
     logger = Logger(bases, probe_url, not args.no_wifi, args.timeout, speed_site, args.speed_timeout,
-                    args.retry_every, None if args.no_laptop else (lambda: read_laptop(not args.no_wifi)))
+                    args.retry_every, None if args.no_laptop else (lambda: read_laptop(not args.no_wifi)),
+                    (lambda: None) if args.no_traffic_read else read_received_bytes)
     next_at = time.monotonic()  # the schedule is not the wall clock; the records keep that
     n = 0
     while not stop.now:

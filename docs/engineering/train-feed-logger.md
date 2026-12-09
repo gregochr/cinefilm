@@ -22,7 +22,7 @@ Every 30 seconds (`--interval` changes it) it asks, with `curl`:
 |---|---|
 | `https://www.ombord.info/api/jsonp/` and the same over `http` (the `https` one is used when both answer): the parts `position`, `connectivity`, `users`, `user` and `system`, and once the feed's own index | each answer as data, how long it took, the address that answered and whether its certificate was trusted |
 | `https://www.gstatic.com/generate_204` | how long one tiny request to the internet took and the status it got, or why it failed. The printed line notes any status but 204: a sign-in page answers 200 there. Its body is not kept, and is cut off past 64 KB. |
-| only when no film is playing: the first 256 KB of CineFilm's own page code, and never more (a server that ignores the range and sends more is stopped there and reported as such) | bytes received, the time, and the speed over the transfer |
+| the first 256 KB of CineFilm's own page code, and never more (a server that ignores the range and sends more is stopped there and reported as such), at the pace below | bytes received, the time, and the speed over the transfer |
 
 `www.ombord.info` is a name that resolves only on the train, so anywhere else the feed is reported as not answering
 and the other checks still run. The first good answer of each part also keeps its response headers and whether the
@@ -68,9 +68,9 @@ machine made it and what state it was in. The log is **version 3**.
 
 ## The class travelled
 
-After the question about the film the script asks "Standard or first class? [S/f] ", because first class may be given
+The script asks "Standard or first class? [S/f] ", because first class may be given
 another speed limit by the train. An answer starting with f or F is `first`; any other answer, Return included, is
-`standard`; with no answer in time, or no terminal, it is null: nobody said. The two questions share the one
+`standard`; with no answer in time, or no terminal, it is null: nobody said. The question shares the one
 minute of allowance, so they never hold logging up. `--class standard|first` answers it without asking. The `start`
 line holds `travel_class` and `travel_class_from` (`answer`, `option` or null).
 
@@ -83,15 +83,21 @@ Each round is one line of JSON in `~/train-feed-logger/logs/train-feed-<date>-<t
 `logs` folder, when the script is the one to create it, and every log are readable by the owner alone. **The log
 holds where the train went**, so it is kept outside any checkout and is never committed (`SECURITY.md`).
 
-The speed sample would compete with a film, so the script asks at the start whether one will be playing and takes
-the sample only when the answer is no. If nobody answers within a minute it assumes a film and starts. Run without
-a terminal it takes none. `--film` and `--no-film` answer the question in advance; `--speed-site` samples from
-another site. When a release changes the script's name, it reads the page again.
+The speed sample decides each round from this laptop's own traffic. The script reads the received-bytes counter of
+the interface carrying the default route (`route -n get default`, then `netstat -ibn`) each round and takes the bytes
+received since the round before, less what its own previous sample received. If that is more than 512 KB the link is
+busy (the player is fetching) and the sample is taken only when at least 120 seconds have passed since the last one;
+otherwise, or when the counter cannot be read, it is taken every round. It costs at most one 256 KB download per
+round while the link is quiet (a film is not fetching then), and one every 2 minutes while the player fetches: about
+17 kbit/s on average, about 15 MB over a three-hour journey. `--no-speed` takes no sample at all; `--speed-site`
+samples from another site; `--no-traffic-read` does not read the counter, so every round is sampled. The old
+`--film` and `--no-film` are accepted and ignored, and the film question is gone (the class question remains). When
+a release changes the script's name, it reads the page again.
 
 ## What the log holds
 
 The first line is a `start` event (the addresses and parts, the internet check's address, the interval, the timeout
-and speed site in force, the versions, `travel_class` and `travel_class_from`, and `device`) and the last a `stop` event with the number of rounds. Each round
+and speed site and `speed_mode` (`adaptive` or `off`) in force, the versions, `travel_class` and `travel_class_from`, and `device`) and the last a `stop` event with the number of rounds. Each round
 between them holds:
 
 | Key | What it is |
@@ -108,6 +114,7 @@ between them holds:
 | `wifi` | first round only, on a Mac: the laptop's own Wi-Fi link |
 | `laptop` | the laptop's power, battery, low power mode, CPU limit, load, swap and the seven `wifi_` fields of its link (above); absent when nothing could be read |
 | `speed`, `speed_from` | the speed sample: `bytes`, `ms`, `first_byte_ms` and `kbps` (null when too fast to measure or nothing arrived), with `why` when it failed (alone, when the page could not be read or names no script); and the script's address, in the round it is found and again whenever a 4xx answer makes it be looked up again |
+| `link_busy`, `rx_bytes` | in a round with a speed sample: whether the laptop's own traffic was busy (true, false, or null when the counter could not be read) and the bytes received since the last round, less the last sample's own; the log stays version 3, as the import reads only added fields it names |
 
 A part that fails three rounds running is then asked only every tenth round (`--retry-every`), and so is every
 address but the one in use. A certificate that was refused is tried again at each of those full checks, so
