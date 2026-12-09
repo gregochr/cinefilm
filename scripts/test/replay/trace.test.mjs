@@ -259,8 +259,9 @@ describe('the ladders a record may have been played on', () => {
     });
 
     test('the floor rung of the ladder is built from Rung.FLOOR_VIDEO_BITRATE, which code 6 is read from', () => {
+      assert.match(ladder, /FLOOR_352 = new Level\(Q_352, 352, Rung\.FLOOR_VIDEO_BITRATE\)/);
       assert.match(ladder, /FLOOR_240 = new Level\(Q_240, 240, Rung\.FLOOR_VIDEO_BITRATE\)/);
-      assert.match(ladder, /List<Level> LOWER = List\.of\(TOP_720, TOP_480, TOP_360, FLOOR_240\)/);
+      assert.match(ladder, /List<Level> LOWER = List\.of\(TOP_720, TOP_480, TOP_360, FLOOR_352, FLOOR_240\)/);
     });
 
     test('code 6 is the floor, with the floor\'s own audio', () => {

@@ -120,8 +120,8 @@ All code read at origin/main e8e88799.
   -g 9999 -force_key_frames <cuts>`
   - Every other rung is unchanged. The cuts, segments and audio are unchanged.
   - The maxrate is 250k × 1.2, which matches the advertised peak (Rung.java:17, 48-50).
-- **Fallback E as configuration:** a new setting `cinefilm.transcode.floor-encoder=x264|vaapi`: default `vaapi` in PR
-  2a, `x264` from PR 2b.
+- **Fallback E as configuration:** a new setting `cinefilm.transcode.floor-encoder=x264|vaapi`: default `vaapi`; PR 2b
+  was to switch it to `x264`, but C failed the speed gate (means 2.59/2.92/3.06x against 4.0), so it stays `vaapi`.
   - **Where it is resolved:** `FfmpegTranscoder` reads the setting (application.properties, as
     `cinefilm.transcode.mode` is read) and answers a new `Transcoder.floorEncoder()`.
     `mode()` probes only in `auto` mode, and `SessionSettings` is built before any probe runs
@@ -304,8 +304,10 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
 4. **PR 2k: the kit's run script** (about 750–1,000). `scripts/floor-speed/run.sh`; floor-speed.test.sh with the
    end-to-end test (which uses PR 2p's read.mjs); `scripts/floor-speed/*.sh` added to the ShellCheck line
    (.github/workflows/ci.yml:378-379); the kit's steps in a short manual section of dev-and-testing.md.
-5. **PR 2b: the floor at 352** (about 700–1,000). The ladder rule, the default to `x264`, the existing backend tests
+5. **PR 2b: the floor at 352** (about 700–1,000). The ladder rule, the default to `x264` (not done: see Outcome), the existing backend tests
    of §1, and trace.test.mjs:262-263.
+   - Outcome: C failed the speed gate on the server (whole-film means 2.59/2.92/3.06x against the 4.0 bar), so PR 2b
+     ships as E, with the default left at `vaapi`.
    - New tests: LadderTest boundaries (non-copy 352, 353 and 354; copy 241, 352 and 353); TranscodeRealToolsTest
      checks the 352p floor at every segment.
    - Merged only after §3's gate.
@@ -324,6 +326,8 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
   sets it):
   `cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version) && docker compose up -d cinefilm`.
   That gives E with no image change. operations.md says this.
+  (C failed the speed gate on the server, with means of 2.59/2.92/3.06x against the 4.0 bar, so PR 2b ships as E
+  with the default already `vaapi`: this rollback step does not apply.)
 - Otherwise, roll back to the PR 1 image. Never roll back past PR 1 once code 7 has been recorded: the code before
   PR 1 throws on code 7 (PlaybackHealthService.java:305).
 

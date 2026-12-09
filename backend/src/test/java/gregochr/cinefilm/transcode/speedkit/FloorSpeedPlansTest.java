@@ -187,6 +187,17 @@ class FloorSpeedPlansTest {
         assertThat(FloorSpeedPlans.floorOf(noFloor)).isEqualTo(noFloor.get(0));
     }
 
+    @Test
+    void todaysLadderIsTheLadderWithItsFloorBackAt240AndAShortLadderIsLeftAlone() {
+        List<Rung> small = List.of(new Rung("original", 300, 1_000_000, true), new Rung("240p", 240, 250_000,
+            false));
+        List<Rung> single = List.of(new Rung("352p", 352, 250_000, false));
+
+        assertThat(FloorSpeedPlans.withFloor240(FLOOR_352)).isEqualTo(TODAY);
+        assertThat(FloorSpeedPlans.withFloor240(small)).isEqualTo(small);
+        assertThat(FloorSpeedPlans.withFloor240(single)).isEqualTo(single);
+    }
+
     // ---- Output ----------------------------------------------------------------------------------------------
 
     @Test
