@@ -123,22 +123,34 @@ const isEnglishOrUnlabelled = (stream) => !stream.language || /^english$/i.test(
  * Subtitles is Off the forced English lines show by themselves, because they translate the foreign-language
  * lines a film expects you not to understand (decision 6): the edition's `forcedSubtitle` (the API already chose
  * the winner, so it beats an embedded forced stream) as `FORCED_KEY`, else an embedded forced English stream
- * (language unknown counts). Otherwise none.
+ * (language unknown counts). Otherwise none. When the owner marked the film as not needing forced subtitles
+ * (`forcedNotNeeded`), nothing shows by itself, the embedded forced stream included.
  */
 export function activeSubtitleKey(
   streams = [],
   choice = SUBTITLE_OFF,
   forcedSubtitle = null,
   fullSubtitle = null,
+  forcedNotNeeded = false,
 ) {
   if (choice === FULL_KEY && fullSubtitle) return FULL_KEY;
   if (choice !== SUBTITLE_OFF && choice !== FULL_KEY && choice !== null) {
     const chosen = streams.find((s) => String(streamKey(s)) === String(choice));
     return chosen ? streamKey(chosen) : null;
   }
+  if (forcedNotNeeded) return null;
   if (forcedSubtitle) return FORCED_KEY;
   const forced = streams.find((s) => s.forced && isEnglishOrUnlabelled(s));
   return forced ? streamKey(forced) : null;
+}
+
+/**
+ * True when the edition will show forced lines when Subtitles is Off: it has a forced stream or a forced file of its
+ * own, and the owner has not marked the film as not needing forced subtitles.
+ */
+export function editionHasForced(edition) {
+  if (edition.forcedNotNeeded) return false;
+  return edition.subtitleStreams.some((s) => s.forced) || Boolean(edition.forcedSubtitle);
 }
 
 /** True when the edition has anything to show: subtitle streams, or a forced or full subtitle file of its own. */

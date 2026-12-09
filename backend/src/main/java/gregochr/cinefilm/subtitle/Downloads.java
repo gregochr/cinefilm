@@ -1,7 +1,6 @@
 package gregochr.cinefilm.subtitle;
 
 import gregochr.cinefilm.film.Edition;
-import gregochr.cinefilm.film.ForcedNeedChoice;
 import gregochr.cinefilm.film.FullNeedChoice;
 import gregochr.cinefilm.film.Presence;
 import gregochr.cinefilm.subtitle.SidecarPrecedence.Pick;
@@ -72,7 +71,7 @@ final class Downloads {
     static boolean isNotNeeded(Edition edition, SubtitleKind kind) {
         return kind == SubtitleKind.FULL
             ? edition.getFilm().getFullNeedOwner() == FullNeedChoice.NOT_NEEDED
-            : edition.getFilm().getForcedNeedOwner() == ForcedNeedChoice.NOT_NEEDED;
+            : edition.getFilm().ownerMarkedForcedNotNeeded();
     }
 
     /** A download as the one file an edition would play (timed from the start of the edition). */

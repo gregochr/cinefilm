@@ -114,6 +114,18 @@ describe('FilmDetail preferences', () => {
     expect(within(subtitles).getByRole('option', { name: 'Off' })).toBeInTheDocument();
   });
 
+  it('does not say forced when needed once the owner marked the film not needed', async () => {
+    filmServer(1, fixtures.heat, (f) => {
+      f.editions[0].forcedNotNeeded = true;
+    });
+    renderApp('/films/1');
+    const subtitles = await screen.findByLabelText('Subtitles');
+    expect(within(subtitles).getByRole('option', { name: 'Off' })).toBeInTheDocument();
+    expect(
+      within(subtitles).queryByRole('option', { name: 'Off · forced when needed' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('an edition with only a forced sidecar still has a Subtitles picker, Off · forced when needed', async () => {
     filmServer(1, fixtures.heat, (f) => {
       f.editions[0].subtitleStreams = [];
