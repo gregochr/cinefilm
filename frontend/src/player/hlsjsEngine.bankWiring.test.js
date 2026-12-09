@@ -497,7 +497,7 @@ describe('arming', () => {
 });
 
 describe('turning on', () => {
-  it('never turns on under the gear (G4a1: the bank stays off until G4b): armed, with every condition met', async () => {
+  it('does not turn on under the gear without its need (G4b: R at r*; no usable estimate, none): armed, with every other condition met', async () => {
     const env = world({ levelRule: 'gear' });
     await turnedOn(env);
 

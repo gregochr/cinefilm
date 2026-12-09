@@ -1,0 +1,419 @@
+import { describe, expect, it, vi } from 'vitest';
+import { FakeHls } from '../test/fakeHls.js';
+import { HLS_CONFIG, LEVELS, RENDITIONS } from '../test/gearRig.js';
+import { GEAR_STEP_MS, createGearDriver } from './gearDriver.js';
+import { createGearMemory } from './gearMemory.js';
+import { NEEDED_QUIET_STEPS } from './gear.js';
+
+// The gear's driver with the bank on (gearing-plan.md, decisions 7 and 8; G4b), over a fake hls.js with the real search,
+// mix and link estimate: what it writes (nothing), what it tells the front, the bank's answer and the abandon's
+// branches. The engine's side (the front, hls.js's abort) is in hlsjsEngine.gearBank.test.js.
+const TOP = 2;
+const DEAD = [{ start: 1, end: 401, need: 0 }]; // a stretch the lowest rung cannot cross: the plan is the lowest rung
+
+function world({
+  aheadS = 36,
+  stretches = [],
+  onTrain = true,
+  bankOn = true,
+  bankS = null,
+  leadS = 0,
+  config = {},
+} = {}) {
+  const clock = { ms: 1_000_000 };
+  const hls = new FakeHls({ ...HLS_CONFIG, ...config });
+  const video = { currentTime: 600, duration: 7200 };
+  const state = { aheadS, stretches, bankOn: false }; // on after the manifest is written
+  const memory = createGearMemory({ now: () => clock.ms, generation: () => 0 });
+  memory.onTrain = onTrain;
+  const bankRung = vi.fn();
+  const abandon = vi.fn();
+  const markAbandon = vi.fn();
+  const driver = createGearDriver({
+    hls,
+    video,
+    memory,
+    clock: () => clock.ms,
+    renditions: RENDITIONS,
+    filmAheadS: () => state.aheadS,
+    stretches: () => state.stretches,
+    abandon,
+    markAbandon,
+    bankOn: () => state.bankOn,
+    bankRung,
+    bankSOf: () => bankS,
+    leadS: () => leadS,
+  });
+  hls.manifest(
+    LEVELS.map((level) => ({ ...level, details: {} })),
+    TOP,
+  );
+  driver.onManifest(TOP);
+  state.bankOn = bankOn;
+  const feed = (kbps) => {
+    for (let i = 0; i < 19; i += 1) {
+      memory.supply.record({
+        startMs: clock.ms - 4000,
+        endMs: clock.ms,
+        waitS: 0,
+        transferS: 3.2,
+        bytes: (kbps * 1000 * 4) / 8,
+        cause: 'completed',
+      });
+      clock.ms += 4000;
+    }
+  };
+  // A fragment of `level` in flight for `ageS`, no byte yet: the front's own fetch (`state.flight`) or hls.js's (`fly`).
+  const fragOf = (level, ageS, sn = 7) => {
+    const startMs = clock.ms - ageS * 1000;
+    memory.inFlight = () => [{ startMs, firstMs: 0, bytes: 0, generation: 0 }];
+    return {
+      sn,
+      level,
+      type: 'main',
+      duration: 4,
+      stats: { loaded: 0, total: 0, aborted: false, loading: { start: startMs, first: 0, end: 0 } },
+    };
+  };
+  return {
+    hls,
+    driver,
+    state,
+    memory,
+    feed,
+    clock,
+    bankRung,
+    abandon,
+    markAbandon,
+    fly: (level, ageS, sn) => {
+      const frag = fragOf(level, ageS, sn);
+      driver.onFragLoading(frag);
+      return frag;
+    },
+    // The next step is due: 5 s on. Make the fragments after it, so their ages are as given when the step judges them.
+    later: () => {
+      clock.ms += GEAR_STEP_MS;
+    },
+    nextStep: () => {
+      clock.ms += GEAR_STEP_MS;
+      driver.step();
+    },
+  };
+}
+
+describe('the gear with the bank on', () => {
+  it('writes neither level nor cap: the rung it chooses goes to the front, and that is all', () => {
+    const w = world({ aheadS: 200 });
+    w.feed(1000.7); // the train: γ(480p) 0.82, γ(360p) 1.43, the plan (360p, 480p)
+    const writes = w.hls.writes.length;
+
+    w.driver.step();
+
+    expect(w.hls.writes).toHaveLength(writes);
+    expect(w.bankRung).toHaveBeenCalledWith(1); // 360p first: a 240 s b-run would take h under the keep
+    expect(w.driver.level()).toBe(1);
+  });
+
+  it('counts the front’s film for the mix: a landing of the front’s with the film in hand for a b-run goes up to 480p', () => {
+    const w = world({ aheadS: 200 });
+    w.feed(1000.7);
+    w.driver.step();
+    expect(w.driver.snapshot().phase).toBe('a');
+
+    w.state.aheadS = 320; // a minute of it arrived since
+    w.driver.onBankFetched(4);
+
+    expect(w.driver.snapshot().phase).toBe('b');
+    expect(w.bankRung).toHaveBeenLastCalledWith(TOP);
+    expect(w.hls.levelWrites.filter((write) => write.level === TOP)).toHaveLength(1); // the manifest's, no other
+  });
+
+  it('counts the front’s film through the b-run: after 240 s of it the run ends and the front is back on 360p', () => {
+    const w = world({ aheadS: 320 });
+    w.feed(1000.7);
+    w.driver.step();
+    w.driver.onBankFetched(4);
+    expect(w.driver.snapshot().phase).toBe('b');
+
+    w.driver.onBankFetched(236); // 240 s of film in all
+
+    expect(w.driver.snapshot().phase).toBe('a');
+    expect(w.bankRung).toHaveBeenLastCalledWith(1);
+  });
+
+  it('is told once for a rung the front already has: no change is the engine’s to ignore, and nothing is written', () => {
+    const w = world({ aheadS: 200 });
+    w.feed(1000.7);
+    w.driver.step();
+    w.driver.onBankFetched(4);
+    w.driver.onBankFetched(4);
+
+    expect(w.bankRung.mock.calls.every(([level]) => level === 1)).toBe(true);
+    expect(w.hls.capWrites).toEqual([TOP]);
+  });
+
+  it('keeps a seek’s decision to the front, whatever playlist hls.js holds', () => {
+    const w = world({ aheadS: 320 });
+    w.feed(1000.7);
+    delete w.hls.levels[TOP].details;
+
+    w.driver.onSeeking();
+
+    expect(w.bankRung).toHaveBeenCalled(); // the bank holds the playlists: no hls.js load to wait for
+    expect(w.hls.capWrites).toEqual([TOP]);
+  });
+
+  it('writes the gear’s level and cap at the release, never -1', () => {
+    const w = world({ aheadS: 200 });
+    w.feed(1000.7);
+    w.driver.step();
+    w.hls.loadLevel = 2; // the bank's manual level, as `holdBankLevelAt` writes it
+    w.state.bankOn = false;
+    const before = w.hls.writes.length;
+
+    w.driver.onBankRelease();
+
+    expect(w.hls.writes.slice(before)).toEqual([
+      { kind: 'cap', value: 1 },
+      { kind: 'level', value: 1 },
+    ]);
+    expect(w.hls.levelWrites.some((write) => write.level === -1)).toBe(false);
+  });
+
+  it('writes the rung it last chose at the release when it has no plan (the estimate unusable)', () => {
+    const w = world({ aheadS: 200 });
+    w.driver.onBankFetched(4); // nothing is known: no plan, no pick, the rung the manifest wrote stands
+    w.hls.loadLevel = 0;
+    w.state.bankOn = false;
+
+    w.driver.onBankRelease();
+
+    expect(w.hls.manualLevel).toBe(TOP);
+    expect(w.hls.autoLevelCapping).toBe(TOP);
+  });
+});
+
+describe('the bank’s answer', () => {
+  // A stretch 60 s ahead that needs 900 s of film, dead for 720 s of it on the train's keep of 180.
+  const LONG = [{ start: 60, end: 780, need: 900 }];
+  const planned = (stretches) => {
+    const w = world({ aheadS: 300, stretches });
+    w.feed(1000.7);
+    w.driver.step();
+    return w;
+  };
+
+  it('is null while the estimate is unusable', () => {
+    const w = world();
+    w.driver.step();
+    expect(w.driver.bankAnswer()).toBeNull();
+  });
+
+  it('needs the bank when R at r* rises above hls.js’s depth in view: a long dead stretch, not a short one', () => {
+    const long = planned(LONG).driver.bankAnswer();
+    const short = planned([{ start: 60, end: 120, need: 0 }]).driver.bankAnswer();
+
+    expect(long.needed).toBe(true);
+    expect(long.requiredS).toBeGreaterThan(480);
+    expect(short.needed).toBe(false);
+    expect(short.requiredS).toBeLessThan(480);
+  });
+
+  it('hands the front R at r* at the next stretch’s start, not the largest R in view', () => {
+    const answer = planned(LONG).driver.bankAnswer();
+    // At t = 60 the 720 s dead stretch is still all to come: the keep plus all of it is needed there.
+    expect(answer.frontNeedS).toBeGreaterThan(900);
+    expect(answer.frontNeedS).toBeLessThanOrEqual(answer.requiredS);
+    const begun = planned([{ start: 0, end: 720, need: 900 }]).driver.bankAnswer();
+    expect(begun.frontNeedS).toBe(begun.requiredS);
+    expect(planned([]).driver.bankAnswer().frontNeedS).toBe(0);
+  });
+
+  it('is the rung the gear plays now, for the front', () => {
+    const w = planned(LONG);
+    expect(w.driver.bankAnswer().rungId).toBe(RENDITIONS[w.driver.level()].id);
+  });
+
+  it('is judged against hls.js’s depth now: a depth cut to 240 s needs the bank for an R that 480 s does not', () => {
+    const w = planned([{ start: 60, end: 200, need: 0 }]);
+    const open = w.driver.bankAnswer();
+    expect(open.requiredS).toBeGreaterThan(240);
+    expect(open.requiredS).toBeLessThan(480);
+    expect(open.needed).toBe(false);
+
+    const cut = world({ aheadS: 300, stretches: [{ start: 60, end: 200, need: 0 }] });
+    cut.feed(1000.7);
+    cut.hls.config.maxMaxBufferLength = 240;
+    cut.driver.step();
+
+    expect(cut.driver.bankAnswer().needed).toBe(true);
+  });
+
+  it('is off only after 12 steps in a row more than a minute under the depth, not one fewer', () => {
+    const w = planned(LONG);
+    expect(w.driver.bankAnswer().needed).toBe(true);
+    w.state.stretches = []; // R falls to the keep and a fragment
+    w.nextStep();
+
+    for (let i = 1; i < NEEDED_QUIET_STEPS; i += 1) {
+      expect(w.driver.bankAnswer().needed).toBe(true);
+    }
+    expect(w.driver.bankAnswer().needed).toBe(false);
+  });
+
+  it('starts clean at a new episode: a need left over from the last one does not hold the bank on', () => {
+    const w = planned(LONG);
+    expect(w.driver.bankAnswer().needed).toBe(true);
+    w.state.stretches = [{ start: 60, end: 120, need: 0 }]; // R between 420 and 480 would keep it needed
+    w.nextStep();
+    w.driver.resetNeeded();
+
+    expect(w.driver.bankAnswer().needed).toBe(false);
+  });
+});
+
+describe('the safety net’s abandon', () => {
+  it('does nothing while the bank is on: the fragment is the front’s, and the abandon follows in its own change', () => {
+    const w = world({ aheadS: 36, stretches: DEAD });
+    w.feed(300);
+    w.driver.step();
+    w.later();
+    w.fly(2, 6);
+
+    w.driver.step();
+
+    expect(w.abandon).not.toHaveBeenCalled();
+    expect(w.markAbandon).not.toHaveBeenCalled();
+  });
+});
+
+describe('the search’s depth with the bank', () => {
+  // 470 s in hand, a stretch from 60 s to 560 s the link does not cross: hls.js's 480 s of depth cannot carry it, so the
+  // plan is the lowest rung; with the bank's capacity the depth after L is the front need, and a higher rung is feasible.
+  const STRETCH = [{ start: 60, end: 560, need: 0 }];
+  const levelOf = (opts) => {
+    const w = world({ aheadS: 470, stretches: STRETCH, ...opts });
+    w.feed(3000);
+    w.driver.step();
+    w.driver.bankAnswer(); // the front need the next search plans on (R at r* at the stretch's start)
+    w.nextStep();
+    return w.driver.snapshot().level;
+  };
+
+  it('plans above the lowest rung where the bank’s depth makes it feasible, and on the lowest without it', () => {
+    expect(levelOf({ bankS: null })).toBe(0);
+    expect(levelOf({ bankS: 4000 })).toBe(1);
+  });
+
+  it('keeps hls.js’s depth until L: a bank that cannot yet cover the buffer plans as without it', () => {
+    expect(levelOf({ bankS: 4000, leadS: 1e6 })).toBe(0);
+  });
+
+  it('is told the last step’s front need: the next search plans on it', () => {
+    const w = world({ aheadS: 470, stretches: STRETCH, bankS: 4000 });
+    w.feed(3000);
+    w.driver.step();
+    const need = w.driver.bankAnswer().frontNeedS;
+    expect(need).toBeGreaterThan(0);
+    w.nextStep();
+    expect(w.driver.bankAnswer().frontNeedS).toBeGreaterThan(0);
+  });
+});
+
+describe('the depth the need is judged against', () => {
+  // A 50 MB byte budget: hls.js's depth is 480 s at 360p and 327 s at 480p. The plan is the pair (360p, 480p) and R at r*
+  // is 343 s: over the pair's depth, the smaller of the two, and under the lower rung's.
+  it('is the smaller depth of a pair: R of 343 s needs the bank over 327 s though not over 480 s', () => {
+    const w = world({
+      aheadS: 400,
+      stretches: [{ start: 60, end: 100, need: 0 }],
+      config: { maxBufferSize: 50_000_000 },
+    });
+    w.feed(1000.7);
+    w.driver.step();
+
+    const answer = w.driver.bankAnswer();
+
+    expect(w.driver.snapshot()).toMatchObject({ a: 1, b: 2 });
+    expect(answer.requiredS).toBeGreaterThan(327);
+    expect(answer.requiredS).toBeLessThan(480);
+    expect(answer.needed).toBe(true);
+  });
+});
+
+describe('the gear’s step from the bank', () => {
+  const STRETCH = [{ start: 60, end: 400, need: 0 }];
+
+  it('is run by the bank’s curve step when it is due, so a video with no timeupdate has a plan', () => {
+    const w = world({ aheadS: 470, stretches: STRETCH });
+    w.feed(3000);
+    expect(w.driver.bankAnswer()).toBeNull();
+
+    w.driver.refresh();
+
+    expect(w.driver.bankAnswer().requiredS).toBeGreaterThan(480);
+  });
+
+  it('is not run again inside 5 s: the plan of the last step stands until the next is due', () => {
+    const w = world({ aheadS: 470, stretches: STRETCH });
+    w.feed(3000);
+    w.driver.refresh();
+    const before = w.driver.bankAnswer().requiredS;
+    w.state.stretches = [];
+
+    w.driver.refresh();
+    expect(w.driver.bankAnswer().requiredS).toBe(before);
+
+    w.later();
+    w.driver.refresh();
+    expect(w.driver.bankAnswer().requiredS).toBeLessThan(before);
+  });
+
+  it('is run by a landing of the front’s when it is due, as by hls.js’s own: a plan, and the rung for the front', () => {
+    const w = world({ aheadS: 200 });
+    w.feed(1000.7);
+
+    w.driver.onBankFetched(4);
+
+    expect(w.driver.bankAnswer()).not.toBeNull(); // a plan: the search ran
+    expect(w.bankRung).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('the front need the search plans on', () => {
+  // 470 s in hand, a stretch from 60 s to 560 s: the lowest rung on hls.js's depth, the plan above it on the bank's.
+  const STRETCH = [{ start: 60, end: 560, need: 0 }];
+  const planned = () => {
+    const w = world({ aheadS: 470, stretches: STRETCH, bankS: 4000 });
+    w.feed(3000);
+    return w;
+  };
+  const levelAfterSearch = (w) => {
+    w.nextStep();
+    return w.driver.snapshot().level;
+  };
+
+  it('is the last step’s: the next search plans on it, and a new episode, with it zero, does not', () => {
+    const kept = planned();
+    kept.driver.step();
+    kept.driver.bankAnswer();
+    expect(levelAfterSearch(kept)).toBe(1);
+
+    const reset = planned();
+    reset.driver.step();
+    reset.driver.bankAnswer();
+    reset.driver.resetNeeded();
+    expect(levelAfterSearch(reset)).toBe(0);
+  });
+
+  it('is forgotten when no stretch is in view: a stretch that comes back is planned on hls.js’s depth first', () => {
+    const w = planned();
+    w.driver.step();
+    w.driver.bankAnswer();
+    w.state.stretches = [];
+    w.nextStep();
+    w.state.stretches = STRETCH;
+
+    expect(levelAfterSearch(w)).toBe(0);
+  });
+});
