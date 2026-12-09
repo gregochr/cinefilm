@@ -1098,11 +1098,14 @@ export function startHlsJs({
           frag.abortRequests();
           hls.trigger(Events.FRAG_LOAD_EMERGENCY_ABORTED, { frag, part: null, stats: frag.stats });
         },
-        // With the bank on (decision 7) the gear writes neither level nor cap: it steers the front.
+        // With the bank on (decision 7) the gear writes neither level nor cap: it steers the front, and the abandon
+        // restarts the front (decision 8).
         bankOn: () => bank !== null,
         bankRung: () => steerFront(),
+        bankFlight: () => bankFlight(),
         bankSOf: (index) => curveRungs()[index].bankS, // 480p and below; null above, which the bank keeps nothing of
         leadS: () => leadS(),
+        bankAbandon: (abandoned) => abandonBank(abandoned),
       })
     : null;
 
@@ -1410,6 +1413,60 @@ export function startHlsJs({
     }
     handlers.onBankRungChange?.();
     requests.setRung(target);
+  };
+
+  // The front's own segment fetch in flight, judged before hls.js's own (a held answer lands in a microtask, so only the
+  // front's fetch can be slow) (not a boundary copy, not a retry wait), as a fragment for the gear's abandon
+  // judgement (decision 8): what hls.js waits on, or what the front fetches ahead of it. Null with none.
+  const bankFlight = () => {
+    const { front } = episode;
+    const sn = front.fetching();
+    const [attempt] = front.inFlight();
+    if (sn === null || attempt === undefined) return null;
+    return {
+      sn,
+      type: 'main',
+      level: bankLevelOfRung(front.position().rung),
+      duration: 0, // the gear reads the rung's own fragment length
+      stats: {
+        aborted: false,
+        loaded: attempt.bytes,
+        total: 0,
+        loading: { start: attempt.startMs, first: attempt.firstMs, end: 0 },
+      },
+    };
+  };
+
+  // The abandon with the bank on (decision 8): the front fetches `sn` again at `level` (one server request).
+  // `flying` is hls.js's own fragment in flight: if it waits on that fetch, `holdBankLevelAt` names the safety rung
+  // and the same abort and event as the bank-off abandon follow in this task, before the new fetch can land, so hls.js
+  // asks again at that level and waits on it (no `bank-rung` 503). A fragment hls.js was answered from held film is
+  // left alone, and a wait on a boundary copy is left to run: `front.start` would drop the copy and time it out.
+  const abandonBank = ({ sn, level, flying }) => {
+    // Only with the bank on and wanted: turning off or releasing, the front starts nothing, and a restart would be a second
+    // request beside the one hls.js's own loader makes at the release.
+    if (phase !== 'on' || offDecided) return;
+    const { requests } = episode;
+    const waitsOnBank = flying !== null && waiting.size > 0;
+    // In a rung-boundary gap (`sn` held at another rung) there is no abandon, as with no playlist held: restarting the
+    // front would end hls.js's wait with a timeout, and an abort would send it on to the next segment at the held level.
+    // The front's rung is set for its next fetch by the gear's write (`bankRung`). A boundary copy is a copy of a held
+    // segment, so a wait on one is left to run the same way: `front.start` would drop it.
+    if (store.hasSegment(sn)) return;
+    // The rung the front restarts at may be lower than the one the gear named, and hls.js asks again at it: with its
+    // playlist not held there is no abandon, as when none is held at the target.
+    const rung = requests.restartRung(rungOfLevelIndex(level));
+    if (!hls.levels[bankLevelOfRung(rung)]?.details) return;
+    episode.front.abandon(); // the slow fetch is evidence of the link, not an ordinary abort
+    requests.restartAt(sn, rung);
+    if (!waitsOnBank || flying.sn !== sn) return;
+    holdBankLevelAtPlayhead();
+    flying.abortRequests();
+    hls.trigger(Events.FRAG_LOAD_EMERGENCY_ABORTED, {
+      frag: flying,
+      part: null,
+      stats: flying.stats,
+    });
   };
 
   // Every condition of decision 2 but the need: the playlists are held, hls.js has no media request in flight,

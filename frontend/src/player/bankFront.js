@@ -55,7 +55,8 @@ function parsePlaylist(text, playlistUrl) {
  * (gearing-plan.md, decision 2): `{ startMs, endMs, waitS, transferS, bytes, cause, generation }`, the wait to the
  * first byte (the whole attempt when none came) and the transfer split. `cause` is `completed`, `timeout`, `failure`
  * (a network error, or any answer but a 503), `retry-after` (a 503 with Retry-After: the encoder after a start or
- * seek), `pause` (a plain 503: the front pauses) or `aborted` (a position change, a stop, a boundary copy giving
+ * seek), `pause` (a plain 503: the front pauses), `abandoned` (the gear gave a slow fetch up: `abandon()` then a start)
+ * or `aborted` (a position change, a stop, a boundary copy giving
  * way). Only the first three, with `abandoned`, are evidence of the link (`linkSupply.js`); a retry wait or a pause
  * is idle time between attempts and is reported as no attempt at all. `generation()` is stamped on each attempt
  * (`networkGeneration`). This feeds nothing the link window `w` and `window()` read: they are as they were.
@@ -332,7 +333,7 @@ export function createBankFront({
       ctx.aborted = true;
       stopTimer();
       controller.abort();
-      finish('aborted');
+      finish(ctx.cause ?? 'aborted');
     };
     let result;
     try {
@@ -468,14 +469,14 @@ export function createBankFront({
     if (entries.at(-1)?.rung !== rung) entries.length = 0;
     const film = segment.end - segment.start;
     entries.push({ rung, film, w: wall - d, d });
-    onFetched?.({
+    const fetched = {
       rung,
       rate: byId.get(rung)?.kbps,
       film,
       w: wall - d,
       d,
       bytes: res.bytes.byteLength,
-    });
+    };
     let held = 0;
     let oldest = entries.length;
     while (oldest > 0 && held < WINDOW_S) {
@@ -483,6 +484,7 @@ export function createBankFront({
       held += entries[oldest].w + entries[oldest].d;
     }
     entries.splice(0, oldest);
+    return fetched;
   }
 
   function report(timings, res) {
@@ -525,7 +527,7 @@ export function createBankFront({
       const timings = { start: res.startedAt, first: res.firstAt, end: res.endAt };
       const outOfTurn = outOfOrder; // not measured, and no boundary copy: it is behind or beside the run
       outOfOrder = false;
-      if (!outOfTurn) record(rung, segment, res);
+      const fetched = outOfTurn ? null : record(rung, segment, res);
       const { start, end } = segment;
       bank.putSegment({ seq, rung, start, end, bytes: res.bytes, timings });
       report(timings, res);
@@ -539,6 +541,9 @@ export function createBankFront({
       filmAhead += segment.end - segment.start; // until the next update(): no overshoot of F
       answer(seq);
       resetWatch();
+      // Last: the segment is stored, whoever waited on it is answered and the position is final, so what `onFetched`
+      // starts (the gear's step, an abandon) meets a consistent front.
+      if (fetched !== null) onFetched?.(fetched);
     });
   }
 
@@ -739,6 +744,13 @@ export function createBankFront({
       })),
     serverAnswered: resume,
     pause,
+    /**
+     * The segment fetch under way is given up as too slow (the gear's abandon): its cancel, by the `start` that follows,
+     * reports `abandoned`, a cause that is evidence of the link, not `aborted`, which is none.
+     */
+    abandon() {
+      if (current?.segment && !current.boundary) current.cause = 'abandoned';
+    },
     isPaused: () => paused,
     position: () => ({ seq: next, rung: lockedRung ?? wantedRung }),
     /** The rung the front has chosen (`start`, `setRung`), not the one a fetch in flight is locked to. */

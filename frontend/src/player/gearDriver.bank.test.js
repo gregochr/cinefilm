@@ -23,10 +23,11 @@ function world({
   const clock = { ms: 1_000_000 };
   const hls = new FakeHls({ ...HLS_CONFIG, ...config });
   const video = { currentTime: 600, duration: 7200 };
-  const state = { aheadS, stretches, bankOn: false }; // on after the manifest is written
+  const state = { aheadS, stretches, bankOn: false, flight: null }; // on after the manifest is written
   const memory = createGearMemory({ now: () => clock.ms, generation: () => 0 });
   memory.onTrain = onTrain;
   const bankRung = vi.fn();
+  const bankAbandon = vi.fn();
   const abandon = vi.fn();
   const markAbandon = vi.fn();
   const driver = createGearDriver({
@@ -41,6 +42,8 @@ function world({
     markAbandon,
     bankOn: () => state.bankOn,
     bankRung,
+    bankFlight: () => state.flight,
+    bankAbandon,
     bankSOf: () => bankS,
     leadS: () => leadS,
   });
@@ -83,8 +86,13 @@ function world({
     feed,
     clock,
     bankRung,
+    bankAbandon,
     abandon,
     markAbandon,
+    front: (level, ageS, sn) => {
+      state.flight = fragOf(level, ageS, sn);
+      return state.flight;
+    },
     fly: (level, ageS, sn) => {
       const frag = fragOf(level, ageS, sn);
       driver.onFragLoading(frag);
@@ -305,18 +313,105 @@ describe('the bank’s answer', () => {
   });
 });
 
-describe('the safety net’s abandon', () => {
-  it('does nothing while the bank is on: the fragment is the front’s, and the abandon follows in its own change', () => {
-    const w = world({ aheadS: 36, stretches: DEAD });
+describe('the abandon with the bank on', () => {
+  // The lowest rung plays (a dead stretch ahead), so a 480p fragment is above the safety rung; h 36 against a link of
+  // 300 kbit/s: 4,881.6 kbit take 16.3 s, over 36 - 20.
+  const slow = (over = {}) => {
+    const w = world({ aheadS: 36, stretches: DEAD, ...over });
     w.feed(300);
-    w.driver.step();
-    w.later();
-    w.fly(2, 6);
+    w.driver.step(); // the plan: the lowest rung
+    w.later(); // the fragments below are made at the next step's time, so their ages are as given
+    return w;
+  };
+
+  it('judges the front’s own fetch: the front’s rung first, then the restart at the held rung, once', () => {
+    const w = slow();
+    const flying = w.fly(TOP, 6);
+    const own = w.front(TOP, 6);
+    w.bankRung.mockClear();
+    const writes = w.hls.writes.length;
 
     w.driver.step();
 
+    expect(w.bankAbandon).toHaveBeenCalledTimes(1);
+    expect(w.bankAbandon).toHaveBeenCalledWith({ sn: own.sn, level: 0, flying });
+    expect(w.bankRung).toHaveBeenCalledWith(0);
+    expect(w.bankRung.mock.invocationCallOrder[0]).toBeLessThan(
+      w.bankAbandon.mock.invocationCallOrder[0],
+    );
+    expect(w.hls.writes).toHaveLength(writes);
     expect(w.abandon).not.toHaveBeenCalled();
     expect(w.markAbandon).not.toHaveBeenCalled();
+  });
+
+  it('is told no fragment of hls.js’s when it has none in flight (answered from held film)', () => {
+    const w = slow();
+    w.front(TOP, 6, 9);
+
+    w.driver.step();
+
+    expect(w.bankAbandon).toHaveBeenCalledWith({ sn: 9, level: 0, flying: null });
+  });
+
+  it('judges the fragment hls.js waits on when the front has none under way (a boundary copy)', () => {
+    const w = slow();
+    const flying = w.fly(TOP, 6);
+
+    w.driver.step();
+
+    expect(w.bankAbandon).toHaveBeenCalledTimes(1);
+    expect(w.bankAbandon).toHaveBeenCalledWith({ sn: flying.sn, level: 0, flying });
+  });
+
+  it('judges the front’s fetch, not hls.js’s, when both are there: a fresh fetch of the front’s is not slow', () => {
+    const w = slow();
+    w.fly(TOP, 20);
+    w.front(TOP, 1);
+
+    w.driver.step();
+
+    expect(w.bankAbandon).not.toHaveBeenCalled();
+  });
+
+  it('leaves a fragment at or under the safety rung alone', () => {
+    const w = slow();
+    w.front(0, 30);
+
+    w.driver.step();
+
+    expect(w.bankAbandon).not.toHaveBeenCalled();
+  });
+
+  it('with no playlist held at or below the safety rung: no abandon, no markAbandon, only the front’s rung', () => {
+    const w = slow();
+    delete w.hls.levels[0].details;
+    w.fly(TOP, 6);
+    w.front(TOP, 6);
+    w.bankRung.mockClear();
+    const writes = w.hls.writes.length;
+
+    w.driver.step();
+
+    expect(w.bankAbandon).not.toHaveBeenCalled();
+    expect(w.markAbandon).not.toHaveBeenCalled();
+    expect(w.abandon).not.toHaveBeenCalled();
+    expect(w.bankRung).toHaveBeenCalledWith(0);
+    expect(w.hls.writes).toHaveLength(writes);
+  });
+
+  it('is the bank’s alone: with it off the front’s fetch is not looked at, and hls.js’s is abandoned as ever', () => {
+    const w = slow({ bankOn: false });
+    w.front(TOP, 6);
+    w.driver.step();
+    expect(w.bankAbandon).not.toHaveBeenCalled();
+    expect(w.abandon).not.toHaveBeenCalled();
+
+    w.later();
+    const flying = w.fly(TOP, 6);
+    w.driver.step();
+
+    expect(w.abandon).toHaveBeenCalledWith(flying);
+    expect(w.bankAbandon).not.toHaveBeenCalled();
   });
 });
 
