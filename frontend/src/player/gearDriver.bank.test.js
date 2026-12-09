@@ -528,11 +528,11 @@ describe('the measured cost at the rung a landing came from', () => {
 
   it('is the rung the front fetched at, not the one the gear wants: 360p at 6,000 kbit/s ends the plan on 360p', () => {
     expect(after('360p', 351_000)).toMatchObject({ a: 1, b: 2 }); // its advertised cost
-    expect(after('360p', 3_000_000).a).toBe(0); // 6,000 kbit/s on a link of 1,000
+    expect(after('360p', 3_000_000)).toMatchObject({ a: 0, b: 1 }); // 240p and 360p: 360p's 6,000 kbit/s on a link of 1,000
   });
 
-  it('counts the lowest rung too: 240p at 6,000 kbit/s brings the path under the keep, which its advertised cost does not', () => {
+  it('counts the lowest rung too: 240p at 6,000 kbit/s brings the lowest rung’s path under 45 s, which its advertised cost does not', () => {
     expect(after('240p', 162_000).under45AtS).toBeNull(); // 324 kbit/s
-    expect(after('240p', 3_000_000).under45AtS).not.toBeNull();
+    expect(after('240p', 3_000_000).under45AtS).toBe(327); // 13 landings of 24 s each leave 60 s, under 45 after 15 s more: 13 × 24 + 15
   });
 });
