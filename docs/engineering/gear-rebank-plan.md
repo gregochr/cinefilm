@@ -19,6 +19,10 @@ a checklist of every requirement the reviews found. Those PRs get their detailed
 that design, only after G0 passes ("R2 design and review" in the order below): on the train the re-bank may fire
 rarely, and G0 is there to find that out before the engine is designed.
 
+> **Status: parked (owner, 2026-12-09)**, with the gear it runs under: the gearing proof failed its journey line, so
+> the gear is not the default (`gearing-plan.md`, "Status", which says what would unpark it). R1 (#458, #459) is merged
+> and stays in the code, unused; G0 and everything after it wait for the gear. `'caps'` keeps today's re-bank.
+
 ## Why
 
 - **The rung on screen lags the decision by the film in hand.** On the second logged journey 240p played from a full

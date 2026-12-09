@@ -5,6 +5,24 @@ code red for play back". The owner's idea, approved as stage 1: integrate the li
 best steady rate it can pay for (the pinch), and gear between the two rungs either side of it. No profile, no mode,
 nothing for the viewer to pick: one rule set, driven by the link.
 
+
+> **Status: parked after the proof (owner, 2026-12-09). The flip (G4c) is not made; `'caps'` stays the default.**
+> G1a–G5c are merged and stay in the code, unused unless `levelRule: 'gear'` is passed. The short runs of the proof:
+> no stalls in any run, but on a logged journey's 31-minute slice the gear showed 480p for 104 s against the
+> baseline's 917 s, the 352p floor for 908 s against 840 s, and switched 11 times against 6, failing the journey line.
+> At home it held the top rung throughout (the baseline stepped down once); the hotel run is void (an accidental media
+> key paused the replay's browser). The loss is the design's own caution, not a coding slip: away from the known
+> stretches the supply ahead is one flat, cautious figure, whose Long window of active time reaches back past old slow
+> minutes once the bank is full; every candidate is judged over the long horizon T on it, and on the front need of the
+> plan already in force, which keeps a higher rung from passing a long stretch. The baseline judges only 60 s ahead
+> and rides the full bank. The long journey runs were not made.
+>
+> **What would unpark it: the speed map (stage 2).** A check of the logged journeys with positions, each predicted
+> from the others by speed by place, did no better than one flat figure (typical error about 2–4×, the thin minutes
+> mostly missed): away from the known stretches, the link varied more with the day than with the place. The check is
+> rerun after each journey imported; when the map beats the flat figure, the speed map is planned and the gear proved
+> on it. The gear-aware re-bank (`gear-rebank-plan.md`) is parked with the gear.
+
 **Replaces**, in Auto once the gear is the default: hls.js's own level choice (its ABR); the step gate
 (`stepGate.js`); both floor-hold tiers (`floorHold.js`); the champagne ceiling (`champagne.js` but `champagneBase`);
 the buffer curve's ceiling, margin, `needed` and front need (`bufferCurve.js` but `mergeStretches`); the bank's fill
