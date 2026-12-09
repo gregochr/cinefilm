@@ -647,11 +647,11 @@ const callThrough = (mock, fn) => {
   });
 };
 
-async function collapse(env, keepS = 100) {
+async function collapse(env, keepS = 100, { slow = true } = {}) {
   env.state.ranges = [[0, Math.min(100, keepS)]];
   env.store().dropAfter(keepS);
   vi.setSystemTime(Date.now() + 5000); // the gear's next step is due: it plans on what has happened
-  env.feed(20, 120, { stay: true });
+  if (slow) env.feed(20, 120, { stay: true });
   env.setTime(10);
 }
 
@@ -826,6 +826,24 @@ describe('the abandon with the bank on', () => {
       expect(other.abortRequests).not.toHaveBeenCalled();
     });
 
+    it('is not made with the bank releasing: hls.js waits, the bank is off by the gear’s rule, and no second request starts', async () => {
+      const env = world();
+      await turnedOn(env);
+      const { restart } = await spied(env);
+      const asked = request(env, 118, env.hls.loadLevel); // hls.js waits on the front's fetch
+      env.engine.bankStretches([]); // no stretch left: the need is gone, and at the next curve step the bank is off
+      vi.setSystemTime(Date.now() + 5000);
+      env.setTime(10);
+      const requests = env.server.calls.length;
+
+      await collapse(env, 30);
+
+      expect(restart).not.toHaveBeenCalled();
+      expect(asked.frag.abortRequests).not.toHaveBeenCalled();
+      expect(env.hls.trigger).not.toHaveBeenCalled();
+      expect(env.server.calls).toHaveLength(requests);
+    });
+
     it('is not made with the bank turning off, whatever hls.js waits on: no restart, no abort, no event', async () => {
       const env = world();
       await turnedOn(env);
@@ -855,6 +873,32 @@ describe('the abandon with the bank on', () => {
       await secondsOf(env, 6);
 
       expect(restart).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the front’s own progress', () => {
+    // The front's fetch of 118 at 360p is 351,000 bytes (2,808 kbit) and 85 s of film are in hand: its bytes so far, and
+    // the time since its first byte, tell a fetch that is nearly done from one that has stalled.
+    async function fetchWith(bytes, { slow }) {
+      const env = world();
+      await turnedOn(env);
+      const { restart } = await spied(env);
+      env.server.calls.findLast((c) => !c.responded && !c.aborted).respond(new Uint8Array(bytes));
+      await flush();
+      await collapse(env, 100, { slow }); // 5 s on: the first byte is that old
+      return { env, restart };
+    }
+
+    it('is not abandoned when it is well under way on a poor link: its bytes so far are most of it', async () => {
+      const { restart } = await fetchWith(340_000, { slow: true });
+
+      expect(restart).not.toHaveBeenCalled();
+    });
+
+    it('is abandoned when it has stalled after its first byte though the link is good: its own rate is a trickle', async () => {
+      const { restart } = await fetchWith(1000, { slow: false });
+
+      expect(restart).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -1443,8 +1443,9 @@ export function startHlsJs({
   // asks again at that level and waits on it (no `bank-rung` 503). A fragment hls.js was answered from held film is
   // left alone, and a wait on a boundary copy is left to run: `front.start` would drop the copy and time it out.
   const abandonBank = ({ sn, level, flying }) => {
-    // Only with the bank on: turning off, the front finishes what it has and starts nothing.
-    if (phase !== 'on') return;
+    // Only with the bank on and wanted: turning off or releasing, the front starts nothing, and a restart would be a second
+    // request beside the one hls.js's own loader makes at the release.
+    if (phase !== 'on' || offDecided) return;
     const { requests } = episode;
     const waitsOnBank = flying !== null && waiting.size > 0;
     // In a rung-boundary gap (`sn` held at another rung) there is no abandon, as with no playlist held: restarting the
