@@ -60,4 +60,13 @@ public interface SubtitleSidecarRepository extends JpaRepository<SubtitleSidecar
     @Query("select s.id from SubtitleSidecar s where s.origin = gregochr.cinefilm.subtitle.SubtitleSidecar.Origin"
         + ".OPENSUBTITLES and (s.timedFps is not null or s.retimedBy is not null) order by s.id")
     List<Long> findRetimeCandidateIds();
+
+    /**
+     * The ids of the downloads the drift check visits: every present forced download from OpenSubtitles with at least
+     * {@code minCues} cues, in id order.
+     */
+    @Query("select s.id from SubtitleSidecar s where s.origin = gregochr.cinefilm.subtitle.SubtitleSidecar.Origin"
+        + ".OPENSUBTITLES and s.kind = gregochr.cinefilm.subtitle.SubtitleKind.FORCED "
+        + "and s.presence = gregochr.cinefilm.film.Presence.PRESENT and s.cueCount >= :minCues order by s.id")
+    List<Long> findDriftCandidateIds(@Param("minCues") int minCues);
 }

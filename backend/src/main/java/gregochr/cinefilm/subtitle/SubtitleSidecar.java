@@ -153,6 +153,25 @@ public class SubtitleSidecar {
     @Column(length = 10)
     private RetimeChoice retime;
 
+    /**
+     * The factor the drift check says the file needs on top of the k it plays at ({@link #driftPlayedK}); null = not
+     * flagged. See docs/engineering/subtitle-drift-check-plan.md.
+     */
+    @Column(name = "drift_k")
+    private Double driftK;
+
+    /**
+     * The k the file played at without any drift fix when {@link #driftK} was measured; the flag applies only while it
+     * still does.
+     */
+    @Column(name = "drift_played_k")
+    private Double driftPlayedK;
+
+    /** The owner's undo of the flag ({@link DriftChoice#OFF}); null = no say. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private DriftChoice drift;
+
     /** True when the owner picked this download in the Admin picker. */
     public boolean isOwnerChosen() {
         return ownerChosenAt != null;

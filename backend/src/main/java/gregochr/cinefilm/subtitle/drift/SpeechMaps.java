@@ -26,6 +26,27 @@ public class SpeechMaps {
      *     speech); absent when the file has no current map
      */
     public Optional<List<SpeechStretch>> current(Long mediaFileId) {
-        return maps.findCurrent(mediaFileId, MODEL).map(map -> SpeechMapCodec.stretches(map.getStretches()));
+        return currentMap(mediaFileId).map(SpeechMaps::stretches);
+    }
+
+    /**
+     * A media file's current map row, for a caller that keys a result to the map (its id and source size) before it
+     * reads the stretches.
+     *
+     * @param mediaFileId the media file
+     * @return the row, absent when the file has no current map
+     */
+    public Optional<SpeechMap> currentMap(Long mediaFileId) {
+        return maps.findCurrent(mediaFileId, MODEL);
+    }
+
+    /**
+     * The stretches of a map row.
+     *
+     * @param map the row
+     * @return the stretches in time order
+     */
+    public static List<SpeechStretch> stretches(SpeechMap map) {
+        return SpeechMapCodec.stretches(map.getStretches());
     }
 }
