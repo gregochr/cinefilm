@@ -153,6 +153,22 @@ class FilmMapperTest {
             .forcedSubtitle()).isNull();
     }
 
+    @Test
+    void anEditionSaysWhetherTheOwnerMarkedTheFilmsForcedSubtitlesNotNeeded() {
+        file(edition, "heat.mp4");
+
+        assertThat(FilmMapper.detail(view(film), null, false, EncoderMode.SOFTWARE).editions().get(0)
+            .forcedNotNeeded()).isFalse();
+
+        film.setForcedNeedOwner(ForcedNeedChoice.NEEDED);
+        assertThat(FilmMapper.detail(view(film), null, false, EncoderMode.SOFTWARE).editions().get(0)
+            .forcedNotNeeded()).isFalse();
+
+        film.setForcedNeedOwner(ForcedNeedChoice.NOT_NEEDED);
+        assertThat(FilmMapper.detail(view(film), null, false, EncoderMode.SOFTWARE).editions().get(0)
+            .forcedNotNeeded()).isTrue();
+    }
+
     private java.util.List<FilmDtos.QualityDto> qualities(int height, EncoderMode mode) {
         MediaFile original = file(edition, "heat.mp4");
         original.setVideoCodec("H.264");

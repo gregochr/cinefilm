@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { FORCED_KEY, SUBTITLE_OFF, activeSubtitleKey, hasSubtitleTracks } from './tracks.js';
+import {
+  FORCED_KEY,
+  SUBTITLE_OFF,
+  activeSubtitleKey,
+  editionHasForced,
+  hasSubtitleTracks,
+} from './tracks.js';
 
 const english = { id: 10, index: 3, language: 'English', forced: false };
 const englishForced = { id: 11, index: 4, language: 'English', forced: true };
@@ -106,5 +112,28 @@ describe('hasSubtitleTracks', () => {
     ).toBe(true);
     expect(hasSubtitleTracks({ subtitleStreams: [], forcedSubtitle: null })).toBe(false);
     expect(hasSubtitleTracks({ subtitleStreams: [] })).toBe(false);
+  });
+});
+
+describe('editionHasForced', () => {
+  it('is true for a forced stream or a forced file, and false for neither', () => {
+    expect(editionHasForced({ subtitleStreams: [englishForced] })).toBe(true);
+    expect(editionHasForced({ subtitleStreams: [], forcedSubtitle: { source: 'SIDECAR' } })).toBe(
+      true,
+    );
+    expect(editionHasForced({ subtitleStreams: [english] })).toBe(false);
+  });
+
+  it('is false when the owner marked the film not needed, whatever it has', () => {
+    expect(editionHasForced({ subtitleStreams: [englishForced], forcedNotNeeded: true })).toBe(
+      false,
+    );
+    expect(
+      editionHasForced({
+        subtitleStreams: [],
+        forcedSubtitle: { source: 'SIDECAR' },
+        forcedNotNeeded: true,
+      }),
+    ).toBe(false);
   });
 });

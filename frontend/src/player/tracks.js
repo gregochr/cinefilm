@@ -144,6 +144,15 @@ export function activeSubtitleKey(
   return forced ? streamKey(forced) : null;
 }
 
+/**
+ * True when the edition will show forced lines when Subtitles is Off: it has a forced stream or a forced file of its
+ * own, and the owner has not marked the film as not needing forced subtitles.
+ */
+export function editionHasForced(edition) {
+  if (edition.forcedNotNeeded) return false;
+  return edition.subtitleStreams.some((s) => s.forced) || Boolean(edition.forcedSubtitle);
+}
+
 /** True when the edition has anything to show: subtitle streams, or a forced or full subtitle file of its own. */
 export function hasSubtitleTracks(edition) {
   return (

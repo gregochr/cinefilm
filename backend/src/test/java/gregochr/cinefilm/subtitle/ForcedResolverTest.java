@@ -353,6 +353,20 @@ class ForcedResolverTest extends ForcedDownloadTestBase {
     }
 
     @Test
+    void aFilmTheOwnerMarkedNeededStillPlaysTheOwnerFile() {
+        Film film = film();
+        sidecar("Taken.en.forced.srt", fileId(film, 1), false);
+        film.setForcedNeedOwner(ForcedNeedChoice.NEEDED);
+        films.saveAndFlush(film);
+
+        Resolution resolution = resolve(film);
+
+        assertThat(resolution.decision().step()).isEqualTo(Step.UNCHECKED_FILE);
+        assertThat(resolution.decision().source()).isEqualTo(Source.FILE);
+        assertThat(forced.forEditions(film.getEditions())).containsKey(edition(film).getId());
+    }
+
+    @Test
     void aFilmTheOwnerMarkedNotNeededServesNothingEvenWithAPresentOwnerFile() {
         Film film = film();
         SubtitleSidecar owner = sidecar("Taken.en.forced.srt", fileId(film, 1), false);
