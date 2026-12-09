@@ -48,6 +48,38 @@ export const STAND_IN_ORIGINAL_KBPS = 10128;
 /** The ladder of the bundled record. */
 export const BUNDLED_LADDER = '2026-11-12';
 export const CAUTIOUS_FACTOR = 0.6;
+
+/**
+ * The seed of the jittery trace: the same constant every run, so two builds of the player meet the same link
+ * (docs/engineering/gearing-plan.md, G5c). Changing it changes every hotel replay's link.
+ */
+export const JITTER_SEED = 20261208;
+
+// A small seeded generator (mulberry32): a number from 0 up to but not including 1 each call, the same for a seed.
+function seeded(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * A jittery link, one figure a minute: each minute a rate drawn evenly from `kbps x (1 - spread)` to `kbps x (1 +
+ * spread)`, rounded to whole kbit/s, from `seed`. `kbps` a whole number from 1, `spread` from 0 to under 1.
+ */
+export function jitterTrace({ kbps, spread, minutes, seed = JITTER_SEED }) {
+  if (!Number.isInteger(kbps) || kbps < 1) throw new Error('the jitter rate must be a whole number of kbit/s, 1 or more');
+  if (!(spread >= 0 && spread < 1)) throw new Error('the jitter spread must be from 0 to under 1');
+  if (!Number.isInteger(minutes) || minutes < 1) throw new Error('the jitter trace needs a whole number of minutes, 1 or more');
+  const next = seeded(seed);
+  const low = kbps * (1 - spread);
+  const high = kbps * (1 + spread);
+  return Array.from({ length: minutes }, () => Math.round(low + next() * (high - low)));
+}
 // The six bad spells, as record minutes (first, last).
 export const SPELLS = [[5, 7], [12, 23], [27, 37], [52, 61], [81, 85], [100, 110]];
 

@@ -14,6 +14,15 @@ export const WINDOW_S = 60;
 
 const CANCELLED = { outcome: 'cancelled' };
 
+// The cause an attempt's outcome is reported under (`onAttempt`).
+function causeOf(res) {
+  if (res.outcome === 'ok') return 'completed';
+  if (res.outcome === 'timeout') return 'timeout';
+  if (res.outcome !== 'status') return 'failure';
+  if (res.status !== 503) return 'failure';
+  return res.retryAfter > 0 ? 'retry-after' : 'pause';
+}
+
 function parsePlaylist(text, playlistUrl) {
   const base = new URL(playlistUrl, globalThis.location.href);
   const segments = new Map();
@@ -39,8 +48,18 @@ function parsePlaylist(text, playlistUrl) {
 /**
  * `rungs` are `{ id, height, kbps, playlistUrl }`; the front uses those up to 480p. `bank` is a segment bank.
  * `onThroughput(kbps)` follows each completed fetch; `onStopped()` a 410, `onSessionLost()` a 404.
- * `onFetched({ rung, rate, film, w, d })`, optional, follows each completed in-order fetch with the window's own
- * entry (`rate` the rung's kbit/s).
+ * `onFetched({ rung, rate, film, w, d, bytes })`, optional, follows each completed in-order fetch with the window's own
+ * entry (`rate` the rung's kbit/s) and the bytes fetched.
+ * `onAttempt(report)`, optional, hears every network attempt at a segment (a boundary copy and an out-of-order fetch
+ * included; a playlist is not film), once, as it ends, in the shape of `attemptLoader.js`
+ * (gearing-plan.md, decision 2): `{ startMs, endMs, waitS, transferS, bytes, cause, generation }`, the wait to the
+ * first byte (the whole attempt when none came) and the transfer split. `cause` is `completed`, `timeout`, `failure`
+ * (a network error, or any answer but a 503), `retry-after` (a 503 with Retry-After: the encoder after a start or
+ * seek), `pause` (a plain 503: the front pauses), `abandoned` (the gear gave a slow fetch up: `abandon()` then a start)
+ * or `aborted` (a position change, a stop, a boundary copy giving
+ * way). Only the first three, with `abandoned`, are evidence of the link (`linkSupply.js`); a retry wait or a pause
+ * is idle time between attempts and is reported as no attempt at all. `generation()` is stamped on each attempt
+ * (`networkGeneration`). This feeds nothing the link window `w` and `window()` read: they are as they were.
  * Calls: `arm()` fetches the playlists; `start({ seq, rung })` begins fetching at `seq`; `movePast(seq)` says
  * film up to and including `seq` is held or asked for elsewhere; `update({ filmAhead, need })` tells it the film
  * ahead of the playhead and the need F (call it again as the bank drops film, for the limit); `setRung(id)`
@@ -84,6 +103,8 @@ export function createBankFront({
   onStopped = () => {},
   onSessionLost = () => {},
   onFetched,
+  onAttempt = () => {},
+  generation = () => 0,
 }) {
   const eligible = rungs.filter((r) => r.height <= FRONT_MAX_HEIGHT);
   const byId = new Map(eligible.map((r) => [r.id, r]));
@@ -118,6 +139,7 @@ export function createBankFront({
   // The next fetch is out of order (`start({ outOfOrder })`: a request hls.js waits on at a rung it asked for):
   // it is not measured and leaves no boundary copy due.
   let outOfOrder = false;
+  const flights = new Set(); // the segment attempts under way: { startedAt, trace, generation }
   const boundaryListeners = new Map(); // seq -> listeners of a boundary fetch of it (`subscribeBoundary`)
 
   // The rungs come in the server's order (best first); the front's best is the greatest height up to 480p.
@@ -222,7 +244,7 @@ export function createBankFront({
     resetWatch();
   }
 
-  async function attempt(url, { ctx, controller, limit, notify }) {
+  async function attempt(url, { ctx, controller, limit, notify, trace }) {
     const startedAt = now();
     limit(FIRST_BYTE_MS);
     const response = await fetchFn(url, {
@@ -245,10 +267,12 @@ export function createBankFront({
       if (done || ctx.aborted) break;
       if (firstAt === null) {
         firstAt = now();
+        trace.firstAt = firstAt;
         notify('onFirstByte');
       }
       chunks.push(value);
       loaded += value.byteLength;
+      trace.loaded = loaded;
       notify('onProgress', loaded);
       limit(NO_PROGRESS_MS);
     }
@@ -279,11 +303,6 @@ export function createBankFront({
         controller.abort();
       }, ms);
     };
-    ctx.cancel = () => {
-      ctx.aborted = true;
-      stopTimer();
-      controller.abort();
-    };
     const notify = (name, ...args) => {
       if (seq === null || ctx.aborted) return;
       if (boundary) emitBoundary(seq, name, ...args);
@@ -291,14 +310,40 @@ export function createBankFront({
     };
     current = ctx;
     const startedAt = now();
+    // The attempt's own record (a playlist is not film: no report): what the in-flight reading and the report read.
+    const trace = { firstAt: null, loaded: 0 };
+    const flight = seq === null ? null : { startedAt, trace, generation: generation() };
+    if (flight !== null) flights.add(flight);
+    // Once per attempt: the first ending wins, so a cancel's report is not repeated when the fetch settles.
+    const finish = (cause) => {
+      if (flight === null || !flights.delete(flight)) return;
+      const endMs = now();
+      const first = trace.firstAt;
+      onAttempt({
+        startMs: startedAt,
+        endMs,
+        waitS: Math.max(0, (first ?? endMs) - startedAt) / 1000,
+        transferS: first === null ? 0 : Math.max(0, endMs - first) / 1000,
+        bytes: first === null ? 0 : trace.loaded,
+        cause,
+        generation: flight.generation,
+      });
+    };
+    ctx.cancel = () => {
+      ctx.aborted = true;
+      stopTimer();
+      controller.abort();
+      finish(ctx.cause ?? 'aborted');
+    };
     let result;
     try {
-      result = await attempt(url, { ctx, controller, limit, notify });
+      result = await attempt(url, { ctx, controller, limit, notify, trace });
     } catch {
       result = { outcome: timedOut ? 'timeout' : 'network', startedAt };
       notify('onError', result.outcome);
     }
     stopTimer();
+    finish(causeOf(result));
     return ctx.aborted ? CANCELLED : result;
   }
 
@@ -424,7 +469,14 @@ export function createBankFront({
     if (entries.at(-1)?.rung !== rung) entries.length = 0;
     const film = segment.end - segment.start;
     entries.push({ rung, film, w: wall - d, d });
-    onFetched?.({ rung, rate: byId.get(rung)?.kbps, film, w: wall - d, d });
+    const fetched = {
+      rung,
+      rate: byId.get(rung)?.kbps,
+      film,
+      w: wall - d,
+      d,
+      bytes: res.bytes.byteLength,
+    };
     let held = 0;
     let oldest = entries.length;
     while (oldest > 0 && held < WINDOW_S) {
@@ -432,6 +484,7 @@ export function createBankFront({
       held += entries[oldest].w + entries[oldest].d;
     }
     entries.splice(0, oldest);
+    return fetched;
   }
 
   function report(timings, res) {
@@ -474,7 +527,7 @@ export function createBankFront({
       const timings = { start: res.startedAt, first: res.firstAt, end: res.endAt };
       const outOfTurn = outOfOrder; // not measured, and no boundary copy: it is behind or beside the run
       outOfOrder = false;
-      if (!outOfTurn) record(rung, segment, res);
+      const fetched = outOfTurn ? null : record(rung, segment, res);
       const { start, end } = segment;
       bank.putSegment({ seq, rung, start, end, bytes: res.bytes, timings });
       report(timings, res);
@@ -488,6 +541,9 @@ export function createBankFront({
       filmAhead += segment.end - segment.start; // until the next update(): no overshoot of F
       answer(seq);
       resetWatch();
+      // Last: the segment is stored, whoever waited on it is answered and the position is final, so what `onFetched`
+      // starts (the gear's step, an abandon) meets a consistent front.
+      if (fetched !== null) onFetched?.(fetched);
     });
   }
 
@@ -675,8 +731,26 @@ export function createBankFront({
         boundaryListeners.delete(seq);
       };
     },
+    /**
+     * The segment attempts under way now, `[{ startMs, firstMs, bytes, generation }]` (`firstMs` 0 before the first
+     * byte), as `attemptLoader.inFlight()` gives them: for `linkSupply`'s in-flight reading.
+     */
+    inFlight: () =>
+      [...flights].map((f) => ({
+        startMs: f.startedAt,
+        firstMs: f.trace.firstAt ?? 0,
+        bytes: f.trace.loaded,
+        generation: f.generation,
+      })),
     serverAnswered: resume,
     pause,
+    /**
+     * The segment fetch under way is given up as too slow (the gear's abandon): its cancel, by the `start` that follows,
+     * reports `abandoned`, a cause that is evidence of the link, not `aborted`, which is none.
+     */
+    abandon() {
+      if (current?.segment && !current.boundary) current.cause = 'abandoned';
+    },
     isPaused: () => paused,
     position: () => ({ seq: next, rung: lockedRung ?? wantedRung }),
     /** The rung the front has chosen (`start`, `setRung`), not the one a fetch in flight is locked to. */

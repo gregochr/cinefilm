@@ -52,7 +52,7 @@ the supply expected ahead.
   (else `bitrate`) and the measured cost once 30 film seconds are fetched at c.
 - **The link in two terms:** **W**, wall seconds a request waits for its first byte; **B**, kbit/s once it flows.
   **Film gain** `γ(c) = δ(c) / (W + δ(c) × r(c) / B)`, film seconds per wall second at c; 0 in a dead stretch or a
-  dead slump. (A plain kbit/s mean predicts 240p at 6.2 where 6 s fragments, a 1 s first byte and 3 Mbit/s give 3.6.)
+  dead slump. (A plain kbit/s mean predicts 240p at 9.3 where 6 s fragments at 324 kbit/s, a 1 s first byte and 3 Mbit/s give 3.6.)
 - **Supply ahead**: W(τ), B(τ), piecewise constant; the integral per rung, `S_c(t) = ∫₀ᵗ γ_c(τ) dτ`.
 - **Film in hand h** (`filmAheadNow`): seconds ahead of the playhead, held by hls.js or the bank. **Film left Φ**:
   duration − playhead.
@@ -94,8 +94,11 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    2. **Quality, spread evenly**, with **240p far worse than its rate says**: the gear goes below 360p only when 360p
       fails the *floor test*: 360p steady over the horizon, **keeping the same keep as any rung** at every test point,
       with no end target (owner: decided). 360p never spends the reserve that K protects; 240p takes only the rest.
-   3. **Least 240p**: when 360p fails, the (240p, 360p) mix with the least 240p share that keeps the same keep;
-      240p is left at the first fragment the floor test passes; the safety net prefers 360p whenever Now carries it.
+   3. **Least 240p**: when 360p fails, the floor chain (decision 5). On a ladder whose floor is 240p it is the
+      (240p, 360p) mix with the least 240p share that keeps the same keep, then 240p alone; on one whose floor is 352p,
+      the (352p, 360p) mix with the least 352p share, then 352p alone. (The full five-step chain, with both rungs, is
+      for a ladder holding both, which no planned ladder has.) The lower rung is left at the first fragment its upper rung passes the floor
+      test; the safety net prefers 360p whenever Now carries it.
    4. **Few switches**: fixed runs at the pair's upper rung (decision 6).
 
 2. **The supply estimate** (`linkSupply.js`, pure).
@@ -126,10 +129,15 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      stands for Now: the gear holds its rung unless that reading cannot fill it, when the safety net's branches choose.
    - **It lives for the playback, not the engine** (decision 11).
 
-3. **The supply ahead** (`gear.js`): `supplyAhead({ estimate, now, slump, stretches, horizonS, filmLeftS })` gives
+3. **The supply ahead** (`gear.js`): `supplyAhead({ estimate, now, nearTerm, slump, stretches, horizonS, filmLeftS, kS })` gives
    `[{ fromS, toS, waitS, kbps }]`: the slump or Now's 60 s; **no supply through each merged stretch in view that starts
    before the film ends**, dead for `max(end − start, need − K)`; the estimate elsewhere. **Stage 2's seam:** the gear
    takes only this list.
+   The supply ahead is built per rung c, from the estimate, Now and near term read at c (decision 2), with the slump,
+   judged at the gear's rung, the same in every list; each rung's plan, the lowest rung's path M included, is simulated
+   on its own list, and `w_c` is on c's own estimate.
+   A pair (a, b) is simulated on the cautious merge of a's and b's lists (each segment the link with the lower γ at
+   the pair's mixed rung); its `w` is the larger of w(a) on a's estimate and w(b) on b's.
 
 4. **Horizon, keeps and end.**
    - **T** = 900 s past the last merged stretch in view (900 s when none), **at most Φ**.
@@ -143,8 +151,10 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      - where `M(t) ≥ 45`: `keep_c(t) = min(max(45, min(K, M(t) − w_c)), Φ − t)`;
      - where `M(t) < 45`: `keep_c(t) = max(0, min(K, M(t) − w_c, Φ − t))`.
 
-     The lowest rung always meets its own keep unless its path goes under 0 (a stall no rung can avoid); then the gear
-     takes **the lowest rung**, the least stall. Otherwise the highest feasible plan plays, as everywhere. A loss forced
+     The lowest rung always meets its own keep unless its path goes under 0 (a stall in the lowest rung, reported as
+     `stall`); the highest feasible plan plays, as everywhere, even then (a higher rung on longer fragments can hold
+     where the lowest rung stalls). Only when no rung or pair is feasible does the gear take **the lowest rung**, the
+     least stall. A loss forced
      later lowers the keep only from when it happens: before a stretch after which M is 30, the keep is still K.
    - **Worked cases** (each a G2a1 test):
      - h 300, K 180, a dead slump 120 s old (remainder 120 s), then γ(480p) 1.5: every rung is at 180 when the slump
@@ -175,23 +185,57 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    - **Reduced depth.** hls.js lowers `maxMaxBufferLength` on a `BUFFER_FULL_ERROR` and in `clearTrackerIfNeeded`
      (`base-stream-controller.ts:628-652, 1516-1531`), and never raises it. The engine watches the config value each
      step and writes `hlsConfig`'s back 600 s after the last change it saw. While it is cut and no candidate remains,
-     `K' = max(90, min(K, D − 60))` and `E' = D − 30` at the cut rung, when `E' ≥ K'`; else the safety net.
+     `K' = max(90, min(K, D − 60))` and `E' = min(D − 30, Φ − T)` at the cut rung, when `D − 30 ≥ K'`; else the safety net.
 
 5. **r* and the pair** (`gear.js`). Every 5 s and on a safety event, searched from the top down on the simulation:
    each rung alone; for each pair whose lower rung alone is feasible, the largest feasible share f (wall time per film
-   second is linear in f, so bisection is sound). r* is the best feasible plan. At or below 360p: the floor test, then
-   the floor pair's least 240p share, then 240p alone. **A pair moves up only past 1.05 × r(b); it moves down at once,
+   second is linear in f, so bisection is sound). r* is the best feasible plan. At or below 360p, the **floor chain**
+   (`pickRung`): the floor test on 360p (360p alone, its keep, no end target), then the (352p, 360p) pair at f > 0,
+   then 352p alone on the floor test, then the (240p, 352p) pair's least 240p share, then 240p alone. Under
+   `floor-rung-plan.md` a ladder has 352p or 240p as its floor, never both. On today's ladders (240p as the floor,
+   `floorUpperIndex` 1) the chain reduces to three steps: the floor test, the (240p, 360p) pair's least 240p share,
+   then 240p alone. On a 352p-floored ladder (`floorUpperIndex` 1 too) it is the floor test on 360p, the (352p, 360p)
+   pair's least 352p share, then 352p alone, unmarked (no `floorTest`). The full chain above exists only for a ladder
+   holding both rungs: the code handles it, but no planned ladder has it. **A pair moves up only past 1.05 × r(b); it moves down at once,
    with no band,** when its lower rung alone is infeasible.
 
-   G2b adds **R(t)** at r* (film in hand needed at t to stay at or above keep(t) thereafter), **needed** and the pinch.
+   G2b adds **R(t)** at r*, **needed** and the pinch. **R is the film in hand needed at t to hold the keep through every
+   later test point and to reach E at T, with the forced loss left out** (M taken as unbounded), so that a dead
+   stretch and a slow live spell both give "the keep plus what the link costs" (judged relative to M, R would never
+   turn the bank on). Its keep is `keep_R(t) = min(max(45, K), Φ − t)`, with K' in place of K on a depth-cut plan
+   (`evaluateRung` returns the `kS` it used). Over the plan's supply list, on the fluid gain γ of the plan's rung (a
+   pair's mixed rung): `chain(t) = max(keep_R(t), chain(next) + (1 − γ) × (next − t))`, `chain(T) = max(keep_R(T), E)`
+   (E dropped for a floor-test plan); **R = chain + w**, w the plan's one-fragment wall time, added once everywhere (the
+   fluid chain runs about a fragment under the simulation; the margin errs deeper, the safe side for the bank). R(0) may
+   exceed h: that is what needed detects. The chain also has a point where keep_R bends, at t = Φ − max(45, K) (where
+   the film left falls to the keep), besides the supply list's cuts. **The pinch** is the earliest time whose keep or end target sets R(0).
 
 6. **The mix** (`gearMix.js`, pure). Committed runs, sized by f:
    - **A b-run is fixed at `MIN_RUN_S` = 240 s of film**, started only when "b for `MIN_RUN_S`, then a" is feasible.
    - **An a-run lasts `MIN_RUN_S × (1 − f) / f`** with the current f; under f = 0.05, a only.
    - **A b-run is cut** at the first fragment where "b for one more fragment, then a" is infeasible on the near-term
      supply.
-   - On the floor pair the same rule, with b = 360p; 240p ends when the floor test passes.
-   - A pair change goes to the new lower rung: at once on a fall, after the b-run on a rise.
+   - On a floor pair (a plan with `floorTest` true and f > 0, the pair (u − 1, u) of the floor chain) the same rule,
+     with b = u, 360p or, after the chain steps down, 352p. `floorTest` means the plan came from the floor chain, not
+     from a rung feasible on the plain test; the lowest rung alone carries no mark. The lower rung ends when u alone
+     passes the floor test: the search then returns u alone (f = 0, `floorTest` true, the floor test's evaluation).
+   - A pair change goes to the new lower rung: at once on a fall, after the b-run on a rise. Falls, rises, flickers
+     and dips are all ordinary; the only memory of a failure is **the hold, a cap on rungs**. A cut of a b-run that had
+     a rise waiting drops the rise, keeps the old pair, and caps rungs at the cut b-rung (480p when (360p, 480p)'s
+     480p b-run was cut), counted from zero in film fetched. While it stands every plan from the search is clipped
+     before the ordinary rules: a plan whose b is above the cap and whose a is at or under it plays a only (f = 0, still
+     a pair); a plan whose a is above the cap becomes the cap rung alone (f = 0); a plan at or under the cap is
+     untouched; a clipped plan is never a floor plan. During an a-run, a pair that plays a only takes another
+     pair with the same a at once, with its run going on (so a far-off upper rung in one plan cannot reset the
+     a-run). So no sequence of plans reaches a rung above the cap, and none is pinned below it. The hold ends after
+     `DROP_HOLD_S` = 480 s of film fetched since the cut (a whole cycle at f 0.5, so it cannot last for ever), or when a
+     b-run on the cap rung completes (fresh evidence that it holds). A cut with nothing waiting sets no hold; a second
+     cut during a hold keeps the count and the cap; a new cut with a rise waiting starts a fresh hold. The pair comes
+     from the
+     search's plan with its own f (`{ a, b, f }`); the mix judges the pair in force at its own f, and needs one.
+   - An a-run ends when its film reaches `MIN_RUN_S × (1 − f)/f`; after a cut, the a-run lasts `x × (1 − f)/f`, x the b
+     film the cut run played. The mix judges "b for x, then a" on the same supply and `w` as the search judges the
+     pair: the cautious merge of a's and b's lists, `w` = max(w(a), w(b)).
    - Runs count fetched film: hls.js's with the bank off, the front's with it on; held answers count nothing.
    - **Steady reserve:** the rolling plan steers h toward E, so at a mix h sits near E less up to one b-run's drawdown,
      `MIN_RUN_S × (1/γ(b) − 1)`: about 247–300 s on a train with γ(480p) 0.82 and γ(360p) 1.43.
@@ -199,17 +243,19 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
 7. **The bank on the gear** (G4b).
    - Armed whenever a stretch is in view, as today. On the train every candidate is a banked rung, so the bank needs
      no search of its own.
-   - **Needed** when R at r* rises above the banked rungs' current hls.js depth (480 s, less after a cut) anywhere in
+   - **Needed** (R as defined in decision 5, forced loss left out) when R at r* rises above the banked rungs' current hls.js depth (480 s, less after a cut) anywhere in
      view; off after 12 steps in a row 60 s under it, as today.
    - **Front need** = R at r* at the next stretch's start.
    - **While the bank is on, `hls.loadLevel` belongs to `holdBankLevelAt`** (and `bankWrongRung`,
      `hlsjsEngine.js:627-630, 1449-1450`). The gear acts only through `requests.setRung`, a rise at most once a minute,
      and writes neither level nor cap: else hls.js would ask for film at a rung the bank does not hold, answered with
      a `bank-rung` 503 and counted in the shared backoff.
-   - **The release** writes the gear's level and cap, never `-1`.
+   - **The release** writes the gear's level and cap, never `-1`: only once hls.js holds that level's playlist; until then the bank's level stands and the next landing writes it.
    - The fill margin is retired.
 
-8. **The safety net.** Entered when h < `SAFETY_S` (45 s); left when h is back at 60 s and a plan is feasible.
+8. **The safety net.** Entered when h < `SAFETY_S` (45 s); left when h is back at 60 s with the estimate usable and the
+   search having found a rung, feasible or not (the net guards the film in hand, not the plan's end target; only a search
+   that found no rung at all, the depth cut with nothing usable, keeps it).
    **Not in the last `SAFETY_S` of the film.** Inside it, and only when the estimate is unusable (the first 20 s, after
    a network change), the Now branches choose; otherwise the plan's choice (decision 4) does.
    - If Now's γ at 360p is 1.5 or more: the highest candidate (480p at most on the train) Now fills at 1.5 ×;
@@ -217,36 +263,47 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    - On a dead link above the lowest rung, hls.js resolves its errors by switching level, not fatally
      (`error-controller.ts:592-598`), so today's reconnect does not fire at 360p or 480p; the net's lowest-rung branch
      is what reaches it.
-   - Counted (`safetyDrops`, a count of entries) only from a planned state; not after a start, seek, reconnect or
-     rebuild. **As a diagnostic only** (no gate, see the proof), an entry is also marked forced, and counted in
-     `forcedSafety`, when **the plan of the last step before it** predicted the lowest rung's film in hand under 45 s at
-     or before the entry's time. That prediction is judged on the lowest rung's **continuous** path, which falls 1 s a
-     second between landings and through dead time, not on M (whose test points sit just before landings, so it sees a
-     dead stretch only at the first landing after it). Each step computes the path's first crossing of 45 exactly and
-     logs it as `under45AtS` (null when never reached). Decision 4 lets the planned rung c sit up to `w_c` below M at
-     its test points, so its h can cross 45 up to `w_c` before the lowest rung's, and reaches that bound whenever c's
-     real gap between landings is longer than its estimated `w_c` (Now worse than the estimate; a dead stretch starting
-     with both rungs' fragments nearly done). So the slack is exactly that allowance: `slackS = w_c` for the last plan's
-     rung, or **for a pair the larger of w(a) and w(b)** (in practice the upper rung's). An entry is forced when it
-     comes at or after the last plan's `under45AtS − slackS`; otherwise it is avoidable.
+   - Counted (`safetyDrops`, a count of entries) only from a planned state (a search with the estimate usable has stood with h back at 60 s outside the net, or as the net is left, since
+     the last start, seek, reconnect or rebuild); **every entry while planned counts**, also one soon after a network
+     change that made the estimate unusable. **As a diagnostic only** (no gate, see the proof), an entry is also marked
+     forced, and counted in `forcedSafety`, when **the last search made with the estimate usable** (kept through an
+     unusable estimate, dropped with `planned` on a seek or reconnect) predicted the lowest rung's film in hand under
+     45 s at or before the entry's time; an entry with no such plan counts and is avoidable. That prediction is judged
+     on the lowest rung's **continuous** path, which falls 1 s a second between landings and through dead time, not on
+     M (whose test points sit just before landings, so it sees a dead stretch only at the first landing after it). Each
+     step computes the path's first crossing of 45 exactly and logs it as `under45AtS` (null when never reached).
+     Decision 4 lets the planned rung c sit up to `w_c` below M at its test points, so its h can cross 45 up to `w_c`
+     before the lowest rung's, and reaches that bound whenever c's real gap between landings is longer than its
+     estimated `w_c` (Now worse than the estimate; a dead stretch starting with both rungs' fragments nearly done). So
+     the slack is exactly that allowance: `slackS = w_c` for the last plan's rung, or **for a pair the larger of w(a)
+     and w(b)** (in practice the upper rung's). An entry is forced when it comes at or after the last plan's
+     `under45AtS − slackS`; otherwise it is avoidable. Known limit: a stale plan can mark forced an entry long after its
+     first crossing; this is diagnostic only and accepted.
 
    **The abandon.** The safety rung, in or out of the net, is the rung the net's branches (or, with a usable
    estimate, the plan, decision 4) would choose now. A fragment in flight for at least 4 s, above it, is abandoned
    when its expected remaining time exceeds h − 20 s:
 
-       max(0, min(Ŵ_now, 10) − age) + remaining bytes × 8 / rate      (see below for Ŵ_now)
+       max(0, min(Ŵ_now, 10) − age) + remaining bytes × 8 / rate      (see below for Ŵ_now; no wait term once the first byte has come)
 
    10 s is hls.js's own first-byte limit (`fragLoadPolicy`, `hlsjsEngine.js:142`), so the wait term is bounded. **Ŵ_now
    here leaves out the attempt being judged** (decision 2 counts it as evidence once 4 s old, and after a network change
    it would be all of Now), and counts as 10 when Now holds no other attempt. The rate is B̂_now if above 0, else B̂,
    else the previous network generation's B̂ (kept in the playback-scoped memory, decision 11, as K is); with none of
-   them, the transfer term is left out and the remaining time is `max(0, 10 − age)`. A slow first byte at h 300 abandons
-   nothing, nor does a fragment with no bytes just after a Wi-Fi handover. The attempt is evidence. **The target is the
+   them, the transfer term is left out and the remaining time is `max(0, 10 − age)`. Where there is a rate, for a
+   fragment whose response has begun (`stats.loading.first` set), from 2 s after that (`OWN_RATE_MIN_S`, so TCP slow
+   start does not make a healthy fragment look slow) it is never above the fragment's own achieved rate, `loaded × 8 /
+   (now − first byte)`, floored at 1 kbit/s, so a transfer stalled on a dead link is let go, one whose headers came with
+   no bytes included. A slow first byte at h 300 abandons nothing, nor does a fragment with no bytes just after a Wi-Fi handover. The attempt is evidence. **It must pay**: its
+   remaining time must also exceed a fresh fetch at the target (at the safety rung when no playlist is held), `min(Ŵ_now, 10) + δ_t × r_t / rate` (the same rate; with
+   none there is nothing to compare, so it pays), and a fragment with all its bytes (`stats.loaded > 0 &&
+   stats.loaded === stats.total`) is left alone, as hls.js's own switch does (`abr-controller.ts:265-268`). **The target is the
    highest rung at or below the safety rung whose playlist hls.js holds** (`levels[i].details`): after the abort,
    `doTickIdle` waits for an unloaded playlist on the same bad link (`stream-controller.ts:296-308`), as hls.js's own
    `abortAndSwitch` avoids. With none held, the engine only writes the level; hls.js then loads that playlist, and its
    arrival aborts the fragment in flight (`stream-controller.ts:644-652`): an abandon one playlist round trip later, by
-   hls.js's hand.
+   hls.js's hand. The engine marks the attempt abandoned first (`markAbandon`), so that abort is recorded as the
+   abandon's evidence and not dropped as an ordinary abort.
    - **Bank off:** write the level and cap to the safety rung; `frag.abortRequests()`; trigger
      `FRAG_LOAD_EMERGENCY_ABORTED` (hls.js's own path: IDLE and a tick, `stream-controller.ts:1087-1096`; no retry,
      no backoff).
@@ -264,6 +321,8 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
      may never have loaded 360p or 240p): **no abandon**. The front's rung is set for its next fetch (`setRung`), and
      nothing is restarted, because `front.start` would end hls.js's wait with a timeout, a counted retry and a
      backoff.
+   - In a rung-boundary gap (the segment held at another rung) there is no abandon: the front's rung is set for its next fetch, as when no playlist is held.
+   - With the bank turning off or releasing (off by the curve's rule) there is no abandon: hls.js is about to load on its own.
    - The first 20 s: `firstLevel` holds unless Now cannot fill it.
 
 9. **Home and hotel links.** The same rule, K from 90: at home the top rung plays steadily; in a hotel at about 3
@@ -276,10 +335,13 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
       `recoverMediaError`, in the abandon and in the release; never inside `LEVEL_SWITCHING`.
     - With a manual level hls.js's ABR is not consulted (`abr-controller.ts:277`; `level-controller.ts:675-681`).
     - **Bounces.** When the shared retries run out, `getLevelSwitchAction` walks down from `loadLevel − 1`, within the
-      cap, skipping levels under an unexpired error penalty (`error-controller.ts:395-420`): the bounce lands at or
-      under the gear's rung, possibly several rungs down. It changes only `level`; if that rung's playlist has not been
-      loaded, its arrival aborts the retry in flight (`stream-controller.ts:644-652`), cap or no cap. The engine writes
-      the gear's level again at the next `FRAG_LOADED` or step.
+      cap, skipping levels under an unexpired error penalty (`error-controller.ts:395-420`): the bounce picks a rung at
+      or under the gear's, possibly several down. It changes only `level` (`nextLoadLevel`, which leaves the manual level
+      alone, `preserveManualLevelOnError`); if that rung's playlist has not been loaded, its arrival aborts the gear's
+      fragment in flight (`stream-controller.ts:644-652`), cap or no cap. The retry does **not** load at the bounced
+      level: the stream controller goes back to idle, and at its next idle tick `doTickIdle` reads `nextLoadLevel`, which
+      is the manual level, and sets it again (`stream-controller.ts:261, 298`), so hls.js itself restores the gear's
+      rung. The engine writes nothing for a bounce; the gear's own write moments stay as they are.
     - `fetched` follows `FRAG_LOADING`'s level. The forgotten marks stay (hls.js sums `fragmentError` over levels for
       the retry budget).
     - A pinned quality is untouched; the viewer still sees "Auto".
@@ -324,7 +386,7 @@ Order: G1a → G1b; G2a1 → G2a2 → G2b; G3 after G2a1 (it tests on the real s
 G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
 
 1. **G1a, the estimate** (`linkSupply.js`; hls.js loader attempts; in-flight read). ~170: **595–680**. Tests: γ 3.6
-   not 6.2; means with zeros; idle not evidence; a timeout split; an abandon recorded; seek-abort, held answer,
+   not 9.3; means with zeros; idle not evidence; a timeout split; an abandon recorded; seek-abort, held answer,
    `Retry-After` 503 and stretch overlap (60 s vs 61 s) not evidence; in-flight at 4.0 s not 3.9; Mid in a 180 s fall;
    Now's 60 s; slump thresholds both ways, 100 → 20 Mbit/s not a slump; γ = 0 with no bytes; remainder at 20, 150,
    400 s; its end; usable at 20 s; a new network keeping K.
@@ -339,24 +401,29 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    lowest rung; the train stretch giving 240p; Φ 120 passing at γ 1.0 and failing at 0.6); **15 min before the end,
    h 480, γ(480p) 1.2: 480p to the end, E 0, nothing planned past the end**; a stretch after the end ignored; **h 190,
    K 180, a stretch 10 minutes ahead after which M is 30, γ(480p) 0.5 for the first 60 s: 480p falls to about 160 and
-   fails; the keep before the stretch is K (180: M less a fragment is about 181), not 30**; **a pair's cap, E and
+   fails; the keep before the stretch is K (180: M less one fragment on the estimate, about 185 with 4 s fragments, is above it), not 30**; **a pair's cap, E and
    candidacy from the smaller depth**; **a late turn-on: hls.js's depth until L, the front need after**.
 4. **G2a2, the search** (`gear.js`: pairs, floor test, train cap, depth cut, the band). ~120: **420–480**. Tests: r*
-   2,093 and f 0.54; monotone in f; **the floor test keeping K: 360p failing where it would pass at 90 s, and 240p's
-   least share keeping K**; **down the moment a alone is infeasible; r* at 1.04 r(b) staying, at 1.06 r(b) moving
+   2,093 and f 0.54; monotone in f; **the floor test keeping K: 360p failing where it would pass at 90 s, and the lower rung's
+   least share keeping K; the floor chain on the 240p- and 352p-floored ladders; the two-floor ladder (the 240p/352p mix, 352p alone, 240p alone) is a generalisation test**; **down the moment a alone is infeasible; r* at 1.04 r(b) staying, at 1.06 r(b) moving
    up**; the train cap from a list (sticky) and from `onTrain` (not sticky); K' never under 90.
 5. **G2b, R, needed, the pinch** (`gear.js`). ~70: **245–280**. Tests: R by hand; needed at the far end of the view;
    hysteresis at 480/420 and at 240/180 after a cut; the front need; the pinch.
 6. **G3, the mix** (`gearMix.js`, on G2a1's simulator). ~110: **385–440**. Tests: realised share within 5% of f at
-   0.1, 0.42, 0.8; the train case settling at 247–300 s, not near K; the b-run exactly `MIN_RUN_S`; the a-run length
-   and one fragment before; a fall to a fifth cutting a b-run at the next fragment; 240p left when the floor test
-   passes; pair changes.
-7. **G4a1, the gear in the engine, bank off** (`hlsjsEngine.js`, `useStream.js`): the level and cap writes, the
+   0.1, 0.42, 0.8; the train case's drawdown: from h 300 at the balance share, one b-run takes h to 247 and the a-run returns it to 300 (open loop); settling is G4a1's test, with f from the search each step; the b-run exactly `MIN_RUN_S`; the a-run length
+   and one fragment before; a fall to a fifth cutting a b-run at the next fragment; the lower rung of a floor pair left
+   when its upper rung passes the floor test (360p, or 352p after the chain steps down); pair changes.
+7. **G4a1, the gear in the engine, bank off** (`hlsjsEngine.js`, `useStream.js`; built as two PRs: G4a1-i, the driver
+   and the memory, `gearDriver.js` and `gearMemory.js`, nothing wired; G4a1-ii, the wiring). `levelRule` is a new
+   `startHlsJs` option (default `'caps'`), added by G4a1-ii: the engine had no such switch before. The level and cap writes, the
    step, `fetched`, the marks, the first 20 s, `onTrain`, the depth watch and write-back, the playback-scoped memory.
    ~180: **630–720**. Tests: each write moment, never in `LEVEL_SWITCHING`; mechanism D (back to 480p at the next
    feasible run); a bounce leaving `fetched` alone; the write-back at 600 s not 599, also after a tracker cut; **the
-   estimate, K and the train flag surviving an engine rebuild**; `'caps'` as today; a pinned quality untouched.
-   Mechanisms A and B are proved in the pane, not here (`fakeHls` has no ABR).
+   estimate, K and the train flag surviving an engine rebuild**; the train case settling, from h 480 and from h 200, f from the search each step, never under K (measured: the band
+   is about 255–316 s, E less one b-run's drawdown give or take; the tests assert 245–320 s after 2,800 s of film, and
+   h at or above K (180) throughout); `'caps'` as today; a pinned quality untouched.
+   Mechanisms A and B are proved in the pane, not here (`fakeHls` has no ABR). The reserve recovers from a disturbance
+   on a timescale of about 15 minutes (about T = 900 s): the closed-loop tests run 3,200 s to settle.
 8. **G4a2, the safety net, bank off.** ~100: **350–400**. Tests: each branch, the train cap in the first, Now's
    branches only with the estimate unusable; entry at 45 s and exit at 60 s; the abandon's calls and the attempt in the
    estimate; **its target the highest rung with a held playlist, and only the level written when none is held**; the
@@ -364,15 +431,24 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
    no abandon**; **Ŵ_now 12.5, B̂_now 0, age 6, h 300: no abandon**; **a new network generation, no bytes, age 6,
    h 300: no abandon, with the previous generation's B̂ and with none; the same at h 25 with the previous generation's
    B̂: abandoned** (Now holds nothing but the attempt judged, so Ŵ_now is 10; a 4 s 480p fragment at a previous B̂ of
-   3,000 kbit/s: 4 + 1.6 = 5.6 s, over h − 20 = 5); 3.9 s age; the safety rung outside the net; **an entry in the middle
+   300 kbit/s: 4 + 16.3 = 20.3 s, over h − 20 = 5 and over a fresh 240p fetch's 10 + 4.3 = 14.3; at 3,000 kbit/s the
+   5.6 s would not pay against the fresh fetch's 10.4 s, so the pays-rule below keeps it); 3.9 s age; **the
+   abandon pays only when the remaining time exceeds a fresh fetch at the target (both sides), and never for a
+   fragment with all its bytes**; **with no playlist held, the attempt is marked so hls.js's own abort is recorded as
+   abandoned**; **an entry soon after a network change is counted and judged on the last plan that stood**; **the net
+   is left at 60 s though no plan is feasible, a later dip counted again, and kept when the search found no rung**; **the
+   crossing is the lowest rung's, in a 240p + 480p ladder where the plan plays 480p (6 s fragments, link 3,000 kbit/s
+   with a 2 s wait, a dead stretch from 57 s: 491 by hand, slackS = w(480p), an entry at the crossing less w + 1 forced
+   and less w − 1 avoidable)**; the safety rung outside the net; **an entry in the middle
    of a dead stretch, before the landing that sets M, marked forced because the last plan's `under45AtS` came first (the
    train case: about t 245 against M's about 260 + w); an entry after a plan whose `under45AtS` was null or more than
    `slackS` later marked avoidable**; **a higher rung that only just passes a dead stretch (its start `w_low` under the
-   lowest rung's path) entering 1 s before `under45AtS`: forced**; **a steady decline, 480p at γ 0.5 (w_c 8, slackS 8),
-   an entry about 4 s before `under45AtS`: forced**; **Now worse than the estimate** (estimated w_480 5, so slackS 5; on
-   Now the lowest rung's fragment takes 6 s and 480p's 11 s, so 480p's real path can cross 45 up to 5 s before the
-   lowest rung's while meeting every keep): **480p entering at `under45AtS − 4`: forced (4 ≤ 5); at `under45AtS − 6`:
-   avoidable**; not counted after a start or seek, nor in the last 45 s. What hls.js then does (the re-asked level, no
+   lowest rung's path) entering 1 s before `under45AtS`: forced**; **`forcedEntry` boundary cases with given numbers**
+   (a ladder with lower rungs never plans 480p alone at γ 0.5, so these are not driver cases): slackS 8 (a steady
+   decline, w_c 8) an entry 4 s before `under45AtS` forced and 10 s before avoidable; slackS 5 (Now worse than the
+   estimate: estimated w_480 5, on Now the lowest rung's fragment takes 6 s and 480p's 11 s, so 480p's real path can
+   cross 45 up to 5 s before the lowest rung's while meeting every keep) 4 s before forced (4 ≤ 5), 6 s before
+   avoidable; not counted after a start or seek, nor in the last 45 s. What hls.js then does (the re-asked level, no
    retry delay) is the pane's to prove.
 9. **G4b, the bank on the gear** (`hlsjsEngine.js`, `bankRequests.js` `restartAt`). ~180: **630–720**. If it nears
    1,500, the bank-on abandon moves to its own PR. Tests: **with the lowest rung's growth 0, the front's rung equals
@@ -388,13 +464,20 @@ G4a2; G4b after G1b, G2b and G4a2; G5a, G5b, G5c; the proof; G4c.
 11. **G5b, the chart and the record's client side** (`curveStep.js`, the engine's step, `health.js`,
     `useHealthReport.js`, `analyse.mjs`). ~120: **420–480**. Tests include the listing: a made-up run with one
     safety-net entry and one low-h spell, each listed with the last step's `keepS`, `under45AtS`, `slackS` and rung or
-    pair; a spell in the film's last 45 s or the minute after a seek not listed.
+    pair; a spell in the film's last 45 s or the minute after a seek not listed. A minute with no r* is sent as
+    seven figures, never with a 0 in the eighth place (the server accepts a 0, so the test is on `health.js`).
 12. **G5c, the offline gear and a jittery trace** (`scripts/replay/gear-offline.mjs`; `drive.mjs` accepting
     `--trace jitter:<whole kbit/s>:<spread>`; `trace.mjs` building it). The rig's link is one figure a minute
     (`link.mjs`), so the jitter is **one draw a minute**, evenly from `kbps × (1 − spread)` to `kbps × (1 + spread)`,
-    from a fixed seed constant (`JITTER_SEED`) in `trace.mjs`. The offline gear is refused inside a checkout. ~150:
-    **525–600**. Tests: the same seed gives the same sequence; every rate in range; one figure per minute; a bad
-    `--trace` refused; the offline gear's per-minute output on a made-up `segments.json`.
+    from a fixed seed constant (`JITTER_SEED`) in `trace.mjs`. The offline gear is refused inside a checkout. ~170
+    with the rig-clock stamp below: **600–680** (the stamp is the split candidate if it nears the limit). Tests: the same seed gives the same sequence; every rate in range; one figure per minute; a bad
+    `--trace` refused; the offline gear's per-minute output on a made-up `segments.json`. **Also the chart's rig-clock
+    stamp** (for the re-bank's gate G0, `gear-rebank-plan.md`): `collectCurve` (`scripts/replay/curve.mjs:31-39`)
+    adds `rigMs`, from `standIn.clockMs()` passed in at `drive.mjs:804`, to each step it writes to `curve.jsonl`, so
+    steps join `requests.json`'s `ms` (`standin.mjs:142, 229`); the step's own `atMs` is `performance.now()` shifted
+    by `curveOffsetMs` (`useStream.js:326-328, 370`) and cannot. `parseStep` (`curveStep.js:24-43`) keeps only the
+    step's own fields, so `rigMs` is attached after the parse and kept by `parseCall` and `readSteps`. Tests: a step's
+    `rigMs` is the stand-in's clock at the binding call, and it survives the parse, the write and the read back.
 13. **G4c, the flip** and the "replaced by" lines. **100–200**, after the proof and the owner's yes.
 
 **Adversarial review against hls.js 1.7.4** (G4a1, G4a2, G4b; the reviewer gets `node_modules/hls.js/src`): the level
@@ -408,7 +491,8 @@ throttled to 400 kbit/s for 60 s and one timed-out fragment, deep buffer: the ge
 today's reconnect follows**; mid-fragment writes; **the level written with no held playlist: the playlist loads and its
 arrival aborts the fragment in flight**; the abandon with 40 s in hand, bank off and on: hls.js's next
 request at the safety level, no retry delay, and with the bank on one server request and no `bank-rung` answer; a
-bounce with the rung below penalised; a release; a seek; eight fragment errors.
+bounce with the rung below penalised; **a bounce to a level whose playlist is not loaded aborts the gear's fragment in
+flight, and the retry loads at the gear's rung at the next idle tick**; a release; a seek; eight fragment errors.
 
 ## The proof
 
@@ -421,7 +505,9 @@ is judged how.
 never in the repository, a PR or an issue.
 
 **Runs** (owner: decided: the three logged journeys, plus a home and a hotel replay), on `main` after G5c
-(`'caps'`) and on the flip branch, same options:
+(`'caps'`) and on the flip branch, same options. **Precondition:** `curve.jsonl` carries `rigMs` (G5c). If G5c
+shipped without it, the fallback is an offset fit: the shift that best matches the chart's `filmAheadS` against
+`samples.json`'s film ahead on the rig's clock, fitted per run and reported with its residual.
 - each of the three logged journeys: `drive.mjs --record … --ladder current --trace sampled --encoder 19
   --encoder-start-ms 2000 --session-expiry 10 --away --positions … --map … --out-dir …`;
 - **home**: `--trace flat:40000`, 30 minutes, no `--away`;
