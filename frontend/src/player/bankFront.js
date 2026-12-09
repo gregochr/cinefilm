@@ -745,7 +745,7 @@ export function createBankFront({
      * reports `abandoned`, a cause that is evidence of the link, not `aborted`, which is none.
      */
     abandon() {
-      if (current?.segment) current.cause = 'abandoned';
+      if (current?.segment && !current.boundary) current.cause = 'abandoned';
     },
     isPaused: () => paused,
     position: () => ({ seq: next, rung: lockedRung ?? wantedRung }),

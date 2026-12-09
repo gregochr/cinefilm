@@ -944,15 +944,20 @@ describe('the abandon with the bank on', () => {
   });
 
   describe('the rung the front restarts at', () => {
-    // The gear names 360p, whose playlist is held, but the front is locked at 240p: hls.js is asked again at 240p.
+    // The front's fetch is locked at 480p (it rose to 480p earlier) and the front now wants 240p (a fall applies to the
+    // next fetch at once); the gear names 360p, whose playlist is held: hls.js is asked again at 240p, the front's own.
     async function namedAt360WithFrontAt240({ held240 }) {
       const env = world();
       await turnedOn(env);
+      env.front().start({ seq: 119, rung: '480p' }); // a fetch at 480p, as after a rise
+      await flush();
+      expect(env.front().position()).toEqual({ seq: 119, rung: '480p' });
       const { restart } = await spied(env);
-      const asked = request(env, 118, env.hls.loadLevel); // hls.js waits on the front's fetch
+      const asked = request(env, 119, env.hls.loadLevel); // hls.js waits on the front's fetch
       env.requests().setRung('240p');
+      expect(env.front().position().rung).toBe('480p'); // the fetch in flight stays at 480p
       if (!held240) delete env.hls.levels[0].details;
-      made.driverOptions[0].bankAbandon({ sn: 118, level: 1, flying: asked.frag });
+      made.driverOptions[0].bankAbandon({ sn: 119, level: 1, flying: asked.frag });
       return { env, restart, asked };
     }
 
@@ -968,7 +973,8 @@ describe('the abandon with the bank on', () => {
     it('is the front’s own when it is lower: with 240p’s playlist held the abandon goes to 240p', async () => {
       const { env, restart, asked } = await namedAt360WithFrontAt240({ held240: true });
 
-      expect(restart).toHaveBeenCalledWith(118, '240p');
+      expect(restart).toHaveBeenCalledWith(119, '240p');
+      expect(env.hls.loadLevel).toBe(0); // hls.js asks again at 240p
       expect(asked.frag.abortRequests).toHaveBeenCalledTimes(1);
       expect(env.hls.trigger).toHaveBeenCalledTimes(1);
     });
