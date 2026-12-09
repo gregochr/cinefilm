@@ -13,6 +13,7 @@ import java.util.Map;
  * about the edition's owner file, its downloads and its embedded track in, a decision and the reason for every
  * subtitle out. In order:
  * <ol>
+ *   <li>(before all) the owner marked the film "Not needed": nothing plays, not their file nor the embedded track;</li>
  *   <li>a proven owner file;</li>
  *   <li>a proven download (one the owner picked in the OpenSubtitles picker first; otherwise the lowest id when
  *       several are);</li>
@@ -29,6 +30,9 @@ public final class ForcedChoice {
 
     /** A served owner file of this many lines or more that failed is full subtitles, not forced ones. */
     public static final int FULL_LINES = SubtitleComparison.FULL_LINES;
+
+    /** Why nothing plays when the owner marked the film as not needing forced subtitles (a file's and a download's). */
+    public static final String NOT_NEEDED_REASON = "Not used: you marked this film as not needing forced subtitles";
 
     private ForcedChoice() {
     }
@@ -47,6 +51,8 @@ public final class ForcedChoice {
 
     /** Which row of the order above applied. */
     public enum Step {
+        /** 0: the owner marked the film as not needing forced subtitles: nothing plays, whatever files exist. */
+        OWNER_NOT_NEEDED,
         /** 1: a proven owner file. */
         PROVEN_FILE,
         /** 2: a proven download. */
@@ -91,8 +97,14 @@ public final class ForcedChoice {
      * @param file the owner's file(s) to play, or null when there is none (two files in conflict are none)
      * @param downloads the edition's downloads (any state)
      * @param embedded true when a file of the edition has an English (or unlabelled) forced text track
+     * @param ownerNotNeeded true when the owner (not an automatic rule) marked the film as not needing forced subtitles
      */
-    public record Input(FileSide file, List<DownloadSide> downloads, boolean embedded) {
+    public record Input(FileSide file, List<DownloadSide> downloads, boolean embedded, boolean ownerNotNeeded) {
+
+        /** An input where the owner has not marked the film as not needed. */
+        public Input(FileSide file, List<DownloadSide> downloads, boolean embedded) {
+            this(file, downloads, embedded, false);
+        }
     }
 
     /**
@@ -127,7 +139,9 @@ public final class ForcedChoice {
         Trust fileTrust = file == null ? null : file.assessment().trust();
         Step step;
         DownloadSide playing = null;
-        if (fileTrust == Trust.PROVEN) {
+        if (input.ownerNotNeeded()) {
+            step = Step.OWNER_NOT_NEEDED;
+        } else if (fileTrust == Trust.PROVEN) {
             step = Step.PROVEN_FILE;
         } else if (proven != null) {
             step = Step.PROVEN_DOWNLOAD;
@@ -155,7 +169,7 @@ public final class ForcedChoice {
             case PROVEN_FILE, UNCHECKED_FILE, FAILED_FILE_KEPT -> Source.FILE;
             case PROVEN_DOWNLOAD, REPLACED_BY_DOWNLOAD, UNCHECKED_DOWNLOAD -> Source.DOWNLOAD;
             case EMBEDDED -> Source.EMBEDDED;
-            case FAILED_FILE_DROPPED, NONE -> Source.NONE;
+            case OWNER_NOT_NEEDED, FAILED_FILE_DROPPED, NONE -> Source.NONE;
         };
         Long playingId = playing == null ? null : playing.id();
         Map<Long, String> reasons = new HashMap<>();
@@ -184,6 +198,7 @@ public final class ForcedChoice {
     /** Why the owner's file plays or not (only asked when there is a file, so the last arm is the unchecked file). */
     private static String fileReason(FileSide file, Step step, DownloadSide playing) {
         return switch (step) {
+            case OWNER_NOT_NEEDED -> NOT_NEEDED_REASON;
             case PROVEN_FILE -> "Plays: " + proofText(file.assessment().proof());
             case PROVEN_DOWNLOAD -> file.assessment().trust() == Trust.FAILED
                 ? "Replaced by an OpenSubtitles download that " + downloadProof(playing.assessment().proof())
@@ -228,6 +243,7 @@ public final class ForcedChoice {
         String why = switch (step) {
             case PROVEN_FILE -> "your file is proven and plays first";
             case EMBEDDED -> "the film's own forced subtitle track plays instead";
+            case OWNER_NOT_NEEDED -> "you marked this film as not needing forced subtitles";
             default -> "your file plays first: nothing says it is wrong";
         };
         return "Not used: " + why;
