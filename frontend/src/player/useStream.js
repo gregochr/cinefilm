@@ -391,6 +391,7 @@ export function useStream({
             latest.current.health.lookaheadHeld(begun, describe),
           onBankRungChange: () => latest.current.health.bankRungChanged(),
           onBankBypass: () => latest.current.health.bankBypassed(),
+          onGear: (figures) => latest.current.health.gear(figures),
           onCurve: (step) => reportCurve({ ...step, atMs: step.atMs + curveOffsetMs }),
         },
       });

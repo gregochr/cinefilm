@@ -415,6 +415,13 @@ describe('cleanSample', () => {
     assert.deepEqual(cleanSample(raw), { ...raw, toast: 'Slow link' });
   });
 
+  test('keeps the film\'s duration when it is finite, and makes it null when it is NaN or infinite', () => {
+    assert.equal(cleanSample({ duration: 5400.5 }).duration, 5400.5);
+    assert.equal(cleanSample({ duration: NaN }).duration, null);
+    assert.equal(cleanSample({ duration: Infinity }).duration, null);
+    assert.equal(Object.hasOwn(cleanSample({ t: 1 }), 'duration'), false);
+  });
+
   test('a number that is not finite is null, a flag that is not true is false, a text that is not text is null', () => {
     const clean = cleanSample({
       t: Infinity, ahead: NaN, height: '360', readyState: null, video: 'yes', paused: 1, sound: true, pill: 7, toast: {},

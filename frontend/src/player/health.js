@@ -100,6 +100,10 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
   let stretchBegun = false; // the last input said its stretch had begun
   let bankRungChanges = 0;
   let bankBypassRequests = 0;
+  // The gear's record (gearing-plan.md, decision 12): null until the gear's first input, so a playback on today's rules
+  // sends none.
+  let safetyDrops = null;
+  let forcedSafety = null;
   let samples = [];
   const rungMs = new Map();
   const minutes = new Map(); // minute -> { moved, stalled, samples, rung, ahead, fetched }
@@ -116,7 +120,7 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
     let entry = minutes.get(n);
     if (!entry) {
       if (minutes.size >= MAX_MINUTES) return null;
-      entry = { moved: 0, stalled: 0, samples: [], rung: 0, ahead: 0, fetched: 0 };
+      entry = { moved: 0, stalled: 0, samples: [], rung: 0, ahead: 0, fetched: 0, rate: 0 };
       minutes.set(n, entry);
     }
     return entry;
@@ -204,6 +208,8 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
         whole(m.stalled),
         whole(m.ahead),
         m.fetched,
+        // The eighth figure only when the minute had an r*: a 0 there would be read as one.
+        ...(m.rate > 0 ? [whole(m.rate)] : []),
       ]);
 
   const build = (t) => {
@@ -250,6 +256,8 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
       })),
       bankRungChanges: whole(bankRungChanges),
       bankBypassRequests: whole(bankBypassRequests),
+      safetyDrops: wholeOrNull(safetyDrops),
+      forcedSafety: wholeOrNull(forcedSafety),
       kbpsLow: wholeOrNull(percentile(sorted, 10)),
       kbpsMedian: wholeOrNull(percentile(sorted, 50)),
       kbpsHigh: wholeOrNull(percentile(sorted, 90)),
@@ -487,6 +495,23 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
       advance();
       bankBypassRequests += 1;
       changed();
+    },
+    // The gear's step: `safetyDrops` and `forcedSafety` are the entries into the safety net since the last call, and
+    // `rateKbps` is r* now (null with no plan, which leaves the minute's last r* as it was).
+    gear({ safetyDrops: drops = 0, forcedSafety: forced = 0, rateKbps = null } = {}) {
+      const n = minuteOf(advance());
+      let moved = safetyDrops === null;
+      safetyDrops = (safetyDrops ?? 0) + Math.max(0, drops);
+      forcedSafety = (forcedSafety ?? 0) + Math.max(0, forced);
+      if (drops > 0 || forced > 0) moved = true;
+      if (rateKbps > 0) {
+        const entry = minuteEntry(n);
+        if (entry && entry.rate !== rateKbps) {
+          entry.rate = rateKbps;
+          moved = true;
+        }
+      }
+      if (moved) changed();
     },
     throughput(kbps) {
       const t = advance();

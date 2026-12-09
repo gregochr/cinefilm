@@ -535,7 +535,7 @@ export const SAMPLE = `(() => {
     }
   }
   return {
-    video: true, t: Math.round(t * 10) / 10, paused: v.paused, ended: v.ended, readyState: v.readyState,
+    video: true, t: Math.round(t * 10) / 10, paused: v.paused, ended: v.ended, duration: Math.round(v.duration * 10) / 10, readyState: v.readyState,
     ahead: Math.round(ahead * 10) / 10, ranges: b.length, height: v.videoHeight,
     sound: (v.webkitAudioDecodedByteCount ?? 0) > 0,
     pill: text('.pill'), buffering: text('.buffering__text'), toast: text('.toast'),
@@ -551,7 +551,7 @@ const DISMISS = `(() => {
   return !!b;
 })()`;
 
-const SAMPLE_NUMBERS = ['t', 'ahead', 'ranges', 'height', 'readyState'];
+const SAMPLE_NUMBERS = ['t', 'duration', 'ahead', 'ranges', 'height', 'readyState'];
 const SAMPLE_FLAGS = ['video', 'paused', 'ended', 'sound', 'reconnecting'];
 const SAMPLE_TEXTS = ['pill', 'buffering', 'toast', 'card', 'body', 'error'];
 
