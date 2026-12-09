@@ -3329,6 +3329,22 @@ describe('the bank front: one report per network attempt (gearing G1b)', () => {
     expect(seen().map((r) => r.cause)).toEqual(['abandoned', 'aborted']);
   });
 
+  it('abandon() leaves a boundary copy in flight an ordinary abort: the copy is not a fetch the gear judged', async () => {
+    const onAttempt = vi.fn();
+    const { server, front } = await running({ rung: 'r240', onAttempt });
+    front.setRung('r360');
+    await complete(server.calls.at(-1));
+    await complete(server.calls.at(-1));
+    expect(front.boundaryFetching()).toEqual({ seq: 0, rung: 'r360' });
+    onAttempt.mockClear();
+
+    front.abandon();
+    front.start({ seq: 9, rung: 'r360' });
+    await flush();
+
+    expect(onAttempt.mock.calls.map(([report]) => report.cause)).toEqual(['aborted']);
+  });
+
   it('abandon() with no segment fetch in flight changes nothing', async () => {
     const { onAttempt, seen } = reports();
     const { front } = await running({ onAttempt });

@@ -944,8 +944,11 @@ describe('the abandon with the bank on', () => {
   });
 
   describe('the rung the front restarts at', () => {
-    // The front's fetch is locked at 480p (it rose to 480p earlier) and the front now wants 240p (a fall applies to the
-    // next fetch at once); the gear names 360p, whose playlist is held: hls.js is asked again at 240p, the front's own.
+    // A rise to 480p started a 480p fetch; the gear then fell to 240p and the front was steered down at once (a fall applies
+    // to the next fetch). Inside the minute the gear names 360p for the slow 480p fetch: the rise gate refuses the rise,
+    // so the front still wants 240p, and hls.js is asked again at 240p, the front's own. The driver reaches this state only
+    // through a fall, a partial recovery and a slow 480p fetch together, which no engine setup here makes steadily: the
+    // test calls the engine's `bankAbandon` with the state the rise gate leaves (the driver's side is in gearDriver.bank.test.js).
     async function namedAt360WithFrontAt240({ held240 }) {
       const env = world();
       await turnedOn(env);
