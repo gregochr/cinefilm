@@ -278,7 +278,16 @@ at about 800):
    `/app/speechmap/...`. The container's `mem_limit` is 2g with a 512 MB heap (`deploy/docker-compose.yml`); the map
    maker peaks near 620 MB, so a map and a transcode together are tight.
 4. **D3a, the check and the fix** (about 900). The result table, `drift_k` and `drift` on the download, the job that
-   measures, the `SubtitleRetimeService` changes above, the switch.
+   measures, the `SubtitleRetimeService` changes above, the switch. Built in two PRs: the check, then the fix.
+   *As built, part 1 (the check):* V42 (`drift_check`, one row per download with the key: cues hash of the original,
+   played k, offset, map id and size; `drift_k`, `drift_played_k` and `drift` on `subtitle_sidecar`). `DriftCheckJob`
+   (nightly 07:30, on `timingCheckExecutor`; in `auto` a run that flagged something starts the retime at once) visits
+   every present forced OpenSubtitles download with 8 or more cues through `DriftCheckService`, under the library lock.
+   It measures only an edition with **one** original file (a split edition is skipped, as in the measurement), with that
+   file's current map, and only while the row really plays at its played k (`DriftRule.playedK`; a row waiting for the
+   retime to catch up, or already corrected, is left as it is). The offset is the row's `offset_ms` (the applied fit, or
+   the owner's, as the kit's `candidate_ms` took it). A row with `drift` OFF is never measured. The switch's default is
+   now `report`: it also starts the speech map job and the nightly check; nothing is rewritten until part 2.
 5. **D3b, the Admin** (about 600). The line, its reason, the undo route, backend and frontend.
 
 Then a release, the parity check and the `report` run, then the owner's ears on any new flag, then `auto`.
