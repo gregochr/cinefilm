@@ -52,6 +52,7 @@ function world({
     onFatal: vi.fn(),
     onFetching: vi.fn(),
     onCurve: vi.fn(),
+    onGear: vi.fn(),
     onMarksForgotten: vi.fn(),
     onNetworkError: vi.fn(),
   };
@@ -943,5 +944,85 @@ describe('the net across a reconnect', () => {
     w.tick();
 
     expect(w.engine.gearSnapshot()).toMatchObject({ safety: true, safetyDrops: 0 });
+  });
+});
+
+describe('the chart’s step and the record under the gear (G5b)', () => {
+  const stepOf = (w) => {
+    w.engine.bankStretches([]);
+    w.state.t += GEAR_STEP_MS;
+    w.engine.bankStretches([]);
+    return w.handlers.onCurve.mock.lastCall[0];
+  };
+
+  it('carries the keep, the slack, when the lowest rung’s path falls under 45 s, the pair and whether the net is on', () => {
+    const w = world();
+    w.feed(20000);
+    w.tick(); // the plan
+
+    const step = stepOf(w);
+    const snap = w.engine.gearSnapshot();
+    expect(step).toMatchObject({
+      keepS: snap.keepS,
+      under45AtS: snap.under45AtS,
+      slackS: snap.slackS,
+      lower: snap.a,
+      upper: snap.b,
+      share: snap.f,
+      safety: false,
+    });
+    expect(step.keepS).toBeGreaterThanOrEqual(45);
+    expect(step.lower).toBe(TOP);
+  });
+
+  it('says the net is on in the step that follows its entry', () => {
+    const w = world();
+    w.feed(20000);
+    w.tick();
+    w.tick(); // a planned state
+
+    w.state.aheadS = 30;
+    w.tick();
+
+    expect(stepOf(w).safety).toBe(true);
+  });
+
+  it('has none of them under the old rules', () => {
+    const w = world({ rule: 'caps' });
+
+    const step = stepOf(w);
+
+    for (const name of ['keepS', 'under45AtS', 'slackS', 'lower', 'upper', 'share', 'safety']) {
+      expect(step).not.toHaveProperty(name);
+    }
+    expect(w.handlers.onGear).not.toHaveBeenCalled();
+  });
+
+  it('tells the record r*, and each safety-net entry once, as the count since the last call', () => {
+    const w = world();
+    w.feed(20000);
+    w.tick();
+    w.tick(); // a planned state
+    expect(w.handlers.onGear.mock.lastCall[0]).toEqual({
+      safetyDrops: 0,
+      forcedSafety: 0,
+      rateKbps: expect.any(Number),
+    });
+
+    w.state.aheadS = 30;
+    w.tick(); // the entry
+    w.tick();
+    w.tick();
+
+    const drops = w.handlers.onGear.mock.calls.reduce((sum, [g]) => sum + g.safetyDrops, 0);
+    expect(drops).toBe(1);
+    expect(w.engine.gearSnapshot().safetyDrops).toBe(1);
+  });
+
+  it('runs without an onGear handler', () => {
+    const w = world();
+    w.handlers.onGear = undefined; // the engine holds the object it was given
+    w.feed(20000);
+    expect(() => w.tick()).not.toThrow();
   });
 });

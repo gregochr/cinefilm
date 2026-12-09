@@ -18,7 +18,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { writeChart } from './curve.mjs';
+import { readSteps, writeChart } from './curve.mjs';
 import { isRunName, printable } from './text.mjs';
 import { SPELLS, loadRecord, rowsByMinute } from './trace.mjs';
 
@@ -425,6 +425,114 @@ export function describe({ name, heading, samples, requests, delivered, report, 
   ];
 }
 
+// ---- 5. the gear's safety net and its low-h spells ----------------------------------------------------------------
+
+const SPELL_H_S = 90; // a spell is h under min(90, film left)
+const AFTER_START_MS = 60000; // the minute after a start or a seek
+const FILM_END_MS = 45000; // the film's last 45 s
+const SEEK_JUMP_S = 10; // the playhead is a seek when it moves this far from what the clock allows
+
+/** The step's gear figures as they were logged, for a listing. */
+const keptFigures = (step) => ({
+  keepS: step?.keepS ?? null,
+  under45AtS: step?.under45AtS ?? null,
+  slackS: step?.slackS ?? null,
+  lower: step?.lower ?? null,
+  upper: step?.upper ?? null,
+  share: step?.share ?? null,
+});
+
+/**
+ * When the film's seeks and its end were, on the steps' clock (`atMs`), from the run's samples. The steps' `rigMs` is
+ * the samples' clock, so the shift between the two is the median of `atMs - rigMs`; with no step stamped, or no samples,
+ * nothing is known (`{ seeks: [], endMs: null }`). A seek is a playhead that moved over 10 s from what the clock allows
+ * between two samples; the end is the first sample the video reported `ended` at.
+ */
+export function filmEvents({ steps, samples }) {
+  const shifts = steps.filter((s) => Number.isFinite(s.rigMs)).map((s) => s.atMs - s.rigMs).sort((a, b) => a - b);
+  if (shifts.length === 0 || !Array.isArray(samples)) return { seeks: [], endMs: null };
+  const shift = shifts[Math.floor(shifts.length / 2)];
+  const seeks = [];
+  for (let i = 1; i < samples.length; i += 1) {
+    const moved = samples[i].t - samples[i - 1].t;
+    const wall = (samples[i].ms - samples[i - 1].ms) / 1000;
+    if (Number.isFinite(moved) && Math.abs(moved - wall) > SEEK_JUMP_S && !samples[i - 1].paused) {
+      seeks.push(samples[i].ms + shift);
+    }
+  }
+  const ended = samples.find((s) => s.ended === true);
+  return { seeks, endMs: ended ? ended.ms + shift : null };
+}
+
+/**
+ * Every safety-net entry and every low-h spell of a run's curve steps, each with what the chart logged at the last step
+ * before it (`keepS`, `under45AtS`, `slackS`, and the rung or pair as `lower`, `upper` and `share`). An entry is a step
+ * with `safety` after one without; its mark `forced` is the plan's own rule (`forcedEntry` in gearSafety.js) read from
+ * the last step before it, which is a guide only. A spell is a run of steps with h under min(90, film left), outside the
+ * minute after a start or a seek (`seeks`, on the steps' clock) and the film's last 45 s (`endMs`, null when unknown);
+ * one the net was entered in is listed as that entry only.
+ * Steps without the gear's fields (a run on today's rules) have no entries.
+ */
+export function safetyListing({ steps, seeks = [], endMs = null }) {
+  const items = [];
+  const starts = [0, ...seeks];
+  const leftOut = (step) =>
+    starts.some((from) => step.atMs >= from && step.atMs < from + AFTER_START_MS) ||
+    (endMs !== null && step.atMs >= endMs - FILM_END_MS);
+  const lowAt = (step) => {
+    const left = endMs === null ? Infinity : (endMs - step.atMs) / 1000;
+    return step.filmAheadS < Math.min(SPELL_H_S, left);
+  };
+  let spell = null;
+  steps.forEach((step, i) => {
+    const before = steps[i - 1];
+    if (typeof step.safety !== 'boolean') return;
+    if (step.safety && before?.safety === false) {
+      const sinceS = (step.atMs - before.atMs) / 1000;
+      const forced = before.under45AtS != null && sinceS >= before.under45AtS - (before.slackS ?? 0);
+      items.push({ kind: 'entry', atMs: step.atMs, forced, ...keptFigures(before) });
+    }
+    if (lowAt(step) && !leftOut(step)) {
+      if (spell) {
+        spell.toMs = step.atMs;
+        spell.minAheadS = Math.min(spell.minAheadS, step.filmAheadS);
+      } else {
+        spell = { kind: 'spell', atMs: step.atMs, toMs: step.atMs, minAheadS: step.filmAheadS, ...keptFigures(before) };
+        items.push(spell);
+      }
+    } else {
+      spell = null;
+    }
+  });
+  // A low-h run the net was entered in is its entry, not a second item.
+  const entries = items.filter((i) => i.kind === 'entry');
+  return items
+    .filter((i) => i.kind === 'entry' || !entries.some((e) => e.atMs >= i.atMs && e.atMs <= i.toMs))
+    .sort((a, b) => a.atMs - b.atMs);
+}
+
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+const figure = (value, unit = '') => (value === null ? '-' : `${Math.round(value * 100) / 100}${unit}`);
+const rungText = ({ lower, upper, share }) => {
+  if (lower === null) return 'no plan';
+  return upper === null ? `level ${lower}` : `levels ${lower} and ${upper}, share ${figure(share)}`;
+};
+
+/** The lines for a listing (none when the run has no gear steps; one saying so when it has and nothing is listed). */
+export function safetyLines(items, steps) {
+  if (!steps.some((s) => typeof s.safety === 'boolean')) return [];
+  if (items.length === 0) return ['safety net: no entries and no low-h spells'];
+  return [
+    'safety net entries and low-h spells (the last step before each: keep, under 45 s at, slack, rung):',
+    ...items.map((i) => {
+      const what = i.kind === 'entry'
+        ? `entry at ${clock(i.atMs)} (${i.forced ? 'forced' : 'avoidable'})`
+        : `low-h spell ${clock(i.atMs)} to ${clock(i.toMs)}, h down to ${figure(i.minAheadS, ' s')}`;
+      return `  ${what}: keep ${figure(i.keepS, ' s')}, under 45 at ${figure(i.under45AtS, ' s')}, slack ${figure(i.slackS, ' s')}, ${rungText(i)}`;
+    }),
+  ];
+}
+
 // ---- as a program ------------------------------------------------------------------------------------------------
 
 function readJson(dir, file) {
@@ -439,6 +547,15 @@ function readJson(dir, file) {
     return JSON.parse(text);
   } catch {
     throw new Error(`${file} is not JSON`);
+  }
+}
+
+// The run's curve steps, none when it has no curve.jsonl.
+function readCurve(dir) {
+  try {
+    return readSteps(readFileSync(join(dir, 'curve.jsonl'), 'utf8'));
+  } catch {
+    return [];
   }
 }
 
@@ -504,7 +621,9 @@ export function analyseRun(name, root) {
   });
   // The curve's chart, when the player emitted steps (see curve.mjs); a run without them has none.
   const chart = writeChart(dir, (path) => readFileSync(path, 'utf8'));
-  const all = chart ? [...lines, `chart: ${chart}`] : lines;
+  const steps = readCurve(dir);
+  const listed = safetyListing({ steps, ...filmEvents({ steps, samples }) });
+  const all = chart ? [...lines, ...safetyLines(listed, steps), `chart: ${chart}`] : lines;
   return start === null ? [NO_SUMMARY, ...all] : all;
 }
 

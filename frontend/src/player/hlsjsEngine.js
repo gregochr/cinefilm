@@ -158,6 +158,9 @@ export function hlsConfig(startSeconds) {
  * that was under way and only while the record is still open: one under way when the playback ends is neither
  * done nor undone, so started may exceed done + undone by one), onMarksForgotten(n) (n hls.js fragment-error marks forgotten in one sweep),
  * the optional onCurve(step) (every 5 s, for the replay's chart: numbers only; curveStep.js has the shape),
+ * the optional onGear({ safetyDrops, forcedSafety, rateKbps }) (under the gear only, on the playhead and every fragment
+ * event: the safety-net entries and forced ones since the last call, and r* in kbit/s or null with no plan; for the health
+ * record),
  * and the look-ahead's record (train-lookahead-plan.md, 5b; no position is ever in it): onLookaheadHeld() (each
  * `bankStretches` list that holds a stretch, with whether one of them has begun and a function describing the stretch as
  * { needS, aheadS, rung } in whole seconds, `rung` the bank's rung id or null; the record calls it once per
@@ -1369,6 +1372,7 @@ export function startHlsJs({
     if (!handlers.onCurve || (lastEmitAt !== null && clock() - lastEmitAt < CURVE_EVERY_MS)) return;
     lastEmitAt = clock();
     const link = currentLink(); // read here, so a run with no look-ahead reports it too
+    const g = driver?.snapshot();
     handlers.onCurve({
       atMs: Math.round(clock() - startedAt),
       filmAheadS: filmAheadNow(),
@@ -1381,7 +1385,32 @@ export function startHlsJs({
         startS: start,
         endS: end,
       })),
+      // Under the gear, what the chart and the record need from its last step (curveStep.js).
+      ...(g && {
+        keepS: g.keepS,
+        under45AtS: g.under45AtS,
+        slackS: g.slackS,
+        lower: g.a,
+        upper: g.b,
+        share: g.f,
+        safety: g.safety,
+      }),
     });
+  };
+
+  // The record's gear figures (health.js `gear`): the safety-net entries since the last call, and r* now. Under the gear only.
+  let reportedDrops = 0;
+  let reportedForced = 0;
+  const recordGear = () => {
+    if (!driver || !handlers.onGear) return;
+    const g = driver.snapshot();
+    handlers.onGear({
+      safetyDrops: g.safetyDrops - reportedDrops,
+      forcedSafety: g.forcedSafety - reportedForced,
+      rateKbps: g.rateKbps,
+    });
+    reportedDrops = g.safetyDrops;
+    reportedForced = g.forcedSafety;
   };
 
   // The rung id the front fetches at by the curve: the ceiling, clamped to the banked rungs (null: no cap, the top).
@@ -1516,7 +1545,9 @@ export function startHlsJs({
   // Moves the bank along its phases; run on the look-ahead's input, the playhead, and every fragment event.
   const bankStep = () => {
     stepBank();
-    if (!destroyed && store !== null) emitCurve();
+    if (destroyed || store === null) return;
+    recordGear();
+    emitCurve();
   };
   const stepBank = () => {
     if (destroyed || store === null) return;

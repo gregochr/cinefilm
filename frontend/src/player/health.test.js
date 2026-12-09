@@ -85,6 +85,8 @@ describe('the report', () => {
       lookaheadStretches: [],
       bankRungChanges: 0,
       bankBypassRequests: 0,
+      safetyDrops: null,
+      forcedSafety: null,
       kbpsLow: null,
       kbpsMedian: null,
       kbpsHigh: null,
@@ -1696,6 +1698,8 @@ describe('the look-ahead and the bank’s record', () => {
   const REPORT_KEYS = [
     'autoplayRefused',
     'bankBypassRequests',
+    'safetyDrops',
+    'forcedSafety',
     'bankRungChanges',
     'client',
     'editionId',
@@ -1871,5 +1875,76 @@ describe('the look-ahead and the bank’s record', () => {
     const report = m.report();
     expect(Object.keys(report).sort()).toEqual([...REPORT_KEYS].sort());
     expect(Object.keys(report.lookaheadStretches[0]).sort()).toEqual(STRETCH_KEYS);
+  });
+});
+
+describe('the gear’s record', () => {
+  it('sends neither counter before the gear’s first input, so a playback on the old rules has none', () => {
+    const m = make();
+    m.playFor(3000);
+    expect(m.report()).toMatchObject({ safetyDrops: null, forcedSafety: null });
+  });
+
+  it('adds up the entries it is told of, forced ones apart, from the first input on (0 and 0 included)', () => {
+    const m = make();
+    m.h.gear({ safetyDrops: 0, forcedSafety: 0, rateKbps: null });
+    expect(m.report()).toMatchObject({ safetyDrops: 0, forcedSafety: 0 });
+    m.h.gear({ safetyDrops: 2, forcedSafety: 1, rateKbps: null });
+    m.h.gear({ safetyDrops: 1, forcedSafety: 0, rateKbps: null }); // another engine's, after a rebuild: added, not replaced
+    expect(m.report()).toMatchObject({ safetyDrops: 3, forcedSafety: 1 });
+  });
+
+  it('raises the version for an entry, the first input and a new r*, not for the same figures again', () => {
+    const m = make();
+    m.h.gear({ safetyDrops: 0, forcedSafety: 0, rateKbps: 900 });
+    const first = m.h.version();
+    m.h.gear({ safetyDrops: 0, forcedSafety: 0, rateKbps: 900 });
+    expect(m.h.version()).toBe(first);
+    m.h.gear({ safetyDrops: 1, forcedSafety: 0, rateKbps: 900 });
+    expect(m.h.version()).toBe(first + 1);
+    m.h.gear({ safetyDrops: 0, forcedSafety: 0, rateKbps: 1200 });
+    expect(m.h.version()).toBe(first + 2);
+  });
+
+  it('gives a minute with an r* eight figures: the minute’s last r*, rounded', () => {
+    const m = make();
+    m.h.beat(null, 10);
+    m.h.gear({ rateKbps: 900 });
+    m.at(20_000);
+    m.h.gear({ rateKbps: 1234.6 });
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 10, 0, 1235]]);
+  });
+
+  it('sends a minute with no r* as seven figures, never with a 0 in the eighth place', () => {
+    const m = make();
+    const minute = (n, rateKbps) => {
+      m.at(n * 60_000);
+      m.h.beat(null, 10); // the minute has a row
+      m.h.gear({ rateKbps });
+    };
+    minute(0, null); // an unusable estimate
+    minute(1, 0);
+    minute(2, 800);
+    minute(3, Number.NaN);
+    const rows = m.report().minutes;
+    expect(rows.map((row) => row.length)).toEqual([7, 7, 8, 7]);
+    for (const row of rows) expect(row[7]).not.toBe(0);
+  });
+
+  it('keeps a minute’s last r* when a later step in it has none', () => {
+    const m = make();
+    m.h.beat(null, 10);
+    m.h.gear({ rateKbps: 700 });
+    m.at(10_000);
+    m.h.gear({ rateKbps: null });
+    expect(m.report().minutes[0]).toHaveLength(8);
+    expect(m.report().minutes[0][7]).toBe(700);
+  });
+
+  it('ignores a call with nothing in it, and a negative count', () => {
+    const m = make();
+    m.h.gear();
+    m.h.gear({ safetyDrops: -3, forcedSafety: -1 });
+    expect(m.report()).toMatchObject({ safetyDrops: 0, forcedSafety: 0 });
   });
 });

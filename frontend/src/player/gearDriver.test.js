@@ -940,6 +940,8 @@ describe('the film’s own numbers', () => {
       f: null,
       floorTest: false,
       kS: 90,
+      keepS: 90,
+      rateKbps: null,
       phase: 'a',
       safety: false,
       safetyDrops: 0,
@@ -953,5 +955,17 @@ describe('the film’s own numbers', () => {
     w.driver.step();
 
     expect(w.driver.snapshot()).toMatchObject({ level: TOP, a: TOP, b: null, f: 0, kS: 90 });
+  });
+
+  it('gives the keep now (at least 45 s, at most the film left) and r* as the plan’s rate, null with no plan', () => {
+    const w = world();
+    w.feed(20000);
+    w.driver.step();
+    const { rateKbps } = w.driver.snapshot();
+    expect(rateKbps).toBeGreaterThan(0);
+
+    const near = world({ duration: 630 }); // playhead 600
+    expect(near.driver.snapshot().keepS).toBe(30); // film left under the keep
+    expect(near.driver.snapshot().rateKbps).toBeNull();
   });
 });

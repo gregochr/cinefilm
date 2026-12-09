@@ -612,6 +612,7 @@ describe('the object it returns', () => {
       api.lookaheadHeld(true, () => ({ needS: 1, aheadS: 1, rung: '480p' }));
       api.bankRungChanged();
       api.bankBypassed();
+      api.gear({ safetyDrops: 1, forcedSafety: 0, rateKbps: 900 });
       api.throughput(100);
     }).not.toThrow();
     await advance(START_GRACE_MS + REPORT_INTERVAL_MS);
@@ -633,6 +634,7 @@ describe('the object it returns', () => {
       'environment',
       'fellBack',
       'fetching',
+      'gear',
       'id',
       'lookaheadHeld',
       'marksForgotten',
