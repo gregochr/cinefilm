@@ -243,7 +243,7 @@ restore), and no later run sets it again. No line when not flagged.
   build fails if `python3` is not 3.12. No network at run time.
 - The backend starts it as a child process per media file (`nice -n 19`, one at a time, a timeout of 3 hours of wall
   time), reading the file it would play. It starts only when `PlaybackGuard.check()` passes; while the child runs, the job
-  calls `check()` every 30 s and, on `Busy`, destroys the child (forcibly after 10 s), keeps nothing of its output, and
+  calls `check()` every 5 s (one indexed query) and, on `Busy`, destroys the child (forcibly after 10 s), keeps nothing of its output, and
   tries the film again later.
 - The map (stretches with start, end, Silero probability, p(en), no-speech probability) is stored per media file with
   its `size_bytes` and model name; a replaced file is mapped again.
@@ -270,6 +270,13 @@ at about 800):
    file). `SpeechMapRepository.findDue` lists every original file of an edition that has a forced OpenSubtitles download
    and no current map, newest download first. `SpeechMaps.current(id)` returns the current map's `List<SpeechStretch>`
    for D3a.
+   *As built, part 2 (the job):* `SpeechMapJob` is started hourly by `SpeechMapScheduler` on a thread of its own, and
+   the scheduler is a bean only when `cinefilm.subtitles.drift` is not `off` (default `off`; `report` and `auto` get
+   their meaning in D3a) and the scan schedule is on. A failed file (non-zero exit, bad JSON, timeout, not on disk) is
+   left alone for 6 hours unless its size changes (in memory, as in the credits job); a child stopped for playback
+   leaves no trace. Paths are `cinefilm.subtitles.speech-map.python|script|model-dir`, defaulting to
+   `/app/speechmap/...`. The container's `mem_limit` is 2g with a 512 MB heap (`deploy/docker-compose.yml`); the map
+   maker peaks near 620 MB, so a map and a transcode together are tight.
 4. **D3a, the check and the fix** (about 900). The result table, `drift_k` and `drift` on the download, the job that
    measures, the `SubtitleRetimeService` changes above, the switch.
 5. **D3b, the Admin** (about 600). The line, its reason, the undo route, backend and frontend.
