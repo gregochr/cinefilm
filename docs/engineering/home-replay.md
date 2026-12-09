@@ -86,7 +86,8 @@ not be written`. The files it had already written stay, so the run's folder may 
 an earlier one of the same name.
 
 While a replay runs it keeps the Mac from idling to sleep; a closed lid still sleeps it, and the summary then
-carries a warning, because the link's clock is the wall clock. The first run makes the film's picture and
+carries a warning, because the link's clock is the wall clock. The replay's Chrome takes no media keys or Now
+Playing, so a play/pause key pressed on the Mac does not reach it. The first run makes the film's picture and
 sound with Chrome's own encoders (`make-template.mjs`) and keeps them in `scripts/replay/out/template.json`: a drawn
 picture, one frame of silence, and 420 frames of white noise for each of the three audio rates. A template made before
 the noise was kept is made again on the next run (it says so).

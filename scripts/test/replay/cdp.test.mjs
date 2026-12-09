@@ -390,6 +390,7 @@ describe('chromeArgs', () => {
   const REPLAY = [
     '--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
     '--disable-component-update', '--disable-sync', '--mute-audio',
+    '--disable-features=HardwareMediaKeyHandling,MediaSessionService',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
     '--autoplay-policy=no-user-gesture-required',
@@ -399,9 +400,8 @@ describe('chromeArgs', () => {
     '--extra', 'about:blank',
   ];
 
-  const VIEWER_ONLY = [
-    '--disable-audio-output', '--disable-features=HardwareMediaKeyHandling,MediaSessionService',
-  ];
+  const VIEWER_ONLY = ['--disable-audio-output'];
+  const NO_MEDIA_KEYS = '--disable-features=HardwareMediaKeyHandling,MediaSessionService';
 
   test('the replay\'s list is word for word what it always was, in the same order', () => {
     assert.deepEqual(chromeArgs('replay', { profile: PROFILE, extraArgs: ['--extra'] }), REPLAY);
@@ -415,14 +415,22 @@ describe('chromeArgs', () => {
     assert.deepEqual(actual.filter((arg) => !VIEWER_ONLY.includes(arg)), expected);
   });
 
-  test('only the viewer opens no audio output and takes no media keys, each switch exactly once', () => {
+  test('the replay and the viewer both take no media keys, exactly once; the sign-in window is left alone', () => {
+    for (const kind of ['replay', 'viewer']) {
+      const args = chromeArgs(kind, { profile: PROFILE });
+      assert.equal(args.filter((a) => a === NO_MEDIA_KEYS).length, 1, kind);
+      assert.equal(args.filter((a) => a.startsWith('--disable-features')).length, 1, kind);
+    }
+    assert.equal(chromeArgs('window', { profile: PROFILE, address: 'https://a.example' }).includes(NO_MEDIA_KEYS), false);
+  });
+
+  test('only the viewer opens no audio output, exactly once', () => {
     const viewer = chromeArgs('viewer', { profile: PROFILE });
     for (const arg of VIEWER_ONLY) {
       assert.equal(viewer.filter((a) => a === arg).length, 1, arg);
       assert.equal(chromeArgs('replay', { profile: PROFILE }).includes(arg), false, arg);
       assert.equal(chromeArgs('window', { profile: PROFILE, address: 'https://a.example' }).includes(arg), false, arg);
     }
-    assert.equal(viewer.filter((a) => a.startsWith('--disable-features')).length, 1);
     assert.ok(viewer.includes('--mute-audio'));
   });
 

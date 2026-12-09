@@ -296,8 +296,8 @@ function hostArgs(feed) {
  *    is `spki` (`--ignore-certificate-errors-spki-list`): never a blanket ignore of certificate errors, never the
  *    system's keychain.
  *  - `viewer`: the same, but every host resolves and the channel is `--remote-debugging-pipe` (nothing listens), and
- *    it opens no audio output (`--disable-audio-output`) and takes no media keys or Now Playing
- *    (`--disable-features=HardwareMediaKeyHandling,MediaSessionService`), so nothing outside the page can pause it.
+ *    it opens no audio output (`--disable-audio-output`), so nothing outside the page can pause it.
+ *  Both of those take no media keys or Now Playing (`--disable-features=HardwareMediaKeyHandling,MediaSessionService`).
  *  - `window`: a normal window on `address` with a kept `profile`: no `--headless`, no debugging port or pipe, no
  *    muting. Nothing in it lets a program read the page.
  * No list holds `--use-mock-keychain`: with it a cookie in a kept profile is as good as plain text, and a start
@@ -314,9 +314,11 @@ export function chromeArgs(kind, { profile, extraArgs = [], address, feed } = {}
   return [
     '--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
     '--disable-component-update', '--disable-sync', '--mute-audio',
-    // The viewer runs for hours beside a person's own audio: it opens no output device (a headphone handed to another
-    // device would otherwise send it a pause) and registers with no media keys or Now Playing.
-    ...(replay ? [] : ['--disable-audio-output', '--disable-features=HardwareMediaKeyHandling,MediaSessionService']),
+    // Both run for a long time beside a person's own use of the Mac: neither registers for media keys or Now Playing,
+    // or a play/pause key (a headphone's, the keyboard's) would pause the page's video and void the run.
+    '--disable-features=HardwareMediaKeyHandling,MediaSessionService',
+    // The viewer also opens no output device: a headphone handed to another device would otherwise send it a pause.
+    ...(replay ? [] : ['--disable-audio-output']),
     // A page nobody is looking at has its timers slowed to once a second; hls.js runs on timers.
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
