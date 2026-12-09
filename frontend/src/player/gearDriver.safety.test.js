@@ -204,7 +204,7 @@ describe('the net’s entry and exit', () => {
     expect(w.driver.snapshot().safetyDrops).toBe(1);
   });
 
-  it('is left at 60 s with a feasible plan, not at 59.99', () => {
+  it('is left at 60 s once the estimate is usable and the search found a rung, not at 59.99', () => {
     const w = planned();
     w.state.aheadS = 30;
     w.driver.step();
