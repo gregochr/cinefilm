@@ -26,8 +26,8 @@ import java.util.List;
  *     are named by the film-wide number
  * @param padAudio true for every part but the last: the audio is padded with silence to the end of the picture, so
  *     the next part's audio starts exactly where this part's video ends and no drift builds up across joins
- * @param floorEncoder what encodes the floor rung ({@link FloorEncoder#X264} unless the server is set otherwise;
- *     the convenience constructors default to {@link FloorEncoder#VAAPI});
+ * @param floorEncoder what encodes the floor rung ({@link FloorEncoder#VAAPI} unless the server is set otherwise;
+ *     the convenience constructors default to {@link FloorEncoder#VAAPI} too);
  *     ignored in {@code SOFTWARE} mode, where the floor is always libx264
  */
 public record TranscodePlan(Path source, Path outputDir, List<Rung> rungs, int audioIndex, CutList cuts,
