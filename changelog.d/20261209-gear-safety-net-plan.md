@@ -1,4 +1,4 @@
-### Changed — the gearing plan's safety-net rules (gearing G4a2, docs)
+### Docs — the gearing plan's safety-net rules (gearing G4a2)
 
 `docs/engineering/gearing-plan.md` now states the safety net's exit (60 s once the estimate is usable and the search
 found a rung), its single counting rule with a known limit, and the abandon rule: a fresh fetch must be quicker, and from
