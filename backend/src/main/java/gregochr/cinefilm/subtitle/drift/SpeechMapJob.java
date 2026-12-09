@@ -185,7 +185,7 @@ public class SpeechMapJob {
             while (!child.waitFor(poll)) {
                 if (!clock.instant().isBefore(deadline)) {
                     kill(child);
-                    throw new Failed("the map maker ran longer than " + TIMEOUT_HOURS + " hours and was stopped");
+                    throw new Failed("the map maker ran longer than " + timeout.toHours() + " hours and was stopped");
                 }
                 try {
                     guard.check();

@@ -18,7 +18,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { writeChart } from './curve.mjs';
+import { readSteps, writeChart } from './curve.mjs';
 import { isRunName, printable } from './text.mjs';
 import { SPELLS, loadRecord, rowsByMinute } from './trace.mjs';
 
@@ -27,7 +27,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const RUNS_DIR = join(HERE, 'out');
 // 1e9 ms is over 11 days: a longer time is a damaged file, and would make an absurdly long array of minutes.
 const MAX_SAMPLE_MS = 1000000000;
-const RUNG = { 1: 'orig', 2: '1080p', 3: '720p', 4: '480p', 5: '360p', 6: '240p' };
+const RUNG = { 1: 'orig', 2: '1080p', 3: '720p', 4: '480p', 5: '360p', 6: '240p', 7: '352p' };
+// The floor rungs: 352p now; a record made before that change has a 240p floor, so both count as the floor. This is the
+// one place that knows their ids.
+const FLOOR_IDS = ['352p', '240p'];
+const FLOOR_PILL = new RegExp(FLOOR_IDS.join('|'));
 const LINE_LIMIT = 2000; // the list of thin minutes of a long run is one long line
 const LONG_GAP_MS = 6500; // a sample taken more than this after the one before means a busy or sleeping machine
 const IDLE_GAP_MS = 30000;
@@ -287,7 +291,7 @@ function oneSpell({ first, last, rows, old, link, samples, start }) {
 // ---- 4. screen, rungs and bytes ----------------------------------------------------------------------------------
 
 /**
- * The seconds the pill said 240p (and how many of them with the link at 2 Mbit/s or more), the seconds it said 360p
+ * The seconds the pill named a floor rung, 352p or 240p (and how many of them with the link at 2 Mbit/s or more), the seconds it said 360p
  * with the link at 2 Mbit/s or more, and the toasts the samples caught, as `[text, count]`. Each sample counts for
  * five seconds.
  */
@@ -296,7 +300,7 @@ export function screenAgainstLink(samples) {
   let floorOnGoodLink = 0;
   let holdOnGoodLink = 0;
   for (const s of samples) {
-    const floor = /240p/.test(s.pill ?? '');
+    const floor = FLOOR_PILL.test(s.pill ?? '');
     const good = s.kbps >= GOOD_LINK_KBPS;
     if (floor) floorShown += SAMPLE_SECONDS;
     if (floor && good) floorOnGoodLink += SAMPLE_SECONDS;
@@ -387,7 +391,7 @@ function screenLines({ screen, fetched, report, before }) {
   const bytes = fetched.bytes.map(([rung, b]) => `${rung} ${(b / 1e6).toFixed(0)} MB`).join(', ');
   return [
     '', '== 4. Screen, rungs and bytes ==',
-    `  240p on screen ${screen.floorShown} s, ${screen.floorOnGoodLink} s of it with the link at 2 Mbit/s or more; `
+    `  floor rung (${FLOOR_IDS.join(' or ')}) on screen ${screen.floorShown} s, ${screen.floorOnGoodLink} s of it with the link at 2 Mbit/s or more; `
       + `360p on screen with the link at 2 Mbit/s or more: ${screen.holdOnGoodLink} s`,
     `  toasts caught by the five-second samples: ${toasts}`,
     `  ${totalsLine('replay', report)}`,
@@ -421,6 +425,132 @@ export function describe({ name, heading, samples, requests, delivered, report, 
   ];
 }
 
+// ---- 5. the gear's safety net and its low-h spells ----------------------------------------------------------------
+
+const SPELL_H_S = 90; // a spell is h under min(90, film left)
+const AFTER_START_MS = 60000; // the minute after a start or a seek
+const FILM_END_S = 45; // the film's last 45 s
+const SEEK_JUMP_S = 10; // the playhead is a seek when it moves this far past what the clock allows, or
+const SEEK_BACK_S = 0.5; // back by more than this
+
+/** The step's gear figures as they were logged, for a listing. */
+const keptFigures = (step) => ({
+  keepS: step?.keepS ?? null,
+  under45AtS: step?.under45AtS ?? null,
+  slackS: step?.slackS ?? null,
+  lower: step?.lower ?? null,
+  upper: step?.upper ?? null,
+  share: step?.share ?? null,
+});
+
+/**
+ * When the film's seeks were (on the steps' clock, `atMs`) and how much film was left at a step, from the run's samples.
+ * The steps' `rigMs` is the samples' clock, so the shift between the two is the median of `atMs - rigMs`; with no step
+ * stamped, or no samples, nothing is known (`{ seeks: [], leftAt: () => null }`). A seek is a playhead that went back over
+ * 0.5 s, or moved over 10 s further than the clock allows, between two samples. `leftAt(atMs)` is the film's duration
+ * (the samples' `duration`, else the playhead at the first `ended` sample) less the playhead at the sample nearest to that
+ * time, in seconds, or null when no duration is known: it comes from the playback, so a pause, a stall or a seek does
+ * not change it.
+ */
+export function filmEvents({ steps, samples }) {
+  const none = { seeks: [], leftAt: () => null };
+  const shifts = steps.filter((s) => Number.isFinite(s.rigMs)).map((s) => s.atMs - s.rigMs).sort((a, b) => a - b);
+  if (shifts.length === 0 || !Array.isArray(samples) || samples.length === 0) return none;
+  const shift = shifts[Math.floor(shifts.length / 2)];
+  const seeks = [];
+  for (let i = 1; i < samples.length; i += 1) {
+    const moved = samples[i].t - samples[i - 1].t;
+    const wall = (samples[i].ms - samples[i - 1].ms) / 1000;
+    // Backwards, or further than the clock allows: a stall across a long gap (a playhead that stood still) is neither.
+    if (Number.isFinite(moved) && (moved < -SEEK_BACK_S || moved - wall > SEEK_JUMP_S)) {
+      seeks.push(samples[i].ms + shift);
+    }
+  }
+  const lengths = samples.map((x) => x.duration).filter((d) => Number.isFinite(d) && d > 0);
+  const endedAt = samples.find((x) => x.ended === true && Number.isFinite(x.t));
+  const durationS = lengths.length > 0 ? lengths[lengths.length - 1] : (endedAt?.t ?? null);
+  const leftAt = (atMs) => {
+    if (durationS === null) return null;
+    let nearest = samples[0];
+    for (const x of samples) if (Math.abs(x.ms + shift - atMs) < Math.abs(nearest.ms + shift - atMs)) nearest = x;
+    return Number.isFinite(nearest.t) ? durationS - nearest.t : null;
+  };
+  return { seeks, leftAt };
+}
+
+/**
+ * Every safety-net entry and every low-h spell of a run's curve steps, each with what the chart logged at the last step
+ * before it (`keepS`, `under45AtS`, `slackS`, and the rung or pair as `lower`, `upper` and `share`). An entry is found
+ * from the driver's running count `safetyDrops`: `count` entries wherever it rose since the step before (the net can
+ * come and go between two steps; an entry the driver did not count, from an unplanned state, is listed with a count
+ * of 0 and `unplanned`, never forced), `forcedCount` of them forced as far as `forcedSafety` rose (the plan's rule,
+ * `forcedEntry` in gearSafety.js, a guide only); a fall (a rebuilt engine) counts for nothing. Steps without the counters
+ * use the rising edge of `safety` and are never forced. A spell is a run of steps with h under min(90, film left),
+ * outside the minute after a start or a seek (`seeks`, on the steps' clock) and the film's last 45 s (`leftAt(atMs)` is
+ * the film left in seconds, null when unknown); a spell the net was entered in is listed too, beside its entry.
+ * Steps without the gear's fields (a run on today's rules) have no entries.
+ */
+export function safetyListing({ steps, seeks = [], leftAt = () => null }) {
+  const items = [];
+  const starts = [0, ...seeks];
+  const leftOut = (step) =>
+    starts.some((from) => step.atMs >= from && step.atMs < from + AFTER_START_MS) ||
+    (leftAt(step.atMs) ?? Infinity) <= FILM_END_S;
+  const lowAt = (step) => step.filmAheadS < Math.min(SPELL_H_S, leftAt(step.atMs) ?? Infinity);
+  let spell = null;
+  steps.forEach((step, i) => {
+    const before = steps[i - 1];
+    if (typeof step.safety !== 'boolean') return;
+    const counted = Number.isFinite(step.safetyDrops) && Number.isFinite(before?.safetyDrops);
+    const rose = step.safety && before?.safety === false;
+    const count = counted ? step.safetyDrops - before.safetyDrops : Number(rose);
+    if (count > 0) {
+      const forcedRise = counted && Number.isFinite(step.forcedSafety) ? step.forcedSafety - (before.forcedSafety ?? 0) : 0;
+      const forcedCount = Math.max(0, Math.min(count, forcedRise));
+      items.push({ kind: 'entry', atMs: step.atMs, count, forcedCount, forced: forcedCount > 0, ...keptFigures(before) });
+    } else if (counted && rose) {
+      // The driver counts an entry only from a planned state (before the first plan, after a rebuild): still an entry.
+      items.push({ kind: 'entry', atMs: step.atMs, count: 0, forcedCount: 0, forced: false, unplanned: true, ...keptFigures(before) });
+    }
+    if (lowAt(step) && !leftOut(step)) {
+      if (spell) {
+        spell.toMs = step.atMs;
+        spell.minAheadS = Math.min(spell.minAheadS, step.filmAheadS);
+      } else {
+        spell = { kind: 'spell', atMs: step.atMs, toMs: step.atMs, minAheadS: step.filmAheadS, ...keptFigures(before) };
+        items.push(spell);
+      }
+    } else {
+      spell = null;
+    }
+  });
+  return items.sort((a, b) => a.atMs - b.atMs);
+}
+
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+const figure = (value, unit = '') => (value === null ? '-' : `${Math.round(value * 100) / 100}${unit}`);
+const entryMark = (i) =>
+  i.unplanned ? 'unplanned' : i.count > 1 ? `${i.count} entries, ${i.forcedCount} forced` : i.forced ? 'forced' : 'avoidable';
+const rungText = ({ lower, upper, share }) => {
+  if (lower === null) return 'no plan';
+  return upper === null ? `level ${lower}` : `levels ${lower} and ${upper}, share ${figure(share)}`;
+};
+
+/** The lines for a listing (none when the run has no gear steps; one saying so when it has and nothing is listed). */
+export function safetyLines(items, steps) {
+  if (!steps.some((s) => typeof s.safety === 'boolean')) return [];
+  if (items.length === 0) return ['safety net: no entries and no low-h spells'];
+  return [
+    'safety net entries and low-h spells (the last step before each: keep, under 45 s at, slack, rung):',
+    ...items.map((i) => {
+      const what = i.kind === 'entry'
+        ? `entry at ${clock(i.atMs)} (${entryMark(i)})`
+        : `low-h spell ${clock(i.atMs)} to ${clock(i.toMs)}, h down to ${figure(i.minAheadS, ' s')}`;
+      return `  ${what}: keep ${figure(i.keepS, ' s')}, under 45 at ${figure(i.under45AtS, ' s')}, slack ${figure(i.slackS, ' s')}, ${rungText(i)}`;
+    }),
+  ];
+}
+
 // ---- as a program ------------------------------------------------------------------------------------------------
 
 function readJson(dir, file) {
@@ -435,6 +565,15 @@ function readJson(dir, file) {
     return JSON.parse(text);
   } catch {
     throw new Error(`${file} is not JSON`);
+  }
+}
+
+// The run's curve steps, none when it has no curve.jsonl.
+function readCurve(dir) {
+  try {
+    return readSteps(readFileSync(join(dir, 'curve.jsonl'), 'utf8'));
+  } catch {
+    return [];
   }
 }
 
@@ -500,7 +639,9 @@ export function analyseRun(name, root) {
   });
   // The curve's chart, when the player emitted steps (see curve.mjs); a run without them has none.
   const chart = writeChart(dir, (path) => readFileSync(path, 'utf8'));
-  const all = chart ? [...lines, `chart: ${chart}`] : lines;
+  const steps = readCurve(dir);
+  const listed = safetyListing({ steps, ...filmEvents({ steps, samples }) });
+  const all = chart ? [...lines, ...safetyLines(listed, steps), `chart: ${chart}`] : lines;
   return start === null ? [NO_SUMMARY, ...all] : all;
 }
 

@@ -39,7 +39,7 @@ files or workflows itself. Docs (this file, `docs/`, `AGENTS.md`) may be written
    `dev-and-testing.md`) is fixed and pushed without another review (owner, 2026-11-15), except on a docs-only PR,
    whose head the reviewer must pass. **Codex runs only on the PR**: no routine local `codex review` (it draws on
    the same quota). **Keep PRs small: 1,500 changed lines or fewer, tests included** (owner, 2026-11-16): a plan
-   splits a phase that would be bigger.
+   splits a phase that would be bigger (one deletion-only exception: `dev-and-testing.md`).
 3. **Sonnet's commits are on a feature branch** (conventional commit, changelog entry).
 4. **Push and open a ready PR** (not a draft) against `main`.
 5. **Wait for CI and Codex, fix what they find** through Sonnet, push again. Codex reviews a PR when it opens and

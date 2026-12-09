@@ -6,6 +6,8 @@ docs
 changelog.d
 deploy
 scripts
+!scripts/speechmap
+scripts/speechmap/__pycache__
 **/node_modules
 **/target
 frontend/dist

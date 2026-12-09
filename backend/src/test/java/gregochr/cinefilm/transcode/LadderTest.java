@@ -19,7 +19,8 @@ class LadderTest {
     private static final Rung R720 = new Rung("720p", 720, 2_500_000, false);
     private static final Rung R480 = new Rung("480p", 480, 1_000_000, false);
     private static final Rung R360 = new Rung("360p", 360, 600_000, false);
-    private static final Rung FLOOR = new Rung("240p", 240, 250_000, false);
+    private static final Rung FLOOR = new Rung("352p", 352, 250_000, false);
+    private static final Rung FLOOR_240 = new Rung("240p", 240, 250_000, false);
 
     private static Rung original(int height) {
         return new Rung("original", height, 9_000_000, true);
@@ -50,9 +51,9 @@ class LadderTest {
         assertThat(rungs(480, true, EncoderMode.VAAPI)).containsExactly(original(480), R360, FLOOR);
         assertThat(rungs(400, true, EncoderMode.VAAPI)).containsExactly(original(400), R360, FLOOR);
         assertThat(rungs(360, true, EncoderMode.VAAPI)).containsExactly(original(360), FLOOR);
-        assertThat(rungs(300, true, EncoderMode.VAAPI)).containsExactly(original(300), FLOOR);
-        assertThat(rungs(242, true, EncoderMode.VAAPI)).containsExactly(original(242), FLOOR);
-        assertThat(rungs(241, true, EncoderMode.VAAPI)).containsExactly(original(241), FLOOR);
+        assertThat(rungs(300, true, EncoderMode.VAAPI)).containsExactly(original(300), FLOOR_240);
+        assertThat(rungs(242, true, EncoderMode.VAAPI)).containsExactly(original(242), FLOOR_240);
+        assertThat(rungs(241, true, EncoderMode.VAAPI)).containsExactly(original(241), FLOOR_240);
         assertThat(rungs(240, true, EncoderMode.VAAPI)).containsExactly(original(240));
         assertThat(rungs(200, true, EncoderMode.VAAPI)).containsExactly(original(200));
     }
@@ -69,9 +70,9 @@ class LadderTest {
             R360, FLOOR);
         assertThat(rungs(360, false, EncoderMode.VAAPI)).containsExactly(R360, FLOOR);
         assertThat(rungs(300, false, EncoderMode.VAAPI)).containsExactly(new Rung("360p", 300, 600_000, false),
-            FLOOR);
+            FLOOR_240);
         assertThat(rungs(242, false, EncoderMode.VAAPI)).containsExactly(new Rung("360p", 242, 600_000, false),
-            FLOOR);
+            FLOOR_240);
         assertThat(rungs(241, false, EncoderMode.VAAPI)).containsExactly(new Rung("240p", 240, 400_000, false));
         assertThat(rungs(240, false, EncoderMode.VAAPI)).containsExactly(new Rung("240p", 240, 400_000, false));
         assertThat(rungs(200, false, EncoderMode.VAAPI)).containsExactly(new Rung("240p", 200, 400_000, false));
@@ -91,7 +92,7 @@ class LadderTest {
         assertThat(rungs(360, false, EncoderMode.SOFTWARE)).containsExactly(R360, FLOOR);
         assertThat(rungs(360, true, EncoderMode.SOFTWARE)).containsExactly(original(360), FLOOR);
         assertThat(rungs(300, false, EncoderMode.SOFTWARE)).containsExactly(new Rung("360p", 300, 600_000, false),
-            FLOOR);
+            FLOOR_240);
         assertThat(rungs(241, false, EncoderMode.SOFTWARE)).containsExactly(new Rung("240p", 240, 400_000, false));
         assertThat(rungs(240, false, EncoderMode.SOFTWARE)).containsExactly(new Rung("240p", 240, 400_000, false));
         assertThat(rungs(240, true, EncoderMode.SOFTWARE)).containsExactly(original(240));
@@ -100,8 +101,8 @@ class LadderTest {
 
     @Test
     void aTallSourceIsCappedAt1080() {
-        assertThat(heights(2160, false, EncoderMode.VAAPI)).containsExactly(1080, 720, 480, 360, 240);
-        assertThat(heights(2160, true, EncoderMode.VAAPI)).containsExactly(2160, 720, 480, 360, 240);
+        assertThat(heights(2160, false, EncoderMode.VAAPI)).containsExactly(1080, 720, 480, 360, 352);
+        assertThat(heights(2160, true, EncoderMode.VAAPI)).containsExactly(2160, 720, 480, 360, 352);
     }
 
     @Test
@@ -133,35 +134,56 @@ class LadderTest {
 
     @Test
     void aTranscodedRungExistsOnlyStrictlyBelowTheSourceHeight() {
-        assertThat(ids(721, true, EncoderMode.VAAPI)).containsExactly("original", "720p", "480p", "360p", "240p");
-        assertThat(ids(720, true, EncoderMode.VAAPI)).containsExactly("original", "480p", "360p", "240p");
-        assertThat(ids(481, true, EncoderMode.VAAPI)).containsExactly("original", "480p", "360p", "240p");
-        assertThat(ids(480, true, EncoderMode.VAAPI)).containsExactly("original", "360p", "240p");
-        assertThat(ids(361, true, EncoderMode.VAAPI)).containsExactly("original", "360p", "240p");
-        assertThat(ids(360, true, EncoderMode.VAAPI)).containsExactly("original", "240p");
+        assertThat(ids(721, true, EncoderMode.VAAPI)).containsExactly("original", "720p", "480p", "360p", "352p");
+        assertThat(ids(720, true, EncoderMode.VAAPI)).containsExactly("original", "480p", "360p", "352p");
+        assertThat(ids(481, true, EncoderMode.VAAPI)).containsExactly("original", "480p", "360p", "352p");
+        assertThat(ids(480, true, EncoderMode.VAAPI)).containsExactly("original", "360p", "352p");
+        assertThat(ids(361, true, EncoderMode.VAAPI)).containsExactly("original", "360p", "352p");
+        assertThat(ids(360, true, EncoderMode.VAAPI)).containsExactly("original", "352p");
         assertThat(ids(241, true, EncoderMode.VAAPI)).containsExactly("original", "240p");
         assertThat(ids(240, true, EncoderMode.VAAPI)).containsExactly("original");
     }
 
     @Test
-    void theFloorIsPresentForEverySourceAbove240LinesAndAbsentAtOrBelow() {
+    void theFloorIsThe352pRungOverAndThe240pRungBelowItForEverySourceHeightAndMode() {
         for (EncoderMode mode : new EncoderMode[] {EncoderMode.VAAPI, EncoderMode.SOFTWARE}) {
             for (boolean copyOk : new boolean[] {true, false}) {
                 for (int height = 2; height <= 2200; height++) {
-                    // a non-copied 241-line source is transcoded at 240 lines: its single 240p rung is the 400k top
-                    boolean expected = copyOk ? height > 240 : height > 241;
-                    assertThat(rungs(height, copyOk, mode).contains(FLOOR)).as("%s %s %d", mode, copyOk, height)
-                        .isEqualTo(expected);
+                    // a non-copied source is transcoded at its height rounded down to even; a non-copied 241-line
+                    // source is transcoded at 240 lines: its single 240p rung is the 400k top, not a floor
+                    int limit = copyOk ? height : Math.min(height, 1080) / 2 * 2;
+                    Rung expected = limit > 352 ? FLOOR : limit > 240 ? FLOOR_240 : null;
+                    List<Rung> rungs = rungs(height, copyOk, mode);
+                    assertThat(rungs.contains(FLOOR)).as("%s %s %d", mode, copyOk, height)
+                        .isEqualTo(expected == FLOOR);
+                    assertThat(rungs.contains(FLOOR_240)).as("%s %s %d", mode, copyOk, height)
+                        .isEqualTo(expected == FLOOR_240);
                 }
             }
         }
     }
 
     @Test
+    void aNonCopySourceTakesTheFloorAt352pFrom354LinesAndTheFloorAt240pBelow() {
+        assertThat(rungs(354, false, EncoderMode.VAAPI)).containsExactly(new Rung("360p", 354, 600_000, false), FLOOR);
+        assertThat(rungs(353, false, EncoderMode.VAAPI)).containsExactly(new Rung("360p", 352, 600_000, false),
+            FLOOR_240);
+        assertThat(rungs(352, false, EncoderMode.VAAPI)).containsExactly(new Rung("360p", 352, 600_000, false),
+            FLOOR_240);
+    }
+
+    @Test
+    void aCopySourceTakesTheFloorAt352pFrom353LinesAndTheFloorAt240pFrom241To352() {
+        assertThat(rungs(353, true, EncoderMode.VAAPI)).containsExactly(original(353), FLOOR);
+        assertThat(rungs(352, true, EncoderMode.VAAPI)).containsExactly(original(352), FLOOR_240);
+        assertThat(rungs(241, true, EncoderMode.VAAPI)).containsExactly(original(241), FLOOR_240);
+    }
+
+    @Test
     void theFloorIsAlwaysTheLastRungWhenPresent() {
         for (int height = 241; height <= 2200; height++) {
             List<Rung> rungs = rungs(height, true, EncoderMode.VAAPI);
-            assertThat(rungs.get(rungs.size() - 1)).as("%d", height).isEqualTo(FLOOR);
+            assertThat(rungs.get(rungs.size() - 1)).as("%d", height).isEqualTo(height > 352 ? FLOOR : FLOOR_240);
         }
     }
 
@@ -251,7 +273,7 @@ class LadderTest {
         }, EncoderMode.VAAPI);
 
         assertThat(rungs).extracting(Rung::id).containsExactly("1080p", "720p", "480p", "360p",
-            "240p");
+            "352p");
     }
 
     @Test
@@ -261,6 +283,8 @@ class LadderTest {
                 List<Long> bitrates = rungs(height, copyOk, EncoderMode.VAAPI).stream()
                     .filter(rung -> rung.id().equals("240p")).map(Rung::videoBitrate).toList();
                 assertThat(bitrates).as("%s %d", copyOk, height).hasSizeLessThanOrEqualTo(1);
+                assertThat(rungs(height, copyOk, EncoderMode.VAAPI).stream().filter(rung -> rung.height() == 352))
+                    .as("%s %d", copyOk, height).hasSizeLessThanOrEqualTo(1);
             }
         }
     }

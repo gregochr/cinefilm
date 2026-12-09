@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 . "${HERE}/helpers.sh"
 
-EXPECTED_TESTS=1143
+EXPECTED_TESTS=1260
 MIN_NODE_MAJOR=22
 TEST_TIMEOUT_MS=30000
 FILE_BUDGET_S=120
@@ -100,6 +100,8 @@ for file in "${FILES[@]}"; do
     if [ "$own" -ge 1 ]; then ok "${name} ran ${own} tests"; else bad "${name} ran at least one test of its own"; fi
     assert_eq "${name}: every test passed" "$tests" "$passed"
     assert_eq "${name}: none failed, cancelled, skipped or left to do" "0 0 0 0" "$others"
+    # A suite that throws while it is built is a `not ok` line the summary does not count (node still exits 0).
+    assert_eq "${name}: no 'not ok' line in the TAP" 0 "$(grep -c -E '^ *not ok ' "$out")"
     if [ "$rc" -ne 0 ] || [ "$tests" != "$passed" ]; then
         grep -E '^(not ok|# Subtest)|^ *not ok|error:|expected:|actual:' "$out" | head -n 40
     fi

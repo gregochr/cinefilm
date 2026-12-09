@@ -2,7 +2,7 @@
 // choice of the run's final report, the summary line by line, the cleaning of what the page says, the helpers of the
 // sampling loop, and how the app and the film's picture are got. The driver's own loop (`main`) is checked by hand.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,7 @@ import {
   pickFinal, portError, progressLine, shouldWriteResults, standStillWarning, summarise, templateFor, traceFor,
   writeFailure,
 } from '../../replay/drive.mjs';
-import { WIRE, loadRecord, traces } from '../../replay/trace.mjs';
+import { WIRE, jitterTrace, loadRecord, traces } from '../../replay/trace.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..');
@@ -47,6 +47,7 @@ describe('options: what is given', () => {
   test('the default name has the start, the minutes and the trace, with the colon of a flat trace made a dash', () => {
     assert.equal(options(['--start', '5', '--minutes', '2', '--trace', 'flat:3000']).name, 'run-5-2-flat-3000');
     assert.equal(options(['--trace', 'cautious']).name, 'run-0-15-cautious');
+    assert.equal(options(['--trace', 'jitter:3000:0.5']).name, 'run-0-15-jitter-3000-0.5');
   });
 
   test('--rebuild takes no value: the argument after it is an option of its own', () => {
@@ -80,10 +81,14 @@ describe('options: each refusal, with its exact message', () => {
     }
   });
 
-  test('--trace is sampled, cautious or flat: and a whole number of kbit/s', () => {
-    const message = '--trace must be sampled, cautious or flat:<whole kbit/s>';
-    for (const bad of ['Sampled', 'flat', 'flat:', 'flat:1.5', 'flat:-3', 'flat:12345678', 'steady', '']) {
-      assert.throws(() => options(['--trace', bad]), { message });
+  test('--trace is sampled, cautious, flat: and a whole number of kbit/s, or jitter: that and a spread', () => {
+    const message = '--trace must be sampled, cautious, flat:<whole kbit/s> or jitter:<whole kbit/s>:<spread from 0 to 0.99>';
+    const bad = ['Sampled', 'flat', 'flat:', 'flat:1.5', 'flat:-3', 'flat:12345678', 'steady', '', 'jitter', 'jitter:3000',
+      'jitter:3000:', 'jitter:3000:1', 'jitter:3000:0.999', 'jitter:3000:.5', 'jitter:3000:-0.5', 'jitter:0:0.5',
+      'jitter:3.5:0.5', 'jitter:12345678:0.5', 'jitter:3000:0.5:1', 'Jitter:3000:0.5', 'jitter:03000:0.5'];
+    for (const text of bad) assert.throws(() => options(['--trace', text]), { message }, text);
+    for (const ok of ['jitter:1:0', 'jitter:3000:0.5', 'jitter:1234567:0.99', 'jitter:6000:0.3']) {
+      assert.equal(options(['--trace', ok]).trace, ok);
     }
   });
 
@@ -159,6 +164,19 @@ describe('traceFor', () => {
     assert.deepEqual([...new Set(trace)], [3000]);
   });
 
+  test('a jitter trace is 400 minutes from the one seed, each within the spread of the rate', () => {
+    const trace = traceFor(options(['--trace', 'jitter:3000:0.5']), record);
+    assert.equal(trace.length, 400);
+    assert.deepEqual(trace, jitterTrace({ kbps: 3000, spread: 0.5, minutes: 400 }));
+    assert.deepEqual(traceFor(options(['--trace', 'jitter:3000:0.5']), record), trace);
+    assert.ok(trace.every((v) => v >= 1500 && v <= 4500));
+    assert.ok(new Set(trace).size > 300);
+    assert.equal(traceFor(options(['--minutes', '400', '--trace', 'jitter:5:0']), record).every((v) => v === 5), true);
+    assert.throws(() => traceFor(options(['--minutes', '401', '--trace', 'jitter:5:0.1']), record), {
+      message: '--start plus --minutes must be 400 or less',
+    });
+  });
+
   test('sampled and cautious are the record\'s two traces', () => {
     assert.deepEqual(traceFor(options(['--trace', 'sampled']), record), traces(record).sampled);
     assert.deepEqual(traceFor(options(['--trace', 'cautious']), record), traces(record).cautious);
@@ -229,7 +247,7 @@ describe('pickFinal', () => {
 
 // A record and a run of two minutes (record minutes 5 and 6) with made-up figures. A replay row is
 // [minute, kbit/s, rung played, ms moved, ms stalled, seconds ahead, rung fetched]
-// (rungs: 4 is 480p, 5 is 360p, 6 is 240p).
+// (rungs: 4 is 480p, 5 is 360p, 6 is 240p, 7 is 352p).
 const RECORD = { startedAt: '2026-11-12T17:56:53.000Z', report: { minutes: [[5, 700, 5, 40000, 12000], [6, 2000, 4, 60000, 0]] } };
 const OPT = { start: 5, minutes: 2, trace: 'sampled', fill: 'media', wire: 1.08 };
 const TRACE = [0, 0, 0, 0, 0, 640, 2000];
@@ -259,6 +277,18 @@ const run = (more = {}) => summarise({
 const HEADER = 'Replay of record minutes 5 to 6 (18:01:53 to 18:03:53), sampled trace, media padding, '
   + 'segments at 1.08 of their rung\'s average bitrate';
 const TABLE_HEAD = 'minute clock     link   | replay: stalled played fetched ahead  asked(net) | 12 Nov: stalled played';
+
+describe('summarise: the 352p floor', () => {
+  test('names code 7 as 352 in the table, and counts its segments by rung id', () => {
+    const report = { ...REPORT, minutes: [[0, 500, 7, 55000, 3000, 20, 7], [1, 800, 6, 60000, 0, 140, 6]] };
+    const lines = run({
+      final: { report }, requests: [...REQUESTS, { kind: 'segment', ms: 62000, rung: '352p', aborted: false }],
+    });
+    assert.match(lines[3], /\s352\s+352\s/);
+    assert.match(lines[4], /\s240\s+240\s/);
+    assert.ok(lines.some((l) => l.endsWith('by rung: 480p 2, 360p 1, 240p 1, 352p 1')));
+  });
+});
 
 describe('summarise: a minute past the end of the trace', () => {
   // Pins `summarise` alone: it is exported and takes any input, although `traceFor` now refuses to start such a run.
@@ -383,6 +413,13 @@ describe('cleanSample', () => {
       reconnecting: false,
     };
     assert.deepEqual(cleanSample(raw), { ...raw, toast: 'Slow link' });
+  });
+
+  test('keeps the film\'s duration when it is finite, and makes it null when it is NaN or infinite', () => {
+    assert.equal(cleanSample({ duration: 5400.5 }).duration, 5400.5);
+    assert.equal(cleanSample({ duration: NaN }).duration, null);
+    assert.equal(cleanSample({ duration: Infinity }).duration, null);
+    assert.equal(Object.hasOwn(cleanSample({ t: 1 }), 'duration'), false);
   });
 
   test('a number that is not finite is null, a flag that is not true is false, a text that is not text is null', () => {
@@ -744,5 +781,14 @@ describe('cutShort', () => {
 
   test('an excuse without a failure changes nothing', () => {
     assert.equal(cutShort({ ended: 'finished', failed: false, excused: true }), false);
+  });
+});
+
+describe('the driver gives the curve its stand-in', () => {
+  // `replay` needs a real Chrome, so the call is read from the source: without the stand-in no step is stamped `rigMs`.
+  test('collectCurve is called with the run\'s curve and the stand-in', () => {
+    const source = readFileSync(join(ROOT, 'scripts', 'replay', 'drive.mjs'), 'utf8');
+    assert.equal(source.match(/collectCurve\(/g).length, 1); // the one call
+    assert.match(source, /await collectCurve\(page, run\.curve, standIn\);/);
   });
 });

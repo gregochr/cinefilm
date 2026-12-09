@@ -35,8 +35,9 @@ public final class Ladder {
     public static final String Q_240 = "240p";
 
     /**
-     * Quality id: 352 lines, the planned floor rung of a ladder whose top rung is above 352 lines. The id is readable
-     * everywhere but no ladder carries it yet.
+     * Quality id: 352 lines, the floor rung of a ladder whose top rung is above 352 lines at
+     * {@link Rung#FLOOR_VIDEO_BITRATE}. A ladder whose top rung is above 240 lines but no more than 352 ends in the
+     * {@link #Q_240} floor instead.
      */
     public static final String Q_352 = "352p";
 
@@ -59,9 +60,10 @@ public final class Ladder {
     private static final Level TOP_480 = new Level(Q_480, 480, 1_000_000);
     private static final Level TOP_360 = new Level(Q_360, 360, 600_000);
     private static final Level TOP_240 = new Level(Q_240, 240, 400_000);
+    private static final Level FLOOR_352 = new Level(Q_352, 352, Rung.FLOOR_VIDEO_BITRATE);
     private static final Level FLOOR_240 = new Level(Q_240, 240, Rung.FLOOR_VIDEO_BITRATE);
 
-    private static final List<Level> LOWER = List.of(TOP_720, TOP_480, TOP_360, FLOOR_240);
+    private static final List<Level> LOWER = List.of(TOP_720, TOP_480, TOP_360, FLOOR_352, FLOOR_240);
 
     private Ladder() {
     }
@@ -93,7 +95,8 @@ public final class Ladder {
             limit = top;
         }
         for (Level level : LOWER) {
-            if (level.height() < limit) {
+            // the 240p floor is only the fallback for a ladder too short for the 352p one
+            if (level.height() < limit && !(level == FLOOR_240 && FLOOR_352.height() < limit)) {
                 transcoded.add(new Rung(level.id(), level.height(), level.bitrate(), false));
             }
         }
