@@ -928,13 +928,16 @@ const entryAndSpell = (s) => {
   return {};
 };
 
+// The film left at a step when the film is over `endMs` on the steps' clock and nothing paused.
+const leftIn = (endMs) => (atMs) => (endMs - atMs) / 1000;
+
 describe('safetyListing', () => {
   test('lists one safety-net entry, the low-h spell it fell in, and a second spell, each with the last step before it: keep, under 45 s at, slack and rung or pair', () => {
     const listing = safetyListing({ steps: gearRun(entryAndSpell) });
 
     assert.deepEqual(listing, [
       {
-        kind: 'entry', atMs: 300000, forced: true, keepS: 62, under45AtS: 12, slackS: 8, lower: 0, upper: null, share: null,
+        kind: 'entry', atMs: 300000, count: 1, forcedCount: 1, forced: true, keepS: 62, under45AtS: 12, slackS: 8, lower: 0, upper: null, share: null,
       },
       {
         kind: 'spell', atMs: 300000, toMs: 310000, minAheadS: 40, keepS: 62, under45AtS: 12, slackS: 8, lower: 0, upper: null, share: null,
@@ -966,8 +969,8 @@ describe('safetyListing', () => {
   test('a spell in the film\'s last 45 s is not listed, and one at 46 s from the end is', () => {
     const lowFrom = (from) => (s) => (s >= from ? { filmAheadS: 30 } : {});
     // The film ends at 600 s: 555 s is 45 s from the end.
-    assert.deepEqual(safetyListing({ steps: gearRun(lowFrom(555)), endMs: 600000 }), []);
-    const listed = safetyListing({ steps: gearRun(lowFrom(550)), endMs: 600000 });
+    assert.deepEqual(safetyListing({ steps: gearRun(lowFrom(555)), leftAt: leftIn(600000) }), []);
+    const listed = safetyListing({ steps: gearRun(lowFrom(550)), leftAt: leftIn(600000) });
     assert.equal(listed.length, 1);
     assert.equal(listed[0].atMs, 550000);
     assert.equal(listed[0].toMs, 550000); // 555 s and after are left out
@@ -976,10 +979,10 @@ describe('safetyListing', () => {
   test('h is low under 90 s, or under the film left when that is less: 80 s in hand with 70 s left is not low, 60 s is', () => {
     const at200 = (h) => gearRun((s) => (s === 200 ? { filmAheadS: h } : {}), 200);
 
-    assert.equal(safetyListing({ steps: at200(80), endMs: 270000 }).length, 0); // 70 s left
-    assert.equal(safetyListing({ steps: at200(60), endMs: 270000 }).length, 1);
-    assert.equal(safetyListing({ steps: at200(80), endMs: null }).length, 1); // the end unknown: under 90 s
-    assert.equal(safetyListing({ steps: at200(90), endMs: null }).length, 0);
+    assert.equal(safetyListing({ steps: at200(80), leftAt: leftIn(270000) }).length, 0); // 70 s left
+    assert.equal(safetyListing({ steps: at200(60), leftAt: leftIn(270000) }).length, 1);
+    assert.equal(safetyListing({ steps: at200(80), leftAt: () => null }).length, 1); // the end unknown: under 90 s
+    assert.equal(safetyListing({ steps: at200(90), leftAt: () => null }).length, 0);
   });
 
   test('a spell in the minute after a seek is not listed, nor one in the minute after the start; the minute is 60 s', () => {
@@ -1009,7 +1012,10 @@ describe('filmEvents', () => {
     const steps = [{ atMs: 10000, rigMs: 4000 }, { atMs: 15000, rigMs: 9000 }, { atMs: 20000, rigMs: 14000 }];
     const samples = [sample(5000, 100), sample(10000, 105), sample(15000, 300), sample(20000, 305, { ended: true })];
 
-    assert.deepEqual(filmEvents({ steps, samples }), { seeks: [21000], endMs: 26000 });
+    const events = filmEvents({ steps, samples });
+    assert.deepEqual(events.seeks, [21000]);
+    assert.equal(events.leftAt(26000), 0); // the playhead at the `ended` sample is the duration
+    assert.equal(events.leftAt(10000), 205); // the nearest sample (11,000 on the steps' clock) has the playhead at 100 s
   });
 
   test('a playhead 10 s from what the clock allows is not a seek, 10.1 s is; so is one made while paused', () => {
@@ -1048,10 +1054,14 @@ describe('filmEvents', () => {
   });
 
   test('knows nothing with no stamped step or no samples', () => {
-    const none = { seeks: [], endMs: null };
-    assert.deepEqual(filmEvents({ steps: [{ atMs: 1000 }], samples: [sample(0, 0), sample(5000, 500)] }), none);
-    assert.deepEqual(filmEvents({ steps: [{ atMs: 1000, rigMs: 0 }], samples: null }), none);
-    assert.deepEqual(filmEvents({ steps: [{ atMs: 1000, rigMs: 0 }], samples: [sample(0, 0)] }), none);
+    const knows = ({ steps, samples }) => {
+      const { seeks, leftAt } = filmEvents({ steps, samples });
+      return [seeks, leftAt(1000)];
+    };
+    assert.deepEqual(knows({ steps: [{ atMs: 1000 }], samples: [sample(0, 0), sample(5000, 500)] }), [[], null]);
+    assert.deepEqual(knows({ steps: [{ atMs: 1000, rigMs: 0 }], samples: null }), [[], null]);
+    assert.deepEqual(knows({ steps: [{ atMs: 1000, rigMs: 0 }], samples: [] }), [[], null]);
+    assert.deepEqual(knows({ steps: [{ atMs: 1000, rigMs: 0 }], samples: [sample(0, 0)] }), [[], null]); // no duration, no end
   });
 });
 
@@ -1074,7 +1084,7 @@ describe('safetyLines', () => {
   });
 
   test('names an entry with no plan before it', () => {
-    const steps = gearRun((s) => (s === 295 ? { lower: null, upper: null, share: null } : s === 300 ? { filmAheadS: 40, safety: true } : {}));
+    const steps = gearRun((s) => (s === 295 ? { lower: null, upper: null, share: null } : s === 300 ? { filmAheadS: 40, safety: true, safetyDrops: 1 } : {}));
 
     assert.match(safetyLines(safetyListing({ steps }), steps)[1], /^ {2}entry at 5:00 \(avoidable\).*no plan$/);
   });
@@ -1104,5 +1114,98 @@ describe('analyseRun and the safety net', () => {
     assert.ok(lines.some((l) => l.startsWith('  entry at 5:00 (forced)')));
     assert.ok(lines.some((l) => l.startsWith('  low-h spell 6:40 to 7:00')));
     assert.equal(lines[lines.length - 1], `chart: ${join(dir, 'chart.html')}`);
+  });
+});
+
+// A run played from `sample` times (ms on the rig's clock = the steps' clock): the playhead is `playhead(ms)`.
+const played = (playhead, until, more = () => ({})) => {
+  const samples = [];
+  for (let ms = 0; ms <= until; ms += 5000) samples.push({ ms, t: playhead(ms), paused: false, ...more(ms) });
+  return samples;
+};
+const stamped = (steps) => steps.map((step) => ({ ...step, rigMs: step.atMs }));
+
+describe('the film left comes from the playback', () => {
+  test('a 30 s pause does not make the last minute look 30 s longer: 70 s in hand with 60 s left is not low-h', () => {
+    // The playhead stands still from 560 s to 590 s; the film ends at playhead 600 s, at 630 s on the clock.
+    const t = (ms) => (ms <= 560000 ? ms / 1000 : ms <= 590000 ? 560 : ms / 1000 - 30);
+    const samples = played(t, 630000, (ms) => ({ ended: ms === 630000 }));
+    const steps = stamped(gearRun((s) => (s === 540 ? { filmAheadS: 70 } : {}), 600));
+    const events = filmEvents({ steps, samples });
+
+    assert.equal(events.leftAt(540000), 60); // by the wall clock it would be 90
+    assert.deepEqual(safetyListing({ steps, ...events }), []);
+    assert.equal(safetyListing({ steps: stamped(gearRun((s) => (s === 540 ? { filmAheadS: 50 } : {}), 600)), ...events }).length, 1);
+  });
+
+  test('an unfinished run with a recorded duration gets the last-45 s exclusion and the film-left threshold', () => {
+    const samples = played((ms) => ms / 1000, 570000, () => ({ duration: 600 }));
+    const low = (s) => (s === 540 || s === 560 ? { filmAheadS: 30 } : {});
+    const steps = stamped(gearRun(low, 570));
+    const events = filmEvents({ steps, samples });
+
+    assert.equal(events.leftAt(560000), 40);
+    assert.deepEqual(safetyListing({ steps, ...events }).map((i) => i.atMs), [540000]); // 560 s is 40 s from the end
+  });
+
+  test('a seek near the end: the film left follows the playhead, and the minute after the seek is left out', () => {
+    // The playhead jumps from 100 s to 400 s at 105 s on the clock; the film is 600 s long.
+    const t = (ms) => (ms <= 100000 ? ms / 1000 : ms / 1000 + 295);
+    const samples = played(t, 300000, () => ({ duration: 600 }));
+    const steps = stamped(gearRun((s) => (s === 110 ? { filmAheadS: 30 } : s === 250 ? { filmAheadS: 60 } : s === 255 ? { filmAheadS: 50 } : {}), 300));
+    const events = filmEvents({ steps, samples });
+
+    assert.deepEqual(events.seeks, [105000]);
+    assert.equal(events.leftAt(250000), 55); // playhead 545 s
+    // 110 s is inside the minute after the seek; 60 s in hand with 55 s left is not low, 50 s with 50 s left is not
+    // either (50 is not under 50)...
+    assert.deepEqual(safetyListing({ steps, ...events }), []);
+    const lower = stamped(gearRun((s) => (s === 255 ? { filmAheadS: 49 } : {}), 300));
+    assert.deepEqual(safetyListing({ steps: lower, ...events }).map((i) => i.atMs), [255000]);
+  });
+});
+
+describe('entries from the counter', () => {
+  const run = (shape) => gearRun(shape, 100);
+
+  test('an entry that came and went between two steps (the flag false at both) is listed from the counter', () => {
+    const steps = run((s) => (s >= 50 ? { safetyDrops: 1, forcedSafety: 1 } : {}));
+
+    const entries = safetyListing({ steps }).filter((i) => i.kind === 'entry');
+
+    assert.equal(entries.length, 1);
+    assert.deepEqual([entries[0].atMs, entries[0].count, entries[0].forcedCount, entries[0].forced], [50000, 1, 1, true]);
+  });
+
+  test('a rise of 2 in one gap is one item with a count of 2, forced as far as forcedSafety rose, and the line says so', () => {
+    const steps = run((s) => (s >= 50 ? { safetyDrops: 2, forcedSafety: 1 } : {}));
+    const [entry] = safetyListing({ steps });
+
+    assert.deepEqual([entry.count, entry.forcedCount], [2, 1]);
+    assert.match(safetyLines([entry], steps)[1], /^ {2}entry at 0:50 \(2 entries, 1 forced\)/);
+  });
+
+  test('the forced count is never more than the entries in the gap', () => {
+    const [entry] = safetyListing({ steps: run((s) => (s >= 50 ? { safetyDrops: 1, forcedSafety: 3 } : {})) });
+
+    assert.deepEqual([entry.count, entry.forcedCount], [1, 1]);
+  });
+
+  test('a rebuilt engine whose counter falls back to 0 counts for nothing, and its next entry counts from the new baseline', () => {
+    const steps = run((s) => (s >= 40 && s < 60 ? { safetyDrops: 3, forcedSafety: 1 } : s >= 70 ? { safetyDrops: 1 } : {}));
+
+    const entries = safetyListing({ steps }).filter((i) => i.kind === 'entry');
+
+    assert.deepEqual(entries.map((e) => [e.atMs, e.count]), [[40000, 3], [70000, 1]]);
+  });
+
+  test('a step with no counters falls back to the rising edge of the safety flag, never forced', () => {
+    const bare = run((s) => (s >= 50 && s <= 60 ? { filmAheadS: 40, safety: true } : {})).map(
+      ({ safetyDrops: _a, forcedSafety: _b, ...step }) => step,
+    );
+
+    const [entry] = safetyListing({ steps: bare });
+
+    assert.deepEqual([entry.kind, entry.atMs, entry.count, entry.forced], ['entry', 50000, 1, false]);
   });
 });

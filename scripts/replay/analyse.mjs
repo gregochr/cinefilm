@@ -429,7 +429,7 @@ export function describe({ name, heading, samples, requests, delivered, report, 
 
 const SPELL_H_S = 90; // a spell is h under min(90, film left)
 const AFTER_START_MS = 60000; // the minute after a start or a seek
-const FILM_END_MS = 45000; // the film's last 45 s
+const FILM_END_S = 45; // the film's last 45 s
 const SEEK_JUMP_S = 10; // the playhead is a seek when it moves this far past what the clock allows, or
 const SEEK_BACK_S = 0.5; // back by more than this
 
@@ -444,14 +444,18 @@ const keptFigures = (step) => ({
 });
 
 /**
- * When the film's seeks and its end were, on the steps' clock (`atMs`), from the run's samples. The steps' `rigMs` is
- * the samples' clock, so the shift between the two is the median of `atMs - rigMs`; with no step stamped, or no samples,
- * nothing is known (`{ seeks: [], endMs: null }`). A seek is a playhead that went back over 0.5 s, or moved over 10 s
- * further than the clock allows, between two samples; the end is the first sample the video reported `ended` at.
+ * When the film's seeks were (on the steps' clock, `atMs`) and how much film was left at a step, from the run's samples.
+ * The steps' `rigMs` is the samples' clock, so the shift between the two is the median of `atMs - rigMs`; with no step
+ * stamped, or no samples, nothing is known (`{ seeks: [], leftAt: () => null }`). A seek is a playhead that went back over
+ * 0.5 s, or moved over 10 s further than the clock allows, between two samples. `leftAt(atMs)` is the film's duration
+ * (the samples' `duration`, else the playhead at the first `ended` sample) less the playhead at the sample nearest to that
+ * time, in seconds, or null when no duration is known: it comes from the playback, so a pause, a stall or a seek does
+ * not change it.
  */
 export function filmEvents({ steps, samples }) {
+  const none = { seeks: [], leftAt: () => null };
   const shifts = steps.filter((s) => Number.isFinite(s.rigMs)).map((s) => s.atMs - s.rigMs).sort((a, b) => a - b);
-  if (shifts.length === 0 || !Array.isArray(samples)) return { seeks: [], endMs: null };
+  if (shifts.length === 0 || !Array.isArray(samples) || samples.length === 0) return none;
   const shift = shifts[Math.floor(shifts.length / 2)];
   const seeks = [];
   for (let i = 1; i < samples.length; i += 1) {
@@ -462,36 +466,46 @@ export function filmEvents({ steps, samples }) {
       seeks.push(samples[i].ms + shift);
     }
   }
-  const ended = samples.find((s) => s.ended === true);
-  return { seeks, endMs: ended ? ended.ms + shift : null };
+  const lengths = samples.map((x) => x.duration).filter((d) => Number.isFinite(d) && d > 0);
+  const endedAt = samples.find((x) => x.ended === true && Number.isFinite(x.t));
+  const durationS = lengths.length > 0 ? lengths[lengths.length - 1] : (endedAt?.t ?? null);
+  const leftAt = (atMs) => {
+    if (durationS === null) return null;
+    let nearest = samples[0];
+    for (const x of samples) if (Math.abs(x.ms + shift - atMs) < Math.abs(nearest.ms + shift - atMs)) nearest = x;
+    return Number.isFinite(nearest.t) ? durationS - nearest.t : null;
+  };
+  return { seeks, leftAt };
 }
 
 /**
  * Every safety-net entry and every low-h spell of a run's curve steps, each with what the chart logged at the last step
- * before it (`keepS`, `under45AtS`, `slackS`, and the rung or pair as `lower`, `upper` and `share`). An entry is a step
- * with `safety` after one without; it is `forced` when the driver's own count `forcedSafety` rose since the step before
- * it (the plan's rule, `forcedEntry` in gearSafety.js, a guide only). A spell is a run of steps with h under min(90, film left), outside the
- * minute after a start or a seek (`seeks`, on the steps' clock) and the film's last 45 s (`endMs`, null when unknown);
-a spell the net was entered in is listed too, beside its entry.
+ * before it (`keepS`, `under45AtS`, `slackS`, and the rung or pair as `lower`, `upper` and `share`). An entry is found
+ * from the driver's running count `safetyDrops`: `count` entries wherever it rose since the step before (the net can
+ * come and go between two steps), `forcedCount` of them forced as far as `forcedSafety` rose (the plan's rule,
+ * `forcedEntry` in gearSafety.js, a guide only); a fall (a rebuilt engine) counts for nothing. Steps without the counters
+ * use the rising edge of `safety` and are never forced. A spell is a run of steps with h under min(90, film left),
+ * outside the minute after a start or a seek (`seeks`, on the steps' clock) and the film's last 45 s (`leftAt(atMs)` is
+ * the film left in seconds, null when unknown); a spell the net was entered in is listed too, beside its entry.
  * Steps without the gear's fields (a run on today's rules) have no entries.
  */
-export function safetyListing({ steps, seeks = [], endMs = null }) {
+export function safetyListing({ steps, seeks = [], leftAt = () => null }) {
   const items = [];
   const starts = [0, ...seeks];
   const leftOut = (step) =>
     starts.some((from) => step.atMs >= from && step.atMs < from + AFTER_START_MS) ||
-    (endMs !== null && step.atMs >= endMs - FILM_END_MS);
-  const lowAt = (step) => {
-    const left = endMs === null ? Infinity : (endMs - step.atMs) / 1000;
-    return step.filmAheadS < Math.min(SPELL_H_S, left);
-  };
+    (leftAt(step.atMs) ?? Infinity) <= FILM_END_S;
+  const lowAt = (step) => step.filmAheadS < Math.min(SPELL_H_S, leftAt(step.atMs) ?? Infinity);
   let spell = null;
   steps.forEach((step, i) => {
     const before = steps[i - 1];
     if (typeof step.safety !== 'boolean') return;
-    if (step.safety && before?.safety === false) {
-      const forced = Number.isFinite(step.forcedSafety) && step.forcedSafety > (before.forcedSafety ?? Infinity);
-      items.push({ kind: 'entry', atMs: step.atMs, forced, ...keptFigures(before) });
+    const counted = Number.isFinite(step.safetyDrops) && Number.isFinite(before?.safetyDrops);
+    const count = counted ? step.safetyDrops - before.safetyDrops : Number(step.safety && before?.safety === false);
+    if (count > 0) {
+      const forcedRise = counted && Number.isFinite(step.forcedSafety) ? step.forcedSafety - (before.forcedSafety ?? 0) : 0;
+      const forcedCount = Math.max(0, Math.min(count, forcedRise));
+      items.push({ kind: 'entry', atMs: step.atMs, count, forcedCount, forced: forcedCount > 0, ...keptFigures(before) });
     }
     if (lowAt(step) && !leftOut(step)) {
       if (spell) {
@@ -510,6 +524,8 @@ export function safetyListing({ steps, seeks = [], endMs = null }) {
 
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 const figure = (value, unit = '') => (value === null ? '-' : `${Math.round(value * 100) / 100}${unit}`);
+const entryMark = (i) =>
+  i.count > 1 ? `${i.count} entries, ${i.forcedCount} forced` : i.forced ? 'forced' : 'avoidable';
 const rungText = ({ lower, upper, share }) => {
   if (lower === null) return 'no plan';
   return upper === null ? `level ${lower}` : `levels ${lower} and ${upper}, share ${figure(share)}`;
@@ -523,7 +539,7 @@ export function safetyLines(items, steps) {
     'safety net entries and low-h spells (the last step before each: keep, under 45 s at, slack, rung):',
     ...items.map((i) => {
       const what = i.kind === 'entry'
-        ? `entry at ${clock(i.atMs)} (${i.forced ? 'forced' : 'avoidable'})`
+        ? `entry at ${clock(i.atMs)} (${entryMark(i)})`
         : `low-h spell ${clock(i.atMs)} to ${clock(i.toMs)}, h down to ${figure(i.minAheadS, ' s')}`;
       return `  ${what}: keep ${figure(i.keepS, ' s')}, under 45 at ${figure(i.under45AtS, ' s')}, slack ${figure(i.slackS, ' s')}, ${rungText(i)}`;
     }),
