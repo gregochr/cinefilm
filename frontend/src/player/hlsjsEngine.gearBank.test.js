@@ -373,7 +373,37 @@ describe('the front’s landings and the mix', () => {
       new Uint8Array(100),
     );
 
-    expect(landed).toHaveBeenCalledWith(4, '360p');
+    expect(landed).toHaveBeenCalledWith(4, '360p', 100); // the film, the rung and the bytes
+  });
+});
+
+describe('a sealed front', () => {
+  it('lands late without counting for the new bank’s mix: only the active bank’s own front does', async () => {
+    const env = world();
+    await turnedOn(env); // the front's fetch of 118 at 360p is in flight
+    const old = env.server.calls.findLast((c) => !c.responded && !c.aborted);
+    env.engine.bankStretches(null);
+    const asked = request(env, 400, 1); // the first request not held releases: the old front finishes its fetch
+    await flush();
+    env.hls.fragBuffered(asked.frag);
+    // A new bank turns on before the old fetch lands.
+    env.engine.bankStretches(LONG);
+    await flush();
+    for (let i = 0; i < 3; i += 1) {
+      await flush();
+      const playlist = env.server.calls.find((c) => c.url.endsWith('.m3u8') && !c.responded);
+      if (playlist) await answer(playlist, new TextEncoder().encode(playlistText()));
+    }
+    holdFilm(env, 118);
+    env.setTime(5);
+    await vi.advanceTimersByTimeAsync(2000); // inside the old fetch's 10 s first-byte limit
+    expect(env.handlers.onCurve.mock.lastCall[0].bankState).toBe('on');
+    expect(made.requests).toHaveLength(2);
+    const landed = vi.spyOn(made.drivers[0], 'onBankFetched');
+
+    await answer(old, new Uint8Array(100)); // the old front's fetch lands
+
+    expect(landed).not.toHaveBeenCalled();
   });
 });
 

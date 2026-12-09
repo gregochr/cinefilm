@@ -121,7 +121,7 @@ describe('the gear with the bank on', () => {
     expect(w.driver.snapshot().phase).toBe('a');
 
     w.state.aheadS = 320; // a minute of it arrived since
-    w.driver.onBankFetched(4, '360p');
+    w.driver.onBankFetched(4, '360p', 0);
 
     expect(w.driver.snapshot().phase).toBe('b');
     expect(w.bankRung).toHaveBeenLastCalledWith(TOP);
@@ -132,10 +132,10 @@ describe('the gear with the bank on', () => {
     const w = world({ aheadS: 320 });
     w.feed(1000.7);
     w.driver.step();
-    w.driver.onBankFetched(4, '360p');
+    w.driver.onBankFetched(4, '360p', 0);
     expect(w.driver.snapshot().phase).toBe('b');
 
-    w.driver.onBankFetched(240, '480p'); // the b-run's 240 s
+    w.driver.onBankFetched(240, '480p', 0); // the b-run's 240 s
 
     expect(w.driver.snapshot().phase).toBe('a');
     expect(w.bankRung).toHaveBeenLastCalledWith(1);
@@ -145,12 +145,12 @@ describe('the gear with the bank on', () => {
     const w = world({ aheadS: 320 });
     w.feed(1000.7);
     w.driver.step();
-    w.driver.onBankFetched(4, '360p'); // the b-run starts: the gear says 480p
+    w.driver.onBankFetched(4, '360p', 0); // the b-run starts: the gear says 480p
 
-    w.driver.onBankFetched(240, '360p'); // the front is still at 360p, locked from rising
+    w.driver.onBankFetched(240, '360p', 0); // the front is still at 360p, locked from rising
     expect(w.driver.snapshot().phase).toBe('b');
 
-    w.driver.onBankFetched(240, '480p'); // after the rise
+    w.driver.onBankFetched(240, '480p', 0); // after the rise
     expect(w.driver.snapshot().phase).toBe('a');
   });
 
@@ -158,8 +158,8 @@ describe('the gear with the bank on', () => {
     const w = world({ aheadS: 200 });
     w.feed(1000.7);
     w.driver.step();
-    w.driver.onBankFetched(4, '360p');
-    w.driver.onBankFetched(4, '360p');
+    w.driver.onBankFetched(4, '360p', 0);
+    w.driver.onBankFetched(4, '360p', 0);
 
     expect(w.bankRung.mock.calls.every(([level]) => level === 1)).toBe(true);
     expect(w.hls.capWrites).toEqual([TOP]);
@@ -215,7 +215,7 @@ describe('the gear with the bank on', () => {
 
   it('writes the rung it last chose at the release when it has no plan (the estimate unusable)', () => {
     const w = world({ aheadS: 200 });
-    w.driver.onBankFetched(4, '480p'); // nothing is known: no plan, no pick, the rung the manifest wrote stands
+    w.driver.onBankFetched(4, '480p', 0); // nothing is known: no plan, no pick, the rung the manifest wrote stands
     w.hls.loadLevel = 0;
     w.state.bankOn = false;
 
@@ -406,7 +406,7 @@ describe('the gear’s step from the bank', () => {
     const w = world({ aheadS: 200 });
     w.feed(1000.7);
 
-    w.driver.onBankFetched(4, '360p');
+    w.driver.onBankFetched(4, '360p', 0);
 
     expect(w.driver.bankAnswer()).not.toBeNull(); // a plan: the search ran
     expect(w.bankRung).toHaveBeenCalledWith(1);
@@ -461,7 +461,7 @@ describe('a landing of the front’s', () => {
     w.nextStep(); // a plan stands with the film in hand at 60 s or more: the state is planned
     w.state.aheadS = 30;
 
-    w.driver.onBankFetched(4, '360p'); // no step is due: the landing alone sees it
+    w.driver.onBankFetched(4, '360p', 0); // no step is due: the landing alone sees it
 
     expect(w.driver.snapshot()).toMatchObject({ safety: true, safetyDrops: 1 });
   });
@@ -486,5 +486,27 @@ describe('the front’s need and R', () => {
     // first stretch are still to come: 180 + 40 + 0.432. The second stretch is 500 dead seconds on the keep: 680.432.
     expect(answer.frontNeedS).toBeCloseTo(220.432, 3);
     expect(answer.requiredS).toBeCloseTo(680.432, 3);
+  });
+});
+
+describe('the measured cost of a rung from the front’s landings', () => {
+  // 480p advertises 1,220 kbit/s and a link of 3,000 kbit/s carries it; once 30 s of the front's film at it has cost
+  // 5,000 kbit/s the search plans on that, which the link cannot.
+  const planAfter = (bytesPerLanding) => {
+    const w = world({ aheadS: 300, stretches: [] });
+    w.feed(3000);
+    w.driver.step();
+    expect(w.driver.snapshot().level).toBe(2);
+    for (let i = 0; i < 8; i += 1) w.driver.onBankFetched(4, '480p', bytesPerLanding); // 32 s of film
+    w.nextStep();
+    return w.driver.snapshot().level;
+  };
+
+  it('is the one the search uses once 30 s of film have been fetched at the rung', () => {
+    expect(planAfter(2_500_000)).toBeLessThan(2); // 5,000 kbit/s measured
+  });
+
+  it('is what the front fetched, not what the rung advertises: landings that cost the advertised figure change nothing', () => {
+    expect(planAfter(610_200)).toBe(2); // 1,220.4 kbit/s
   });
 });

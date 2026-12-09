@@ -1211,8 +1211,11 @@ export function startHlsJs({
       onThroughput: (kbps) => handlers.onThroughput(kbps),
       onFetched: (entry) => {
         linkWindow.add(entry);
-        // Under the gear the mix counts the front's film while the bank is on.
-        if (bank !== null && driver) driver.onBankFetched(entry.film, entry.rung);
+        // Under the gear the mix counts the film of the active bank's own front: not a sealed one finishing a fetch
+        // (`closeEpisode`, `promptRelease`), whose landing a new bank must not take as its own.
+        if (bank !== null && driver && episode?.front === front) {
+          driver.onBankFetched(entry.film, entry.rung, entry.bytes);
+        }
       },
       onAttempt: supply.record,
       generation: networkGeneration,

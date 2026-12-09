@@ -300,6 +300,7 @@ describe('the bank front: reports and the 60 s window', () => {
       film: 4,
       w: 1.5,
       d: 0.5,
+      bytes: 1000,
     });
   });
 

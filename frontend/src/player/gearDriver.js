@@ -125,6 +125,12 @@ export function createGearDriver({
     };
   };
 
+  // A rung's measured cost: the bytes and film seconds fetched at it, from hls.js's own landings and the front's.
+  const addCost = (index, bytes, filmS) => {
+    const cost = costs.get(index) ?? { bytes: 0, filmS: 0 };
+    costs.set(index, { bytes: cost.bytes + bytes, filmS: cost.filmS + filmS });
+  };
+
   const filmLeftNow = () =>
     Number.isFinite(video.duration) ? video.duration - video.currentTime : UNKNOWN_FILM_LEFT_S;
 
@@ -402,11 +408,7 @@ export function createGearDriver({
     /** A main fragment has loaded: its film counts for the run and its cost for the rung, then the next rung is written. */
     onFragLoaded(frag) {
       flying = null;
-      const cost = costs.get(frag.level) ?? { bytes: 0, filmS: 0 };
-      costs.set(frag.level, {
-        bytes: cost.bytes + (frag.stats?.loaded ?? 0),
-        filmS: cost.filmS + frag.duration,
-      });
+      addCost(frag.level, frag.stats?.loaded ?? 0, frag.duration);
       mix = fragmentLanded(mix, frag.duration);
       watchNet();
       // No timeupdate comes while the video waits or is paused, so a landing after 5 s searches too.
@@ -439,7 +441,9 @@ export function createGearDriver({
      * The bank's front has fetched `filmS` of film in order (the mix counts the front's film while the bank is on, not
      * hls.js's answers): the run advances and the rung for the next fetch goes to the front.
      */
-    onBankFetched(filmS, rungId) {
+    onBankFetched(filmS, rungId, bytes) {
+      const index = hls.levels.findIndex((_, i) => idOf(i) === rungId);
+      if (index >= 0) addCost(index, bytes, filmS); // the rung's measured cost, whichever rung the mix is on
       // A run never counts film fetched at another rung (the front is locked from rising for a minute).
       if (rungId === idOf(desired ?? 0)) mix = fragmentLanded(mix, filmS);
       watchNet();
