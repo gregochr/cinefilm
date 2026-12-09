@@ -1530,14 +1530,19 @@ check("adaptive: quiet rounds sample every round after it", [(False, None, None)
       adaptive(en0(0, 0, 100), settled=True))
 check("adaptive: from the start the link counts as busy: sparse for 600 s even when quiet",
       [i in (4, 8, 12, 16, 20, 21, 22) for i in range(23)], [r[0] for r in adaptive(en0(*([0] * 23)))])
-busy = adaptive(en0(0, 5000000, 10000000, 15000000, 20000000, 25000000))
-check("adaptive: busy samples once 120 s have passed, not before", [False, False, False, False, True, False],
+# Rounds are 30 s apart; `settled` puts round 2 at 630 s, past the start's 600 s of sparse sampling.
+busy = adaptive(en0(0, 0, 5000000, 10000000, 15000000, 20000000, 25000000), settled=True)
+check("adaptive: busy samples once 120 s after the last sample, not before", [False, True, False, False, False, True, False],
       [r[0] for r in busy])
-check("adaptive: the busy sample says so and how much", (True, True, 5000000), busy[4])
-sticky = adaptive(en0(0, 5000000, *([5000000] * 22)))
+check("adaptive: the busy sample says so and how much", (True, True, 5000000), busy[5])
+# A busy round mid-run (round 3, at 660 s), then quiet: sparse until 600 s after it (1260 s, round 23), then every round.
+sticky = adaptive(en0(0, 0, 5000000, *([5000000] * 22)), settled=True)
 check("adaptive: after a busy round a quiet one stays sparse for 600 s, then every round",
-      [i in (4, 8, 12, 16, 20, 21, 22, 23) for i in range(24)], [r[0] for r in sticky])
-check("adaptive: a sparse sample on a quiet round says it was quiet", (True, False, 0), sticky[4])
+      [i in (1, 5, 9, 13, 17, 21) or i >= 22 for i in range(25)], [r[0] for r in sticky])
+check("adaptive: a quiet round 300 s after a busy one is still sparse", False, sticky[12][0])
+check("adaptive: every round resumes exactly 600 s after the busy one (30 s after a sample)", (True, True),
+      (sticky[22][0], sticky[23][0]))
+check("adaptive: a sparse sample on a quiet round says it was quiet", (True, False, 0), sticky[5])
 check("adaptive: an unreadable counter is sparse, not every round",
       [i in (4, 8) for i in range(9)], [r[0] for r in adaptive([(None, None)] * 9)])
 check("adaptive: an interface with no bytes is sparse too",
@@ -1559,7 +1564,7 @@ check("adaptive: our samples' bytes are kept across an unreadable round",
       [(False, None, None), (True, False, 1000), (False, None, None), (True, False, 3000)],
       adaptive([("en0", 0), ("en0", 1000), (None, None), ("en0", 1000 + 262144 + 3000)], own=262144, settled=True))
 check("adaptive: exactly the busy line is still quiet", (True, False, m.BUSY_BYTES), adaptive(en0(0, 0, m.BUSY_BYTES), settled=True)[2])
-check("adaptive: one byte over is busy, so no sample within 120 s", False, adaptive(en0(0, 0, m.BUSY_BYTES + 1))[2][0])
+check("adaptive: one byte over is busy, so no sample within 120 s", False, adaptive(en0(0, 0, m.BUSY_BYTES + 1), settled=True)[2][0])
 
 
 def raising_counter():
@@ -1696,7 +1701,7 @@ while IFS= read -r line; do
         "FAIL "*) bad "${line#FAIL }"; PURE=$((PURE + 1)) ;;
     esac
 done <<< "$RESULTS"
-assert_eq "all 340 pure checks reported" 340 "$PURE"
+assert_eq "all 342 pure checks reported" 342 "$PURE"
 
 echo "compiles"
 PYTHONPYCACHEPREFIX="$TMP/pyc" python3 -m py_compile "$LOGGER" "$STAND_IN"
