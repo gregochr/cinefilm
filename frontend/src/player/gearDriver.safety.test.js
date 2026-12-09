@@ -71,7 +71,7 @@ function world({
   };
   // A fragment of `level` in flight for `ageS`, its first byte `firstAfterS` after the start (null: none yet), with
   // `loadedKbit` of data so far; the estimate's in-flight read agrees with it.
-  const fly = (level, { ageS, firstAfterS = null, loadedKbit = 0, total = 0 }) => {
+  const fly = (level, { ageS, firstAfterS = null, loadedKbit = 0, total = 0, aborted = false }) => {
     const startMs = clock.ms - ageS * 1000;
     const first = firstAfterS === null ? 0 : startMs + firstAfterS * 1000;
     const loaded = (loadedKbit * 1000) / 8;
@@ -80,7 +80,7 @@ function world({
       level,
       type: 'main',
       duration: 4,
-      stats: { loaded, total, loading: { start: startMs, first, end: 0 } },
+      stats: { loaded, total, aborted, loading: { start: startMs, first, end: 0 } },
     };
     memory.inFlight = () => [
       { startMs, firstMs: first, bytes: loaded, generation: clock.generation },
@@ -626,6 +626,12 @@ describe('the abandon', () => {
       const flight = { ageS: 6, firstAfterS: 1, loadedKbit: 6500 }; // -1,618 kbit to go: nothing left
       expect(run({ aheadS: 15, link: 300, flight }).abandon).not.toHaveBeenCalled();
     });
+  });
+
+  it('leaves a fragment hls.js has already aborted alone (a seek out of the buffer), however slow', () => {
+    const flight = { ageS: 6 };
+    expect(run({ flight }).abandon).toHaveBeenCalledTimes(1);
+    expect(run({ flight: { ...flight, aborted: true } }).abandon).not.toHaveBeenCalled();
   });
 
   it('leaves a fragment that has all its bytes alone, as hls.js’s own switch does', () => {

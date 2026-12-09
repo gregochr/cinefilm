@@ -773,12 +773,25 @@ function flight(w, level, ageS) {
 }
 
 describe('the safety net’s abandon (bank off)', () => {
+  const prepare = (m) => vi.spyOn(m.supply, 'record');
+  // The gear is on 480p on a fast link; then the link falls to 300 kbit/s and 25 s are in hand (a fragment in flight, so
+  // the step makes no write of its own: the abandon's is the only one).
+  const fall = () => {
+    const w = world({ Hls: LoaderHls, aheadS: 300, prepare });
+    w.feed(20000);
+    w.tick();
+    w.tick();
+    expect([w.hls.manualLevel, w.hls.autoLevelCapping]).toEqual([TOP, TOP]);
+    w.feed(300, 700);
+    w.state.aheadS = 25;
+    return w;
+  };
   const slow = (over = {}) => {
     // The link gives 300 kbit/s: the lowest rung plays, and a 480p fragment (4,881.6 kbit) is 16 s from done.
     const w = world({
       Hls: LoaderHls,
       aheadS: 25,
-      prepare: (m) => vi.spyOn(m.supply, 'record'),
+      prepare,
       ...over,
     });
     w.feed(300);
@@ -787,8 +800,7 @@ describe('the safety net’s abandon (bank off)', () => {
   };
 
   it('writes the level, aborts the fragment, tells hls.js as its own emergency switch does, and records the attempt', async () => {
-    const w = slow();
-    expect(w.hls.loadLevel).toBe(0);
+    const w = fall();
     const frag = flight(w, TOP, 6);
     const levelAtAbort = [];
     const abortRequests = frag.abortRequests;
@@ -801,7 +813,7 @@ describe('the safety net’s abandon (bank off)', () => {
     w.tick();
 
     expect(frag.abortRequests).toHaveBeenCalledTimes(1);
-    expect(levelAtAbort).toEqual([{ level: 0, cap: 0 }]);
+    expect(levelAtAbort).toEqual([{ level: 0, cap: 0 }]); // moved from 480p by the abandon's own write
     expect(w.hls.trigger).toHaveBeenCalledTimes(1);
     expect(w.hls.trigger).toHaveBeenCalledWith(FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED, {
       frag,
@@ -819,13 +831,15 @@ describe('the safety net’s abandon (bank off)', () => {
   });
 
   it('with no playlist held only writes the level, and marks the attempt so hls.js’s own abort is the abandon’s', () => {
-    const w = slow();
+    const w = fall();
     delete w.hls.levels[0].details; // the safety rung's playlist is not loaded
     const frag = flight(w, TOP, 6);
     w.memory.supply.record.mockClear();
 
     w.tick();
 
+    expect(w.hls.manualLevel).toBe(0); // the level and cap moved to the safety rung
+    expect(w.hls.autoLevelCapping).toBe(0);
     expect(frag.abortRequests).not.toHaveBeenCalled();
     expect(w.hls.trigger).not.toHaveBeenCalled();
     expect(w.memory.supply.record).not.toHaveBeenCalled();
@@ -833,6 +847,20 @@ describe('the safety net’s abandon (bank off)', () => {
     expect(w.memory.supply.record).toHaveBeenCalledWith(
       expect.objectContaining({ cause: 'abandoned' }),
     );
+  });
+
+  it('leaves a fragment hls.js has already aborted itself (a seek out of the buffer) alone', () => {
+    const w = fall();
+    const frag = flight(w, TOP, 6);
+    frag.loader.abort(); // hls.js's own abort: its only signal is the non-fatal `aborted` error
+    const writes = w.hls.writes.length;
+    w.state.aheadS = 0;
+
+    w.video.dispatchEvent(new Event('waiting'));
+
+    expect(w.hls.trigger).not.toHaveBeenCalled();
+    expect(w.hls.writes).toHaveLength(writes);
+    expect(frag.abortRequests).not.toHaveBeenCalled();
   });
 
   it('is no retry: the abort error counts nothing, no reconnect, no restart of the loading', async () => {
@@ -907,6 +935,8 @@ describe('the net across a reconnect', () => {
     w.tick(); // the search
     w.tick(); // a plan stands with the film in hand above 60 s: planned
     w.hls.error({ type: FakeHls.ErrorTypes.NETWORK_ERROR, details: 'fragLoadError', fatal: true });
+    w.tick(GEAR_STEP_MS); // the film in hand is still 300 s and a plan stands: planned, until the restart
+    w.tick();
     vi.advanceTimersByTime(RECONNECT_MS); // the restart
 
     w.state.aheadS = 30;

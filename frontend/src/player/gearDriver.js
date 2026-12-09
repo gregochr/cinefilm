@@ -294,7 +294,9 @@ export function createGearDriver({
     const start = frag?.stats?.loading?.start;
     if (!frag || !(start > 0)) return;
     const { stats } = frag;
-    if (stats.loaded > 0 && stats.loaded === stats.total) return; // whole: hls.js's own guard, `abr-controller.ts:265-268`
+    // hls.js's own guards (`abr-controller.ts:265-268`): a fragment that is whole, or already aborted (a seek out of the
+    // buffer aborts it with no event of ours), is left alone.
+    if (stats.aborted || (stats.loaded > 0 && stats.loaded === stats.total)) return;
     const ageS = (clock() - start) / 1000;
     const rung = rungOf(frag.level);
     const totalKbit =
