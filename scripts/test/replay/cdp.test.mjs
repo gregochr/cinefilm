@@ -403,7 +403,7 @@ describe('chromeArgs', () => {
   const VIEWER_ONLY = ['--disable-audio-output'];
   const NO_MEDIA_KEYS = '--disable-features=HardwareMediaKeyHandling,MediaSessionService';
 
-  test('the replay\'s list is word for word what it always was, in the same order', () => {
+  test('the replay\'s list is word for word, in this order', () => {
     assert.deepEqual(chromeArgs('replay', { profile: PROFILE, extraArgs: ['--extra'] }), REPLAY);
   });
 
@@ -415,13 +415,17 @@ describe('chromeArgs', () => {
     assert.deepEqual(actual.filter((arg) => !VIEWER_ONLY.includes(arg)), expected);
   });
 
-  test('the replay and the viewer both take no media keys, exactly once; the sign-in window is left alone', () => {
+  test('the replay and the viewer both take no media keys, exactly once', () => {
     for (const kind of ['replay', 'viewer']) {
       const args = chromeArgs(kind, { profile: PROFILE });
       assert.equal(args.filter((a) => a === NO_MEDIA_KEYS).length, 1, kind);
       assert.equal(args.filter((a) => a.startsWith('--disable-features')).length, 1, kind);
     }
-    assert.equal(chromeArgs('window', { profile: PROFILE, address: 'https://a.example' }).includes(NO_MEDIA_KEYS), false);
+  });
+
+  test('the sign-in window keeps its media keys', () => {
+    const args = chromeArgs('window', { profile: PROFILE, address: 'https://a.example' });
+    assert.equal(args.some((a) => a.startsWith('--disable-features')), false);
   });
 
   test('only the viewer opens no audio output, exactly once', () => {

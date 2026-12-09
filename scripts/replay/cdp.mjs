@@ -296,8 +296,10 @@ function hostArgs(feed) {
  *    is `spki` (`--ignore-certificate-errors-spki-list`): never a blanket ignore of certificate errors, never the
  *    system's keychain.
  *  - `viewer`: the same, but every host resolves and the channel is `--remote-debugging-pipe` (nothing listens), and
- *    it opens no audio output (`--disable-audio-output`), so nothing outside the page can pause it.
- *  Both of those take no media keys or Now Playing (`--disable-features=HardwareMediaKeyHandling,MediaSessionService`).
+ *    it opens no audio output (`--disable-audio-output`), so a headphone handed to another device cannot send it a
+ *    pause.
+ *  - `replay` and `viewer` both take no media keys or Now Playing
+ *    (`--disable-features=HardwareMediaKeyHandling,MediaSessionService`), so a play/pause key cannot pause the page.
  *  - `window`: a normal window on `address` with a kept `profile`: no `--headless`, no debugging port or pipe, no
  *    muting. Nothing in it lets a program read the page.
  * No list holds `--use-mock-keychain`: with it a cookie in a kept profile is as good as plain text, and a start
