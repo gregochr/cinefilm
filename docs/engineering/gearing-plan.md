@@ -284,20 +284,20 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    estimate, the plan, decision 4) would choose now. A fragment in flight for at least 4 s, above it, is abandoned
    when its expected remaining time exceeds h − 20 s:
 
-       max(0, min(Ŵ_now, 10) − age) + remaining bytes × 8 / rate      (see below for Ŵ_now)
+       max(0, min(Ŵ_now, 10) − age) + remaining bytes × 8 / rate      (see below for Ŵ_now; no wait term once the first byte has come)
 
    10 s is hls.js's own first-byte limit (`fragLoadPolicy`, `hlsjsEngine.js:142`), so the wait term is bounded. **Ŵ_now
    here leaves out the attempt being judged** (decision 2 counts it as evidence once 4 s old, and after a network change
    it would be all of Now), and counts as 10 when Now holds no other attempt. The rate is B̂_now if above 0, else B̂,
    else the previous network generation's B̂ (kept in the playback-scoped memory, decision 11, as K is); with none of
-   them, the transfer term is left out and the remaining time is `max(0, 10 − age)`. A slow first byte at h 300 abandons
-   nothing, nor does a fragment with no bytes just after a Wi-Fi handover. The attempt is evidence. **It must pay**: its
+   them, the transfer term is left out and the remaining time is `max(0, 10 − age)`. Where there is a rate, for a
+   fragment whose response has begun (`stats.loading.first` set), from 2 s after that (`OWN_RATE_MIN_S`, so TCP slow
+   start does not make a healthy fragment look slow) it is never above the fragment's own achieved rate, `loaded × 8 /
+   (now − first byte)`, floored at 1 kbit/s, so a transfer stalled on a dead link is let go, one whose headers came with
+   no bytes included. A slow first byte at h 300 abandons nothing, nor does a fragment with no bytes just after a Wi-Fi handover. The attempt is evidence. **It must pay**: its
    remaining time must also exceed a fresh fetch at the target, `min(Ŵ_now, 10) + δ_t × r_t / rate` (the same rate; with
-   none there is nothing to compare, so it pays; for a fragment whose response has begun (`stats.loading.first` set), from 2 s after that
-   (`OWN_RATE_MIN_S`, so TCP slow start does not make a healthy fragment look slow) the rate is never above its own
-   achieved rate since then, `loaded × 8 / (now − first byte)`, floored at 1 kbit/s, so a transfer stalled on a dead
-   link is let go, one whose headers came with no bytes included), and a fragment with all its bytes (`stats.loaded > 0 && stats.loaded ===
-   stats.total`) is left alone, as hls.js's own switch does (`abr-controller.ts:265-268`). **The target is the
+   none there is nothing to compare, so it pays), and a fragment with all its bytes (`stats.loaded > 0 &&
+   stats.loaded === stats.total`) is left alone, as hls.js's own switch does (`abr-controller.ts:265-268`). **The target is the
    highest rung at or below the safety rung whose playlist hls.js holds** (`levels[i].details`): after the abort,
    `doTickIdle` waits for an unloaded playlist on the same bad link (`stream-controller.ts:296-308`), as hls.js's own
    `abortAndSwitch` avoids. With none held, the engine only writes the level; hls.js then loads that playlist, and its
