@@ -100,6 +100,8 @@ class SpeechMapJobTest {
     private final class FakeChild implements SpeechMapLauncher.Running {
         int pollsBeforeEnd;
         boolean ignoresTerm;
+        Duration exitsAfterTerm = Duration.ZERO;
+        Duration extraOnFirstPoll = Duration.ZERO;
         boolean interrupts;
         int exit;
         String out = MAP;
@@ -117,7 +119,8 @@ class SpeechMapJobTest {
             if (interrupts) {
                 throw new InterruptedException("stop");
             }
-            if (destroyed && !ignoresTerm) {
+            if (destroyed && !ignoresTerm && limit.compareTo(exitsAfterTerm) >= 0) {
+                ended = true;
                 return true;
             }
             if (!destroyed && pollsBeforeEnd == 0) {
@@ -125,7 +128,8 @@ class SpeechMapJobTest {
                 return true;
             }
             pollsBeforeEnd = Math.max(0, pollsBeforeEnd - 1);
-            now = now.plus(limit);
+            now = now.plus(limit).plus(extraOnFirstPoll);
+            extraOnFirstPoll = Duration.ZERO;
             return false;
         }
 
@@ -149,7 +153,7 @@ class SpeechMapJobTest {
 
         @Override
         public boolean isAlive() {
-            return !ended && !killed && !(destroyed && !ignoresTerm);
+            return !ended && !killed;
         }
 
         @Override
@@ -331,7 +335,7 @@ class SpeechMapJobTest {
     }
 
     @Test
-    void aChildThatRunsForThreeHoursIsKilledAndItsFileLeftAloneForSixHours() {
+    void aChildThatRunsForThreeHoursIsKilledAndNothingIsStored() {
         due(HEAT);
         FakeChild forever = child();
         forever.pollsBeforeEnd = Integer.MAX_VALUE;
@@ -345,19 +349,148 @@ class SpeechMapJobTest {
         assertThat(messages()).containsExactly(
             "Could not make the speech map of file 7: the map maker ran longer than 3 hours and was stopped");
         verify(maps, never()).save(any());
+    }
 
+    private static List<String> command(String file) {
+        return List.of("nice", "-n", "19", "/py", "/speech_map.py", "--media", "/library/" + file, "--model-dir",
+            "/models/tiny");
+    }
+
+    /** Heat fails at once at the start time, then a run is made after the given wait, with a child that succeeds. */
+    private void failThenRunAfter(Duration wait) {
+        due(HEAT);
+        child().exit = 1;
         job.run();
-        assertThat(started).hasSize(1);
+        assertThat(started).containsExactly(command("Heat.mkv"));
+        now = START.plus(wait);
+        child();
+        job.run();
+    }
 
-        now = now.plus(Duration.ofHours(6));
-        FakeChild again = child();
-        again.pollsBeforeEnd = 0;
+    private void theSecondRunStoresAMap() {
         when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1000L)));
         when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
-        job.run();
-        assertThat(started).hasSize(2);
+    }
+
+    @Test
+    void aFailedFileIsStillHeldBackOneMillisecondBeforeSixHours() {
+        failThenRunAfter(Duration.ofHours(6).minusMillis(1));
+
+        assertThat(started).containsExactly(command("Heat.mkv"));
+    }
+
+    @Test
+    void aFailedFileIsMappedAgainAtExactlySixHours() {
+        theSecondRunStoresAMap();
+        failThenRunAfter(Duration.ofHours(6));
+
+        assertThat(started).containsExactly(command("Heat.mkv"), command("Heat.mkv"));
         verify(maps).save(saved.capture());
         assertThat(saved.getValue().getMediaFileId()).isEqualTo(7L);
+    }
+
+    @Test
+    void aFailedFileIsMappedAgainOneMillisecondAfterSixHours() {
+        theSecondRunStoresAMap();
+        failThenRunAfter(Duration.ofHours(6).plusMillis(1));
+
+        assertThat(started).containsExactly(command("Heat.mkv"), command("Heat.mkv"));
+    }
+
+    @Test
+    void aFailedFileOfTheSameSizeStaysHeldBackAndAnotherSizeIsMappedAtOnce() {
+        when(maps.findDue("tiny")).thenReturn(List.of(HEAT), List.of(HEAT),
+            List.of(new DueFile(7L, "Heat.mkv", 1001L)));
+        resolves(HEAT);
+        child().exit = 1;
+        child();
+        when(files.findById(7L)).thenReturn(Optional.of(fileOfSize(1001L)));
+        when(maps.findByMediaFileIdAndModel(7L, "tiny")).thenReturn(Optional.empty());
+
+        job.run();
+        job.run();
+        assertThat(started).containsExactly(command("Heat.mkv"));
+
+        job.run();
+
+        assertThat(started).containsExactly(command("Heat.mkv"), command("Heat.mkv"));
+    }
+
+    /** Runs the real job on a child that never ends; its first 5 s poll takes the given extra time. */
+    private FakeChild neverEndingWithFirstPollTaking(Duration extra) {
+        due(HEAT);
+        FakeChild forever = child();
+        forever.pollsBeforeEnd = Integer.MAX_VALUE;
+        forever.extraOnFirstPoll = extra;
+        SpeechMapJob real = new SpeechMapJob(maps, files, root, guard, command -> forever, clock, "/py", "/s", "/m");
+        real.run();
+        return forever;
+    }
+
+    private static final int POLLS_IN_THREE_HOURS = 3 * 3600 / 5;
+
+    @Test
+    void theRealJobDoesNotStopAChildOneMillisecondBeforeThreeHours() {
+        FakeChild child = neverEndingWithFirstPollTaking(Duration.ofMillis(-1));
+
+        assertThat(child.waits).hasSize(POLLS_IN_THREE_HOURS + 1 + 1);
+        assertThat(child.waits.get(POLLS_IN_THREE_HOURS)).isEqualTo(Duration.ofSeconds(5));
+        assertThat(child.waits.get(POLLS_IN_THREE_HOURS + 1)).isEqualTo(Duration.ofSeconds(10));
+        assertThat(child.destroyed).isTrue();
+    }
+
+    @Test
+    void theRealJobStopsAChildAtExactlyThreeHours() {
+        FakeChild child = neverEndingWithFirstPollTaking(Duration.ZERO);
+
+        assertThat(child.waits).hasSize(POLLS_IN_THREE_HOURS + 1);
+        assertThat(child.waits.get(POLLS_IN_THREE_HOURS)).isEqualTo(Duration.ofSeconds(10));
+        assertThat(child.destroyed).isTrue();
+        assertThat(messages()).containsExactly(
+            "Could not make the speech map of file 7: the map maker ran longer than 3 hours and was stopped");
+    }
+
+    @Test
+    void theRealJobStopsAChildOneMillisecondAfterThreeHours() {
+        FakeChild child = neverEndingWithFirstPollTaking(Duration.ofMillis(1));
+
+        assertThat(child.waits).hasSize(POLLS_IN_THREE_HOURS + 1);
+        assertThat(child.waits.get(POLLS_IN_THREE_HOURS)).isEqualTo(Duration.ofSeconds(10));
+    }
+
+    private FakeChild busyChildThatEndsAfterTerm(Duration exitsAfter) {
+        due(HEAT);
+        doNothing().doThrow(new PlaybackGuard.Busy("busy")).when(guard).check();
+        FakeChild running = child();
+        running.pollsBeforeEnd = 10;
+        running.exitsAfterTerm = exitsAfter;
+        SpeechMapJob defaults = new SpeechMapJob(maps, files, root, guard, command -> running, clock, "/py", "/s",
+            "/m");
+        defaults.run();
+        return running;
+    }
+
+    @Test
+    void aChildThatEndsJustInsideTheTenSecondGraceIsNotKilled() {
+        FakeChild running = busyChildThatEndsAfterTerm(Duration.ofSeconds(10).minusMillis(1));
+
+        assertThat(running.destroyed).isTrue();
+        assertThat(running.killed).isFalse();
+    }
+
+    @Test
+    void aChildThatEndsExactlyAtTheTenSecondGraceIsNotKilled() {
+        FakeChild running = busyChildThatEndsAfterTerm(Duration.ofSeconds(10));
+
+        assertThat(running.killed).isFalse();
+    }
+
+    @Test
+    void aChildThatEndsJustAfterTheTenSecondGraceIsKilled() {
+        FakeChild running = busyChildThatEndsAfterTerm(Duration.ofSeconds(10).plusMillis(1));
+
+        assertThat(running.destroyed).isTrue();
+        assertThat(running.killed).isTrue();
     }
 
     @Test

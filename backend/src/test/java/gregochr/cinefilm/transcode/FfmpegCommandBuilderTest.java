@@ -325,4 +325,168 @@ class FfmpegCommandBuilderTest {
         assertThat(last.transcodedRungs()).containsExactly(R720);
         assertThat(last.rungDir(R720)).isEqualTo(Path.of("/cache/hls/abc/720p"));
     }
+
+    // ---- The floor rung's encoder ------------------------------------------------------------------------------
+
+    private static final String CUT_TIMES = "3.980000,7.988000";
+
+    private static TranscodePlan floorPlan(List<Rung> rungs, EncoderMode mode, boolean hardwareDecode,
+                                           FloorEncoder floorEncoder) {
+        return new TranscodePlan(Path.of("/films/Heat (1995).mp4"), Path.of("/cache/hls/abc"), rungs, 1, CUTS, 0,
+            mode, 2, 25.0, hardwareDecode, "/dev/dri/renderD128", 0, 0, false, floorEncoder);
+    }
+
+    private static List<String> x264FloorOutput(String label, String dir) {
+        return join(List.of("-map", label, "-map", "0:a:1", "-c:v", "libx264", "-preset", "veryfast", "-tune", "film",
+            "-threads", "2", "-b:v", "250000", "-maxrate", "300000", "-bufsize", "500000", "-g", "9999",
+            "-force_key_frames", CUT_TIMES), audio("64000"), segments(CUT_TIMES, 0, dir));
+    }
+
+    private static List<String> x264Output(String label, String rate, String audioRate, String dir) {
+        return join(List.of("-map", label, "-map", "0:a:1", "-c:v", "libx264", "-preset", "veryfast", "-threads", "2",
+            "-b:v", rate, "-g", "9999", "-force_key_frames", CUT_TIMES), audio(audioRate),
+            segments(CUT_TIMES, 0, dir));
+    }
+
+    @Test
+    void anX264FloorOnVaapiWithHardwareDecodeDownloadsAndScalesWithLanczosOnTheCpu() {
+        List<String> command = FfmpegCommandBuilder.build("ffmpeg", floorPlan(List.of(ORIGINAL, R480, R240),
+            EncoderMode.VAAPI, true, FloorEncoder.X264));
+
+        assertThat(command).isEqualTo(join(HEAD,
+            List.of("-copyts", "-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128",
+                "-hwaccel_output_format", "vaapi", "-threads", "2", "-i", "/films/Heat (1995).mp4",
+                "-filter_complex", "[0:v]split=2[s0][s1];[s0]scale_vaapi=w=-2:h=480[v0];"
+                    + "[s1]hwdownload,format=nv12,scale=w=-2:h=240:flags=lanczos,format=yuv420p[v1]"),
+            copyOutput(CUT_TIMES, 0),
+            vaapiOutput("[v0]", "1000000", CUT_TIMES, "128000", CUT_TIMES, 0, "480p"),
+            x264FloorOutput("[v1]", "240p")));
+    }
+
+    @Test
+    void anX264FloorOnVaapiWithSoftwareDecodeScalesOnTheCpuWithoutADownload() {
+        List<String> command = FfmpegCommandBuilder.build("ffmpeg", floorPlan(List.of(R480, R240), EncoderMode.VAAPI,
+            false, FloorEncoder.X264));
+
+        assertThat(command).isEqualTo(join(HEAD,
+            List.of("-copyts", "-vaapi_device", "/dev/dri/renderD128", "-threads", "2", "-i",
+                "/films/Heat (1995).mp4", "-filter_complex",
+                "[0:v]split=2[s0][s1];[s0]scale=w=-2:h=480,format=nv12,hwupload[v0];"
+                    + "[s1]scale=w=-2:h=240:flags=lanczos,format=yuv420p[v1]"),
+            vaapiOutput("[v0]", "1000000", CUT_TIMES, "128000", CUT_TIMES, 0, "480p"),
+            x264FloorOutput("[v1]", "240p")));
+    }
+
+    @Test
+    void theSoftwareModeFloorIsTheSameWhateverTheFloorEncoderSettingIs() {
+        List<Rung> rungs = List.of(R480, R360, R240);
+        List<String> expected = join(HEAD,
+            List.of("-copyts", "-threads", "2", "-i", "/films/Heat (1995).mp4", "-filter_complex",
+                "[0:v]split=3[s0][s1][s2];[s0]scale=w=-2:h=480,format=yuv420p[v0];"
+                    + "[s1]scale=w=-2:h=360,format=yuv420p[v1];"
+                    + "[s2]scale=w=-2:h=240:flags=lanczos,format=yuv420p[v2]"),
+            x264Output("[v0]", "1000000", "128000", "480p"), x264Output("[v1]", "600000", "96000", "360p"),
+            x264FloorOutput("[v2]", "240p"));
+
+        assertThat(FfmpegCommandBuilder.build("ffmpeg", floorPlan(rungs, EncoderMode.SOFTWARE, true,
+            FloorEncoder.X264))).isEqualTo(expected);
+        assertThat(FfmpegCommandBuilder.build("ffmpeg", floorPlan(rungs, EncoderMode.SOFTWARE, true,
+            FloorEncoder.VAAPI))).isEqualTo(expected);
+    }
+
+    @Test
+    void aFloorOfAnyHeightUsesItsOwnHeightInTheScaleFilter() {
+        Rung floor352 = new Rung("352p", 352, 250_000, false);
+
+        List<String> command = FfmpegCommandBuilder.build("ffmpeg", floorPlan(List.of(R360, floor352),
+            EncoderMode.VAAPI, true, FloorEncoder.X264));
+
+        assertThat(command).containsSequence("-filter_complex", "[0:v]split=2[s0][s1];"
+            + "[s0]scale_vaapi=w=-2:h=360[v0];"
+            + "[s1]hwdownload,format=nv12,scale=w=-2:h=352:flags=lanczos,format=yuv420p[v1]");
+        assertThat(command).containsSequence("-b:v", "250000", "-maxrate", "300000", "-bufsize", "500000");
+    }
+
+    @Test
+    void aTwoHundredFortyLineFloorIsAnX264FloorToo() {
+        Rung small = new Rung("240p", 240, 250_000, false);
+
+        List<String> command = FfmpegCommandBuilder.build("ffmpeg", floorPlan(List.of(ORIGINAL, small),
+            EncoderMode.VAAPI, true, FloorEncoder.X264));
+
+        assertThat(command).containsSequence("-filter_complex",
+            "[0:v]hwdownload,format=nv12,scale=w=-2:h=240:flags=lanczos,format=yuv420p[v0]");
+        assertThat(command).containsSequence("-c:v", "libx264", "-preset", "veryfast", "-tune", "film");
+    }
+
+    @Test
+    void aVaapiFloorOnSoftwareDecodeIsScaledAndUploadedLikeEveryOtherRung() {
+        List<String> command = FfmpegCommandBuilder.build("ffmpeg", floorPlan(List.of(R480, R240), EncoderMode.VAAPI,
+            false, FloorEncoder.VAAPI));
+
+        assertThat(command).isEqualTo(join(HEAD,
+            List.of("-copyts", "-vaapi_device", "/dev/dri/renderD128", "-threads", "2", "-i",
+                "/films/Heat (1995).mp4", "-filter_complex",
+                "[0:v]split=2[s0][s1];[s0]scale=w=-2:h=480,format=nv12,hwupload[v0];"
+                    + "[s1]scale=w=-2:h=240,format=nv12,hwupload[v1]"),
+            vaapiOutput("[v0]", "1000000", CUT_TIMES, "128000", CUT_TIMES, 0, "480p"),
+            vaapiOutput("[v1]", "250000", CUT_TIMES, "64000", CUT_TIMES, 0, "240p")));
+    }
+
+    @Test
+    void aVaapiFloorOnHardwareDecodeStaysOnTheGpuWithScaleVaapi() {
+        List<String> command = FfmpegCommandBuilder.build("ffmpeg", floorPlan(List.of(ORIGINAL, R480, R240),
+            EncoderMode.VAAPI, true, FloorEncoder.VAAPI));
+
+        assertThat(command).isEqualTo(FfmpegCommandBuilder.build("ffmpeg", plan(List.of(ORIGINAL, R480, R240), CUTS,
+            0, EncoderMode.VAAPI, 25.0)));
+        assertThat(command).doesNotContain("libx264", "-tune", "-maxrate", "-bufsize");
+        assertThat(String.join(" ", command)).doesNotContain("hwdownload").doesNotContain("lanczos");
+    }
+
+    @Test
+    void aSinglePinnedX264FloorScalesWithoutASplit() {
+        List<String> command = FfmpegCommandBuilder.build("ffmpeg", floorPlan(List.of(R240), EncoderMode.VAAPI, true,
+            FloorEncoder.X264));
+
+        assertThat(command).containsSequence("-filter_complex",
+            "[0:v]hwdownload,format=nv12,scale=w=-2:h=240:flags=lanczos,format=yuv420p[v0]");
+        assertThat(String.join(" ", command)).doesNotContain("split");
+        assertThat(command).containsSequence("-map", "[v0]", "-map", "0:a:1", "-c:v", "libx264", "-preset",
+            "veryfast", "-tune", "film", "-threads", "2", "-b:v", "250000", "-maxrate", "300000", "-bufsize",
+            "500000", "-g", "9999");
+    }
+
+    @Test
+    void aRungAboveTheFloorBitrateIsNeverAnX264FloorEvenOnASmallSource() {
+        Rung single = new Rung("240p", 240, 400_000, false);
+
+        List<String> command = FfmpegCommandBuilder.build("ffmpeg", floorPlan(List.of(single), EncoderMode.VAAPI, true,
+            FloorEncoder.X264));
+
+        assertThat(command).containsSequence("-filter_complex", "[0:v]scale_vaapi=w=-2:h=240[v0]")
+            .contains("h264_vaapi").doesNotContain("libx264", "-maxrate");
+    }
+
+    @Test
+    void theFloorEncoderMeansNothingWithoutTranscodedRungs() {
+        List<String> command = FfmpegCommandBuilder.build("ffmpeg", floorPlan(List.of(ORIGINAL),
+            EncoderMode.UNAVAILABLE, true, FloorEncoder.X264));
+
+        assertThat(command).doesNotContain("-filter_complex", "libx264");
+    }
+
+    @Test
+    void x264FloorDetectionNeedsAFloorRungAndAnEncoderThatUsesX264() {
+        TranscodePlan x264 = floorPlan(List.of(R480, R240), EncoderMode.VAAPI, true, FloorEncoder.X264);
+        TranscodePlan vaapi = floorPlan(List.of(R480, R240), EncoderMode.VAAPI, true, FloorEncoder.VAAPI);
+        TranscodePlan software = floorPlan(List.of(R480, R240), EncoderMode.SOFTWARE, true, FloorEncoder.VAAPI);
+
+        assertThat(FfmpegCommandBuilder.x264Floor(x264, R240)).isTrue();
+        assertThat(FfmpegCommandBuilder.x264Floor(x264, R480)).isFalse();
+        assertThat(FfmpegCommandBuilder.x264Floor(x264, ORIGINAL)).isFalse();
+        assertThat(FfmpegCommandBuilder.x264Floor(vaapi, R240)).isFalse();
+        assertThat(FfmpegCommandBuilder.x264Floor(software, R240)).isTrue();
+        assertThat(FfmpegCommandBuilder.x264Floor(software, R480)).isFalse();
+    }
 }

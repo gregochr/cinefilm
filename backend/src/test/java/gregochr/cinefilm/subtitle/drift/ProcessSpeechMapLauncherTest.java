@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,19 @@ class ProcessSpeechMapLauncherTest {
         } finally {
             child.close();
         }
+    }
+
+    @Test
+    void theFilesTheChildWritesToAreOwnerOnlyAndGoWhenItIsClosed() throws Exception {
+        ProcessSpeechMapLauncher.Child child = (ProcessSpeechMapLauncher.Child) launcher.start(List.of("true"));
+        try {
+            assertThat(Files.getPosixFilePermissions(child.out())).isEqualTo(ProcessSpeechMapLauncher.OWNER_ONLY);
+            assertThat(Files.getPosixFilePermissions(child.err())).isEqualTo(ProcessSpeechMapLauncher.OWNER_ONLY);
+        } finally {
+            child.close();
+        }
+        assertThat(child.out()).doesNotExist();
+        assertThat(child.err()).doesNotExist();
     }
 
     @Test

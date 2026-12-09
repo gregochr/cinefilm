@@ -688,3 +688,26 @@ describe('what a file can be missing or carry badly', () => {
     ]);
   });
 });
+
+describe('a version 3 log from the logger that adapts its speed sample', () => {
+  it('reads exactly as the same log without the speed fields', () => {
+    const plain = [roundLine(1, feedOf([link()])), roundLine(2, feedOf([link()]))];
+    const speedy = [
+      roundLine(1, feedOf([link()])),
+      roundLine(2, {
+        ...feedOf([link()]),
+        link_busy: false,
+        rx_bytes: 1234,
+        speed_from: 'https://example.test/assets/a.js',
+        speed: { bytes: 262144, ms: 900, first_byte_ms: 80, kbps: 2300 },
+      }),
+    ];
+    const without = readJourneyLog(join(START, ...plain), 'test.jsonl');
+    const withFields = readJourneyLog(
+      join({ ...START, speed_site: 'https://example.test', speed_mode: 'adaptive' }, ...speedy),
+      'test.jsonl',
+    );
+    expect(without.ok).toBe(true);
+    expect(withFields).toEqual(without);
+  });
+});

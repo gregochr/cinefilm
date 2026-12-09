@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBankFront } from './bankFront.js';
+import { NO_PROGRESS_MS } from './noProgressLoader.js';
 import { RECONNECT_MS } from './reconnect.js';
 import { createSegmentBank } from './segmentBank.js';
 
@@ -285,6 +286,26 @@ describe('the bank front: reports and the 60 s window', () => {
     expect(seen.kbps).toEqual([100]);
   });
 
+  it('reports a completed fetch last: the segment is stored, the waiter answered and the position advanced', async () => {
+    let seen = null;
+    const { server, bank, front } = await running({
+      onFetched: () => {
+        seen = {
+          held: bank.hasSegment(0),
+          answered: done.mock.calls.length,
+          position: front.position().seq,
+          fetching: front.fetching(),
+        };
+      },
+    });
+    const done = vi.fn();
+    front.subscribe(0, { onDone: done });
+
+    await complete(server.calls.at(-1));
+
+    expect(seen).toEqual({ held: true, answered: 1, position: 1, fetching: null });
+  });
+
   it('reports each completed in-order fetch to onFetched with the window entry and the rung rate', async () => {
     const onFetched = vi.fn();
     const { server } = await running({ onFetched });
@@ -299,6 +320,7 @@ describe('the bank front: reports and the 60 s window', () => {
       film: 4,
       w: 1.5,
       d: 0.5,
+      bytes: 1000,
     });
   });
 
@@ -3182,6 +3204,312 @@ describe('the bank front: which boundary copies are fetched', () => {
     await flush();
     expect(lastUrl(server)).toBe(segUrl('r360', 2));
     expect(server.calls.filter((c) => c.url === segUrl('r360', 0))).toHaveLength(0);
+  });
+});
+
+describe('the bank front: one report per network attempt (gearing G1b)', () => {
+  const reports = () => {
+    const onAttempt = vi.fn();
+    return { onAttempt, seen: () => onAttempt.mock.calls.map((c) => c[0]) };
+  };
+  const attemptOf = (over) => ({
+    startMs: T0,
+    endMs: T0,
+    waitS: 0,
+    transferS: 0,
+    bytes: 0,
+    cause: 'completed',
+    generation: 0,
+    ...over,
+  });
+
+  it('reports a completed attempt with its wait and transfer split, bytes and cause', async () => {
+    const { onAttempt, seen } = reports();
+    const { server } = await running({ onAttempt });
+    expect(onAttempt).not.toHaveBeenCalled(); // the three playlists are not film
+    await complete(server.calls.at(-1), { size: 5000, firstMs: 300, bodyMs: 700 });
+    expect(seen()).toEqual([
+      attemptOf({ endMs: T0 + 1000, waitS: 0.3, transferS: 0.7, bytes: 5000, cause: 'completed' }),
+    ]);
+  });
+
+  it('reports a timeout with no first byte as all wait', async () => {
+    const quiet = reports();
+    const a = await running({ onAttempt: quiet.onAttempt });
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(quiet.seen()).toEqual([attemptOf({ endMs: T0 + 10000, waitS: 10, cause: 'timeout' })]);
+    expect(a.server.calls.at(-1).aborted).toBe(true);
+  });
+
+  it('reports a timeout mid-transfer with the wait, the transfer and what had come', async () => {
+    const slow = reports();
+    const b = await running({ onAttempt: slow.onAttempt });
+    await vi.advanceTimersByTimeAsync(2000);
+    b.server.calls.at(-1).respond().send(new Uint8Array(500));
+    await vi.advanceTimersByTimeAsync(NO_PROGRESS_MS);
+    expect(slow.seen()).toEqual([
+      attemptOf({
+        endMs: T0 + 2000 + NO_PROGRESS_MS,
+        waitS: 2,
+        transferS: NO_PROGRESS_MS / 1000,
+        bytes: 500,
+        cause: 'timeout',
+      }),
+    ]);
+  });
+
+  it('reports a network error as a failure, and each retry as an attempt of its own', async () => {
+    const { onAttempt, seen } = reports();
+    const { server } = await running({ onAttempt });
+    await vi.advanceTimersByTimeAsync(300);
+    server.calls.at(-1).fail();
+    await flush();
+    expect(seen()).toEqual([attemptOf({ endMs: T0 + 300, waitS: 0.3, cause: 'failure' })]);
+    await vi.advanceTimersByTimeAsync(2000);
+    await complete(server.calls.at(-1), { size: 1000, bodyMs: 500 });
+    expect(seen().map((r) => r.cause)).toEqual(['failure', 'completed']);
+    expect(seen()[1].startMs).toBe(T0 + 2300);
+  });
+
+  it('reports an answer other than a 503 as a failure with no bytes', async () => {
+    const { onAttempt, seen } = reports();
+    const { server } = await running({ onAttempt });
+    await vi.advanceTimersByTimeAsync(150);
+    server.calls.at(-1).status(500);
+    await flush();
+    expect(seen()).toEqual([attemptOf({ endMs: T0 + 150, waitS: 0.15, cause: 'failure' })]);
+  });
+
+  it('reports a 503 with Retry-After as retry-after, and only the request, not its wait', async () => {
+    const { onAttempt, seen } = reports();
+    const { server } = await running({ onAttempt });
+    await vi.advanceTimersByTimeAsync(250);
+    server.calls.at(-1).status(503, '1');
+    await flush();
+    expect(seen()).toEqual([attemptOf({ endMs: T0 + 250, waitS: 0.25, cause: 'retry-after' })]);
+    await vi.advanceTimersByTimeAsync(900); // the wait before the retry: no attempt
+    expect(onAttempt).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a plain 503 as a pause, a Retry-After of 0 too, and none while paused', async () => {
+    const { onAttempt, seen } = reports();
+    const { server, front } = await running({ onAttempt });
+    await vi.advanceTimersByTimeAsync(100);
+    server.calls.at(-1).status(503);
+    await flush();
+    expect(front.isPaused()).toBe(true);
+    expect(seen()).toEqual([attemptOf({ endMs: T0 + 100, waitS: 0.1, cause: 'pause' })]);
+    await vi.advanceTimersByTimeAsync(RECONNECT_MS - 1);
+    expect(onAttempt).toHaveBeenCalledTimes(1); // the pause itself is idle time, not an attempt
+
+    const zero = reports();
+    const other = await running({ onAttempt: zero.onAttempt });
+    other.server.calls.at(-1).status(503, '0');
+    await flush();
+    expect(zero.seen().map((r) => r.cause)).toEqual(['pause']);
+  });
+
+  it.each([
+    ['a move past it', (front) => front.movePast(0)],
+    ['a start elsewhere', (front) => front.start({ seq: 9, rung: 'r480' })],
+    ['a stop', (front) => front.stop()],
+  ])('reports an attempt cut by %s as aborted, once, with what had come', async (_name, cut) => {
+    const { onAttempt, seen } = reports();
+    const { server, front } = await running({ onAttempt });
+    await vi.advanceTimersByTimeAsync(400);
+    server.calls.at(-1).respond().send(new Uint8Array(300));
+    await vi.advanceTimersByTimeAsync(600);
+    cut(front);
+    await flush();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(seen().filter((r) => r.cause === 'aborted')).toEqual([
+      attemptOf({ endMs: T0 + 1000, waitS: 0.4, transferS: 0.6, bytes: 300, cause: 'aborted' }),
+    ]);
+  });
+
+  it('reports a fetch given up with abandon() and cut by the start that follows as abandoned, not aborted, with what had come', async () => {
+    const { onAttempt, seen } = reports();
+    const { server, front } = await running({ onAttempt });
+    await vi.advanceTimersByTimeAsync(400);
+    server.calls.at(-1).respond().send(new Uint8Array(300));
+    await vi.advanceTimersByTimeAsync(600);
+
+    front.abandon();
+    front.start({ seq: 9, rung: 'r240' });
+    await flush();
+
+    expect(seen().map((r) => r.cause)).toEqual(['abandoned']);
+    expect(seen()[0]).toEqual(
+      attemptOf({ endMs: T0 + 1000, waitS: 0.4, transferS: 0.6, bytes: 300, cause: 'abandoned' }),
+    );
+    // Only that fetch: the next one, cut by another start, is an ordinary abort.
+    await vi.advanceTimersByTimeAsync(100);
+    front.start({ seq: 10, rung: 'r240' });
+    await flush();
+    expect(seen().map((r) => r.cause)).toEqual(['abandoned', 'aborted']);
+  });
+
+  it('abandon() leaves a boundary copy in flight an ordinary abort: the copy is not a fetch the gear judged', async () => {
+    const onAttempt = vi.fn();
+    const { server, front } = await running({ rung: 'r240', onAttempt });
+    front.setRung('r360');
+    await complete(server.calls.at(-1));
+    await complete(server.calls.at(-1));
+    expect(front.boundaryFetching()).toEqual({ seq: 0, rung: 'r360' });
+    onAttempt.mockClear();
+
+    front.abandon();
+    front.start({ seq: 9, rung: 'r360' });
+    await flush();
+
+    expect(onAttempt.mock.calls.map(([report]) => report.cause)).toEqual(['aborted']);
+  });
+
+  it('abandon() with no segment fetch in flight changes nothing', async () => {
+    const { onAttempt, seen } = reports();
+    const { front } = await running({ onAttempt });
+    front.stop();
+    front.abandon();
+    await flush();
+    expect(seen().map((r) => r.cause)).toEqual(['aborted']);
+  });
+
+  it('reports an out-of-order fetch, and the attempt it cut, although only in-order ones are measured', async () => {
+    const onFetched = vi.fn();
+    const { onAttempt, seen } = reports();
+    const { server, front } = await running({ onAttempt, onFetched });
+    front.start({ seq: 7, rung: 'r360', outOfOrder: true });
+    await flush();
+    expect(server.calls.at(-1).url).toBe(segUrl('r360', 7));
+    await complete(server.calls.at(-1), { size: 800, firstMs: 200, bodyMs: 300 });
+    expect(seen().map((r) => r.cause)).toEqual(['aborted', 'completed']);
+    expect(seen()[1]).toEqual(
+      attemptOf({ endMs: T0 + 500, waitS: 0.2, transferS: 0.3, bytes: 800, cause: 'completed' }),
+    );
+    expect(onFetched).not.toHaveBeenCalled(); // out of turn: not in the window
+  });
+
+  it('reports a boundary copy, completed or given way', async () => {
+    const { seen, onAttempt } = reports();
+    const { server, front } = await running({ rung: 'r240', onAttempt });
+    front.setRung('r360');
+    await complete(server.calls.at(-1)); // 0 at 240p
+    await complete(server.calls.at(-1)); // 1 at 360p: the copy of 0 is now in flight
+    expect(server.calls.at(-1).url).toBe(segUrl('r360', 0));
+    expect(seen().map((r) => r.cause)).toEqual(['completed', 'completed']);
+    front.subscribe(2, {});
+    front.fetchNow(); // the copy gives way to a request waiting on the next position
+    await flush();
+    expect(seen().map((r) => r.cause)).toEqual(['completed', 'completed', 'aborted']);
+    await complete(server.calls.at(-1)); // 2
+    await complete(server.calls.at(-1)); // the copy, again
+    expect(seen().map((r) => r.cause)).toEqual([
+      'completed',
+      'completed',
+      'aborted',
+      'completed',
+      'completed',
+    ]);
+  });
+
+  it('reports no playlist fetch, answered or failed', async () => {
+    const { onAttempt } = reports();
+    const { server, front } = setup({ onAttempt });
+    front.arm();
+    await flush();
+    server.calls[0].fail();
+    await flush();
+    await vi.advanceTimersByTimeAsync(2000);
+    server.calls[1].status(503, '1');
+    await flush();
+    expect(onAttempt).not.toHaveBeenCalled();
+    expect(front.inFlight()).toEqual([]);
+  });
+
+  it('stamps each attempt with the network generation it began on', async () => {
+    let g = 3;
+    const { onAttempt, seen } = reports();
+    const { server } = await running({ onAttempt, generation: () => g });
+    g = 4; // the link changed mid-attempt
+    await complete(server.calls.at(-1));
+    await complete(server.calls.at(-1));
+    expect(seen().map((r) => r.generation)).toEqual([3, 4]);
+  });
+});
+
+describe('the bank front: the in-flight reading (gearing G1b)', () => {
+  it('gives the segment attempt under way: its start, first byte and bytes so far, with its generation', async () => {
+    const { server, front } = await running({ generation: () => 2 });
+    front.update({ filmAhead: 0, need: 0 }); // nothing more wanted once this one lands
+    expect(front.inFlight()).toEqual([{ startMs: T0, firstMs: 0, bytes: 0, generation: 2 }]);
+    await vi.advanceTimersByTimeAsync(400);
+    const r = server.calls.at(-1).respond();
+    r.send(new Uint8Array(300));
+    await vi.advanceTimersByTimeAsync(100);
+    r.send(new Uint8Array(200));
+    await flush();
+    expect(front.inFlight()).toEqual([
+      { startMs: T0, firstMs: T0 + 400, bytes: 500, generation: 2 },
+    ]);
+    r.end();
+    await flush();
+    expect(front.inFlight()).toEqual([]);
+  });
+
+  it('gives nothing once an attempt is cut, answered with a status or timed out', async () => {
+    const cut = await running();
+    cut.front.stop();
+    expect(cut.front.inFlight()).toEqual([]);
+    const answered = await running();
+    answered.server.calls.at(-1).status(503, '1');
+    await flush();
+    expect(answered.front.inFlight()).toEqual([]);
+    const timedOut = await running();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(timedOut.front.inFlight()).toEqual([]);
+  });
+
+  it('reads an out-of-order fetch too', async () => {
+    const t = await running({ rung: 'r240' });
+    t.front.start({ seq: 7, rung: 'r360', outOfOrder: true });
+    await flush();
+    expect(t.front.inFlight()).toHaveLength(1);
+    expect(t.front.inFlight()[0].startMs).toBe(T0);
+  });
+});
+
+describe('the bank front: the link window is as it was (gearing G1b)', () => {
+  // The same script with and without a listener: a retry-after, a failure, a pause, a cut and two completions.
+  async function script(options) {
+    const onFetched = vi.fn();
+    const { server, front } = await running({ onFetched, ...options });
+    await complete(server.calls.at(-1), { firstMs: 1000, bodyMs: 1000 });
+    server.calls.at(-1).status(503, '1');
+    await vi.advanceTimersByTimeAsync(1000);
+    server.calls.at(-1).fail();
+    await flush();
+    await vi.advanceTimersByTimeAsync(2000);
+    server.calls.at(-1).status(503);
+    await flush();
+    await vi.advanceTimersByTimeAsync(RECONNECT_MS);
+    front.start({ seq: 2, rung: 'r480' }); // cuts the attempt under way
+    await flush();
+    await complete(server.calls.at(-1), { firstMs: 500, bodyMs: 500 });
+    return { window: front.window(), fetched: onFetched.mock.calls.map((c) => c[0]) };
+  }
+
+  it('keeps w, d and the entries exactly as they are with no listener, failed and cut attempts included', async () => {
+    const withListener = await script({ onAttempt: vi.fn() });
+    const without = await script({});
+    expect(withListener).toEqual(without);
+    expect(without.fetched).toHaveLength(2);
+    expect(without.window.measuredS).toBe(8);
+  });
+
+  it('measures w and d as before, whatever is reported', async () => {
+    const { window } = await script({ onAttempt: vi.fn() });
+    expect(window.w).toBe(0.1875);
+    expect(window.d).toBe(0.1875);
   });
 });
 
