@@ -58,8 +58,11 @@ DEFAULT_SPEED_TIMEOUT_S = 12
 SPEED_SITE = "https://cinefilm.chrisjgregory.dev"
 SPEED_BYTES = 262144
 # The speed sample adapts to the laptop's own traffic: the bytes received since the last round, less our own sample.
-BUSY_BYTES = 524288  # more than this and the link is busy (the player is fetching): sample sparsely
+# More than this since the last round and the link is busy (the player is fetching). One round's own traffic besides
+# the sample (five small feed answers, the internet check, now and then the page) is a few KB, far under it.
+BUSY_BYTES = 131072
 SPARSE_INTERVAL_S = 120  # while busy, at least this long between samples (256 KB per 2 minutes is ~17 kbit/s)
+STICKY_S = 600  # after a busy round, stay sparse this long: a starved link reads as quiet because nothing arrives
 SPEED_MODE_ADAPTIVE = "adaptive"
 SPEED_MODE_OFF = "off"
 ROUTE = "/sbin/route"
@@ -443,22 +446,23 @@ def parse_default_interface(text):
 
 def parse_received_bytes(text, interface):
     """The bytes received on one interface, from `netstat -ibn`: the Ibytes of its first row (the link row). The
-    columns are counted from the end because a row may lack its address. None when it is not there."""
+    columns are counted from the end because a row may lack its address. Only the `<Link#n>` row counts: the address
+    rows of the same interface repeat or differ. None when it is not there."""
     if text is None or interface is None:
         return None
     for line in text.split("\n"):
         fields = line.split()
-        if len(fields) >= 10 and fields[0] == interface and re.fullmatch(r"[0-9]{1,18}", fields[-5]):
+        if len(fields) >= 10 and fields[0] == interface and fields[2].startswith("<Link#") and re.fullmatch(r"[0-9]{1,18}", fields[-5]):
             return int(fields[-5])
     return None
 
 
 def read_received_bytes():
-    """The bytes received so far on the interface carrying the default route, or None when it cannot be read."""
+    """(the interface carrying the default route, the bytes received so far on it); either None when not readable."""
     interface = parse_default_interface(run_tool([ROUTE, "-n", "get", "default"]))
     if interface is None:
-        return None
-    return parse_received_bytes(run_tool([NETSTAT, "-ibn", "-I", interface]), interface)
+        return None, None
+    return interface, parse_received_bytes(run_tool([NETSTAT, "-ibn", "-I", interface]), interface)
 
 
 def device_text(line):
@@ -651,7 +655,7 @@ class Stop:
 class Logger:
     def __init__(self, bases, probe_url, read_wifi, timeout=DEFAULT_TIMEOUT_S, speed_site=None,
                  speed_timeout=DEFAULT_SPEED_TIMEOUT_S, retry_every=DEFAULT_RETRY_EVERY, laptop=None,
-                 read_rx=read_received_bytes, clock=time.monotonic):
+                 read_rx=read_received_bytes, clock=time.monotonic, quiet_always=False):
         self.bases = bases
         self.laptop = laptop  # a function that reads the laptop's state, or None
         self.probe_url = probe_url
@@ -659,11 +663,14 @@ class Logger:
         self.timeout = timeout
         self.speed_site = speed_site
         self.speed_timeout = speed_timeout
-        self.read_rx = read_rx  # a function: bytes received so far, or None
+        self.read_rx = read_rx  # a function: (interface, bytes received so far)
+        self.quiet_always = quiet_always  # --no-traffic-read: no counter, every round is sampled
         self.clock = clock
-        self.rx_before = None  # the counter at the previous round
-        self.speed_last_at = None  # when the last sample was taken, on the clock
-        self.own_bytes = 0  # what the previous round's sample received: not the player's
+        self.rx_before = None  # the last good reading of the counter ...
+        self.rx_interface = None  # ... and the interface it was read on
+        self.speed_last_at = None  # when the last sample was taken (at first: when the first round began)
+        self.busy_at = None  # when a round was last found busy
+        self.own_bytes = 0  # what our samples received since the last good reading: not the player's
         self.retry_every = retry_every
         self.script_url = None  # found once, then kept until the site says it is gone
         self.speed_from_logged = False
@@ -809,20 +816,38 @@ class Logger:
         return record
 
     def speed_due(self, record):
-        """Decides this round from the laptop's own traffic. A busy link (the player fetching) is sampled at most
-        every SPARSE_INTERVAL_S; a quiet one, or a counter that cannot be read, every round. Notes what it used."""
+        """Decides this round from the laptop's own traffic. While the link is busy (the player fetching), and for
+        STICKY_S after (a starved link reads as quiet), or when the counter cannot be read, a sample is taken at most
+        every SPARSE_INTERVAL_S; on a quiet link every round. The first good reading only sets the baseline."""
         now = self.clock()
+        if self.quiet_always:
+            record["link_busy"] = None
+            record["rx_bytes"] = None
+            return True
+        if self.speed_last_at is None:
+            self.speed_last_at = now
         try:
-            rx = self.read_rx()
+            interface, rx = self.read_rx()
         except Exception:  # pylint: disable=broad-except
-            rx = None
+            interface, rx = None, None
         delta = None
-        if rx is not None and self.rx_before is not None and rx >= self.rx_before:
-            delta = max(0, rx - self.rx_before - self.own_bytes)
-        self.rx_before = rx
+        if rx is not None:
+            if self.rx_before is not None and interface == self.rx_interface and rx >= self.rx_before:
+                delta = max(0, rx - self.rx_before - self.own_bytes)
+            else:
+                # The first reading, another interface, or a counter that went back: a new baseline, and no
+                # decision from it, so wait a round to see what the link is doing.
+                self.rx_before, self.rx_interface, self.own_bytes = rx, interface, 0
+                return False
+            self.rx_before, self.rx_interface, self.own_bytes = rx, interface, 0
+        # An unreadable counter keeps the last good reading (and the samples' bytes since), so one failure does not
+        # cost two rounds.
         busy = None if delta is None else delta > BUSY_BYTES
-        due = not busy or self.speed_last_at is None or now - self.speed_last_at >= SPARSE_INTERVAL_S
-        self.own_bytes = 0
+        if busy:
+            self.busy_at = now
+        sticky = self.busy_at is not None and now - self.busy_at < STICKY_S
+        sparse = busy is None or busy or sticky
+        due = not sparse or now - self.speed_last_at >= SPARSE_INTERVAL_S
         if due:
             self.speed_last_at = now
             record["link_busy"] = busy
@@ -839,7 +864,7 @@ class Logger:
             self.speed_from_logged = True
             record["speed_from"] = self.script_url
         record["speed"] = sample_speed(self.script_url, self.speed_timeout)
-        self.own_bytes = record["speed"].get("bytes") or 0
+        self.own_bytes += record["speed"].get("bytes") or 0
         if re.match(r"answered 4\d\d$", record["speed"].get("why", "")):
             # A release changes the script's hashed name: read the page again next round.
             self.script_url = None
@@ -952,7 +977,7 @@ def main():
                                              "(its first script must honour a Range request)" % SPEED_SITE)
     parser.add_argument("--no-speed", action="store_true", help="never take a speed sample")
     parser.add_argument("--no-traffic-read", action="store_true",
-                        help="do not read this laptop's received-bytes counter: every round is then sampled")
+                        help="do not read this laptop's received-bytes counter: every round is sampled, the link taken as quiet")
     parser.add_argument("--film", action="store_true", help="ignored; kept for old command lines")
     parser.add_argument("--no-film", action="store_true", help="ignored; kept for old command lines")
     parser.add_argument("--speed-timeout", type=float, default=DEFAULT_SPEED_TIMEOUT_S,
@@ -1027,6 +1052,9 @@ def main():
         say("Speed sample: 256 KB of a script from %s to time the link; every round while this laptop's own"
             % printable(speed_site, 200))
         say("traffic is quiet, and at most every %d seconds while it is busy (a film being fetched)." % SPARSE_INTERVAL_S)
+    for flag, given in (("--film", args.film), ("--no-film", args.no_film)):
+        if given:
+            say("%s is ignored: the speed sample now adapts to the film; --no-speed turns it off" % flag)
     say("")
 
     now = time.time()
@@ -1044,7 +1072,7 @@ def main():
 
     logger = Logger(bases, probe_url, not args.no_wifi, args.timeout, speed_site, args.speed_timeout,
                     args.retry_every, None if args.no_laptop else (lambda: read_laptop(not args.no_wifi)),
-                    (lambda: None) if args.no_traffic_read else read_received_bytes)
+                    read_received_bytes, quiet_always=args.no_traffic_read)
     next_at = time.monotonic()  # the schedule is not the wall clock; the records keep that
     n = 0
     while not stop.now:

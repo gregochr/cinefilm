@@ -84,15 +84,22 @@ Each round is one line of JSON in `~/train-feed-logger/logs/train-feed-<date>-<t
 holds where the train went**, so it is kept outside any checkout and is never committed (`SECURITY.md`).
 
 The speed sample decides each round from this laptop's own traffic. The script reads the received-bytes counter of
-the interface carrying the default route (`route -n get default`, then `netstat -ibn`) each round and takes the bytes
-received since the round before, less what its own previous sample received. If that is more than 512 KB the link is
-busy (the player is fetching) and the sample is taken only when at least 120 seconds have passed since the last one;
-otherwise, or when the counter cannot be read, it is taken every round. It costs at most one 256 KB download per
-round while the link is quiet (a film is not fetching then), and one every 2 minutes while the player fetches: about
-17 kbit/s on average, about 15 MB over a three-hour journey. `--no-speed` takes no sample at all; `--speed-site`
-samples from another site; `--no-traffic-read` does not read the counter, so every round is sampled. The old
-`--film` and `--no-film` are accepted and ignored, and the film question is gone (the class question remains). When
-a release changes the script's name, it reads the page again.
+the interface carrying the default route (`route -n get default`, then `netstat -ibn`, the interface's `<Link#n>` row)
+each round and takes the bytes received since the round before, less what its own samples received. The first round
+only reads the counter: the second decides. If the bytes are more than 128 KB (one round's own feed and internet
+checks are a few KB) the link is busy (the player is fetching), and the sample is then taken at most once every 120
+seconds, and the link stays treated as busy for 10 minutes after the last busy round, because a starved link receives
+little and would otherwise read as quiet. A counter that cannot be read counts the same way: one sample every 120
+seconds, and the last good reading is kept so one failed read does not cost two rounds. When the interface changes or
+the counter goes back, a new baseline is taken and the round decides nothing. Only a link that has been quiet for 10
+minutes is sampled every round.
+
+Cost: a quiet link sampled every round is about 70 kbit/s, about 31 MB an hour; a busy or unreadable one is about 17
+kbit/s, about 8 MB an hour. A three-hour journey costs between about 25 and 90 MB, depending on how long the link is
+quiet. `--no-speed` takes no sample at all; `--speed-site` samples from another site; `--no-traffic-read` does not read
+the counter, so every round is sampled as if the link were quiet. The old `--film` and `--no-film` are accepted and
+ignored (the script says so), and the film question is gone (the class question remains). When a release changes the
+script's name, it reads the page again.
 
 ## What the log holds
 
@@ -114,7 +121,7 @@ between them holds:
 | `wifi` | first round only, on a Mac: the laptop's own Wi-Fi link |
 | `laptop` | the laptop's power, battery, low power mode, CPU limit, load, swap and the seven `wifi_` fields of its link (above); absent when nothing could be read |
 | `speed`, `speed_from` | the speed sample: `bytes`, `ms`, `first_byte_ms` and `kbps` (null when too fast to measure or nothing arrived), with `why` when it failed (alone, when the page could not be read or names no script); and the script's address, in the round it is found and again whenever a 4xx answer makes it be looked up again |
-| `link_busy`, `rx_bytes` | in a round with a speed sample: whether the laptop's own traffic was busy (true, false, or null when the counter could not be read) and the bytes received since the last round, less the last sample's own; the log stays version 3, as the import reads only added fields it names |
+| `link_busy`, `rx_bytes` | in a round with a speed sample: whether the laptop's own traffic was busy (true, false, or null when there was no delta to judge: the counter could not be read, or `--no-traffic-read`) and the bytes received since the last good reading, less the samples' own; the log stays version 3, as the import reads only added fields it names |
 
 A part that fails three rounds running is then asked only every tenth round (`--retry-every`), and so is every
 address but the one in use. A certificate that was refused is tried again at each of those full checks, so
