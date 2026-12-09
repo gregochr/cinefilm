@@ -998,6 +998,29 @@ describe('the abandon with the bank on', () => {
     expect(causes).not.toContain('aborted');
   });
 
+  it('a slow fetch that lands while hls.js waits on it, with a step due, is not restarted: the front is final before the gear steps', async () => {
+    const env = world();
+    await turnedOn(env); // the front fetches 118 at 360p
+    const { restart } = await spied(env);
+    const asked = request(env, 118, env.hls.loadLevel); // hls.js waits on it
+    env.state.ranges = [[0, 30]];
+    env.store().dropAfter(30); // 25 s in hand
+    env.feed(20, 120, { stay: true });
+    vi.setSystemTime(Date.now() + 5000); // the gear's step is due at the landing, with no timeupdate before it
+    const fetch118 = env.server.calls.findLast((c) => !c.responded && !c.aborted);
+    expect(fetch118.url).toBe(segUrl('360p', 118));
+
+    await answer(fetch118, new Uint8Array(100));
+
+    expect(asked.callbacks.onSuccess).toHaveBeenCalledTimes(1);
+    expect(restart).not.toHaveBeenCalled();
+    expect(env.server.calls.filter((c) => c.url.includes('seg-118'))).toHaveLength(1);
+    // The front is at its next segment, and what is in flight is what it says is.
+    expect(env.front().fetching()).toBe(119);
+    const inFlight = env.server.calls.filter((c) => !c.responded && !c.aborted);
+    expect(inFlight.map((c) => c.url.match(/seg-(\d+)/)[1])).toEqual(['119']);
+  });
+
   it('with no playlist held at or below the safety rung: no abandon, no restart, the front’s rung set, no timeout to hls.js', async () => {
     const env = world();
     await turnedOn(env);

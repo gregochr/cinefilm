@@ -286,6 +286,26 @@ describe('the bank front: reports and the 60 s window', () => {
     expect(seen.kbps).toEqual([100]);
   });
 
+  it('reports a completed fetch last: the segment is stored, the waiter answered and the position advanced', async () => {
+    let seen = null;
+    const { server, bank, front } = await running({
+      onFetched: () => {
+        seen = {
+          held: bank.hasSegment(0),
+          answered: done.mock.calls.length,
+          position: front.position().seq,
+          fetching: front.fetching(),
+        };
+      },
+    });
+    const done = vi.fn();
+    front.subscribe(0, { onDone: done });
+
+    await complete(server.calls.at(-1));
+
+    expect(seen).toEqual({ held: true, answered: 1, position: 1, fetching: null });
+  });
+
   it('reports each completed in-order fetch to onFetched with the window entry and the rung rate', async () => {
     const onFetched = vi.fn();
     const { server } = await running({ onFetched });

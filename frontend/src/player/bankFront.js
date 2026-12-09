@@ -469,14 +469,14 @@ export function createBankFront({
     if (entries.at(-1)?.rung !== rung) entries.length = 0;
     const film = segment.end - segment.start;
     entries.push({ rung, film, w: wall - d, d });
-    onFetched?.({
+    const fetched = {
       rung,
       rate: byId.get(rung)?.kbps,
       film,
       w: wall - d,
       d,
       bytes: res.bytes.byteLength,
-    });
+    };
     let held = 0;
     let oldest = entries.length;
     while (oldest > 0 && held < WINDOW_S) {
@@ -484,6 +484,7 @@ export function createBankFront({
       held += entries[oldest].w + entries[oldest].d;
     }
     entries.splice(0, oldest);
+    return fetched;
   }
 
   function report(timings, res) {
@@ -526,7 +527,7 @@ export function createBankFront({
       const timings = { start: res.startedAt, first: res.firstAt, end: res.endAt };
       const outOfTurn = outOfOrder; // not measured, and no boundary copy: it is behind or beside the run
       outOfOrder = false;
-      if (!outOfTurn) record(rung, segment, res);
+      const fetched = outOfTurn ? null : record(rung, segment, res);
       const { start, end } = segment;
       bank.putSegment({ seq, rung, start, end, bytes: res.bytes, timings });
       report(timings, res);
@@ -540,6 +541,9 @@ export function createBankFront({
       filmAhead += segment.end - segment.start; // until the next update(): no overshoot of F
       answer(seq);
       resetWatch();
+      // Last: the segment is stored, whoever waited on it is answered and the position is final, so what `onFetched`
+      // starts (the gear's step, an abandon) meets a consistent front.
+      if (fetched !== null) onFetched?.(fetched);
     });
   }
 
