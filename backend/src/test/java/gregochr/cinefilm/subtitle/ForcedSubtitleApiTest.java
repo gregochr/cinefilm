@@ -33,7 +33,8 @@ class ForcedSubtitleApiTest extends SubtitleTestBase {
             .andExpect(jsonPath("$.editions[0].forcedSubtitle.offsetsMs.length()").value(1))
             .andExpect(jsonPath("$.editions[0].forcedSubtitle.source").value("SIDECAR"))
             .andExpect(jsonPath("$.editions[0].forcedSubtitle.ownerVerified").value(false))
-            .andExpect(jsonPath("$.editions[0].forcedSubtitle.version").isNumber());
+            .andExpect(jsonPath("$.editions[0].forcedSubtitle.version").isNumber())
+            .andExpect(jsonPath("$.editions[0].forcedNotNeeded").value(false));
     }
 
     @Test
@@ -45,7 +46,8 @@ class ForcedSubtitleApiTest extends SubtitleTestBase {
 
         mvc.perform(get("/api/films/{id}", taken.getId()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.editions[0].forcedSubtitle").value((Object) null));
+            .andExpect(jsonPath("$.editions[0].forcedSubtitle").value((Object) null))
+            .andExpect(jsonPath("$.editions[0].forcedNotNeeded").value(true));
     }
 
     @Test

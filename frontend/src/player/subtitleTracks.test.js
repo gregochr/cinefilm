@@ -9,6 +9,22 @@ describe('activeSubtitleKey (decision 6: forced subtitles)', () => {
     expect(activeSubtitleKey([english, englishForced], SUBTITLE_OFF)).toBe(11);
   });
 
+  it('shows no forced track by itself when the owner marked the film not needed', () => {
+    expect(activeSubtitleKey([english, englishForced], SUBTITLE_OFF, null, null, true)).toBeNull();
+    expect(
+      activeSubtitleKey([english, englishForced], SUBTITLE_OFF, { source: 'SIDECAR' }, null, true),
+    ).toBeNull();
+  });
+
+  it('still shows the embedded forced track when the film is not marked not needed', () => {
+    expect(activeSubtitleKey([english, englishForced], SUBTITLE_OFF, null, null, false)).toBe(11);
+  });
+
+  it('still shows a stream the viewer chose when the film is marked not needed', () => {
+    expect(activeSubtitleKey([english, englishForced], 11, null, null, true)).toBe(11);
+    expect(activeSubtitleKey([english, englishForced], 10, null, null, true)).toBe(10);
+  });
+
   it('shows nothing when Subtitles is Off and the film has no forced track', () => {
     expect(activeSubtitleKey([english], SUBTITLE_OFF)).toBeNull();
     expect(activeSubtitleKey([], SUBTITLE_OFF)).toBeNull();
