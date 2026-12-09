@@ -262,7 +262,7 @@ the checkout: see "Riding a journey"):
   was asked for; and beside them the 12 November record's stalled seconds and quality for the same minute.
 - `health.json`: how many playback-health reports the stand-in kept and from how many viewings, and the last
   report of the last viewing: when it arrived, and the figures kept of it.
-- `samples.json`: every five seconds, the playhead, the film buffered ahead and what the screen says, as
+- `samples.json`: every five seconds, the playhead, the film's length, the film buffered ahead and what the screen says, as
   printable ASCII (a few common signs, such as the dot between the parts of the quality pill, are written as
   their plain equivalents; anything else outside ASCII becomes `?`).
 - `requests.json`: every answer the stand-in sent, with its kind, size and timing, and whether the player cut it

@@ -1053,6 +1053,31 @@ describe('filmEvents', () => {
     assert.equal(back(99.4), 1);
   });
 
+  describe('leftAt', () => {
+    const steps = [{ atMs: 0, rigMs: 0 }];
+    const left = (samples, atMs) => filmEvents({ steps, samples }).leftAt(atMs);
+
+    test('reads the playhead at the nearest sample, not the last one before', () => {
+      const samples = [sample(0, 100, { duration: 600 }), sample(10000, 110, { duration: 600 })];
+
+      assert.equal(left(samples, 7000), 490); // nearer the later sample
+      assert.equal(left(samples, 3000), 500);
+    });
+
+    test('uses the last duration the samples gave', () => {
+      const samples = [sample(0, 0, { duration: 500 }), sample(5000, 5, { duration: 600 })];
+
+      assert.equal(left(samples, 0), 600);
+    });
+
+    test('skips an ended sample with no playhead, and a duration of 0', () => {
+      const ended = [sample(0, 0), sample(5000, null, { ended: true }), sample(10000, 3, { ended: true })];
+      assert.equal(left(ended, 0), 3);
+      const zero = [sample(0, 0, { duration: 0 }), sample(5000, 50, { ended: true, duration: 0 })];
+      assert.equal(left(zero, 0), 50);
+    });
+  });
+
   test('knows nothing with no stamped step or no samples', () => {
     const knows = ({ steps, samples }) => {
       const { seeks, leftAt } = filmEvents({ steps, samples });
@@ -1183,6 +1208,15 @@ describe('entries from the counter', () => {
 
     assert.deepEqual([entry.count, entry.forcedCount], [2, 1]);
     assert.match(safetyLines([entry], steps)[1], /^ {2}entry at 0:50 \(2 entries, 1 forced\)/);
+  });
+
+  test('an entry the driver did not count (an unplanned state) is listed from the flag, unplanned and never forced, also in the minute after the start', () => {
+    const steps = run((s) => (s >= 20 && s <= 30 ? { filmAheadS: 40, safety: true } : {}));
+
+    const [entry] = safetyListing({ steps });
+
+    assert.deepEqual([entry.kind, entry.atMs, entry.count, entry.forced, entry.unplanned], ['entry', 20000, 0, false, true]);
+    assert.match(safetyLines([entry], steps)[1], /^ {2}entry at 0:20 \(unplanned\)/);
   });
 
   test('the forced count is never more than the entries in the gap', () => {

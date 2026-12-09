@@ -482,7 +482,8 @@ export function filmEvents({ steps, samples }) {
  * Every safety-net entry and every low-h spell of a run's curve steps, each with what the chart logged at the last step
  * before it (`keepS`, `under45AtS`, `slackS`, and the rung or pair as `lower`, `upper` and `share`). An entry is found
  * from the driver's running count `safetyDrops`: `count` entries wherever it rose since the step before (the net can
- * come and go between two steps), `forcedCount` of them forced as far as `forcedSafety` rose (the plan's rule,
+ * come and go between two steps; an entry the driver did not count, from an unplanned state, is listed with a count
+ * of 0 and `unplanned`, never forced), `forcedCount` of them forced as far as `forcedSafety` rose (the plan's rule,
  * `forcedEntry` in gearSafety.js, a guide only); a fall (a rebuilt engine) counts for nothing. Steps without the counters
  * use the rising edge of `safety` and are never forced. A spell is a run of steps with h under min(90, film left),
  * outside the minute after a start or a seek (`seeks`, on the steps' clock) and the film's last 45 s (`leftAt(atMs)` is
@@ -501,11 +502,15 @@ export function safetyListing({ steps, seeks = [], leftAt = () => null }) {
     const before = steps[i - 1];
     if (typeof step.safety !== 'boolean') return;
     const counted = Number.isFinite(step.safetyDrops) && Number.isFinite(before?.safetyDrops);
-    const count = counted ? step.safetyDrops - before.safetyDrops : Number(step.safety && before?.safety === false);
+    const rose = step.safety && before?.safety === false;
+    const count = counted ? step.safetyDrops - before.safetyDrops : Number(rose);
     if (count > 0) {
       const forcedRise = counted && Number.isFinite(step.forcedSafety) ? step.forcedSafety - (before.forcedSafety ?? 0) : 0;
       const forcedCount = Math.max(0, Math.min(count, forcedRise));
       items.push({ kind: 'entry', atMs: step.atMs, count, forcedCount, forced: forcedCount > 0, ...keptFigures(before) });
+    } else if (counted && rose) {
+      // The driver counts an entry only from a planned state (before the first plan, after a rebuild): still an entry.
+      items.push({ kind: 'entry', atMs: step.atMs, count: 0, forcedCount: 0, forced: false, unplanned: true, ...keptFigures(before) });
     }
     if (lowAt(step) && !leftOut(step)) {
       if (spell) {
@@ -525,7 +530,7 @@ export function safetyListing({ steps, seeks = [], leftAt = () => null }) {
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 const figure = (value, unit = '') => (value === null ? '-' : `${Math.round(value * 100) / 100}${unit}`);
 const entryMark = (i) =>
-  i.count > 1 ? `${i.count} entries, ${i.forcedCount} forced` : i.forced ? 'forced' : 'avoidable';
+  i.unplanned ? 'unplanned' : i.count > 1 ? `${i.count} entries, ${i.forcedCount} forced` : i.forced ? 'forced' : 'avoidable';
 const rungText = ({ lower, upper, share }) => {
   if (lower === null) return 'no plan';
   return upper === null ? `level ${lower}` : `levels ${lower} and ${upper}, share ${figure(share)}`;

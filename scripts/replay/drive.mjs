@@ -551,7 +551,7 @@ const DISMISS = `(() => {
   return !!b;
 })()`;
 
-const SAMPLE_NUMBERS = ['t', 'ahead', 'ranges', 'height', 'readyState'];
+const SAMPLE_NUMBERS = ['t', 'duration', 'ahead', 'ranges', 'height', 'readyState'];
 const SAMPLE_FLAGS = ['video', 'paused', 'ended', 'sound', 'reconnecting'];
 const SAMPLE_TEXTS = ['pill', 'buffering', 'toast', 'card', 'body', 'error'];
 
