@@ -170,8 +170,8 @@ export function hlsConfig(startSeconds) {
  * While the bank is on, the need handed to its front is the curve's front need plus `fillMarginS` (default
  * `FILL_MARGIN_S`) when the front fetches at the highest banked rung, and never when that need is 0.
  * `levelRule` is 'caps' (today's rules, the default) or 'gear' (gearing-plan.md, G4a1: in Auto the gear alone writes
- * hls.js's level and cap, and the step gate, the champagne ceiling, the floor hold and the re-bank are off); no caller
- * sets it before the flip. `gearMemory` is the playback's (`gearMemory.js`).
+ * hls.js's level and cap, and the step gate, the champagne ceiling, the floor hold and the re-bank are off; with the
+ * film bank on the gear steers the front's rung and writes neither, G4b); no caller sets it before the flip. `gearMemory` is the playback's (`gearMemory.js`).
  * `fetch` is the film bank's (default: the browser's). Returns { destroy, bankStretches } and the bank's own
  * `bankOn`, `bankWrongRung` and `bankRelease`.
  */
@@ -943,7 +943,7 @@ export function startHlsJs({
         headroom = addSample(headroom, kbps);
       }
     }
-    if (bank) return;
+    if (bank) return; // under the gear the front's landings count for the mix (`onFetched`), hls.js's answers do not
     if (auto) {
       const forgotten = marks.sweep(hls.levels, fetched).length;
       if (forgotten > 0) handlers.onMarksForgotten?.(forgotten);
@@ -1078,7 +1078,9 @@ export function startHlsJs({
 
   // The gear (gearing-plan.md, G4a1): under `levelRule: 'gear'` in Auto it alone writes hls.js's level and cap, and the
   // step gate, the champagne ceiling, the floor hold and the re-bank are off (`applyCap` and `rebankStep` return at
-  // once, LEVEL_SWITCHING no longer moves `fetched`), and the bank is never turned on (G4b gives it to the gear).
+  // once, LEVEL_SWITCHING no longer moves `fetched`). The bank (G4b, decisions 7 and 8) is the gear's too: the gear's need
+  // (R at r* against hls.js's depth) turns it on and off, its rung is the front's, `holdBankLevelAt` alone writes the level
+  // while it is on, and the release writes the gear's level and cap.
   const driver = gear
     ? createGearDriver({
         hls,
@@ -1096,6 +1098,11 @@ export function startHlsJs({
           frag.abortRequests();
           hls.trigger(Events.FRAG_LOAD_EMERGENCY_ABORTED, { frag, part: null, stats: frag.stats });
         },
+        // With the bank on (decision 7) the gear writes neither level nor cap: it steers the front.
+        bankOn: () => bank !== null,
+        bankRung: () => steerFront(),
+        bankSOf: (index) => curveRungs()[index].bankS, // 480p and below; null above, which the bank keeps nothing of
+        leadS: () => leadS(),
       })
     : null;
 
@@ -1202,7 +1209,14 @@ export function startHlsJs({
       now: clock,
       reconnectMs,
       onThroughput: (kbps) => handlers.onThroughput(kbps),
-      onFetched: (entry) => linkWindow.add(entry),
+      onFetched: (entry) => {
+        linkWindow.add(entry);
+        // Under the gear the mix counts the film of the active bank's own front: not a sealed one finishing a fetch
+        // (`closeEpisode`, `promptRelease`), whose landing a new bank must not take as its own.
+        if (bank !== null && driver && episode?.front === front) {
+          driver.onBankFetched(entry.film, entry.rung, entry.bytes);
+        }
+      },
       onAttempt: supply.record,
       generation: networkGeneration,
       onStopped: endStopped,
@@ -1236,6 +1250,7 @@ export function startHlsJs({
       firstByteMs: policy.maxTimeToFirstByteMs,
       loadMs: policy.maxLoadTimeMs,
     });
+    driver?.resetNeeded();
     episode = {
       front: first.front,
       requests,
@@ -1314,7 +1329,18 @@ export function startHlsJs({
     // window keeps the last answer.
     if (link !== null) lastLink = link;
     else if (phase === 'on') link = lastLink;
-    if (stretchList.length > 0) {
+    if (stretchList.length > 0 && gear) {
+      // The gear's answer: R at r* against hls.js's depth, the front's need R at the next stretch's start, and the
+      // gear's own rung for the front (decision 7).
+      driver.refresh();
+      const g = driver.bankAnswer();
+      result = g && {
+        ceiling: g.rungId,
+        needed: g.needed,
+        frontNeed: g.frontNeedS,
+        curve: [{ r: g.requiredS }],
+      };
+    } else if (stretchList.length > 0) {
       result = chooseCurve({
         stretches: stretchList,
         filmAhead: filmAheadNow(),
@@ -1327,7 +1353,9 @@ export function startHlsJs({
     }
     if (result === null) return;
     answer = result;
-    quietSteps = result.needed ? 0 : quietSteps + 1;
+    // The gear's need has its own hysteresis (12 quiet steps): not needed means off now.
+    quietSteps = result.needed ? 0 : gear ? QUIET_STEPS : quietSteps + 1;
+    if (gear) return; // the gear's rung is the front's; no ceiling caps Auto
     // The ceiling caps Auto from this step on (a fall is obeyed now, a lift starts the gate again).
     const index = result.ceiling === null ? -1 : bankLevelOfRung(result.ceiling);
     setCurveCeiling(index < 0 ? null : index);
@@ -1364,14 +1392,16 @@ export function startHlsJs({
 
   // The need handed to the front: the front need, plus the fill margin when the front fetches at the highest
   // banked rung of the episode; 0 stays 0 (the off decision, a gap, a lapsed look-ahead).
+  // The fill margin is retired under the gear (decision 7).
   const frontNeedFor = (rung, need) =>
-    need > 0 && rung === episode.rungIds.at(-1) ? need + fillMarginS : need;
+    need > 0 && !gear && rung === episode.rungIds.at(-1) ? need + fillMarginS : need;
 
   // Decision 7: a fall applies at the next fetch, a rise at most once a minute (each change costs a boundary copy).
   const steerFront = () => {
+    if (episode === null || phase !== 'on') return;
     const { requests, rungIds } = episode;
     // Stryker disable next-line OptionalChaining: steerFront runs only in the on phase, which turnOn enters with an answer and which closing the episode (the only thing that clears it) ends
-    const target = frontRungOf(answer?.ceiling ?? null);
+    const target = frontRungOf(gear ? rungOfLevelIndex(driver.level()) : (answer?.ceiling ?? null));
     const current = requests.chosenRung();
     if (target === current) return;
     if (rungIds.indexOf(target) > rungIds.indexOf(current)) {
@@ -1457,7 +1487,7 @@ export function startHlsJs({
     if (phase === 'armed') {
       if (!ahead)
         closeEpisode(); // no stretch left, or the look-ahead has lapsed
-      else if (answer?.needed && !gear && readyToTurnOn()) turnOn(); // under the gear the bank stays off (G4b)
+      else if (answer?.needed && readyToTurnOn()) turnOn();
     } else if (phase === 'on') {
       if (stretchList === null) {
         // The look-ahead lapses: the front finishes the fetch in flight (answering whoever waits on it) and starts
@@ -1582,6 +1612,10 @@ export function startHlsJs({
       if (destroyed || !bank) return;
       bank = null;
       pending = null;
+      if (gear) {
+        driver.onBankRelease(); // the gear's level and cap, never -1
+        return;
+      }
       hls.loadLevel = -1;
       floorSet = null; // written again whatever it was
       applied = null;

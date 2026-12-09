@@ -6,17 +6,22 @@
 // before a media-error recovery. Never inside a write of its own (a write fires LEVEL_SWITCHING at once), and never
 // while the bank is on (G4b). The engine wires the events; this holds the state. Pure of the DOM: `video` is read for
 // the playhead and the duration only. The safety net (decision 8, G4a2) is here too: its entry and exit, Now's branches
-// when the estimate cannot speak, and the abandon of a fragment too slow for the film in hand.
+// when the estimate cannot speak, and the abandon of a fragment too slow for the film in hand. With the bank on (G4b,
+// decision 7) the gear writes neither level nor cap: the rung it chooses goes to the front (`bankRung`), the bank's
+// need is worked out here (`bankAnswer`), and the release writes the gear's level (`onBankRelease`).
 import { champagneBase } from './champagne.js';
 import {
   capLadder,
   depthPlan,
   evaluateRung,
   floorUpperIndex,
+  frontNeedS,
   hlsDepthS,
   horizonOf,
+  neededStep,
   pickWithBand,
   pickWithCut,
+  requiredCurve,
   simulate,
   supplyAhead,
   trainState,
@@ -57,6 +62,10 @@ const UNKNOWN_FILM_LEFT_S = 1e9;
  * from now; empty with none). `abandon(frag)` gives up the fragment in flight (the engine marks its attempt, aborts it
  * and tells hls.js, which asks again at the level written); `markAbandon(frag)` marks its attempt as abandoned alone,
  * for the abort hls.js makes itself when the playlist of the level written arrives.
+ * The bank (G4b): `bankOn()` says whether it is on; while it is, `bankRung(level)` is told each rung the gear chooses
+ * (the engine steers the front to it); the safety net's abandon does nothing while it is on.
+ * `bankSOf(index)` is the bank's capacity in film seconds at level `index` (null where the bank keeps none) and
+ * `leadS()` the time before the bank can cover hls.js's buffer: they make the search's depth bank-aware.
  */
 export function createGearDriver({
   hls,
@@ -68,6 +77,10 @@ export function createGearDriver({
   stretches,
   abandon = () => {},
   markAbandon = () => {},
+  bankOn = () => false,
+  bankRung = () => {},
+  bankSOf = () => null,
+  leadS = () => 0,
 }) {
   const { supply } = memory;
   const originalDepthS = hls.config.maxMaxBufferLength;
@@ -89,6 +102,8 @@ export function createGearDriver({
   let lastPlan = null; // the last plan that stood: { atMs, under45AtS, slackS }; null from a start, seek or reconnect
   let safetyDrops = 0; // entries into the net from a planned state
   let forcedSafety = 0; // of them, those the plan's own path predicted
+  let lastFrontNeedS = 0; // the bank's front need at the last `bankAnswer`, for the next search's depth
+  let needed = { needed: false, quietSteps: 0 }; // the bank's need with its hysteresis (decision 7), one step each answer
 
   const idOf = (index) => rungForLevel(renditions, hls.levels[index]) ?? `level-${index}`;
 
@@ -106,8 +121,14 @@ export function createGearDriver({
       deltaS: details?.averagetargetduration || details?.targetduration || DEFAULT_FRAGMENT_S,
       rateKbps: Math.max(stated, measured),
       depthS: hlsDepthS(hls.config, level.maxBitrate || level.bitrate),
-      bankS: null,
+      bankS: bankSOf(index), // the bank's capacity in film seconds at a banked rung (null above 480p, or off the bank)
     };
+  };
+
+  // A rung's measured cost: the bytes and film seconds fetched at it, from hls.js's own landings and the front's.
+  const addCost = (index, bytes, filmS) => {
+    const cost = costs.get(index) ?? { bytes: 0, filmS: 0 };
+    costs.set(index, { bytes: cost.bytes + bytes, filmS: cost.filmS + filmS });
   };
 
   const filmLeftNow = () =>
@@ -134,6 +155,12 @@ export function createGearDriver({
   // between a bounce and that tick.
   const write = (level) => {
     desired = level;
+    if (bankOn()) {
+      // The bank's manual level is `holdBankLevelAt`'s: the gear acts through the front's rung alone.
+      pendingWrite = false;
+      bankRung(level);
+      return;
+    }
     if (busy) {
       pendingWrite = true;
       return;
@@ -171,7 +198,15 @@ export function createGearDriver({
       const view = index === gearIndex ? read : supply.at(rung);
       return {
         rung,
-        depth: depthPlan(rung),
+        // A banked rung with a stretch in view: hls.js's depth until the bank can cover its buffer (L), then the larger of
+        // that and the front need, at most the bank's (decision 4). The front need is the last step's (`bankAnswer`
+        // works it out from the plan this search makes: using this step's would be a loop). With no stretch in view the
+        // depth plan ignores it.
+        depth: depthPlan(rung, {
+          stretchInView: list.length > 0,
+          leadS: list.length > 0 ? leadS() : 0,
+          frontNeedS: lastFrontNeedS,
+        }),
         estimate: view.estimate,
         supply: supplyAhead({
           estimate: view.estimate,
@@ -187,6 +222,9 @@ export function createGearDriver({
     });
     const ladder = train.capped ? capLadder(all, champagneBase(levels)) : all;
     const common = { hS: filmAheadS(), kS, filmLeftS, horizonS };
+    // No stretch in view: the engine does not ask `bankAnswer` for a front need, so the last one is cleared here, else the
+    // first search after a stretch comes back would plan on it.
+    if (list.length === 0) lastFrontNeedS = 0;
     const depthCut = hls.config.maxMaxBufferLength < originalDepthS;
     const indexOfId = (rung) => ladder.findIndex((entry) => entry.rung.id === rung.id);
     // The plan now playing, for the band: the pair in force (a top rung has no upper rung).
@@ -255,7 +293,7 @@ export function createGearDriver({
     if (pick === null) return;
     // A level not written is not played: the mix moves on only with the write (else a run would count film fetched at
     // another rung).
-    if (heldOnly && !hls.levels[pick.level].details) return;
+    if (heldOnly && !bankOn() && !hls.levels[pick.level].details) return;
     if (pick.state) mix = pick.state;
     write(pick.level);
   };
@@ -290,6 +328,8 @@ export function createGearDriver({
   // under that one whose playlist hls.js holds (after the abort `doTickIdle` would wait on an unloaded playlist on the
   // same bad link); with none held only the level is written, and hls.js's own load of that playlist aborts the fragment.
   const abandonIfSlow = () => {
+    // With the bank on there is no abandon yet (it follows in its own change): the front's fetch is not the driver's.
+    if (bankOn()) return;
     const frag = flying;
     const start = frag?.stats?.loading?.start;
     if (!frag || !(start > 0)) return;
@@ -344,8 +384,9 @@ export function createGearDriver({
     }
     lastStepAt = t;
     search();
-    if (flying === null) decide();
-    else abandonIfSlow();
+    // The bank's rung is steered whatever is in flight: nothing is written to hls.js.
+    if (flying === null || bankOn()) decide();
+    if (flying !== null) abandonIfSlow();
   };
 
   return {
@@ -367,11 +408,7 @@ export function createGearDriver({
     /** A main fragment has loaded: its film counts for the run and its cost for the rung, then the next rung is written. */
     onFragLoaded(frag) {
       flying = null;
-      const cost = costs.get(frag.level) ?? { bytes: 0, filmS: 0 };
-      costs.set(frag.level, {
-        bytes: cost.bytes + (frag.stats?.loaded ?? 0),
-        filmS: cost.filmS + frag.duration,
-      });
+      addCost(frag.level, frag.stats?.loaded ?? 0, frag.duration);
       mix = fragmentLanded(mix, frag.duration);
       watchNet();
       // No timeupdate comes while the video waits or is paused, so a landing after 5 s searches too.
@@ -400,6 +437,74 @@ export function createGearDriver({
       plan = null; // the plan before the break is not the one the film in hand now was fetched on
     },
 
+    /**
+     * The bank's front has fetched `filmS` of film in order (the mix counts the front's film while the bank is on, not
+     * hls.js's answers): the run advances and the rung for the next fetch goes to the front.
+     */
+    onBankFetched(filmS, rungId, bytes) {
+      const index = hls.levels.findIndex((_, i) => idOf(i) === rungId);
+      if (index >= 0) addCost(index, bytes, filmS); // the rung's measured cost, whichever rung the mix is on
+      // A run never counts film fetched at another rung (the front is locked from rising for a minute).
+      if (rungId === idOf(desired ?? 0)) mix = fragmentLanded(mix, filmS);
+      watchNet();
+      // As after hls.js's own landing: a landing after 5 s searches too.
+      if (due()) step();
+      else decide();
+    },
+
+    /** The bank's curve step: the gear's own step first when it is due, so a paused or stalled video's need is current. */
+    refresh() {
+      step(); // which does nothing more than the timeupdate's when it is not due
+    },
+
+    /**
+     * The bank has turned off and hls.js is on its own level again: the gear's level and cap are written, never -1
+     * (the plan's rung, else the one it last chose), when hls.js holds that level's playlist.
+     */
+    onBankRelease() {
+      const pick = choose();
+      const level = pick?.level ?? desired ?? 0;
+      // A level whose playlist hls.js does not hold is not written now (its load would abort hls.js's fragment in
+      // flight): the bank's manual level stands and the next landing writes it, as after a seek.
+      if (!hls.levels[level].details) return;
+      if (pick?.state) mix = pick.state;
+      write(level);
+    },
+
+    /** A new bank episode starts: the need's hysteresis starts clean. */
+    resetNeeded() {
+      needed = { needed: false, quietSteps: 0 };
+      lastFrontNeedS = 0;
+    },
+
+    /**
+     * The bank's answer for this step (decision 7), `{ needed, requiredS, frontNeedS, rungId }`, or null while the
+     * estimate is unusable (the step counts for nothing): R at r* over the view against hls.js's depth at the plan's
+     * rung (a pair's the smaller), the front's need R at the next stretch's start, and the rung the gear plays now.
+     * Call it once a step: the hysteresis counts its calls.
+     */
+    bankAnswer() {
+      if (!plan) return null;
+      const { found, ladder, common } = plan;
+      const curve = requiredCurve({
+        plan: found.plan,
+        ladder,
+        filmLeftS: common.filmLeftS,
+        horizonS: common.horizonS,
+      });
+      const { a, b } = found.plan;
+      // hls.js's own depth at the plan's rung (a pair's the smaller), not the bank-aware one the search plans with.
+      const depthS = Math.min(ladder[a].rung.depthS, ladder[b ?? a].rung.depthS);
+      needed = neededStep({ requiredS: curve.maxS, depthS, previous: needed });
+      lastFrontNeedS = frontNeedS({ curve, stretches: stretches() });
+      return {
+        needed: needed.needed,
+        requiredS: curve.maxS,
+        frontNeedS: lastFrontNeedS,
+        rungId: idOf(desired ?? Math.max(0, hls.loadLevel)),
+      };
+    },
+
     /** Before `recoverMediaError` reloads from the playhead: the rung it loads at is the gear's. */
     beforeRecover() {
       decide();
@@ -407,6 +512,9 @@ export function createGearDriver({
 
     /** Every timeupdate: the depth is watched, and each 5 s the search runs and a write follows. */
     step,
+
+    /** The level the gear last chose (the front's rung while the bank is on). */
+    level: () => desired,
 
     /** What the gear last chose, for the chart and the tests: the plan's pair and share, K and the level written. */
     snapshot() {

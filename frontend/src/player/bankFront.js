@@ -48,8 +48,8 @@ function parsePlaylist(text, playlistUrl) {
 /**
  * `rungs` are `{ id, height, kbps, playlistUrl }`; the front uses those up to 480p. `bank` is a segment bank.
  * `onThroughput(kbps)` follows each completed fetch; `onStopped()` a 410, `onSessionLost()` a 404.
- * `onFetched({ rung, rate, film, w, d })`, optional, follows each completed in-order fetch with the window's own
- * entry (`rate` the rung's kbit/s).
+ * `onFetched({ rung, rate, film, w, d, bytes })`, optional, follows each completed in-order fetch with the window's own
+ * entry (`rate` the rung's kbit/s) and the bytes fetched.
  * `onAttempt(report)`, optional, hears every network attempt at a segment (a boundary copy and an out-of-order fetch
  * included; a playlist is not film), once, as it ends, in the shape of `attemptLoader.js`
  * (gearing-plan.md, decision 2): `{ startMs, endMs, waitS, transferS, bytes, cause, generation }`, the wait to the
@@ -468,7 +468,14 @@ export function createBankFront({
     if (entries.at(-1)?.rung !== rung) entries.length = 0;
     const film = segment.end - segment.start;
     entries.push({ rung, film, w: wall - d, d });
-    onFetched?.({ rung, rate: byId.get(rung)?.kbps, film, w: wall - d, d });
+    onFetched?.({
+      rung,
+      rate: byId.get(rung)?.kbps,
+      film,
+      w: wall - d,
+      d,
+      bytes: res.bytes.byteLength,
+    });
     let held = 0;
     let oldest = entries.length;
     while (oldest > 0 && held < WINDOW_S) {

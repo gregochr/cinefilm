@@ -11,6 +11,7 @@ import {
   pairDepth,
   pairInputs,
   simulate,
+  TIME_EPS_S,
 } from './gear.js';
 
 /** A b-run is this many seconds of film, no more and no less (decision 6). */
@@ -225,7 +226,7 @@ export function evaluateMix({
   const endS = endReserveS({ depthS: depth.at(0), horizonS, filmLeftS });
   const points = tagged.map((pt) => {
     const wS = pairW ?? fragmentWallS(pt.entry.estimate, pt.entry.rung);
-    const keepS = keepAt({ mS: path.at(pt.tS), wS, kS, filmLeftS, tS: pt.tS });
+    const keepS = keepAt({ mS: path.at(pt.tS + TIME_EPS_S), wS, kS, filmLeftS, tS: pt.tS });
     const needS = pt.final && !floor ? Math.max(keepS, endS) : keepS;
     return { tS: pt.tS, pS: pt.pS, keepS, needS, ok: pt.pS + EPS >= needS };
   });

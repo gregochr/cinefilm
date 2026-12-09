@@ -1199,3 +1199,30 @@ describe('evaluateMix', () => {
     });
   });
 });
+
+describe('evaluateMix, at a landing time that two paths reach with a rounding error between them', () => {
+  // The lowest rung (0.3 s fragments, 0.9 s each at 100 kbit/s) lands at 0.9 × 12 and the upper rung's second fragment
+  // (0.9 s of film, 5.4 s each) lands at 10.8: the same instant, the two sums a rounding error apart. The upper rung's
+  // test point reads the lowest path at its own time plus `TIME_EPS_S`, so the lowest rung's landing at 10.8 counts,
+  // as in `evaluateRung`.
+  const low = rungOf('240p', 300, 0.3);
+  const high = rungOf('480p', 600, 0.9);
+  const link = { waitS: 0, kbps: 100 };
+  const entries = [low, high].map((rung) => entryOf(rung, FLAT(100), link));
+
+  it('reads the lowest path through that landing: the keep at 10.8 s is 7.1, not the 7.7 of the step before it', () => {
+    const result = evaluateMix({
+      a: entries[0],
+      b: entries[1],
+      bFilmS: 3,
+      lowest: entries[0],
+      hS: 20,
+      kS: 45,
+      filmLeftS: 1e5,
+      horizonS: 12,
+    });
+    const point = result.points.find((pt) => Math.abs(pt.tS - 10.8) < 1e-6);
+
+    expect(point.keepS).toBeCloseTo(7.1, 6);
+  });
+});
