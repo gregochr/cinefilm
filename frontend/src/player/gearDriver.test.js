@@ -894,7 +894,7 @@ describe('the depth hls.js lowers', () => {
     train.driver.step();
     expect(train.hls.loadLevel).toBe(TOP);
 
-    // At 100 s: E' = 70 under K' 90: nothing is usable. The safety net is G4a2's; the rung stands.
+    // At 100 s: E' = 70 under K' 90: nothing is usable, so Now's branches choose (G4a2): Now fills 480p at 1.5 times.
     const dry = world({ onTrain: true, first: TOP });
     cut(dry, 100);
     dry.feed(20000);
@@ -941,6 +941,11 @@ describe('the film’s own numbers', () => {
       floorTest: false,
       kS: 90,
       phase: 'a',
+      safety: false,
+      safetyDrops: 0,
+      forcedSafety: 0,
+      under45AtS: null,
+      slackS: null,
       depthCut: false,
     });
 

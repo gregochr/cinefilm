@@ -5,20 +5,36 @@
 // loaded (before `doTickIdle` sizes the depth from the level), at a step with no fragment in flight, on a seek and
 // before a media-error recovery. Never inside a write of its own (a write fires LEVEL_SWITCHING at once), and never
 // while the bank is on (G4b). The engine wires the events; this holds the state. Pure of the DOM: `video` is read for
-// the playhead and the duration only.
+// the playhead and the duration only. The safety net (decision 8, G4a2) is here too: its entry and exit, Now's branches
+// when the estimate cannot speak, and the abandon of a fragment too slow for the film in hand.
 import { champagneBase } from './champagne.js';
 import {
   capLadder,
   depthPlan,
   evaluateRung,
+  floorUpperIndex,
   hlsDepthS,
   horizonOf,
   pickWithBand,
   pickWithCut,
+  simulate,
   supplyAhead,
   trainState,
 } from './gear.js';
 import { fragmentLanded, initialMix, mixFeasibility, nextRung } from './gearMix.js';
+import {
+  SAFETY_EXIT_S,
+  SAFETY_S,
+  abandonPays,
+  abandonRemainingS,
+  abandonTarget,
+  OWN_RATE_FLOOR_KBPS,
+  OWN_RATE_MIN_S,
+  forcedEntry,
+  nowBranch,
+  slowForAbandon,
+  under45At,
+} from './gearSafety.js';
 import { rungForLevel } from './ladder.js';
 
 /** The search runs, and the depth is watched, this often while playing (decision 5), in ms. */
@@ -38,9 +54,21 @@ const UNKNOWN_FILM_LEFT_S = 1e9;
  * `hls` is the hls.js instance (its `levels`, `config`, `loadLevel`, `manualLevel` and `autoLevelCapping`), `video` the
  * element, `memory` the playback's (`gearMemory.js`), `clock` the engine's clock in ms, `renditions` the session's,
  * `filmAheadS()` the film in hand h and `stretches()` the merged look-ahead stretches `[{ start, end, need }]` (seconds
- * from now; empty with none).
+ * from now; empty with none). `abandon(frag)` gives up the fragment in flight (the engine marks its attempt, aborts it
+ * and tells hls.js, which asks again at the level written); `markAbandon(frag)` marks its attempt as abandoned alone,
+ * for the abort hls.js makes itself when the playlist of the level written arrives.
  */
-export function createGearDriver({ hls, video, memory, clock, renditions, filmAheadS, stretches }) {
+export function createGearDriver({
+  hls,
+  video,
+  memory,
+  clock,
+  renditions,
+  filmAheadS,
+  stretches,
+  abandon = () => {},
+  markAbandon = () => {},
+}) {
   const { supply } = memory;
   const originalDepthS = hls.config.maxMaxBufferLength;
   let depthSeen = originalDepthS; // `maxMaxBufferLength` as last seen
@@ -53,6 +81,12 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
   let flying = null; // the main fragment in flight (FRAG_LOADING until it loads, aborts or fails)
   let busy = false; // inside a write of ours (which fires LEVEL_SWITCHING at once): nothing nested writes
   let pendingWrite = false; // a write that was refused, tried again at the next step
+  let capped = false; // the train cap stands (a stretch list was handed in, or the place answer)
+  let inNet = false; // the safety net: entered under SAFETY_S of film in hand, left at SAFETY_EXIT_S with a feasible plan
+  let planned = false; // a plan has stood with the film in hand back at SAFETY_EXIT_S since a start, a seek or a reconnect
+  let lastPlan = null; // the last plan that stood: { atMs, under45AtS, slackS }; null from a start, seek or reconnect
+  let safetyDrops = 0; // entries into the net from a planned state
+  let forcedSafety = 0; // of them, those the plan's own path predicted
 
   const idOf = (index) => rungForLevel(renditions, hls.levels[index]) ?? `level-${index}`;
 
@@ -122,6 +156,7 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
     const train = trainState(memory.train, { stretches: list, onTrain: memory.onTrain });
     memory.train = { fromList: train.fromList };
     supply.setTrain(train.capped);
+    capped = train.capped;
     if (!read.usable) {
       plan = null;
       return;
@@ -161,13 +196,37 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
       found = pickWithCut({ ladder, depthCut, ...common });
     }
     plan = { found, ladder, common };
+    // What the net reads at its next entry: where the lowest rung's own path first crosses SAFETY_S, and the slack a
+    // planned rung may sit under it (one fragment's wall time, a pair's the larger of its two).
+    const lowSim = simulate({ ...ladder[0], hS: common.hS, filmLeftS, horizonS });
+    lastPlan = {
+      atMs: clock(),
+      under45AtS: under45At({ sim: lowSim, hS: common.hS, horizonS }),
+      slackS: found.plan.evaluation.wS,
+    };
   };
 
-  // The rung for the next fragment, from the plan and the film in hand now, and its write. `heldOnly` writes only a level
-  // whose playlist hls.js holds (after a seek: a level written with none loaded aborts the fragment in flight when its
-  // playlist arrives, `stream-controller.ts:644-652`); otherwise the landing writes it.
-  const decide = (heldOnly = false) => {
-    if (!plan || plan.found.safetyNet) return; // the safety net is G4a2's: the rung stands
+  // Now's branches (decision 8) on Now's film gain at each level: the net's own choice, for when the plan cannot make it.
+  const nowGains = () => hls.levels.map((_, index) => supply.at(rungOf(index)).now?.gamma ?? 0);
+  const branchLevel = () =>
+    nowBranch({
+      gains: nowGains(),
+      floorUpper: floorUpperIndex(hls.levels.map((_, index) => ({ rung: { id: idOf(index) } }))),
+      candidates: capped ? champagneBase(hls.levels) + 1 : hls.levels.length,
+    });
+
+  // What the gear would write now, `{ level, state }` (`state` the mix after it, null for the net's own choice), or null
+  // when the rung stands. The plan chooses, through the mix. With the estimate unusable the gear holds its rung unless
+  // Now's in-flight reading cannot fill it or the net is in force, when Now's branches choose; they choose too when the
+  // search found no rung at all (the depth cut with nothing usable).
+  const choose = () => {
+    if (!plan) {
+      if (!hls.levels?.length) return null;
+      const held = desired ?? Math.max(0, hls.loadLevel);
+      if (supply.at(rungOf(held)).now === null) return null;
+      return inNet || nowGains()[held] < 1 ? { level: branchLevel(), state: null } : null;
+    }
+    if (plan.found.safetyNet) return { level: branchLevel(), state: null };
     const { found, ladder } = plan;
     const { a, b, f, floorTest } = found.plan;
     const common = { ...plan.common, hS: filmAheadS(), filmLeftS: filmLeftNow() };
@@ -183,11 +242,89 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
       feasibleFor: mixFeasibility({ entryOf, lowest: ladder[0], ...common }),
     });
     const level = ladder.findIndex((entry) => entry.rung.id === answer.rung.id);
+    return { level, state: answer.state };
+  };
+
+  // The rung for the next fragment, from the plan and the film in hand now, and its write. `heldOnly` writes only a level
+  // whose playlist hls.js holds (after a seek: a level written with none loaded aborts the fragment in flight when its
+  // playlist arrives, `stream-controller.ts:644-652`); otherwise the landing writes it.
+  const decide = (heldOnly = false) => {
+    const pick = choose();
+    if (pick === null) return;
     // A level not written is not played: the mix moves on only with the write (else a run would count film fetched at
     // another rung).
-    if (heldOnly && !hls.levels[level].details) return;
-    mix = answer.state;
-    write(level);
+    if (heldOnly && !hls.levels[pick.level].details) return;
+    if (pick.state) mix = pick.state;
+    write(pick.level);
+  };
+
+  // The net's entry and exit (decision 8), from the film in hand and the last search. Never in the last SAFETY_S of the
+  // film. An entry is counted only from a planned state, and is forced when the last plan's own path predicted it.
+  const watchNet = () => {
+    const hS = filmAheadS();
+    if (filmLeftNow() <= SAFETY_S) {
+      inNet = false;
+      return;
+    }
+    if (!inNet && hS < SAFETY_S) {
+      inNet = true;
+      if (planned) {
+        safetyDrops += 1;
+        const sinceS = (clock() - lastPlan?.atMs) / 1000;
+        if (lastPlan && forcedEntry({ sinceS, ...lastPlan })) forcedSafety += 1;
+      }
+    } else if (hS >= SAFETY_EXIT_S && plan) {
+      if (!inNet) planned = true;
+      // Left once the estimate is usable and the search found a rung, feasible or not (decision 8).
+      else if (!plan.found.safetyNet) {
+        inNet = false;
+        planned = true;
+      }
+    }
+  };
+
+  // The abandon (decision 8): a fragment in flight for 4 s or more, above the rung the net or the plan would choose now,
+  // is given up when its expected remaining time exceeds the film in hand less 20 s. It goes to the highest rung at or
+  // under that one whose playlist hls.js holds (after the abort `doTickIdle` would wait on an unloaded playlist on the
+  // same bad link); with none held only the level is written, and hls.js's own load of that playlist aborts the fragment.
+  const abandonIfSlow = () => {
+    const frag = flying;
+    const start = frag?.stats?.loading?.start;
+    if (!frag || !(start > 0)) return;
+    const { stats } = frag;
+    if (stats.loaded > 0 && stats.loaded === stats.total) return; // whole: hls.js's own guard, `abr-controller.ts:265-268`
+    const ageS = (clock() - start) / 1000;
+    const rung = rungOf(frag.level);
+    const totalKbit =
+      stats.total > 0 ? (stats.total * 8) / 1000 : (frag.duration || rung.deltaS) * rung.rateKbps;
+    const reading = supply.abandonReading();
+    const firstMs = stats.loading.first;
+    if (firstMs > 0 && clock() - firstMs >= OWN_RATE_MIN_S * 1000) {
+      // kbit/s since its first byte, floored: with nothing loaded the transfer is a trickle, not unmeasured
+      const ownKbps = ((stats.loaded ?? 0) * 8) / (clock() - firstMs);
+      reading.ownKbps = Math.max(ownKbps, OWN_RATE_FLOOR_KBPS);
+    }
+    const remainingS = abandonRemainingS({
+      ageS,
+      begun: stats.loading.first > 0,
+      reading,
+      leftKbit: totalKbit - ((stats.loaded ?? 0) * 8) / 1000,
+    });
+    if (!slowForAbandon({ ageS, remainingS, hS: filmAheadS() })) return;
+    const pick = choose();
+    if (pick === null || pick.level >= frag.level) return;
+    const held = (index) => Boolean(hls.levels[index].details);
+    const target = abandonTarget({ safety: pick.level, held });
+    const toRung = rungOf(target < 0 ? pick.level : target);
+    if (!abandonPays({ remainingS, reading, targetKbit: toRung.deltaS * toRung.rateKbps })) return;
+    if (target < 0) {
+      markAbandon(frag); // hls.js aborts the fragment itself when the playlist arrives: that abort is the abandon's
+      write(pick.level);
+      return;
+    }
+    write(target); // the mix is not moved: the landing after it decides again, from the state it has
+    flying = null;
+    abandon(frag);
   };
 
   const due = () => lastStepAt === null || clock() - lastStepAt >= GEAR_STEP_MS;
@@ -195,13 +332,16 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
   const step = () => {
     const t = clock();
     watchDepth(t);
+    watchNet(); // before the search, which replaces the plan an entry is judged on
     if (!due()) {
       if (pendingWrite && flying === null) decide();
+      else if (flying !== null) abandonIfSlow();
       return;
     }
     lastStepAt = t;
     search();
     if (flying === null) decide();
+    else abandonIfSlow();
   };
 
   return {
@@ -229,6 +369,7 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
         filmS: cost.filmS + frag.duration,
       });
       mix = fragmentLanded(mix, frag.duration);
+      watchNet();
       // No timeupdate comes while the video waits or is paused, so a landing after 5 s searches too.
       if (due()) step();
       else decide();
@@ -240,10 +381,19 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
      * FRAG_LOADING or landing, and only a level whose playlist is held is written now.
      */
     onSeeking() {
+      planned = false; // the film in hand is the seek's, not the plan's
+      lastPlan = null;
       watchDepth(clock());
       lastStepAt = clock();
       search();
       decide(true);
+    },
+
+    /** The loading restarts after a fatal network error (the reconnect): the film in hand is no longer the plan's. */
+    onRestart() {
+      planned = false;
+      lastPlan = null;
+      plan = null; // the plan before the break is not the one the film in hand now was fetched on
     },
 
     /** Before `recoverMediaError` reloads from the playhead: the rung it loads at is the gear's. */
@@ -265,6 +415,11 @@ export function createGearDriver({ hls, video, memory, clock, renditions, filmAh
         floorTest: Boolean(chosen?.floorTest),
         kS: supply.keepS(),
         phase: mix.phase,
+        safety: inNet,
+        safetyDrops,
+        forcedSafety,
+        under45AtS: lastPlan?.under45AtS ?? null,
+        slackS: lastPlan?.slackS ?? null,
         depthCut: hls.config.maxMaxBufferLength < originalDepthS,
       };
     },

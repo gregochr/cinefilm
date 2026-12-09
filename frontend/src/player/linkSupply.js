@@ -80,6 +80,12 @@ export const windowReadings = (items) => ({
 
 const activeS = (items) => items.reduce((sum, it) => sum + it.waitS + it.transferS, 0);
 
+// B̂, the estimate's own rate: the more cautious of Long and Mid, null with no attempts.
+function cautiousKbps(items) {
+  const readings = [LONG_S, MID_S].map((s) => reading(newestWithin(items, s))).filter(Boolean);
+  return readings.length === 0 ? null : Math.min(...readings.map((r) => r.kbps));
+}
+
 /**
  * `now()` is the clock in ms (the clock the attempts are stamped with); `generation()` the network generation
  * (`networkGeneration`), which empties the windows when it moves; `inFlight()` the attempts in flight,
@@ -95,6 +101,7 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
   let slump = null; // { startedMs, threshold, rung }
   let slumps = []; // ended: { startedMs, endedMs }
   let train = false;
+  let previousKbps = 0; // B̂ of the network generation before this one (the abandon's last resort)
 
   const endSlump = (fromSeq, endedMs) => {
     slumps.push({ startedMs: slump.startedMs, endedMs });
@@ -110,6 +117,7 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
     const g = generation();
     if (g !== seenGeneration) {
       seenGeneration = g;
+      previousKbps = cautiousKbps(attempts) ?? previousKbps;
       // The link changed: a slump ends at the change and the windows go; the slump memory, K and the train flag are
       // the journey's.
       if (slump !== null) endSlump(seq, now());
@@ -226,7 +234,29 @@ export function createLinkSupply({ now, generation = () => 0, inFlight = () => [
       slumps = [];
       stretches = [];
       train = false;
+      previousKbps = 0;
       seenGeneration = generation();
+    },
+
+    /**
+     * What the abandon judges a fragment in flight on (decision 8), with no attempt in flight counted (the one judged is
+     * not evidence yet): Now's cautious wait and rate (`nowWaitS` null when Now holds no attempt), the estimate's rate
+     * `kbps` (0 with none) and the previous network generation's, `previousKbps` (0 with none).
+     */
+    abandonReading() {
+      sync();
+      const nowLink = reading(
+        newestWithin(
+          attempts.filter((a) => a.seq >= nowFromSeq),
+          NOW_S,
+        ),
+      );
+      return {
+        nowWaitS: nowLink?.waitS ?? null,
+        nowKbps: nowLink?.kbps ?? 0,
+        kbps: cautiousKbps(attempts) ?? 0,
+        previousKbps,
+      };
     },
 
     /** The longest slump, in seconds, of the last 30 minutes (one under way counts by its age). */

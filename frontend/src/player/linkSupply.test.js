@@ -712,6 +712,82 @@ describe('reset', () => {
   });
 });
 
+describe("the abandon's reading", () => {
+  it("is Now's cautious wait and rate and the estimate's rate", () => {
+    const { supply, run } = setup();
+    run(10, { waitS: 2, transferS: 2, kbps: 3000 });
+
+    const reading = supply.abandonReading();
+
+    expect(reading.nowWaitS).toBeCloseTo(2 * WAIT_CAUTION, 6);
+    expect(reading.nowKbps).toBeCloseTo(3000 * RATE_CAUTION, 0);
+    expect(reading.kbps).toBeCloseTo(3000 * RATE_CAUTION, 0);
+    expect(reading.previousKbps).toBe(0);
+  });
+
+  it('leaves out the attempts in flight, which the estimate counts once they are 4 s old', () => {
+    const { supply, state, run } = setup();
+    run(10, { waitS: 2, transferS: 2, kbps: 3000 });
+    const before = supply.abandonReading();
+    // A silent attempt 20 s old: in `at` it is Now's, in the abandon's reading it is the attempt judged.
+    state.inFlight = [{ startMs: state.t - 20000, firstMs: 0, bytes: 0, generation: 0 }];
+
+    expect(supply.at(RUNG).now.waitS).toBeGreaterThan(before.nowWaitS);
+    expect(supply.abandonReading()).toEqual(before);
+  });
+
+  it('reads Now from the last 30 s of active time and the estimate from the more cautious of Long and Mid', () => {
+    const { supply, run } = setup();
+    run(20, { waitS: 0, transferS: 5, kbps: 3000 }); // 100 s at 3,000
+    run(40, { waitS: 0, transferS: 5, kbps: 600 }); // 200 s at 600: Mid (180 s) is all of it
+
+    const reading = supply.abandonReading();
+
+    expect(reading.nowKbps).toBeCloseTo(600 * RATE_CAUTION, 0);
+    expect(reading.kbps).toBeCloseTo(600 * RATE_CAUTION, 0); // Mid, under Long's mixed mean
+  });
+
+  it("restarts Now at the fragment that ends a slump: the dead seconds are not Now's", () => {
+    const { supply, run, add } = setup();
+    run(10, { waitS: 1, transferS: 2, kbps: 3000 });
+    for (let i = 0; i < 3; i += 1) add({ waitS: 10, transferS: 0, kbps: 0, cause: 'timeout' });
+    expect(supply.read(RUNG).slump).not.toBeNull(); // Now is the dead 30 s
+    expect(supply.abandonReading().nowWaitS).toBeCloseTo(10 * WAIT_CAUTION, 6);
+
+    add({ waitS: 1, transferS: 2, kbps: 3000 }); // a fragment at the threshold or above ends it
+
+    expect(supply.abandonReading().nowWaitS).toBeCloseTo(1 * WAIT_CAUTION, 6);
+  });
+
+  it("keeps the previous network generation's rate, and empties Now and the estimate", () => {
+    const { supply, state, run } = setup();
+    run(10, { waitS: 2, transferS: 2, kbps: 3000 });
+
+    state.generation = 1;
+    const reading = supply.abandonReading();
+
+    expect(reading.previousKbps).toBeCloseTo(3000 * RATE_CAUTION, 0);
+    expect(reading).toMatchObject({ nowWaitS: null, nowKbps: 0, kbps: 0 });
+  });
+
+  it("is replaced by the next generation's, kept through one with no attempts, and forgotten by a reset", () => {
+    const { supply, state, run } = setup();
+    run(10, { kbps: 3000 });
+    state.generation = 1;
+    supply.abandonReading();
+
+    state.generation = 2; // no attempt on generation 1
+    expect(supply.abandonReading().previousKbps).toBeCloseTo(3000 * RATE_CAUTION, 0);
+
+    run(10, { kbps: 1000 });
+    state.generation = 3;
+    expect(supply.abandonReading().previousKbps).toBeCloseTo(1000 * RATE_CAUTION, 0);
+
+    supply.reset();
+    expect(supply.abandonReading().previousKbps).toBe(0);
+  });
+});
+
 describe('windowReadings', () => {
   const attempt = (waitS, kbps) => ({ waitS, transferS: 10, bytes: (kbps * 1000 * 10) / 8 });
 
