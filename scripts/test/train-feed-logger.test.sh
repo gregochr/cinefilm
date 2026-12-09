@@ -1502,9 +1502,10 @@ check("read_received_bytes: no netstat keeps the interface", ("en0", None),
       with_tools({m.ROUTE: ROUTE_TEXT}, m.read_received_bytes)[0])
 
 
-def adaptive(readings, own=0, seconds=30):
+def adaptive(readings, own=0, seconds=30, settled=False):
     """Runs rounds against a fake counter and clock: each reading is (interface, bytes received so far). Returns, for
-    each round, (sampled, link_busy, rx_bytes); a sample receives `own` bytes."""
+    each round, (sampled, link_busy, rx_bytes); a sample receives `own` bytes. The start counts as busy for STICKY_S:
+    `settled` lets that pass after the first round."""
     clock = {"now": 0.0}
     feed = iter(readings)
     logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test",
@@ -1516,7 +1517,7 @@ def adaptive(readings, own=0, seconds=30):
         if due:
             logger.own_bytes += own  # what take_speed_sample adds from the sample it took
         results.append((due, record.get("link_busy"), record.get("rx_bytes")))
-        clock["now"] += seconds
+        clock["now"] += seconds + (m.STICKY_S if settled and not results[1:] else 0)
     return results
 
 
@@ -1526,7 +1527,9 @@ def en0(*counts):
 
 check("adaptive: the first round only sets the baseline", [(False, None, None)], adaptive(en0(1000)))
 check("adaptive: quiet rounds sample every round after it", [(False, None, None), (True, False, 0), (True, False, 100)],
-      adaptive(en0(0, 0, 100)))
+      adaptive(en0(0, 0, 100), settled=True))
+check("adaptive: from the start the link counts as busy: sparse for 600 s even when quiet",
+      [i in (4, 8, 12, 16, 20, 21, 22) for i in range(23)], [r[0] for r in adaptive(en0(*([0] * 23)))])
 busy = adaptive(en0(0, 5000000, 10000000, 15000000, 20000000, 25000000))
 check("adaptive: busy samples once 120 s have passed, not before", [False, False, False, False, True, False],
       [r[0] for r in busy])
@@ -1541,21 +1544,21 @@ check("adaptive: an interface with no bytes is sparse too",
       [i in (4, 8) for i in range(9)], [r[0] for r in adaptive([("en0", None)] * 9)])
 check("adaptive: one failed read costs one round, the next has a delta over both",
       [(False, None, None), (True, False, 100), (False, None, None), (True, False, 100)],
-      adaptive([("en0", 0), ("en0", 100), (None, None), ("en0", 200)]))
+      adaptive([("en0", 0), ("en0", 100), (None, None), ("en0", 200)], settled=True))
 check("adaptive: another interface is a new baseline, with no decision",
       [(False, None, None), (True, False, 10), (False, None, None), (True, False, 1)],
-      adaptive([("en0", 0), ("en0", 10), ("en1", 999999999), ("en1", 1000000000)]))
+      adaptive([("en0", 0), ("en0", 10), ("en1", 999999999), ("en1", 1000000000)], settled=True))
 check("adaptive: a counter that went down is a new baseline too",
-      [(False, None, None), (False, None, None), (True, False, 50)], adaptive(en0(9000000, 100, 150)))
+      [(False, None, None), (False, None, None), (True, False, 50)], adaptive(en0(9000000, 100, 150), settled=True))
 check("adaptive: our own sample's bytes are not busy", [(False, None, None), (True, False, 1000), (True, False, 5000)],
-      adaptive(en0(0, 1000, 1000 + 262144 + 5000), own=262144))
+      adaptive(en0(0, 1000, 1000 + 262144 + 5000), own=262144, settled=True))
 check("adaptive: the player's bytes on top of ours still count (busy: no sample within 120 s)",
       [(False, None, None), (True, False, 1000), (False, None, None)],
-      adaptive(en0(0, 1000, 1000 + 262144 + 200000), own=262144))
+      adaptive(en0(0, 1000, 1000 + 262144 + 200000), own=262144, settled=True))
 check("adaptive: our samples' bytes are kept across an unreadable round",
       [(False, None, None), (True, False, 1000), (False, None, None), (True, False, 3000)],
-      adaptive([("en0", 0), ("en0", 1000), (None, None), ("en0", 1000 + 262144 + 3000)], own=262144))
-check("adaptive: exactly the busy line is still quiet", (True, False, m.BUSY_BYTES), adaptive(en0(0, 0, m.BUSY_BYTES))[2])
+      adaptive([("en0", 0), ("en0", 1000), (None, None), ("en0", 1000 + 262144 + 3000)], own=262144, settled=True))
+check("adaptive: exactly the busy line is still quiet", (True, False, m.BUSY_BYTES), adaptive(en0(0, 0, m.BUSY_BYTES), settled=True)[2])
 check("adaptive: one byte over is busy, so no sample within 120 s", False, adaptive(en0(0, 0, m.BUSY_BYTES + 1))[2][0])
 
 
@@ -1592,7 +1595,7 @@ try:
     for n in (1, 2, 3):
         rounds.append(with_fetch(lambda url, timeout, insecure=False, max_size=None: dict(GOOD),
                                  lambda n=n: round_logger.round(n)))
-        tick["now"] += 30
+        tick["now"] += 30 + (m.STICKY_S if n == 1 else 0)
 finally:
     m.sample_speed = real_sample
 check("Logger.round: round 1 only reads the counter", False, "speed" in rounds[0])
@@ -1666,7 +1669,7 @@ def counter_tools(readings, boom=False):
             raise AssertionError("the counter was read")
         return next(feed)
 
-    return dict(GOOD_TOOLS, read_received_bytes=read,
+    return dict(GOOD_TOOLS, read_received_bytes=read, STICKY_S=0,  # the start's 600 s of sparse sampling, not waited for
                 find_script=lambda url, timeout: ("http://s.test/a.js", None),
                 sample_speed=lambda url, timeout: {"bytes": 262144, "ms": 1, "first_byte_ms": 1, "kbps": 9})
 
@@ -1693,7 +1696,7 @@ while IFS= read -r line; do
         "FAIL "*) bad "${line#FAIL }"; PURE=$((PURE + 1)) ;;
     esac
 done <<< "$RESULTS"
-assert_eq "all 339 pure checks reported" 339 "$PURE"
+assert_eq "all 340 pure checks reported" 340 "$PURE"
 
 echo "compiles"
 PYTHONPYCACHEPREFIX="$TMP/pyc" python3 -m py_compile "$LOGGER" "$STAND_IN"

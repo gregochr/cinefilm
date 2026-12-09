@@ -825,7 +825,9 @@ class Logger:
             record["rx_bytes"] = None
             return True
         if self.speed_last_at is None:
-            self.speed_last_at = now
+            # The start counts as busy: a link that looks quiet may be starved, so only STICKY_S without a busy
+            # round (from the start, or from the last one) makes it quiet.
+            self.speed_last_at = self.busy_at = now
         try:
             interface, rx = self.read_rx()
         except Exception:  # pylint: disable=broad-except

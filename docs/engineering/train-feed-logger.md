@@ -91,8 +91,9 @@ checks are a few KB) the link is busy (the player is fetching), and the sample i
 seconds, and the link stays treated as busy for 10 minutes after the last busy round, because a starved link receives
 little and would otherwise read as quiet. A counter that cannot be read counts the same way: one sample every 120
 seconds, and the last good reading is kept so one failed read does not cost two rounds. When the interface changes or
-the counter goes back, a new baseline is taken and the round decides nothing. Only a link that has been quiet for 10
-minutes is sampled every round.
+the counter goes back, a new baseline is taken and the round decides nothing. The start counts as busy too, so the first 10
+minutes are sparse; only a link that has stayed quiet for 10 minutes (from the start, or since the last busy round) is
+sampled every round.
 
 Cost: a quiet link sampled every round is about 70 kbit/s, about 31 MB an hour; a busy or unreadable one is about 17
 kbit/s, about 8 MB an hour. A three-hour journey costs between about 25 and 90 MB, depending on how long the link is
