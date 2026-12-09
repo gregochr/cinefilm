@@ -3307,6 +3307,37 @@ describe('the bank front: one report per network attempt (gearing G1b)', () => {
     ]);
   });
 
+  it('reports a fetch given up with abandon() and cut by the start that follows as abandoned, not aborted, with what had come', async () => {
+    const { onAttempt, seen } = reports();
+    const { server, front } = await running({ onAttempt });
+    await vi.advanceTimersByTimeAsync(400);
+    server.calls.at(-1).respond().send(new Uint8Array(300));
+    await vi.advanceTimersByTimeAsync(600);
+
+    front.abandon();
+    front.start({ seq: 9, rung: 'r240' });
+    await flush();
+
+    expect(seen().map((r) => r.cause)).toEqual(['abandoned']);
+    expect(seen()[0]).toEqual(
+      attemptOf({ endMs: T0 + 1000, waitS: 0.4, transferS: 0.6, bytes: 300, cause: 'abandoned' }),
+    );
+    // Only that fetch: the next one, cut by another start, is an ordinary abort.
+    await vi.advanceTimersByTimeAsync(100);
+    front.start({ seq: 10, rung: 'r240' });
+    await flush();
+    expect(seen().map((r) => r.cause)).toEqual(['abandoned', 'aborted']);
+  });
+
+  it('abandon() with no segment fetch in flight changes nothing', async () => {
+    const { onAttempt, seen } = reports();
+    const { front } = await running({ onAttempt });
+    front.stop();
+    front.abandon();
+    await flush();
+    expect(seen().map((r) => r.cause)).toEqual(['aborted']);
+  });
+
   it('reports an out-of-order fetch, and the attempt it cut, although only in-order ones are measured', async () => {
     const onFetched = vi.fn();
     const { onAttempt, seen } = reports();

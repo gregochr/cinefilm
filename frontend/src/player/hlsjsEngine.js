@@ -1453,7 +1453,12 @@ export function startHlsJs({
     // The front's rung is set for its next fetch by the gear's write (`bankRung`). A boundary copy is a copy of a held
     // segment, so a wait on one is left to run the same way: `front.start` would drop it.
     if (store.hasSegment(sn)) return;
-    requests.restartAt(sn, rungOfLevelIndex(level));
+    // The rung the front restarts at may be lower than the one the gear named, and hls.js asks again at it: with its
+    // playlist not held there is no abandon, as when none is held at the target.
+    const rung = requests.restartRung(rungOfLevelIndex(level));
+    if (!hls.levels[bankLevelOfRung(rung)]?.details) return;
+    episode.front.abandon(); // the slow fetch is evidence of the link, not an ordinary abort
+    requests.restartAt(sn, rung);
     if (!waitsOnBank || flying.sn !== sn) return;
     holdBankLevelAtPlayhead();
     flying.abortRequests();

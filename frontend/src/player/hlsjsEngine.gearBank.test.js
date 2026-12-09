@@ -12,6 +12,7 @@ const made = vi.hoisted(() => ({
   requests: [],
   stores: [],
   drivers: [],
+  driverOptions: [],
   recording: (key, list) => async (original) => {
     const real = await original();
     return {
@@ -27,7 +28,18 @@ const made = vi.hoisted(() => ({
 vi.mock('./bankFront.js', made.recording('createBankFront', made.fronts));
 vi.mock('./bankRequests.js', made.recording('createBankRequests', made.requests));
 vi.mock('./segmentBank.js', made.recording('createSegmentBank', made.stores));
-vi.mock('./gearDriver.js', made.recording('createGearDriver', made.drivers));
+vi.mock('./gearDriver.js', async (original) => {
+  const real = await original();
+  return {
+    ...real,
+    createGearDriver: (options) => {
+      const built = real.createGearDriver(options);
+      made.drivers.push(built);
+      made.driverOptions.push(options);
+      return built;
+    },
+  };
+});
 
 const playlistUrl = (id) => `https://film.test/api/s/1/${id}/index.m3u8`;
 const segUrl = (id, n) => `https://film.test/api/s/1/${id}/seg-${n}.ts`;
@@ -114,6 +126,7 @@ beforeEach(() => {
   made.requests.length = 0;
   made.stores.length = 0;
   made.drivers.length = 0;
+  made.driverOptions.length = 0;
 });
 afterEach(() => {
   engines.splice(0).forEach((engine) => engine.destroy());
@@ -928,6 +941,52 @@ describe('the abandon with the bank on', () => {
 
       expect(restart).toHaveBeenCalledTimes(1);
     });
+  });
+
+  describe('the rung the front restarts at', () => {
+    // The gear names 360p, whose playlist is held, but the front is locked at 240p: hls.js is asked again at 240p.
+    async function namedAt360WithFrontAt240({ held240 }) {
+      const env = world();
+      await turnedOn(env);
+      const { restart } = await spied(env);
+      const asked = request(env, 118, env.hls.loadLevel); // hls.js waits on the front's fetch
+      env.requests().setRung('240p');
+      if (!held240) delete env.hls.levels[0].details;
+      made.driverOptions[0].bankAbandon({ sn: 118, level: 1, flying: asked.frag });
+      return { env, restart, asked };
+    }
+
+    it('is checked for its playlist: 240p’s not held, so nothing is restarted, aborted or told', async () => {
+      const { env, restart, asked } = await namedAt360WithFrontAt240({ held240: false });
+
+      expect(restart).not.toHaveBeenCalled();
+      expect(asked.frag.abortRequests).not.toHaveBeenCalled();
+      expect(env.hls.trigger).not.toHaveBeenCalled();
+      expect(asked.callbacks.onTimeout).not.toHaveBeenCalled();
+    });
+
+    it('is the front’s own when it is lower: with 240p’s playlist held the abandon goes to 240p', async () => {
+      const { env, restart, asked } = await namedAt360WithFrontAt240({ held240: true });
+
+      expect(restart).toHaveBeenCalledWith(118, '240p');
+      expect(asked.frag.abortRequests).toHaveBeenCalledTimes(1);
+      expect(env.hls.trigger).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('gives the slow fetch to the link estimate as abandoned evidence, not as an ordinary abort', async () => {
+    const env = world();
+    const record = vi.spyOn(env.memory.supply, 'record');
+    await turnedOn(env);
+    const { restart } = await spied(env);
+    await collapse(env);
+
+    await secondsOf(env, 6);
+
+    expect(restart).toHaveBeenCalledTimes(1);
+    const causes = record.mock.calls.map(([attempt]) => attempt.cause);
+    expect(causes.filter((cause) => cause === 'abandoned')).toHaveLength(1);
+    expect(causes).not.toContain('aborted');
   });
 
   it('with no playlist held at or below the safety rung: no abandon, no restart, the front’s rung set, no timeout to hls.js', async () => {

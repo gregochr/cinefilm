@@ -224,6 +224,12 @@ export function createBankRequests({
     return wait(request, reply);
   }
 
+  // Where `restartAt` goes: `chosen`, never above the front's own rung (a rise is the bank's, once a minute).
+  function restartRung(chosen) {
+    const own = ownRung ?? front.chosenRung();
+    return levelOfRung(chosen) > levelOfRung(own) ? own : chosen;
+  }
+
   return {
     setMode(next) {
       if (next === mode) return;
@@ -255,15 +261,14 @@ export function createBankRequests({
      */
     restartAt(sn, chosen) {
       const inGap = gap;
-      // Never above the front's own rung: a rise is the bank's, once a minute.
-      const own = ownRung ?? front.chosenRung();
-      const rung = levelOfRung(chosen) > levelOfRung(own) ? own : chosen;
+      const rung = restartRung(chosen);
       gap = false;
       gapHighest = -1;
       ownRung = null;
       front.start({ seq: sn, rung });
       if (inGap) frontUpdate(lastUpdate);
     },
+    restartRung,
     /** The rung `setRung` last chose: the kept one during a boundary fetch, else the front's own. */
     chosenRung: () => ownRung ?? front.chosenRung(),
 

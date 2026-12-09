@@ -55,7 +55,8 @@ function parsePlaylist(text, playlistUrl) {
  * (gearing-plan.md, decision 2): `{ startMs, endMs, waitS, transferS, bytes, cause, generation }`, the wait to the
  * first byte (the whole attempt when none came) and the transfer split. `cause` is `completed`, `timeout`, `failure`
  * (a network error, or any answer but a 503), `retry-after` (a 503 with Retry-After: the encoder after a start or
- * seek), `pause` (a plain 503: the front pauses) or `aborted` (a position change, a stop, a boundary copy giving
+ * seek), `pause` (a plain 503: the front pauses), `abandoned` (the gear gave a slow fetch up: `abandon()` then a start)
+ * or `aborted` (a position change, a stop, a boundary copy giving
  * way). Only the first three, with `abandoned`, are evidence of the link (`linkSupply.js`); a retry wait or a pause
  * is idle time between attempts and is reported as no attempt at all. `generation()` is stamped on each attempt
  * (`networkGeneration`). This feeds nothing the link window `w` and `window()` read: they are as they were.
@@ -332,7 +333,7 @@ export function createBankFront({
       ctx.aborted = true;
       stopTimer();
       controller.abort();
-      finish('aborted');
+      finish(ctx.cause ?? 'aborted');
     };
     let result;
     try {
@@ -739,6 +740,13 @@ export function createBankFront({
       })),
     serverAnswered: resume,
     pause,
+    /**
+     * The segment fetch under way is given up as too slow (the gear's abandon): its cancel, by the `start` that follows,
+     * reports `abandoned`, a cause that is evidence of the link, not `aborted`, which is none.
+     */
+    abandon() {
+      if (current?.segment) current.cause = 'abandoned';
+    },
     isPaused: () => paused,
     position: () => ({ seq: next, rung: lockedRung ?? wantedRung }),
     /** The rung the front has chosen (`start`, `setRung`), not the one a fetch in flight is locked to. */
