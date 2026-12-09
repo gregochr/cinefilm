@@ -263,7 +263,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    - On a dead link above the lowest rung, hls.js resolves its errors by switching level, not fatally
      (`error-controller.ts:592-598`), so today's reconnect does not fire at 360p or 480p; the net's lowest-rung branch
      is what reaches it.
-   - Counted (`safetyDrops`, a count of entries) only from a planned state (a plan has stood with h back at 60 s since
+   - Counted (`safetyDrops`, a count of entries) only from a planned state (a search with the estimate usable has stood with h back at 60 s since
      the last start, seek, reconnect or rebuild); **every entry while planned counts**, also one soon after a network
      change that made the estimate unusable. **As a diagnostic only** (no gate, see the proof), an entry is also marked
      forced, and counted in `forcedSafety`, when **the last search made with the estimate usable** (kept through an
@@ -295,7 +295,7 @@ r* = 2,093 and f = 0.54. A home or hotel link: on the train 720p is not a candid
    start does not make a healthy fragment look slow) it is never above the fragment's own achieved rate, `loaded × 8 /
    (now − first byte)`, floored at 1 kbit/s, so a transfer stalled on a dead link is let go, one whose headers came with
    no bytes included. A slow first byte at h 300 abandons nothing, nor does a fragment with no bytes just after a Wi-Fi handover. The attempt is evidence. **It must pay**: its
-   remaining time must also exceed a fresh fetch at the target, `min(Ŵ_now, 10) + δ_t × r_t / rate` (the same rate; with
+   remaining time must also exceed a fresh fetch at the target (at the safety rung when no playlist is held), `min(Ŵ_now, 10) + δ_t × r_t / rate` (the same rate; with
    none there is nothing to compare, so it pays), and a fragment with all its bytes (`stats.loaded > 0 &&
    stats.loaded === stats.total`) is left alone, as hls.js's own switch does (`abr-controller.ts:265-268`). **The target is the
    highest rung at or below the safety rung whose playlist hls.js holds** (`levels[i].details`): after the abort,
