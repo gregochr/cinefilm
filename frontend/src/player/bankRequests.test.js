@@ -1475,3 +1475,108 @@ describe('the bank decider: odd requests and waits', () => {
     expect(server.calls).toHaveLength(before);
   });
 });
+
+describe('the bank decider: restartAt (the gear’s abandon with the bank on)', () => {
+  // The front is on 360p at 5 with a need; 3 is held at 240p and 4 at 480p: hls.js at 480p asks for 3, a rung-boundary
+  // fetch of 3 at 480p (a gap of one) with the front's own rung, 360p, kept for its return.
+  async function boundaryGap() {
+    const t = await setup({ seq: 5, rung: 'r360', need: 1000 });
+    put(t.bank, 3, 'r240');
+    put(t.bank, 4, 'r480');
+    const asked = ask(t.requests, 3, L480);
+    await flush();
+    return { ...t, asked };
+  }
+
+  it('during a boundary gap ends it: the own rung is the new one, and the front is started once', async () => {
+    const { requests, front, server } = await boundaryGap();
+    expect(front.chosenRung()).toBe('r480'); // the front is on the asked rung for the gap's fetch
+    expect(requests.chosenRung()).toBe('r360'); // its own, kept for the return
+    vi.spyOn(front, 'start');
+    vi.spyOn(front, 'update');
+
+    requests.restartAt(5, 'r240'); // 3 and 4 are held: the front goes on after them, not back to 3
+
+    expect(front.start).toHaveBeenCalledTimes(1);
+    expect(front.start).toHaveBeenCalledWith({ seq: 5, rung: 'r240' });
+    expect(requests.chosenRung()).toBe('r240');
+    expect(front.chosenRung()).toBe('r240');
+    // The gap held the need at 0: it is sent again, after the move, so only one fetch starts (at the new rung).
+    expect(front.update).toHaveBeenCalledWith({ filmAhead: 0, need: 1000 });
+    await flush();
+    expect(segmentCalls(server)).toEqual([segUrl('r360', 5), segUrl('r480', 3), segUrl('r240', 5)]);
+    expect(server.calls.at(-2).aborted).toBe(true);
+  });
+
+  it('never goes above the front’s own rung: a rise is the bank’s, once a minute', async () => {
+    const { requests, front } = await setup({ seq: 4, rung: 'r240', need: 0 });
+    vi.spyOn(front, 'start');
+
+    requests.restartAt(4, 'r480');
+
+    expect(front.start).toHaveBeenCalledWith({ seq: 4, rung: 'r240' });
+  });
+
+  it('goes above the kept own rung of a boundary gap no more than above the front’s: the own rung stands', async () => {
+    const { requests, front } = await boundaryGap(); // own rung 360p, the gap's fetch at 480p
+    vi.spyOn(front, 'start');
+
+    requests.restartAt(5, 'r480');
+
+    expect(front.start).toHaveBeenCalledWith({ seq: 5, rung: 'r360' });
+  });
+
+  it('leaves no stale gap behind: a gap that opens later ends when hls.js asks for the held film above it', async () => {
+    const { requests, front } = await boundaryGap(); // the first gap reached 3
+    requests.restartAt(5, 'r240');
+    await flush();
+
+    ask(requests, 2, 0); // a new gap at 2, behind the front and under the held 3 and 4
+    await flush();
+    expect(front.position().seq).toBe(2);
+    const held = ask(requests, 3, 0); // held film above the gap: answered, and the gap ends
+
+    expect(held.decision.action).toBe('answer');
+    expect(front.position().seq).toBe(5); // back past the held run
+  });
+
+  it('is no gap afterwards: a later rung change goes straight to the front, and its need passes as it is', async () => {
+    const { requests, front } = await boundaryGap();
+    requests.restartAt(3, 'r240');
+    vi.spyOn(front, 'update');
+
+    requests.setRung('r360');
+    requests.update({ filmAhead: 4, need: 900 });
+
+    expect(front.chosenRung()).toBe('r360'); // not kept for a return: no boundary fetch holds the front any more
+    expect(front.update).toHaveBeenCalledWith({ filmAhead: 4, need: 900 });
+  });
+
+  it('keeps a request waiting on that segment: one new server request, at the new rung, and nothing told to hls.js', async () => {
+    const { requests, server } = await setup({ seq: 4, rung: 'r480', need: 0 });
+    const waiting = ask(requests, 4, L480);
+    await flush();
+    expect(segmentCalls(server)).toEqual([segUrl('r480', 4)]);
+
+    requests.restartAt(4, 'r240');
+    await flush();
+
+    expect(segmentCalls(server)).toEqual([segUrl('r480', 4), segUrl('r240', 4)]);
+    expect(server.calls.at(-2).aborted).toBe(true);
+    expect(waiting.told).toEqual([]); // no timeout, no error: hls.js's wait goes on until it is aborted by its side
+  });
+
+  it('with no gap and no need, moves the front once and fetches nothing of its own', async () => {
+    const { requests, front, server } = await setup({ seq: 4, rung: 'r480', need: 0 });
+    vi.spyOn(front, 'start');
+    vi.spyOn(front, 'update');
+
+    requests.restartAt(7, 'r360');
+    await flush();
+
+    expect(front.start).toHaveBeenCalledTimes(1);
+    expect(front.update).not.toHaveBeenCalled(); // no gap held its need at 0: nothing to restore
+    expect(front.position()).toEqual({ seq: 7, rung: 'r360' });
+    expect(segmentCalls(server)).toEqual([]);
+  });
+});

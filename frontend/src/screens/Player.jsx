@@ -220,6 +220,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     onToast: setToast,
     health,
     lookahead,
+    onTrain: environment.environment === 'train',
   });
   const { pendingSeekRef, stoppedAtRef } = stream;
   const activeRung = stream.rung ?? (quality === AUTO ? ORIGINAL : quality);

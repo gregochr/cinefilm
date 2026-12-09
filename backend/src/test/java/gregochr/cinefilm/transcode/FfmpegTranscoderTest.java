@@ -12,10 +12,12 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
@@ -103,6 +105,16 @@ class FfmpegTranscoderTest {
         assertThat(started).containsExactly(FfmpegCommandBuilder.build("/usr/bin/ffmpeg", plan));
         assertThat(out.resolve("original")).isDirectory();
         assertThat(out.resolve("480p")).isDirectory();
+    }
+
+    @Test
+    void theShippedPropertiesDefaultTheFloorEncoderToVaapi() throws IOException {
+        Properties properties = new Properties();
+        try (InputStream in = getClass().getResourceAsStream("/application.properties")) {
+            properties.load(in);
+        }
+
+        assertThat(properties.getProperty("cinefilm.transcode.floor-encoder")).isEqualTo("vaapi");
     }
 
     @Test

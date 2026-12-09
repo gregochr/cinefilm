@@ -48,6 +48,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 @ExtendWith(MockitoExtension.class)
@@ -251,6 +252,35 @@ class PlaybackHealthServiceTest {
         assertThat(summary.has("lookaheadStretches")).isFalse();
         assertThat(summary.has("bankRungChanges")).isFalse();
         assertThat(summary.has("bankBypassRequests")).isFalse();
+    }
+
+    @Test
+    void theGearCountersAndTheEighthMinuteFigureAreKeptInTheStoredSummary() {
+        knownEdition();
+        when(repository.count()).thenReturn(1L);
+        ObjectNode body = example();
+        body.put("safetyDrops", 3);
+        body.put("forcedSafety", 1);
+        ((ArrayNode) body.withArray("minutes").get(0)).add(0).add(0).add(1200);
+
+        service.report(ID, text(body));
+
+        var summary = JSON.readTree(saved().getSummary());
+        assertThat(summary.get("safetyDrops").asLong()).isEqualTo(3);
+        assertThat(summary.get("forcedSafety").asLong()).isEqualTo(1);
+        assertThat(summary.get("minutes").get(0).get(7).asLong()).isEqualTo(1200);
+    }
+
+    @Test
+    void aReportWithoutTheGearCountersIsStoredAsBeforeAndIsStillValid() {
+        knownEdition();
+        when(repository.count()).thenReturn(1L);
+
+        service.report(ID, compactExample());
+
+        var summary = JSON.readTree(saved().getSummary());
+        assertThat(summary.has("safetyDrops")).isFalse();
+        assertThat(summary.has("forcedSafety")).isFalse();
     }
 
     @Test

@@ -63,3 +63,40 @@ describe('parseStep', () => {
     expect(parseStep(step(1, { stretches: many(MAX_STRETCHES + 1) }))).toBeNull();
   });
 });
+
+describe('the gear’s fields', () => {
+  const gear = {
+    keepS: 60,
+    under45AtS: 240.5,
+    slackS: 8,
+    lower: 1,
+    upper: 2,
+    share: 0.4,
+    safety: false,
+    safetyDrops: 2,
+    forcedSafety: 1,
+  };
+
+  test('are kept when sent, with a null where the plan has none', () => {
+    expect(parseStep(step(1, gear))).toEqual(step(1, gear));
+    const none = { ...gear, under45AtS: null, slackS: null, upper: null, share: null };
+    expect(parseStep(step(1, none))).toEqual(step(1, none));
+  });
+
+  test('a step without them is kept without them: not as null or undefined', () => {
+    const kept = parseStep(step(1));
+    expect(Object.keys(kept)).toEqual(Object.keys(step(1)));
+  });
+
+  test.each([
+    ['keepS as text', { keepS: '60' }],
+    ['under45AtS NaN', { under45AtS: NaN }],
+    ['slackS Infinity', { slackS: Infinity }],
+    ['lower as text', { lower: 'a' }],
+    ['share an object', { share: {} }],
+    ['safety as a number', { safety: 1 }],
+    ['forcedSafety as text', { forcedSafety: '1' }],
+  ])('%s makes it no step', (_name, bad) => {
+    expect(parseStep(step(1, bad))).toBeNull();
+  });
+});
