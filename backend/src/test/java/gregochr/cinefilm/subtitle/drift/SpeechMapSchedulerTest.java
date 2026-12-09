@@ -81,6 +81,14 @@ class SpeechMapSchedulerTest {
         runner.withPropertyValues("cinefilm.subtitles.drift=off")
             .run(context -> assertThat(context).doesNotHaveBean(SpeechMapScheduler.class));
         runner.run(context -> assertThat(context).doesNotHaveBean(SpeechMapScheduler.class));
+        for (String off : new String[] {"OFF", "Off", " off ", "bogus", ""}) {
+            runner.withPropertyValues("cinefilm.subtitles.drift=" + off)
+                .run(context -> assertThat(context).doesNotHaveBean(SpeechMapScheduler.class));
+        }
+        for (String on : new String[] {"REPORT", " Auto "}) {
+            runner.withPropertyValues("cinefilm.subtitles.drift=" + on)
+                .run(context -> assertThat(context).hasSingleBean(SpeechMapScheduler.class));
+        }
         runner.withPropertyValues("cinefilm.subtitles.drift=report")
             .run(context -> assertThat(context).hasSingleBean(SpeechMapScheduler.class));
         runner.withPropertyValues("cinefilm.subtitles.drift=auto")
