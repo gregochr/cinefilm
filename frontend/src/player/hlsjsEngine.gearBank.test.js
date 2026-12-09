@@ -279,6 +279,7 @@ describe('the bank turns on under the gear', () => {
 
     expect(env.handlers.onCurve.mock.lastCall[0].bankState).toBe('on');
     expect(env.handlers.onCurve.mock.lastCall[0].requiredS).toBeGreaterThan(480);
+    expect(env.handlers.onCurve.mock.lastCall[0].ceiling).toBeNull(); // the gear's rung is the front's: no ceiling caps Auto
     expect(segmentCalls(env)).toEqual([segUrl(gearRung(env), 118)]);
   });
 
@@ -380,6 +381,45 @@ const secondsOf = async (env, seconds) => {
   }
 };
 
+describe('the front’s need', () => {
+  it('is R at the next stretch’s start, not the largest R in view: under it, and what the front is handed', async () => {
+    const env = world();
+    // A short stretch now and a long one later: the film needed at the first is under what the second needs.
+    await turnedOn(env, {
+      list: [
+        { start: 60, end: 100, need: 0, duration: 40, begun: false },
+        { start: 1500, end: 2000, need: 0, duration: 500, begun: false },
+      ],
+    });
+    const update = vi.spyOn(env.requests(), 'update');
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const { need } = update.mock.lastCall[0];
+    const { requiredS } = env.handlers.onCurve.mock.lastCall[0];
+    expect(need).toBeGreaterThan(0);
+    expect(need).toBeLessThan(requiredS);
+  });
+});
+
+describe('the search’s depth', () => {
+  it('is hls.js’s until the bank can cover its buffer: film the store does not hold keeps the plan on hls.js’s depth', async () => {
+    const env = world();
+    env.feed(3000);
+    env.engine.bankStretches([{ start: 60, end: 560, need: 0, duration: 500, begun: false }]);
+    await flush();
+    await answerPlaylists(env);
+    env.state.ranges = [[0, 470]]; // hls.js holds 470 s and the bank none of it: L is long
+    env.setTime(0);
+    for (let i = 0; i < 12; i += 1) {
+      await vi.advanceTimersByTimeAsync(1000); // the playhead stays: the film in hand is 470 s
+      env.setTime(0);
+    }
+
+    expect(gearRung(env)).toBe('240p');
+  });
+});
+
 describe('a video that is paused or stalled', () => {
   it('has the bank turned on all the same: the curve step runs the gear’s step, and no timeupdate comes', async () => {
     const env = world();
@@ -468,19 +508,19 @@ describe('the bank turning off', () => {
 
   it('counts no landing of the closed episode’s front for the mix: a landing after the release writes nothing', async () => {
     const env = world();
-    await turnedOn(env); // a fetch of the front's is in flight
-    holdFilm(env, 140); // film in hand for the b-run: the release writes 480p
+    await turnedOn(env); // the front's fetch in flight is at 360p, the gear's rung
     env.engine.bankStretches(null);
     request(env, 400, 1); // the first request not held releases: the gear's level and cap are written
     await flush();
-    expect(env.hls.manualLevel).toBe(2);
+    expect(env.hls.manualLevel).toBe(1);
     const writes = env.hls.writes.length;
-    env.state.ranges = [[0, 20]]; // the film in hand falls: a decision now would end the b-run
+    env.state.ranges = [[0, 20]]; // the film in hand falls under 45 s, with no step to see it
     env.store().dropAfter(20);
 
     await answer(env.server.calls.at(-1), new Uint8Array(100)); // the finishing front's fetch lands
 
     expect(env.hls.writes).toHaveLength(writes);
+    expect(env.engine.gearSnapshot().safety).toBe(false); // its landing is no business of the gear's
   });
 });
 
@@ -498,6 +538,33 @@ describe('the release', () => {
     expect(env.hls.manualLevel).toBe(2);
     expect(env.hls.autoLevelCapping).toBe(2);
     expect(env.engine.gearSnapshot()).toMatchObject({ level: 2, phase: 'b' });
+  });
+
+  it('writes nothing for a pick whose playlist hls.js does not hold, and the next landing writes it', async () => {
+    const env = world();
+    await turnedOn(env);
+    holdFilm(env, 140); // the pick is 480p
+    delete env.hls.levels[2].details; // hls.js never loaded 480p's playlist
+    env.engine.bankStretches(null);
+    const bankLevel = env.hls.manualLevel;
+    const writes = env.hls.writes.length;
+
+    request(env, 400, 1);
+    await flush();
+
+    expect(env.hls.writes).toHaveLength(writes);
+    expect(env.hls.manualLevel).toBe(bankLevel);
+
+    env.hls.emit(FakeHls.Events.FRAG_LOADED, {
+      frag: { sn: 400, level: 1, type: 'main', duration: 4, stats: { loaded: 1 } },
+      part: null,
+      payload: new ArrayBuffer(0),
+      networkDetails: null,
+    });
+    expect(env.hls.writes.slice(writes)).toEqual([
+      { kind: 'cap', value: 2 },
+      { kind: 'level', value: 2 },
+    ]);
   });
 
   it('writes the gear’s level and its cap, never -1', async () => {

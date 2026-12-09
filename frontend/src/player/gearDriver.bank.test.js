@@ -121,7 +121,7 @@ describe('the gear with the bank on', () => {
     expect(w.driver.snapshot().phase).toBe('a');
 
     w.state.aheadS = 320; // a minute of it arrived since
-    w.driver.onBankFetched(4);
+    w.driver.onBankFetched(4, '360p');
 
     expect(w.driver.snapshot().phase).toBe('b');
     expect(w.bankRung).toHaveBeenLastCalledWith(TOP);
@@ -132,21 +132,34 @@ describe('the gear with the bank on', () => {
     const w = world({ aheadS: 320 });
     w.feed(1000.7);
     w.driver.step();
-    w.driver.onBankFetched(4);
+    w.driver.onBankFetched(4, '360p');
     expect(w.driver.snapshot().phase).toBe('b');
 
-    w.driver.onBankFetched(236); // 240 s of film in all
+    w.driver.onBankFetched(240, '480p'); // the b-run's 240 s
 
     expect(w.driver.snapshot().phase).toBe('a');
     expect(w.bankRung).toHaveBeenLastCalledWith(1);
+  });
+
+  it('counts only film fetched at the rung the mix is on: the front held at 360p by the rise lock advances nothing', () => {
+    const w = world({ aheadS: 320 });
+    w.feed(1000.7);
+    w.driver.step();
+    w.driver.onBankFetched(4, '360p'); // the b-run starts: the gear says 480p
+
+    w.driver.onBankFetched(240, '360p'); // the front is still at 360p, locked from rising
+    expect(w.driver.snapshot().phase).toBe('b');
+
+    w.driver.onBankFetched(240, '480p'); // after the rise
+    expect(w.driver.snapshot().phase).toBe('a');
   });
 
   it('is told once for a rung the front already has: no change is the engine’s to ignore, and nothing is written', () => {
     const w = world({ aheadS: 200 });
     w.feed(1000.7);
     w.driver.step();
-    w.driver.onBankFetched(4);
-    w.driver.onBankFetched(4);
+    w.driver.onBankFetched(4, '360p');
+    w.driver.onBankFetched(4, '360p');
 
     expect(w.bankRung.mock.calls.every(([level]) => level === 1)).toBe(true);
     expect(w.hls.capWrites).toEqual([TOP]);
@@ -180,9 +193,29 @@ describe('the gear with the bank on', () => {
     expect(w.hls.levelWrites.some((write) => write.level === -1)).toBe(false);
   });
 
+  it('does not write at the release a level whose playlist hls.js does not hold: the bank’s level stands, the next landing writes it', () => {
+    const w = world({ aheadS: 200 });
+    w.feed(1000.7);
+    w.driver.step();
+    w.hls.loadLevel = 2; // the bank's manual level
+    delete w.hls.levels[1].details; // the pick, 360p, has never been loaded
+    w.state.bankOn = false;
+    const before = w.hls.writes.length;
+
+    w.driver.onBankRelease();
+    expect(w.hls.writes).toHaveLength(before);
+    expect(w.hls.manualLevel).toBe(2);
+
+    w.driver.onFragLoaded({ level: 2, duration: 4, stats: { loaded: 1 } });
+    expect(w.hls.writes.slice(before)).toEqual([
+      { kind: 'cap', value: 1 },
+      { kind: 'level', value: 1 },
+    ]);
+  });
+
   it('writes the rung it last chose at the release when it has no plan (the estimate unusable)', () => {
     const w = world({ aheadS: 200 });
-    w.driver.onBankFetched(4); // nothing is known: no plan, no pick, the rung the manifest wrote stands
+    w.driver.onBankFetched(4, '480p'); // nothing is known: no plan, no pick, the rung the manifest wrote stands
     w.hls.loadLevel = 0;
     w.state.bankOn = false;
 
@@ -373,7 +406,7 @@ describe('the gear’s step from the bank', () => {
     const w = world({ aheadS: 200 });
     w.feed(1000.7);
 
-    w.driver.onBankFetched(4);
+    w.driver.onBankFetched(4, '360p');
 
     expect(w.driver.bankAnswer()).not.toBeNull(); // a plan: the search ran
     expect(w.bankRung).toHaveBeenCalledWith(1);
@@ -405,15 +438,38 @@ describe('the front need the search plans on', () => {
     reset.driver.resetNeeded();
     expect(levelAfterSearch(reset)).toBe(0);
   });
+});
 
-  it('is forgotten when no stretch is in view: a stretch that comes back is planned on hls.js’s depth first', () => {
-    const w = planned();
+describe('a landing of the front’s', () => {
+  it('watches the safety net: the film in hand under 45 s at a landing, between steps, is an entry', () => {
+    const w = world({ aheadS: 300 });
+    w.feed(1000.7);
     w.driver.step();
-    w.driver.bankAnswer();
-    w.state.stretches = [];
-    w.nextStep();
-    w.state.stretches = STRETCH;
+    w.nextStep(); // a plan stands with the film in hand at 60 s or more: the state is planned
+    w.state.aheadS = 30;
 
-    expect(levelAfterSearch(w)).toBe(0);
+    w.driver.onBankFetched(4, '360p'); // no step is due: the landing alone sees it
+
+    expect(w.driver.snapshot()).toMatchObject({ safety: true, safetyDrops: 1 });
+  });
+});
+
+describe('the front’s need and R', () => {
+  // A short stretch now and a long one a quarter of an hour on: the film needed at the first one's start is less than the
+  // film needed at the long one's start, which the link has gained back in between.
+  const STRETCHES = [
+    { start: 60, end: 100, need: 0 },
+    { start: 1500, end: 2000, need: 0 },
+  ];
+
+  it('is R at the next stretch’s start, under the largest R in view', () => {
+    const w = world({ aheadS: 300, stretches: STRETCHES });
+    w.feed(3000);
+    w.driver.step();
+
+    const answer = w.driver.bankAnswer();
+
+    expect(answer.frontNeedS).toBeGreaterThan(0);
+    expect(answer.frontNeedS).toBeLessThan(answer.requiredS);
   });
 });

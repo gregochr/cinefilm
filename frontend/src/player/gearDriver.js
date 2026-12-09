@@ -194,7 +194,8 @@ export function createGearDriver({
         rung,
         // A banked rung with a stretch in view: hls.js's depth until the bank can cover its buffer (L), then the larger of
         // that and the front need, at most the bank's (decision 4). The front need is the last step's (`bankAnswer`
-        // works it out from the plan this search makes: using this step's would be a loop).
+        // works it out from the plan this search makes: using this step's would be a loop). With no stretch in view the
+        // depth plan ignores it.
         depth: depthPlan(rung, {
           stretchInView: list.length > 0,
           leadS: list.length > 0 ? leadS() : 0,
@@ -215,7 +216,6 @@ export function createGearDriver({
     });
     const ladder = train.capped ? capLadder(all, champagneBase(levels)) : all;
     const common = { hS: filmAheadS(), kS, filmLeftS, horizonS };
-    if (list.length === 0) lastFrontNeedS = 0; // no stretch in view: no front need to carry
     const depthCut = hls.config.maxMaxBufferLength < originalDepthS;
     const indexOfId = (rung) => ladder.findIndex((entry) => entry.rung.id === rung.id);
     // The plan now playing, for the band: the pair in force (a top rung has no upper rung).
@@ -436,8 +436,9 @@ export function createGearDriver({
      * The bank's front has fetched `filmS` of film in order (the mix counts the front's film while the bank is on, not
      * hls.js's answers): the run advances and the rung for the next fetch goes to the front.
      */
-    onBankFetched(filmS) {
-      mix = fragmentLanded(mix, filmS);
+    onBankFetched(filmS, rungId) {
+      // A run never counts film fetched at another rung (the front is locked from rising for a minute).
+      if (rungId === idOf(desired ?? 0)) mix = fragmentLanded(mix, filmS);
       watchNet();
       // As after hls.js's own landing: a landing after 5 s searches too.
       if (due()) step();
@@ -451,12 +452,16 @@ export function createGearDriver({
 
     /**
      * The bank has turned off and hls.js is on its own level again: the gear's level and cap are written, never -1
-     * (the plan's rung, else the one it last chose).
+     * (the plan's rung, else the one it last chose), when hls.js holds that level's playlist.
      */
     onBankRelease() {
       const pick = choose();
+      const level = pick?.level ?? desired ?? 0;
+      // A level whose playlist hls.js does not hold is not written now (its load would abort hls.js's fragment in
+      // flight): the bank's manual level stands and the next landing writes it, as after a seek.
+      if (!hls.levels[level].details) return;
       if (pick?.state) mix = pick.state;
-      write(pick?.level ?? desired ?? 0);
+      write(level);
     },
 
     /** A new bank episode starts: the need's hysteresis starts clean. */

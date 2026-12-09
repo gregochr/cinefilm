@@ -1101,10 +1101,7 @@ export function startHlsJs({
         // With the bank on (decision 7) the gear writes neither level nor cap: it steers the front.
         bankOn: () => bank !== null,
         bankRung: () => steerFront(),
-        bankSOf: (index) =>
-          bankRungOfLevel(index) === null
-            ? null
-            : (BANK_LIMIT_BYTES * 8) / hls.levels[index].bitrate,
+        bankSOf: (index) => curveRungs()[index].bankS, // 480p and below; null above, which the bank keeps nothing of
         leadS: () => leadS(),
       })
     : null;
@@ -1215,7 +1212,7 @@ export function startHlsJs({
       onFetched: (entry) => {
         linkWindow.add(entry);
         // Under the gear the mix counts the front's film while the bank is on.
-        if (bank !== null && driver) driver.onBankFetched(entry.film);
+        if (bank !== null && driver) driver.onBankFetched(entry.film, entry.rung);
       },
       onAttempt: supply.record,
       generation: networkGeneration,
