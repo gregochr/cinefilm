@@ -34,6 +34,7 @@ const makeHealth = () => ({
   lookaheadHeld: vi.fn(),
   bankRungChanged: vi.fn(),
   bankBypassed: vi.fn(),
+  gear: vi.fn(),
   end: vi.fn(),
 });
 
@@ -467,6 +468,15 @@ describe('what the running engine reports', () => {
     expect(hook.health.lookaheadHeld).toHaveBeenCalledWith(true, describe);
     expect(hook.health.bankRungChanged).toHaveBeenCalledTimes(1);
     expect(hook.health.bankBypassed).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes on the gear’s record figures', async () => {
+    const { hook } = await running();
+    const figures = { safetyDrops: 1, forcedSafety: 0, rateKbps: 900 };
+
+    handlersOf().onGear(figures);
+
+    expect(hook.health.gear).toHaveBeenCalledWith(figures);
   });
 
   it('hands each curve step to the page’s binding only when it has one', async () => {

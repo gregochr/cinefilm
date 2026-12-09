@@ -445,6 +445,20 @@ describe('minuteStrip', () => {
     expect(minuteStrip([five(0, 1000, 2)]).bands[0].bucket).toBe('p1080');
   });
 
+  it("reads rows of eight figures (the minute's last r* added) to the same strip as seven, and mixes lengths", () => {
+    const eight = (...args) => [...seven(...args), 1800];
+    const rows = [seven(0, 1000, 1), seven(1, 2000, 3, 4000), seven(2, 500, 5)];
+    expect(minuteStrip(rows.map((r) => [...r, 1800]))).toEqual(minuteStrip(rows));
+    expect(minuteStrip([five(0, 1000, 1), seven(1, 2000, 3, 4000), eight(2, 500, 5)])).toEqual(
+      minuteStrip(rows),
+    );
+  });
+
+  it('refuses rows of six and of nine figures', () => {
+    expect(minuteStrip([[...five(0, 1000, 1), 9]])).toBeNull();
+    expect(minuteStrip([[...seven(0, 1000, 1), 1, 2]])).toBeNull();
+  });
+
   it('breaks the line at a minute with no speed, and draws a lone minute as a point', () => {
     const strip = minuteStrip([
       seven(0, 1000, 1),

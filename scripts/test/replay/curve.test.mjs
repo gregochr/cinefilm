@@ -9,6 +9,12 @@ import * as stepFile from '../../../frontend/src/player/curveStep.js';
 import {
   absoluteStretches, collectCurve, CURVE_BINDING, BANK_STATES, MAX_STEPS, MAX_STRETCHES, parseCall, parseStep, readSteps, renderChart, writeChart, writeCurve,
 } from '../../replay/curve.mjs';
+import { startStandIn } from '../../replay/standin.mjs';
+import { FILM_PATH, makeTemplate } from './support.mjs';
+
+const dist = mkdtempSync(join(tmpdir(), 'curve-dist-'));
+writeFileSync(join(dist, 'index.html'), '<!doctype html><title>the app</title>');
+after(() => rmSync(dist, { recursive: true, force: true }));
 
 const step = (atMs, more = {}) => ({
   atMs, filmAheadS: 40, requiredS: 30, ceiling: 4, rung: 4, bankState: 'off', growth: 1.5, stretches: [], ...more,
@@ -84,6 +90,100 @@ describe('collectCurve and writeCurve', () => {
     assert.equal(writeCurve(dir, [step(0), step(5000)]), true);
     const lines = readFileSync(join(dir, 'curve.jsonl'), 'utf8').trim().split('\n');
     assert.deepEqual(lines.map((l) => JSON.parse(l).atMs), [0, 5000]);
+  });
+});
+
+describe('rigMs, the stand-in clock stamp', () => {
+  const fakePage = () => {
+    const listeners = new Map();
+    return {
+      send: async () => {},
+      on: (method, fn) => listeners.set(method, fn),
+      call: (payload) => listeners.get('Runtime.bindingCalled')({ name: CURVE_BINDING, payload: JSON.stringify(payload) }),
+    };
+  };
+
+  test('each step is stamped with the stand-in clock at its own binding call', async () => {
+    const page = fakePage();
+    const steps = [];
+    let clock = 1200;
+    await collectCurve(page, steps, { clockMs: () => clock });
+    page.call(step(0));
+    clock = 6234;
+    page.call(step(5000));
+    clock = 0;
+    page.call(step(10000));
+    assert.deepEqual(steps.map((s) => s.rigMs), [1200, 6234, 0]);
+    assert.deepEqual(steps[0], { ...step(0), rigMs: 1200 });
+  });
+
+  test('a real stand-in\'s clock: null before it starts (no stamp), then each stamp lies between the readings around its call', async () => {
+    const standIn = await startStandIn({
+      port: 0, distDir: dist, filmPath: FILM_PATH, template: makeTemplate(), trace: [4000], rttMs: 0,
+    });
+    try {
+      const page = fakePage();
+      const steps = [];
+      await collectCurve(page, steps, standIn);
+      page.call(step(0));
+      assert.deepEqual(steps, [step(0)]);
+      standIn.startClock();
+      const marks = [];
+      for (let i = 0; i < 3; i += 1) {
+        const before = standIn.clockMs();
+        page.call(step(5000 * (i + 1)));
+        marks.push([before, standIn.clockMs()]);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      const stamps = steps.slice(1).map((s) => s.rigMs);
+      stamps.forEach((stamp, i) => assert.ok(stamp >= marks[i][0] && stamp <= marks[i][1], `${i}: ${marks[i]} ${stamp}`));
+      assert.ok(stamps[1] > stamps[0] && stamps[2] > stamps[1]);
+      assert.ok(stamps[1] - stamps[0] >= 10, 'the clock runs on between calls');
+    } finally {
+      await standIn.stop();
+    }
+  });
+
+  test('the parse drops it, so it is attached after: a step with it parses without it', () => {
+    assert.equal(Object.hasOwn(parseStep({ ...step(0), rigMs: 5 }), 'rigMs'), false);
+    assert.equal(parseCall(JSON.stringify({ ...step(0), rigMs: 5 })).rigMs, 5);
+  });
+
+  test('a clock that has not started (null) or reads under 0 or not a number leaves the step with no stamp', async () => {
+    for (const reading of [null, -1, Number.NaN, Infinity, undefined]) {
+      const page = fakePage();
+      const steps = [];
+      await collectCurve(page, steps, { clockMs: () => reading });
+      page.call(step(0));
+      assert.deepEqual(steps, [step(0)], String(reading));
+    }
+    const page = fakePage();
+    const steps = [];
+    await collectCurve(page, steps);
+    page.call(step(0));
+    assert.deepEqual(steps, [step(0)]);
+  });
+
+  test('a rigMs the page sent is never believed: the clock\'s reading replaces it, or it is dropped', async () => {
+    const page = fakePage();
+    const steps = [];
+    let clock = 777;
+    await collectCurve(page, steps, { clockMs: () => clock });
+    page.call({ ...step(0), rigMs: 99 });
+    clock = null;
+    page.call({ ...step(5000), rigMs: 99 });
+    assert.deepEqual(steps.map((s) => s.rigMs), [777, undefined]);
+    assert.equal(Object.hasOwn(steps[1], 'rigMs'), false);
+  });
+
+  test('a stamp survives the write and the read back, and a line with a bad stamp keeps the step without one', () => {
+    const dir = mkdtempSync(join(tmp, 'r-'));
+    writeCurve(dir, [{ ...step(0), rigMs: 1200 }, { ...step(5000), rigMs: 6234 }, step(10000)]);
+    const read = readSteps(readFileSync(join(dir, 'curve.jsonl'), 'utf8'));
+    assert.deepEqual(read, [{ ...step(0), rigMs: 1200 }, { ...step(5000), rigMs: 6234 }, step(10000)]);
+    const text = [{ ...step(0), rigMs: -1 }, { ...step(5000), rigMs: '7' }, { ...step(10000), rigMs: null }]
+      .map((s) => JSON.stringify(s)).join('\n');
+    assert.deepEqual(readSteps(text), [step(0), step(5000), step(10000)]);
   });
 });
 

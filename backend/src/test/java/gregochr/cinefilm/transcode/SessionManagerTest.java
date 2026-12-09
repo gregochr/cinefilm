@@ -93,12 +93,22 @@ class SessionManagerTest {
         assertThat(plan.audioIndex()).isEqualTo(1);
         assertThat(plan.startSegment()).isEqualTo(5);
         assertThat(plan.mode()).isEqualTo(EncoderMode.VAAPI);
+        assertThat(plan.floorEncoder()).isEqualTo(FloorEncoder.VAAPI);
         assertThat(plan.threads()).isEqualTo(2);
         assertThat(plan.fps()).isEqualTo(25.0);
         assertThat(plan.hardwareDecode()).isTrue();
         assertThat(plan.device()).isEqualTo(DEVICE);
         assertThat(row()).isEqualTo(TestSessions.sessionRow(id(1), "Heat", 7, "original", null, 0,
             TestData.NOW, false));
+    }
+
+    @Test
+    void thePlanCarriesTheTranscodersFloorEncoder() {
+        transcoder.floorEncoder = FloorEncoder.X264;
+
+        manager.create(spec(7, 0));
+
+        assertThat(transcoder.lastPlan().floorEncoder()).isEqualTo(FloorEncoder.X264);
     }
 
     @Test

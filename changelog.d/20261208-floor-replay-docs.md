@@ -1,0 +1,3 @@
+### Changed — the replay rig and the docs move to the 352p floor
+
+The replay stand-in now ladders its film with a 352p floor (250 kbit/s of video, 64 of audio), as the server will once the floor is switched over, and still accepts a 240p floor in the quality and health figures it reads. The replay analysis and driver know rung code 7 (352p), and the analysis counts both 352p and 240p as the floor so that records made before the change still read. The handover, the foundation plan, the dev-and-testing checks and the home-replay manual say 352p where they said 240p, and the floor-rung plan records how the speed kit reads its exit file, checks the first segment after a seek and has no pinned runs. Nothing changes in the server or the player.

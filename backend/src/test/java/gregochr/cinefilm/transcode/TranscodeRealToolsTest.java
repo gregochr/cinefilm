@@ -31,7 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The whole streaming path against the real ffmpeg and ffprobe, on the software encoder: a 30 s clip with B-frames
  * and irregular, forced keyframes is indexed, and a real {@link SessionManager} makes a session whose copy rung,
- * 360p rung and 240p floor rung are checked at every segment. CI installs ffmpeg (with libx264); the test skips
+ * 360p rung and 352p floor rung are checked at every segment. CI installs ffmpeg (with libx264); the test skips
  * itself where the tools are not on the PATH, as on the dev Mac. Every wait is bounded by {@link #DEADLINE}.
  *
  * <p>The real clock is read here on purpose: the encoder really runs, and the deadline is wall time.
@@ -125,7 +125,7 @@ class TranscodeRealToolsTest {
     }
 
     private SessionManager newManager(Path hls, Clock managerClock) {
-        Transcoder transcoder = new FfmpegTranscoder(null, new ProcessEncoderFactory(0), "ffmpeg", "software");
+        Transcoder transcoder = new FfmpegTranscoder(null, new ProcessEncoderFactory(0), "ffmpeg", "software", "x264");
         manager = new SessionManager(transcoder, new NioSegmentFiles(), new PollingSegmentWaiter(real),
             new FakeScheduler(), managerClock, new SessionSettings(Duration.ofMinutes(2), Duration.ofMinutes(10),
             Long.MAX_VALUE, 2, "/dev/dri/renderD128"), new NioFileStamps(), hls, UUID::randomUUID);
@@ -167,6 +167,14 @@ class TranscodeRealToolsTest {
             .orElseThrow(() -> new AssertionError("no video packet in " + segment));
     }
 
+    /** The heights ffprobe prints: a transport stream lists the stream twice (top level and in its program). */
+    private static List<String> videoHeights(Path segment) throws IOException {
+        CommandRunner.Result probed = RUNNER.run(List.of("ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=height", "-of", "csv=p=0", segment.toString()), TOOL_TIMEOUT);
+        assertThat(probed.succeeded()).as("ffprobe of %s", segment).isTrue();
+        return probed.stdout().lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
+    }
+
     private static void assertDecodes(Path segment) throws IOException {
         CommandRunner.Result decoded = RUNNER.run(List.of("ffmpeg", "-v", "error", "-nostdin", "-i",
             segment.toString(), "-f", "null", "-"), TOOL_TIMEOUT);
@@ -179,7 +187,7 @@ class TranscodeRealToolsTest {
         assertThat(index.cuts().startMs(0)).isZero();
         assertThat(index.cuts().copyOk()).isTrue();
         assertThat(index.fps()).isBetween(24.9, 25.1);
-        assertThat(rungs).extracting(Rung::id).containsExactly("original", "360p", "240p");
+        assertThat(rungs).extracting(Rung::id).containsExactly("original", "360p", "352p");
     }
 
     @Test
@@ -192,7 +200,7 @@ class TranscodeRealToolsTest {
         String media = PlaylistWriter.media(view.cuts());
 
         assertThat(master).startsWith("#EXTM3U\n").contains("original/index.m3u8\n", "360p/index.m3u8\n",
-            "240p/index.m3u8\n");
+            "352p/index.m3u8\n");
         assertThat(master.lines().filter(line -> line.startsWith("#EXT-X-STREAM-INF:")).count()).isEqualTo(3);
         assertThat(media).startsWith("#EXTM3U\n").endsWith("#EXT-X-ENDLIST\n").contains("#EXT-X-PLAYLIST-TYPE:VOD");
         List<String> lines = media.lines().toList();
@@ -213,13 +221,15 @@ class TranscodeRealToolsTest {
         for (int n = 0; n < count; n++) {
             Path copy = fetch(id, "original", n);
             Path small = fetch(id, "360p", n);
-            Path floor = fetch(id, "240p", n);
+            Path floor = fetch(id, "352p", n);
             assertDecodes(copy);
             assertDecodes(small);
             assertDecodes(floor);
+            assertThat(videoHeights(floor)).as("height of segment %d on the 352p floor", n).isNotEmpty()
+                .allMatch("352"::equals);
             assertThat(firstVideoPts(small)).as("first video pts of segment %d on 360p vs the copy", n)
                 .isEqualTo(firstVideoPts(copy));
-            assertThat(firstVideoPts(floor)).as("first video pts of segment %d on 240p vs the copy", n)
+            assertThat(firstVideoPts(floor)).as("first video pts of segment %d on 352p vs the copy", n)
                 .isEqualTo(firstVideoPts(copy));
         }
     }
@@ -232,7 +242,7 @@ class TranscodeRealToolsTest {
         String zero = session(1, 0).id();
         Map<String, String> expected = new LinkedHashMap<>();
         for (int n = restart; n < count; n++) {
-            for (String rung : List.of("original", "360p", "240p")) {
+            for (String rung : List.of("original", "360p", "352p")) {
                 expected.put(rung + "/" + n, firstVideoPts(fetch(zero, rung, n)));
             }
         }
@@ -241,7 +251,7 @@ class TranscodeRealToolsTest {
         Map<String, String> actual = new LinkedHashMap<>();
         List<Path> fetched = new ArrayList<>();
         for (int n = restart; n < count; n++) {
-            for (String rung : List.of("original", "360p", "240p")) {
+            for (String rung : List.of("original", "360p", "352p")) {
                 Path segment = fetch(later, rung, n);
                 fetched.add(segment);
                 actual.put(rung + "/" + n, firstVideoPts(segment));
@@ -263,13 +273,13 @@ class TranscodeRealToolsTest {
         String zero = session(1, 0).id();
         Map<String, String> expected = new LinkedHashMap<>();
         for (int n = resume; n < count; n++) {
-            for (String rung : List.of("original", "360p", "240p")) {
+            for (String rung : List.of("original", "360p", "352p")) {
                 expected.put(rung + "/" + n, firstVideoPts(fetch(zero, rung, n)));
             }
         }
         String id = session(2, 0).id();
         for (int n = 0; n < resume; n++) {
-            for (String rung : List.of("original", "360p", "240p")) {
+            for (String rung : List.of("original", "360p", "352p")) {
                 assertDecodes(fetch(id, rung, n));
             }
         }
@@ -281,7 +291,7 @@ class TranscodeRealToolsTest {
         Map<String, String> actual = new LinkedHashMap<>();
         List<Path> fetched = new ArrayList<>();
         for (int n = resume; n < count; n++) {
-            for (String rung : List.of("original", "360p", "240p")) {
+            for (String rung : List.of("original", "360p", "352p")) {
                 Path segment = fetch(id, rung, n);
                 fetched.add(segment);
                 actual.put(rung + "/" + n, firstVideoPts(segment));
@@ -302,17 +312,17 @@ class TranscodeRealToolsTest {
         String reference = session(2, 0).id();
         Map<String, String> expected = new LinkedHashMap<>();
         for (int n = 0; n <= 1; n++) {
-            for (String rung : List.of("original", "360p", "240p")) {
+            for (String rung : List.of("original", "360p", "352p")) {
                 expected.put(rung + "/" + n, firstVideoPts(fetch(reference, rung, n)));
             }
         }
         String id = session(1, last).id();
         assertDecodes(fetch(id, "360p", last));
-        assertDecodes(fetch(id, "240p", last));
+        assertDecodes(fetch(id, "352p", last));
 
         Map<String, String> actual = new LinkedHashMap<>();
         for (int n = 0; n <= 1; n++) {
-            for (String rung : List.of("original", "360p", "240p")) {
+            for (String rung : List.of("original", "360p", "352p")) {
                 Path segment = fetch(id, rung, n);
                 assertDecodes(segment);
                 actual.put(rung + "/" + n, firstVideoPts(segment));

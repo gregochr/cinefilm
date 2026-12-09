@@ -101,8 +101,8 @@ All code read at origin/main e8e88799.
 - foundation-plan.md:250; dev-and-testing.md; home-replay.md:158-160 (PR 2c); home-replay.md:19 (with the stand-in).
 - operations.md: the new setting and how to apply it (§7).
 - The handover: README.md:164-165 lists "360p and 240p" in the Quality menu, and the slow-connection row (README.md:206)
-  quotes the card. README.md:214 says Auto has a 240p floor and "does not step down to 240p until …". The menu
-  will list 360p and 352p side by side. The owner approved the edit (decision 1): PR 2c updates all three to
+  quotes the card (a 480p example, so it needs no change: the card prints the rung that is playing). README.md:214 says Auto has a 240p floor and "does not step down to 240p until …". The menu
+  will list 360p and 352p side by side. The owner approved the edit (decision 1): PR 2c updates the other two to
   "352p".
 
 ## 2. The ffmpeg changes (FfmpegCommandBuilder only)
@@ -120,8 +120,8 @@ All code read at origin/main e8e88799.
   -g 9999 -force_key_frames <cuts>`
   - Every other rung is unchanged. The cuts, segments and audio are unchanged.
   - The maxrate is 250k × 1.2, which matches the advertised peak (Rung.java:17, 48-50).
-- **Fallback E as configuration:** a new setting `cinefilm.transcode.floor-encoder=x264|vaapi`: default `vaapi` in PR
-  2a, `x264` from PR 2b.
+- **Fallback E as configuration:** a new setting `cinefilm.transcode.floor-encoder=x264|vaapi`: default `vaapi`; PR 2b
+  was to switch it to `x264`, but C failed the speed gate (means 2.59/2.92/3.06x against 4.0), so it stays `vaapi`.
   - **Where it is resolved:** `FfmpegTranscoder` reads the setting (application.properties, as
     `cinefilm.transcode.mode` is read) and answers a new `Transcoder.floorEncoder()`.
     `mode()` probes only in `auto` mode, and `SessionSettings` is built before any probe runs
@@ -199,6 +199,9 @@ PR 2b merges. The kit builds its own rung lists (below), so it does not need PR 
        batched `docker exec cinefilm rm …` per segment step, so a whole film never sits on the disk. Every few
        seconds (not on every poll) it checks `docker top`: any ffmpeg or ffprobe that is not the run's own writes a
        `tainted` flag for the run into `times/`.
+     - **The `exit` file** holds `<time> <integer exit code>`. A whole-film run, or a seek run that starts in the
+       last segment (it ends at its own exit), counts as ok only with exit code 0. Any other seek run is stopped by
+       the kit, so its code is not 0 and is ignored (it may have no `exit` file at all).
      - **Stop:** `docker exec` does not pass signals on, so a seek run is stopped inside the container with the
        shell's own `kill` (the image may have no procps): `docker exec cinefilm sh -c 'kill "$1"' sh <pid>`, the pid
        read from `<run>/pid`. run.sh then waits until `docker top` shows no ffmpeg of the run's own; after a timeout
@@ -211,7 +214,7 @@ PR 2b merges. The kit builds its own rung lists (below), so it does not need PR 
      SessionManager.java:499 decides; the last segment counts as finished at process exit. Not from `-progress`.
      A run flagged `tainted` is shown as such and given no verdict.
 - **Variants:** today (the builder at `vaapi`, given today's rung list with a 240p rung at 250k); C; E (floor encoder
-  `vaapi` on the 352p ladder). All three come from the builder. C-gpu is dropped: the trial put it at 3.91× with
+  `vaapi` on the 352p ladder). All three come from the builder. There are no pinned runs: the kit never pins a rung. C-gpu is dropped: the trial put it at 3.91× with
   medium only.
 - **Inputs:** at least 3 whole 1080p 8-bit H.264 films (one grainy with lots of motion, one dark, one ordinary), and
   one 10-bit or HEVC file for the software-decode path, which gets a today run and a C run.
@@ -219,7 +222,8 @@ PR 2b merges. The kit builds its own rung lists (below), so it does not need PR 
   server runs VAAPI, and SOFTWARE is its fallback.
 - **Seek test:** five seeks per film, at 10%, 25%, 50%, 75% and 90% of its duration, each snapped to the cut at or
   before it, for today and C in the same kit run. A seek run's first segment is finished, by the same rule, when
-  every rung has its second segment; the run is then stopped. Time from launch to that point.
+  every rung has its second segment; the run is then stopped. Time from launch to that point. A seek that starts in
+  the last segment has no second one: it ends at the process's exit, with exit code 0.
 - **Output:** one table of variant × film, labelled F1, F2 and so on, with no titles, and the gate's verdict.
 - **Tests** (dev-and-testing.md, the Shell check):
   - `scripts/test/floor-speed.test.sh` runs run.sh against a stubbed `docker` (and a stubbed `df`) and asserts:
@@ -247,7 +251,8 @@ PR 2b merges. The kit builds its own rung lists (below), so it does not need PR 
 - the slowest 120 s window of film time is 2.0× or more, on every film. The trial's mean for C was 4.21×, so a 4.0×
   window would almost surely fail; a slow stretch only delays the bank's fill, and a live viewer needs the encoder
   ahead of real time;
-- the first segment after a seek is no worse than today's plus 1.0 s, in median and in worst case.
+- the first segment after a seek is checked per paired seek: for every seek, C's time minus today's is 1.0 s or less.
+  The median of those differences is printed for information only and is not a check.
 
 If C fails, the floor ships as E: PR 2b merges with the default left at `vaapi`.
 
@@ -299,15 +304,17 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
 4. **PR 2k: the kit's run script** (about 750–1,000). `scripts/floor-speed/run.sh`; floor-speed.test.sh with the
    end-to-end test (which uses PR 2p's read.mjs); `scripts/floor-speed/*.sh` added to the ShellCheck line
    (.github/workflows/ci.yml:378-379); the kit's steps in a short manual section of dev-and-testing.md.
-5. **PR 2b: the floor at 352** (about 700–1,000). The ladder rule, the default to `x264`, the existing backend tests
+5. **PR 2b: the floor at 352** (about 700–1,000). The ladder rule, the default to `x264` (not done: see Outcome), the existing backend tests
    of §1, and trace.test.mjs:262-263.
+   - Outcome: C failed the speed gate on the server (whole-film means 2.59/2.92/3.06x against the 4.0 bar), so PR 2b
+     ships as E, with the default left at `vaapi`.
    - New tests: LadderTest boundaries (non-copy 352, 353 and 354; copy 241, 352 and 353); TranscodeRealToolsTest
      checks the 352p floor at every segment.
    - Merged only after §3's gate.
 6. **PR 2c: the replay on the new floor, and docs** (about 550–800). The stand-in's 352p ladder with every floor
    `240p` in standin.test.mjs and home-replay.md:19; analyse.mjs and drive.mjs and their tests;
-   foundation-plan.md:250, dev-and-testing.md, home-replay.md:158-160; the handover's Quality wording, slow-connection
-   card and README.md:214 updated to "352p" (decision 1). Merged before PR 2b's release is tagged.
+   foundation-plan.md:250, dev-and-testing.md, home-replay.md:158-160; the handover's Quality wording and
+   README.md:214 (the slow-connection card row needs no change) updated to "352p" (decision 1). Merged before PR 2b's release is tagged.
 
 ## 7. Release and rollback
 
@@ -319,6 +326,8 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
   sets it):
   `cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version) && docker compose up -d cinefilm`.
   That gives E with no image change. operations.md says this.
+  (C failed the speed gate on the server, with means of 2.59/2.92/3.06x against the 4.0 bar, so PR 2b ships as E
+  with the default already `vaapi`: this rollback step does not apply.)
 - Otherwise, roll back to the PR 1 image. Never roll back past PR 1 once code 7 has been recorded: the code before
   PR 1 throws on code 7 (PlaybackHealthService.java:305).
 
@@ -327,7 +336,7 @@ Every PR runs the gates in CLAUDE.md and `bash scripts/test/run-all.sh` (the She
 The owner chose the recommendation on every question.
 
 1. **Label:** the floor shows as "352p" in the menu, the pill and the slow-connection card. PR 2c updates the
-   handover's Quality and card wording to match.
+   handover's Quality wording to match; the card row (README.md:206) is a 480p example, and the card prints the rung that is playing, so it needs no change.
 2. **Floor hold:** Auto keeps holding 360p for now. The gearing plan reworks it; revisit after its replays.
 3. **Gearing plan:** its floor rule and strict floor test are not relaxed yet. Decide after the replays run with the
    new floor.

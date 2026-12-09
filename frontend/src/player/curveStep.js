@@ -13,12 +13,32 @@
 //              on a poor link and 0 when it just keeps up), or null when the link window is unusable
 //   stretches  the merged stretches ahead, in seconds from now
 // Each stretch's absolute time is atMs / 1000 + startS.
+//
+// Under the gear (gearing-plan.md, decision 12) the step also carries, each optional and kept only when sent:
+//   keepS       the keep now, min(max(45, K), film left), in seconds
+//   under45AtS  when the lowest rung's continuous path first falls under 45 s, from the last plan, or null
+//   slackS      the allowance by which the planned rung's path can lead the lowest rung's, or null
+//   lower, upper, share   the plan's pair as ladder levels and the share at the upper (upper and share null for one
+//                         rung), or all null when the estimate is unusable
+//   safety      whether the safety net is in force
+//   safetyDrops, forcedSafety   the driver's running counts of safety-net entries and of the forced ones
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const finiteOrNull = (v) => v === null || finite(v);
 
 export const BANK_STATES = ['off', 'armed', 'on', 'turningOff'];
 export const MAX_STRETCHES = 1000;
+/** The gear's optional fields: each is a number or null when sent. */
+const GEAR_NUMBERS = [
+  'keepS',
+  'under45AtS',
+  'slackS',
+  'lower',
+  'upper',
+  'share',
+  'safetyDrops',
+  'forcedSafety',
+];
 
 /** The step as kept (only its own fields), or null when it is not a step. */
 export function parseStep(value) {
@@ -40,5 +60,25 @@ export function parseStep(value) {
       return null;
     kept.push({ startS: s.startS, endS: s.endS });
   }
-  return { atMs, filmAheadS, requiredS, ceiling, rung, bankState, growth, stretches: kept };
+  const gear = {};
+  for (const name of GEAR_NUMBERS) {
+    if (value[name] === undefined) continue;
+    if (!finiteOrNull(value[name])) return null;
+    gear[name] = value[name];
+  }
+  if (value.safety !== undefined) {
+    if (typeof value.safety !== 'boolean') return null;
+    gear.safety = value.safety;
+  }
+  return {
+    atMs,
+    filmAheadS,
+    requiredS,
+    ceiling,
+    rung,
+    bankState,
+    growth,
+    stretches: kept,
+    ...gear,
+  };
 }

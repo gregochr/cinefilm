@@ -131,4 +131,31 @@ class EncoderProbeTest {
         assertThat(new EncoderProbe(runner, "ffmpeg", "/definitely/not/a/device").detect())
             .isEqualTo(EncoderMode.SOFTWARE);
     }
+
+    @Test
+    void libx264IsReportedWhenTheListingHasItWhateverTheVaapiState() {
+        assertThat(probe(BOTH, OK, true).hasLibx264()).isTrue();
+        assertThat(probe(SOFTWARE_ONLY, OK, false).hasLibx264()).isTrue();
+        assertThat(probe(BOTH, new Result(1, "", false), true).hasLibx264()).isTrue();
+    }
+
+    @Test
+    void libx264IsNotReportedWhenItIsNotListedOrItsNameIsOnlySimilar() {
+        assertThat(probe(VAAPI_ONLY, OK, true).hasLibx264()).isFalse();
+        assertThat(probe(" V....D libx264rgb  x\n", OK, true).hasLibx264()).isFalse();
+    }
+
+    @Test
+    void libx264IsNotReportedWhenFfmpegCannotBeRunOrTheListingFails() {
+        assertThat(probe(null, OK, true).hasLibx264()).isFalse();
+        CommandRunner failing = (command, timeout) -> new Result(1, BOTH, false);
+        assertThat(new EncoderProbe(failing, "ffmpeg", DEVICE, device -> true).hasLibx264()).isFalse();
+    }
+
+    @Test
+    void theLibx264CheckOnlyListsTheEncoders() {
+        probe(BOTH, OK, true).hasLibx264();
+
+        assertThat(commands).containsExactly(List.of("ffmpeg", "-hide_banner", "-encoders"));
+    }
 }

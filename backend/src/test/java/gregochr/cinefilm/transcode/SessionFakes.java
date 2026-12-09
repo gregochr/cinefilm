@@ -73,6 +73,7 @@ final class SessionFakes {
     /** Records every plan it is asked to run and hands out {@link FakeEncoder}s. */
     static final class FakeTranscoder implements Transcoder {
         EncoderMode mode = EncoderMode.VAAPI;
+        FloorEncoder floorEncoder = FloorEncoder.VAAPI;
         IOException failure;
         final List<TranscodePlan> plans = new ArrayList<>();
         final List<FakeEncoder> encoders = new ArrayList<>();
@@ -81,6 +82,11 @@ final class SessionFakes {
         @Override
         public EncoderMode mode() {
             return mode;
+        }
+
+        @Override
+        public FloorEncoder floorEncoder() {
+            return floorEncoder;
         }
 
         @Override

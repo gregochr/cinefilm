@@ -1,0 +1,3 @@
+### Added — the re-bank's decision (gear-aware re-bank R1b)
+
+`frontend/src/player/gearRebank.js`: `rebankChoice` (when hls.js is full and idle and holds film below the gear's rung past the gear's own end target, the cut, the low film it would replace and what a flush to the end costs, or the first reason in the plan's order for not doing it), `lossCheck` (the lowest rung against the pre-flush film), `restartSchedule` and `serverPlayhead` (the server's restarts a cut is charged), `heldPlan` (the refill held at the target rung) and the constants. Pure functions of plain inputs, built on the gear's own simulation; nothing calls them yet. `frontend/src/player/gear.js`: the gear now reads the lowest path just after a test point, so rounding noise cannot fail a rung.

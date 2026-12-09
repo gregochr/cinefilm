@@ -323,7 +323,7 @@ class FilmsApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.editions[0].subtitleStreams[0].forced").value(false))
             .andExpect(jsonPath("$.editions[0].subtitleStreams[0].format").value("SRT"))
             .andExpect(jsonPath("$.editions[0].qualities[*].id",
-                contains("auto", "original", "480p", "360p", "240p")))
+                contains("auto", "original", "480p", "360p", "352p")))
             .andExpect(jsonPath("$.editions[0].qualities[*].available",
                 contains(true, true, true, true, true)))
             .andExpect(jsonPath("$.editions[0].qualities[1].bitrate").value(9_000_000))

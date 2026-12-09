@@ -6,8 +6,12 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 
@@ -18,13 +22,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class ProcessSpeechMapLauncher implements SpeechMapLauncher {
 
+    /** The output files are readable and writable by their owner only. */
+    static final Set<PosixFilePermission> OWNER_ONLY = PosixFilePermissions.fromString("rw-------");
+    private static final FileAttribute<Set<PosixFilePermission>> OWNER_ONLY_ATTRIBUTE =
+        PosixFilePermissions.asFileAttribute(OWNER_ONLY);
+
     /** How much of the end of standard error is kept for the log. */
     static final int STDERR_TAIL_BYTES = 2000;
 
     @Override
     public Running start(List<String> command) throws IOException {
-        Path out = Files.createTempFile("cinefilm-speechmap", ".out");
-        Path err = Files.createTempFile("cinefilm-speechmap", ".err");
+        Path out = Files.createTempFile("cinefilm-speechmap", ".out", OWNER_ONLY_ATTRIBUTE);
+        Path err = Files.createTempFile("cinefilm-speechmap", ".err", OWNER_ONLY_ATTRIBUTE);
         try {
             ProcessBuilder builder = new ProcessBuilder(List.copyOf(command));
             builder.redirectInput(new File("/dev/null"));
@@ -38,7 +47,7 @@ public class ProcessSpeechMapLauncher implements SpeechMapLauncher {
         }
     }
 
-    private record Child(Process process, Path out, Path err) implements Running {
+    record Child(Process process, Path out, Path err) implements Running {
 
         @Override
         public boolean waitFor(Duration limit) throws InterruptedException {
