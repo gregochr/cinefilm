@@ -1098,11 +1098,14 @@ export function startHlsJs({
           frag.abortRequests();
           hls.trigger(Events.FRAG_LOAD_EMERGENCY_ABORTED, { frag, part: null, stats: frag.stats });
         },
-        // With the bank on (decision 7) the gear writes neither level nor cap: it steers the front.
+        // With the bank on (decision 7) the gear writes neither level nor cap: it steers the front, and the abandon
+        // restarts the front (decision 8).
         bankOn: () => bank !== null,
         bankRung: () => steerFront(),
+        bankFlight: () => bankFlight(),
         bankSOf: (index) => curveRungs()[index].bankS, // 480p and below; null above, which the bank keeps nothing of
         leadS: () => leadS(),
+        bankAbandon: (abandoned) => abandonBank(abandoned),
       })
     : null;
 
@@ -1410,6 +1413,55 @@ export function startHlsJs({
     }
     handlers.onBankRungChange?.();
     requests.setRung(target);
+  };
+
+  // The front's own segment fetch in flight, judged before hls.js's own (a held answer lands in a microtask, so only the
+  // front's fetch can be slow) (not a boundary copy, not a retry wait), as a fragment for the gear's abandon
+  // judgement (decision 8): what hls.js waits on, or what the front fetches ahead of it. Null with none.
+  const bankFlight = () => {
+    if (episode === null || phase !== 'on') return null;
+    const { front } = episode;
+    const sn = front.fetching();
+    const [attempt] = front.inFlight();
+    if (sn === null || attempt === undefined) return null;
+    return {
+      sn,
+      type: 'main',
+      level: bankLevelOfRung(front.position().rung),
+      duration: 0, // the gear reads the rung's own fragment length
+      stats: {
+        aborted: false,
+        loaded: attempt.bytes,
+        total: 0,
+        loading: { start: attempt.startMs, first: attempt.firstMs, end: 0 },
+      },
+    };
+  };
+
+  // The abandon with the bank on (decision 8): the front fetches `sn` again at `level` (one server request).
+  // `flying` is hls.js's own fragment in flight: if it waits on that fetch, `holdBankLevelAt` names the safety rung
+  // and the same abort and event as the bank-off abandon follow in this task, before the new fetch can land, so hls.js
+  // asks again at that level and waits on it (no `bank-rung` 503). A fragment hls.js was answered from held film is
+  // left alone, and a wait on a boundary copy is left to run: `front.start` would drop the copy and time it out.
+  const abandonBank = ({ sn, level, flying }) => {
+    if (episode === null) return;
+    const { front, requests } = episode;
+    const waitsOnBank = flying !== null && waiting.size > 0;
+    if (waitsOnBank && front.boundaryFetching()?.seq === flying.sn) return;
+    // A segment held at another rung (a rung-boundary gap's) is not fetched again: hls.js is answered from the held copy
+    // (`holdBankLevelAt` names its rung) and the front goes on at the first segment after the run, at the safety rung.
+    const held = store.getSegment(sn);
+    const at = held === null ? sn : store.nextAfterRun(held.start);
+    if (at !== null) requests.restartAt(at, rungOfLevelIndex(level));
+    if (!waitsOnBank || flying.sn !== sn) return;
+    if (held === null) holdBankLevelAtPlayhead();
+    else holdBankLevelAt(held.start); // the held copy's rung: hls.js asks again and is answered from it
+    flying.abortRequests();
+    hls.trigger(Events.FRAG_LOAD_EMERGENCY_ABORTED, {
+      frag: flying,
+      part: null,
+      stats: flying.stats,
+    });
   };
 
   // Every condition of decision 2 but the need: the playlists are held, hls.js has no media request in flight,

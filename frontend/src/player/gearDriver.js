@@ -63,7 +63,9 @@ const UNKNOWN_FILM_LEFT_S = 1e9;
  * and tells hls.js, which asks again at the level written); `markAbandon(frag)` marks its attempt as abandoned alone,
  * for the abort hls.js makes itself when the playlist of the level written arrives.
  * The bank (G4b): `bankOn()` says whether it is on; while it is, `bankRung(level)` is told each rung the gear chooses
- * (the engine steers the front to it); the safety net's abandon does nothing while it is on.
+ * (the engine steers the front to it), `bankFlight()` gives the front's own segment fetch in flight as a fragment
+ * (`{ sn, level, duration, stats }`, null with none) and `bankAbandon({ sn, level, flying })` restarts the front at
+ * `level` (`flying` hls.js's own fragment in flight or null; the engine aborts it only when it waits on that fetch).
  * `bankSOf(index)` is the bank's capacity in film seconds at level `index` (null where the bank keeps none) and
  * `leadS()` the time before the bank can cover hls.js's buffer: they make the search's depth bank-aware.
  */
@@ -79,6 +81,8 @@ export function createGearDriver({
   markAbandon = () => {},
   bankOn = () => false,
   bankRung = () => {},
+  bankFlight = () => null,
+  bankAbandon = () => {},
   bankSOf = () => null,
   leadS = () => 0,
 }) {
@@ -328,9 +332,9 @@ export function createGearDriver({
   // under that one whose playlist hls.js holds (after the abort `doTickIdle` would wait on an unloaded playlist on the
   // same bad link); with none held only the level is written, and hls.js's own load of that playlist aborts the fragment.
   const abandonIfSlow = () => {
-    // With the bank on there is no abandon yet (it follows in its own change): the front's fetch is not the driver's.
-    if (bankOn()) return;
-    const frag = flying;
+    // With the bank on the fragment in flight is the front's own segment fetch (what hls.js waits on, or fetched ahead of
+    // it); with none, hls.js's (waiting on a boundary copy).
+    const frag = (bankOn() ? bankFlight() : null) ?? flying;
     const start = frag?.stats?.loading?.start;
     if (!frag || !(start > 0)) return;
     const { stats } = frag;
@@ -362,11 +366,16 @@ export function createGearDriver({
     const toRung = rungOf(target < 0 ? pick.level : target);
     if (!abandonPays({ remainingS, reading, targetKbit: toRung.deltaS * toRung.rateKbps })) return;
     if (target < 0) {
-      markAbandon(frag); // hls.js aborts the fragment itself when the playlist arrives: that abort is the abandon's
+      // Bank on: only the front's rung, for its next fetch; a restart would end hls.js's wait with a timeout.
+      if (!bankOn()) markAbandon(frag); // hls.js aborts the fragment itself when the playlist arrives: that abort is the abandon's
       write(pick.level);
       return;
     }
     write(target); // the mix is not moved: the landing after it decides again, from the state it has
+    if (bankOn()) {
+      bankAbandon({ sn: frag.sn, level: target, flying });
+      return;
+    }
     flying = null;
     abandon(frag);
   };
@@ -377,16 +386,17 @@ export function createGearDriver({
     const t = clock();
     watchDepth(t);
     watchNet(); // before the search, which replaces the plan an entry is judged on
+    const inFlight = flying !== null || (bankOn() && bankFlight() !== null);
     if (!due()) {
       if (pendingWrite && flying === null) decide();
-      else if (flying !== null) abandonIfSlow();
+      else if (inFlight) abandonIfSlow();
       return;
     }
     lastStepAt = t;
     search();
     // The bank's rung is steered whatever is in flight: nothing is written to hls.js.
     if (flying === null || bankOn()) decide();
-    if (flying !== null) abandonIfSlow();
+    if (inFlight) abandonIfSlow();
   };
 
   return {

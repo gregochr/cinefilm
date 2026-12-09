@@ -644,3 +644,209 @@ async function collapse(env, keepS = 100) {
   env.feed(20, 120, { stay: true });
   env.setTime(10);
 }
+
+describe('the abandon with the bank on', () => {
+  async function spied(env) {
+    const calls = [];
+    const requests = env.requests();
+    const real = requests.restartAt;
+    const restart = vi.spyOn(requests, 'restartAt').mockImplementation((...args) => {
+      calls.push('restart');
+      return real(...args);
+    });
+    const trigger = env.hls.trigger;
+    env.hls.trigger = vi.fn((event, data) => {
+      calls.push('event');
+      return trigger(event, data);
+    });
+    return { calls, restart };
+  }
+
+  it('while hls.js waits on sn: one server request at the safety rung, and the abort and event come before it lands', async () => {
+    const env = world();
+    await turnedOn(env);
+    env.state.ranges = [[0, 100]];
+    env.store().dropAfter(100); // the film hls.js plays on to is gone: it asks for 25, and the front goes there at 360p
+    const { calls, restart } = await spied(env);
+    const asked = request(env, 25, 1);
+    asked.frag.abortRequests.mockImplementation(() => calls.push('abort'));
+    await flush();
+    const before = env.server.calls.length;
+    await collapse(env);
+
+    await secondsOf(env, 6);
+
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(restart).toHaveBeenCalledWith(25, '240p');
+    expect(calls).toEqual(['restart', 'abort', 'event']);
+    expect(env.hls.trigger).toHaveBeenCalledWith(
+      FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED,
+      expect.objectContaining({ frag: asked.frag }),
+    );
+    expect(env.hls.loadLevel).toBe(0); // `holdBankLevelAt` names the safety rung
+    const fresh = env.server.calls.slice(before).filter((c) => c.url === segUrl('240p', 25));
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0].aborted).toBe(false); // still on its way: nothing has landed
+
+    // hls.js asks again at the safety level and waits on that fetch: no bank-rung 503.
+    const again = request(env, 25, 0);
+    await answer(fresh[0], new Uint8Array(100));
+    expect(again.callbacks.onSuccess).toHaveBeenCalledTimes(1);
+    expect(again.callbacks.onError).not.toHaveBeenCalled();
+    expect(env.server.calls.filter((c) => c.url === segUrl('240p', 25))).toHaveLength(1);
+  });
+
+  it('while hls.js is answered from held film: the front is restarted and hls.js’s load is left untouched', async () => {
+    const env = world();
+    await turnedOn(env); // the front is fetching 118 at 360p, ahead of everything hls.js has
+    const { restart } = await spied(env);
+    await collapse(env);
+    const levelWrites = env.hls.levelWrites.length;
+    const held = request(env, 3, 2); // held film: answered from the bank, nothing waits
+    await flush();
+
+    await secondsOf(env, 6);
+
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(restart).toHaveBeenCalledWith(118, '240p');
+    expect(held.frag.abortRequests).not.toHaveBeenCalled();
+    expect(env.hls.trigger).not.toHaveBeenCalledWith(
+      FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED,
+      expect.anything(),
+    );
+    expect(env.hls.levelWrites).toHaveLength(levelWrites);
+    expect(env.server.calls.filter((c) => c.url === segUrl('240p', 118))).toHaveLength(1);
+  });
+
+  it('while hls.js waits on a boundary copy: no restart until it is answered', async () => {
+    const env = world();
+    await turnedOn(env);
+    env.state.ranges = [[0, 100]];
+    env.store().dropAfter(100);
+    const { restart } = await spied(env);
+    const front = env.front();
+    const fetching = vi.spyOn(front, 'fetching').mockReturnValue(null);
+    vi.spyOn(front, 'boundaryFetching').mockReturnValue({ seq: 25, rung: '360p' });
+    const asked = request(env, 25, 1);
+    await flush();
+    await collapse(env);
+
+    await secondsOf(env, 8);
+
+    expect(restart).not.toHaveBeenCalled();
+    expect(asked.frag.abortRequests).not.toHaveBeenCalled();
+
+    front.boundaryFetching.mockReturnValue(null); // the copy is answered
+    fetching.mockRestore();
+    await secondsOf(env, 1);
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  it('during a rung-boundary gap a held segment is not fetched again: hls.js is answered from the held copy, the front goes on after the run at the safety rung', async () => {
+    const env = world();
+    await turnedOn(env); // 0 to 117 held at 480p
+    env.store().putSegment({
+      seq: 25,
+      rung: '360p',
+      start: 100,
+      end: 104,
+      bytes: new ArrayBuffer(10),
+      timings: { start: 0, first: 1, end: 2 },
+    });
+    const { calls, restart } = await spied(env);
+    const asked = request(env, 24, 1); // 24 is held at 480p and 25 at 360p: a gap of one, fetched at 360p
+    asked.frag.abortRequests.mockImplementation(() => calls.push('abort'));
+    await flush();
+    const gapFetch = env.server.calls.filter((c) => c.url === segUrl('360p', 24));
+    expect(gapFetch).toHaveLength(1);
+
+    await collapse(env, 104);
+    await secondsOf(env, 6);
+
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(restart).toHaveBeenCalledWith(26, '240p'); // after the held run, not 24 again
+    expect(calls).toEqual(['restart', 'abort', 'event']);
+    expect(env.hls.loadLevel).toBe(2); // the held copy's rung: 480p
+    expect(env.server.calls.filter((c) => c.url === segUrl('240p', 24))).toHaveLength(0);
+    expect(env.server.calls.filter((c) => c.url === segUrl('360p', 24))).toHaveLength(1);
+    expect(env.server.calls.filter((c) => c.url === segUrl('240p', 26))).toHaveLength(1);
+
+    const again = request(env, 24, env.hls.loadLevel);
+    await flush();
+    expect(again.callbacks.onSuccess).toHaveBeenCalledTimes(1); // answered from the held copy
+    expect(again.callbacks.onError).not.toHaveBeenCalled();
+  });
+
+  describe('its guards, each on its own', () => {
+    it('hls.js’s fragment is aborted only while it waits on the bank: with its wait gone the front is restarted and nothing is aborted', async () => {
+      const env = world();
+      await turnedOn(env);
+      const { restart } = await spied(env);
+      const asked = request(env, 118, env.hls.loadLevel); // the front's own fetch: same sn
+      asked.loader.abort(); // hls.js's wait ends (no event: its fragment is still the one in flight)
+      await collapse(env);
+
+      await secondsOf(env, 6);
+
+      expect(restart).toHaveBeenCalledTimes(1);
+      expect(asked.frag.abortRequests).not.toHaveBeenCalled();
+      expect(env.hls.trigger).not.toHaveBeenCalledWith(
+        FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED,
+        expect.anything(),
+      );
+    });
+
+    it('hls.js’s fragment is aborted only when it is the fetch restarted: another sn is left alone', async () => {
+      const env = world();
+      await turnedOn(env);
+      const { restart } = await spied(env);
+      request(env, 118, env.hls.loadLevel); // hls.js waits on 118
+      const other = env.hls.abortable({ sn: 119, level: 1, type: 'main', start: 476, duration: 4 });
+      env.hls.fragLoading(other); // and its fragment in flight is another (a stale event)
+      await collapse(env);
+
+      await secondsOf(env, 6);
+
+      expect(restart).toHaveBeenCalledTimes(1);
+      expect(other.abortRequests).not.toHaveBeenCalled();
+    });
+
+    it('is not made with the bank turning off: the front’s fetch is not judged', async () => {
+      const env = world();
+      await turnedOn(env);
+      const { restart } = await spied(env);
+      env.engine.bankStretches(null); // turning off
+      await collapse(env, 30); // 25 s in hand and a dead link: the lowest rung is the safety rung
+
+      await secondsOf(env, 6);
+
+      expect(restart).not.toHaveBeenCalled();
+    });
+  });
+
+  it('with no playlist held at or below the safety rung: no abandon, no restart, the front’s rung set, no timeout to hls.js', async () => {
+    const env = world();
+    await turnedOn(env);
+    env.state.ranges = [[0, 100]];
+    env.store().dropAfter(100);
+    delete env.hls.levels[0].details; // hls.js never loaded 240p's playlist
+    const { restart } = await spied(env);
+    const start = vi.spyOn(env.front(), 'start');
+    const asked = request(env, 25, 1);
+    await flush();
+    await collapse(env);
+    const startsBefore = start.mock.calls.length;
+
+    await secondsOf(env, 8);
+
+    expect(restart).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledTimes(startsBefore);
+    expect(asked.frag.abortRequests).not.toHaveBeenCalled();
+    expect(env.hls.trigger).not.toHaveBeenCalledWith(
+      FakeHls.Events.FRAG_LOAD_EMERGENCY_ABORTED,
+      expect.anything(),
+    );
+    expect(asked.callbacks.onTimeout).not.toHaveBeenCalled();
+    expect(env.requests().chosenRung()).toBe('240p'); // for its next fetch
+  });
+});
