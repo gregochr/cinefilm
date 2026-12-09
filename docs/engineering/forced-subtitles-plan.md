@@ -1104,6 +1104,7 @@ links to each film's rows.
     mark foreign films `NOT_NEEDED` for forced. That would hide a real forced file the owner may have.
     **Note (2026-12-04):** the rule's content is unchanged, but it now outranks the OpenSubtitles count (see
     `subtitle-find-fixes-plan.md` rule 1); the owner's choice, own file and embedded track still win.
+    **Note (2026-12-08, owner):** the owner's own "Not needed" (the forced tab's "No foreign scenes") now silences every forced subtitle of the film, the owner's own files and the embedded track included, not only downloads; an automatic "not needed" still never hides an owner's file.
 64. **One table with a `kind` column.** Repository methods take the kind explicitly, blocks and ledger are per kind,
     and a test proves a `FULL` row is invisible to the forced paths. Alternative: a separate `full_subtitle` table.
     That is safer by construction, but duplicates the check, timing, download and Admin code.

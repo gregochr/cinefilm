@@ -306,13 +306,21 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       subtitle,
       forcedSubtitle,
       fullSubtitle,
+      edition.forcedNotNeeded,
     );
     const shownKind = showing === FORCED_KEY ? 'FORCED' : showing === FULL_KEY ? 'FULL' : null;
     const modes = trackModes([...trackRefs.current.keys()], { showing, shownKind, swaps });
     trackRefs.current.forEach((element, key) => {
       if (element.track) element.track.mode = modes.get(key);
     });
-  }, [edition.subtitleStreams, forcedSubtitle, fullSubtitle, subtitle, swaps]);
+  }, [
+    edition.subtitleStreams,
+    edition.forcedNotNeeded,
+    forcedSubtitle,
+    fullSubtitle,
+    subtitle,
+    swaps,
+  ]);
   // Again when a changed timing mounted a new <track> (its mode starts out disabled) or swapped one in. A layout effect,
   // so the swap never shows a frame without lines.
   useLayoutEffect(applySubtitleModes, [applySubtitleModes]);
