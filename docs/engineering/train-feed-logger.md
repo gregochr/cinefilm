@@ -96,8 +96,12 @@ no sudo and lists each live TCP and UDP socket (`tcp4 local:port<->remote:port`,
 same for `udp4` and `udp6`) with its received bytes so far, under the process that owns it. Its output is read up to
 1 MB (the laptop's whole list is over 14 KB, so the 20 KB cap of the other tools is too small). Rows whose remote address
 is one of the site's, in any process, are kept, keyed by the connection's name. UDP is read because the server speaks
-HTTP/3, so Chrome usually fetches the film over QUIC (UDP 443): a film arriving only over QUIC counts as busy. A UDP
-socket with no remote address (an unconnected one) cannot be tied to the site and is not counted.
+HTTP/3, so Chrome usually fetches the film over QUIC (UDP 443): a film arriving only over QUIC counts as busy. Chrome's
+QUIC sockets often show no remote address in `nettop` (`udp4 …<->*:*`, `udp6 …<->*.*`; seen carrying megabytes on this
+Mac), so they cannot be tied to the site. They are counted as possibly the film, whatever process owns them, with the
+same per-socket delta rules: it fails safe (a film over QUIC reads as busy, never as quiet), at the price that other
+unconnected UDP traffic (mDNS, say) also counts. Traffic that can be attributed to another host, TCP or connected UDP,
+still does not count. `rx_unattributed` says how many of the round's bytes came this way.
 
 The round's bytes are the sum, over those connections, of what each received since the round before; a connection not
 seen before counts all it has received. A connection that closed between two rounds is gone from `nettop`, so what it
@@ -149,7 +153,7 @@ between them holds:
 | `wifi` | first round only, on a Mac: the laptop's own Wi-Fi link |
 | `laptop` | the laptop's power, battery, low power mode, CPU limit, load, swap and the seven `wifi_` fields of its link (above); absent when nothing could be read |
 | `speed`, `speed_from` | the speed sample: `bytes`, `ms`, `first_byte_ms` and `kbps` (null when too fast to measure or nothing arrived), with `why` when it failed (alone, when the page could not be read or names no script); and the script's address, in the round it is found and again whenever a 4xx answer makes it be looked up again |
-| `link_busy`, `rx_bytes`, `traffic_from` | in a round with a speed sample: whether the traffic was busy (true, false, or null when there was no delta to judge: nothing could be read, or `--no-traffic-read`), the bytes received since the last good reading (from the site's connections, or less the samples' own on the interface), and which reading it was: `site`, `interface` (the fallback) or null; the log stays version 3, as the import reads only added fields it names |
+| `link_busy`, `rx_bytes`, `traffic_from` | in a round with a speed sample: whether the traffic was busy (true, false, or null when there was no delta to judge: nothing could be read, or `--no-traffic-read`), the bytes received since the last good reading (from the site's connections, or less the samples' own on the interface), and which reading it was: `site`, `interface` (the fallback) or null. With `site`, `rx_unattributed` is how many of `rx_bytes` came on UDP sockets with no remote address (possibly the film over QUIC); the log stays version 3, as the import reads only added fields it names |
 
 A part that fails three rounds running is then asked only every tenth round (`--retry-every`), and so is every
 address but the one in use. A certificate that was refused is tried again at each of those full checks, so

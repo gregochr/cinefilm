@@ -1760,7 +1760,7 @@ check("SiteTraffic: nettop output that is not nettop's is unreadable", None,
       with_tools({m.NETTOP: "usage: nettop\n"}, reader.read)[0])
 
 
-def by_site(sites, rx=None, own=0, seconds=30, settled=True):
+def by_site(sites, rx=None, own=0, seconds=30, settled=True, unattr=False):
     """Like adaptive, with a fake reading of the site's connections ({name: bytes} or None) and of the interface
     counter: each round is (sampled, link_busy, rx_bytes, traffic_from)."""
     clock = {"now": 0.0}
@@ -1771,7 +1771,8 @@ def by_site(sites, rx=None, own=0, seconds=30, settled=True):
     for _ in sites:
         record = {}
         due = logger.speed_due(record)
-        results.append((due, record.get("link_busy"), record.get("rx_bytes"), record.get("traffic_from")))
+        results.append((due, record.get("link_busy"), record.get("rx_bytes"), record.get("traffic_from"))
+                       + ((record.get("rx_unattributed"),) if unattr else ()))
         clock["now"] += seconds + (m.STICKY_S if settled and not results[1:] else 0)
     return results
 
@@ -1846,11 +1847,31 @@ check("by site: the sample's own connection is in the baseline, so it is not cou
       (GOOD_SAMPLE, False, 0, "site"),
       (own_rounds[2].get("speed"), own_rounds[2].get("link_busy"), own_rounds[2].get("rx_bytes"),
        own_rounds[2].get("traffic_from")))
-check("site connections: UDP (QUIC) rows to the site count, v4 and v6; an unconnected socket has no remote",
-      {Q4: 4000, Q6: 6000},
+check("site connections: UDP rows to the site count, and UDP sockets with no remote (QUIC may be on them); "
+      "a connected UDP socket to another host, and a TCP one with no remote, do not",
+      {Q4: 4000, Q6: 6000, "udp4 *:5353<->*:*": 99999, "udp6 *.5353<->*.*": 88888},
       m.parse_site_connections(",bytes_in,\n" + "\n".join([
           "Google Chrome H.812,10000,", Q4 + ",4000,", Q6 + ",6000,", "udp4 *:5353<->*:*,99999,",
-          "udp6 *.5353<->*.*,99999,", "udp4 192.0.2.10:55002<->198.51.100.99:443,77,", ""]), SITE_ADDRESSES))
+          "udp6 *.5353<->*.*,88888,", "tcp4 *:7000<->*:*,5,",
+          "udp4 192.0.2.10:55002<->198.51.100.99:443,77,", ""]), SITE_ADDRESSES))
+U4, U6, U4B = "udp4 *:55010<->*:*", "udp6 *.55011<->*.*", "udp4 *:55012<->*:*"
+O4 = "tcp4 192.0.2.10:56000<->203.0.113.9:443"
+check("by site: heavy UDP with no remote address is busy, and the field says how much of it",
+      [(False, None, None, None, None), (True, True, 5000000, "site", 5000000)],
+      by_site([{U4: 0}, {U4: 5000000}], seconds=130, unattr=True))
+check("by site: unattributed bytes are counted with the site's, and told apart from them",
+      (True, 5150000, 5000000),
+      (lambda r: (r[1], r[2], r[4]))(by_site([{C4: 0, U6: 0}, {C4: 150000, U6: 5000000}], unattr=True)[1]))
+check("by site: a heavy TCP connection to another host is not in the reading, so the round is quiet",
+      [(False, None, None, None, None), (True, False, 0, "site", 0)],
+      by_site([m.parse_site_connections(",bytes_in,\nx.1,0,\n" + O4 + ",0,\n", SITE_ADDRESSES),
+               m.parse_site_connections(",bytes_in,\nx.1,0,\n" + O4 + ",90000000,\n", SITE_ADDRESSES)],
+              seconds=130, unattr=True))
+check("by site: an unattributed socket that is new counts all it received, and one that went back counts as new",
+      [(False, None, None, None, None), (True, True, 200000, "site", 200000), (True, True, 140000, "site", 140000)],
+      by_site([{U4: 9000000}, {U4B: 200000}, {U4B: 140000}], seconds=130, unattr=True))
+check("by site: with no unattributed socket the field is zero", (True, False, 0, "site", 0),
+      by_site([{C4: 0}, {C4: 0}], seconds=130, unattr=True)[1])
 
 
 def sampled_rounds(readings, ticks):
@@ -1983,7 +2004,7 @@ while IFS= read -r line; do
         "FAIL "*) bad "${line#FAIL }"; PURE=$((PURE + 1)) ;;
     esac
 done <<< "$RESULTS"
-assert_eq "all 388 pure checks reported" 388 "$PURE"
+assert_eq "all 393 pure checks reported" 393 "$PURE"
 
 echo "compiles"
 PYTHONPYCACHEPREFIX="$TMP/pyc" python3 -m py_compile "$LOGGER" "$STAND_IN"

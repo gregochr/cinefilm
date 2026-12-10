@@ -493,6 +493,14 @@ def remote_address(key):
     return str(address)
 
 
+def unattributed(key):
+    """True for a UDP socket nettop lists with no remote address (`udp4 local:port<->*:*`, `udp6 local.port<->*.*`). Chrome's
+    QUIC sockets often look like this, so what they receive may be the film: it cannot be told from other traffic, and
+    is counted as possibly the film's (the safe way to be wrong: busy, not quiet)."""
+    protocol, _, rest = key.partition(" ")
+    return protocol in ("udp4", "udp6") and rest.endswith("<->*:*" if protocol == "udp4" else "<->*.*")
+
+
 def parse_site_connections(text, addresses):
     """The bytes received so far on each TCP or UDP (QUIC) connection to one of addresses, from `nettop -L 1 -x -n -J bytes_in`:
     {connection name: bytes}. nettop prints a row for each process, and under it a row for each of its connections
@@ -507,7 +515,7 @@ def parse_site_connections(text, addresses):
         fields = line.split(",")
         if len(fields) != 3 or not re.fullmatch(r"[0-9]{1,18}", fields[1]):
             continue
-        if remote_address(fields[0]) in addresses:
+        if remote_address(fields[0]) in addresses or unattributed(fields[0]):
             found[fields[0]] = max(found.get(fields[0], 0), int(fields[1]))
     return found
 
@@ -760,6 +768,7 @@ class Logger:
         self.clock = clock
         self.read_site = read_site  # a function: {connection: bytes received so far} to the speed site, or None
         self.site_before = None  # the last good reading of those connections
+        self.unattributed_bytes = 0  # of the last site delta, what came on UDP sockets with no remote address
         self.rx_before = None  # the last good reading of the counter ...
         self.rx_interface = None  # ... and the interface it was read on
         self.speed_last_at = None  # when the last sample was taken (at first: when the first round began)
@@ -942,7 +951,9 @@ class Logger:
         before, self.site_before = self.site_before, now
         if before is None:
             return True, None
-        return True, sum(got - before[key] if key in before and got >= before[key] else got for key, got in now.items())
+        grown = {key: got - before[key] if key in before and got >= before[key] else got for key, got in now.items()}
+        self.unattributed_bytes = sum(size for key, size in grown.items() if unattributed(key))
+        return True, sum(grown.values())
 
     def speed_due(self, record):
         """Decides this round from the traffic with the speed site's server (the film being fetched, by any
@@ -981,6 +992,8 @@ class Logger:
             record["link_busy"] = busy
             record["rx_bytes"] = delta
             record["traffic_from"] = source
+            if source == TRAFFIC_SITE:
+                record["rx_unattributed"] = self.unattributed_bytes
         return due
 
     def take_speed_sample(self, record):
