@@ -141,7 +141,7 @@ describe('adminCopy buttons', () => {
   it('gives every entry a known source', () => {
     for (const entry of Object.values(buttons)) {
       expect(entry.source).toMatch(
-        /^(07|AR[1-7]|README|plan|planner|planner, 4a|owner 2026-11-17)$/,
+        /^(07|AR[1-7]|README|plan|planner|planner, 4a|owner 2026-11-17|owner 2026-12-10)$/,
       );
     }
   });
