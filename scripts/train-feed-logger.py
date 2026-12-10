@@ -493,29 +493,57 @@ def remote_address(key):
     return str(address)
 
 
+# Processes whose UDP sockets with no remote address may carry the film (QUIC): the browser the viewer and the owner use.
+FILM_PROCESSES = ("Google Chrome", "Chromium")  # also "Google Chrome Helper" and "Google Chrome for Testing"
+NOISE_PORT = "5353"  # mDNS: never the film, whoever owns it
+
+
 def unattributed(key):
-    """True for a UDP socket nettop lists with no remote address (`udp4 local:port<->*:*`, `udp6 local.port<->*.*`). Chrome's
-    QUIC sockets often look like this, so what they receive may be the film: it cannot be told from other traffic, and
-    is counted as possibly the film's (the safe way to be wrong: busy, not quiet)."""
-    protocol, _, rest = key.partition(" ")
+    """True for a UDP socket nettop lists with no remote address (`udp4 local:port<->*:*`, `udp6 local.port<->*.*`), as
+    parse_site_connections names it (the row's text, then ` @<process>#<n>`). Chrome's QUIC sockets often look like this,
+    so what they receive may be the film: it cannot be told from other traffic, and is counted as possibly the film's
+    (the safe way to be wrong: busy, not quiet)."""
+    text = key.split(" @", 1)[0]
+    protocol, _, rest = text.partition(" ")
     return protocol in ("udp4", "udp6") and rest.endswith("<->*:*" if protocol == "udp4" else "<->*.*")
 
 
+def film_socket(process, text):
+    """Whether an unattributed UDP socket of this process (nettop's `name.pid`) can be the film's: a Chrome or Chromium
+    process, and not on port 5353. Other processes' sockets (mDNSResponder, netbiosd, ...) are noise."""
+    name = process.rsplit(".", 1)[0] if process else ""
+    local = text.partition(" ")[2].split("<->", 1)[0]
+    port = local.rsplit(":" if text.startswith("udp4") else ".", 1)[-1]
+    return name.startswith(FILM_PROCESSES) and port != NOISE_PORT
+
+
 def parse_site_connections(text, addresses):
-    """The bytes received so far on each TCP or UDP (QUIC) connection to one of addresses, from `nettop -L 1 -x -n -J bytes_in`:
-    {connection name: bytes}. nettop prints a row for each process, and under it a row for each of its connections
-    (`<name>,<bytes_in>,`); a listening socket has no bytes. None when the text is not nettop's (no header)."""
+    """The bytes received so far on each connection to one of addresses (TCP, or UDP for QUIC), and on each UDP socket
+    with no remote address that a Chrome process owns, from `nettop -L 1 -x -n -J bytes_in`: {name: bytes}. nettop prints
+    a row for each process, and under it a row for each of its sockets (`<name>,<bytes_in>,`); a listening socket has no
+    bytes. A row with no remote address is named by its text, its process and its place among identical rows of that
+    process, so identical rows are told apart and one closing does not make the next read as a reset. None when the text
+    is not nettop's (no header)."""
     if text is None or not addresses:
         return None
     lines = text.split("\n")
     if lines[0].strip() != ",bytes_in,":
         return None
-    found = {}
+    found, process, seen = {}, None, {}
     for line in lines[1:]:
         fields = line.split(",")
-        if len(fields) != 3 or not re.fullmatch(r"[0-9]{1,18}", fields[1]):
+        if len(fields) != 3:
             continue
-        if remote_address(fields[0]) in addresses or unattributed(fields[0]):
+        if not fields[0].startswith(("tcp", "udp")):
+            process, seen = fields[0], {}
+            continue
+        if not re.fullmatch(r"[0-9]{1,18}", fields[1]):
+            continue
+        if unattributed(fields[0]):
+            index = seen[fields[0]] = seen.get(fields[0], -1) + 1
+            if film_socket(process, fields[0]):
+                found["%s @%s#%d" % (fields[0], process, index)] = int(fields[1])
+        elif remote_address(fields[0]) in addresses:
             found[fields[0]] = max(found.get(fields[0], 0), int(fields[1]))
     return found
 

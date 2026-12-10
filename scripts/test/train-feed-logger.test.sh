@@ -1847,13 +1847,40 @@ check("by site: the sample's own connection is in the baseline, so it is not cou
       (GOOD_SAMPLE, False, 0, "site"),
       (own_rounds[2].get("speed"), own_rounds[2].get("link_busy"), own_rounds[2].get("rx_bytes"),
        own_rounds[2].get("traffic_from")))
-check("site connections: UDP rows to the site count, and UDP sockets with no remote (QUIC may be on them); "
-      "a connected UDP socket to another host, and a TCP one with no remote, do not",
-      {Q4: 4000, Q6: 6000, "udp4 *:5353<->*:*": 99999, "udp6 *.5353<->*.*": 88888},
-      m.parse_site_connections(",bytes_in,\n" + "\n".join([
-          "Google Chrome H.812,10000,", Q4 + ",4000,", Q6 + ",6000,", "udp4 *:5353<->*:*,99999,",
-          "udp6 *.5353<->*.*,88888,", "tcp4 *:7000<->*:*,5,",
-          "udp4 192.0.2.10:55002<->198.51.100.99:443,77,", ""]), SITE_ADDRESSES))
+W4, W6 = "udp4 *:55300<->*:*", "udp6 *.55301<->*.*"
+QUIC_TEXT = ",bytes_in,\n" + "\n".join([
+    "Google Chrome H.812,10000,", Q4 + ",4000,", Q6 + ",6000,", W4 + ",70000,", W4 + ",30000,", W6 + ",20000,",
+    "udp4 *:5353<->*:*,99999,", "tcp4 *:7000<->*:*,5,", "udp4 192.0.2.10:55002<->198.51.100.99:443,77,",
+    "mDNSResponder.55,500000,", "udp4 *:5353<->*:*,400000,", W4 + ",300000,",
+    "netbiosd.77,5,", "udp6 *.137<->*.*,300000,",
+    "Chromium.9,10,", W4 + ",11,", "Google Chrome for Testing.8,9,", W6 + ",12,",
+    "Safari.5,9,", W4 + ",12,", ""])
+check("site connections: UDP rows to the site count, and Chrome's UDP sockets with no remote (QUIC may be on them), "
+      "each identical row told apart; mDNS, other processes' sockets, port 5353, connected UDP to other hosts and TCP "
+      "with no remote do not",
+      {Q4: 4000, Q6: 6000, W4 + " @Google Chrome H.812#0": 70000, W4 + " @Google Chrome H.812#1": 30000,
+       W6 + " @Google Chrome H.812#0": 20000, W4 + " @Chromium.9#0": 11,
+       W6 + " @Google Chrome for Testing.8#0": 12},
+      m.parse_site_connections(QUIC_TEXT, SITE_ADDRESSES))
+SECOND = ",bytes_in,\nGoogle Chrome H.812,1,\n" + W4 + ",70000,\nGoogle Chrome H.813,1,\n" + W4 + ",70000,\n"
+check("site connections: the same row in two Chrome processes is two sockets", 2,
+      len(m.parse_site_connections(SECOND, SITE_ADDRESSES)))
+check("by site: a growing mDNS row is quiet, and so is a Safari or netbiosd one",
+      [(False, None, None, None, None), (True, False, 0, "site", 0)],
+      by_site([m.parse_site_connections(",bytes_in,\nmDNSResponder.55,1,\nudp4 *:5353<->*:*,0,\n", SITE_ADDRESSES),
+               m.parse_site_connections(",bytes_in,\nmDNSResponder.55,1,\nudp4 *:5353<->*:*,9000000,\n", SITE_ADDRESSES)],
+              seconds=130, unattr=True))
+CH = ",bytes_in,\nGoogle Chrome H.812,1,\n"
+check("by site: a Chrome helper's row with no remote growing by megabytes is busy, all of it unattributed",
+      [(False, None, None, None, None), (True, True, 5000000, "site", 5000000)],
+      by_site([m.parse_site_connections(CH + W4 + ",0,\n", SITE_ADDRESSES),
+               m.parse_site_connections(CH + W4 + ",5000000,\n", SITE_ADDRESSES)], seconds=130, unattr=True))
+two = ",bytes_in,\nGoogle Chrome H.812,1,\n%s,%d,\nGoogle Chrome H.813,1,\n%s,%d,\n"
+check("by site: the same row in two processes, the larger one closing, is not a reset: the round stays quiet",
+      [(False, None, None, None, None), (True, False, 0, "site", 0)],
+      by_site([m.parse_site_connections(two % (W4, 9000000, W4, 4000000), SITE_ADDRESSES),
+               m.parse_site_connections(",bytes_in,\nGoogle Chrome H.813,1,\n" + W4 + ",4000000,\n", SITE_ADDRESSES)],
+              seconds=130, unattr=True))
 U4, U6, U4B = "udp4 *:55010<->*:*", "udp6 *.55011<->*.*", "udp4 *:55012<->*:*"
 O4 = "tcp4 192.0.2.10:56000<->203.0.113.9:443"
 check("by site: heavy UDP with no remote address is busy, and the field says how much of it",
@@ -2004,7 +2031,7 @@ while IFS= read -r line; do
         "FAIL "*) bad "${line#FAIL }"; PURE=$((PURE + 1)) ;;
     esac
 done <<< "$RESULTS"
-assert_eq "all 393 pure checks reported" 393 "$PURE"
+assert_eq "all 397 pure checks reported" 397 "$PURE"
 
 echo "compiles"
 PYTHONPYCACHEPREFIX="$TMP/pyc" python3 -m py_compile "$LOGGER" "$STAND_IN"

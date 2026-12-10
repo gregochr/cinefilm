@@ -98,10 +98,15 @@ same for `udp4` and `udp6`) with its received bytes so far, under the process th
 is one of the site's, in any process, are kept, keyed by the connection's name. UDP is read because the server speaks
 HTTP/3, so Chrome usually fetches the film over QUIC (UDP 443): a film arriving only over QUIC counts as busy. Chrome's
 QUIC sockets often show no remote address in `nettop` (`udp4 …<->*:*`, `udp6 …<->*.*`; seen carrying megabytes on this
-Mac), so they cannot be tied to the site. They are counted as possibly the film, whatever process owns them, with the
-same per-socket delta rules: it fails safe (a film over QUIC reads as busy, never as quiet), at the price that other
-unconnected UDP traffic (mDNS, say) also counts. Traffic that can be attributed to another host, TCP or connected UDP,
-still does not count. `rx_unattributed` says how many of the round's bytes came this way.
+Mac), so they cannot be tied to the site. Those of a Chrome process (names starting `Google Chrome`, which covers its
+helpers and `Google Chrome for Testing`, or `Chromium`; the headless viewer launches the installed Google Chrome) are
+counted as possibly the film, with the same per-socket delta rules: it fails safe (a film over QUIC reads as busy, never
+as quiet). Other processes' unconnected UDP sockets are not: mDNSResponder alone received about 4.5 times Chrome's bytes
+on them, which would bring the old noise back, so port 5353, mDNSResponder and netbiosd never count. These rows are
+named by their text, their process (`name.pid`) and their place among identical rows of that process, so identical rows
+in several processes are separate sockets, and one closing does not make another read as a reset. Traffic that can be
+attributed to another host, TCP or connected UDP, still does not count. `rx_unattributed` says how many of the round's
+bytes came this way.
 
 The round's bytes are the sum, over those connections, of what each received since the round before; a connection not
 seen before counts all it has received. A connection that closed between two rounds is gone from `nettop`, so what it
