@@ -90,21 +90,29 @@ The rig runs in real time, about 35 min of the Mac. No build runs beside it.
 
 ### Phase 1: say why in the record (frontend and backend)
 
-Each minute row gets the curve's ceiling (a rung code, 0 for none) and the bank state (0 off, 1 armed, 2 on).
+Each minute row gets the curve's ceiling (a rung code, 0 for none) and the bank state, one of the four the
+curve step carries (curveStep.js:11, 29): 0 off, 1 armed, 2 on, 3 turning off. HealthRules refuses a state above 3.
 
 - **Row shape.**
   - Today the backend takes rows of 5, 7 or 8 fields (HealthRules.java:32-37, 143-144). The 8th field, r*, is
     optional (health.js:211-212).
   - A new row has **10 fields**: r* is written as 0 when there is no gear, then the ceiling, then the bank state.
+  - In a row of 10, an r* of 0 means none. Today, in a row of 8, a 0 there would be read as a value (health.js:211).
+    Every r* reader, playbackChart.js:298-302 among them, treats 0 as none for rows of 10.
   - Rows of 5, 7 and 8 fields still parse.
 - **Wiring:** from the existing `onCurve` step in useStream.js (:372-395) only. No change to hlsjsEngine.js, so
   Phase 1 shares no file with Phase 2.
-- **Files:** health.js, useStream.js, HealthRules.java, and playbackChart.js where it reads the row codes.
+- **Files:**
+  - health.js, useStream.js, HealthRules.java, and playbackChart.js where it reads the row codes;
+  - the replay rig, which reads records by field position. standin.mjs:685 takes rows of 5, 7 or 8 fields and must
+    take 10, or the next journey's record could not be replayed. drive.mjs:360 and analyse.mjs:204, 281 are checked
+    for the same.
+  - The rig's tests run in the Shell gate, which the frontend gate does not cover.
 - **Tests:**
   - the row of 10 and the minute's last ceiling and state;
   - a backend round trip of rows of 5, 7, 8 and 10 fields;
   - a row of 9 or 11 refused.
-- **Size:** about 600 lines.
+- **Size:** about 800 lines with the rig; split the rig into its own PR if the brief estimates more.
 
 ### Phase 2: the curve keeps the picture through a dip (frontend, the core change)
 
@@ -118,6 +126,9 @@ Two PRs, planned as such.
   figure for the next minute (H).
 - While the bank is on and the short window is starved or stale, the curve uses the long figure in its place, never
   the dip's frozen `lastLink`.
+  - The long measure has its own staleness cut-off of 600 s with no fetch, not the short window's 120 s
+    (linkWindow.js:52-53). Otherwise it would go null at exactly the moment it is needed.
+  - When both figures are unusable, the last answer stands, as today.
 - With no long figure yet (the first minutes), the rules behave as today.
 - **Tests:** pure tests of the long measure and of R with two figures. An engine test of a dip with a full buffer: the
   ceiling stays above 352p, and comes back once the window refills.
@@ -191,8 +202,9 @@ A re-bank today is refused by any of these (rebank.js:67-95). For each, whether 
    - The list uses `ViewingJoiner`, as the chart already does.
    - The position test stays (`MAX_POSITION_DRIFT_MS` 120 s). One exception is added: a part that starts within 60 s
      of the last part's last report joins if its start position is above 0 and inside the last part's span (between
-     its start and end positions). That covers a reload followed by a drag back to about the same place, as here:
-     the second part started 381 s earlier in the film.
+     its start and end positions). That covers a reload followed by a drag back to about the same place, as here.
+     The record's second part has a stored `startPositionMs` of 3,053,222: above 0, and inside the first part's span
+     of 133 to 3,434,903. It is 381 s before the first part's end, so today's 120 s test refuses it.
    - A start at 0, as in "Start from beginning" after the film ends, still makes a new viewing.
    - The exception feeds the chart too (ViewingJoiner.java:94-104), and its tests say so.
 2. **Delete a playback.**
