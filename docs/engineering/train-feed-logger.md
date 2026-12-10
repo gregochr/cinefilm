@@ -89,17 +89,24 @@ same server, so its film traffic counts as busy too). A chat app uploading scree
 on a real journey they kept the whole-interface reading busy long after the film ended, so sampling never went back
 to every round.
 
-Each round the script resolves the host of `--speed-site` (at most every 5 minutes, with a 3-second limit, keeping
-every address seen, IPv4 and IPv6, since a site behind a CDN answers with different ones). It then runs
-`nettop -m tcp -L 1 -x -n -J bytes_in`, which needs no sudo and lists each live TCP connection
-(`tcp4 local:port<->remote:port`, `tcp6 local.port<->remote.port`) with its received bytes so far, under the process
-that owns it. Rows whose remote address is one of the site's, in any process, are kept, keyed by the connection's name.
+Each round the script resolves the host of `--speed-site` (every 5 minutes, with a 3-second limit, keeping every
+address seen, IPv4 and IPv6, since a site behind a CDN answers with different ones; a lookup that fails is retried after
+60 seconds, so an outage cannot add its wait to every round). It then runs `nettop -L 1 -x -n -J bytes_in`, which needs
+no sudo and lists each live TCP and UDP socket (`tcp4 local:port<->remote:port`, `tcp6 local.port<->remote.port`, the
+same for `udp4` and `udp6`) with its received bytes so far, under the process that owns it. Its output is read up to
+1 MB (the laptop's whole list is over 14 KB, so the 20 KB cap of the other tools is too small). Rows whose remote address
+is one of the site's, in any process, are kept, keyed by the connection's name. UDP is read because the server speaks
+HTTP/3, so Chrome usually fetches the film over QUIC (UDP 443): a film arriving only over QUIC counts as busy. A UDP
+socket with no remote address (an unconnected one) cannot be tied to the site and is not counted.
+
 The round's bytes are the sum, over those connections, of what each received since the round before; a connection not
 seen before counts all it has received. A connection that closed between two rounds is gone from `nettop`, so what it
 received after the first reading is lost: a long fetch is carried by connections that stay open, and a short one that
-is missed was small. A connection whose total went back (the same name reused) counts as new. The logger's own sample
-goes to the same host: right after taking one, the script reads the connections again and makes that reading the
-baseline, so the sample's connection, whether `nettop` still lists it or not, is never counted.
+is missed was small. A connection whose total went back (the same name reused) counts as new. A reading that fails
+drops the baseline, so the next good one only sets a new one (a gap must not read as a burst). The logger's own sample
+goes to the same host: right after taking one, the script reads the connections again and adds only the connections
+that are new to the baseline, so the sample's connection, whether `nettop` still lists it or not, is never counted,
+while the film's bytes that arrived on known connections during the sample still are.
 
 The rest of the rule is unchanged. The first round only reads; the second decides. If the bytes are more than 128 KB
 (one round's own feed and internet checks are a few KB) the link is busy, and the sample is then taken at most once
