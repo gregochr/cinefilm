@@ -237,10 +237,13 @@ an `OFF`, `OFF_FITS` or owner-timed row, "plays 4% slow, not corrected" with the
 restore), and no later run sets it again. No line when not flagged.
 
 **Speech maps on the server.** The kit's map maker runs on the server, unchanged in what it computes:
-- The runtime image (`eclipse-temurin:25-jre`, Ubuntu noble, whose `python3` is 3.12, the kit's version) gains
-  `python3` and `python3-venv` from apt, a virtual env installed from a hash-pinned lock (the kit's `faster-whisper`
-  1.2.1 lock, `--require-hashes`), and the `tiny` model files, fetched at image build and checked by SHA-256. The
-  build fails if `python3` is not 3.12. No network at run time.
+- The runtime image (`eclipse-temurin:25-jre`, now Ubuntu 26.04, whose apt `python3` is newer than the kit's 3.12)
+  gains a standalone CPython 3.12 (python-build-standalone, pinned by URL and SHA-256, unpacked under
+  `/app/speechmap/python`), a virtual env built from it and installed from a hash-pinned lock (the kit's
+  `faster-whisper` 1.2.1 lock, `--require-hashes`, cp312 wheels), and the `tiny` model files, fetched at image build
+  and checked by SHA-256. The build fails if that python is not 3.12. No network at run time. (As planned, this said
+  Ubuntu noble with apt's `python3`; the base image moved to 26.04 before D2a was built. The `Dockerfile` is the
+  record.)
 - The backend starts it as a child process per media file (`nice -n 19`, one at a time, a timeout of 3 hours of wall
   time), reading the file it would play. It starts only when `PlaybackGuard.check()` passes; while the child runs, the job
   calls `check()` every 5 s (one indexed query) and, on `Busy`, destroys the child (forcibly after 10 s), keeps nothing of its output, and
