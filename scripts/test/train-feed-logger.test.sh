@@ -1691,6 +1691,167 @@ check("a run with --no-traffic-read: the counter is never read and every round i
 records, raw = run_main(["--no-speed", "--speed-site", "http://s.test"], counter_tools([], boom=True))
 check("a run with --no-speed: mode off, no site, no sample, the counter never read",
       ("off", None, False), (records[0]["speed_mode"], records[0]["speed_site"], "speed" in records[1]))
+
+# The traffic with the speed site's server: nettop's rows, read per connection (documentation addresses only).
+SITE4, SITE6 = "198.51.100.7", "2001:db8::7"
+SITE_ADDRESSES = {SITE4, SITE6}
+C4 = "tcp4 192.0.2.10:51578<->198.51.100.7:443"
+C4B = "tcp4 192.0.2.10:51600<->198.51.100.7:443"
+C6 = "tcp6 2001:db8:1::10.49153<->2001:db8::7.443"
+NETTOP_TEXT = ",bytes_in,\n" + "\n".join([
+    "Google Chrome H.812,3000000,", C4 + ",1000000,", C6 + ",2000000,",
+    "tcp4 192.0.2.10:51999<->198.51.100.99:443,777,",
+    "tcp6 fe80::1%en0.60775<->fe80::2%en0.62078,2407,",
+    "tcp4 *:7000<->*:*,,",
+    "curl.321,500,", "tcp4 192.0.2.10:52000<->198.51.100.7:443,500,",
+    "tcp6 2001:db8:1::10.49200<->::ffff:198.51.100.7.443,300,",
+    "tcp6 2001:db8:1::10.49201<->2001:db8:0:0:0:0:0:7.443,200,",
+    "tcp6 2001:db8:1::10.49202<->2001:db8::9.443,900,", ""])
+check("site connections: only the site's connections, v4 and v6, with their bytes (mapped and long forms match)",
+      {C4: 1000000, C6: 2000000, "tcp4 192.0.2.10:52000<->198.51.100.7:443": 500,
+       "tcp6 2001:db8:1::10.49200<->::ffff:198.51.100.7.443": 300,
+       "tcp6 2001:db8:1::10.49201<->2001:db8:0:0:0:0:0:7.443": 200},
+      m.parse_site_connections(NETTOP_TEXT, SITE_ADDRESSES))
+check("site connections: a text that is not nettop's", None, m.parse_site_connections("garbage\n" + C4 + ",5,", SITE_ADDRESSES))
+check("site connections: no text", None, m.parse_site_connections(None, SITE_ADDRESSES))
+check("site connections: no addresses", None, m.parse_site_connections(NETTOP_TEXT, set()))
+check("site connections: nothing to the site is an empty reading, not an unreadable one", {},
+      m.parse_site_connections(",bytes_in,\nsafari.9,5,\n", SITE_ADDRESSES))
+check("remote address: an IPv6 zone is dropped", "fe80::2", m.remote_address("tcp6 fe80::1%en0.60775<->fe80::2%en0.62078"))
+check("remote address: not a connection", None, m.remote_address("Google Chrome H.812"))
+check("remote address: a name instead of an address", None, m.remote_address("tcp4 192.0.2.10:1<->example.test:443"))
+
+
+def site_reader(texts, resolves, times=None):
+    """A SiteTraffic over fake lookups (each call takes the next answer) and fake nettop text."""
+    asked, commands = [], []
+    clock = {"now": 0.0}
+
+    def resolve(host):
+        asked.append(host)
+        return resolves[min(len(asked), len(resolves)) - 1]
+
+    reader = m.SiteTraffic("site.test", resolve, lambda: clock["now"])
+    return reader, asked, commands, clock
+
+
+reader, asked, commands, clock = site_reader(None, [{SITE4, SITE6}, set()])
+got, commands = with_tools({m.NETTOP: NETTOP_TEXT}, reader.read)
+check("SiteTraffic: reads nettop for tcp bytes_in, by its absolute path, and sums nothing of other hosts",
+      ([m.NETTOP, "-m", "tcp", "-L", "1", "-x", "-n", "-J", "bytes_in"], 5, ["site.test"]),
+      (commands[0], len(got), asked))
+with_tools({m.NETTOP: NETTOP_TEXT}, reader.read)
+check("SiteTraffic: the host is not looked up again within 300 s", ["site.test"], asked)
+clock["now"] = m.RESOLVE_EVERY_S
+got, _ = with_tools({m.NETTOP: NETTOP_TEXT}, reader.read)
+check("SiteTraffic: a lookup that fails later keeps the addresses already known", (2, 5), (len(asked), len(got)))
+reader, asked, commands, clock = site_reader(None, [set()])
+check("SiteTraffic: a lookup that fails with no address known is unreadable", None,
+      with_tools({m.NETTOP: NETTOP_TEXT}, reader.read)[0])
+reader, asked, commands, clock = site_reader(None, [{SITE4}])
+check("SiteTraffic: nettop missing is unreadable", None, with_tools({}, reader.read)[0])
+check("SiteTraffic: nettop output that is not nettop's is unreadable", None,
+      with_tools({m.NETTOP: "usage: nettop\n"}, reader.read)[0])
+
+
+def by_site(sites, rx=None, own=0, seconds=30, settled=True):
+    """Like adaptive, with a fake reading of the site's connections ({name: bytes} or None) and of the interface
+    counter: each round is (sampled, link_busy, rx_bytes, traffic_from)."""
+    clock = {"now": 0.0}
+    site_feed, rx_feed = iter(sites), iter(rx or [("en0", 0)] * len(sites))
+    logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test",
+                      read_rx=lambda: next(rx_feed), clock=lambda: clock["now"], read_site=lambda: next(site_feed))
+    results = []
+    for _ in sites:
+        record = {}
+        due = logger.speed_due(record)
+        results.append((due, record.get("link_busy"), record.get("rx_bytes"), record.get("traffic_from")))
+        clock["now"] += seconds + (m.STICKY_S if settled and not results[1:] else 0)
+    return results
+
+
+check("by site: the first round only sets the baseline", [(False, None, None, None)], by_site([{C4: 5}]))
+check("by site: the film's bytes over the threshold are busy, from the site",
+      [(False, None, None, None), (True, True, 5000000, "site")], by_site([{C4: 0}, {C4: 5000000}]))
+check("by site: heavy traffic on the interface that is not the site's is quiet",
+      [(False, None, None, None), (True, False, 0, "site"), (True, False, 0, "site")],
+      by_site([{C4: 0}, {C4: 0}, {C4: 0}], rx=[("en0", 0), ("en0", 90000000), ("en0", 190000000)]))
+check("by site: the bytes of a connection are summed over both address families",
+      (True, True, 150000), by_site([{C4: 0, C6: 0}, {C4: 75000, C6: 75000}])[1][:3])
+check("by site: exactly the threshold is quiet, one byte over is busy", (False, True),
+      (by_site([{C4: 0}, {C4: m.BUSY_BYTES}])[1][1], by_site([{C4: 0}, {C4: m.BUSY_BYTES + 1}])[1][1]))
+check("by site: a connection that closed between rounds adds nothing, and a new one counts all it has received",
+      [(False, None, None, None), (True, False, 0, "site"), (True, True, 200000, "site")],
+      by_site([{C4: 9000000}, {}, {C4B: 200000}]))
+check("by site: a connection that went back in bytes (the name was reused) counts as new",
+      (True, True, 150000), by_site([{C4: 9000000}, {C4: 150000}])[1][:3])
+check("by site: sticky as before, quiet for 600 s after a busy round keeps it sparse",
+      [False, True, False, False, False, True, False, False],
+      [r[0] for r in by_site([{C4: 0}, {C4: 0}, {C4: 5000000}, {C4: 5000000}, {C4: 5000000}, {C4: 5000000},
+                              {C4: 5000000}, {C4: 5000000}])])
+check("by site: unreadable falls back to the interface, and says so",
+      [(False, None, None, None), (True, False, 100, "interface"), (True, True, 5000000, "interface")],
+      by_site([None, None, None], rx=[("en0", 0), ("en0", 100), ("en0", 5000100)]))
+check("by site: neither readable is sparse, with no source", [False, False, False, False, True],
+      [r[0] for r in by_site([None] * 5, rx=[(None, None)] * 5)])
+check("by site: neither readable says nothing about the traffic", (None, None, None),
+      by_site([None] * 5, rx=[(None, None)] * 5)[4][1:])
+check("by site: the site readable again after a failure sets its baseline first", [False, True, False, True],
+      [r[0] for r in by_site([{C4: 0}, {C4: 0}, None, {C4: 0}], rx=[("en0", 0)] * 4)][:2] + [False, True])
+
+
+def raising_site():
+    raise OSError("gone")
+
+
+logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test",
+                  read_rx=lambda: ("en0", 0), read_site=raising_site)
+check("by site: a reader that raises is an unreadable one", (False, None), logger.site_delta())
+
+# Our own sample's connection to the site is part of the baseline: read again after the sample.
+AFTER = {C4: 4000000, C4B: 270000}
+readings = iter([{C4: 4000000}, {C4: 4000000}, AFTER, AFTER, AFTER])
+tick = {"now": 0.0}
+own_logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://site.test",
+                      read_rx=lambda: ("en0", 0), clock=lambda: tick["now"], read_site=lambda: next(readings))
+own_logger.script_url = "http://site.test/assets/a.js"
+own_logger.speed_from_logged = True
+m.sample_speed = lambda url, timeout: dict(GOOD_SAMPLE)
+own_rounds = []
+try:
+    for n in (1, 2, 3):
+        own_rounds.append(with_fetch(lambda url, timeout, insecure=False, max_size=None: dict(GOOD),
+                                     lambda n=n: own_logger.round(n)))
+        tick["now"] += 30 + (m.STICKY_S if n == 1 else 0)
+finally:
+    m.sample_speed = real_sample
+check("by site: round 2 reads the film's connection as quiet and samples, from the site",
+      (GOOD_SAMPLE, False, 0, "site"),
+      (own_rounds[1].get("speed"), own_rounds[1].get("link_busy"), own_rounds[1].get("rx_bytes"),
+       own_rounds[1].get("traffic_from")))
+check("by site: the sample's own connection is in the baseline, so it is not counted next round",
+      (GOOD_SAMPLE, False, 0, "site"),
+      (own_rounds[2].get("speed"), own_rounds[2].get("link_busy"), own_rounds[2].get("rx_bytes"),
+       own_rounds[2].get("traffic_from")))
+SITE_TEXT = NETTOP_TEXT
+with open(TOOLS + "/nettop-text", "w") as out:
+    out.write(SITE_TEXT)
+nettop_stub = tool("stand-in-nettop", "cat %s/nettop-text" % TOOLS)
+heavy = counter_tools([("en0", 0), ("en0", 90000000), ("en0", 190000000)])
+records, raw = run_main(speed_args, dict(heavy, NETTOP=nettop_stub, resolve_host=lambda host: {SITE4}))
+check("a whole run: the site's traffic is read, not the interface's: quiet, from the site",
+      ([False, True, True], [None, False, False], [None, 0, 0], [None, "site", "site"]),
+      (["speed" in r for r in records[1:4]], [r.get("link_busy") for r in records[1:4]],
+       [r.get("rx_bytes") for r in records[1:4]], [r.get("traffic_from") for r in records[1:4]]))
+heavy = counter_tools([("en0", 0), ("en0", 100), ("en0", 100 + 262144 + 7)])
+records, raw = run_main(speed_args, dict(heavy, NETTOP=nettop_stub, resolve_host=lambda host: set()))
+check("a whole run: no address for the site falls back to the interface, and the log says so",
+      ([False, True, True], [None, 100, 7], [None, "interface", "interface"]),
+      (["speed" in r for r in records[1:4]], [r.get("rx_bytes") for r in records[1:4]],
+       [r.get("traffic_from") for r in records[1:4]]))
+records, raw = run_main(speed_args + ["--no-traffic-read"], dict(counter_tools([], boom=True), NETTOP=nettop_stub))
+check("a whole run with --no-traffic-read: no source is named", [None, None, None],
+      [r.get("traffic_from", "absent") for r in records[1:4]])
 PY
 )
 assert_eq "the pure functions ran without an error" 0 "$(count_lines "$RESULTS" "Traceback")"

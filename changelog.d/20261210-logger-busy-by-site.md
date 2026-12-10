@@ -1,0 +1,3 @@
+### Changed — the train feed logger counts only the film's traffic as busy
+
+The logger's speed sample now decides "busy" from the bytes received on connections to the CineFilm server (read per connection with `nettop`, no sudo), not from everything the laptop receives, so a chat app or other browser tabs no longer keep it sparse after the film ends. If that reading is unavailable (no `nettop`, no address for the site, output not understood) it falls back to the whole interface for that round. Each round with a sample records `traffic_from` (`site`, `interface` or null); the log stays version 3.
