@@ -706,6 +706,33 @@ export const settingsPage = {
 // Stryker restore ObjectLiteral, ArrayDeclaration
 
 /**
+ * The drift check's line under a forced download and its Undo (drift plan, D3b). The reasons are the server's codes
+ * (`SubtitleDtos.DriftDto`); all words are "planner, D3b" except "your timing", which is the plan's own.
+ */
+// Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
+export const driftCheck = {
+  corrected: 'corrected',
+  notCorrected: 'not corrected',
+  reasons: {
+    REPORT_ONLY: 'report only',
+    RETIME_OFF: 'retime off',
+    FITS_AS_IS: 'fits as it is',
+    YOUR_TIMING: 'your timing',
+    UNDONE: 'you undid it',
+    PENDING: 'corrected at the next retime',
+  },
+  direction: { SLOW: 'slow', FAST: 'fast' },
+  line: (percent, direction, ending) => `Drift check: plays ${percent}% ${direction}, ${ending}`,
+  undo: {
+    label: 'Undo',
+    hint: 'Plays it as it was timed, and the drift check will not flag it again.',
+    spoken: (name) => `Undo: drift check, ${name}`,
+    done: 'The drift check is undone. This file plays as it was timed.',
+  },
+};
+// Stryker restore ObjectLiteral, ArrowFunction
+
+/**
  * The OpenSubtitles picker (4c). AR1, AR2 and the README give the buttons that open it (in `buttons`) and say "a picker
  * of OpenSubtitles results"; no board draws the dialog, so every string here is "planner, 4c" except the 429 text,
  * which is the server's own (`EditionOpenSubtitlesController.QUOTA`) and is the answer when a 429 carries none.

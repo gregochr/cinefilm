@@ -714,6 +714,101 @@ class SubtitleAdminServiceUnitTest {
         verifyNoInteractions(events);
     }
 
+    /** A forced download stated 23.976 on a 25 fps film (played k 0.959) that the drift check flagged FAST. */
+    private SubtitleSidecar flaggedDownload() {
+        SubtitleSidecar download = statedDownload();
+        download.setRetime(RetimeChoice.AUTO);
+        download.setDriftPlayedK(23.976 / 25);
+        download.setDriftK(1.06);
+        return download;
+    }
+
+    @Test
+    void theListCarriesTheDriftLineOfAFlaggedDownloadAndNoneForAnUnflaggedOne() {
+        SubtitleSidecar download = downloadRow();
+        download.setTimedFps(23.976);
+        download.setRetime(RetimeChoice.AUTO);
+        download.setDriftPlayedK(23.976 / 25);
+        download.setDriftK(1.06);
+        when(sidecars.findAllByKindOrderByPathAscIdAsc(SubtitleKind.FORCED)).thenReturn(List.of(download));
+        when(filmRates.forEditions(Set.of(40L))).thenReturn(Map.of(40L, 25.0));
+        when(retimer.driftMode()).thenReturn(DriftMode.AUTO);
+
+        SidecarDto flagged = service.list().get(0);
+        download.setDriftK(null);
+        SidecarDto unflagged = service.list().get(0);
+
+        assertThat(flagged.drift()).isEqualTo(new SubtitleDtos.DriftDto("FAST", 6, false, "PENDING"));
+        assertThat(unflagged.drift()).isNull();
+    }
+
+    @Test
+    void driftUndoSetsOffAndPutsTheRowBackAtOnceUnderTheLockThenPublishesTheRewrite() {
+        SubtitleSidecar download = flaggedDownload();
+        List<String> heldWhenApplied = new ArrayList<>();
+        when(retimer.applyDriftUndo(download)).thenAnswer(call -> {
+            heldWhenApplied.add(lock.holder());
+            download.setDrift(DriftChoice.OFF);
+            return SubtitleRetimeService.Outcome.RESTORED;
+        });
+
+        SidecarDto dto = service.driftUndo(8L);
+
+        verify(events).publishEvent(new SubtitleCuesRewritten(Set.of(8L)));
+        assertThat(heldWhenApplied).containsExactly(LibraryLock.SUBTITLE);
+        assertThat(lock.holder()).isNull();
+        assertThat(dto.drift()).isEqualTo(new SubtitleDtos.DriftDto("FAST", 6, false, "UNDONE"));
+    }
+
+    @Test
+    void anUndoThatChangesNoCuesPublishesNothingAndASecondUndoAnswersTheSame() {
+        SubtitleSidecar download = flaggedDownload();
+        download.setDrift(DriftChoice.OFF);
+        when(retimer.applyDriftUndo(download)).thenReturn(SubtitleRetimeService.Outcome.UNCHANGED);
+
+        SidecarDto first = service.driftUndo(8L);
+        SidecarDto second = service.driftUndo(8L);
+
+        assertThat(second).isEqualTo(first);
+        assertThat(first.drift().reason()).isEqualTo("UNDONE");
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void driftUndoIsRefusedForARowThatIsNotAFlaggedForcedDownload() {
+        SubtitleSidecar unflagged = downloadRow();
+        SubtitleSidecar full = downloadRow();
+        full.setKind(SubtitleKind.FULL);
+        full.setDriftPlayedK(1.0);
+        full.setDriftK(1.06);
+        SubtitleSidecar owners = downloadRow();
+        owners.setOrigin(SubtitleSidecar.Origin.FILE);
+        owners.setDriftPlayedK(1.0);
+        owners.setDriftK(1.06);
+
+        for (SubtitleSidecar refused : List.of(unflagged, full, owners)) {
+            when(sidecars.findById(8L)).thenReturn(Optional.of(refused));
+
+            assertThatThrownBy(() -> service.driftUndo(8L)).isInstanceOf(BadRequestException.class)
+                .hasMessage("Only a forced subtitle from OpenSubtitles that the drift check flagged can be undone");
+            assertThat(refused.getDrift()).isNull();
+        }
+
+        verifyNoInteractions(retimer, events);
+    }
+
+    @Test
+    void driftUndoOfAnUnknownRowIsNotFoundAndWhileTheLockIsHeldIsRefusedWithItsText() {
+        when(sidecars.findById(9L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.driftUndo(9L)).isInstanceOf(NotFoundException.class)
+            .hasMessage("No such subtitle");
+
+        lock.tryAcquire(LibraryLock.SUBTITLE);
+        assertThatThrownBy(() -> service.driftUndo(8L)).isInstanceOf(ConflictException.class)
+            .hasMessage("Subtitles are being changed or checked; try again in a moment");
+        verifyNoInteractions(retimer);
+    }
+
     @Test
     void aListenerThatFailsAfterTheRetimeCommittedDoesNotMakeItAnError() {
         SubtitleSidecar download = statedDownload();

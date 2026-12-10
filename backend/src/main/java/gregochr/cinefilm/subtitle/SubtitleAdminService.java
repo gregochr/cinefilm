@@ -19,6 +19,7 @@ import gregochr.cinefilm.subtitle.SubtitleDtos.AttachRequest;
 import gregochr.cinefilm.subtitle.SubtitleDtos.CheckDto;
 import gregochr.cinefilm.subtitle.SubtitleDtos.CueDto;
 import gregochr.cinefilm.subtitle.SubtitleDtos.CuesDto;
+import gregochr.cinefilm.subtitle.SubtitleDtos.DriftDto;
 import gregochr.cinefilm.subtitle.SubtitleDtos.OffsetRequest;
 import gregochr.cinefilm.subtitle.SubtitleDtos.RetimeRequest;
 import gregochr.cinefilm.subtitle.SubtitleDtos.SidecarDto;
@@ -239,9 +240,39 @@ public class SubtitleAdminService {
      * @throws ConflictException when the library lock is busy, or "on" while the setting is {@code restore}
      */
     public SidecarDto retime(Long id, RetimeRequest request) {
-        Retimed done = lockedRun(() -> retimeLocked(id, request));
-        // The change has committed: tell the listeners that keep what they measured of the old cues, as the job
-        // does. A listener that fails must not turn the committed change into an error the client would retry.
+        return published(id, lockedRun(() -> retimeLocked(id, request)));
+    }
+
+    /**
+     * The owner's Undo of a drift flag on one forced download: its {@code drift} becomes OFF (the flag is ignored from
+     * then on and never set again) and the file goes back to its stated k at once, by the same rewrite or restore the
+     * retime route uses, under the same lock. Doing it twice changes nothing. There is no way back from it.
+     *
+     * @param id the download's row id
+     * @return the file as listed afterwards
+     * @throws NotFoundException when there is no such subtitle
+     * @throws BadRequestException when the file is not a flagged forced download from OpenSubtitles
+     * @throws ConflictException when the library lock is busy
+     */
+    public SidecarDto driftUndo(Long id) {
+        return published(id, lockedRun(() -> driftUndoLocked(id)));
+    }
+
+    private Retimed driftUndoLocked(Long id) {
+        SubtitleSidecar sidecar = find(id);
+        if (!sidecar.isDownload() || sidecar.getKind() != SubtitleKind.FORCED || DriftRule.target(sidecar) == null) {
+            throw new BadRequestException("Only a forced subtitle from OpenSubtitles that the drift check flagged "
+                + "can be undone");
+        }
+        SubtitleRetimeService.Outcome outcome = retimer.applyDriftUndo(sidecar);
+        return new Retimed(one(id), outcome);
+    }
+
+    /**
+     * The change has committed: tells the listeners that keep what they measured of the old cues, as the job does. A
+     * listener that fails must not turn the committed change into an error the client would retry.
+     */
+    private SidecarDto published(Long id, Retimed done) {
         if (done.outcome() == SubtitleRetimeService.Outcome.REWRITTEN
             || done.outcome() == SubtitleRetimeService.Outcome.RESTORED) {
             try {
@@ -472,7 +503,8 @@ public class SubtitleAdminService {
             MediaFile file = fileById.get(sidecar.getMediaFileId());
             Long id = sidecar.getId();
             dtos.add(dto(sidecar, file, conflicting.contains(id), served.contains(id), checks.get(id),
-                alignments.get(id), reasons.get(id), replaced.contains(id), rateOf(sidecar, rates)));
+                alignments.get(id), reasons.get(id), replaced.contains(id), rateOf(sidecar, rates),
+                DriftLine.of(sidecar, driftFilm(sidecar, rates), retimer.driftMode())));
         }
         return dtos;
     }
@@ -482,6 +514,10 @@ public class SubtitleAdminService {
         Set<Long> editionIds = java.util.stream.Stream.concat(forced.stream(), full.stream())
             .filter(SubtitleSidecar::isDownload).map(Downloads::madeForEditionId).collect(Collectors.toSet());
         return editionIds.isEmpty() ? Map.of() : filmRates.forEditions(editionIds);
+    }
+
+    private static Double driftFilm(SubtitleSidecar sidecar, Map<Long, Double> rates) {
+        return sidecar.isDownload() ? rates.get(Downloads.madeForEditionId(sidecar)) : null;
     }
 
     private RateLine rateOf(SubtitleSidecar sidecar, Map<Long, Double> rates) {
@@ -536,7 +572,7 @@ public class SubtitleAdminService {
             String reason = fullReason(sidecar, conflicting.contains(id), served.contains(id),
                 noTimeline.contains(id), beaten);
             dtos.add(dto(sidecar, file, conflicting.contains(id), served.contains(id), null, null, reason, false,
-                rateOf(sidecar, rates)));
+                rateOf(sidecar, rates), null));
         }
         return dtos;
     }
@@ -580,7 +616,7 @@ public class SubtitleAdminService {
 
     private static SidecarDto dto(SubtitleSidecar s, MediaFile file, boolean conflict, boolean isServed,
                                    CheckDto check, AlignmentDto alignment, String reason, boolean replaced,
-                                   RateLine rate) {
+                                   RateLine rate, DriftDto drift) {
         String source = s.getOffsetSource() == null ? null : s.getOffsetSource().name();
         if (file == null) {
             return new SidecarDto(s.getId(), s.getPath(), s.getPresence().name(), "unmatched", null, null, null, null,
@@ -588,7 +624,7 @@ public class SubtitleAdminService {
                 false, s.getUpdatedAt().toEpochMilli(), false, null, source, null, s.getOrigin().name(),
                 s.getRelease(), s.getOpenSubtitlesFileId(), "Not used: it is not attached to a film", false,
                 s.getKind().name(), rate.timedFps(), rate.filmFps(), rate.retime(), rate.retimedBy(), rate.line(),
-                rate.retimeAction());
+                rate.retimeAction(), drift);
         }
         Edition edition = file.getEdition();
         List<Long> partIds = partIds(edition);
@@ -601,8 +637,7 @@ public class SubtitleAdminService {
             s.isOwnerAttached(), s.getCueCount(), s.getParseReport(), s.getOffsetMs(), s.isVerifiedFor(partIds),
             endsAfter, s.getUpdatedAt().toEpochMilli(), isServed, check, source, alignment, s.getOrigin().name(),
             s.getRelease(), s.getOpenSubtitlesFileId(), reason, replaced, s.getKind().name(), rate.timedFps(),
-            rate.filmFps(), rate.retime(), rate.retimedBy(), rate.line(),
-                rate.retimeAction());
+            rate.filmFps(), rate.retime(), rate.retimedBy(), rate.line(), rate.retimeAction(), drift);
     }
 
     private static List<Long> partIds(Edition edition) {

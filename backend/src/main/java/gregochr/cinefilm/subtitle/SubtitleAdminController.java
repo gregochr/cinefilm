@@ -56,6 +56,12 @@ public class SubtitleAdminController {
         return service.retime(id, request);
     }
 
+    /** The owner's Undo of a drift flag: the file goes back to its stated k at once and is not flagged again. */
+    @PostMapping("/api/admin/subtitles/{id}/drift-undo")
+    SidecarDto driftUndo(@PathVariable Long id) {
+        return service.driftUndo(id);
+    }
+
     @PostMapping("/api/admin/subtitles/{id}/verify")
     SidecarDto verify(@PathVariable Long id) {
         return service.verify(id);

@@ -4,6 +4,7 @@ import {
   footerDesktop,
   footerPhone,
   conversion,
+  driftCheck,
   libraryPage,
   networks,
   playbackLog,
@@ -514,5 +515,38 @@ describe('"Leave unmatched" (planner copy, on no board)', () => {
       stale: 'This film is no longer left unmatched. The list is being updated.',
       other: 'Couldn’t put it back — try again.',
     });
+  });
+});
+
+describe('the drift check copy (D3b)', () => {
+  it('words the line for a corrected and an uncorrected flag', () => {
+    expect(driftCheck.line(4, driftCheck.direction.SLOW, driftCheck.corrected)).toBe(
+      'Drift check: plays 4% slow, corrected',
+    );
+    expect(driftCheck.line(4, driftCheck.direction.FAST, driftCheck.notCorrected)).toBe(
+      'Drift check: plays 4% fast, not corrected',
+    );
+  });
+
+  it('has a reason for each of the server’s six codes, the plan’s words for the owner’s timing', () => {
+    expect(driftCheck.reasons).toEqual({
+      REPORT_ONLY: 'report only',
+      RETIME_OFF: 'retime off',
+      FITS_AS_IS: 'fits as it is',
+      YOUR_TIMING: 'your timing',
+      UNDONE: 'you undid it',
+      PENDING: 'corrected at the next retime',
+    });
+  });
+
+  it('has the Undo button, its hint, its spoken name and its notice', () => {
+    expect(driftCheck.undo.label).toBe('Undo');
+    expect(driftCheck.undo.hint).toBe(
+      'Plays it as it was timed, and the drift check will not flag it again.',
+    );
+    expect(driftCheck.undo.spoken('Heat.1995')).toBe('Undo: drift check, Heat.1995');
+    expect(driftCheck.undo.done).toBe(
+      'The drift check is undone. This file plays as it was timed.',
+    );
   });
 });

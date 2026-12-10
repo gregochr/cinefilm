@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { announceLibraryChanged } from '../api/client.js';
 import AddOwnFile from '../screens/admin/AddOwnFile.jsx';
-import { buttons } from '../state/adminCopy.js';
+import { buttons, driftCheck } from '../state/adminCopy.js';
 import {
   REMOVED_NOTICE,
   displayName,
@@ -14,7 +14,7 @@ import {
   servedLine,
   warningsFor,
 } from '../state/subtitleAdmin.js';
-import { fileTools, filmFiles, kindTag } from '../state/subtitleFix.js';
+import { driftLine, driftUndoable, fileTools, filmFiles, kindTag } from '../state/subtitleFix.js';
 import { subtitleCheck as check, subtitleFix as copy } from '../state/subtitleFixCopy.js';
 import { cueResourceKey, useSubtitles } from '../state/useSubtitles.js';
 import { titleWithYear } from '../state/scanFormat.js';
@@ -39,6 +39,7 @@ function FixFile({ item, busy, problem, actions, onRemoved, onDone }) {
   const origin = originLine(item);
   const name = displayName(item);
   const served = servedLine(item);
+  const drift = driftLine(item);
   return (
     <li className="admin__item">
       <div className="admin__item-head">
@@ -67,6 +68,7 @@ function FixFile({ item, busy, problem, actions, onRemoved, onDone }) {
         </p>
       ))}
       {isDownload(item) && item.rateLine ? <p className="subs__served">{item.rateLine}</p> : null}
+      {drift ? <p className="subs__served">{drift}</p> : null}
       {problem ? (
         <p className="admin__warning" role="alert">
           {problem}
@@ -142,6 +144,20 @@ function FixFile({ item, busy, problem, actions, onRemoved, onDone }) {
           {previewing ? copy.hideLines : buttons.previewLines.label}
         </ActionWithHint>
         <RetimeControl item={item} name={name} busy={busy} actions={actions} />
+        {driftUndoable(item) ? (
+          <ActionWithHint
+            layout="line"
+            hint={driftCheck.undo.hint}
+            aria-label={driftCheck.undo.spoken(name)}
+            aria-disabled={busy || undefined}
+            onClick={async () => {
+              if (busy) return;
+              if (await actions.undoDrift(item.id)) onDone(driftCheck.undo.done);
+            }}
+          >
+            {driftCheck.undo.label}
+          </ActionWithHint>
+        ) : null}
         {tools.deleteDownload ? (
           <RemoveDownload
             item={item}

@@ -153,6 +153,24 @@ public class SubtitleRetimeService {
         return processLocked(row.getId(), RetimeMode.ON);
     }
 
+    /**
+     * Applies the owner's Undo of a drift flag, under the caller's library lock and transaction: {@code drift} is set
+     * to {@link DriftChoice#OFF} and the row goes back to its stated k at once by the same rewrite or restore, whatever
+     * the switch says. Doing it again changes nothing.
+     *
+     * @param row the download, already read under the lock
+     * @return what was done
+     */
+    public Outcome applyDriftUndo(SubtitleSidecar row) {
+        row.setDrift(DriftChoice.OFF);
+        return processLocked(row.getId(), RetimeMode.ON);
+    }
+
+    /** The setting {@code cinefilm.subtitles.drift}, for the Admin's line. */
+    DriftMode driftMode() {
+        return drift;
+    }
+
     private Outcome processLocked(Long id, RetimeMode mode) {
         // Read again under the lock: what the candidate list said may be an edit ago.
         SubtitleSidecar row = sidecars.findById(id).orElse(null);
