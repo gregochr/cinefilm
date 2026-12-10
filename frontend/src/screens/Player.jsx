@@ -174,6 +174,9 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // The film ended after the viewer chose to keep watching the credits (the button and Esc are the same choice):
   // the picture fades to the film's page.
   const [fadingOut, setFadingOut] = useState(false);
+  // How the fade leaves: after the final progress report, once (a second Esc during the capped wait does nothing).
+  const leaveAfterFadeRef = useRef(() => {});
+  const fadeLeftRef = useRef(false);
   const [toast, setToast] = useState(null);
   const [quality, setQuality] = useState(() => resolveQuality(prefs.quality, edition.qualities));
   const [audio, setAudio] = useState(() => {
@@ -272,12 +275,12 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   useEffect(() => {
     if (!fadingOut) return undefined;
     if (prefersReducedMotion()) {
-      navigate(`/films/${film.id}`);
+      leaveAfterFadeRef.current();
       return undefined;
     }
-    const id = setTimeout(() => navigate(`/films/${film.id}`), END_FADE_MS);
+    const id = setTimeout(() => leaveAfterFadeRef.current(), END_FADE_MS);
     return () => clearTimeout(id);
-  }, [fadingOut, navigate, film.id]);
+  }, [fadingOut]);
   const { visible, poke } = useAutoHide({ playing, menuOpen: menu !== null, ended: endOverlay });
   // One card at a time: the question waits for the slow-connection card, the end card and the unavailable card,
   // and hides while a menu is open (on a phone it would lie over it).
@@ -556,7 +559,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     if (!action) return;
     if (fadingOut) {
       // Esc during the fade goes at once; nothing else acts on a film that has ended.
-      if (action.type === 'escape') navigate(`/films/${film.id}`);
+      if (action.type === 'escape') leaveAfterFadeRef.current();
       event.preventDefault();
       return;
     }
@@ -662,6 +665,12 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       new Promise((resolve) => setTimeout(resolve, LEAVE_REPORT_CAP_MS)),
     ]);
     navigate(`/films/${film.id}`);
+  };
+
+  leaveAfterFadeRef.current = () => {
+    if (fadeLeftRef.current) return;
+    fadeLeftRef.current = true;
+    leaveToDetail();
   };
 
   const markWatchedAndLeave = async () => {

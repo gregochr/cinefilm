@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
-import { installFetch } from '../test/mockApi.jsx';
+import { installFetch, respond } from '../test/mockApi.jsx';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -25,8 +25,8 @@ function Probe() {
   );
 }
 
-async function openPlayer(path) {
-  installFetch();
+async function openPlayer(path, route) {
+  const fetchMock = installFetch(route);
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <App />
@@ -37,7 +37,7 @@ async function openPlayer(path) {
   await waitFor(() => expect(video).toHaveAttribute('src'));
   fireEvent.loadedMetadata(video);
   fireEvent.timeUpdate(video);
-  return { video, view, player: screen.getByRole('region', { name: 'Video player' }) };
+  return { video, view, fetchMock, player: screen.getByRole('region', { name: 'Video player' }) };
 }
 
 const location = () => screen.getByTestId('location').textContent;
@@ -113,7 +113,7 @@ describe('the fade after the credits', () => {
 
     await userEvent.keyboard('{Escape}');
 
-    expect(location()).toBe('/films/1');
+    await waitFor(() => expect(location()).toBe('/films/1'));
   });
 
   it('other keys do nothing during the fade', async () => {
@@ -164,6 +164,63 @@ describe('the fade after the credits', () => {
     const { video } = await openPlayer('/films/1/play?edition=11');
     fireEvent.ended(video);
     expect(screen.queryByTestId('player-fadeout')).not.toBeInTheDocument();
+  });
+
+  describe('leaves only after the final progress report', () => {
+    const reportsSent = (fetchMock) =>
+      fetchMock.mock.calls.filter((c) => c[0] === '/api/editions/11/progress').length;
+
+    // The progress report hangs until `release()`; the film's page must not open before then.
+    const reachEndWithHeldReport = async () => {
+      let release;
+      const gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      const opened = await openPlayer('/films/1/play?edition=11', (method, url) =>
+        url === '/api/editions/11/progress' ? gate.then(() => respond({})) : null,
+      );
+      opened.video.currentTime = 9900;
+      fireEvent.timeUpdate(opened.video);
+      const dialog = await screen.findByRole('dialog', { name: 'Heat' });
+      await keepWatching(dialog);
+      return { ...opened, release };
+    };
+
+    it('after the fade timer', async () => {
+      const { video, fetchMock, release } = await reachEndWithHeldReport();
+      fireEvent.ended(video);
+
+      await waitFor(() => expect(reportsSent(fetchMock)).toBe(1), { timeout: 3000 });
+      expect(location()).toBe('/films/1/play?edition=11');
+      release();
+      await waitFor(() => expect(location()).toBe('/films/1'));
+    });
+
+    it('with reduced motion', async () => {
+      vi.stubGlobal('matchMedia', (query) => ({ matches: query.includes('reduce') }));
+      const { video, fetchMock, release } = await reachEndWithHeldReport();
+      fireEvent.ended(video);
+
+      await waitFor(() => expect(reportsSent(fetchMock)).toBe(1));
+      expect(location()).toBe('/films/1/play?edition=11');
+      release();
+      await waitFor(() => expect(location()).toBe('/films/1'));
+    });
+
+    it('on Escape, and a second Escape during the wait sends no second report', async () => {
+      const { video, player, fetchMock, release } = await reachEndWithHeldReport();
+      fireEvent.ended(video);
+      player.focus();
+
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(reportsSent(fetchMock)).toBe(1));
+      await userEvent.keyboard('{Escape}');
+
+      expect(reportsSent(fetchMock)).toBe(1);
+      expect(location()).toBe('/films/1/play?edition=11');
+      release();
+      await waitFor(() => expect(location()).toBe('/films/1'));
+    });
   });
 
   it('leaving the player during the fade cancels the late navigation', async () => {
