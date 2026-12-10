@@ -1583,7 +1583,7 @@ logger = m.Logger(["http://a.test/api/jsonp/"], None, False, speed_site="http://
                   quiet_always=True)
 record = {}
 check("quiet_always: sampled every round, nothing read, nothing noted but nulls",
-      (True, True, {"link_busy": None, "rx_bytes": None}), (logger.speed_due(record), logger.speed_due({}), record))
+      (True, True, {"link_busy": None, "rx_bytes": None, "traffic_from": None}), (logger.speed_due(record), logger.speed_due({}), record))
 
 # The real path: Logger.round with a fake counter, the page's script found, and a sample that receives 256 KB.
 GOOD_SAMPLE = {"bytes": 262144, "ms": 100, "first_byte_ms": 10, "kbps": 20000}
@@ -1782,7 +1782,7 @@ check("by site: exactly the threshold is quiet, one byte over is busy", (False, 
       (by_site([{C4: 0}, {C4: m.BUSY_BYTES}])[1][1], by_site([{C4: 0}, {C4: m.BUSY_BYTES + 1}])[1][1]))
 check("by site: a connection that closed between rounds adds nothing, and a new one counts all it has received",
       [(False, None, None, None), (True, False, 0, "site"), (True, True, 200000, "site")],
-      by_site([{C4: 9000000}, {}, {C4B: 200000}]))
+      by_site([{C4: 9000000}, {}, {C4B: 200000}], seconds=130))
 check("by site: a connection that went back in bytes (the name was reused) counts as new",
       (True, True, 150000), by_site([{C4: 9000000}, {C4: 150000}])[1][:3])
 check("by site: sticky as before, quiet for 600 s after a busy round keeps it sparse",
@@ -1791,11 +1791,11 @@ check("by site: sticky as before, quiet for 600 s after a busy round keeps it sp
                               {C4: 5000000}, {C4: 5000000}])])
 check("by site: unreadable falls back to the interface, and says so",
       [(False, None, None, None), (True, False, 100, "interface"), (True, True, 5000000, "interface")],
-      by_site([None, None, None], rx=[("en0", 0), ("en0", 100), ("en0", 5000100)]))
-check("by site: neither readable is sparse, with no source", [False, False, False, False, True],
+      by_site([None, None, None], rx=[("en0", 0), ("en0", 100), ("en0", 5000100)], seconds=130))
+check("by site: neither readable is sparse, with no source", [False, True, False, False, False],
       [r[0] for r in by_site([None] * 5, rx=[(None, None)] * 5)])
 check("by site: neither readable says nothing about the traffic", (None, None, None),
-      by_site([None] * 5, rx=[(None, None)] * 5)[4][1:])
+      by_site([None] * 5, rx=[(None, None)] * 5)[1][1:])
 check("by site: the site readable again after a failure sets its baseline first", [False, True, False, True],
       [r[0] for r in by_site([{C4: 0}, {C4: 0}, None, {C4: 0}], rx=[("en0", 0)] * 4)][:2] + [False, True])
 
@@ -1862,7 +1862,7 @@ while IFS= read -r line; do
         "FAIL "*) bad "${line#FAIL }"; PURE=$((PURE + 1)) ;;
     esac
 done <<< "$RESULTS"
-assert_eq "all 342 pure checks reported" 342 "$PURE"
+assert_eq "all 374 pure checks reported" 374 "$PURE"
 
 echo "compiles"
 PYTHONPYCACHEPREFIX="$TMP/pyc" python3 -m py_compile "$LOGGER" "$STAND_IN"
