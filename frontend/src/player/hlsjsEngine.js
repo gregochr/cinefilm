@@ -1342,10 +1342,9 @@ export function startHlsJs({
     let link = currentLink();
     const longLink = currentLongLink();
     // A starved or stale short window (a dip, or the bank's held answers) is replaced by the long figure, never by
-    // the dip's frozen `lastLink`. With neither: on, the last usable measure stands; armed, the last answer does.
+    // the dip's frozen `lastLink`. With neither, the link stays null and the last answer stands, in every bank state.
     if (link !== null) lastLink = link;
     else if (longLink !== null) link = longLink;
-    else if (phase === 'on') link = lastLink;
     if (stretchList.length > 0 && gear) {
       // The gear's answer: R at r* against hls.js's depth, the front's need R at the next stretch's start, and the
       // gear's own rung for the front (decision 7).

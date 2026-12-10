@@ -437,7 +437,7 @@ time (`LONG_WINDOW_S`), with its own staleness cut-off of 600 s with no fetch.
 **Decisions 3 and 4, amended.** R and R_b take the long figure's growth for the gaps between stretches; the
 projection of the next minute (decision 4) keeps the short figure. With no long figure, or when both are equal, the
 answers are unchanged. The engine uses the long figure in place of an unusable short one, whatever the bank state,
-never the dip's frozen last measure; with both unusable the last answer stands.
+never the dip's frozen last measure; with both unusable the last answer stands, in every bank state.
 
 ## Not in this plan
 

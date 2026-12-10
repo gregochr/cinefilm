@@ -2070,7 +2070,7 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     expect(env.levelWrites()).toEqual([]); // the last answer (not needed) stands
   });
 
-  it('with both figures unusable and the bank on, the last usable measure stands in', async () => {
+  it('with both figures unusable and the bank on, the last answer stands: no frozen measure, no new write', async () => {
     const env = world({ fillMarginS: 0 });
     await onWithRun(env, 34);
     for (let i = 0; i < 25; i += 1) {
@@ -2078,11 +2078,14 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     }
     chooseCurve.mockImplementation(({ link }) => (link ? QUIET_ANSWER : null));
     await needBank(QUIET_ANSWER);
-    const usable = chooseCurve.mock.lastCall[0].link;
+    const writes = env.levelWrites();
+    const ceiling = env.hls.autoLevelCapping;
     await vi.advanceTimersByTimeAsync(610_000);
     expect(made.links[0].measureLong('480p', 1328)).toBeNull();
-    expect(chooseCurve.mock.lastCall[0].link).toEqual(usable);
+    expect(chooseCurve.mock.lastCall[0].link).toBeNull();
     expect(chooseCurve.mock.lastCall[0].longLink).toBeNull();
+    expect(env.levelWrites()).toEqual(writes);
+    expect(env.hls.autoLevelCapping).toBe(ceiling);
   });
 
   it('applies a lower ceiling before a raised need, so the fetch it starts is at the new rung', async () => {
@@ -2200,12 +2203,17 @@ describe('a dip with a full buffer (dip-plan.md, Phase 2a)', () => {
     return env;
   };
 
-  it('keeps the ceiling above the lowest rung and hls.js capped at 480p while the long figure is healthy', async () => {
+  it('keeps the ceiling and hls.js capped at 480p while the long figure is healthy, and after the link is back', async () => {
     const env = await inDip(360);
     const { link, longLink } = chooseCurve.mock.lastCall[0];
     expect(link.d).toBe(5); // the last minute is all dip: 20 s a fetch for 4 s of film
     expect(longLink.d).toBeLessThan(0.5);
-    expect(chooseCurve.mock.results.at(-1).value.ceiling).not.toBe('240p');
+    expect(chooseCurve.mock.results.at(-1).value.ceiling).toBe('720p');
+    expect(env.hls.autoLevelCapping).toBe(2);
+    fetches(60, 0); // a minute of good fetches: the short window is healthy again
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 2);
+    expect(chooseCurve.mock.lastCall[0].link.d).toBeLessThan(0.5);
+    expect(chooseCurve.mock.results.at(-1).value.ceiling).toBe('720p');
     expect(env.hls.autoLevelCapping).toBe(2);
   });
 
