@@ -1,118 +1,165 @@
 # Dips: keep the picture through a short dip, climb back fast, and small fixes from the same journey
 
 Owner request (after the fourth train journey): "plan it", for the drops seen on the train, plus the small player
-and Admin fixes noticed on the same evening. Ladder of the film watched: 480p (its top, about 1,000 kbit/s), 360p
-(600k), the 352p floor (250k). Gear parked; caps live. Code references are to `main` at 75109454.
+and Admin fixes noticed on the same evening.
+
+- **Ladder of the film watched:** 480p (its top, about 1,000 kbit/s), 360p (600k), the 352p floor (250k).
+- **Rules in force:** gear parked; caps live.
+- **Code references** are to `main` at 75109454.
 
 ## What the record shows
 
-Two playbacks of one viewing (a reload split it). Minute rows: median fragment kbit/s, seconds ahead, rung fetched.
+Two playbacks of one viewing; a reload split it. The minute rows give the median fragment kbit/s, the seconds
+ahead and the rung fetched.
 
-- **Stalls:** none worth the name during the film (8 ms; 0.4 s at the reload's start). The record also holds 19 s of
-  stalls, which happened after the film: playback started again from 0 on a weak link.
-- **The fault is the picture.** 352p was on screen for about 26 of 91 minutes and 360p under 5.
+- **Stalls:** none worth the name during the film (8 ms, and 0.4 s at the reload's start). The record also holds 19 s
+  of stalls, but they happened after the film, when playback started again from 0 on a weak link.
+- **The fault is the picture:** 352p was on screen for about 26 of 91 minutes, and 360p for under 5.
 - **First playback:**
   - Minute 37: 2,223 kbit/s, 461 s ahead, fetching 480p.
   - Minute 38: 917 kbit/s (59 by minute 41), 450 s ahead. The fetch went **480p → 352p in one step**.
-  - Minutes 42–45: the link was back at 2.1–2.3 Mbit/s, and the fetch **stayed at 352p for four minutes**. It went
-    back to 480p at minute 46, **with no minute at 360p**.
+  - Minutes 42–45: the link was back at 2.1–2.3 Mbit/s, and the fetch **stayed at 352p for four minutes**.
+  - Minute 46: back to 480p, **with no minute at 360p**.
   - The 352p fragments reached the screen from minute 45, about 8 minutes after the dip: the buffer holds up to
     480 s (`MAX_BUFFER_AHEAD_S`, hlsjsEngine.js:120).
   - No low stretch was fetched again (`rebanksStarted` 0).
-- **Second playback:** the same pattern. At minute 11, with 614 kbit/s and 428 s ahead, the fetch went 480p → 352p.
-  It came back at minute 16, straight to 480p.
-- **The look-ahead was on** for both playbacks: the journey's known stretches were loaded and the bank changed rung.
+- **Second playback:** the same pattern.
+  - Minute 11: 614 kbit/s and 428 s ahead; the fetch went 480p → 352p.
+  - Minute 16: straight back to 480p.
+- **The look-ahead was on** for both playbacks: the journey's known stretches were loaded, and the bank changed rung.
 
 ## Why (traced in the code; which path fired is inferred)
 
-Four paths can lower the fetch. Only one fits all of the record.
+A minute row keeps the last rung fetched in that minute (health.js:138-141). Every route back up through the step
+gate must fetch 360p for 60 s:
 
-- **The floor hold** (floorHold.js:48-52) is ruled out.
-  - It lets the 480p tier go below about 25% of 480p's rate at 450 s ahead, and the 360p tier below about 25% of
-    360p's. Both tiers go at once only on a very slow reading, on fragment trouble (`resetHolds`), or under 180 s
-    ahead.
-  - With only the 480p tier gone, `minAutoBitrate` stays at 360p, so 352p cannot be fetched.
-- **hls.js's own choice** once both tiers are gone lands straight on 352p whenever its estimate is under 360p's.
-  - The climb back would then go through the step gate, which must fetch 360p for 60 s (stepGate.js:4, 35; engine 964,
-    820-828). That would leave a minute row at 360p.
-  - **No such row exists in either playback**, so the climb was not the gate's.
-- **Fragment trouble** only caps at the level being fetched (engine 987-1003), so it never lowers the fetch itself.
-- **The look-ahead curve and the bank** (inferred to be the path that fired) fit every row.
-  - `chooseCurve` takes the highest rung that is safe against R, the required-film curve built with **the lowest
-    rung's growth on the last 60 s of fetching** (`WINDOW_S`, linkWindow.js:9). When none is safe it answers the
-    lowest rung (bufferCurve.js:209-221).
-  - `setCurveCeiling` obeys a fall at once (engine 609-620).
-  - In a dip the 60 s window holds little or no growth. R then stacks the needs of every stretch ahead with no refill
+- the gate's tick needs `fetched >= gateCap` (engine 964), and `HEALTHY_MS` is 60000 (stepGate.js:4, 35);
+- a curve lift with the bank off restarts the gate one level above the fetch, `gate.start(Math.min(gateCap,
+  fetched + 1))` (engine 617-618; train-lookahead-plan.md decision 10);
+- the bank's release restarts it at the bank's last level (engine 1697-1714).
+
+Each of these would leave a minute row at 360p. **Neither playback has one.** The only way straight from 352p to
+480p is the bank's front, while the bank is on: `steerFront` takes the curve's ceiling, clamped to the banked rungs,
+and the fetch follows it on a manual level (engine 655-660, 1419-1446).
+
+So the inference is that **the bank was on from the dip to the return**, with its front following the curve's
+ceiling:
+
+- **The fall.**
+  - `chooseCurve` takes the highest rung that is safe against R, the required-film curve. R is built with the lowest
+    rung's growth on the link window, the last 60 s of fetching (`WINDOW_S`, linkWindow.js:9). When no rung is
+    safe, it answers the lowest (bufferCurve.js:209-221).
+  - In a dip the window holds little or no growth. R then stacks the needs of every stretch ahead with no refill
     between them. It rises past what any rung can hold, so 480p and 360p are both unsafe: **straight to 352p**.
-  - The way back waits for the window to refill with good fetches. A rise also needs `MARGIN_S` 30 s of slack, and
-    the bank front may rise only once a minute (engine 1441-1443). The bank's `turnOn` / release then goes back to
-    480p directly.
-  - This matches the last row of the four-minute wait and the direct return.
-- **No re-bank** for three reasons:
-  - Every stall, seek or trouble starts a 10-minute cool-down (`undoRebank` sets `lastUndoAt` always, engine 397-404;
-    `REBANK_COOLDOWN_MS` 600000, rebank.js:23).
-  - Headroom must reach 3 × the 480p peak (rebank.js:25, 95), about 3 Mbit/s, which the train link rarely gives.
-  - During minutes 42–45 nothing sits below the rung fetched.
-- **The end of the film** is not special (buffered.js:7-21, floorHold, rebank): the film ahead shrinks to the end
+  - `steerFront` applies a fall at once (engine 1435-1447).
+- **The four-minute wait.**
+  - While the bank is on, a window with nothing usable in it is replaced by `lastLink`, the last usable measure (engine
+    1333-1337). A window goes stale after 120 s with no fetch (`STALE_S`, linkWindow.js:52).
+  - With a full buffer and a held front, fetches are few, so the dip's measure can stand for minutes. R then stays
+    high until fresh fetches refill the window.
+  - The other limits cost less: the 30 s `MARGIN_S` a rise needs (bufferCurve.js:216), and the front's
+    once-a-minute rise (engine 1441-1443).
+- **Ruled out.**
+  - **The floor hold (floorHold.js:48-52).** Released alone, its 480p tier would leave `minAutoBitrate` at 360p, so 352p
+    could not be fetched. Releasing both tiers needs a far slower reading, fragment trouble, or under 180 s ahead.
+    `bankOn` resets both tiers anyway (engine 1682).
+  - **hls.js's own choice.** Once the floor is 0 it could land on 352p, but its way back is the gate's, through 360p.
+  - **Fragment trouble.** It caps only at the level being fetched (engine 987-1003).
+- **No re-bank.** Each blocker is listed in Phase 3. The decisive one is the 10-minute cool-down that every stall,
+  seek, restart, trouble or new network starts (`undoRebank` sets `lastUndoAt` always, engine 397-404;
+  `REBANK_COOLDOWN_MS` 600000, rebank.js:23).
+- **The end of the film is not special** (buffered.js:7-21, floorHold, rebank): the film ahead shrinks to the end,
   and the rules read that as danger.
 
-**The flaw in one line:** a 60 s window of a dip is taken as the link for every refill between all the stretches
-ahead, and the answer to "nothing is safe" is the floor. This is the same mistake that sank the gear (a short window
-projected over a long horizon, gearing-plan.md "Status").
+**The flaw in one line:** a short window of a dip, sometimes frozen while the bank holds, is taken as the link for
+every refill between all the stretches ahead, and the answer to "nothing is safe" is the floor. This is the same
+mistake that sank the gear: a short window projected over a long horizon (gearing-plan.md "Status").
 
 ## The plan
 
 ### Phase 0: confirm the path (no code)
 
-1. The owner saves the journey's ride folder (record, map, positions) as for the earlier proofs.
-2. Replay its minutes 30–60 in the home replay rig (home-replay.md). The rig's `onCurve` chart shows the ceiling and
-   the bank state each 5 s.
-3. **Bar:** the curve ceiling falls to 352p at the dip, while both hold tiers are still armed or the gate is above
-   352p. If the chart shows another path, this plan is revised before any build.
+1. The owner saves the journey's ride folder (record, map without this journey, positions), as for the earlier
+   proofs.
+2. Replay minutes 30–60 of the first playback in the home replay rig (home-replay.md). The rig's `onCurve` chart
+   shows the ceiling and the bank state every 5 s.
+3. **Bar:** through the dip and the wait, the chart shows the ceiling at 352p and the bank state `on`, and then a
+   direct rise to 480p. If it shows anything else, this plan is revised before any build.
 
-The rig runs in real time (about 35 min of the Mac). No build runs beside it.
+The rig runs in real time, about 35 min of the Mac. No build runs beside it.
 
-### Phase 1: say why in the record (small; frontend and backend)
+### Phase 1: say why in the record (frontend and backend)
 
-Add to each minute row the curve ceiling and the bank phase (off / armed / on), as the last two fields, coded like
-the rungs. Old rows parse unchanged. Then a real journey shows which rule chose the rung, with no replay.
+Each minute row gets the curve's ceiling (a rung code, 0 for none) and the bank state (0 off, 1 armed, 2 on).
 
-- **Files:** health.js (row shape), useHealthReport, `PlaybackHealthService` row parsing.
-- **Tests:** the row codes and a backend round trip of an old and a new row.
-- **Size:** about 400 lines.
+- **Row shape.**
+  - Today the backend takes rows of 5, 7 or 8 fields (HealthRules.java:32-37, 143-144). The 8th field, r*, is
+    optional (health.js:211-212).
+  - A new row has **10 fields**: r* is written as 0 when there is no gear, then the ceiling, then the bank state.
+  - Rows of 5, 7 and 8 fields still parse.
+- **Wiring:** from the existing `onCurve` step in useStream.js (:372-395) only. No change to hlsjsEngine.js, so
+  Phase 1 shares no file with Phase 2.
+- **Files:** health.js, useStream.js, HealthRules.java, and playbackChart.js where it reads the row codes.
+- **Tests:**
+  - the row of 10 and the minute's last ceiling and state;
+  - a backend round trip of rows of 5, 7, 8 and 10 fields;
+  - a row of 9 or 11 refused.
+- **Size:** about 600 lines.
 
 ### Phase 2: the curve keeps the picture through a dip (frontend, the core change)
 
-1. **Two link figures.**
-   - The next minute is judged on the 60 s window, as now.
-   - Refill between stretches is judged on a **long figure**: the lower middle of the fetch rates over the last 10
-     minutes of active fetching (the speed-by-place map is parked, so a flat long figure is used).
-   - `requiredCurve` takes the long figure's growth for the gaps between stretches. `projectionSafe` keeps the
-     short one for H.
-2. **One rung at a time.** A fall of the ceiling lowers it by one rung per step. Only when the film ahead is under
-   the next stretch's need does it go straight to the rung that is safe. So 480p → 360p first, and 352p only if 360p
-   is still unsafe at the next step (5 s later).
-3. **Fast return.**
-   - A lift goes straight to the highest rung that is safe against R + `MARGIN_S` on **both** figures.
-   - The once-a-minute limit on the bank front's rise is kept only for rises above 480p.
-   - The step gate is not involved when the curve's cap lifts.
+Two PRs, planned as such.
 
-**Bar, checked with the Phase 0 replay rerun:**
-- Minutes 38–46 of the first playback fetch nothing below 360p, and 480p is fetched again within 60 s of the
-  link's return.
-- No stall that the current rules do not have.
-- The 26 Nov and 7 Dec replays stall no more than today.
+**2a, a long figure.**
 
-**Files:** bufferCurve.js, curveStep.js, the engine's `curveStep` / `setCurveCeiling`, linkWindow.js (a long
-figure). **Tests:** pure tests of the two figures, the one-rung fall and the lift; engine tests of a dip with a full
-buffer. **Size:** aim at 1,200 lines; split 2a (figures) / 2b (fall and lift) if the brief estimates more.
+- linkWindow.js gains a second measure of the same model, `{ w, d, rate }` per film second, over the last 600 s of
+  fetch wall time (`LONG_WINDOW_S`).
+- `requiredCurve` uses the long figure's growth for the gaps between stretches. `projectionSafe` keeps the short
+  figure for the next minute (H).
+- While the bank is on and the short window is starved or stale, the curve uses the long figure in its place, never
+  the dip's frozen `lastLink`.
+- With no long figure yet (the first minutes), the rules behave as today.
+- **Tests:** pure tests of the long measure and of R with two figures. An engine test of a dip with a full buffer: the
+  ceiling stays above 352p, and comes back once the window refills.
+- **Size:** aim 1,000 lines.
+
+**2b, one rung at a time.**
+
+- A fall of the ceiling lowers it by one rung. A further fall waits `FALL_DWELL_S` (60 s), unless the film ahead is
+  under 180 s, when it goes to the lowest rung at once.
+- Rises are unchanged: the step gate (decision 10) and the front's once-a-minute rise stay as settled.
+- **Tests:** the fall, the dwell, the under-180-s escape, and the bank front following one rung.
+- **Size:** aim 600 lines.
+
+**Bar after 2b**, checked with the Phase 0 replay run again:
+
+- minutes 38–46 of the first playback fetch nothing below 360p;
+- 480p is fetched again within 2 minutes of the link's return;
+- no stall the current rules do not have;
+- the replays of the two earlier journeys stall no more than today.
 
 ### Phase 3: re-bank after a dip (frontend)
 
-- The cool-down starts only when a re-bank is undone or a stall happens, not on every seek or trouble.
-- The headroom bar is lowered to 2 × the 480p peak when the curve's long figure agrees.
+A re-bank today is refused by any of these (rebank.js:67-95). For each, whether it changes:
 
-**Bar:** the replay re-banks the low stretch of minutes 42–45 at 480p and stalls no more. **Size:** about 500 lines.
+- **The cool-down.**
+  - Changes: it starts only when a re-bank is undone or a stall happens.
+  - `undoRebank`'s other callers (seek, restart, new network, destroy, trouble; engine 396-404) call a new
+    `clearRebank` that does not touch `lastUndoAt`.
+- **Headroom of 3 × the 480p peak.**
+  - Changes: 2 × when the long figure (2a) agrees.
+- **`curveSafe(T, 300)`.**
+  - Unchanged: it gains from 2a's R.
+- **The 480p tier must be engaged (`tierEngaged`).**
+  - Unchanged.
+- **The 2-minute quiet after a step down or trouble.**
+  - Unchanged.
+- **Suspended while the bank is on.**
+  - Unchanged.
+
+**Bar:** the replay re-banks the low stretch of minutes 42–45 at 480p, and stalls no more.
+
+**Size:** about 500 lines.
 
 ### Phase 4: the end of the film (frontend)
 
@@ -124,42 +171,50 @@ buffer. **Size:** aim at 1,200 lines; split 2a (figures) / 2b (fall and lift) if
 ### Phase 5: player fixes (frontend)
 
 1. **A reload resumes.**
-   - The "from the beginning" buttons add `start=0` to the address (FilmDetail.jsx:198, ContinueMenu.jsx:161). The
+   - The "from the beginning" buttons add `start=0` to the address (FilmDetail.jsx:198, ContinueMenu.jsx:161), and the
      player keeps it (Player.jsx:130), so a reload starts the film again.
-   - Fix: once playback starts, replace the address without `start=0` (history replace, no new entry). A reload then
-     resumes from the saved position.
-2. **After the credits, fade to the film's page** (owner's choice over the home screen).
-   - When "Keep watching the credits" was chosen and the film ends, the picture fades out over about 1 s and the
-     player goes to the film's page.
-   - No autoplay and no countdown. Esc during the fade goes at once.
-   - The handover gets the line under "End of film".
+   - Fix: once playback starts, the address is replaced without `start=0` (history replace, no new entry). A reload
+     then resumes from the saved position.
+2. **After the credits, fade to the film's page** (owner decision, the day of the journey, chosen over the home screen
+   and over the page the player was opened from).
+   - When "Keep watching the credits" was chosen and the video fires `ended`, the picture fades out over about 1 s,
+     and the player goes to the film's page.
+   - Watched is already recorded at the credits marker (handover decision 1), before this.
+   - No autoplay, no countdown. Esc during the fade goes at once.
+   - The handover's "End of film" gains this line, marked as the owner's decision.
 
 **Size:** about 500 lines.
 
-### Phase 6: Admin playback list (backend and frontend)
+### Phase 6: Admin playback list (6a backend, 6b frontend)
 
 1. **One row per viewing.**
    - The list uses `ViewingJoiner`, as the chart already does.
-   - The rule widens: a part that starts within 60 s of the last part's last report joins whatever its position (a
-     reload). Today the position must be within 120 s (`MAX_POSITION_DRIFT_MS`), and this viewing's second part
-     started 381 s earlier in the film after a drag.
-   - The row shows its parts, as the chart does.
+   - The position test stays (`MAX_POSITION_DRIFT_MS` 120 s). One exception is added: a part that starts within 60 s
+     of the last part's last report joins if its start position is above 0 and inside the last part's span (between
+     its start and end positions). That covers a reload followed by a drag back to about the same place, as here:
+     the second part started 381 s earlier in the film.
+   - A start at 0, as in "Start from beginning" after the film ends, still makes a new viewing.
+   - The exception feeds the chart too (ViewingJoiner.java:94-104), and its tests say so.
 2. **Delete a playback.**
-   - A Delete… on the details panel, with a confirm that says it cannot be undone.
-   - Backed by `DELETE /api/admin/playback-health/{id}`.
+   - Delete removes **one part**, one playback id: a Delete… for each part in the details panel.
+   - Route `DELETE /api/admin/playback-health/{playbackId}`.
+   - The confirm says it cannot be undone and, when the part is linked to a journey, that the link goes too
+     (`journey_playback` cascades, V37__journey_tables.sql:103-107).
 
-**Size:** about 900 lines; split backend and frontend if over.
+**Size:** 6a about 700 lines (joiner exception, list by viewing, delete route, tests); 6b about 700 (rows with parts,
+Delete and its confirm, tests).
 
 ## Order and overlap
 
 - Phase 0 first.
-- Phases 1, 5 and 6 touch none of the curve's files and may run beside Phase 0 and Phase 2.
-- Phases 3 and 4 follow Phase 2 (same files).
-- Each phase is its own PR of 1,500 lines or fewer, under the CLAUDE.md process.
+- Phases 1, 5 and 6 share no file with Phase 2 (Phase 1 is wired in useStream.js only) and may be built beside
+  Phases 0 and 2.
+- 2b follows 2a. Phases 3 and 4 follow 2b, because they share its files.
+- Each PR is 1,500 lines or fewer, under the CLAUDE.md process.
 
 ## Risks
 
-- **The inference is wrong** (Phase 0 catches it before any build).
-- **The long figure hides a real, lasting fall.** The one-rung fall and the short window still guard the next minute,
-  and the hold rules are untouched.
-- **A replay is not the train:** the next journey's record, with Phase 1's fields, is the real proof.
+- **The inference is wrong.** Phase 0 catches it before any build.
+- **The long figure hides a real, lasting fall.** The short window still judges the next minute, the dwell bounds a
+  fall's speed but not its depth, and the under-180-s escape and the hold rules are untouched.
+- **A replay is not the train.** The next journey's record, with Phase 1's fields, is the real proof.
