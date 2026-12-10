@@ -542,9 +542,9 @@ describe('the drift check copy (D3b)', () => {
   it('has the Undo button, its hint, its spoken name and its notice', () => {
     expect(driftCheck.undo.label).toBe('Undo');
     expect(driftCheck.undo.hint).toBe(
-      'Takes back the drift check’s correction. The drift check won’t flag this file again.',
+      'Turns the drift check off for this file: it won’t be corrected now or later.',
     );
     expect(driftCheck.undo.spoken('Heat.1995')).toBe('Undo: drift check, Heat.1995');
-    expect(driftCheck.undo.done).toBe('The drift check’s correction is undone.');
+    expect(driftCheck.undo.done).toBe('The drift check is off for this file.');
   });
 });

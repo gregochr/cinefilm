@@ -82,7 +82,7 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     expect(within(dialog).getByText('Drift check: plays 4% slow, corrected')).toBeInTheDocument();
     const undo = within(dialog).getByRole('button', { name: `Undo: drift check, ${NAME}` });
     expect(undo).toHaveAccessibleDescription(
-      'Takes back the drift check’s correction. The drift check won’t flag this file again.',
+      'Turns the drift check off for this file: it won’t be corrected now or later.',
     );
   });
 
@@ -129,7 +129,23 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     ).toBeInTheDocument();
     expect(requests).toEqual([6]);
     expect(within(dialog).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
-    expect(within(dialog).getByText('The drift check’s correction is undone.')).toBeInTheDocument();
+    expect(within(dialog).getByText('The drift check is off for this file.')).toBeInTheDocument();
+  });
+
+  it('undoes an uncorrected (report only) line: the notice, and the line then reads "you undid it"', async () => {
+    const requests = serve([reportOnly()], () =>
+      flagged({ direction: 'FAST', percent: 4, corrected: false, reason: 'UNDONE' }),
+    );
+    const dialog = await open();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Undo: drift check/ }));
+
+    expect(
+      await within(dialog).findByText('Drift check: plays 4% fast, not corrected: you undid it'),
+    ).toBeInTheDocument();
+    expect(requests).toEqual([6]);
+    expect(within(dialog).getByText('The drift check is off for this file.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
   });
 
   it('shows the server’s refusal and leaves the line and the Undo as they were', async () => {
