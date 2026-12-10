@@ -588,8 +588,8 @@ describe('a stall', () => {
     // The minute is 60,000 ms: 55,000 to 60,000 is minute 0, 60,000 to 70,000 minute 1.
     expect(m.report()).toMatchObject({ stallMs: 15000, longestStallMs: 15000, watchedMs: 1500 });
     expect(m.report().minutes).toEqual([
-      [0, 0, 3, 1500, 5000, 0, 0],
-      [1, 0, 3, 0, 10000, 0, 0],
+      [0, 0, 3, 1500, 5000, 0, 0, 0, 0, 0],
+      [1, 0, 3, 0, 10000, 0, 0, 0, 0, 0],
     ]);
   });
 });
@@ -667,11 +667,11 @@ describe('a seek', () => {
       watchedMs: 2000,
       rungMs: { '720p': 2000 },
     });
-    expect(m.report().minutes).toEqual([[0, 0, 3, 2000, 0, 0, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 3, 2000, 0, 0, 0, 0, 0, 0]]);
     m.at(2650);
     m.h.beat(3000);
     expect(m.report()).toMatchObject({ watchedMs: 2250, rungMs: { '720p': 2250 } });
-    expect(m.report().minutes).toEqual([[0, 0, 3, 2250, 0, 0, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 3, 2250, 0, 0, 0, 0, 0, 0]]);
   });
 
   it('credits the first beat interval after a seek wait longer than the grace', () => {
@@ -1172,8 +1172,8 @@ describe('minutes', () => {
     m.h.throughput(1000);
     m.playFor(50000); // to 90 s
     expect(m.report().minutes).toEqual([
-      [0, 800, 3, 60000, 0, 0, 0],
-      [1, 0, 3, 30000, 0, 0, 0],
+      [0, 800, 3, 60000, 0, 0, 0, 0, 0, 0],
+      [1, 0, 3, 30000, 0, 0, 0, 0, 0, 0],
     ]);
   });
 
@@ -1183,8 +1183,8 @@ describe('minutes', () => {
     m.at(65000);
     m.h.throughput(300);
     expect(m.report().minutes).toEqual([
-      [0, 500, 0, 0, 0, 0, 0],
-      [1, 300, 0, 0, 0, 0, 0],
+      [0, 500, 0, 0, 0, 0, 0, 0, 0, 0],
+      [1, 300, 0, 0, 0, 0, 0, 0, 0, 0],
     ]);
   });
 
@@ -1194,7 +1194,7 @@ describe('minutes', () => {
     for (let i = 0; i < 2000; i += 1) m.h.throughput(1);
     for (let i = 0; i < 2000; i += 1) m.h.throughput(1000);
     // Kept: 2,000 ones and 2,000 thousands, so the median is rank 2,000, a one.
-    expect(m.report().minutes).toEqual([[0, 1, 0, 0, 0, 0, 0]]);
+    expect(m.report().minutes).toEqual([[0, 1, 0, 0, 0, 0, 0, 0, 0, 0]]);
   });
 
   it('lists minutes in order even when the clock went back before a sample', () => {
@@ -1210,7 +1210,7 @@ describe('minutes', () => {
     const m = started(50000);
     m.h.waiting();
     m.at(60000);
-    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 10000, 0, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 10000, 0, 0, 0, 0, 0]]);
   });
 
   it('puts time that crosses two boundaries in each of three minutes', () => {
@@ -1218,10 +1218,10 @@ describe('minutes', () => {
     m.h.waiting();
     m.at(190000);
     expect(m.report().minutes).toEqual([
-      [0, 0, 0, 0, 10000, 0, 0],
-      [1, 0, 0, 0, 60000, 0, 0],
-      [2, 0, 0, 0, 60000, 0, 0],
-      [3, 0, 0, 0, 10000, 0, 0],
+      [0, 0, 0, 0, 10000, 0, 0, 0, 0, 0],
+      [1, 0, 0, 0, 60000, 0, 0, 0, 0, 0],
+      [2, 0, 0, 0, 60000, 0, 0, 0, 0, 0],
+      [3, 0, 0, 0, 10000, 0, 0, 0, 0, 0],
     ]);
   });
 
@@ -1235,8 +1235,8 @@ describe('minutes', () => {
     m.h.playing();
     m.playFor(2000);
     expect(m.report().minutes).toEqual([
-      [0, 0, 3, 1000, 0, 0, 0],
-      [6, 0, 3, 2000, 0, 0, 0],
+      [0, 0, 3, 1000, 0, 0, 0, 0, 0, 0],
+      [6, 0, 3, 2000, 0, 0, 0, 0, 0, 0],
     ]);
   });
 
@@ -1248,9 +1248,9 @@ describe('minutes', () => {
     m.h.waiting();
     m.at(130000);
     expect(m.report().minutes).toEqual([
-      [0, 0, 4, 0, 10000, 0, 0],
-      [1, 0, 4, 0, 60000, 0, 0],
-      [2, 0, 4, 0, 10000, 0, 0],
+      [0, 0, 4, 0, 10000, 0, 0, 0, 0, 0],
+      [1, 0, 4, 0, 60000, 0, 0, 0, 0, 0],
+      [2, 0, 4, 0, 10000, 0, 0, 0, 0, 0],
     ]);
   });
 
@@ -1258,14 +1258,14 @@ describe('minutes', () => {
     const m = started(0);
     m.h.waiting();
     m.at(5000);
-    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 5000, 0, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 5000, 0, 0, 0, 0, 0]]);
   });
 
   it('lists a minute that has only a sample', () => {
     const m = make();
     m.at(130000);
     m.h.throughput(700);
-    expect(m.report().minutes).toEqual([[2, 700, 0, 0, 0, 0, 0]]);
+    expect(m.report().minutes).toEqual([[2, 700, 0, 0, 0, 0, 0, 0, 0, 0]]);
   });
 
   it.each([
@@ -1282,7 +1282,7 @@ describe('minutes', () => {
     m.h.rung(id, 100);
     m.h.playing();
     m.playFor(1000);
-    expect(m.report().minutes).toEqual([[0, 0, code, 1000, 0, 0, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, code, 1000, 0, 0, 0, 0, 0, 0]]);
   });
 
   it('keeps code 6 for 240p and gives 352p the next code', () => {
@@ -1297,7 +1297,7 @@ describe('minutes', () => {
     m.playFor(30000);
     m.h.rung('480p', 480);
     m.playFor(20000);
-    expect(m.report().minutes).toEqual([[0, 0, 4, 50000, 0, 0, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 4, 50000, 0, 0, 0, 0, 0, 0]]);
   });
 
   it('adds no minute once there are 360, though the totals keep counting', () => {
@@ -1311,10 +1311,13 @@ describe('minutes', () => {
     m.playFor(2000);
     const r = m.report();
     expect(r.minutes).toHaveLength(MAX_MINUTES);
-    expect(r.minutes[0]).toEqual([0, 100, 0, 0, 0, 0, 0]);
+    expect(r.minutes[0]).toEqual([0, 100, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(r.minutes[MAX_MINUTES - 1]).toEqual([
       MAX_MINUTES - 1,
       100 + MAX_MINUTES - 1,
+      0,
+      0,
+      0,
       0,
       0,
       0,
@@ -1343,7 +1346,7 @@ describe('buffered ahead and the rung being fetched', () => {
     m.h.beat(1000, 30);
     m.at(2000);
     m.h.beat(2000, 12.6);
-    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 13, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 13, 0, 0, 0, 0]]);
   });
 
   it('is 0 for a minute in which no beat carried a figure', () => {
@@ -1354,8 +1357,8 @@ describe('buffered ahead and the rung being fetched', () => {
     m.h.beat(2000);
     m.h.throughput(500);
     expect(m.report().minutes).toEqual([
-      [0, 0, 0, 0, 0, 30, 0],
-      [1, 500, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 30, 0, 0, 0, 0],
+      [1, 500, 0, 0, 0, 0, 0, 0, 0, 0],
     ]);
   });
 
@@ -1371,7 +1374,7 @@ describe('buffered ahead and the rung being fetched', () => {
     m.h.beat(1000, 20);
     m.at(2000);
     m.h.beat(2000, value);
-    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 20, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 20, 0, 0, 0, 0]]);
   });
 
   it('takes 0 as a figure, replacing an earlier one', () => {
@@ -1380,7 +1383,7 @@ describe('buffered ahead and the rung being fetched', () => {
     m.h.beat(1000, 20);
     m.at(2000);
     m.h.beat(2000, 0);
-    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 0, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]);
   });
 
   it('records the figure even when the position has not moved', () => {
@@ -1389,14 +1392,14 @@ describe('buffered ahead and the rung being fetched', () => {
     m.h.beat(5000, 10);
     m.at(2000);
     m.h.beat(5000, 44);
-    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 44, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 44, 0, 0, 0, 0]]);
   });
 
   it('records the figure when the position is not a number', () => {
     const m = make();
     m.at(1000);
     m.h.beat(Number.NaN, 8);
-    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 8, 0]]);
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 8, 0, 0, 0, 0]]);
   });
 
   it('puts the rung being fetched in a minute where time was credited', () => {
@@ -1405,7 +1408,7 @@ describe('buffered ahead and the rung being fetched', () => {
     m.h.fetching('480p');
     m.h.playing();
     m.playFor(2000);
-    expect(m.report().minutes).toEqual([[0, 0, 3, 2000, 0, 0, 4]]);
+    expect(m.report().minutes).toEqual([[0, 0, 3, 2000, 0, 0, 4, 0, 0, 0]]);
   });
 
   it('puts the rung being fetched in a minute that only had a speed sample', () => {
@@ -1413,7 +1416,7 @@ describe('buffered ahead and the rung being fetched', () => {
     m.h.fetching('360p');
     m.at(61000);
     m.h.throughput(900);
-    expect(m.report().minutes).toEqual([[1, 900, 0, 0, 0, 0, 5]]);
+    expect(m.report().minutes).toEqual([[1, 900, 0, 0, 0, 0, 5, 0, 0, 0]]);
   });
 
   it('is 0 before any fetching call and for an id outside the ladder', () => {
@@ -1424,8 +1427,8 @@ describe('buffered ahead and the rung being fetched', () => {
     m.at(61000);
     m.h.throughput(100);
     expect(m.report().minutes).toEqual([
-      [0, 0, 0, 2500, 0, 0, 0],
-      [1, 100, 0, 0, 0, 0, 0],
+      [0, 0, 0, 2500, 0, 0, 0, 0, 0, 0],
+      [1, 100, 0, 0, 0, 0, 0, 0, 0, 0],
     ]);
   });
 
@@ -1471,7 +1474,7 @@ describe('buffered ahead and the rung being fetched', () => {
     m.h.beat(9000, 5);
     m.at(120000);
     m.h.throughput(10);
-    for (const row of m.report().minutes) expect(row).toHaveLength(7);
+    for (const row of m.report().minutes) expect(row).toHaveLength(10);
   });
 
   it('still stops at 360 minutes when the beats carry figures', () => {
@@ -1482,7 +1485,7 @@ describe('buffered ahead and the rung being fetched', () => {
     }
     const { minutes } = m.report();
     expect(minutes).toHaveLength(MAX_MINUTES);
-    expect(minutes[MAX_MINUTES - 1]).toEqual([MAX_MINUTES - 1, 0, 0, 0, 0, 7, 0]);
+    expect(minutes[MAX_MINUTES - 1]).toEqual([MAX_MINUTES - 1, 0, 0, 0, 0, 7, 0, 0, 0, 0]);
   });
 });
 
@@ -1906,16 +1909,16 @@ describe('the gear’s record', () => {
     expect(m.h.version()).toBe(first + 2);
   });
 
-  it('gives a minute with an r* eight figures: the minute’s last r*, rounded', () => {
+  it('gives a minute with an r* the minute’s last r*, rounded, in the eighth place', () => {
     const m = make();
     m.h.beat(null, 10);
     m.h.gear({ rateKbps: 900 });
     m.at(20_000);
     m.h.gear({ rateKbps: 1234.6 });
-    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 10, 0, 1235]]);
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 10, 0, 1235, 0, 0]]);
   });
 
-  it('sends a minute with no r* as seven figures, never with a 0 in the eighth place', () => {
+  it('writes a 0 in the eighth place of a minute with no r*: in a row of ten that is none', () => {
     const m = make();
     const minute = (n, rateKbps) => {
       m.at(n * 60_000);
@@ -1927,8 +1930,8 @@ describe('the gear’s record', () => {
     minute(2, 800);
     minute(3, Number.NaN);
     const rows = m.report().minutes;
-    expect(rows.map((row) => row.length)).toEqual([7, 7, 8, 7]);
-    for (const row of rows) expect(row[7]).not.toBe(0);
+    expect(rows.map((row) => row.length)).toEqual([10, 10, 10, 10]);
+    expect(rows.map((row) => row[7])).toEqual([0, 0, 800, 0]);
   });
 
   it('keeps a minute’s last r* when a later step in it has none', () => {
@@ -1937,7 +1940,6 @@ describe('the gear’s record', () => {
     m.h.gear({ rateKbps: 700 });
     m.at(10_000);
     m.h.gear({ rateKbps: null });
-    expect(m.report().minutes[0]).toHaveLength(8);
     expect(m.report().minutes[0][7]).toBe(700);
   });
 
@@ -1946,5 +1948,63 @@ describe('the gear’s record', () => {
     m.h.gear();
     m.h.gear({ safetyDrops: -3, forcedSafety: -1 });
     expect(m.report()).toMatchObject({ safetyDrops: 0, forcedSafety: 0 });
+  });
+});
+
+describe('the curve fields of a minute', () => {
+  it('writes the last ceiling and bank state seen in the minute, as a rung code and a state code', () => {
+    const m = make();
+    m.h.curve('480p', 'armed');
+    m.at(5000);
+    m.h.curve('352p', 'on');
+    m.at(10_000);
+    m.h.curve('352p', 'turningOff');
+    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 0, 0, 0, 7, 3]]);
+  });
+
+  it('keeps each minute’s own last step', () => {
+    const m = make();
+    m.h.curve('480p', 'armed');
+    m.at(65_000);
+    m.h.curve('240p', 'off');
+    expect(m.report().minutes.map((row) => row.slice(8))).toEqual([
+      [4, 1],
+      [6, 0],
+    ]);
+  });
+
+  it('writes 0 for no ceiling, a rung it does not know and a state it does not know', () => {
+    const m = make();
+    m.h.curve(null, 'on');
+    expect(m.report().minutes[0].slice(8)).toEqual([0, 2]);
+    m.h.curve('8k', 'sideways');
+    expect(m.report().minutes[0].slice(8)).toEqual([0, 0]);
+  });
+
+  it('writes 0 and 0 for a minute with no curve step', () => {
+    const m = make();
+    m.h.throughput(800);
+    expect(m.report().minutes[0].slice(8)).toEqual([0, 0]);
+  });
+
+  it('changes the report only when a figure changes', () => {
+    const m = make();
+    m.h.curve('480p', 'on');
+    const first = m.h.version();
+    m.h.curve('480p', 'on');
+    expect(m.h.version()).toBe(first);
+    m.h.curve('360p', 'on');
+    expect(m.h.version()).toBe(first + 1);
+  });
+
+  it('adds no row beyond the cap on minutes', () => {
+    const m = make();
+    for (let i = 0; i < MAX_MINUTES; i += 1) {
+      m.at(i * 60_000);
+      m.h.throughput(100);
+    }
+    m.at(MAX_MINUTES * 60_000);
+    m.h.curve('480p', 'on');
+    expect(m.report().minutes).toHaveLength(MAX_MINUTES);
   });
 });

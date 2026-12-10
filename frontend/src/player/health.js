@@ -10,13 +10,20 @@ export const MAX_MINUTES = 360;
 export const MAX_STRETCHES = 50;
 export const MAX_SAMPLES = 4000;
 export const MAX_NUMBER = 2000000000;
+/** The bank states, in the order of the code a `minutes` row carries (curveStep.js BANK_STATES): 0 off, 1 armed, 2 on, 3 turning off. */
+const BANK_STATE_CODES = ['off', 'armed', 'on', 'turningOff'];
 
 const MINUTE_MS = 60000;
 const MAX_USER_AGENT = 300;
 const MAX_OPERATOR = 100;
 const ENVIRONMENTS = new Set(['home', 'train', 'away', 'unknown']);
 const SCREEN_PATTERN = /^\d{1,5}x\d{1,5}$/;
-/** The code of each rung in a `minutes` row (0 means none was known); `state/playbackChart.js` reads it back. */
+/**
+ * The code of each rung in a `minutes` row (0 means none was known); `state/playbackChart.js` reads it back. A row
+ * has ten figures: [minute, median kbit/s, rung played, ms moved, ms stalled, seconds ahead, rung fetched, r* (0 for
+ * none), the look-ahead curve's ceiling (a rung code, 0 for none), the bank state (0 off, 1 armed, 2 on, 3 turning off)].
+ * Older records have rows of five, seven or eight figures.
+ */
 export const RUNG_CODES = {
   original: 1,
   '1080p': 2,
@@ -120,7 +127,17 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
     let entry = minutes.get(n);
     if (!entry) {
       if (minutes.size >= MAX_MINUTES) return null;
-      entry = { moved: 0, stalled: 0, samples: [], rung: 0, ahead: 0, fetched: 0, rate: 0 };
+      entry = {
+        moved: 0,
+        stalled: 0,
+        samples: [],
+        rung: 0,
+        ahead: 0,
+        fetched: 0,
+        rate: 0,
+        ceiling: 0,
+        bank: 0,
+      };
       minutes.set(n, entry);
     }
     return entry;
@@ -208,8 +225,9 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
         whole(m.stalled),
         whole(m.ahead),
         m.fetched,
-        // The eighth figure only when the minute had an r*: a 0 there would be read as one.
-        ...(m.rate > 0 ? [whole(m.rate)] : []),
+        whole(m.rate), // 0 is none
+        m.ceiling,
+        m.bank,
       ]);
 
   const build = (t) => {
@@ -512,6 +530,18 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
         }
       }
       if (moved) changed();
+    },
+    // The look-ahead curve's step: `ceilingId` is the rung the curve caps at (null for no ceiling) and `bankState` one
+    // of the four states of curveStep.js. The minute keeps the last step seen in it, and a minute with none writes 0 and 0.
+    curve(ceilingId, bankState) {
+      const entry = minuteEntry(minuteOf(advance()));
+      if (!entry) return;
+      const ceiling = RUNG_CODES[ceilingId] ?? 0;
+      const bank = Math.max(0, BANK_STATE_CODES.indexOf(bankState));
+      if (entry.ceiling === ceiling && entry.bank === bank) return;
+      entry.ceiling = ceiling;
+      entry.bank = bank;
+      changed();
     },
     throughput(kbps) {
       const t = advance();

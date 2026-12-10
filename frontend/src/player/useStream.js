@@ -34,6 +34,7 @@ const NO_HEALTH = {
   lookaheadHeld: noop,
   bankRungChanged: noop,
   bankBypassed: noop,
+  curve: noop,
   end: noop,
 };
 
@@ -392,7 +393,14 @@ export function useStream({
           onBankRungChange: () => latest.current.health.bankRungChanged(),
           onBankBypass: () => latest.current.health.bankBypassed(),
           onGear: (figures) => latest.current.health.gear(figures),
-          onCurve: (step) => reportCurve({ ...step, atMs: step.atMs + curveOffsetMs }),
+          onCurve(step) {
+            reportCurve({ ...step, atMs: step.atMs + curveOffsetMs });
+            // The curve's ceiling is an hls.js level index (levels run from the lowest bitrate up); the record keeps
+            // the rung's code.
+            const byBitrate = [...created.renditions].sort((a, b) => a.bitrate - b.bitrate);
+            const ceilingId = step.ceiling === null ? null : (byBitrate[step.ceiling]?.id ?? null);
+            latest.current.health.curve(ceilingId, step.bankState);
+          },
         },
       });
       if (cancelled) {
