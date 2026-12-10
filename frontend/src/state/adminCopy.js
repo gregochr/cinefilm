@@ -114,10 +114,10 @@ export const buttons = {
     label: 'Find forced subtitles…',
     source: 'plan',
   },
-  noForeignScenes: {
-    label: 'No foreign scenes',
-    hint: '“No foreign scenes” marks it done and stops asking',
-    source: 'AR1',
+  forcedNotNeeded: {
+    label: 'Not needed',
+    hint: 'No foreign scenes, or they’re burned into the picture. Marks it done and stops asking.',
+    source: 'owner 2026-12-10',
   },
   letCineFilmDecide: {
     label: 'Let CineFilm decide',

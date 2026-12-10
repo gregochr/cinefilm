@@ -103,10 +103,10 @@ export function foreignActions(row) {
   return find ? [find, ...own] : own;
 }
 
-/** The actions a forced-subtitles row offers, in order: "Find forced subtitles…" (when it has an edition), then "No foreign scenes". */
+/** The actions a forced-subtitles row offers, in order: "Find forced subtitles…" (when it has an edition), then "Not needed". */
 export function forcedActions(row) {
   const find = pickerAction(row, 'forced');
-  return find ? [find, 'noForeignScenes'] : ['noForeignScenes'];
+  return find ? [find, 'forcedNotNeeded'] : ['forcedNotNeeded'];
 }
 
 /**

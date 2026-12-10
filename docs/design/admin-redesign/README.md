@@ -81,7 +81,8 @@ Plan this as a multi-phase change with a plan doc in `docs/engineering/admin-red
     - "No English subtitles exist" (owner decision 2026-11-17): saves `NONE_EXIST`, the owner's word that no English subtitles exist anywhere. The row is marked done and automatic searching stops; "Search for English subtitles…" and "Add my own file…" still work, and a subtitle that plays later counts as subtitled. Shown on every foreign row (and on the To do card's rows).
   - **Forced tab:**
     - "Yes, find forced subtitles…": saves `NEEDED`, then the same picker filtered to foreign-parts-only files.
-    - "No foreign scenes": saves `NOT_NEEDED`. It's marked done and never asked again.
+    - "Not needed" (no foreign scenes, or they're burned into the picture): saves `NOT_NEEDED`. It's marked done and never asked again.
+      - Renamed 'Not needed' on 2026-12-10 (owner): the button is also the fix for burned-in foreign subtitles.
 - **"Everything else" card:**
   - Counts of foreign films that have English subtitles, films in English, and films being checked now.
   - "Show the {n} films" (a read-only list) and a quiet "Show all subtitle files". The file list is diagnostic, paginated at 50.
@@ -177,7 +178,7 @@ The TMDB credit line moves to the bottom of Settings.
 - The rail and the phone tabs mark the current section.
 - To do shows only actionable groups, at most 5 rows each, and the empty state works.
 - Every Admin button matches `07` and has a hint where the table gives one.
-- Subtitles lists only unresolved films, and "It's English" / "No foreign scenes" remove the row and stay removed after a reload.
+- Subtitles lists only unresolved films, and "It's English" / "Not needed" remove the row and stay removed after a reload.
 - The chart shows only sessions of 3 minutes or more. Selecting a column shows its per-minute view. The log shows everything, with the browsing pill and readable details.
 - The phone layout matches `06`.
 - **Tests cover:**
