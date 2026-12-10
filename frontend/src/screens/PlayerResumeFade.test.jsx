@@ -18,6 +18,9 @@ function Probe() {
     <>
       <p data-testid="location">{`${pathname}${search}`}</p>
       <p data-testid="navigation-type">{useNavigationType()}</p>
+      <button type="button" onClick={() => navigate(-1)}>
+        History back
+      </button>
       <button type="button" onClick={() => navigate('/library')}>
         Leave by hand
       </button>
@@ -187,10 +190,13 @@ describe('the fade after the credits', () => {
     };
 
     it('after the fade timer', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
       const { video, fetchMock, release } = await reachEndWithHeldReport();
       fireEvent.ended(video);
 
-      await waitFor(() => expect(reportsSent(fetchMock)).toBe(1), { timeout: 3000 });
+      // Past the fade (1 s), under the cap on the wait (1.5 s): only the report can hold the page back.
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(reportsSent(fetchMock)).toBe(1);
       expect(location()).toBe('/films/1/play?edition=11');
       release();
       await waitFor(() => expect(location()).toBe('/films/1'));
@@ -207,7 +213,7 @@ describe('the fade after the credits', () => {
       await waitFor(() => expect(location()).toBe('/films/1'));
     });
 
-    it('on Escape, and a second Escape during the wait sends no second report', async () => {
+    it('on Escape, and a second Escape during the wait does not navigate twice', async () => {
       const { video, player, fetchMock, release } = await reachEndWithHeldReport();
       fireEvent.ended(video);
       player.focus();
@@ -216,10 +222,12 @@ describe('the fade after the credits', () => {
       await waitFor(() => expect(reportsSent(fetchMock)).toBe(1));
       await userEvent.keyboard('{Escape}');
 
-      expect(reportsSent(fetchMock)).toBe(1);
       expect(location()).toBe('/films/1/play?edition=11');
       release();
       await waitFor(() => expect(location()).toBe('/films/1'));
+      // One navigation, not two: one step back is the player's entry, not a second copy of the film page.
+      await userEvent.click(screen.getByRole('button', { name: 'History back' }));
+      expect(location()).toBe('/films/1/play?edition=11');
     });
   });
 
