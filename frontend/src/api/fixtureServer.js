@@ -652,7 +652,32 @@ function setForcedNeed(filmId, body) {
   if (choice !== null && !CHOICES.has(choice))
     throw new ApiError(400, 'choice must be NEEDED, NOT_NEEDED or null');
   forcedChoices.set(filmId, choice);
-  return automatic ? forcedRow(automatic) : { filmId, ownerChoice: choice };
+  return automatic ? forcedRow(automatic) : forcedRowOfDetailFilm(details[filmId], choice);
+}
+
+/**
+ * The server's whole `FilmNeedDto` for a film Admin's list lacks (an English film that needs nothing): the owner's choice
+ * settles it (`OWNER`), and with none the automatic rule says `ENGLISH_ONLY`, as for Heat in the list.
+ */
+function forcedRowOfDetailFilm(film, choice) {
+  return {
+    filmId: film.id,
+    title: film.title,
+    year: film.year,
+    need: choice ?? 'NOT_NEEDED',
+    reason: choice ? 'OWNER' : 'ENGLISH_ONLY',
+    ownerChoice: choice,
+    originalLanguage: 'en',
+    spokenLanguages: ['en'],
+    hasForcedSubtitle: false,
+    openSubtitlesForcedCount: null,
+    openSubtitlesSearchedAt: null,
+    unresolved: false,
+    beingChecked: false,
+    editionId: null,
+    editionName: null,
+    openSubtitlesOnlyInParts: false,
+  };
 }
 
 /** Film detail as served: each edition says whether the owner chose "Not needed" for forced subtitles. */
