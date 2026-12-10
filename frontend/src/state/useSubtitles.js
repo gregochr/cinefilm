@@ -82,6 +82,8 @@ export function useSubtitles(version, onChanged) {
     },
     /** Retimes a download (`true`) or leaves it as it was timed (`false`); the row shows the server's answer. */
     retime: (id, on) => act(id, () => adminApi.retimeSubtitle(id, on)),
+    /** Undoes the drift check's flag on a forced download; the row shows the server's answer (true on success). */
+    undoDrift: (id) => act(id, () => adminApi.undoSubtitleDrift(id)),
     /** Removes an OpenSubtitles download; resolves true once it is gone. */
     remove: async (id) => {
       const removed = await act(id, () => adminApi.removeSubtitle(id));

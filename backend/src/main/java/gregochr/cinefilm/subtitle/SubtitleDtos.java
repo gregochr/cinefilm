@@ -64,6 +64,8 @@ public final class SubtitleDtos {
      *     now: turning it off restores it), {@code RETIME} (it is not, and pressing retimes it at once), or null for
      *     none (an owner's file, a file that fits as it is, a file not retimed with an unknown rate or a factor of 1,
      *     or no retime while the setting is {@code restore})
+     * @param drift what the drift check says of a forced download, or null when it is not flagged (or not a forced
+     *     download, or the flag no longer applies)
      */
     public record SidecarDto(Long id, String path, String presence, String state, Long filmId, String filmTitle,
                              Long editionId, String editionName, int parts, Integer part, boolean whole,
@@ -73,7 +75,19 @@ public final class SubtitleDtos {
                              Long openSubtitlesFileId, String servedReason,
                              boolean replacedByDownload, String kind, Double timedFps,
                              Double filmFps, String retime, Double retimedBy, String rateLine,
-                             String retimeAction) {
+                             String retimeAction, DriftDto drift) {
+    }
+
+    /**
+     * The drift check's line for one forced download (docs/engineering/subtitle-drift-check-plan.md, "The Admin").
+     *
+     * @param direction {@code SLOW} (the file plays behind the speech) or {@code FAST}
+     * @param percent how far, as a whole percent
+     * @param corrected true when the cues the file holds now are the flag's fix
+     * @param reason when not corrected: {@code REPORT_ONLY}, {@code RETIME_OFF}, {@code FITS_AS_IS},
+     *     {@code YOUR_TIMING}, {@code UNDONE} or {@code PENDING}; null when corrected
+     */
+    public record DriftDto(String direction, int percent, boolean corrected, String reason) {
     }
 
     /**

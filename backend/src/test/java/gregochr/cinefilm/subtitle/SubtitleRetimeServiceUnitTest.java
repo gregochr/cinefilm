@@ -1264,6 +1264,93 @@ class SubtitleRetimeServiceUnitTest {
     }
 
     @Test
+    void underRestoreTheOwnersUndoPutsTheOriginalCuesBackNotTheStatedKsRewrite() {
+        SubtitleRetimeService service = withDrift("auto");
+        row.setTimedFps(23.976);
+        correctedBy(K * K);
+        flagged(K, K);
+        rowIs();
+
+        assertThat(service.applyDriftUndo(row, RetimeMode.RESTORE)).isEqualTo(Outcome.RESTORED);
+
+        assertThat(row.getDrift()).isEqualTo(DriftChoice.OFF);
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getRetimedBy()).isNull();
+    }
+
+    /** Stated 23.976 on a 25 fps film (played k K), flagged FAST: the target is 1, so the fix is the original cues. */
+    private void targetOneRowRestoredByTheFlag() {
+        row.setRetime(RetimeChoice.AUTO);
+        flagged(K, FAST);
+        rowIs();
+        filmRateIs(25.0);
+    }
+
+    @Test
+    void aTargetOneRowTheOwnerUndidEndsAtItsStatedK() {
+        SubtitleRetimeService auto = withDrift("auto");
+        targetOneRowRestoredByTheFlag();
+
+        assertThat(auto.applyDriftUndo(row, RetimeMode.ON)).isEqualTo(Outcome.REWRITTEN);
+
+        assertThat(row.getDrift()).isEqualTo(DriftChoice.OFF);
+        assertThat(row.getRetimedBy()).isEqualTo(K);
+        assertThat(row.getCuesText()).isEqualTo(SCALED);
+        assertThat(row.getOriginalCuesText()).isEqualTo(ORIGINAL);
+    }
+
+    @Test
+    void aTargetOneRowGoesBackToItsStatedKWhenTheSwitchLeavesAuto() {
+        SubtitleRetimeService report = withDrift("report");
+        targetOneRowRestoredByTheFlag();
+
+        assertThat(report.process(5L, RetimeMode.ON)).isEqualTo(Outcome.REWRITTEN);
+
+        assertThat(row.getRetimedBy()).isEqualTo(K);
+        assertThat(row.getCuesText()).isEqualTo(SCALED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"auto", "report", "off"})
+    void theOwnersUndoSetsDriftOffAndPutsACorrectedRowBackAtOnceWhateverTheSwitchSays(String setting) {
+        SubtitleRetimeService service = withDrift(setting);
+        correctedBy(FAST);
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(service.applyDriftUndo(row, RetimeMode.ON)).isEqualTo(Outcome.RESTORED);
+
+        assertThat(row.getDrift()).isEqualTo(DriftChoice.OFF);
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(row.getRetimedBy()).isNull();
+        assertThat(service.applyDriftUndo(row, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+        assertThat(row.getDrift()).isEqualTo(DriftChoice.OFF);
+    }
+
+    @Test
+    void theOwnersUndoOfAFlagNotYetAppliedOnlyRecordsTheChoice() {
+        SubtitleRetimeService auto = withDrift("auto");
+        row.setTimedFps(25.0);
+        flagged(1.0, FAST);
+        rowIs();
+        filmRateIs(25.0);
+
+        assertThat(auto.applyDriftUndo(row, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+
+        assertThat(row.getDrift()).isEqualTo(DriftChoice.OFF);
+        assertThat(row.getCuesText()).isEqualTo(ORIGINAL);
+        assertThat(auto.process(5L, RetimeMode.ON)).isEqualTo(Outcome.UNCHANGED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"auto", "report", "off", "sometimes"})
+    void theSwitchIsReadForTheAdminsLine(String setting) {
+        assertThat(withDrift(setting).driftMode()).isEqualTo(DriftMode.parse(setting));
+    }
+
+    @Test
     void anUndoneFlagPutsACorrectedRowWithAStatedKBackToThatKByARewrite() {
         SubtitleRetimeService auto = withDrift("auto");
         row.setTimedFps(23.976);

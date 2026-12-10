@@ -190,6 +190,11 @@ export const adminApi = {
    */
   retimeSubtitle: (id, retime, options) =>
     put(`/api/admin/subtitles/${pathSegment(id)}/retime`, { retime }, options),
+  /**
+   * The owner's Undo of the drift check's flag on a forced download: the file goes back to its stated timing at once and
+   * is not flagged again. Answers the updated row; a 400 for a file the check did not flag, a 404 for an unknown one.
+   */
+  undoSubtitleDrift: (id) => post(`/api/admin/subtitles/${pathSegment(id)}/drift-undo`),
   /** Removes an OpenSubtitles download (never the owner's own file); CineFilm will not use it for that edition again. */
   removeSubtitle: (id, options) => del(`/api/admin/subtitles/${pathSegment(id)}`, options),
   /** Every film with whether it needs forced subtitles and why: `{ films: [...], counts: {...} }`. */
