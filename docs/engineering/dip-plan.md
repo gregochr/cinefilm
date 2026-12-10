@@ -88,6 +88,26 @@ mistake that sank the gear: a short window projected over a long horizon (gearin
 
 The rig runs in real time, about 35 min of the Mac. No build runs beside it.
 
+**Outcome (run on the evening of the journey, minutes 30–58, look-ahead on):** the curve is confirmed as the
+cause, though the bank was in a different state from the one the bar expected.
+
+- **The replay matched the record.** It had no stall. Its fetch fell 480p → 360p at minute 39 and to 352p at minute
+  40, and the screen showed 352p from minute 46 (the record: from minute 45). It fetched 352p again at minutes
+  48–56.
+- **The fall was the curve's ceiling, with the bank armed, not on.**
+  - At minutes 38–42 the short window's growth went down to −0.5.
+  - R, the film the curve requires ahead, rose from about 270 s to 1,858–3,943 s, while the film ahead was
+    423–483 s.
+  - The ceiling went to 352p, and through the curve's cap on hls.js it held Auto there.
+- **The return at minute 43 came when the bank turned on.** With the bank on, the film ahead counted the bank
+  (485 → 746 s) and growth read 0.9–4.7. R fell to 105–285 s and the ceiling went back to 480p.
+- **The worst case is new:** at minutes 48–56 the bank was on with 577–863 s of film ahead, and the curve still
+  capped at 352p. On a link of about 100 kbit/s the growth was −0.9, so R was about 3,300–3,500 s.
+- **What this changes:** Phase 2a's long figure, for the refill between stretches, is the fix whatever the bank's
+  state. The bar's "bank on" was the inference's detail, not the cause. 2a's line about a starved window while the
+  bank is on stays, as one case among others. The bar after 2b adds minutes 48–56: with more than 480 s ahead, the
+  fetch stays at 360p or above.
+
 ### Phase 1: say why in the record (frontend and backend)
 
 Each minute row gets the curve's ceiling (a rung code, 0 for none) and the bank state, one of the four the
