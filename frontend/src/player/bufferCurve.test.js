@@ -759,3 +759,56 @@ describe('rungSafe with nothing to protect', () => {
     expect(rungSafe({ ...base, stretches: [stretch(30, 40, 100)] })).toBe(false);
   });
 });
+
+describe('two link figures: the short one for the next minute, the long one for R (dip-plan.md, Phase 2a)', () => {
+  // A dip in the short figure: 480p gains nothing (d 2 per film second: growth -0.5, and the lowest rung's -0.25,
+  // so R gets no refill from it). The long figure is healthy: the lowest rung gains 3 s a second.
+  const DIP = { w: 0, d: 2, rate: 1000 };
+  const HEALTHY = { w: 0, d: 0.5, rate: 1000 };
+  // Two stretches, 120 s and 260 s away, each needing 400 s of film.
+  const stretches = [stretch(120, 220, 400), stretch(260, 360, 400)];
+  const both = (link, longLink, o = {}) =>
+    run({ stretches, filmAhead: 450, link, longLink, leadS: 120, ...o });
+
+  it('answers as before when the two figures are equal, or the long one is absent', () => {
+    for (const link of [LINK, DIP, HEALTHY]) {
+      const alone = both(link, undefined);
+      expect(both(link, link)).toEqual(alone);
+      expect(both(link, null)).toEqual(alone);
+    }
+  });
+
+  it('keeps R near its normal value through a dip in the short figure when the long one is healthy', () => {
+    const normal = both(HEALTHY, HEALTHY);
+    const dip = both(DIP, HEALTHY);
+    // R at the first stretch is its own need, 400: the refill between the stretches comes from the long figure.
+    expect(dip.curve).toEqual(normal.curve);
+    const alone = both(DIP, DIP); // today: no refill, so R stacks the needs
+    expect(alone.curve[0].r).toBeGreaterThan(dip.curve[0].r);
+  });
+
+  it('keeps the rungs through a short dip with 450 s ahead, where the short figure alone falls to 240p', () => {
+    expect(both(DIP, HEALTHY)).toMatchObject({ ceiling: '720p', needed: false });
+    expect(both(DIP, DIP)).toMatchObject({ ceiling: '240p', needed: true });
+  });
+
+  it('behaves as today when both figures are poor', () => {
+    expect(both(DIP, DIP)).toEqual(both(DIP, undefined));
+  });
+
+  it('projects the next minute on the short figure: a stretch 30 s away still needs a link that gains now', () => {
+    const near = [stretch(30, 130, 300)];
+    const go = (link, longLink) =>
+      run({ stretches: near, filmAhead: 280, link, longLink, leadS: 0, bankOn: true });
+    expect(go(HEALTHY, HEALTHY)).toMatchObject({ ceiling: '480p', needed: false });
+    expect(go(DIP, HEALTHY)).toMatchObject({ ceiling: '240p', needed: true });
+    expect(go(DIP, DIP)).toMatchObject({ ceiling: '240p', needed: true });
+  });
+
+  it('gives rungSafe the same two figures', () => {
+    const base = { stretches, filmAhead: 450, rungs: RUNGS, index: 1, bankOn: false, leadS: 120 };
+    expect(rungSafe({ ...base, link: DIP, longLink: HEALTHY })).toBe(true);
+    expect(rungSafe({ ...base, link: DIP, longLink: DIP })).toBe(false);
+    expect(rungSafe({ ...base, link: DIP })).toBe(false);
+  });
+});

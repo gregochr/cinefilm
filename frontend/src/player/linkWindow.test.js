@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_WAIT_S, MIN_MEASURED_S, STALE_S, WINDOW_S, createLinkWindow } from './linkWindow.js';
+import {
+  LONG_STALE_S,
+  LONG_WINDOW_S,
+  MAX_WAIT_S,
+  MIN_MEASURED_S,
+  STALE_S,
+  WINDOW_S,
+  createLinkWindow,
+} from './linkWindow.js';
 
 function setup() {
   const clock = { ms: 1_000_000 };
@@ -13,6 +21,7 @@ const entry = (over = {}) => ({ rung: 'r360', rate: 1000, film: 4, w: 1, d: 3, .
 describe('the link window', () => {
   it('exports the plan numbers', () => {
     expect([WINDOW_S, MIN_MEASURED_S, STALE_S, MAX_WAIT_S]).toEqual([60, 20, 120, 120]);
+    expect([LONG_WINDOW_S, LONG_STALE_S]).toEqual([600, 600]);
   });
 
   it('is empty at the start, and null for a bad rate', () => {
@@ -119,5 +128,65 @@ describe('the link window', () => {
     link.add(entry({ w: 10, d: 10 }));
     expect(link.measure('r360', 1000)).not.toBeNull();
     expect(createLinkWindow({}).measure('r360', 1000)).toBeNull();
+  });
+
+  describe('the long measure', () => {
+    it('is empty at the start, and null for a bad rate', () => {
+      const { link } = setup();
+      expect(link.measureLong('r360', 1000)).toBeNull();
+      link.add(entry({ w: 10, d: 10 }));
+      expect(link.measureLong('r360', 0)).toBeNull();
+    });
+
+    it('is usable at 20 s of wall time and not under it', () => {
+      const { link } = setup();
+      for (let i = 0; i < 4; i += 1) link.add(entry());
+      link.add(entry({ w: 1, d: 2.9 }));
+      expect(link.measureLong('r360', 1000)).toBeNull();
+      link.add(entry());
+      expect(link.measureLong('r360', 1000)).not.toBeNull();
+    });
+
+    it('takes the newest entries until their wall time reaches 600 s, where the short one stops at 60 s', () => {
+      const { link } = setup();
+      // 150 entries of wall 4 are 600 s. An older one with a huge d must not count.
+      link.add(entry({ film: 4, w: 0, d: 1000 }));
+      for (let i = 0; i < 150; i += 1) link.add(entry());
+      const long = link.measureLong('r360', 1000);
+      expect(long.measuredWallS).toBe(600);
+      expect(long.w).toBe(150 / 600);
+      expect(long.d).toBe(450 / 600);
+      expect(link.measure('r360', 1000).measuredWallS).toBe(60);
+    });
+
+    it('sees a dip in the short measure as a small part of the whole', () => {
+      const { link } = setup();
+      for (let i = 0; i < 100; i += 1) link.add(entry({ w: 0, d: 1 }));
+      for (let i = 0; i < 4; i += 1) link.add(entry({ w: 0, d: 15 }));
+      expect(link.measure('r360', 1000).d).toBe(60 / 16);
+      expect(link.measureLong('r360', 1000).d).toBe((100 + 60) / 416);
+    });
+
+    it('is stale 600 s after the newest entry, not at 599.9, while the short one is stale at 120 s', () => {
+      const { clock, link } = setup();
+      for (let i = 0; i < 5; i += 1) link.add(entry());
+      clock.ms += 120_000;
+      expect(link.measure('r360', 1000)).toBeNull();
+      expect(link.measureLong('r360', 1000)).not.toBeNull();
+      clock.ms += 479_900;
+      expect(link.measureLong('r360', 1000)).not.toBeNull();
+      clock.ms += 100;
+      expect(link.measureLong('r360', 1000)).toBeNull();
+    });
+
+    it('scales d to another rung and keeps w per film second the same', () => {
+      const { link } = setup();
+      for (let i = 0; i < 3; i += 1) link.add(entry({ rung: 'r240', rate: 500, w: 2, d: 2 }));
+      for (let i = 0; i < 3; i += 1) link.add(entry());
+      const m = link.measureLong('r480', 2000);
+      expect(m.w).toBe((6 + 3) / 24);
+      expect(m.d).toBe(42 / 24);
+      expect(m.rate).toBe(2000);
+    });
   });
 });

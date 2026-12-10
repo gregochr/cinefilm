@@ -539,7 +539,8 @@ export function startHlsJs({
         rungSafe({
           stretches: stretchList,
           filmAhead: filmAheadS,
-          link: currentLink() ?? lastLink,
+          link: currentLink() ?? currentLongLink() ?? lastLink,
+          longLink: currentLongLink(),
           rungs: curveRungs(),
           index: level,
           bankOn: false,
@@ -1325,15 +1326,25 @@ export function startHlsJs({
     return level ? linkWindow.measure(rungForLevel(renditions, level), level.bitrate / 1000) : null;
   };
 
+  // The long figure (dip-plan.md, Phase 2a): the same at the rung hls.js fetches, over the last 600 s of fetching.
+  const currentLongLink = () => {
+    const level = hls.levels[fetched];
+    return level
+      ? linkWindow.measureLong(rungForLevel(renditions, level), level.bitrate / 1000)
+      : null;
+  };
+
   // One step of the curve (decisions 1 and 6): the stretches, the film ahead, the link at the rung hls.js fetches.
   // An unusable link answers null: the last answer stands and the step counts for nothing.
   const curveStep = () => {
     lastCurveAt = clock();
     let result = NO_STRETCH;
     let link = currentLink();
-    // On, the held answers are not counted and starve the window: the last usable measure stands. Armed, an unusable
-    // window keeps the last answer.
+    const longLink = currentLongLink();
+    // A starved or stale short window (a dip, or the bank's held answers) is replaced by the long figure, never by
+    // the dip's frozen `lastLink`. With neither: on, the last usable measure stands; armed, the last answer does.
     if (link !== null) lastLink = link;
+    else if (longLink !== null) link = longLink;
     else if (phase === 'on') link = lastLink;
     if (stretchList.length > 0 && gear) {
       // The gear's answer: R at r* against hls.js's depth, the front's need R at the next stretch's start, and the
@@ -1351,6 +1362,7 @@ export function startHlsJs({
         stretches: stretchList,
         filmAhead: filmAheadNow(),
         link,
+        longLink,
         rungs: curveRungs(),
         bankOn: phase === 'on',
         leadS: leadS(),
