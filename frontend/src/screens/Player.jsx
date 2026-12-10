@@ -177,6 +177,15 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // How the fade leaves: after the final progress report, once (a second Esc during the capped wait does nothing).
   const leaveAfterFadeRef = useRef(() => {});
   const fadeLeftRef = useRef(false);
+  // False once the player has gone: a leave still waiting for its report must not then open the film's page over
+  // wherever the viewer went (browser Back, a link).
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [toast, setToast] = useState(null);
   const [quality, setQuality] = useState(() => resolveQuality(prefs.quality, edition.qualities));
   const [audio, setAudio] = useState(() => {
@@ -664,13 +673,13 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       playback.report(),
       new Promise((resolve) => setTimeout(resolve, LEAVE_REPORT_CAP_MS)),
     ]);
-    navigate(`/films/${film.id}`);
+    if (mountedRef.current) navigate(`/films/${film.id}`);
   };
 
   leaveAfterFadeRef.current = () => {
     if (fadeLeftRef.current) return;
     fadeLeftRef.current = true;
-    leaveToDetail();
+    void leaveToDetail();
   };
 
   const markWatchedAndLeave = async () => {

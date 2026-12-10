@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -211,6 +211,21 @@ describe('the fade after the credits', () => {
       expect(location()).toBe('/films/1/play?edition=11');
       release();
       await waitFor(() => expect(location()).toBe('/films/1'));
+    });
+
+    it('not at all when the viewer went elsewhere while the report was held', async () => {
+      const { video, player, fetchMock, release } = await reachEndWithHeldReport();
+      fireEvent.ended(video);
+      player.focus();
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(reportsSent(fetchMock)).toBe(1));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Leave by hand' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
+      release();
+      await act(async () => {});
+
+      expect(location()).toBe('/library');
     });
 
     it('on Escape, and a second Escape during the wait does not navigate twice', async () => {
