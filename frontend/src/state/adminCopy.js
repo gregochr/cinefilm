@@ -725,9 +725,9 @@ export const driftCheck = {
   line: (percent, direction, ending) => `Drift check: plays ${percent}% ${direction}, ${ending}`,
   undo: {
     label: 'Undo',
-    hint: 'Plays it as it was timed, and the drift check will not flag it again.',
+    hint: 'Takes back the drift check’s correction. The drift check won’t flag this file again.',
     spoken: (name) => `Undo: drift check, ${name}`,
-    done: 'The drift check is undone. This file plays as it was timed.',
+    done: 'The drift check’s correction is undone.',
   },
 };
 // Stryker restore ObjectLiteral, ArrowFunction

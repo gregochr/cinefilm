@@ -159,11 +159,13 @@ public class SubtitleRetimeService {
      * the switch says. Doing it again changes nothing.
      *
      * @param row the download, already read under the lock
+     * @param mode {@link RetimeMode#RESTORE} while the rollback is on (the original cues go back: a rewrite by the
+     *     stated k would be undone by the next run), else {@link RetimeMode#ON}
      * @return what was done
      */
-    public Outcome applyDriftUndo(SubtitleSidecar row) {
+    public Outcome applyDriftUndo(SubtitleSidecar row, RetimeMode mode) {
         row.setDrift(DriftChoice.OFF);
-        return processLocked(row.getId(), RetimeMode.ON);
+        return processLocked(row.getId(), mode);
     }
 
     /** The setting {@code cinefilm.subtitles.drift}, for the Admin's line. */

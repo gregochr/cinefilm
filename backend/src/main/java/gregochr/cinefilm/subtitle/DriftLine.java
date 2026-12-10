@@ -28,10 +28,12 @@ final class DriftLine {
             return null;
         }
         boolean undone = row.getDrift() == DriftChoice.OFF;
-        boolean corrected = DriftRule.corrected(row);
-        if (!corrected && !undone && !applies(row, film)) {
+        // A row shows as corrected only while its flag still applies: DriftRule.corrected alone is true for a target of
+        // exactly 1 whenever retimed_by is null, whatever the owner has done since.
+        if (!undone && !applies(row, film)) {
             return null;
         }
+        boolean corrected = !undone && DriftRule.corrected(row);
         double k = row.getDriftK();
         String reason = corrected ? null : reason(row, undone, mode);
         return new DriftDto(k < 1.0 ? "SLOW" : "FAST", percent(k), corrected, reason);

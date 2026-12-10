@@ -746,7 +746,7 @@ class SubtitleAdminServiceUnitTest {
     void driftUndoSetsOffAndPutsTheRowBackAtOnceUnderTheLockThenPublishesTheRewrite() {
         SubtitleSidecar download = flaggedDownload();
         List<String> heldWhenApplied = new ArrayList<>();
-        when(retimer.applyDriftUndo(download)).thenAnswer(call -> {
+        when(retimer.applyDriftUndo(download, RetimeMode.ON)).thenAnswer(call -> {
             heldWhenApplied.add(lock.holder());
             download.setDrift(DriftChoice.OFF);
             return SubtitleRetimeService.Outcome.RESTORED;
@@ -764,7 +764,7 @@ class SubtitleAdminServiceUnitTest {
     void anUndoThatChangesNoCuesPublishesNothingAndASecondUndoAnswersTheSame() {
         SubtitleSidecar download = flaggedDownload();
         download.setDrift(DriftChoice.OFF);
-        when(retimer.applyDriftUndo(download)).thenReturn(SubtitleRetimeService.Outcome.UNCHANGED);
+        when(retimer.applyDriftUndo(download, RetimeMode.ON)).thenReturn(SubtitleRetimeService.Outcome.UNCHANGED);
 
         SidecarDto first = service.driftUndo(8L);
         SidecarDto second = service.driftUndo(8L);
@@ -820,6 +820,20 @@ class SubtitleAdminServiceUnitTest {
 
         assertThat(dto.id()).isEqualTo(8L);
         assertThat(lock.holder()).isNull();
+    }
+
+    @Test
+    void whileTheSettingIsRestoreAnUndoOfTheDriftFlagRestoresTheOriginal() {
+        SubtitleSidecar download = flaggedDownload();
+        SubtitleAdminService restoring = new SubtitleAdminService(sidecars, files, editions, sync, resolver, blocks,
+            CLOCK, lock, transactions, events, filmRates, retimer, "restore");
+        when(retimer.applyDriftUndo(download, RetimeMode.RESTORE))
+            .thenReturn(SubtitleRetimeService.Outcome.RESTORED);
+
+        restoring.driftUndo(8L);
+
+        verify(retimer).applyDriftUndo(download, RetimeMode.RESTORE);
+        verify(events).publishEvent(new SubtitleCuesRewritten(Set.of(8L)));
     }
 
     @Test

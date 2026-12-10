@@ -264,7 +264,8 @@ public class SubtitleAdminService {
             throw new BadRequestException("Only a forced subtitle from OpenSubtitles that the drift check flagged "
                 + "can be undone");
         }
-        SubtitleRetimeService.Outcome outcome = retimer.applyDriftUndo(sidecar);
+        SubtitleRetimeService.Outcome outcome = retimer.applyDriftUndo(sidecar,
+            retimeMode == RetimeMode.RESTORE ? RetimeMode.RESTORE : RetimeMode.ON);
         return new Retimed(one(id), outcome);
     }
 

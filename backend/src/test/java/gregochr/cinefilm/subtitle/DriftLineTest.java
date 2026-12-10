@@ -87,6 +87,29 @@ class DriftLineTest {
     }
 
     @Test
+    void aCorrectedRowTheOwnerUndidIsUndoneNotCorrected() {
+        SubtitleSidecar row = flagged(SLOW);
+        row.setRetimedBy(SLOW);
+        row.setDrift(DriftChoice.OFF);
+
+        assertThat(line(row, DriftMode.AUTO)).isEqualTo(new DriftDto("SLOW", 4, false, "UNDONE"));
+    }
+
+    @Test
+    void aTargetOneRowIsNotCorrectedOnceItsRetimeIsTurnedOffOrItsRateIsUnknown() {
+        SubtitleSidecar row = flagged(FAST);
+        row.setTimedFps(23.976);
+        row.setDriftPlayedK(SLOW);
+        assertThat(DriftLine.of(row, 25.0, DriftMode.AUTO).corrected()).isTrue();
+
+        row.setRetime(RetimeChoice.OFF);
+        assertThat(DriftLine.of(row, 25.0, DriftMode.AUTO)).isNull();
+
+        row.setRetime(RetimeChoice.AUTO);
+        assertThat(DriftLine.of(row, null, DriftMode.AUTO)).isNull();
+    }
+
+    @Test
     void whenTheSwitchIsNotAutoTheReasonIsReportOnly() {
         assertThat(line(flagged(SLOW), DriftMode.REPORT)).isEqualTo(new DriftDto("SLOW", 4, false, "REPORT_ONLY"));
         assertThat(line(flagged(SLOW), DriftMode.OFF).reason()).isEqualTo("REPORT_ONLY");

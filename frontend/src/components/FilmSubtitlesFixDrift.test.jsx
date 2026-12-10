@@ -82,7 +82,7 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     expect(within(dialog).getByText('Drift check: plays 4% slow, corrected')).toBeInTheDocument();
     const undo = within(dialog).getByRole('button', { name: `Undo: drift check, ${NAME}` });
     expect(undo).toHaveAccessibleDescription(
-      'Plays it as it was timed, and the drift check will not flag it again.',
+      'Takes back the drift check’s correction. The drift check won’t flag this file again.',
     );
   });
 
@@ -129,9 +129,7 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     ).toBeInTheDocument();
     expect(requests).toEqual([6]);
     expect(within(dialog).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
-    expect(
-      within(dialog).getByText('The drift check is undone. This file plays as it was timed.'),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText('The drift check’s correction is undone.')).toBeInTheDocument();
   });
 
   it('shows the server’s refusal and leaves the line and the Undo as they were', async () => {
