@@ -103,9 +103,10 @@ cause, though the bank was in a different state from the one the bar expected.
   on, that is the rung of the bank's fragments hls.js loads, so it trails what the network was asked for by up to
   the bank's depth.
 - **Matched against the record:**
-  - The replay fell in two steps (360p for a minute); the record fell in one.
   - The screen showed 352p from minute 46; the record showed it from minute 45.
-  - The return to asking for 480p came at minute 44; the record's came at minute 46.
+  - The record keeps only the lagging fetched rung, never what was asked over the network. So its fall "in one
+    step" and its return at minute 46 cannot be compared like for like with the replay's `asked(net)`. Its own
+    "no minute at 360p" (see "Why") may be the same lag. Phase 1's fields close this gap for later journeys.
 - **The fall was the curve's ceiling, with the bank armed, not on.**
   - At minutes 38–42 the short window's growth went down to −0.5.
   - R, the film the curve requires ahead, rose from about 270 s to 1,721–3,943 s, while the film ahead was 423–483 s.
@@ -181,10 +182,12 @@ Two PRs, planned as such.
 - **Tests:** the fall, the dwell, the under-180-s escape, and the bank front following one rung.
 - **Size:** aim 600 lines.
 
-**Bar after 2b**, checked with the Phase 0 replay run again:
+**Bar after 2b**, checked with the Phase 0 replay run again and judged on the rig's `asked(net)` column (what was
+asked over the network), or, once Phase 1 has landed, on the curve's ceiling and the bank state. Never on the
+`fetched` column, which trails while the bank is on:
 
-- minutes 38–46 of the first playback fetch nothing below 360p;
-- 480p is fetched again within 2 minutes of the link's return;
+- minutes 38–46 of the first playback ask for nothing below 360p;
+- 480p is asked for again within 2 minutes of the link's return;
 - no stall the current rules do not have;
 - the replays of the two earlier journeys stall no more than today.
 
@@ -207,7 +210,8 @@ A re-bank today is refused by any of these (rebank.js:67-95). For each, whether 
 - **Suspended while the bank is on.**
   - Unchanged.
 
-**Bar:** the replay re-banks the low stretch of minutes 42–45 at 480p, and stalls no more.
+**Bar** (judged on `asked(net)`, as above): the replay re-banks the low stretch of minutes 42–45 at 480p, and
+stalls no more.
 
 **Size:** about 500 lines.
 
