@@ -646,12 +646,46 @@ function forcedNeedList() {
 
 function setForcedNeed(filmId, body) {
   const automatic = adminForcedNeed.films.find((f) => f.filmId === filmId);
-  if (!automatic) throw new ApiError(404, 'No such film');
+  // A film Film detail serves but Admin's list does not have still takes the choice (the Fix… panel's button).
+  if (!automatic && !details[filmId]) throw new ApiError(404, 'No such film');
   const choice = body?.choice ?? null;
   if (choice !== null && !CHOICES.has(choice))
     throw new ApiError(400, 'choice must be NEEDED, NOT_NEEDED or null');
   forcedChoices.set(filmId, choice);
-  return forcedRow(automatic);
+  return automatic ? forcedRow(automatic) : forcedRowOfDetailFilm(details[filmId], choice);
+}
+
+/**
+ * The server's whole `FilmNeedDto` for a film Admin's list lacks (an English film that needs nothing): the owner's choice
+ * settles it (`OWNER`), and with none the automatic rule says `ENGLISH_ONLY`, as for Heat in the list.
+ */
+function forcedRowOfDetailFilm(film, choice) {
+  return {
+    filmId: film.id,
+    title: film.title,
+    year: film.year,
+    need: choice ?? 'NOT_NEEDED',
+    reason: choice ? 'OWNER' : 'ENGLISH_ONLY',
+    ownerChoice: choice,
+    originalLanguage: 'en',
+    spokenLanguages: ['en'],
+    hasForcedSubtitle: false,
+    openSubtitlesForcedCount: null,
+    openSubtitlesSearchedAt: null,
+    unresolved: false,
+    beingChecked: false,
+    editionId: null,
+    editionName: null,
+    openSubtitlesOnlyInParts: false,
+  };
+}
+
+/** Film detail as served: each edition says whether the owner chose "Not needed" for forced subtitles. */
+function filmDetail(id) {
+  const film = details[id] || heat;
+  if (!forcedChoices.has(film.id)) return film;
+  const forcedNotNeeded = forcedChoices.get(film.id) === 'NOT_NEEDED';
+  return { ...film, editions: film.editions.map((edition) => ({ ...edition, forcedNotNeeded })) };
 }
 
 /** English-original films outside the full-need list in the fixture library (they count as "in English"). */
@@ -977,7 +1011,7 @@ export async function handle(method, path, body) {
   if (/^\/api\/sessions\//.test(route)) return null;
   if (route === '/api/films') return listFilms(url.searchParams);
   match = route.match(/^\/api\/films\/(\d+)$/);
-  if (match) return details[match[1]] || heat;
+  if (match) return filmDetail(match[1]);
   if (/^\/api\/people\/\d+$/.test(route)) return livePerson();
   if (route === '/api/search-index') return buildFixtureSearchIndex();
   if (route === '/api/collections') return collections;

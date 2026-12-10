@@ -158,3 +158,21 @@
     align-items: stretch;
   }
 }
+
+/* Film detail "Fix…": the film-level forced-subtitles choice, apart from the files. */
+.fix__forced {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.fix__forced-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .fix__forced {
+    align-items: stretch;
+  }
+}
