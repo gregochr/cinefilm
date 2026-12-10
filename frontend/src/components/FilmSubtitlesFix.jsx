@@ -15,8 +15,12 @@ import {
   warningsFor,
 } from '../state/subtitleAdmin.js';
 import { driftLine, driftUndoable, fileTools, filmFiles, kindTag } from '../state/subtitleFix.js';
-import { subtitleCheck as check, subtitleFix as copy } from '../state/subtitleFixCopy.js';
-import { cueResourceKey, useSubtitles } from '../state/useSubtitles.js';
+import {
+  fixForcedNeed as forcedCopy,
+  subtitleCheck as check,
+  subtitleFix as copy,
+} from '../state/subtitleFixCopy.js';
+import { FORCED_NEED_ID, cueResourceKey, useSubtitles } from '../state/useSubtitles.js';
 import { titleWithYear } from '../state/scanFormat.js';
 import { ActionWithHint } from './ActionWithHint.jsx';
 import { Button } from './Button.jsx';
@@ -179,6 +183,55 @@ function FixFile({ item, busy, problem, actions, onRemoved, onDone }) {
   );
 }
 
+/**
+ * The film-level forced-subtitles choice: "Not needed" until the owner has said it, then the line saying so and "Let
+ * CineFilm decide". It saves through `useSubtitles`, so it shares the one-request guard (`aria-disabled`, not
+ * `disabled`) and the notice. `notNeeded` is what the film says; a saved choice shows at once, before the film reads
+ * again.
+ */
+function ForcedChoice({ film, notNeeded, subtitles, onDone }) {
+  const busy = subtitles.busy !== null;
+  const problem = subtitles.problem?.id === FORCED_NEED_ID ? subtitles.problem.text : null;
+  const choose = async (choice, done) => {
+    if (busy) return;
+    if (await subtitles.setForcedNeed(film.id, choice)) onDone(done, choice === 'NOT_NEEDED');
+  };
+  return (
+    <section className="fix__forced" aria-label={forcedCopy.heading}>
+      <h3 className="fix__forced-title">{forcedCopy.heading}</h3>
+      {problem ? (
+        <p className="admin__warning" role="alert">
+          {problem}
+        </p>
+      ) : null}
+      {notNeeded ? (
+        <>
+          <p className="admin__text">{forcedCopy.chosen}</p>
+          <ActionWithHint
+            layout="line"
+            hint={buttons.letCineFilmDecide.hint}
+            aria-label={forcedCopy.decideSpoken(film.title)}
+            aria-disabled={busy || undefined}
+            onClick={() => choose(null, forcedCopy.doneDecided)}
+          >
+            {buttons.letCineFilmDecide.label}
+          </ActionWithHint>
+        </>
+      ) : (
+        <ActionWithHint
+          layout="line"
+          hint={buttons.forcedNotNeeded.hint}
+          aria-label={forcedCopy.notNeededSpoken(film.title)}
+          aria-disabled={busy || undefined}
+          onClick={() => choose('NOT_NEEDED', forcedCopy.doneNotNeeded)}
+        >
+          {buttons.forcedNotNeeded.label}
+        </ActionWithHint>
+      )}
+    </section>
+  );
+}
+
 /** The list of the film's files, or why there is none. */
 function Files({ subtitles, files, onRemoved, onDone }) {
   const { items, loading, error, reload } = subtitles;
@@ -217,7 +270,7 @@ function Files({ subtitles, files, onRemoved, onDone }) {
 /**
  * Film detail's "Subtitles → Fix…": a dialog over the film's subtitle files with the per-file tools that moved out of
  * Admin ("Looks right", "Use my file instead", "Preview lines", "Delete this download", "Let CineFilm decide") and "Add
- * my own file…", the existing attach route scoped to this film. It reuses Admin's `useSubtitles` (one copy of the rules
+ * my own file…", the existing attach route scoped to this film, and the film's forced-subtitles choice ("Not needed" / "Let CineFilm decide"). It reuses Admin's `useSubtitles` (one copy of the rules
  * and the one-request-at-a-time guard). `onChanged` runs after every change that succeeded, even one that finishes
  * after the dialog was closed, so the film page reads again. `opener` is where focus goes back to on close. Timing is
  * not here: it is changed in the player (8b-1).
@@ -254,6 +307,9 @@ export default function FilmSubtitlesFix({ film, opener, onClose, onChanged }) {
     const lost = !active || active === document.body;
     if (lost) noticeRef.current?.focus();
   }, [notice.n, notice.shown]);
+  // What the owner just saved shows at once; until then the film's own flag (Film detail reads it again after a save).
+  const [savedNotNeeded, setSavedNotNeeded] = useState(null);
+  const notNeeded = savedNotNeeded ?? film.forcedNotNeeded === true;
   const say = (text) => setNotice((prev) => ({ n: prev.n + 1, text, shown: '' }));
   const files = subtitles.items ? filmFiles(subtitles.items, film.id) : [];
   const attached = () => {
@@ -312,6 +368,15 @@ export default function FilmSubtitlesFix({ film, opener, onClose, onChanged }) {
               files={files}
               onRemoved={() => say(REMOVED_NOTICE)}
               onDone={say}
+            />
+            <ForcedChoice
+              film={film}
+              notNeeded={notNeeded}
+              subtitles={subtitles}
+              onDone={(text, now) => {
+                setSavedNotNeeded(now);
+                say(text);
+              }}
             />
             <div className="fix__add">
               <ActionWithHint

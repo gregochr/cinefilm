@@ -555,6 +555,21 @@ describe('fixture server: Admin settings', () => {
     });
   });
 
+  it('takes the forced choice for a film Admin’s list lacks, and Film detail then says it on every edition', async () => {
+    const flags = (film) => film.editions.map((e) => e.forcedNotNeeded);
+    const before = await call('GET', '/api/films/8');
+    expect(flags(before).every((flag) => flag === undefined)).toBe(true);
+
+    const chosen = await call('PUT', '/api/admin/films/8/forced-need', { choice: 'NOT_NEEDED' });
+    expect(chosen).toEqual({ filmId: 8, ownerChoice: 'NOT_NEEDED' });
+    const after = await call('GET', '/api/films/8');
+    expect(flags(after)).toEqual(before.editions.map(() => true));
+
+    await call('PUT', '/api/admin/films/8/forced-need', { choice: null });
+    const back = await call('GET', '/api/films/8');
+    expect(flags(back)).toEqual(before.editions.map(() => false));
+  });
+
   it('serves the full-subtitles list, and a PUT applies the owner’s choice and Automatic restores the rule', async () => {
     const before = await call('GET', '/api/admin/subtitles/full-need');
     expect(titles(before)).toEqual(['Das Boot', 'Léon', 'Amélie', 'Rashomon', 'Come and See']);

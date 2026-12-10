@@ -4,6 +4,9 @@ import { adminApi } from '../api/resources.js';
 import { subtitleProblem } from './subtitleAdmin.js';
 import { useResource } from './useResource.js';
 
+/** What `busy` and `problem` carry while the film-level forced choice is saving or failed (no file has this id). */
+export const FORCED_NEED_ID = 'forced-need';
+
 /**
  * The subtitle files and the owner's per-file actions on them (Film detail's Fix… panel; timing is changed in the
  * player, `useSubtitleTiming`). Each action is one request on a row id; afterwards the list is read again and the
@@ -84,6 +87,9 @@ export function useSubtitles(version, onChanged) {
     retime: (id, on) => act(id, () => adminApi.retimeSubtitle(id, on)),
     /** Undoes the drift check's flag on a forced download; the row shows the server's answer (true on success). */
     undoDrift: (id) => act(id, () => adminApi.undoSubtitleDrift(id)),
+    /** Saves the owner's forced-subtitles choice for a film (`'NOT_NEEDED'`, or null to let CineFilm decide). */
+    setForcedNeed: (filmId, choice) =>
+      act(FORCED_NEED_ID, () => adminApi.setForcedNeed(filmId, choice)),
     /** Removes an OpenSubtitles download; resolves true once it is gone. */
     remove: async (id) => {
       const removed = await act(id, () => adminApi.removeSubtitle(id));

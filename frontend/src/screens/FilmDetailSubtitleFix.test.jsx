@@ -25,10 +25,15 @@ function serve(mutate = () => {}) {
   mutate(film);
   const list = [download];
   const requests = [];
-  installFetch((method, url) => {
+  installFetch((method, url, init) => {
     requests.push(`${method} ${url}`);
     if (url === '/api/films/1' && method === 'GET') return respond(film);
     if (url === '/api/admin/subtitles' && method === 'GET') return respond(structuredClone(list));
+    if (url === '/api/admin/films/1/forced-need' && method === 'PUT') {
+      const choice = JSON.parse(init.body).choice;
+      for (const edition of film.editions) edition.forcedNotNeeded = choice === 'NOT_NEEDED';
+      return respond({ filmId: 1 });
+    }
     if (url === '/api/admin/subtitles/70' && method === 'DELETE') {
       list.splice(0, 1);
       film.editions[0].forcedSubtitle = null;
@@ -159,5 +164,54 @@ describe('Film detail: Subtitles → Fix…', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(fix).toHaveFocus());
+  });
+
+  it('settles the film’s forced subtitles from the panel: the picker behind it follows, and it can be undone', async () => {
+    const requests = serve((film) => {
+      film.editions[0].subtitleStreams = film.editions[0].subtitleStreams.map((s) => ({
+        ...s,
+        forced: true,
+      }));
+    });
+    renderApp('/films/1');
+    await userEvent.click(await fixButton());
+    const dialog = await screen.findByRole('dialog');
+    const picker = screen.getByRole('combobox', { name: 'Subtitles' });
+    expect(
+      within(picker).getByRole('option', { name: 'Off · forced when needed' }),
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      await within(dialog).findByRole('button', {
+        name: 'Not needed: forced subtitles, Heat',
+      }),
+    );
+
+    expect(
+      await within(dialog).findByText('You marked this film as not needing forced subtitles.'),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(picker).queryByRole('option', { name: 'Off · forced when needed' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(requests).toContain('PUT /api/admin/films/1/forced-need');
+
+    await userEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Let CineFilm decide: forced subtitles, Heat',
+      }),
+    );
+
+    expect(
+      await within(dialog).findByRole('button', {
+        name: 'Not needed: forced subtitles, Heat',
+      }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(picker).getByRole('option', { name: 'Off · forced when needed' }),
+      ).toBeInTheDocument(),
+    );
   });
 });

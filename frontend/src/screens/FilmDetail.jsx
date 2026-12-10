@@ -337,7 +337,12 @@ export default function FilmDetail() {
       ) : null}
       {fixing ? (
         <FilmSubtitlesFix
-          film={{ id: film.id, title: film.title, year: film.year }}
+          film={{
+            id: film.id,
+            title: film.title,
+            year: film.year,
+            forcedNotNeeded: film.editions.some((e) => e.forcedNotNeeded === true),
+          }}
           opener={fixing.opener}
           onClose={() => setFixing(null)}
           onChanged={reload}

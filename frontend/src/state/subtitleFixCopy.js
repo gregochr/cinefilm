@@ -27,6 +27,19 @@ export const subtitleFix = {
   forced: 'Forced', // planner, 8a
 };
 
+/**
+ * The film-level forced-subtitles choice in the Fix… panel (owner, 2026-12-10). The button, its hint and "Let CineFilm
+ * decide" are Admin's (`buttons.forcedNotNeeded`, `buttons.letCineFilmDecide`); the rest is "owner 2026-12-10".
+ */
+export const fixForcedNeed = {
+  heading: 'Forced subtitles', // owner 2026-12-10
+  chosen: 'You marked this film as not needing forced subtitles.', // owner 2026-12-10
+  doneNotNeeded: 'Marked not needed: no forced subtitles will play for this film.', // owner 2026-12-10
+  doneDecided: 'CineFilm decides about forced subtitles for this film again.', // owner 2026-12-10
+  notNeededSpoken: (title) => `Not needed: forced subtitles, ${title}`, // owner 2026-12-10
+  decideSpoken: (title) => `Let CineFilm decide: forced subtitles, ${title}`, // owner 2026-12-10
+};
+
 /** "Looks right" in the Fix… panel (8b-2). The button is the existing verify route's word; AR7 and 07 give no hint. */
 export const subtitleCheck = {
   label: 'Looks right',

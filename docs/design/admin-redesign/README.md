@@ -90,6 +90,7 @@ Plan this as a multi-phase change with a plan doc in `docs/engineering/admin-red
 - **Moved out of Admin**, as a separate later PR:
   - Timing nudges and Reset timing → the player's subtitle panel ("Earlier" / "Later").
   - "Looks right", "Use my file", "Attach to…/Move to…", "Show cues" (→ "Preview lines"), "Remove download" (→ "Delete this download") and "Back to automatic" (→ "Let CineFilm decide") → a "Subtitles → Fix…" panel on Film detail.
+  - 2026-12-10 (owner): the Fix panel offers Not needed / Let CineFilm decide for forced subtitles, the same choice as Admin's forced list.
   - Until that PR lands, keep them reachable from "Show all subtitle files", so nothing is lost meanwhile.
 - **New backend, check first:**
   - Today OpenSubtitles runs from `OpenSubtitlesScheduler`, and there's no per-film interactive search. If that's right, add `GET /api/admin/films/{id}/opensubtitles?kind=full|forced` (ranked with `OpenSubtitlesRanking`) and `POST …/download`.

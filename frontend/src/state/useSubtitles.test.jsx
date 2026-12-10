@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
-import { useSubtitles } from './useSubtitles.js';
+import { FORCED_NEED_ID, useSubtitles } from './useSubtitles.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -174,5 +174,66 @@ describe('useSubtitles', () => {
     fail = false;
     await act(() => result.current.verify(1));
     expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  describe('setForcedNeed', () => {
+    it('sends the exact film id and choice, tells the page and reads the list again', async () => {
+      const bodies = [];
+      let lists = 0;
+      installFetch((method, url, init) => {
+        if (url === '/api/admin/subtitles') {
+          lists += 1;
+          return respond(fixtures.adminSubtitles);
+        }
+        if (method === 'PUT' && url === '/api/admin/films/17/forced-need') {
+          bodies.push(JSON.parse(init.body));
+          return respond({ filmId: 17 });
+        }
+        return null;
+      });
+      const onChanged = vi.fn();
+      const { result } = renderHook(() => useSubtitles('v', onChanged));
+      await waitFor(() => expect(result.current.items).toEqual(fixtures.adminSubtitles));
+
+      let saved;
+      await act(async () => {
+        saved = await result.current.setForcedNeed(17, 'NOT_NEEDED');
+      });
+      await act(async () => {
+        await result.current.setForcedNeed(17, null);
+      });
+
+      expect(saved).toBe(true);
+      expect(bodies).toEqual([{ choice: 'NOT_NEEDED' }, { choice: null }]);
+      expect(onChanged).toHaveBeenCalledTimes(2);
+      expect(lists).toBe(3);
+      expect(result.current.problem).toBeNull();
+      expect(result.current.busy).toBeNull();
+    });
+
+    it('on a failure resolves false, keeps the list and the page as they were, and says why', async () => {
+      installFetch((method, url) =>
+        method === 'PUT' && url === '/api/admin/films/17/forced-need'
+          ? respond({ error: 'Subtitles are being changed' }, 409)
+          : null,
+      );
+      const onChanged = vi.fn();
+      const { result } = renderHook(() => useSubtitles('v', onChanged));
+      await waitFor(() => expect(result.current.items).toEqual(fixtures.adminSubtitles));
+
+      let saved;
+      await act(async () => {
+        saved = await result.current.setForcedNeed(17, 'NOT_NEEDED');
+      });
+
+      expect(saved).toBe(false);
+      expect(onChanged).not.toHaveBeenCalled();
+      expect(result.current.items).toEqual(fixtures.adminSubtitles);
+      expect(result.current.problem).toEqual({
+        id: FORCED_NEED_ID,
+        text: expect.stringContaining('Subtitles are being changed'),
+      });
+      expect(result.current.busy).toBeNull();
+    });
   });
 });
