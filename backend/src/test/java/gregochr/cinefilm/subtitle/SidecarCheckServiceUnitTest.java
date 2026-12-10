@@ -426,6 +426,23 @@ class SidecarCheckServiceUnitTest {
     }
 
     @Test
+    void aDriftCorrectedDownloadOfUnknownRateCarriesASideThatIsComparedAsServed() {
+        download.setTimedFps(null);
+        download.setRetime(RetimeChoice.AUTO);
+        download.setRetimedBy(0.959);
+        download.setOriginalCuesText("1\n00:01:40,000 --> 00:01:42,000\nHello\n\n");
+        download.setDriftPlayedK(1.0);
+        download.setDriftK(0.959);
+        resolved(resolution(null, List.of(downloadState(Trust.UNCHECKED, Proof.NONE, null, fit()))));
+
+        DueCheck due = service.due().get(0);
+
+        assertThat(due.side().driftFixed()).isTrue();
+        assertThat(due.side()).isEqualTo(RateComparison.Side.of(download));
+        assertThat(due.cues()).isNotEmpty();
+    }
+
+    @Test
     void aDownloadThatIsNotRetimedCarriesItsSideAndNoOriginalCues() {
         download.setTimedFps(25.0);
         resolved(resolution(null, List.of(downloadState(Trust.UNCHECKED, Proof.NONE, null, fit()))));

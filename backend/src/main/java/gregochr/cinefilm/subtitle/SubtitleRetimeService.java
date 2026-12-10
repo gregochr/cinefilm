@@ -12,6 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -29,9 +33,19 @@ import org.springframework.transaction.support.TransactionTemplate;
  * check or fit of the file (re-keyed to the new cues and marked outdated, so it stays due) and takes a proving one
  * away (an {@code AGREES} check or an {@code ALIGNED} fit proves nothing about other cues, and must not come back if
  * the original is restored).
+ *
+ * <p>A download the drift check flagged ({@code drift_k}, docs/engineering/subtitle-drift-check-plan.md, "What a flag
+ * does") is put at original x {@code drift_played_k} x {@code drift_k} instead, only while the switch
+ * {@code cinefilm.subtitles.drift} is {@code auto}, the row still plays at the k it was measured at, the owner has not
+ * undone the flag ({@code drift} OFF) and the owner's own timing is not on the row. That target is what
+ * {@code retimed_by} is compared with and written to, so a second run finds it equal. With the switch not {@code auto},
+ * or the flag no longer applying, the row goes back to its stated k as any other row does; a corrected row whose timing
+ * the owner has since set is left as it is, unless the owner undid the flag, which puts it back at once.
  */
 @Service
 public class SubtitleRetimeService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SubtitleRetimeService.class);
 
     /** What a call did. */
     public enum Outcome {
@@ -58,12 +72,23 @@ public class SubtitleRetimeService {
     private final LibraryLock lock;
     private final Clock clock;
     private final TransactionTemplate tx;
+    private final DriftMode drift;
 
-    /** Creates the service. */
+    /** Creates the service with the drift fix not applied (the stated k only). */
     public SubtitleRetimeService(SubtitleSidecarRepository sidecars, EditionRepository editions, FilmRates rates,
                                  ForcedDownloadCheckRepository downloadChecks,
                                  ForcedSubtitleAlignmentRepository alignments, SidecarTimingService timing,
                                  LibraryLock lock, Clock clock, PlatformTransactionManager transactions) {
+        this(sidecars, editions, rates, downloadChecks, alignments, timing, lock, clock, transactions, "off");
+    }
+
+    /** Creates the service; {@code cinefilm.subtitles.drift} says whether a drift flag is applied. */
+    @Autowired
+    public SubtitleRetimeService(SubtitleSidecarRepository sidecars, EditionRepository editions, FilmRates rates,
+                                 ForcedDownloadCheckRepository downloadChecks,
+                                 ForcedSubtitleAlignmentRepository alignments, SidecarTimingService timing,
+                                 LibraryLock lock, Clock clock, PlatformTransactionManager transactions,
+                                 @Value("${cinefilm.subtitles.drift:report}") String driftSetting) {
         this.sidecars = sidecars;
         this.editions = editions;
         this.rates = rates;
@@ -73,9 +98,13 @@ public class SubtitleRetimeService {
         this.lock = lock;
         this.clock = clock;
         this.tx = new TransactionTemplate(transactions);
+        this.drift = DriftMode.parse(driftSetting);
     }
 
-    /** The ids of the downloads to visit: every download with a known stated rate, and every one that is retimed. */
+    /**
+     * The ids of the downloads to visit: every download with a known stated rate, every one that is retimed and every
+     * one with a drift flag.
+     */
     public List<Long> candidateIds() {
         return sidecars.findRetimeCandidateIds();
     }
@@ -137,14 +166,21 @@ public class SubtitleRetimeService {
             || row.getRetime() == RetimeChoice.OFF_FITS) {
             return retimed ? restore(row, edition) : Outcome.UNCHANGED;
         }
-        Double film = edition == null ? null : rates.forEdition(edition.getId());
-        if (film == null || row.getTimedFps() == null) {
-            // A rate not known for now: a retimed row is left as it is.
+        if (edition == null) {
             return Outcome.UNCHANGED;
         }
+        Double film = rates.forEdition(edition.getId());
+        Double flagged = flaggedTarget(row, film);
+        if ((film == null || row.getTimedFps() == null) && flagged == null
+            && !(retimed && DriftRule.corrected(row))) {
+            // A rate not known for now: a retimed row is left as it is. A drift-corrected one whose flag no longer
+            // applies (the owner's Undo, the switch left auto) is not: it goes on to be put back, at k 1.
+            return Outcome.UNCHANGED;
+        }
+        // 1 on an unknown rate: such a row is only here for its flag.
         double k = FrameRateRetime.factor(row.getTimedFps(), film);
         if (row.getRetime() == null) {
-            if (k == 1.0) {
+            if (k == 1.0 && flagged == null) {
                 return Outcome.UNCHANGED;
             }
             if (timingSetByHand(row)) {
@@ -168,13 +204,40 @@ public class SubtitleRetimeService {
             }
             row.setRetime(RetimeChoice.AUTO);
         }
-        if (k == 1.0) {
+        if (timingSetByHand(row)) {
+            // The owner's timing wins: a flag is neither applied nor taken away, since the rewrite would wipe it.
+            // Only the owner's own undo of the flag (drift OFF) puts a corrected row back, and that wipes it too.
+            flagged = null;
+            if (DriftRule.corrected(row) && row.getDrift() != DriftChoice.OFF) {
+                return Outcome.UNCHANGED;
+            }
+        }
+        double target = flagged != null ? flagged : k;
+        if (target == 1.0) {
             return retimed ? restore(row, edition) : Outcome.UNCHANGED;
         }
-        if (retimed && Double.compare(row.getRetimedBy(), k) == 0) {
+        if (retimed && Double.compare(row.getRetimedBy(), target) == 0) {
             return Outcome.UNCHANGED;
         }
-        return rewrite(row, edition, k, film);
+        if (flagged != null) {
+            LOG.info("Drift fix applied to download {}: its cues are scaled by {}", row.getId(), target);
+        }
+        return rewrite(row, edition, target, film);
+    }
+
+    /**
+     * The k the drift flag asks for, or null when it does not apply now: the switch is not {@code auto}, the row has
+     * no flag or the owner undid it, or the row no longer plays at the k the flag was measured at (a rate arrived, the
+     * retime decided it another way). A row whose retime is not decided yet is held to the same test with the k it
+     * would play at. The owner's own timing is dealt with by the caller.
+     */
+    private Double flaggedTarget(SubtitleSidecar row, Double film) {
+        Double target = DriftRule.target(row);
+        if (drift != DriftMode.AUTO || target == null || row.getDrift() == DriftChoice.OFF) {
+            return null;
+        }
+        Double played = DriftRule.playedK(row, film);
+        return played != null && Double.compare(played, row.getDriftPlayedK()) == 0 ? target : null;
     }
 
     /**
@@ -188,7 +251,7 @@ public class SubtitleRetimeService {
         return row.getOffsetSource() == SubtitleSidecar.OffsetSource.OWNER || row.getOwnerVerifiedAt() != null;
     }
 
-    private Outcome rewrite(SubtitleSidecar row, Edition edition, double k, double film) {
+    private Outcome rewrite(SubtitleSidecar row, Edition edition, double k, Double film) {
         // The original is kept once: never scale a retimed file twice.
         String original = row.getOriginalCuesText() != null ? row.getOriginalCuesText() : row.getCuesText();
         row.setOriginalCuesText(original);

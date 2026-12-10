@@ -288,6 +288,19 @@ at about 800):
    retime to catch up, or already corrected, is left as it is). The offset is the row's `offset_ms` (the applied fit, or
    the owner's, as the kit's `candidate_ms` took it). A row with `drift` OFF is never measured. The switch's default is
    now `report`: it also starts the speech map job and the nightly check; nothing is rewritten until part 2.
+   *As built, part 2 (the comparisons):* a drift-corrected download is compared as served in the timing fit and the
+   forced-download check (`RateComparison.Side.driftFixed`), so a fit after the fix belongs to the corrected cues and an
+   unknown stated rate still gets a verdict; `subtitle-frame-rate-plan.md` "How two files are compared" notes the exception.
+   *As built, part 2 (the fix):* `SubtitleRetimeService` applies a flag only in `auto`, when the row still plays at the
+   k it was measured at (`drift_played_k`), `drift` is not OFF and the owner's timing is not on the row: the target is
+   `drift_played_k` x `drift_k`, compared with and written to `retimed_by`, from the kept original, so a second run
+   finds it equal. An unknown rate no longer leaves a flagged row alone, and a null-retime row with stated k 1 goes
+   through `timingSetByHand` then `OffFitsRule`. OFF and OFF_FITS rows are never rewritten for drift. In `report` or
+   `off` a corrected row goes back to its stated k, except one whose timing the owner has since set, which is left as it
+   is when only the switch leaves `auto` (the owner's timing wins). The owner's own Undo (`drift` OFF) puts such a row
+   back at once, by the same rewrite or restore, which clears the offset and verification set on the corrected cues. A
+   flag whose target is exactly 1 leaves the original cues with no `retimed_by`; that row still counts as corrected.
+   The retime's candidates include rows with `drift_k`.
 5. **D3b, the Admin** (about 600). The line, its reason, the undo route, backend and frontend.
 
 Then a release, the parity check and the `report` run, then the owner's ears on any new flag, then `auto`.

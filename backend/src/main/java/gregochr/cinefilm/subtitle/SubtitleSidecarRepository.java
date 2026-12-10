@@ -54,11 +54,12 @@ public interface SubtitleSidecarRepository extends JpaRepository<SubtitleSidecar
     long countPresentSubtitlesForFilm(@Param("filmId") Long filmId, @Param("kind") SubtitleKind kind);
 
     /**
-     * The ids of the downloads the retime job visits: every download with a known stated rate, and every row that is
-     * retimed, in id order.
+     * The ids of the downloads the retime job visits: every download with a known stated rate, every row that is
+     * retimed and every row with a drift flag, in id order.
      */
     @Query("select s.id from SubtitleSidecar s where s.origin = gregochr.cinefilm.subtitle.SubtitleSidecar.Origin"
-        + ".OPENSUBTITLES and (s.timedFps is not null or s.retimedBy is not null) order by s.id")
+        + ".OPENSUBTITLES and (s.timedFps is not null or s.retimedBy is not null or s.driftK is not null) "
+        + "order by s.id")
     List<Long> findRetimeCandidateIds();
 
     /**

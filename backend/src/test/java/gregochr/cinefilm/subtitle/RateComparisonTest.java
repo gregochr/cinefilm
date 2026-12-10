@@ -307,6 +307,44 @@ class RateComparisonTest {
     }
 
     @Test
+    void aDriftCorrectedDownloadIsDescribedFromItsRowAndNeverAFilesOrAnUncorrectedOne() {
+        SubtitleSidecar download = new SubtitleSidecar();
+        download.setOrigin(Origin.OPENSUBTITLES);
+        download.setRetimedBy(0.959);
+        download.setDriftPlayedK(1.0);
+        download.setDriftK(0.959);
+        SubtitleSidecar uncorrected = new SubtitleSidecar();
+        uncorrected.setOrigin(Origin.OPENSUBTITLES);
+        uncorrected.setRetimedBy(0.959);
+        uncorrected.setDriftPlayedK(1.0);
+        uncorrected.setDriftK(0.5);
+        SubtitleSidecar file = new SubtitleSidecar();
+        file.setDriftPlayedK(1.0);
+        file.setDriftK(1.0);
+
+        assertThat(Side.of(download).driftFixed()).isTrue();
+        assertThat(Side.of(uncorrected).driftFixed()).isFalse();
+        assertThat(Side.of(file).driftFixed()).isFalse();
+    }
+
+    @Test
+    void aDriftCorrectedDownloadIsComparedAsServedWhateverItsRateAndTheOtherSidesAreAndTheFilmRateIsNotAsked() {
+        List<List<String>> compared = new ArrayList<>();
+        Side fixed = new Side(Kind.DOWNLOAD, null, RetimeChoice.AUTO, 0.959, text("original"), true);
+        Side fixedAtRate = new Side(Kind.DOWNLOAD, 23.976, RetimeChoice.AUTO, 0.959, text("original"), true);
+
+        Judged<String> rawFirst = judge(fixed, "served", rawReference(null), "served", NOT_ASKED, compared);
+        Judged<String> retimedSecond = judge(retimedReference(23.976, "other original"), "film", fixedAtRate,
+            "film", NOT_ASKED, compared);
+        Judged<String> againstFile = judge(fixedAtRate, "film", Side.file(), "film", NOT_ASKED, compared);
+
+        assertThat(List.of(rawFirst.result(), retimedSecond.result(), againstFile.result())).containsExactly(SAME, SAME,
+            SAME);
+        assertThat(compared).containsExactly(List.of("served", "served"), List.of("film", "film"),
+            List.of("film", "film"));
+    }
+
+    @Test
     void aRetimedSideOnEitherPlaceWithNoOriginalHasNoVerdict() {
         Side broken = new Side(Kind.REFERENCE, 23.976, null, 0.959, null);
 
