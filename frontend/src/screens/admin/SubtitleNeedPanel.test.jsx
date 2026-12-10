@@ -153,7 +153,7 @@ describe('SubtitleNeedPanel', () => {
     const row = forcedRow();
     const choose = vi.fn(() => Promise.resolve());
     const { rerender } = renderPanel({ kind: 'forced', rows: [row], need: { choose } });
-    const button = screen.getByRole('button', { name: 'No foreign scenes' });
+    const button = screen.getByRole('button', { name: 'Not needed' });
     button.focus();
     await userEvent.click(button);
 
@@ -167,7 +167,7 @@ describe('SubtitleNeedPanel', () => {
     const second = forcedRow({ filmId: 42, title: 'Second' });
     const choose = vi.fn(() => new Promise(() => {}));
     const { rerender } = renderPanel({ kind: 'forced', rows: [first, second], need: { choose } });
-    for (const button of screen.getAllByRole('button', { name: 'No foreign scenes' })) {
+    for (const button of screen.getAllByRole('button', { name: 'Not needed' })) {
       await userEvent.click(button);
     }
     act(() => document.activeElement.blur());
@@ -191,7 +191,7 @@ describe('SubtitleNeedPanel', () => {
         />
       </>,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'No foreign scenes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Not needed' }));
     screen.getByRole('button', { name: 'Elsewhere' }).focus();
 
     rerender(
@@ -214,7 +214,7 @@ describe('SubtitleNeedPanel', () => {
     const row = forcedRow();
     const choose = vi.fn(() => Promise.resolve());
     const { rerender } = renderPanel({ kind: 'forced', rows: [row], need: { choose } });
-    const button = screen.getByRole('button', { name: 'No foreign scenes' });
+    const button = screen.getByRole('button', { name: 'Not needed' });
     await userEvent.click(button);
 
     rerender({

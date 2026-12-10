@@ -74,12 +74,19 @@ const SEVEN = [
 const AR1 = [
   ['confirmGuess', 'Confirms the guess and fetches its poster and details'],
   ['searchEnglishSubtitles', 'Shows OpenSubtitles results for this film so you can pick one'],
-  ['noForeignScenes', '“No foreign scenes” marks it done and stops asking'],
 ];
 
 describe('adminCopy buttons', () => {
   it.each(AR1)('%s says what AR1 says', (key, hint) => {
     expect(buttons[key]).toMatchObject({ hint, source: 'AR1' });
+  });
+
+  it("words the forced row's “Not needed” as the owner decided on 2026-12-10", () => {
+    expect(buttons.forcedNotNeeded).toEqual({
+      label: 'Not needed',
+      hint: 'No foreign scenes, or they’re burned into the picture. Marks it done and stops asking.',
+      source: 'owner 2026-12-10',
+    });
   });
 
   it("uses the owner's Q3 wording for the forced-subtitle search, not 07's", () => {
@@ -127,14 +134,14 @@ describe('adminCopy buttons', () => {
   });
 
   it('has the subtitle answers from the boards', () => {
-    expect(buttons.noForeignScenes.label).toBe('No foreign scenes');
+    expect(buttons.forcedNotNeeded.label).toBe('Not needed');
     expect(buttons.searchEnglishSubtitles.label).toBe('Search for English subtitles…');
   });
 
   it('gives every entry a known source', () => {
     for (const entry of Object.values(buttons)) {
       expect(entry.source).toMatch(
-        /^(07|AR[1-7]|README|plan|planner|planner, 4a|owner 2026-11-17)$/,
+        /^(07|AR[1-7]|README|plan|planner|planner, 4a|owner 2026-11-17|owner 2026-12-10)$/,
       );
     }
   });
@@ -261,7 +268,6 @@ describe('adminCopy: the Subtitles section', () => {
       hint: '“It’s English” marks it done and stops asking',
       source: 'AR2',
     });
-    expect(buttons.noForeignScenes.label).toBe('No foreign scenes');
   });
 
   it('words "Add my own file…" on a row with a hint that fits a film that is already fixed', () => {
