@@ -81,9 +81,50 @@ describe('the film ending after Admin stopped the playback', () => {
     await act(async () =>
       FakeHls.last.error({ fatal: true, type: 'networkError', response: { code: 410 } }),
     );
-    await vi.advanceTimersByTimeAsync(END_FADE_MS + LEAVE_REPORT_CAP_MS + 100);
+    await act(async () => vi.advanceTimersByTimeAsync(END_FADE_MS + LEAVE_REPORT_CAP_MS + 100));
 
     expect(screen.queryByTestId('player-fadeout')).not.toBeInTheDocument();
+    expect(screen.getByText('Playback was stopped from Admin.')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/films/1/play?edition=11');
+  });
+
+  it('stops a leave already waiting for its report: the page does not open after the stop', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = installFetch((method, url) => {
+      if (method === 'POST' && url === '/api/editions/11/sessions') {
+        return respond(fixtures.session, 201);
+      }
+      return url === '/api/editions/11/progress' ? gate.then(() => respond({})) : null;
+    });
+    renderApp('/films/1/play?edition=11', { showLocation: true });
+    const video = await screen.findByTestId('player-video');
+    await vi.waitFor(() => expect(FakeHls.instances).toHaveLength(1));
+    await act(async () => fireEvent.loadedMetadata(video));
+    await act(async () => fireEvent.timeUpdate(video));
+    video.currentTime = 9900;
+    await act(async () => fireEvent.timeUpdate(video));
+    const dialog = await screen.findByRole('dialog', { name: 'Heat' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Keep watching the credits' }),
+    );
+    await act(async () => fireEvent.ended(video));
+    expect(screen.getByTestId('player-fadeout')).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(END_FADE_MS + 100)); // the fade ends: the leave starts, on the held report
+    await vi.waitFor(() =>
+      expect(fetchMock.mock.calls.some((c) => c[0] === '/api/editions/11/progress')).toBe(true),
+    );
+
+    await act(async () =>
+      FakeHls.last.error({ fatal: true, type: 'networkError', response: { code: 410 } }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(LEAVE_REPORT_CAP_MS + 100));
+    release();
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+
     expect(screen.getByText('Playback was stopped from Admin.')).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/films/1/play?edition=11');
   });
