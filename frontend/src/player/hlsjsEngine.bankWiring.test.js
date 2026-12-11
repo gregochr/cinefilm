@@ -1775,6 +1775,7 @@ describe('the record of what the look-ahead and the bank did', () => {
 
 describe('off by the curve: a quiet minute, then a prompt release', () => {
   // These test the off decision and the release, not the fill: no fill margin (`world({ fillMarginS: 0 })`).
+  const QUIET_ANSWER = { ...NOT_NEEDED, frontNeed: 38 };
   const LOW_NEED = { ...NEEDED, frontNeed: 38 }; // the front goes idle once the held run is long enough
   const QUIET = { ...NOT_NEEDED, frontNeed: 38 }; // not needed, though R at the next stretch is still 38
   const quiet = async (steps, answer = QUIET) => {
@@ -2026,7 +2027,31 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     expect(made.fronts).toHaveLength(1); // the same front
   });
 
-  it('keeps the last answer when the window is unusable while only armed', async () => {
+  it('uses the long figure when the short window is stale, whatever the bank state, never the frozen last measure', async () => {
+    const env = world({ fillMarginS: 0 });
+    await onWithRun(env, 34);
+    // A poor spell, then a good minute: the last short measure is the good one.
+    for (let i = 0; i < 25; i += 1) {
+      made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 8 });
+    }
+    for (let i = 0; i < 25; i += 1) {
+      made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 1 });
+    }
+    chooseCurve.mockImplementation(({ link }) => (link ? QUIET_ANSWER : null));
+    await needBank(QUIET_ANSWER);
+    const fresh = chooseCurve.mock.lastCall[0];
+    expect(fresh.link).toEqual(made.links[0].measure('480p', 1328));
+    expect(fresh.longLink).toEqual(made.links[0].measureLong('480p', 1328));
+    expect(fresh.longLink.d).toBeGreaterThan(fresh.link.d); // the long one still holds the poor spell
+    await vi.advanceTimersByTimeAsync(130_000); // the short window goes stale; the long one does not
+    expect(made.links[0].measure('480p', 1328)).toBeNull();
+    const stale = chooseCurve.mock.lastCall[0];
+    expect(stale.link).toEqual(made.links[0].measureLong('480p', 1328));
+    expect(stale.link).not.toEqual(fresh.link);
+    expect(stale.longLink).toEqual(stale.link);
+  });
+
+  it('uses the long figure in place of a stale short one while only armed, and keeps the last answer with neither', async () => {
     const env = world({ fillMarginS: 0 });
     await armed(env);
     feed(env, NEAR);
@@ -2036,11 +2061,31 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     let current = NOT_NEEDED;
     chooseCurve.mockImplementation(({ link }) => (link ? current : null));
     await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
-    await vi.advanceTimersByTimeAsync(130_000); // the window goes stale
+    await vi.advanceTimersByTimeAsync(130_000); // the short window goes stale
+    expect(chooseCurve.mock.lastCall[0].link).toEqual(made.links[0].measureLong('480p', 1328));
+    await vi.advanceTimersByTimeAsync(480_000); // the long one too: 610 s with no fetch
     current = NEEDED;
     await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
     expect(chooseCurve.mock.lastCall[0].link).toBeNull(); // armed: no stand-in
     expect(env.levelWrites()).toEqual([]); // the last answer (not needed) stands
+  });
+
+  it('with both figures unusable and the bank on, the last answer stands: no frozen measure, no new write', async () => {
+    const env = world({ fillMarginS: 0 });
+    await onWithRun(env, 34);
+    for (let i = 0; i < 25; i += 1) {
+      made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 1 });
+    }
+    chooseCurve.mockImplementation(({ link }) => (link ? QUIET_ANSWER : null));
+    await needBank(QUIET_ANSWER);
+    const writes = env.levelWrites();
+    const ceiling = env.hls.autoLevelCapping;
+    await vi.advanceTimersByTimeAsync(610_000);
+    expect(made.links[0].measureLong('480p', 1328)).toBeNull();
+    expect(chooseCurve.mock.lastCall[0].link).toBeNull();
+    expect(chooseCurve.mock.lastCall[0].longLink).toBeNull();
+    expect(env.levelWrites()).toEqual(writes);
+    expect(env.hls.autoLevelCapping).toBe(ceiling);
   });
 
   it('applies a lower ceiling before a raised need, so the fetch it starts is at the new rung', async () => {
@@ -2126,6 +2171,57 @@ describe('the 26 Nov case: the buffer already covers the need', () => {
     expect(env.levelWrites()).toEqual([]); // no manual level: hls.js stays in Auto
     expect(made.fronts).toHaveLength(1);
     expect(env.server.calls).toHaveLength(3); // the three playlists, no film
+  });
+});
+
+describe('a dip with a full buffer (dip-plan.md, Phase 2a)', () => {
+  // 480 s of film ahead, the real curve, two stretches 120 s and 260 s away. Ten minutes of fetching: good, then a
+  // dip of four minutes at about a fifth of the speed. The last minute alone is all dip.
+  const STRETCHES = [
+    { start: 120, end: 220, need: 400, duration: 100, begun: false },
+    { start: 260, end: 360, need: 400, duration: 100, begun: false },
+  ];
+  const fetches = (good, dip) => {
+    for (let i = 0; i < good; i += 1) {
+      made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 1 });
+    }
+    for (let i = 0; i < dip; i += 1) {
+      made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 20 });
+    }
+  };
+  const inDip = async (good) => {
+    chooseCurve.mockImplementation(realChooseCurve);
+    const env = world();
+    env.state.ranges = [[0, 485]];
+    env.setTime(0);
+    env.engine.bankStretches(STRETCHES);
+    await flush();
+    await answerPlaylists(env);
+    env.hls.fetchLevel(2);
+    fetches(good, 12);
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 2);
+    return env;
+  };
+
+  it('keeps the ceiling and hls.js capped at 480p while the long figure is healthy', async () => {
+    const env = await inDip(360);
+    const { link, longLink } = chooseCurve.mock.lastCall[0];
+    expect(link.d).toBe(5); // the last minute is all dip: 20 s a fetch for 4 s of film
+    expect(longLink.d).toBeLessThan(0.5);
+    expect(chooseCurve.mock.results.at(-1).value.ceiling).toBe('720p');
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('still falls to the lowest rung when the whole of the long window is poor too', async () => {
+    const env = await inDip(0);
+    expect(chooseCurve.mock.results.at(-1).value).toMatchObject({ ceiling: '240p', needed: true });
+    expect(env.hls.autoLevelCapping).toBe(0);
+    fetches(350, 0); // the link is back: both windows are mostly good
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 2);
+    expect(chooseCurve.mock.lastCall[0].link.d).toBeLessThan(0.5);
+    expect(chooseCurve.mock.lastCall[0].longLink.d).toBeLessThan(0.5);
+    expect(chooseCurve.mock.results.at(-1).value.ceiling).toBe('720p');
+    expect(env.hls.autoLevelCapping).toBe(2); // the gate restarts at the fetched rung (480p) at once
   });
 });
 
