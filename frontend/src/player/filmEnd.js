@@ -7,14 +7,15 @@ export const UNBOUNDED_S = 1e9;
 
 /**
  * Whether the rest of the film is buffered: the buffered range from the playhead (`aheadS` seconds, 0 when none holds
- * it) reaches `durationS` within `fragmentS` (one fragment's duration, the tolerance; 0 when unknown). An unknown or
- * non-positive duration is never true.
+ * it) reaches past the middle of the playlist's last fragment (`lastFragment`, `{ start, duration }`: the last
+ * fragment is often shorter than the target, so a bare tolerance would count a film still missing it). An unknown or
+ * malformed last fragment is never true.
  */
-export function restBuffered({ playheadS, aheadS, durationS, fragmentS = 0 }) {
-  if (!Number.isFinite(durationS) || !(durationS > 0)) return false;
+export function restBuffered({ playheadS, aheadS, lastFragment }) {
+  const { start, duration } = lastFragment ?? {};
+  if (!Number.isFinite(start) || !Number.isFinite(duration) || !(duration > 0)) return false;
   if (!Number.isFinite(playheadS) || !(aheadS > 0)) return false;
-  const tolerance = Number.isFinite(fragmentS) && fragmentS > 0 ? fragmentS : 0;
-  return playheadS + aheadS >= durationS - tolerance;
+  return playheadS + aheadS >= start + duration / 2;
 }
 
 /**

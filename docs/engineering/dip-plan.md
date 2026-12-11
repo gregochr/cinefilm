@@ -299,15 +299,20 @@ stalls no more.
 
 **As built:**
 
-- **The test** (`filmEnd.js` `restBuffered`): the buffered range from the playhead reaches the film's end within one
-  fragment's duration (the playlist's `targetduration`; none when unknown). The film's length is the media's duration,
-  else the playlist's total; unknown, zero or not finite is never true.
+- **The test** (`filmEnd.js` `restBuffered`): the buffered range from the playhead reaches past the middle of the
+  playlist's last fragment (`details.fragments.at(-1)`: start plus half its duration). A bare tolerance of the target
+  duration was wrong: the last fragment is often shorter than the target, so a film still missing it passed. With no
+  fragment list it is never true. The film's length (the media's duration, else the playlist's total) is used only to
+  clip stretches.
 - **Rules covered** (all in `hlsjsEngine.js`, each reading the film ahead as unbounded, `UNBOUNDED_S`, a finite figure
   because the floor hold counts a non-finite one as 0):
   - the buffer curve's ceiling: the step answers "no stretch" (no ceiling, no bank needed), so a cap it held is lifted;
   - the floor hold's release (`reevaluateHold`) and its arming;
   - the step gate: hls.js switching down no longer calls `gate.switched`, so the cap is not stepped down;
-  - the champagne ceiling (`applyCap`'s `aheadS`);
+  - the champagne ceiling: `applyCap` reads the unbounded `aheadS`, the ceiling never falls (`max(ceiling, raised)`,
+    so trouble, a stale rate or a retry cannot lower it) and the gate is not stepped down; a change of network (in
+    `currentSamples`) neither resets the ceiling to the 480p base nor releases the hold tiers; fragment trouble does
+    not call `gate.switched(fetched)`;
   - the re-bank: none starts (no flush), and one under way is never undone for a short bank (`rebankStep`'s
     `aheadS`); its curve test reads the clipped stretches.
 - **Stretches** (`filmEnd.js` `clipStretches`): `curveStretches()` takes the film's end, remaining film from now, out of

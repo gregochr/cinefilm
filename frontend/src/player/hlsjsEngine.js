@@ -389,8 +389,8 @@ export function startHlsJs({
     hls.config.startPosition = resumeAt;
   };
 
-  // The end of the film (dip-plan.md, Phase 4): the media's duration, else the playlist's total, and one fragment's
-  // duration as the tolerance. With the rest of the film buffered no rule of ours lowers the cap or the rung, and the
+  // The end of the film (dip-plan.md, Phase 4): the media's duration, else the playlist's total, and the
+  // playlist's last fragment, which the buffer must reach the middle of. With the rest of the film buffered no rule of ours lowers the cap or the rung, and the
   // film ahead counts as unbounded for them.
   const filmDetails = () => hls.levels?.[fetched ?? 0]?.details;
   const filmDurationS = () => {
@@ -401,8 +401,7 @@ export function startHlsJs({
     restBuffered({
       playheadS: video.currentTime,
       aheadS: bankedAhead(video),
-      durationS: filmDurationS(),
-      fragmentS: filmDetails()?.targetduration,
+      lastFragment: filmDetails()?.fragments?.at(-1),
     });
   // The film ahead the cap, hold and re-bank rules read from the buffer: unbounded once the rest is buffered.
   const ruleAheadS = () => (restIsBuffered() ? UNBOUNDED_S : bankedAhead(video));
@@ -461,9 +460,12 @@ export function startHlsJs({
       samples = [];
       headroom = [];
       retriedRun = 0;
-      ceiling = champagneBase(hls.levels); // nothing measured on this link has earned a rung above 480p
       samplesNetwork = networkGeneration();
-      resetHolds(); // the link it was armed on is gone
+      // With the rest of the film buffered nothing is left to fetch, so nothing is taken back (dip-plan.md, Phase 4).
+      if (!restIsBuffered()) {
+        ceiling = champagneBase(hls.levels); // nothing measured on this link has earned a rung above 480p
+        resetHolds(); // the link it was armed on is gone
+      }
     }
     return samples;
   };
@@ -630,10 +632,13 @@ export function startHlsJs({
         },
       });
       // While the last fragments needed a retry (until a clean one loads) the ceiling never rises.
-      ceiling = retriedRun > 0 ? Math.min(raised, ceiling) : raised;
+      // With the rest of the film buffered the ceiling never falls and the gate is not stepped down (Phase 4).
+      const restDone = restIsBuffered();
+      if (restDone) ceiling = Math.max(ceiling, raised);
+      else ceiling = retriedRun > 0 ? Math.min(raised, ceiling) : raised;
       // A pull down to the champagne ceiling is a step down for the gate only below the curve's cap (`switched`
       // leaves a gate already at or below the ceiling alone).
-      if (ceiling < curveCap()) gateCap = gate.switched(ceiling);
+      if (!restDone && ceiling < curveCap()) gateCap = gate.switched(ceiling);
       const level = Math.min(gateCap, ceiling, curveCap());
       if (level !== applied) {
         applied = level;
@@ -1041,7 +1046,8 @@ export function startHlsJs({
       marks.trouble();
       lastTroubleAt = now();
       undoRebank();
-      if (auto && fetched !== null && fetched < curveCap()) gateCap = gate.switched(fetched);
+      if (auto && fetched !== null && fetched < curveCap() && !restIsBuffered())
+        gateCap = gate.switched(fetched);
       // Stryker disable next-line BooleanLiteral: the samples and the headroom are emptied here and only a loaded fragment, which clears `troubled`, fills them again, so nothing that reads it can tell
       troubled = true;
       samples = []; // what was measured before the trouble says nothing about the link now

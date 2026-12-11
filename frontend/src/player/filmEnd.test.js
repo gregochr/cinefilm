@@ -2,31 +2,34 @@ import { describe, expect, it } from 'vitest';
 import { clipStretches, restBuffered } from './filmEnd.js';
 
 describe('restBuffered', () => {
-  const base = { playheadS: 700, aheadS: 300, durationS: 1000, fragmentS: 10 };
+  // The last fragment is 4 s long and starts at 996: the film is 1000 s.
+  const base = { playheadS: 700, aheadS: 300, lastFragment: { start: 996, duration: 4 } };
 
   it('holds when the buffered range reaches the film’s end', () => {
     expect(restBuffered(base)).toBe(true);
   });
 
   it.each([
-    [1009.99, true],
-    [1010, true], // exactly one fragment short: inside the tolerance
-    [1010.01, false], // just over one fragment short
-  ])('judges a film of %f s against the tolerance of one fragment', (durationS, expected) => {
-    expect(restBuffered({ ...base, durationS })).toBe(expected);
+    [297.99, false], // the buffer ends at 997.99: short of the middle of the last fragment
+    [298, true], // exactly its middle
+    [298.01, true],
+  ])('with the buffer %f s long, judges the middle of the last fragment', (aheadS, expected) => {
+    expect(restBuffered({ ...base, aheadS })).toBe(expected);
   });
 
-  it('is false with the buffer one fragment and a bit short of the end', () => {
-    expect(restBuffered({ ...base, aheadS: 289 })).toBe(false);
+  it('is false with the last fragment missing, however short it is', () => {
+    expect(restBuffered({ ...base, aheadS: 290 })).toBe(false);
   });
 
-  it('takes no tolerance when the fragment length is unknown', () => {
-    expect(restBuffered({ ...base, fragmentS: undefined, durationS: 1000.5 })).toBe(false);
-    expect(restBuffered({ ...base, fragmentS: undefined, durationS: 1000 })).toBe(true);
-  });
-
-  it.each([undefined, NaN, Infinity, 0, -5])('is never true for a duration of %s', (durationS) => {
-    expect(restBuffered({ ...base, durationS })).toBe(false);
+  it.each([
+    undefined,
+    null,
+    {},
+    { start: 996 },
+    { start: 996, duration: 0 },
+    { start: NaN, duration: 4 },
+  ])('is never true for a last fragment of %j', (lastFragment) => {
+    expect(restBuffered({ ...base, lastFragment })).toBe(false);
   });
 
   it.each([0, -1, NaN, undefined])(

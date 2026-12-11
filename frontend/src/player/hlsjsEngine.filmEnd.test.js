@@ -10,8 +10,9 @@ vi.mock('./bufferCurve.js', async (original) => ({
   ...(await original()),
   chooseCurve: vi.fn(),
   rungSafe: vi.fn(),
+  limitFall: vi.fn((await original()).limitFall), // the real rule, watched
 }));
-const { chooseCurve, rungSafe } = await import('./bufferCurve.js');
+const { chooseCurve, rungSafe, limitFall } = await import('./bufferCurve.js');
 
 beforeEach(() => {
   FakeHls.reset();
@@ -20,11 +21,13 @@ beforeEach(() => {
   chooseCurve.mockReturnValue(null);
   rungSafe.mockReset();
   rungSafe.mockReturnValue(true);
+  limitFall.mockClear();
 });
 afterEach(() => vi.useRealTimers());
 
 const PEAK_480 = 1_328_000;
 const FRAGMENT_S = 10;
+const LAST_S = 4; // the last fragment is often shorter than the target
 const rung = (id, height, bitrate) => ({ id, height, bitrate, copy: false });
 const held = [
   rung('240p', 240, 364_000),
@@ -80,9 +83,18 @@ function world(rungs, { duration = 480, playlistDuration = null, first = rungs.l
   engines.push(engine);
   const hls = FakeHls.last;
   hls.manifest(levelsOf(rungs), first);
-  hls.levels.forEach((l) => {
-    l.details = { targetduration: FRAGMENT_S, totalduration: playlistDuration ?? duration };
-  });
+  // The playlist: `total` seconds, the last fragment LAST_S long (none when the total is unknown).
+  const setPlaylist = (total) =>
+    hls.levels.forEach((l) => {
+      l.details = {
+        targetduration: FRAGMENT_S,
+        totalduration: total,
+        fragments: Number.isFinite(total)
+          ? [{ start: total - LAST_S, duration: LAST_S }]
+          : undefined,
+      };
+    });
+  setPlaylist(playlistDuration ?? duration);
   const env = {
     engine,
     handlers,
@@ -93,7 +105,10 @@ function world(rungs, { duration = 480, playlistDuration = null, first = rungs.l
     advance: (ms) => (t += ms),
     setAhead: (s) => (state.ahead = s),
     setTime: (s) => (state.time = s),
-    setDuration: (s) => (state.duration = s),
+    setDuration: (s) => {
+      state.duration = s;
+      setPlaylist(s);
+    },
     floor: () => hls.config.minAutoBitrate,
   };
   hls.trigger.mockImplementation((event, data) => env.flushes.push({ event, data }));
@@ -166,23 +181,23 @@ describe('the rest of the film buffered: the curve', () => {
     expect(env.hls.autoLevelCapping).toBe(1);
   });
 
-  it('caps Auto as before with the buffer one fragment and a bit short of the end', () => {
-    const env = world(held, { duration: 480 + FRAGMENT_S + 1 });
+  it('caps Auto as before with the last fragment still missing (a short one: the target is no margin)', () => {
+    const env = world(held, { duration: 480 + LAST_S });
     env.engine.bankStretches([stretch]);
     engage(env);
     curveStep(env, '360p');
     expect(env.hls.autoLevelCapping).toBe(1);
   });
 
-  it('counts as rest-buffered exactly one fragment short of the end (the tolerance edge)', () => {
-    const env = world(held, { duration: 480 + FRAGMENT_S });
+  it('counts as rest-buffered once the buffer is past the middle of the last fragment', () => {
+    const env = world(held, { duration: 480 + LAST_S / 2 });
     env.engine.bankStretches([stretch]);
     engage(env);
     curveStep(env, '360p');
     expect(env.hls.autoLevelCapping).not.toBe(1);
   });
 
-  it('reads the playlist’s total when the media does not know its duration yet', () => {
+  it('reads the playlist when the media does not know its duration yet', () => {
     const env = world(held, { duration: NaN, playlistDuration: 480 });
     env.engine.bankStretches([stretch]);
     engage(env);
@@ -190,8 +205,8 @@ describe('the rest of the film buffered: the curve', () => {
     expect(env.hls.autoLevelCapping).not.toBe(1);
   });
 
-  it('never counts as rest-buffered with no duration at all', () => {
-    const env = world(held, { duration: NaN, playlistDuration: NaN });
+  it('never counts as rest-buffered with no fragment list', () => {
+    const env = world(held, { duration: 480, playlistDuration: NaN });
     env.engine.bankStretches([stretch]);
     engage(env);
     curveStep(env, '360p');
@@ -309,5 +324,125 @@ describe('the rest of the film buffered: the re-bank', () => {
     env.setAhead(200);
     env.tick();
     expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
+  });
+});
+
+describe('the rest of the film buffered: the champagne ceiling', () => {
+  // The step up to 720p needs the bank to be full (450 s ahead at the 480p rung's depth), three fast rates and a
+  // healthy minute for the step gate.
+  const fast = (env) => {
+    for (let i = 0; i < 3; i += 1) env.hls.fragLoaded(stats(FAST));
+    env.tick(); // the ceiling rises to 720p if the bank allows
+    env.advance(HEALTHY_MS); // then a healthy minute: the step gate climbs to it
+    env.hls.fragLoaded(stats(FAST));
+  };
+
+  it('may rise on a bank that is not full, because the rest of the film is in it', () => {
+    const env = world(held, { duration: 400 });
+    env.hls.fetchLevel(2);
+    env.setAhead(400); // under the 450 s a full bank is, but it is the rest of the film
+    fast(env);
+    expect(env.hls.autoLevelCapping).toBe(3);
+  });
+
+  it('waits for a full bank as before with film still to fetch (control)', () => {
+    const env = world(held, { duration: 1000 });
+    env.hls.fetchLevel(2);
+    env.setAhead(400);
+    fast(env);
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  // The cap at 720p on a full bank, then hls.js fetching `fetched`.
+  const risen = (duration, fetched = 3) => {
+    const env = world(held, { duration });
+    env.hls.fetchLevel(2);
+    env.setAhead(480);
+    fast(env);
+    expect(env.hls.autoLevelCapping).toBe(3);
+    if (fetched !== 3) env.hls.fetchLevel(fetched);
+    return env;
+  };
+  const troubleOn = (env) =>
+    env.hls.error({ fatal: false, type: 'networkError', details: 'fragLoadTimeOut' });
+  const networkChange = (env) => {
+    window.dispatchEvent(new Event('offline'));
+    env.tick();
+  };
+
+  it('is not lowered by a change of network', () => {
+    const env = risen(480);
+    networkChange(env);
+    expect(env.hls.autoLevelCapping).toBe(3);
+  });
+
+  it('is lowered by a change of network with film still to fetch (control)', () => {
+    const env = risen(1000);
+    networkChange(env);
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('is not lowered by fragment trouble, nor by the troubled state after it', () => {
+    const env = risen(480);
+    troubleOn(env);
+    expect(env.hls.autoLevelCapping).toBe(3);
+    env.tick();
+    expect(env.hls.autoLevelCapping).toBe(3);
+  });
+
+  it('is lowered by fragment trouble with film still to fetch (control)', () => {
+    const env = risen(1000);
+    troubleOn(env);
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('is not stepped down to the level hls.js is fetching by fragment trouble', () => {
+    const env = risen(480, 1);
+    troubleOn(env);
+    expect(env.hls.autoLevelCapping).toBe(3);
+  });
+
+  it('is stepped down to the level hls.js is fetching by fragment trouble with film still to fetch (control)', () => {
+    const env = risen(1000, 1);
+    troubleOn(env);
+    expect(env.hls.autoLevelCapping).toBe(1);
+  });
+});
+
+describe('stretches beyond the film’s end: the re-bank and the fall', () => {
+  it('give the re-bank’s safety test the clipped list', () => {
+    const env = world(plain, { duration: 1000, first: 0 });
+    env.engine.bankStretches([
+      { start: 900, end: 1100, need: 300, duration: 200, begun: false }, // crosses the end
+      { start: 1200, end: 1300, need: 300, duration: 100, begun: false }, // past it
+    ]);
+    ready(env, 0);
+    env.tick();
+    expect(env.flushes).toHaveLength(1); // the re-bank asked: it is safe
+    expect(rungSafe.mock.lastCall[0].stretches).toEqual([
+      { start: 900, end: 1000, need: 200, duration: 100, begun: false },
+    ]);
+  });
+
+  it('give the fall no stretch to be near when every stretch is past the end', () => {
+    const env = world(held, { duration: 1000 });
+    env.setTime(900); // 100 s of film remain, 100 s of them buffered
+    engage(env, { ahead: 100 });
+    env.engine.bankStretches([{ start: 110, end: 170, need: 300, duration: 60, begun: false }]);
+    curveStep(env, '360p');
+    expect(chooseCurve).not.toHaveBeenCalled();
+    expect(limitFall.mock.lastCall[0].stretchInS).toBeNull();
+  });
+
+  it('give the fall the first stretch inside the film (control)', () => {
+    const env = world(held, { duration: 1000 });
+    env.setTime(900);
+    engage(env, { ahead: 100 });
+    env.engine.bankStretches([
+      { start: 50, end: 70, need: 300, duration: 20, begun: false },
+      { start: 110, end: 170, need: 300, duration: 60, begun: false },
+    ]);
+    curveStep(env, '360p');
+    expect(limitFall.mock.lastCall[0].stretchInS).toBe(50);
   });
 });
