@@ -680,26 +680,21 @@ class PlaybackHealthServiceTest {
 
     // delete
 
-    private static PlaybackHealth reportedAt(Instant updatedAt) {
-        PlaybackHealth row = stored(1, ID, compactExample());
-        row.setUpdatedAt(updatedAt);
-        return row;
-    }
+    private static final Instant PLAYING_CUTOFF = NOW.minusSeconds(120);
 
     @Test
-    void deleteRemovesTheRecordOfThatPlaybackIdOnceItHasBeenQuietForTwoMinutesAndOneMillisecond() {
-        PlaybackHealth quiet = reportedAt(NOW.minusSeconds(120).minusMillis(1));
-        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(quiet));
-        when(repository.deleteByPlaybackIdReturningCount(ID)).thenReturn(1);
+    void deleteRemovesTheRecordWhenTheConditionalDeleteTookIt() {
+        when(repository.deleteQuietByPlaybackId(ID, PLAYING_CUTOFF)).thenReturn(1);
 
         service.delete(ID);
 
-        verify(repository).deleteByPlaybackIdReturningCount(ID);
+        verify(repository).deleteQuietByPlaybackId(ID, PLAYING_CUTOFF);
     }
 
     @Test
-    void deleteOfAPlaybackThatReportedExactlyTwoMinutesAgoIsStillPlaying() {
-        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(reportedAt(NOW.minusSeconds(120))));
+    void deleteIsStillPlayingWhenNothingWasDeletedButTheRecordIsThere() {
+        when(repository.deleteQuietByPlaybackId(ID, PLAYING_CUTOFF)).thenReturn(0);
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(stored(1, ID, compactExample())));
 
         assertThatThrownBy(() -> service.delete(ID))
             .isExactlyInstanceOf(ConflictException.class)
@@ -707,27 +702,11 @@ class PlaybackHealthServiceTest {
     }
 
     @Test
-    void deleteOfAPlaybackThatReportedASecondAgoIsStillPlaying() {
-        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(reportedAt(NOW.minusSeconds(1))));
+    void deleteIsNotFoundWhenNothingWasDeletedAndThereIsNoRecord() {
+        when(repository.deleteQuietByPlaybackId(OTHER_ID, PLAYING_CUTOFF)).thenReturn(0);
+        when(repository.findByPlaybackId(OTHER_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.delete(ID))
-            .isExactlyInstanceOf(ConflictException.class)
-            .hasMessage("Still playing");
-    }
-
-    @Test
-    void deleteOfAnIdWithNoRecordIsNotFound() {
         assertThatThrownBy(() -> service.delete(OTHER_ID))
-            .isExactlyInstanceOf(NotFoundException.class)
-            .hasMessage("No such playback");
-    }
-
-    @Test
-    void deleteOfARecordThatWentBeforeTheStatementRunIsNotFound() {
-        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(reportedAt(NOW.minusSeconds(600))));
-        when(repository.deleteByPlaybackIdReturningCount(ID)).thenReturn(0);
-
-        assertThatThrownBy(() -> service.delete(ID))
             .isExactlyInstanceOf(NotFoundException.class)
             .hasMessage("No such playback");
     }

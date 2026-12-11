@@ -303,9 +303,26 @@ class PlaybackHealthViewingsTest extends ApiTestBase {
         assertThat(links.findByJourneyId(journeyId)).isEmpty();
         assertThat(journeys.findById(journeyId)).isPresent();
         mvc.perform(del("/api/admin/playback-health/{id}", linked.getPlaybackId()))
-            .andExpect(status().isNotFound());
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error").value("No such playback"));
         mvc.perform(del("/api/admin/playback-health/{id}", "not-an-id"))
-            .andExpect(status().isBadRequest());
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Invalid request"));
+    }
+
+    @Test
+    void aPlaybackThatReportedWithinTwoMinutesIsNotDeletedAndOneQuietLongerIs() throws Exception {
+        PlaybackHealth playing = playback(1, NOW.minusSeconds(600), NOW.minusSeconds(120), 100_000, false);
+        PlaybackHealth quiet = playback(1, NOW.minusSeconds(900), NOW.minusSeconds(121), 100_000, false);
+
+        mvc.perform(del("/api/admin/playback-health/{id}", playing.getPlaybackId()))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error").value("Still playing"));
+        mvc.perform(del("/api/admin/playback-health/{id}", quiet.getPlaybackId()))
+            .andExpect(status().isNoContent());
+
+        assertThat(health.findByPlaybackId(playing.getPlaybackId())).isPresent();
+        assertThat(health.findByPlaybackId(quiet.getPlaybackId())).isEmpty();
     }
 
     @Test

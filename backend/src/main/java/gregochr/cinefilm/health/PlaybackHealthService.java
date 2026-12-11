@@ -373,11 +373,12 @@ public class PlaybackHealthService {
         if (playbackId == null || !PLAYBACK_ID.matcher(playbackId).matches()) {
             throw new BadRequestException("Invalid request");
         }
-        PlaybackHealth stored = repository.findByPlaybackId(playbackId).orElseThrow(PlaybackHealthService::notFound);
-        if (!stored.getUpdatedAt().isBefore(clock.instant().minus(PLAYING_WINDOW))) {
-            throw new ConflictException("Still playing");
-        }
-        if (repository.deleteByPlaybackIdReturningCount(playbackId) == 0) {
+        // One conditional statement, so a report that lands between a check and the delete is never deleted.
+        Instant cutoff = clock.instant().minus(PLAYING_WINDOW);
+        if (repository.deleteQuietByPlaybackId(playbackId, cutoff) == 0) {
+            if (repository.findByPlaybackId(playbackId).isPresent()) {
+                throw new ConflictException("Still playing");
+            }
             throw notFound();
         }
     }

@@ -63,13 +63,13 @@ public interface PlaybackHealthRepository
     List<PlaybackHealth> updatedSince(Instant since, Pageable page);
 
     /**
-     * Deletes the record of one playback in one statement and returns the rows deleted (0 when there is none, so two
-     * deletes at once answer 204 and 404, never an error). The links to journeys go with it: {@code journey_playback}
-     * cascades on delete.
+     * Deletes the record of one playback in one statement, only when it last reported before {@code cutoff}, and
+     * returns the rows deleted: 0 when there is no such record or it reported at or after the cutoff, so a report that
+     * lands meanwhile is never deleted. The links to journeys go with it: {@code journey_playback} cascades on delete.
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("delete from PlaybackHealth h where h.playbackId = :playbackId")
-    int deleteByPlaybackIdReturningCount(String playbackId);
+    @Query("delete from PlaybackHealth h where h.playbackId = :playbackId and h.updatedAt < :cutoff")
+    int deleteQuietByPlaybackId(String playbackId, Instant cutoff);
 
     /** Whether any journey is linked to the record with this row id. */
     @Query("select count(l) > 0 from JourneyPlayback l where l.playbackHealthId = :id")
