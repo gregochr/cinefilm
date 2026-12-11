@@ -188,5 +188,70 @@ describe('the link window', () => {
       expect(m.d).toBe(42 / 24);
       expect(m.rate).toBe(2000);
     });
+
+    describe('with fetches made in a known stretch', () => {
+      it('leaves them out of the long figure but not the short one', () => {
+        const { link } = setup();
+        for (let i = 0; i < 20; i += 1) link.add(entry({ w: 0, d: 1 })); // the gap: fast, 20 s
+        for (let i = 0; i < 15; i += 1) link.add(entry({ w: 0, d: 10, inStretch: true })); // a slow stretch
+        expect(link.measure('r360', 1000).d).toBe(2.5); // the newest 60 s, all of them in the stretch
+        expect(link.measureLong('r360', 1000)).toEqual({
+          w: 0,
+          d: 0.25,
+          rate: 1000,
+          measuredWallS: 20,
+        });
+      });
+
+      it('is null when every fetch was in a stretch, and when too few gap ones are left, the short one unchanged', () => {
+        const { link } = setup();
+        for (let i = 0; i < 6; i += 1) link.add(entry({ inStretch: true }));
+        expect(link.measureLong('r360', 1000)).toBeNull();
+        expect(link.measure('r360', 1000)).not.toBeNull();
+        for (let i = 0; i < 4; i += 1) link.add(entry()); // 16 s of gap
+        expect(link.measureLong('r360', 1000)).toBeNull();
+        link.add(entry()); // 20 s
+        expect(link.measureLong('r360', 1000)).not.toBeNull();
+      });
+
+      it('counts every fetch when none is flagged', () => {
+        const { link } = setup();
+        for (let i = 0; i < 5; i += 1) link.add(entry());
+        expect(link.measureLong('r360', 1000).measuredWallS).toBe(20);
+        for (let i = 0; i < 5; i += 1) link.add(entry({ inStretch: false }));
+        expect(link.measureLong('r360', 1000).measuredWallS).toBe(40);
+      });
+
+      it('keeps a usable long figure through 12 minutes of stretch fetching, and only gap time fills its window', () => {
+        const { clock, link } = setup();
+        for (let i = 0; i < 10; i += 1) link.add(entry({ w: 0, d: 2 })); // 20 s of gap
+        for (let i = 0; i < 180; i += 1) {
+          clock.ms += 4_000;
+          link.add(entry({ w: 0, d: 4, inStretch: true })); // 720 s of stretch
+        }
+        for (let i = 0; i < 2; i += 1) link.add(entry({ w: 0, d: 3 })); // the stretch is over: 6 s of gap
+        // The gap fetches from before the stretch are still held: 26 s, not the 6 s the new ones alone give.
+        expect(link.measureLong('r360', 1000)).toEqual({
+          w: 0,
+          d: (10 * 2 + 2 * 3) / 48,
+          rate: 1000,
+          measuredWallS: 26,
+        });
+        for (let i = 0; i < 200; i += 1) link.add(entry({ w: 0, d: 3 })); // 600 s of gap, filling the window
+        const long = link.measureLong('r360', 1000);
+        expect(long.measuredWallS).toBe(600);
+        expect(long.d).toBe(0.75);
+      });
+
+      it('reaches back past a long stretch to the gap fetches before it, until they are stale', () => {
+        const { clock, link } = setup();
+        for (let i = 0; i < 10; i += 1) link.add(entry({ w: 0, d: 2 }));
+        clock.ms += 300_000;
+        for (let i = 0; i < 100; i += 1) link.add(entry({ inStretch: true }));
+        expect(link.measureLong('r360', 1000).d).toBe(0.5);
+        clock.ms += 300_000; // the gap fetches are now 600 s old
+        expect(link.measureLong('r360', 1000)).toBeNull();
+      });
+    });
   });
 });

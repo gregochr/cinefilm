@@ -2225,6 +2225,181 @@ describe('a dip with a full buffer (dip-plan.md, Phase 2a)', () => {
   });
 });
 
+describe('one rung at a fall (dip-plan.md, the amendment to 2b)', () => {
+  const at = (ceiling, over = {}) => ({ ...NOT_NEEDED, ceiling, ...over });
+  const seconds = (n) => vi.advanceTimersByTimeAsync(n * 1000);
+  // 485 s of film ahead (over the 180 s escape), the first stretch 25 minutes away, the bank only armed, the first
+  // answer's ceiling applied as it is.
+  const settled = async (first, options = {}) => {
+    const env = world();
+    await armed(env, options);
+    env.state.ranges = [[0, 485]];
+    env.seekTo(5); // no cap is held yet: the first answer applies as it is
+    await needBank(at(first));
+    return env;
+  };
+
+  it('lowers the cap one level at a time, 60 s apart, when the curve falls three rungs at once', async () => {
+    const env = await settled('720p');
+    await needBank(at('240p'));
+    expect(env.hls.autoLevelCapping).toBe(2); // 480p
+    await seconds(55);
+    expect(env.hls.autoLevelCapping).toBe(2); // 59 s after the fall: held
+    await seconds(5);
+    expect(env.hls.autoLevelCapping).toBe(1); // 360p
+    await seconds(55);
+    expect(env.hls.autoLevelCapping).toBe(1);
+    await seconds(5);
+    expect(env.hls.autoLevelCapping).toBe(0); // 240p, the curve's own ceiling
+    expect(env.levelWrites()).toEqual([]); // the cap only: no level is forced
+  });
+
+  it('drops at once to the curve ceiling with under 180 s of film ahead', async () => {
+    const env = await settled('720p');
+    env.state.ranges = [[0, 100]]; // 95 s ahead of the playhead at 5
+    await needBank(at('240p'));
+    expect(env.hls.autoLevelCapping).toBe(0);
+  });
+
+  it('drops at once when the film ahead is under what the curve needs now', async () => {
+    const env = await settled('720p');
+    await needBank(at('240p', { curve: [{ t: 0, r: 500 }] })); // 480 s ahead of the playhead
+    expect(env.hls.autoLevelCapping).toBe(0);
+  });
+
+  it('drops at once when the first stretch starts within 120 s', async () => {
+    const env = await settled('720p');
+    feed(env, { need: 600, timeToStretch: 120, stretchBegun: false });
+    await needBank(at('240p'));
+    expect(env.hls.autoLevelCapping).toBe(0);
+  });
+
+  it('holds back a fall when the first stretch is further than 120 s away', async () => {
+    const env = await settled('720p');
+    feed(env, { need: 600, timeToStretch: 130, stretchBegun: false });
+    await needBank(at('240p'));
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('applies the first answer as it is, and a rise at once', async () => {
+    const env = await settled('240p');
+    expect(env.hls.autoLevelCapping).toBe(0);
+    await needBank(at('480p'));
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+
+  it('resets the dwell on a rise: the first fall after it goes one rung at once', async () => {
+    const env = await settled('480p');
+    await needBank(at('360p')); // a fall of one rung
+    expect(env.hls.autoLevelCapping).toBe(1);
+    await needBank(at('480p')); // a rise
+    await needBank(at('240p')); // 5 s after the fall: without the reset it would be held at 480p
+    expect(env.hls.autoLevelCapping).toBe(1);
+  });
+
+  it('clears the dwell and the held cap on a seek: the curve ceiling then applies as it is', async () => {
+    const env = await settled('720p');
+    await needBank(at('240p'));
+    expect(env.hls.autoLevelCapping).toBe(2);
+    env.seekTo(10); // inside what is buffered
+    await needBank(at('240p'));
+    expect(env.hls.autoLevelCapping).toBe(0);
+  });
+
+  it('keeps the hysteresis on the curve’s own ceiling, not the limited cap', async () => {
+    await settled('720p');
+    await needBank(at('240p'));
+    expect(chooseCurve.mock.lastCall[0].lastCeiling).toBe('720p');
+    await needBank(at('240p'));
+    expect(chooseCurve.mock.lastCall[0].lastCeiling).toBe('240p');
+  });
+
+  it('does not limit the bank front: with the bank on it follows the curve’s ceiling at once', async () => {
+    const env = world();
+    await turnedOn(env);
+    env.state.ranges = [[0, 485]];
+    expect(env.requests().chosenRung()).toBe('480p');
+    await needBank({ ...NEEDED, ceiling: '240p' });
+    expect(env.requests().chosenRung()).toBe('240p'); // not 360p
+  });
+});
+
+describe('the link window leaves known-stretch fetches out of the long figure (dip-plan.md, the amendment to 2b)', () => {
+  const inStretchOfAdds = () => made.links[0].add.mock.calls.map((c) => c[0].inStretch);
+
+  it('flags a fetch made while a known stretch is under the playhead, and one in its tail, not one after', async () => {
+    const env = world();
+    feed(env, { need: 600, timeToStretch: 0, stretchBegun: true }); // a stretch of 100 s, begun
+    loadThroughInner(env, 1);
+    expect(inStretchOfAdds()).toEqual([true]);
+    await vi.advanceTimersByTimeAsync(159_000); // 59 s into the tail
+    request(env, 1);
+    InnerLoader.last.succeed();
+    expect(inStretchOfAdds()).toEqual([true, true]);
+    await vi.advanceTimersByTimeAsync(2_000); // past the tail
+    request(env, 2);
+    InnerLoader.last.succeed();
+    expect(inStretchOfAdds()).toEqual([true, true, false]);
+  });
+
+  it('keeps the stretch through a lapse of the list (a null list), as the known-stretch memory does', async () => {
+    const env = world();
+    feed(env, { need: 600, timeToStretch: 0, stretchBegun: true });
+    feed(env, null);
+    loadThroughInner(env, 1);
+    expect(inStretchOfAdds()).toEqual([true]);
+  });
+
+  it('flags nothing with no stretch list, and nothing for a stretch not yet begun', async () => {
+    const env = world();
+    loadThroughInner(env, 1);
+    feed(env, NEAR); // 15 minutes ahead
+    request(env, 1);
+    InnerLoader.last.succeed();
+    expect(inStretchOfAdds()).toEqual([false, false]);
+  });
+
+  it('flags the bank front’s own fetches too', async () => {
+    const env = world();
+    feed(env, { need: 600, timeToStretch: 0, stretchBegun: true });
+    await turnedOn(env);
+    const before = made.links[0].add.mock.calls.length;
+    await answerSegment(env.server.calls.at(-1), 1000, 400);
+    expect(made.links[0].add.mock.calls.slice(before).map((c) => c[0].inStretch)).toEqual([true]);
+  });
+
+  it('does not hold the ceiling at the lowest rung after a long stretch, once the short figure is good', async () => {
+    // The replay's case. 485 s ahead, the real curve, two stretches 120 s and 260 s away. A long stretch has just
+    // ended: its fetches were slow (flagged), then the link is back for a good minute and a half.
+    chooseCurve.mockImplementation(realChooseCurve);
+    const env = world();
+    env.state.ranges = [[0, 485]];
+    env.setTime(0);
+    env.engine.bankStretches([
+      { start: 120, end: 220, need: 400, duration: 100, begun: false },
+      { start: 260, end: 360, need: 400, duration: 100, begun: false },
+    ]);
+    await flush();
+    await answerPlaylists(env);
+    env.hls.fetchLevel(2);
+    for (let i = 0; i < 30; i += 1) {
+      made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 1 }); // before: a good link
+    }
+    for (let i = 0; i < 25; i += 1) {
+      made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 40, inStretch: true }); // the stretch
+    }
+    for (let i = 0; i < 70; i += 1) {
+      made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 1 }); // the link is back, for over a minute
+    }
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 2);
+    const { link, longLink } = chooseCurve.mock.lastCall[0];
+    expect(link.d).toBe(0.25);
+    expect(longLink.d).toBe(0.25); // the stretch's slow fetches are not in it
+    expect(chooseCurve.mock.results.at(-1).value.ceiling).toBe('720p');
+    expect(env.hls.autoLevelCapping).toBe(2);
+  });
+});
+
 describe('the link window', () => {
   it('is one per engine, fed by hls.js’s own fragments and by the bank front’s', async () => {
     const env = world();

@@ -15,6 +15,11 @@ export const MARGIN_S = 30;
 /** The least growth at which a banked rung is the bank's rung `b` (Amendment 2); below it the lowest banked rung is. */
 export const G_BANK_MIN = 0.25;
 
+/** A further fall of the ceiling waits this long after the last one (dip-plan.md, 2b). */
+export const FALL_DWELL_S = 60;
+/** With less film ahead than this, the ceiling falls at once to the curve's answer (dip-plan.md, 2b). */
+export const FALL_ESCAPE_S = 180;
+
 const EPS = 1e-9;
 const G_MAX = 1e6;
 
@@ -239,4 +244,40 @@ export function chooseCurve({
     frontNeed: bCurve.req.stretches[0].rs,
     curve: curvePoints(lowest.req, lowest.gpos),
   };
+}
+
+/**
+ * The Auto cap to apply (dip-plan.md, the amendment to 2b): a fall from the cap now held, `previous` (a rung id, null
+ * for no cap, the top; `undefined` when none is held yet: nothing to limit), to `next` (the curve's ceiling, same
+ * form) goes one rung, and a further fall waits FALL_DWELL_S after `lastFallAt` (ms, or null). A fall goes straight to
+ * `next` when `filmAhead` is under FALL_ESCAPE_S or under `requiredS` (R now), or when the first merged stretch starts
+ * within `stretchInS` of now (H_S + FALL_DWELL_S; null for none). A rise resets the dwell. Returns `{ ceiling,
+ * fellAt }`: `fellAt` is `nowMs` when a fall was applied, null after a rise, else `lastFallAt`.
+ */
+export function limitFall({
+  previous,
+  next,
+  rungs,
+  lastFallAt,
+  nowMs,
+  filmAhead,
+  requiredS = 0,
+  stretchInS = null,
+}) {
+  if (previous === undefined) return { ceiling: next, fellAt: null };
+  const indexOf = (id) => (id === null ? rungs.length - 1 : rungs.findIndex((r) => r.id === id));
+  const from = indexOf(previous);
+  const to = indexOf(next);
+  if (from < 0 || to < 0) return { ceiling: next, fellAt: lastFallAt };
+  if (to > from) return { ceiling: next, fellAt: null };
+  if (to === from) return { ceiling: next, fellAt: lastFallAt };
+  const escape =
+    filmAhead < FALL_ESCAPE_S ||
+    filmAhead < requiredS ||
+    (stretchInS !== null && stretchInS <= H_S + FALL_DWELL_S);
+  if (escape) return { ceiling: next, fellAt: nowMs };
+  if (lastFallAt !== null && nowMs - lastFallAt < FALL_DWELL_S * 1000) {
+    return { ceiling: previous, fellAt: lastFallAt };
+  }
+  return { ceiling: rungs[from - 1].id, fellAt: nowMs };
 }

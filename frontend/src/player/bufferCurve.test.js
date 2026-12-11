@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   chooseCurve,
+  FALL_DWELL_S,
+  FALL_ESCAPE_S,
   G_BANK_MIN,
   growth,
   H_S,
+  limitFall,
   mergeStretches,
   requiredCurve,
   rungSafe,
@@ -810,5 +813,95 @@ describe('two link figures: the short one for the next minute, the long one for 
     expect(rungSafe({ ...base, link: DIP, longLink: HEALTHY })).toBe(true);
     expect(rungSafe({ ...base, link: DIP, longLink: DIP })).toBe(false);
     expect(rungSafe({ ...base, link: DIP })).toBe(false);
+  });
+});
+
+describe('limitFall (dip-plan.md, the amendment to 2b)', () => {
+  const LADDER = ['240p', '360p', '480p', '720p'].map((id) => ({ id }));
+  const fall = (over) =>
+    limitFall({
+      previous: '720p',
+      next: '240p',
+      rungs: LADDER,
+      lastFallAt: null,
+      nowMs: 1_000_000,
+      filmAhead: 400,
+      requiredS: 100,
+      stretchInS: 600,
+      ...over,
+    });
+
+  it('exports the numbers', () => {
+    expect([FALL_DWELL_S, FALL_ESCAPE_S]).toEqual([60, 180]);
+  });
+
+  it('lowers a fall of three rungs by one and notes the time', () => {
+    expect(fall()).toEqual({ ceiling: '480p', fellAt: 1_000_000 });
+  });
+
+  it('holds a second fall within 59 s and goes one more rung at 60 s', () => {
+    const last = 1_000_000;
+    expect(fall({ previous: '480p', lastFallAt: last, nowMs: last + 59_999 })).toEqual({
+      ceiling: '480p',
+      fellAt: last,
+    });
+    expect(fall({ previous: '480p', lastFallAt: last, nowMs: last + 60_000 })).toEqual({
+      ceiling: '360p',
+      fellAt: last + 60_000,
+    });
+  });
+
+  it('goes straight to the curve ceiling with under 180 s ahead, and not at 180 s', () => {
+    expect(fall({ filmAhead: 179.9 })).toEqual({ ceiling: '240p', fellAt: 1_000_000 });
+    expect(fall({ filmAhead: 180 }).ceiling).toBe('480p');
+    expect(fall({ filmAhead: 100, lastFallAt: 999_990, nowMs: 1_000_000 }).ceiling).toBe('240p');
+  });
+
+  it('goes straight to the curve ceiling when the film ahead is under R now, and not at R', () => {
+    expect(fall({ filmAhead: 400, requiredS: 400.1 }).ceiling).toBe('240p');
+    expect(fall({ filmAhead: 400, requiredS: 400 }).ceiling).toBe('480p');
+  });
+
+  it('goes straight to the curve ceiling when the first stretch starts within 120 s, and not at 120.1', () => {
+    expect(fall({ stretchInS: 120 }).ceiling).toBe('240p');
+    expect(fall({ stretchInS: 0 }).ceiling).toBe('240p');
+    expect(fall({ stretchInS: 120.1 }).ceiling).toBe('480p');
+    expect(fall({ stretchInS: null }).ceiling).toBe('480p');
+  });
+
+  it('lets a one-rung fall through to the curve ceiling it lands on', () => {
+    expect(fall({ previous: '360p', next: '240p' }).ceiling).toBe('240p');
+  });
+
+  it('passes the same ceiling unchanged, keeping the last fall time', () => {
+    expect(fall({ previous: '480p', next: '480p', lastFallAt: 5 })).toEqual({
+      ceiling: '480p',
+      fellAt: 5,
+    });
+  });
+
+  it('passes a rise and resets the dwell, so the first fall after it goes one rung at once', () => {
+    const rise = fall({ previous: '240p', next: '720p', lastFallAt: 999_000 });
+    expect(rise).toEqual({ ceiling: '720p', fellAt: null });
+    expect(
+      fall({ previous: '720p', next: '240p', lastFallAt: rise.fellAt, nowMs: 1_000_010 }).ceiling,
+    ).toBe('480p');
+  });
+
+  it('reads a null ceiling as the top: a fall from it goes one rung, a rise to it passes', () => {
+    expect(fall({ previous: null })).toEqual({ ceiling: '480p', fellAt: 1_000_000 });
+    expect(fall({ previous: '240p', next: null })).toEqual({ ceiling: null, fellAt: null });
+    expect(fall({ previous: null, next: null }).ceiling).toBeNull();
+    expect(fall({ previous: '720p', next: null }).ceiling).toBeNull();
+  });
+
+  it('applies no limit when no cap is held (undefined), which is not the same as null', () => {
+    expect(fall({ previous: undefined })).toEqual({ ceiling: '240p', fellAt: null });
+    expect(fall({ previous: null }).ceiling).toBe('480p');
+  });
+
+  it('passes an id the ladder does not have', () => {
+    expect(fall({ previous: '999p' }).ceiling).toBe('240p');
+    expect(fall({ next: '999p' }).ceiling).toBe('999p');
   });
 });
