@@ -352,6 +352,26 @@ describe('PlaybackLogPanel one write at a time', () => {
     expect(requested(fetchMock).filter((url) => url === PAGE_1)).toHaveLength(1);
   });
 
+  it('keeps an open confirmation reading Delete playback, disabled, while a page loads', async () => {
+    const page = gate();
+    installFetch((method, url) => {
+      if (url === PAGE_0) return respond({ playbacks: many(0, 50), total: 60 });
+      if (url === PAGE_1) return page.promise;
+      if (url.startsWith(`${BASE}/m-`)) return respond({ ...ROWS[1], linkedToJourney: false });
+      return null;
+    });
+    renderLog();
+    await screen.findByRole('table');
+    await openDetails(0);
+    await userEvent.click(screen.getByRole('button', { name: /^Delete the playback of/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show 50 more' }));
+    const confirm = screen.getByRole('button', { name: 'Delete playback' });
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('button', { name: 'Deleting…' })).not.toBeInTheDocument();
+    page.release(respond({ playbacks: many(50, 60), total: 60 }));
+    await waitFor(() => expect(screen.getByText('Showing 60 of 60')).toBeInTheDocument());
+  });
+
   it('keeps a refusal that comes while the row is closed and opened again', async () => {
     const del = gate();
     installFetch((method, url) => {

@@ -85,6 +85,7 @@ export default function PlaybackLogPanel() {
     openId: confirming,
     // One write at a time on the card: a delete, or a page being added (its answer would overwrite the delete's count).
     busy: writer.busy || log.loadingMore,
+    deleting: writer.busy,
     problemFor: (id) => {
       const failure = writer.failure;
       if (failure?.id !== id) return null;

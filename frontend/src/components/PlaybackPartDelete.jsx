@@ -16,6 +16,7 @@ export default function PlaybackPartDelete({
   started,
   open,
   busy,
+  deleting,
   problem,
   onOpen,
   onKeep,
@@ -38,7 +39,7 @@ export default function PlaybackPartDelete({
         group: copy.group,
         sentence,
         confirm: copy.confirm,
-        busy: copy.deleting,
+        busy: deleting ? copy.deleting : copy.confirm,
         keep: copy.keep,
       }}
       open={open}

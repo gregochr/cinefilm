@@ -29,6 +29,7 @@ function PartDetails({ part, title, onCopy, remove }) {
           started={cells.started}
           open={remove.openId === part.playbackId}
           busy={remove.busy}
+          deleting={remove.deleting}
           problem={remove.problemFor(part.playbackId)}
           onOpen={() => remove.onOpen(part.playbackId)}
           onKeep={remove.onKeep}

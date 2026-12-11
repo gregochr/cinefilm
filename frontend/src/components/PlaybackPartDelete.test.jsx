@@ -86,8 +86,17 @@ describe('PlaybackPartDelete', () => {
 
   it('shows Deleting… and ignores presses while busy', async () => {
     installFetch(recordRoute(false));
-    const { onConfirm } = renderDelete({ open: true, busy: true });
+    const { onConfirm } = renderDelete({ open: true, busy: true, deleting: true });
     const button = screen.getByRole('button', { name: 'Deleting…' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(button);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Delete playback label, disabled, when busy with something other than this delete', async () => {
+    installFetch(recordRoute(false));
+    const { onConfirm } = renderDelete({ open: true, busy: true });
+    const button = screen.getByRole('button', { name: 'Delete playback' });
     expect(button).toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(button);
     expect(onConfirm).not.toHaveBeenCalled();
