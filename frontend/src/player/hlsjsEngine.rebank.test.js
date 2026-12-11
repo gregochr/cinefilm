@@ -1260,7 +1260,7 @@ describe('counting what the re-bank did (onRebank)', () => {
     expect(kinds(env)).toEqual(['started', 'undone']);
   });
 
-  it('counts an undo with no re-bank under way as nothing, though it starts the cool-down', () => {
+  it('counts an undo with no re-bank under way as nothing, and starts no cool-down', () => {
     const env = world(plain);
     ready(env, 0);
     env.setAhead(100);
