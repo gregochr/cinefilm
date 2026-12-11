@@ -11,7 +11,7 @@ name that exists only on the train) where the train is, how strong each of its m
 many passengers are online, and times one tiny request to the internet. In its first round it also reads this
 Mac's own Wi-Fi link, once: reading it can make the Mac look for other networks, which would disturb the film if
 repeated. It also times a download of the first 256 KB, and never more, of CineFilm's own page code: every
-round while this laptop's own traffic is quiet, and at most every 2 minutes while it is busy (a film being fetched).
+round while the traffic with that site is quiet, and at most every 2 minutes while it is busy (a film being fetched).
 --no-speed turns it off. Each round is one line of JSON in ~/train-feed-logger/logs, written at once, so
 nothing is lost if the window closes. The log holds where the train went, so its place is fixed and no option
 moves it: always ~/train-feed-logger/logs, never beside this file, so a run from a checkout cannot put it in the
@@ -23,6 +23,7 @@ every character outside printable ASCII replaced, while the log keeps the raw va
 newer, which is what stops an answer that has no length at the size limit, and refuses to start with an older one.
 """
 import argparse
+import ipaddress
 import json
 import math
 import os
@@ -30,6 +31,7 @@ import platform
 import re
 import select
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -50,6 +52,7 @@ OSASCRIPT = "/usr/bin/osascript"
 SIDE_WAIT_S = 14  # how long a round waits for each side thread (the internet check, the laptop's read)
 TOOL_TIMEOUT_S = 2  # for each tool; six calls one after another stay inside SIDE_WAIT_S
 TOOL_MAX_BYTES = 20000
+NETTOP_MAX_BYTES = 1048576  # nettop lists every socket of the laptop, and the list has passed 14 KB
 TEXT_MAX = 100  # characters of a device text kept
 MARK = "\n@@train-feed-logger@@ "
 DEFAULT_TIMEOUT_S = 8
@@ -57,7 +60,7 @@ DEFAULT_SPEED_TIMEOUT_S = 12
 # The owner's own server; its page shell is served without a session.
 SPEED_SITE = "https://cinefilm.chrisjgregory.dev"
 SPEED_BYTES = 262144
-# The speed sample adapts to the laptop's own traffic: the bytes received since the last round, less our own sample.
+# The speed sample adapts to the traffic with the speed site's server (the bytes received on its connections since the last round); the whole interface's when that cannot be read.
 # More than this since the last round and the link is busy (the player is fetching). One round's own traffic besides
 # the sample (five small feed answers, the internet check, now and then the page) is a few KB, far under it.
 BUSY_BYTES = 131072
@@ -67,6 +70,13 @@ SPEED_MODE_ADAPTIVE = "adaptive"
 SPEED_MODE_OFF = "off"
 ROUTE = "/sbin/route"
 NETSTAT = "/usr/sbin/netstat"
+NETTOP = "/usr/bin/nettop"
+RESOLVE_EVERY_S = 300  # the speed site's addresses are looked up again this often (and kept, not replaced)
+RESOLVE_WAIT_S = 3  # a lookup never holds a round up longer than this
+MAX_ADDRESSES = 64
+RESOLVE_RETRY_S = 60  # after a lookup that failed, the next is this far off: an outage must not cost every round
+TRAFFIC_SITE = "site"
+TRAFFIC_INTERFACE = "interface"
 FEED_MAX_BYTES = 50000  # a hostile or broken feed must not make us hold a huge body
 PRINT_MAX = 40
 CLASS_QUESTION = "Standard or first class? [S/f] "
@@ -393,8 +403,8 @@ def wants_class(option, is_tty, ask):
     return ("first" if answer.lstrip()[:1] in ("f", "F") else "standard"), "answer"
 
 
-def run_tool(command):
-    """The text a tool prints, or None when it is missing, fails, prints more than TOOL_MAX_BYTES or takes longer
+def run_tool(command, max_bytes=TOOL_MAX_BYTES):
+    """The text a tool prints, or None when it is missing, fails, prints more than max_bytes (TOOL_MAX_BYTES) or takes longer
     than TOOL_TIMEOUT_S. No shell, and nothing it prints is passed on as it stands: only what a parser takes from it."""
     deadline = time.monotonic() + TOOL_TIMEOUT_S
     try:
@@ -406,7 +416,7 @@ def run_tool(command):
 
     def read():
         try:
-            got.append(process.stdout.read(TOOL_MAX_BYTES + 1))
+            got.append(process.stdout.read(max_bytes + 1))
         except (OSError, ValueError):
             pass
 
@@ -415,7 +425,7 @@ def run_tool(command):
     reader.join(max(0, deadline - time.monotonic()))
     done = not reader.is_alive()
     code = None
-    if done and got and len(got[0]) <= TOOL_MAX_BYTES:
+    if done and got and len(got[0]) <= max_bytes:
         try:
             code = process.wait(timeout=max(0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
@@ -463,6 +473,142 @@ def read_received_bytes():
     if interface is None:
         return None, None
     return interface, parse_received_bytes(run_tool([NETSTAT, "-ibn", "-I", interface]), interface)
+
+
+def remote_address(key):
+    """The remote address of a nettop connection name (`tcp4 local:port<->remote:port`, or `tcp6 local.port<->remote.port`
+    with a dot before the port; `udp4` and `udp6` the same, for QUIC: a socket with no remote address has none), as a normalised string; None when the name is not one. An IPv4 address carried in an
+    IPv6 socket counts as the IPv4 one."""
+    protocol, _, rest = key.partition(" ")
+    if protocol not in ("tcp4", "tcp6", "udp4", "udp6") or "<->" not in rest:
+        return None
+    remote = rest.split("<->", 1)[1]
+    host = remote.rsplit(":" if protocol.endswith("4") else ".", 1)[0].split("%", 1)[0]
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    if address.version == 6 and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return str(address)
+
+
+# Processes whose UDP sockets with no remote address may carry the film (QUIC): the browser the viewer and the owner use.
+FILM_PROCESSES = ("Google Chrome", "Chromium")  # also "Google Chrome Helper" and "Google Chrome for Testing"
+NOISE_PORT = "5353"  # mDNS: never the film, whoever owns it
+
+
+def unattributed(key):
+    """True for a UDP socket nettop lists with no remote address (`udp4 local:port<->*:*`, `udp6 local.port<->*.*`), as
+    parse_site_connections names it (the row's text, then ` @<process>#<n>`). Chrome's QUIC sockets often look like this,
+    so what they receive may be the film: it cannot be told from other traffic, and is counted as possibly the film's
+    (the safe way to be wrong: busy, not quiet)."""
+    text = key.split(" @", 1)[0]
+    protocol, _, rest = text.partition(" ")
+    return protocol in ("udp4", "udp6") and rest.endswith("<->*:*" if protocol == "udp4" else "<->*.*")
+
+
+def group_of(key):
+    """The group of identical rows of one process a parse_site_connections name belongs to (`text @name.pid`), or None."""
+    return key.rsplit("#", 1)[0] if " @" in key else None
+
+
+def resized_groups(before, now):
+    """The groups present in both readings whose number of sockets differs: their `#n` numbers have shifted."""
+    sizes = []
+    for table in (before, now):
+        counts = {}
+        for key in table:
+            group = group_of(key)
+            if group is not None:
+                counts[group] = counts.get(group, 0) + 1
+        sizes.append(counts)
+    return {group for group, size in sizes[0].items() if group in sizes[1] and sizes[1][group] != size}
+
+
+def film_socket(process, text):
+    """Whether an unattributed UDP socket of this process (nettop's `name.pid`) can be the film's: a Chrome or Chromium
+    process, and not on port 5353. Other processes' sockets (mDNSResponder, netbiosd, ...) are noise."""
+    name = process.rsplit(".", 1)[0] if process else ""
+    local = text.partition(" ")[2].split("<->", 1)[0]
+    port = local.rsplit(":" if text.startswith("udp4") else ".", 1)[-1]
+    return name.startswith(FILM_PROCESSES) and port != NOISE_PORT
+
+
+def parse_site_connections(text, addresses):
+    """The bytes received so far on each connection to one of addresses (TCP, or UDP for QUIC), and on each UDP socket
+    with no remote address that a Chrome process owns, from `nettop -L 1 -x -n -J bytes_in`: {name: bytes}. nettop prints
+    a row for each process, and under it a row for each of its sockets (`<name>,<bytes_in>,`); a listening socket has no
+    bytes. A row with no remote address is named by its text, its process and its place among identical rows of that
+    process, so identical rows are told apart and one closing does not make the next read as a reset. None when the text
+    is not nettop's (no header)."""
+    if text is None or not addresses:
+        return None
+    lines = text.split("\n")
+    if lines[0].strip() != ",bytes_in,":
+        return None
+    found, process, seen = {}, None, {}
+    for line in lines[1:]:
+        fields = line.split(",")
+        if len(fields) != 3:
+            continue
+        if not fields[0].startswith(("tcp", "udp")):
+            process, seen = fields[0], {}
+            continue
+        if not re.fullmatch(r"[0-9]{1,18}", fields[1]):
+            continue
+        if unattributed(fields[0]):
+            index = seen[fields[0]] = seen.get(fields[0], -1) + 1
+            if film_socket(process, fields[0]):
+                found["%s @%s#%d" % (fields[0], process, index)] = int(fields[1])
+        elif remote_address(fields[0]) in addresses:
+            found[fields[0]] = max(found.get(fields[0], 0), int(fields[1]))
+    return found
+
+
+def resolve_host(host):
+    """The addresses of host (IPv4 and IPv6) as normalised strings; empty when the lookup fails or takes too long."""
+    got = []
+
+    def look():
+        try:
+            for item in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP):
+                got.append(str(ipaddress.ip_address(item[4][0].split("%", 1)[0])))
+        except (OSError, ValueError, UnicodeError):
+            pass
+
+    thread = threading.Thread(target=look, daemon=True)
+    thread.start()
+    thread.join(RESOLVE_WAIT_S)
+    return set(got) if not thread.is_alive() else set()
+
+
+class SiteTraffic:
+    """Reads the bytes received from the speed site's host, summed over every process: nettop lists each live TCP
+    connection with its running total, with no sudo. The host is resolved at most every RESOLVE_EVERY_S, and the
+    addresses seen are kept (a site behind a CDN answers with different ones), so a lookup that fails later does not
+    lose them."""
+
+    def __init__(self, host, resolve=resolve_host, clock=time.monotonic):
+        self.host = host
+        self.resolve = resolve
+        self.clock = clock
+        self.addresses = set()
+        self.tried_at = None  # when the host was last looked up, whether or not that worked
+        self.tried_ok = False
+
+    def read(self):
+        """{connection: bytes received so far} for the site's connections (TCP, and UDP for QUIC), or None when it
+        cannot be read."""
+        now = self.clock()
+        wait = RESOLVE_EVERY_S if self.tried_ok else RESOLVE_RETRY_S
+        if self.tried_at is None or now - self.tried_at >= wait:
+            found = self.resolve(self.host)
+            self.tried_at, self.tried_ok = now, bool(found)
+            if found:
+                self.addresses = set(sorted(self.addresses | set(found))[-MAX_ADDRESSES:])
+        return parse_site_connections(run_tool([NETTOP, "-L", "1", "-x", "-n", "-J", "bytes_in"],
+                                               NETTOP_MAX_BYTES), self.addresses)
 
 
 def device_text(line):
@@ -655,7 +801,7 @@ class Stop:
 class Logger:
     def __init__(self, bases, probe_url, read_wifi, timeout=DEFAULT_TIMEOUT_S, speed_site=None,
                  speed_timeout=DEFAULT_SPEED_TIMEOUT_S, retry_every=DEFAULT_RETRY_EVERY, laptop=None,
-                 read_rx=read_received_bytes, clock=time.monotonic, quiet_always=False):
+                 read_rx=read_received_bytes, clock=time.monotonic, quiet_always=False, read_site=None):
         self.bases = bases
         self.laptop = laptop  # a function that reads the laptop's state, or None
         self.probe_url = probe_url
@@ -666,6 +812,9 @@ class Logger:
         self.read_rx = read_rx  # a function: (interface, bytes received so far)
         self.quiet_always = quiet_always  # --no-traffic-read: no counter, every round is sampled
         self.clock = clock
+        self.read_site = read_site  # a function: {connection: bytes received so far} to the speed site, or None
+        self.site_before = None  # the last good reading of those connections
+        self.unattributed_bytes = 0  # of the last site delta, what came on UDP sockets with no remote address
         self.rx_before = None  # the last good reading of the counter ...
         self.rx_interface = None  # ... and the interface it was read on
         self.speed_last_at = None  # when the last sample was taken (at first: when the first round began)
@@ -815,35 +964,75 @@ class Logger:
                 self.speed_from_logged = False
         return record
 
+    def interface_delta(self):
+        """(readable, bytes received on the default route's interface since the last good reading, less our samples').
+        The delta is None when this reading only sets a new baseline (the first, another interface, a counter that
+        went back) or cannot be read."""
+        try:
+            interface, rx = self.read_rx()
+        except Exception:  # pylint: disable=broad-except
+            interface, rx = None, None
+        if rx is None:
+            return False, None  # the last good reading is kept, with the samples' bytes since: one failure, one round
+        delta = None
+        if self.rx_before is not None and interface == self.rx_interface and rx >= self.rx_before:
+            delta = max(0, rx - self.rx_before - self.own_bytes)
+        self.rx_before, self.rx_interface, self.own_bytes = rx, interface, 0
+        return True, delta
+
+    def site_delta(self):
+        """(readable, bytes received from the speed site since the last good reading). Connections are matched by
+        name: one seen before counts what it received since, a new one all it has received so far (a connection that
+        closed between two readings is gone, and what it received after the first is lost). The delta is None when
+        this reading only sets the baseline."""
+        if self.read_site is None:
+            return False, None
+        try:
+            now = self.read_site()
+        except Exception:  # pylint: disable=broad-except
+            now = None
+        if now is None:
+            self.site_before = None  # a later good reading is a new baseline: a gap must not read as busy
+            return False, None
+        before, self.site_before = self.site_before, now
+        if before is None:
+            return True, None
+        grown = {key: got - before[key] if key in before and got >= before[key] else got for key, got in now.items()}
+        # A group of identical rows of one process (`text @name.pid#n`) that changed size has shifted its numbers, so
+        # its sockets cannot be matched: it adds nothing this round (a fresh baseline) and is counted from the next.
+        resized = resized_groups(before, now)
+        for key in grown:
+            if group_of(key) in resized:
+                grown[key] = 0
+        self.unattributed_bytes = sum(size for key, size in grown.items() if unattributed(key))
+        return True, sum(grown.values())
+
     def speed_due(self, record):
-        """Decides this round from the laptop's own traffic. While the link is busy (the player fetching), and for
-        STICKY_S after (a starved link reads as quiet), or when the counter cannot be read, a sample is taken at most
-        every SPARSE_INTERVAL_S; on a quiet link every round. The first good reading only sets the baseline."""
+        """Decides this round from the traffic with the speed site's server (the film being fetched, by any
+        process; our own sample's connection is part of the baseline), or, when that cannot be read, from the whole
+        interface. While busy, and for STICKY_S after (a starved link reads as quiet), or when neither can be read, a
+        sample is taken at most every SPARSE_INTERVAL_S; on a quiet link every round. The first good reading only sets
+        the baseline."""
         now = self.clock()
         if self.quiet_always:
             record["link_busy"] = None
             record["rx_bytes"] = None
+            record["traffic_from"] = None
             return True
         if self.speed_last_at is None:
             # The start counts as busy: a link that looks quiet may be starved, so only STICKY_S without a busy
             # round (from the start, or from the last one) makes it quiet.
             self.speed_last_at = self.busy_at = now
-        try:
-            interface, rx = self.read_rx()
-        except Exception:  # pylint: disable=broad-except
-            interface, rx = None, None
-        delta = None
-        if rx is not None:
-            if self.rx_before is not None and interface == self.rx_interface and rx >= self.rx_before:
-                delta = max(0, rx - self.rx_before - self.own_bytes)
-            else:
-                # The first reading, another interface, or a counter that went back: a new baseline, and no
-                # decision from it, so wait a round to see what the link is doing.
-                self.rx_before, self.rx_interface, self.own_bytes = rx, interface, 0
-                return False
-            self.rx_before, self.rx_interface, self.own_bytes = rx, interface, 0
-        # An unreadable counter keeps the last good reading (and the samples' bytes since), so one failure does not
-        # cost two rounds.
+        site_ok, site = self.site_delta()
+        interface_ok, interface = self.interface_delta()
+        if site_ok:
+            delta, source = site, TRAFFIC_SITE
+        elif interface_ok:
+            delta, source = interface, TRAFFIC_INTERFACE
+        else:
+            delta, source = None, None
+        if source is not None and delta is None:
+            return False  # a new baseline, and no decision from it, so wait a round to see what the link is doing
         busy = None if delta is None else delta > BUSY_BYTES
         if busy:
             self.busy_at = now
@@ -854,6 +1043,9 @@ class Logger:
             self.speed_last_at = now
             record["link_busy"] = busy
             record["rx_bytes"] = delta
+            record["traffic_from"] = source
+            if source == TRAFFIC_SITE:
+                record["rx_unattributed"] = self.unattributed_bytes
         return due
 
     def take_speed_sample(self, record):
@@ -867,6 +1059,18 @@ class Logger:
             record["speed_from"] = self.script_url
         record["speed"] = sample_speed(self.script_url, self.speed_timeout)
         self.own_bytes += record["speed"].get("bytes") or 0
+        if self.read_site is not None and self.site_before is not None:
+            # Our sample's connection to the site is not the player's: read again, and add the connections that are
+            # new to the baseline. Known ones keep their values, so the film's bytes that arrived meanwhile still count.
+            try:
+                after = self.read_site()
+            except Exception:  # pylint: disable=broad-except
+                after = None
+            if after is not None:
+                before = self.site_before
+                resized = resized_groups(before, after)  # these take the new values: their numbers have shifted
+                self.site_before = {key: before[key] if key in before and got >= before[key]
+                                    and group_of(key) not in resized else got for key, got in after.items()}
         if re.match(r"answered 4\d\d$", record["speed"].get("why", "")):
             # A release changes the script's hashed name: read the page again next round.
             self.script_url = None
@@ -1051,9 +1255,9 @@ def main():
     say("Asking the train's Wi-Fi system every %g seconds. Away from a train it says the feed is not answering:" % interval)
     say("that is right, and the internet check still runs.")
     if speed_site:
-        say("Speed sample: 256 KB of a script from %s to time the link; every round while this laptop's own"
+        say("Speed sample: 256 KB of a script from %s to time the link; every round while traffic with the site"
             % printable(speed_site, 200))
-        say("traffic is quiet, and at most every %d seconds while it is busy (a film being fetched)." % SPARSE_INTERVAL_S)
+        say("is quiet, and at most every %d seconds while it is busy (a film being fetched)." % SPARSE_INTERVAL_S)
     for flag, given in (("--film", args.film), ("--no-film", args.no_film)):
         if given:
             say("%s is ignored: the speed sample now adapts to the film; --no-speed turns it off" % flag)
@@ -1074,7 +1278,8 @@ def main():
 
     logger = Logger(bases, probe_url, not args.no_wifi, args.timeout, speed_site, args.speed_timeout,
                     args.retry_every, None if args.no_laptop else (lambda: read_laptop(not args.no_wifi)),
-                    read_received_bytes, quiet_always=args.no_traffic_read)
+                    read_received_bytes, quiet_always=args.no_traffic_read,
+                    read_site=SiteTraffic(urlsplit(speed_site).hostname, resolve_host).read if speed_site else None)
     next_at = time.monotonic()  # the schedule is not the wall clock; the records keep that
     n = 0
     while not stop.now:
