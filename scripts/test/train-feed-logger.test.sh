@@ -1875,6 +1875,16 @@ check("by site: a Chrome helper's row with no remote growing by megabytes is bus
       [(False, None, None, None, None), (True, True, 5000000, "site", 5000000)],
       by_site([m.parse_site_connections(CH + W4 + ",0,\n", SITE_ADDRESSES),
                m.parse_site_connections(CH + W4 + ",5000000,\n", SITE_ADDRESSES)], seconds=130, unattr=True))
+G0, G1 = W4 + " @Google Chrome H.812#0", W4 + " @Google Chrome H.812#1"
+H0 = W6 + " @Google Chrome H.812#0"
+check("by site: a group that shrinks (the closed socket had more bytes) adds 0, and the survivor counts from the next round",
+      [(False, None, None, None, None), (True, False, 0, "site", 0), (True, True, 250000, "site", 250000)],
+      by_site([{G0: 9000000, G1: 200000}, {G0: 350000}, {G0: 600000}], seconds=130, unattr=True))
+check("by site: a group that grows by one socket adds 0 that round, while another group's growth still counts",
+      [(False, None, None, None, None), (True, True, 200000, "site", 200000)],
+      by_site([{G0: 5000000, H0: 0}, {G0: 5000000, G1: 3000000, H0: 200000}], seconds=130, unattr=True))
+check("by site: a group of the same size counts its growth", (True, 5000000, "site"),
+      by_site([{G0: 100, G1: 100}, {G0: 2500100, G1: 2500100}], seconds=130, unattr=True)[1][1:4])
 two = ",bytes_in,\nGoogle Chrome H.812,1,\n%s,%d,\nGoogle Chrome H.813,1,\n%s,%d,\n"
 check("by site: the same row in two processes, the larger one closing, is not a reset: the round stays quiet",
       [(False, None, None, None, None), (True, False, 0, "site", 0)],
@@ -2031,7 +2041,7 @@ while IFS= read -r line; do
         "FAIL "*) bad "${line#FAIL }"; PURE=$((PURE + 1)) ;;
     esac
 done <<< "$RESULTS"
-assert_eq "all 397 pure checks reported" 397 "$PURE"
+assert_eq "all 400 pure checks reported" 400 "$PURE"
 
 echo "compiles"
 PYTHONPYCACHEPREFIX="$TMP/pyc" python3 -m py_compile "$LOGGER" "$STAND_IN"

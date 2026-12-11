@@ -104,7 +104,10 @@ counted as possibly the film, with the same per-socket delta rules: it fails saf
 as quiet). Other processes' unconnected UDP sockets are not: mDNSResponder alone received about 4.5 times Chrome's bytes
 on them, which would bring the old noise back, so port 5353, mDNSResponder and netbiosd never count. These rows are
 named by their text, their process (`name.pid`) and their place among identical rows of that process, so identical rows
-in several processes are separate sockets, and one closing does not make another read as a reset. Traffic that can be
+in several processes are separate sockets, and one closing does not make another read as a reset. The limit: within
+one process, when a group of identical rows changes size between two rounds (a socket closed or opened), the numbers
+shift and its sockets cannot be matched, so the group adds 0 that round (a fresh baseline) and is counted from the next;
+counting it in full would make every round busy, as Chrome's sockets close often. Other groups are unaffected. Traffic that can be
 attributed to another host, TCP or connected UDP, still does not count. `rx_unattributed` says how many of the round's
 bytes came this way.
 

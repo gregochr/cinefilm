@@ -980,6 +980,17 @@ class Logger:
         if before is None:
             return True, None
         grown = {key: got - before[key] if key in before and got >= before[key] else got for key, got in now.items()}
+        # A group of identical rows of one process (`text @name.pid#n`) that changed size has shifted its numbers, so
+        # its sockets cannot be matched: it adds nothing this round (a fresh baseline) and is counted from the next.
+        was, is_now = {}, {}
+        for table, sizes in ((before, was), (now, is_now)):
+            for key in table:
+                if " @" in key:
+                    sizes[key.rsplit("#", 1)[0]] = sizes.get(key.rsplit("#", 1)[0], 0) + 1
+        for key in grown:
+            group = key.rsplit("#", 1)[0] if " @" in key else None
+            if group in was and was[group] != is_now[group]:
+                grown[key] = 0
         self.unattributed_bytes = sum(size for key, size in grown.items() if unattributed(key))
         return True, sum(grown.values())
 
