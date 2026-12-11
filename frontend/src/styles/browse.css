@@ -2204,6 +2204,36 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.plog__parts {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  color: var(--cf-text-muted);
+}
+.plog__part + .plog__part {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--cf-line);
+}
+.plog__part-title {
+  margin: 0 0 8px;
+  color: var(--cf-text-muted);
+}
+.plog__part-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+}
+.plog__delete {
+  margin: 0;
+}
+.plog__confirm {
+  flex: 1 1 280px;
+}
+.plog__details .plog__confirm p {
+  margin: 0 0 8px;
+}
 .plog__more {
   display: flex;
   flex-wrap: wrap;

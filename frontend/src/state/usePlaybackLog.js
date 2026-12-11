@@ -23,12 +23,14 @@ const LOADING = {
  * abandons the older request (it is aborted, and an answer that still arrives is ignored).
  *
  * `rows` is null until the first page of the filter arrives (or has failed: `error`). `moreError` is a failed
- * "show more", which keeps the rows already shown.
+ * "show more", which keeps the rows already shown. `remove(playbackId)` takes a deleted playback out of the rows.
  */
 export function usePlaybackLog() {
   const [filter, setFilterState] = useState('all');
   const [state, setState] = useState(LOADING);
   const latest = useRef({ id: 0, controller: null });
+  // Playbacks deleted from this card: an answer still on its way, asked for before the delete, may list them.
+  const deleted = useRef(new Set());
 
   const fetchPage = useCallback((filterKey, page, append) => {
     latest.current.controller?.abort();
@@ -45,12 +47,14 @@ export function usePlaybackLog() {
           // twice.
           const shown = append ? previous.rows : [];
           const known = new Set(shown.map((row) => row.playbackId));
-          const added = answer.playbacks.filter((row) => !known.has(row.playbackId));
+          const listed = answer.playbacks.filter((row) => !deleted.current.has(row.playbackId));
+          const added = listed.filter((row) => !known.has(row.playbackId));
           return {
             ...LOADING,
             rows: [...shown, ...added],
             pages: append ? previous.pages + 1 : 1,
-            total: answer.total,
+            // The server's count still holds what was deleted meanwhile.
+            total: answer.total - (answer.playbacks.length - listed.length),
           };
         });
       })
@@ -109,6 +113,20 @@ export function usePlaybackLog() {
     fetchPage(filter, state.pages, true);
   }, [fetchPage, filter, state.pages, state.loadingMore]);
 
+  // A playback deleted (or found already gone): out of the rows shown at once, and out of any answer that arrives later.
+  const remove = useCallback((playbackId) => {
+    deleted.current.add(playbackId);
+    setState((previous) =>
+      previous.rows?.some((row) => row.playbackId === playbackId)
+        ? {
+            ...previous,
+            rows: previous.rows.filter((row) => row.playbackId !== playbackId),
+            total: Math.max(0, previous.total - 1),
+          }
+        : previous,
+    );
+  }, []);
+
   return {
     filter,
     setFilter,
@@ -121,5 +139,6 @@ export function usePlaybackLog() {
     hasMore: state.rows !== null && state.pages * LOG_PAGE_SIZE < state.total,
     more,
     reload,
+    remove,
   };
 }

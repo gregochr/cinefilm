@@ -2,21 +2,58 @@ import { useAdminContext } from '../state/adminContext.js';
 import { playbackLog as copy } from '../state/adminCopy.js';
 import { copyRawReport, logRow, reportDetails } from '../state/playbackLog.js';
 import { Button } from './Button.jsx';
+import PlaybackPartDelete from './PlaybackPartDelete.jsx';
 
 /** The columns' count: the seven of the table and the Details button's. */
 export const LOG_COLUMNS = copy.columns.length + 1;
 
+/** One part's Details: the four lines, "Copy raw report" and "Delete…". */
+function PartDetails({ part, title, onCopy, remove }) {
+  const cells = logRow(part);
+  return (
+    <section className="plog__part" aria-label={title?.group}>
+      {title ? <p className="plog__part-title admin__text">{title.text}</p> : null}
+      <dl className="plog__kv">
+        {reportDetails(part).map(({ key, label: term, value }) => (
+          <div key={key} className="plog__kv-row">
+            <dt>{term}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="plog__part-actions">
+        <Button onClick={() => onCopy(part)}>{copy.copyReport}</Button>
+        <PlaybackPartDelete
+          playbackId={part.playbackId}
+          film={cells.film}
+          started={cells.started}
+          open={remove.openId === part.playbackId}
+          busy={remove.busy}
+          problem={remove.problemFor(part.playbackId)}
+          onOpen={() => remove.onOpen(part.playbackId)}
+          onKeep={remove.onKeep}
+          onConfirm={() => remove.onConfirm(part.playbackId)}
+        />
+      </div>
+    </section>
+  );
+}
+
 /**
- * One playback of the log: its table row and, when `open`, a second row of Details in words (never the report's JSON)
- * with "Copy raw report". On the phone the rows are stacked cards (CSS only; the cells carry `data-label`).
+ * One viewing of the log: its table row (the newest part's film, time and state, with "2 parts" under the film when
+ * it has more than one) and, when `open`, a second row of Details in words (never the report's JSON) for each part,
+ * oldest first, each with "Copy raw report" and "Delete…". On the phone the rows are stacked cards (CSS only; the
+ * cells carry `data-label`). `remove` is the panel's delete state: `{ openId, busy, problemFor(id), onOpen(id),
+ * onKeep(), onConfirm(id) }`.
  */
-export default function PlaybackLogRow({ row, open, onToggle }) {
+export default function PlaybackLogRow({ viewing, open, onToggle, remove }) {
   const { showToast } = useAdminContext();
-  const cells = logRow(row);
-  const detailsId = `plog-details-${cells.id}`;
+  const { parts, newest } = viewing;
+  const cells = logRow(newest);
+  const detailsId = `plog-details-${viewing.id}`;
   const label = open ? copy.hideDetails : copy.details;
-  const copyReport = async () =>
-    showToast((await copyRawReport(row)) ? copy.copied : copy.copyFailed);
+  const copyReport = async (part) =>
+    showToast((await copyRawReport(part)) ? copy.copied : copy.copyFailed);
   return (
     <>
       <tr className="plog__row">
@@ -26,6 +63,9 @@ export default function PlaybackLogRow({ row, open, onToggle }) {
         <td className="plog__film">
           {cells.film}
           {cells.browsing ? <span className="plog__pill">{copy.browsing}</span> : null}
+          {parts.length > 1 ? (
+            <span className="plog__parts admin__text">{copy.parts(parts.length)}</span>
+          ) : null}
         </td>
         <td className="admin__mono" data-label={copy.columns[2]}>
           {cells.watched}
@@ -57,15 +97,25 @@ export default function PlaybackLogRow({ row, open, onToggle }) {
       {open ? (
         <tr id={detailsId} className="plog__details">
           <td colSpan={LOG_COLUMNS}>
-            <dl className="plog__kv">
-              {reportDetails(row).map(({ key, label: term, value }) => (
-                <div key={key} className="plog__kv-row">
-                  <dt>{term}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <Button onClick={copyReport}>{copy.copyReport}</Button>
+            {parts.map((part, index) => {
+              const started = logRow(part).started;
+              return (
+                <PartDetails
+                  key={part.playbackId}
+                  part={part}
+                  title={
+                    parts.length > 1
+                      ? {
+                          text: copy.partTitle(index + 1, parts.length, started),
+                          group: copy.partGroup(index + 1, parts.length, started),
+                        }
+                      : null
+                  }
+                  onCopy={copyReport}
+                  remove={remove}
+                />
+              );
+            })}
           </td>
         </tr>
       ) : null}
