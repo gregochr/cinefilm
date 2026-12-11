@@ -191,6 +191,67 @@ asked over the network), or, once Phase 1 has landed, on the curve's ceiling and
 - no stall the current rules do not have;
 - the replays of the two earlier journeys stall no more than today.
 
+#### Amendment (after the 2a replay)
+
+**Amendment (after the 2a replay).**
+
+**What the 2a replay showed.** Minutes 48-56 were a known stretch, already under the playhead: the first stretch began
+at 0 s. The long figure counted the fetches made inside it, and the curve uses that figure for growth in the gaps
+between stretches. So for minutes 54-58 it gave a gap growth near or below 0. R rose to 1,676-3,302 s, and the
+ceiling stayed at the lowest rung. Meanwhile the short figure was already back at 4.03 by minute 58.
+
+The fix follows from what the long figure is for. It measures the link **between** stretches, so a fetch made in a
+known stretch is left out of it.
+
+- `linkWindow` records whether each sample was fetched in a stretch, and `measureLong` skips those samples.
+- When too few gap samples are left to measure, the long figure is null. R then uses the short figure, as before 2a.
+- The short figure counts every sample, unchanged: the next minute must be judged on what the link really does.
+- With no look-ahead (no stretches), every sample counts, as today.
+
+**2b's fall, as built.**
+
+- A fall of the Auto cap lowers it by one rung (a null ceiling is the top, in `curveRungs()` order). A further fall
+  waits `FALL_DWELL_S` (60 s) after the last.
+- With less than `FALL_ESCAPE_S` (180 s) of film ahead, the fall goes straight to `chooseCurve`'s ceiling. This
+  departs from the plan's "the lowest rung": the curve's answer is already the highest safe rung, and going further
+  down would discard a safe rung.
+- The gear path is untouched. Rises are unchanged.
+- The ceiling is a cap. hls.js still picks a lower rung on its own estimate, so the dwell never forces a fetch above
+  what the link carries.
+
+**Bar**, from the replay, judged on `asked(net)` or the record's ceiling and bank state:
+
+- 480p is asked again within 2 minutes of the link's return after the long stretch at minutes 48-56;
+- the bar after 2b in the plan holds;
+- no new stall.
+
+**Revised after the design review (these points override the text above):**
+
+1. **The long figure keeps its own 600 s of gap fetching.**
+   - `linkWindow` trims what it stores so that it keeps the last `LONG_WINDOW_S` of gap wall time. The short window's
+     entries are kept separately, as today.
+   - `measureLong` sums wall time, `w` and `d` over gap samples only.
+   - A stretch with 12 minutes of fetching still leaves a usable long figure.
+2. **"In a stretch" comes from the known-stretch memory, not from the current list.**
+   - Use the memory that `noteKnownStretches` keeps. It holds a begun stretch through a lapse of the list, and it
+     includes the `STRETCH_AFTER_S` tail.
+3. **The dwell limits only the Auto cap.**
+   - It applies to `setCurveCeiling`, while the bank is armed or off.
+   - While the bank is on, the front (`steerFront`, `turnOn`) follows the curve's own ceiling, with no dwell. With the
+     bank on, the front fetches exactly that rung, so hls.js gives no protection there.
+   - `answer.ceiling` stays the curve's own ceiling, so the hysteresis is unchanged. The limited cap is separate state.
+4. **A rise resets the dwell.** The first fall after a rise always goes one rung.
+5. **The escape**, a fall straight to the curve's ceiling, applies when any of these holds:
+   - the film ahead is under `FALL_ESCAPE_S` (180 s);
+   - the film ahead is under R now (`answer.curve[0].r`);
+   - the first merged stretch starts within `H_S + FALL_DWELL_S`.
+
+   In the first minutes the film ahead is under 180 s, so the dwell never acts. That is accepted and documented.
+6. **No previous cap means no limit.**
+   - If there is no stored cap (start, after `closeEpisode`, after a re-arm, after a seek), the curve's ceiling applies
+     as it is.
+   - "No cap" (null, the top) is a real previous value, and is not the same as having no stored cap.
+
 ### Phase 3: re-bank after a dip (frontend)
 
 A re-bank today is refused by any of these (rebank.js:67-95). For each, whether it changes:

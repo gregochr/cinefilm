@@ -29,7 +29,7 @@ import { FRONT_MAX_HEIGHT, createBankFront } from './bankFront.js';
 import { createBankLoaders } from './bankLoader.js';
 import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
 import { bankedAhead } from './buffered.js';
-import { chooseCurve, growth, mergeStretches, rungSafe } from './bufferCurve.js';
+import { chooseCurve, growth, limitFall, mergeStretches, rungSafe } from './bufferCurve.js';
 import { champagneBase, champagneCeiling } from './champagne.js';
 import { createLinkWindow } from './linkWindow.js';
 import { createFloorHold } from './floorHold.js';
@@ -276,6 +276,7 @@ export function startHlsJs({
               film,
               w,
               d,
+              inStretch: inKnownStretch(),
             });
           }
         },
@@ -366,6 +367,10 @@ export function startHlsJs({
     [...finishing].some((front) => front.fetching() !== null || front.boundaryFetching() !== null);
   let stretchList = null; // the last bankStretches: the merged-stretch list, null when lapsed or unknown
   let answer = null; // the last usable `chooseCurve` answer (an unusable step keeps it)
+  // The Auto cap as limited to one rung at a fall (bufferCurve.js `limitFall`): a rung id, null for none (the top),
+  // undefined while none is held (the start, a closed episode, a seek). `answer.ceiling` stays the curve's own.
+  let heldCap;
+  let lastFallAt = null; // when the cap last fell (clock ms): the next fall waits FALL_DWELL_S
   let lastCurveAt = null; // when the curve was last worked out (clock ms)
   let quietSteps = 0; // usable steps in a row that did not need the bank
   let lastRiseAt = null; // when the front's rung last rose (clock ms)
@@ -763,6 +768,8 @@ export function startHlsJs({
     bankStep();
   };
   const onSeeking = () => {
+    heldCap = undefined; // a seek starts the cap afresh: the curve's ceiling applies as it is
+    lastFallAt = null;
     rememberPlayhead();
     undoRebank();
     bankSeek();
@@ -1140,7 +1147,14 @@ export function startHlsJs({
       else merged.push({ ...k });
     }
     gearMemory.known = merged;
-    supply.setKnownStretches(merged);
+    if (gear) supply.setKnownStretches(merged);
+  };
+
+  // Whether the clock is in a known stretch or its STRETCH_AFTER_S tail, by the playback's memory of them (it holds a
+  // begun stretch through a lapse of the list): the link window leaves such fetches out of its long figure.
+  const inKnownStretch = () => {
+    const at = clock();
+    return gearMemory.known.some((k) => k.startMs <= at && at <= k.endMs + STRETCH_AFTER_S * 1000);
   };
 
   // The look-ahead's record of one stretch list: whether a stretch has begun (the record keeps that across engines) and
@@ -1173,6 +1187,8 @@ export function startHlsJs({
     // Stryker disable next-line BooleanLiteral: read only in the on phase, which turnOn enters after setting it false
     offDecided = false;
     answer = null;
+    heldCap = undefined;
+    lastFallAt = null;
     lastLink = null;
     quietSteps = 0;
     lastCurveAt = null;
@@ -1217,7 +1233,7 @@ export function startHlsJs({
       reconnectMs,
       onThroughput: (kbps) => handlers.onThroughput(kbps),
       onFetched: (entry) => {
-        linkWindow.add(entry);
+        linkWindow.add({ ...entry, inStretch: inKnownStretch() });
         // Under the gear the mix counts the film of the active bank's own front: not a sealed one finishing a fetch
         // (`closeEpisode`, `promptRelease`), whose landing a new bank must not take as its own.
         if (bank !== null && driver && episode?.front === front) {
@@ -1290,6 +1306,8 @@ export function startHlsJs({
     episode.front = next.front;
     episode.seal = next.seal;
     phase = 'armed';
+    heldCap = undefined; // re-armed: no cap is held, so the curve's next ceiling applies as it is
+    lastFallAt = null;
     next.front.arm();
     return next.front;
   };
@@ -1374,7 +1392,22 @@ export function startHlsJs({
     quietSteps = result.needed ? 0 : gear ? QUIET_STEPS : quietSteps + 1;
     if (gear) return; // the gear's rung is the front's; no ceiling caps Auto
     // The ceiling caps Auto from this step on (a fall is obeyed now, a lift starts the gate again).
-    const index = result.ceiling === null ? -1 : bankLevelOfRung(result.ceiling);
+    // One rung at a time (dip-plan.md, the amendment to 2b), on the Auto cap only: `answer.ceiling`, which the bank's
+    // front follows, stays the curve's own. While the bank is on the cap is not in play (the release starts the gate).
+    const limited = limitFall({
+      previous: heldCap,
+      next: result.ceiling,
+      rungs: curveRungs(),
+      lastFallAt,
+      nowMs: clock(),
+      filmAhead: filmAheadNow(),
+      requiredS: result.curve[0]?.r ?? 0,
+      stretchInS: mergeStretches(stretchList)[0]?.start ?? null,
+    });
+    const cap = limited.ceiling;
+    lastFallAt = limited.fellAt;
+    heldCap = cap;
+    const index = cap === null ? -1 : bankLevelOfRung(cap);
     setCurveCeiling(index < 0 ? null : index);
   };
 
@@ -1669,7 +1702,7 @@ export function startHlsJs({
     bankStretches(list) {
       if (!destroyed && store !== null) recordStretches(list);
       stretchList = list;
-      if (gear) noteKnownStretches(list);
+      noteKnownStretches(list);
       bankStep();
     },
     /**
