@@ -1,0 +1,292 @@
+# A second viewer, reached from the internet
+
+The owner, 2026-12-09: a second person, a friend who lives a long way away, should be able to watch the library. They
+should not have to install anything (no Tailscale app), and they sign in on CineFilm's own sign-in card, in the app's
+look. Their sign-in lasts seven days, and only one sign-in of theirs is live at a time, so the account cannot be shared.
+
+**In one line:** add named users with roles (the owner, and viewers who cannot reach Admin or anything private), give
+each user their own progress and playback choices, harden the sign-in, and publish the app to viewers only through
+Tailscale Funnel, with the app treating every request as public unless it carries a secret that only the tailnet's
+Caddy site adds.
+
+## Decisions (owner, 2026-12-09)
+
+1. **The CineFilm sign-in card is the only gate** (option A). No Cloudflare Access or other gate in front of it.
+2. **No Cloudflare in the path.** Cloudflare's free-plan terms (Service-Specific Terms, Application Services, "Content
+   Delivery Network") require paid services to serve video; a tunnel's traffic goes through the same edge. The DNS
+   records stay grey cloud.
+3. **The way in is Tailscale Funnel** (not a router port forward): no router change, the home address stays private,
+   one command turns it off. Its URL is the host's `….ts.net` name on port 10000, not the custom domain. The name stays
+   the same unless the host or the tailnet is renamed.
+4. **A viewer's sign-in expires seven days after it was made**, however much it is used; then they sign in again.
+5. **One live sign-in per viewer.** Signing in again ends the viewer's older sign-in (its next request gets 401 and the
+   sign-in card), so a shared password keeps throwing the other person out. A new sign-in is never refused because an
+   old one exists: a lost or wiped phone would otherwise lock the friend out for up to seven days. The owner's own
+   sign-ins keep today's rules (30 days idle, any number of devices).
+6. **Every extra in "Small extras" is kept** (owner: "keep all the extras").
+
+## Step 0: checks before any code (owner, about 20 minutes)
+
+Nothing of CineFilm's is published. The planner supplies a small loopback-only echo server that prints every request's
+headers (for 0.2), and the probes in 0.2 are `curl` from a computer off the tailnet and off the home Wi-Fi (a phone
+cannot set headers). First, in the Tailscale admin console: HTTPS certificates and MagicDNS on (they are), and the
+`funnel` node attribute granted to dockermacmini in the tailnet policy. Then on dockermacmini, serve one throwaway
+file (200 MB of random bytes in an empty folder, `python3 -m http.server --bind 127.0.0.1 <port>`), publish it with
+`tailscale funnel --bg --https=10000 http://127.0.0.1:<port>`, and from a phone **off the tailnet and off the home
+Wi-Fi** (0.1), then with the echo server in its place (0.2):
+
+- **0.1 Speed.** Download the file and time it. The bar: at least 4 Mbit/s sustained (the 720p rung with room to
+  spare). Below 2 Mbit/s, Funnel is not good enough and the owner chooses again (port forward). Also note the home
+  broadband's upload figure.
+- **0.2 Headers.** Record what the local server sees: the client address, every `Tailscale-*` and `X-Forwarded-*`
+  header, whether a client-sent `X-Forwarded-For` is kept, appended to or replaced, and the `Host` the local server
+  receives when the client sends `-H 'Host: localhost'` through Funnel. Until this is known, any client address the
+  app shows is labelled unverified.
+- **0.3 Off again.** `tailscale funnel --https=10000 off`; `tailscale funnel status` shows nothing.
+
+The planner writes the results into this file before U1a-0 starts.
+
+## Where the request came from (fails closed)
+
+- The tailnet Caddy site (`{$CINEFILM_DOMAIN}` only, bound to the tailnet addresses) adds `X-CineFilm-Trusted:
+  <secret>`, replacing any incoming copy. The secret is a new value in the server's `.env`
+  (`CINEFILM_INGRESS_SECRET`: 32 or more characters of `[A-Za-z0-9]`), passed by name to the proxy and the app in
+  `deploy/docker-compose.yml` (`${CINEFILM_INGRESS_SECRET:?…}`, like the other proxy keys), checked by
+  `scripts/deploy.sh`'s pre-pull guard (exit 4) and by the proxy's `entrypoint.sh` for charset and length as the
+  Cloudflare token is, and never printed (Caddy substitutes `{$VAR}` before parsing, so a stray character would be
+  Caddyfile syntax). The prod profile refuses to start without it or below 32 characters. The app compares it in
+  constant time (`MessageDigest.isEqual`). Every site's access-log filter deletes the header.
+- **A request without the right secret is public.** A Funnel mistake (the wrong port, or funnelling `8090` straight
+  to the app) then publishes only what a viewer may reach. To keep that true for the rest of the app: `/actuator/info`
+  (full commit, `management.info.git.mode=full`) is refused on public requests (`post-deploy-smoke.sh` sends the
+  header); `/actuator/health` stays open (the container's health check calls it without the header, and it shows no
+  details). The tailnet site matches only the custom domain (a `caddy-config` test), so Funnel, which arrives with the
+  `….ts.net` name, never gets the secret; if step 0.2 finds a Funnel marker header, the tailnet site also refuses
+  requests that carry it.
+- **The `tailscale serve` fallback on 8443 is retired in U1a-0**, the PR that makes the app fail closed (it reaches
+  the app without Caddy, so from then on it is public to the app), and the owner runs `sudo tailscale serve
+  --https=8443 off` once it is deployed. **In its place, a recovery way in that publishes nothing:** a third Caddy
+  site, plain HTTP on `127.0.0.1:<recovery port>` (far from the public site's port), that adds the secret and needs no
+  certificate. It answers only when `Host` is `localhost` or `127.0.0.1` (any port) **and** the request carries no
+  `X-Forwarded-For`, `X-Forwarded-Proto`, `Forwarded` or `Tailscale-*` header (Funnel's proxy adds forwarding headers;
+  a browser through `ssh -L` sends none), else 403, whatever step 0.2 finds, so an HTTP Funnel command that names its
+  port by mistake publishes nothing trusted (a TCP-mode Funnel would pass the client's headers through untouched,
+  which is one more reason `operations.md` says never to serve or funnel it) (step 0.2 must show Funnel adds at least
+  one of those headers; if it adds none, the recovery site is dropped and the owner relies on ssh alone); a
+  `caddy-config` test covers each case. It works when DNS fails or the Cloudflare token is revoked or expired, but not
+  when Caddy itself is down (a malformed token or a failed tailnet bind stops the whole container): then the owner
+  fixes it over ssh from the logs, as today, with no browser way in meanwhile (accepted). Nothing serves or funnels
+  it; the owner reaches it only through `ssh -L <local port>:127.0.0.1:<recovery port> dockermacmini` and a browser on
+  `http://localhost:<local port>` (`operations.md` "When the domain fails", replacing the `:8443` lines at :20 and
+  :491). The runbooks that sign in as the owner with curl on `http://127.0.0.1:8090` (credits dataset start and stop,
+  auto-candidates) use the recovery port. A `caddy-config` test proves it binds only `127.0.0.1`, and `operations.md`
+  says never to serve or funnel it.
+- **On a public request:** a sign-in with a blank name or the owner's name is refused before any password is checked,
+  with the same 401 body and the same timing as an unknown name (a dummy bcrypt), and it counts in the backoff; an
+  existing owner session (a replayed cookie, the train viewer's kept profile) gets 401 on every route; a viewer gets
+  the viewer allowlist.
+- **Dev and tests.** The dev profile binds `server.address=127.0.0.1` and treats loopback requests without the header
+  as trusted, judged by the socket peer (not `X-Forwarded-For`, which `forward-headers-strategy=native` believes from
+  any private address); the exception is off whenever `prod` is active. Tests: one test meta-annotation carries
+  `@TestPropertySource` with a test secret and an `@Import` of a test configuration whose `MockMvcBuilderCustomizer`
+  adds the header to every MockMvc request; U1a-0 applies it to every class that builds MockMvc (`grep -l
+  'WebMvcTest\|AutoConfigureMockMvc'`): the 33 `@WebMvcTest` slices (none uses `@ActiveProfiles`, five do not import
+  `SecurityConfig`), `ApiTestBase`, `IntegrationTestBase` (whose eight tests run only in CI, so a local green proves
+  nothing for them), `AuthApiTest`, `RouteSecurityDriftTest`, `ActuatorTest`, `SpaFallbackTest` and `DevSeedTest`. The
+  real-port tests (`SessionCookieTest`, `BrowseCachingTest`, `CompressionTest`) add the header to each request they
+  send. Public-mode tests send a wrong value (a default header cannot be removed per request) or build their own
+  MockMvc.
+
+## Data model (migration numbers fixed here; a later merge renumbers if the order changes)
+
+The drift check's branches also add a V42; whichever merges second takes the next free number.
+
+Every migration here is **expand-only** (`dev-and-testing.md`, "Migrations"): the previous image must still start and
+work if a release is rolled back. Old tables and columns stay until U7, a contract PR in a later release.
+
+- **V42 (U1a-1) `app_user`**: `id`, `name` (unique, case-insensitive, 1–40 characters), `role` (`OWNER` or `VIEWER`),
+  `password_hash` (bcrypt via Spring's `DelegatingPasswordEncoder`; null for the owner), `access_until` (nullable),
+  `disabled`, `created_at`. The migration inserts the owner as id 1, name `owner`, then
+  restarts the identity (`ALTER TABLE app_user ALTER COLUMN id RESTART WITH 2`: PostgreSQL does not advance it for an
+  explicit id, so the first viewer would collide); an `IntegrationTestBase` test creates a viewer after the
+  migrations, so CI proves it on PostgreSQL. The owner's password stays
+  `CINEFILM_PASSWORD` (`PasswordChecker`): the owner never goes through the encoder, and a null or blank password is
+  refused before any check.
+- **V43 (U2a-1) `user_playback_state`**: a new table with `user_id` (references `app_user`, `ON DELETE CASCADE`) and
+  primary key (`user_id`, `edition_id`); `playback_state`'s rows copied as user 1. The code moves to the new table;
+  `playback_state` is left as it is (a rolled-back image reads it, missing only what was played since), and its
+  foreign key to `edition` stays as it is (unnamed, and named differently by H2 and PostgreSQL, so it cannot be
+  re-made portably): until U7 drops the table, the new code keeps deleting `playback_state` rows by edition (a native
+  query, as the entity has moved) before deleting editions (`EditionJoin`, `EditionArranger`), as today (test: join
+  and arrange an edition that has a pre-V43 row). **Both new tables cascade from the library too**
+  (`user_playback_state.edition_id` → `edition`, `user_film_choice.film_id` → `film`, `ON DELETE CASCADE`): a
+  rolled-back image knows nothing of them and deletes editions and films after clearing only the old tables.
+- **V44 (U2a-2) `film_preference` split**: its shared part stays (`default_edition_id`, `default_edition_chosen`,
+  written by the scan and Admin only); the per-user part moves to a new `user_film_choice` (`user_id` with `ON DELETE
+  CASCADE`, `film_id`, `last_edition_id`, `quality`, `audio_stream_id`, `subtitle`), copied as user 1; the old columns
+  stay (U7 drops them), unused by the new code. A viewer's `PUT /api/films/{id}/preferences` never touches the shared
+  default (today `PreferencesService.update` sets it when null).
+- **V45 (U3) `playback_health.user_id`** (not null with `DEFAULT 1`, so the previous image's inserts still work;
+  `ON DELETE CASCADE`). Journeys link only the
+  owner's records.
+- **V46 (U5a) `sign_in_event`**: `user_id` (nullable for unknown names, `ON DELETE CASCADE`), time, outcome, client
+  address (unverified until step 0.2), user agent; kept 90 days. Deleting a viewer removes all their rows by cascade.
+- `server_setting`, the library, subtitles, credits and everything in Admin stay shared, as they are.
+
+## Behaviour
+
+- **Sign-in.** The card asks for name and password. A blank name means the owner (tailnet only). `GET /api/session`
+  also answers `name` and `role`. The replay stand-in's `/api/session` gains both, and the train viewer's `readAnswer`
+  (`scripts/replay/viewer.mjs`, which today accepts only `{authenticated}`) accepts the extra keys while still
+  requiring a boolean `authenticated` (U1a-1, with its tests and the Shell suite). Viewers are created in Admin: the
+  server makes the password (five random words from a fixed word list, about 60 bits), shows it once, stores only its
+  hash; the owner sends it to the friend. "Reset password" makes a new one and ends the viewer's sign-in.
+- **The principal.** A sign-in stores the user id and sign-in time in the session's authentication (a small principal
+  record, not a bare name). Tests build it through one shared test helper; the 33 `@WebMvcTest` slices get
+  `SecurityConfig`'s new collaborators from one shared test `@Import`; the ~280 `user("owner")` post-processors move to
+  the helper.
+- **Every request re-checks the user** (one filter, U1b): the sign-in is under seven days old, the user exists, is not
+  disabled, is before `access_until`, and still has the session's role; otherwise the session is ended and the request
+  gets 401. A short cache (seconds) is fine. A viewer session's `maxInactiveInterval` is set to the time left. The
+  cookie keeps today's `Max-Age`; a stale cookie just gets 401.
+- **One live sign-in.** A registry of live sessions by user, kept current through `changeSessionId` and session
+  destruction (an `HttpSessionIdListener` and `HttpSessionListener`). A viewer's new sign-in invalidates their older
+  session. Sessions stay in memory, as today. MockMvc's sessions fire no listeners, so the registry is proved in a
+  `RANDOM_PORT` test like `SessionCookieTest`.
+- **Wrong passwords.** In memory, in a bounded map (at most 1,000 names, least recently used dropped, entries expire
+  after an hour). Per name: after 5 failures each further try waits twice as long (1 s, 2 s, 4 s …, capped at 1
+  minute) and is refused with 429 before any hashing while it waits; a correct password after the wait clears the
+  count. Globally: the cap applies only to unknown names, and at most 4 bcrypt checks run at once (the rest get 429).
+  Unknown names get the same answer and timing. A restart clears the counts. **Accepted risk:** someone who knows the
+  friend's name can hold it at the one-minute wait by trying once a minute, so the friend may wait up to a minute. If
+  step 0.2 shows a client address that cannot be forged, the count becomes per name and address.
+- **What a viewer may call (deny by default).** An allowlist in `SecurityConfig`, built into the existing
+  `RouteSecurityDriftTest` so every mapped endpoint must be owner-only or on it. It includes `GET` on the catalogue
+  (films, people, collections, search, `search-index`, home, artwork, stills, subtitle files), `GET
+  /api/editions/{id}/stream` (direct play) and `/still`, their own playback writes (`/api/editions/{id}/progress`,
+  `/watched`, `/continue-watching`, `/playback-state`, `/api/films/{id}/preferences`), HLS sessions (create, playlist,
+  segments, `DELETE /api/sessions/{id}`), `PUT /api/playback-health/{id}`, and `/api/session` (all three methods). The
+  planner lists the exact patterns from the controllers in U1a-1's brief. **Owner-only though outside `/api/admin`:**
+  `GET /api/journeys/link-map` (the owner's tracks; the player's `loadLinkMap` already turns a 403 into none), and
+  every read of playback records, journeys and train files.
+- **Per-user caches** (U2b). `SearchIndexCache` memoises one index whose entries carry `left` and `at` (progress); it
+  becomes per user (or a shared index plus a per-user overlay), every invalidation clears all users, and a two-user
+  API test proves neither sees the other's progress. U2b checks every other memo for per-user data the same way.
+- **Library changes act on every user** (U2a-1, U2a-2, U2c). The scan and Edit editions clear or remap last edition,
+  audio and subtitle (`LibraryGrouping`, `LibraryIngest`, `EditionJoin`) and fold, split and clamp states
+  (`EditionJoin`, `EditionArranger`): these act on all users' rows, not the owner's.
+- **Sessions and the GPU** (U3). `SessionSpec` carries the user. Starting a session ends only the same user's sessions
+  of that edition (today every session of the edition), and the `remembered` list follows the same rule. A viewer has
+  at most one live session. `MAX_SESSIONS` (3) stays, but a viewer's session never evicts the owner's: when only owner
+  sessions could go, the viewer gets 503 (the player's existing "unavailable" path). These rules hold in all three
+  places a session is made or pushed out: `create`, the rebuild of a quiet session (which also checks the caller owns
+  it), and `evictIdle`. Playlist, segment and end requests check the session is the caller's. Each path has a test.
+- **Playback records** (U3). `PUT /api/playback-health/{playbackId}` refuses an id whose existing row belongs to
+  another user (404).
+- **Front end** (U4). The card gets the name field; a 401 anywhere shows the card (today's `useSignInRecovery` path);
+  the 429 copy is "Too many tries. Wait a moment and try again." By role, a viewer does not see Admin or the parts of
+  other screens that call it (`useSubtitleWrong` in the player; `EditEditions`, `FixMatchPanel` and `SubtitlePicker` on
+  the film page; U4's brief lists them all from a grep for `/api/admin` callers). A missing `role` counts as a viewer.
+  `frontend/src/api` and `frontend/src/state` stay free of JSX. A change to `resources.js` also runs the Shell suite
+  (`scripts/test/replay/guard.test.mjs`).
+
+## Small extras that limit the risk (owner: keep all)
+
+- **See every sign-in.** Admin's People page lists each viewer's sign-ins and refused tries from `sign_in_event`. A
+  burst of refused tries, or a lockout, adds an Admin to-do (`AdminTodoRules`). (U5a, U5b)
+- **An end date.** A viewer's "access until" date; past it every request of theirs gets 401. (column U1a-1, check U1b,
+  field U5a and U5b)
+- **One-click stop.** People has "Sign out and disable"; `operations.md` gives the one command that takes the whole
+  public way in down. (U5a, U5b, U6)
+- **Nothing private reaches a viewer.** The allowlist keeps out Admin, playback records, journeys, train files, the
+  link map and modem samples; a viewer's own records are write-only. (U1a-1)
+- **Not listed by search engines.** The public site answers `X-Robots-Tag: noindex` and a `robots.txt` that disallows
+  everything, plus `Strict-Transport-Security`. This does not hide the host: its certificate is in the public
+  Certificate Transparency logs, so scanners will find it, which is why the sign-in is hardened. (U6)
+- **No password in the open.** The viewer's password is shown once in Admin and never logged; the sign-in body is kept
+  out of every log (test in U1a-1).
+
+Later if wanted, not cheap: passkeys in place of the password; a country block (needs a GeoIP database and a verified
+client address).
+
+## The public Caddy site (U6)
+
+A second site in the same Caddy container, bound to `127.0.0.1` on a new port, plain HTTP (Funnel ends TLS):
+`trusted_proxies 127.0.0.1/32`; deletes any incoming `X-CineFilm-Trusted`; sets `X-Forwarded-Proto: https` so the
+cookie stays `Secure`; forwards everything except `/actuator*` (404), so the front end's own routes (`/films/12`,
+`/library` …, served by `SpaFallbackConfig`) still load; the same access-log filter as the tailnet site; the noindex
+and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --https=10000 http://127.0.0.1:<port>`.
+`operations.md` says never to point Funnel at anything else.
+
+## Rules rewritten, each in the PR that changes the behaviour
+
+- **U1a-0:** `SECURITY.md` rule 6 and its header lose the 8443 fallback and gain the trusted secret.
+- **U1a-1:** `SECURITY.md` threat model ("single-user") and rule 1 (one password → the owner's password plus viewer
+  accounts with hashed generated passwords, the allowlist, the backoff); `CLAUDE.md`'s "Single user, one password"
+  invariant.
+- **U5a:** rule 5 gains one exception: a viewer's generated password is shown once to the owner in Admin.
+- **U6:** rule 6 (tailnet only → the app is published to the internet only through Funnel to the loopback public
+  Caddy site; no Cloudflare proxying or tunnel, no port forward, no listener on `0.0.0.0` or the LAN). Nothing is
+  published until U6 is merged and released and the owner runs the command.
+
+## PRs (each 1,500 changed lines or fewer; the order is the build order)
+
+- **U1a-0 trusted ingress (backend + deploy + docs).** The secret end to end (compose, `deploy.sh`, `entrypoint.sh`,
+  the tailnet site, log filters, `caddy-config` tests), the recovery site and its tests, the app's public/trusted
+  filter and prod start-up check, the `/actuator/info` refusal and the smoke test's header, the dev and test profile
+  rules with the MockMvc customizer, the 8443 retirement and the runbooks. No users yet: a public request simply
+  cannot sign in.
+- **U1a-1 users, sign-in, allowlist (backend, V42).** `app_user`, the owner row, name + password sign-in, the principal
+  record with the shared test helper and `@Import`, `name`/`role` in `/api/session`, the viewer role, the allowlist in
+  `RouteSecurityDriftTest`, the public-request rules for the owner, the null-password refusal, its rule rewrites.
+- **U1b the sign-in's limits (backend).** The per-request user check, one live sign-in with its listeners and its
+  `RANDOM_PORT` test, the backoff and the bcrypt cap.
+- **U2a-1 `playback_state` per user, owner only (backend, V43).** The migration, the new entity on
+  `user_playback_state` with its composite key (`@IdClass`), every
+  caller moved to the owner (`EditionArranger`, `EditionJoin`, `PlexFilmWriter`, `LibraryLoader`, `PlaybackService`,
+  `DevSeed`, the repository's JPQL); bulk library operations over all users. Behaviour unchanged.
+- **U2a-2 the `film_preference` split (backend, V44).** `user_film_choice`, `PreferencesService` (never the default for
+  a viewer), the clears and remaps in `LibraryGrouping`, `LibraryIngest` and `EditionJoin` over all users, `FixMatch`
+  reading the shared default.
+- **U2b readers choose (backend).** The signed-in user for `PlaybackService`, `PreferencesService`, `FilmMapper`,
+  `FilmView`, `BrowseRules`, `LibraryLoader`, home rows and the search index (per user); any user for
+  `credits/PlaybackGuard`, `CreditsApplier` and `CreditsDetectionService.findInProgressEditionIds`; each says why in
+  its Javadoc; the other memos checked.
+- **U2c library folds per user (backend).** `EditionJoin`/`EditionArranger` fold, split and clamp each user's states
+  separately, with two-user tests.
+- **U3 records and sessions (backend, V45).** `playback_health.user_id` and the other-user refusal, journeys and
+  Admin's playback charts the owner's only, the session rules in all three paths.
+- **U4 the card and the viewer's app (frontend).** Built beside the U2s (different files).
+- **U5a People, backend (V46).** Create (password shown once), reset, sign out and disable, delete, access until,
+  `sign_in_event` and its list, the to-do.
+- **U5b People, frontend.** The People page in Admin.
+- **U6 the way in (deploy + docs).** The public site, rule 6, `operations.md` (the Funnel command, how to turn it off,
+  how to add the friend). After the release the owner runs the Funnel command; the planner checks from outside: the
+  card shows, the owner's sign-in is refused there, an owner cookie gets 401, `/api/admin/summary` and
+  `/actuator/info` are closed, a deep link loads, a viewer can play a film.
+- **U7 contract (backend).** Drop `playback_state` and `film_preference`'s per-user columns, once no running image
+  reads them: built after U6, and released at least one release after the one that carried U2a-2.
+
+Order: U1a-0, U1a-1, U1b in turn. U2a-1 after U1a-1; U2a-2 after U2a-1; then U2b and U2c. U3 after U2a-1. U4 beside
+the U2s. **U5a and U5b only after U2b, U2c, U3 and U4**, so no viewer can exist before their data is their own. U6
+after everything; U7 in a later release. Thirteen PRs. The two most likely to grow past 1,500 lines are U1a-1 (the
+test helper move) and U2a-1 (36 test files touch the entity): their builders stop at 1,200 and the planner splits again.
+
+**Rollout.** Before the release carrying U1a-0 reaches the server, the owner adds `CINEFILM_INGRESS_SECRET` to
+`~/cinefilm/.env` (the planner gives the one-line command that makes it, before tagging), and once it is deployed
+runs `sudo tailscale serve --https=8443 off`.
+
+## Not in this plan
+
+- More than a handful of viewers, self sign-up, email, password changes by the viewer.
+- Per-viewer libraries (the friend sees every film).
+- Watching together (synced playback).
+- The Apple TV app's sign-in.
+
+## Risks
+
+- **Funnel's bandwidth.** Tailscale documents no figure. Step 0.1 measures it; if viewings stall later, the fallback is
+  the port forward (a new decision, and a new rule 6).
+- **Two encodes at once.** The server has not run two films' encodes together on the GPU in production. U3's builder
+  checks it on the dev profile; the owner watches the first evening both are watching.
+- **The owner's home upload** is shared between the friend and the owner away from home; the player adapts.
