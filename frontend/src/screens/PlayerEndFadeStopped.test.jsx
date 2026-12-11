@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { END_FADE_MS } from '../player/endFade.js';
+import { LEAVE_REPORT_CAP_MS } from './Player.jsx';
 import { measureThroughput } from '../player/probe.js';
 import { FakeHls } from '../test/fakeHls.js';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
@@ -18,6 +20,7 @@ beforeEach(() => {
   resetThroughputState();
 });
 afterEach(() => {
+  vi.useRealTimers();
   delete window.MediaSource;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -52,5 +55,36 @@ describe('the film ending after Admin stopped the playback', () => {
     await waitFor(() =>
       expect(screen.getByTestId('location')).toHaveTextContent('/films/1/play?edition=11'),
     );
+  });
+
+  it('stops a fade already under way: no page, no overlay, the stopped card stays', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    installFetch((method, url) =>
+      method === 'POST' && url === '/api/editions/11/sessions'
+        ? respond(fixtures.session, 201)
+        : null,
+    );
+    renderApp('/films/1/play?edition=11', { showLocation: true });
+    const video = await screen.findByTestId('player-video');
+    await vi.waitFor(() => expect(FakeHls.instances).toHaveLength(1));
+    await act(async () => fireEvent.loadedMetadata(video));
+    await act(async () => fireEvent.timeUpdate(video));
+    video.currentTime = 9900;
+    await act(async () => fireEvent.timeUpdate(video));
+    const dialog = await screen.findByRole('dialog', { name: 'Heat' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Keep watching the credits' }),
+    );
+    await act(async () => fireEvent.ended(video));
+    expect(screen.getByTestId('player-fadeout')).toBeInTheDocument();
+
+    await act(async () =>
+      FakeHls.last.error({ fatal: true, type: 'networkError', response: { code: 410 } }),
+    );
+    await vi.advanceTimersByTimeAsync(END_FADE_MS + LEAVE_REPORT_CAP_MS + 100);
+
+    expect(screen.queryByTestId('player-fadeout')).not.toBeInTheDocument();
+    expect(screen.getByText('Playback was stopped from Admin.')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/films/1/play?edition=11');
   });
 });
