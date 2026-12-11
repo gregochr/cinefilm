@@ -551,8 +551,8 @@ export function startHlsJs({
       inStretch: inKnownStretch(),
       longGrowth: (level) => {
         const long = currentLongLink();
-        const l = hls.levels[level];
-        return long === null || !l ? null : growth(long, { rate: l.bitrate / 1000 });
+        // `rebankDecision` refuses a level that is not there before it asks.
+        return long === null ? null : growth(long, { rate: hls.levels[level].bitrate / 1000 });
       },
       // A level with a tier starts only when that tier is engaged; one with none has no such condition.
       tierEngaged: (level) => (level === hold480Level ? ok480 : level === holdLevel ? ok360 : true),

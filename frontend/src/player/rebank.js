@@ -104,7 +104,7 @@ export function rebankDecision({
     // playhead (inside one the figure is the stretch's own).
     if (inStretch || !(kbps >= REBANK_HEADROOM_LONG * peakKbps)) return null;
     const g = longGrowth?.(t);
-    if (typeof g !== 'number' || !(g >= REBANK_LONG_GROWTH)) return null;
+    if (!(g >= REBANK_LONG_GROWTH)) return null;
   }
   return { level: t, from };
 }

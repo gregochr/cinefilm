@@ -271,7 +271,7 @@ describe('re-banking one rung up', () => {
 
   describe('2 x headroom when the long figure agrees', () => {
     // 2.5 x the next rung's 1,000 kbit/s peak; the long figure at that rung fetches in `d` s per 10 s of film.
-    const world25 = ({ d, stretch = null }) => {
+    const world25 = ({ d, stretch = null, samples = 8 }) => {
       const env = world(plain);
       if (stretch) env.engine.bankStretches([stretch]);
       env.hls.manifest(env.hls.levels, 0);
@@ -281,7 +281,8 @@ describe('re-banking one rung up', () => {
       env.hls.fragLoaded(stats(2500));
       bank(env, 0);
       env.setAhead(480);
-      for (let i = 0; i < 8; i += 1) windows[0].add({ rung: 'b', rate: 1000, film: 10, w: 0, d });
+      for (let i = 0; i < samples; i += 1)
+        windows[0].add({ rung: 'b', rate: 1000, film: 10, w: 0, d });
       env.hls.fetchLevel(1);
       return env;
     };
@@ -294,6 +295,12 @@ describe('re-banking one rung up', () => {
 
     it('does not start when the long figure is slower than that', () => {
       const env = world25({ d: 5.5 }); // growth 0.82
+      env.tick();
+      expect(env.flushes).toHaveLength(0);
+    });
+
+    it('does not start with no long figure, though the headroom is 2.5 x', () => {
+      const env = world25({ d: 4, samples: 0 });
       env.tick();
       expect(env.flushes).toHaveLength(0);
     });
@@ -692,6 +699,22 @@ describe('re-banking one rung up', () => {
       expect(env.hls.autoLevelCapping).toBe(0);
     });
 
+    it('starts the cool-down when the ceiling falls below the re-bank’s rung', () => {
+      const env = armedReady(noHold);
+      env.tick(); // the re-bank to 480p starts
+      curveStep(env, '240p'); // undone for cause
+      const undoneAt = env.now();
+      curveStep(env, null); // the ceiling is lifted
+      recover(env);
+      env.hls.fetchLevel(1);
+      env.advance(130_000);
+      env.tick();
+      expect(env.flushes).toHaveLength(1); // the quiet time is over, the cool-down is not
+      env.advance(undoneAt + 600_000 - env.now());
+      env.tick();
+      expect(env.flushes).toHaveLength(2);
+    });
+
     it('starts no cool-down for a ceiling that falls after the re-bank is done: the next re-bank may start', () => {
       const env = armedReady(noHold);
       env.tick(); // the re-bank to 480p starts
@@ -1030,7 +1053,7 @@ describe('undoing the re-bank', () => {
     });
   });
 
-  describe.each(Object.entries(causes))('%s, a cause', (name, undo) => {
+  describe.each(Object.entries(causes))('%s, a cause', (_name, undo) => {
     it('blocks another re-bank for 10 minutes', () => {
       const env = world(plain);
       ready(env, 0);
@@ -1045,15 +1068,16 @@ describe('undoing the re-bank', () => {
       env.tick();
       expect(env.flushes).toHaveLength(2);
     });
+  });
 
-    // A bank under 270 s is only read with a re-bank under way: there is no such case without one.
-    if (name === 'a bank under 270 s') return;
-    it('starts no cool-down when no re-bank is under way', () => {
+  // These happen with no re-bank under way too (the bank under 270 s is only read during one).
+  describe.each(['fragment trouble', 'a stall', 'a restart'])('%s, with no re-bank', (name) => {
+    it('starts no cool-down', () => {
       const env = world(plain);
       ready(env, 0, { stepped: false }); // hls.js still on the old rung: no re-bank starts
       env.tick();
       expect(env.flushes).toHaveLength(0);
-      undo(env);
+      causes[name](env);
       recover(env);
       env.hls.fetchLevel(1);
       env.advance(130_000); // past the 2 minute quiet, far short of 10 minutes
@@ -1163,13 +1187,16 @@ describe('the floor hold and the re-bank share one floor', () => {
   it('starts the cool-down when the hold lets go during a re-bank', () => {
     const env = holdAndRebank();
     env.tick();
-    env.hls.fragLoaded(stats(100));
-    for (let i = 0; i < 3; i += 1) env.hls.fragLoaded(stats(FAST));
-    env.setAhead(480);
-    env.advance(130_000);
+    env.hls.fragLoaded(stats(100)); // the hold lets go: the re-bank is undone for cause
+    const undoneAt = env.now();
+    recover(env);
     env.hls.fetchLevel(2);
+    env.advance(130_000);
     env.tick();
     expect(env.flushes).toHaveLength(1); // the quiet time is over, the cool-down is not
+    env.advance(undoneAt + 600_000 - env.now());
+    env.tick();
+    expect(env.flushes).toHaveLength(2);
   });
 
   it('raises the floor with no hold at all on a ladder with no 360p', () => {
@@ -1290,6 +1317,19 @@ describe('the film bank turning on', () => {
     env.tick();
     expect(env.flushes).toHaveLength(1);
     expect(env.handlers.onRebank.mock.calls).toEqual([['started']]);
+  });
+
+  it('undoes a re-bank under way and starts no cool-down', () => {
+    const env = world(plain);
+    ready(env, 0);
+    env.tick(); // a re-bank starts
+    env.engine.bankOn(onRung1);
+    env.engine.bankRelease(1);
+    recover(env);
+    env.hls.fetchLevel(1);
+    env.advance(130_000);
+    env.tick();
+    expect(env.flushes).toHaveLength(2);
   });
 
   it('starts no re-bank while it is on, though every condition of one holds', () => {
