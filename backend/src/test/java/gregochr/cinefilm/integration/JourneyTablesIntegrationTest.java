@@ -21,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
+import gregochr.cinefilm.health.PlaybackHealth;
 import gregochr.cinefilm.health.PlaybackHealthRepository;
 import gregochr.cinefilm.journey.DeviceRepository;
 import gregochr.cinefilm.journey.Journey;
@@ -207,6 +208,14 @@ class JourneyTablesIntegrationTest extends IntegrationTestBase {
         Long journeyId = storedJourney(1_000_000L, 1);
         inNewTransaction(() -> links.saveAndFlush(link(journeyId, recordId)));
         assertThat(health.linkedToJourney(recordId)).isTrue();
+        // A report made now is still playing; the delete waits until it has been quiet.
+        mvc.perform(MockMvcRequestBuilders.delete("/api/admin/playback-health/" + ID)
+                .with(user("owner").roles("OWNER")).header("X-CineFilm", "1"))
+            .andExpect(status().isConflict());
+        assertThat(health.findByPlaybackId(ID)).isPresent();
+        PlaybackHealth quiet = health.findByPlaybackId(ID).orElseThrow();
+        quiet.setUpdatedAt(NOW.minusSeconds(3_600));
+        health.saveAndFlush(quiet);
 
         mvc.perform(MockMvcRequestBuilders.delete("/api/admin/playback-health/" + ID)
                 .with(user("owner").roles("OWNER")).header("X-CineFilm", "1"))

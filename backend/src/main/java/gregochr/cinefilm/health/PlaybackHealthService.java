@@ -1,6 +1,7 @@
 package gregochr.cinefilm.health;
 
 import gregochr.cinefilm.config.BadRequestException;
+import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
@@ -148,7 +149,8 @@ public class PlaybackHealthService {
             ObjectNode report = readable(stored);
             if (report != null) {
                 report.remove("minutes");
-                rows.add(row(stored, report, viewingIds.get(stored.getPlaybackId()), null));
+                rows.add(row(stored, report, viewingIds.getOrDefault(stored.getPlaybackId(), stored.getPlaybackId()),
+                    null));
             }
         }
         return new PlaybackList(rows);
@@ -184,7 +186,8 @@ public class PlaybackHealthService {
             ObjectNode report = readable(stored);
             if (report != null) {
                 report.remove("minutes");
-                rows.add(row(stored, report, viewingIds.get(stored.getPlaybackId()), null));
+                rows.add(row(stored, report, viewingIds.getOrDefault(stored.getPlaybackId(), stored.getPlaybackId()),
+                    null));
             }
         }
         return new PlaybackPage(rows, found.getTotalElements());
@@ -361,12 +364,18 @@ public class PlaybackHealthService {
 
     /**
      * Deletes the record of one playback (one part of a viewing, not the whole viewing). Its link to a journey goes
-     * with it. A malformed id is a 400 {@code Invalid request}; an id with no record, a 404 {@code No such playback}.
+     * with it. A malformed id is a 400 {@code Invalid request}; an id with no record, a 404 {@code No such playback};
+     * a playback that reported within {@link #PLAYING_WINDOW} (the boundary included, as "playing now" counts it) is
+     * a 409 {@code Still playing}, because the player's next report would put the record back.
      */
     @Transactional
     public void delete(String playbackId) {
         if (playbackId == null || !PLAYBACK_ID.matcher(playbackId).matches()) {
             throw new BadRequestException("Invalid request");
+        }
+        PlaybackHealth stored = repository.findByPlaybackId(playbackId).orElseThrow(PlaybackHealthService::notFound);
+        if (!stored.getUpdatedAt().isBefore(clock.instant().minus(PLAYING_WINDOW))) {
+            throw new ConflictException("Still playing");
         }
         if (repository.deleteByPlaybackIdReturningCount(playbackId) == 0) {
             throw notFound();

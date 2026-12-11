@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
+import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.health.HealthDtos.ChartList;
 import gregochr.cinefilm.health.HealthDtos.ChartPart;
@@ -253,6 +254,15 @@ class PlaybackHealthControllerTest {
         mvc.perform(signedIn(delete("/api/admin/playback-health/{id}", "not-an-id")))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
+    }
+
+    @Test
+    void deleteOfAPlaybackStillPlayingIsA409WithTheServicesMessage() throws Exception {
+        doThrow(new ConflictException("Still playing")).when(health).delete(ID);
+
+        mvc.perform(signedIn(delete("/api/admin/playback-health/{id}", ID)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error").value("Still playing"));
     }
 
     @Test

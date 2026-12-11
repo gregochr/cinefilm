@@ -22,6 +22,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.config.BadRequestException;
+import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
@@ -679,8 +680,16 @@ class PlaybackHealthServiceTest {
 
     // delete
 
+    private static PlaybackHealth reportedAt(Instant updatedAt) {
+        PlaybackHealth row = stored(1, ID, compactExample());
+        row.setUpdatedAt(updatedAt);
+        return row;
+    }
+
     @Test
-    void deleteRemovesTheRecordOfThatPlaybackId() {
+    void deleteRemovesTheRecordOfThatPlaybackIdOnceItHasBeenQuietForTwoMinutesAndOneMillisecond() {
+        PlaybackHealth quiet = reportedAt(NOW.minusSeconds(120).minusMillis(1));
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(quiet));
         when(repository.deleteByPlaybackIdReturningCount(ID)).thenReturn(1);
 
         service.delete(ID);
@@ -689,12 +698,46 @@ class PlaybackHealthServiceTest {
     }
 
     @Test
-    void deleteOfAnIdWithNoRecordIsNotFound() {
-        when(repository.deleteByPlaybackIdReturningCount(OTHER_ID)).thenReturn(0);
+    void deleteOfAPlaybackThatReportedExactlyTwoMinutesAgoIsStillPlaying() {
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(reportedAt(NOW.minusSeconds(120))));
 
+        assertThatThrownBy(() -> service.delete(ID))
+            .isExactlyInstanceOf(ConflictException.class)
+            .hasMessage("Still playing");
+    }
+
+    @Test
+    void deleteOfAPlaybackThatReportedASecondAgoIsStillPlaying() {
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(reportedAt(NOW.minusSeconds(1))));
+
+        assertThatThrownBy(() -> service.delete(ID))
+            .isExactlyInstanceOf(ConflictException.class)
+            .hasMessage("Still playing");
+    }
+
+    @Test
+    void deleteOfAnIdWithNoRecordIsNotFound() {
         assertThatThrownBy(() -> service.delete(OTHER_ID))
             .isExactlyInstanceOf(NotFoundException.class)
             .hasMessage("No such playback");
+    }
+
+    @Test
+    void deleteOfARecordThatWentBeforeTheStatementRunIsNotFound() {
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(reportedAt(NOW.minusSeconds(600))));
+        when(repository.deleteByPlaybackIdReturningCount(ID)).thenReturn(0);
+
+        assertThatThrownBy(() -> service.delete(ID))
+            .isExactlyInstanceOf(NotFoundException.class)
+            .hasMessage("No such playback");
+    }
+
+    @Test
+    void aRowCreatedAfterTheJoinWasReadNamesItselfAsItsViewing() {
+        when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(stored(1, ID, compactExample())));
+        chartRows(List.of());
+
+        assertThat(service.recent().playbacks()).extracting(PlaybackRow::viewingId).containsExactly(ID);
     }
 
     @ParameterizedTest
