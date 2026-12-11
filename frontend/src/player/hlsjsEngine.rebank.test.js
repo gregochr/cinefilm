@@ -269,6 +269,45 @@ describe('re-banking one rung up', () => {
     expect(env.flushes).toHaveLength(0);
   });
 
+  describe('2 x headroom when the long figure agrees', () => {
+    // 2.5 x the next rung's 1,000 kbit/s peak; the long figure at that rung fetches in `d` s per 10 s of film.
+    const world25 = ({ d, stretch = null }) => {
+      const env = world(plain);
+      if (stretch) env.engine.bankStretches([stretch]);
+      env.hls.manifest(env.hls.levels, 0);
+      env.hls.fetchLevel(0);
+      for (let i = 0; i < 3; i += 1) env.hls.fragLoaded(stats(2500));
+      env.advance(HEALTHY_MS);
+      env.hls.fragLoaded(stats(2500));
+      bank(env, 0);
+      env.setAhead(480);
+      for (let i = 0; i < 8; i += 1) windows[0].add({ rung: 'b', rate: 1000, film: 10, w: 0, d });
+      env.hls.fetchLevel(1);
+      return env;
+    };
+
+    it('starts when the long figure carries the rung at 2 x real time or better', () => {
+      const env = world25({ d: 4 }); // growth 1.5
+      env.tick();
+      expect(env.flushes).toHaveLength(1);
+    });
+
+    it('does not start when the long figure is slower than that', () => {
+      const env = world25({ d: 5.5 }); // growth 0.82
+      env.tick();
+      expect(env.flushes).toHaveLength(0);
+    });
+
+    it('does not start inside a known stretch, though the long figure agrees', () => {
+      const env = world25({
+        d: 4,
+        stretch: { start: 0, end: 5000, need: 300, duration: 5000, begun: true },
+      });
+      env.tick();
+      expect(env.flushes).toHaveLength(0);
+    });
+  });
+
   describe('the fragments', () => {
     it('says no when a fragment past the start is above the level hls.js fetches', () => {
       const env = world(plain);
@@ -955,28 +994,31 @@ describe('the flush the re-bank asked for, as it finishes', () => {
 });
 
 describe('undoing the re-bank', () => {
-  // Each way out: the floor is off at once, and no re-bank starts for 10 minutes after.
-  const undoes = {
+  // Each way out for a cause: the floor is off at once, and no re-bank starts for 10 minutes after.
+  const causes = {
     'a bank under 270 s': (env) => {
       env.setAhead(269);
       env.tick();
     },
     'fragment trouble': (env) => trouble(env.hls),
-    'a seek': (env) => env.video.dispatchEvent(new Event('seeking')),
     'a stall': (env) => env.video.dispatchEvent(new Event('waiting')),
     'a restart': (env) => {
       env.hls.error({ fatal: true, type: 'networkError', details: 'levelLoadError' });
       env.advance(RECONNECT_MS);
       vi.advanceTimersByTime(RECONNECT_MS);
     },
+  };
+  // Each way out that is no fault of the link: the floor is off at once, and a re-bank may start after the quiet.
+  const noCauses = {
+    'a seek': (env) => env.video.dispatchEvent(new Event('seeking')),
     'a new network': (env) => {
       window.dispatchEvent(new Event('offline'));
-      env.tick(); // the undo and a fresh decision on the same tick: the cool-down wins
+      env.tick(); // the network is read on the next tick
     },
     destroy: (env) => env.engine.destroy(),
   };
 
-  describe.each(Object.entries(undoes))('%s', (name, undo) => {
+  describe.each(Object.entries({ ...causes, ...noCauses }))('%s', (name, undo) => {
     it('takes the floor off at once', () => {
       const env = world(plain);
       ready(env, 0);
@@ -986,8 +1028,9 @@ describe('undoing the re-bank', () => {
       expect(env.hls.config.minAutoBitrate).toBe(0);
       expect(env.flushes).toHaveLength(1);
     });
+  });
 
-    if (name === 'destroy') return;
+  describe.each(Object.entries(causes))('%s, a cause', (name, undo) => {
     it('blocks another re-bank for 10 minutes', () => {
       const env = world(plain);
       ready(env, 0);
@@ -1002,6 +1045,50 @@ describe('undoing the re-bank', () => {
       env.tick();
       expect(env.flushes).toHaveLength(2);
     });
+
+    // A bank under 270 s is only read with a re-bank under way: there is no such case without one.
+    if (name === 'a bank under 270 s') return;
+    it('starts no cool-down when no re-bank is under way', () => {
+      const env = world(plain);
+      ready(env, 0, { stepped: false }); // hls.js still on the old rung: no re-bank starts
+      env.tick();
+      expect(env.flushes).toHaveLength(0);
+      undo(env);
+      recover(env);
+      env.hls.fetchLevel(1);
+      env.advance(130_000); // past the 2 minute quiet, far short of 10 minutes
+      env.tick();
+      expect(env.flushes).toHaveLength(1);
+    });
+  });
+
+  describe.each(['a seek', 'a new network'])('%s, no cause', (name) => {
+    it('starts no cool-down: a re-bank may start after the 2 minute quiet', () => {
+      const env = world(plain);
+      ready(env, 0);
+      env.tick();
+      noCauses[name](env);
+      recover(env);
+      env.hls.fetchLevel(1);
+      env.advance(130_000);
+      env.tick();
+      expect(env.flushes).toHaveLength(2);
+    });
+  });
+
+  it('spaces a second attempt by the quiet time after a start, though the first was only cleared', () => {
+    const env = world(plain);
+    ready(env, 0);
+    env.tick(); // a re-bank starts
+    env.video.dispatchEvent(new Event('seeking')); // cleared, no cool-down
+    env.tick(); // every condition still holds: only the quiet time after the start refuses
+    expect(env.flushes).toHaveLength(1);
+    env.advance(119_000);
+    env.tick();
+    expect(env.flushes).toHaveLength(1);
+    env.advance(2_000);
+    env.tick();
+    expect(env.flushes).toHaveLength(2);
   });
 
   it('keeps the bank at 270 s: only a bank under 270 s is undone', () => {
@@ -1071,6 +1158,18 @@ describe('the floor hold and the re-bank share one floor', () => {
     env.hls.fragLoaded(stats(100)); // a slow fragment: the bank would not last 600 s at 360p
     expect(env.hls.config.minAutoBitrate).toBe(0);
     expect(env.flushes).toHaveLength(1);
+  });
+
+  it('starts the cool-down when the hold lets go during a re-bank', () => {
+    const env = holdAndRebank();
+    env.tick();
+    env.hls.fragLoaded(stats(100));
+    for (let i = 0; i < 3; i += 1) env.hls.fragLoaded(stats(FAST));
+    env.setAhead(480);
+    env.advance(130_000);
+    env.hls.fetchLevel(2);
+    env.tick();
+    expect(env.flushes).toHaveLength(1); // the quiet time is over, the cool-down is not
   });
 
   it('raises the floor with no hold at all on a ladder with no 360p', () => {

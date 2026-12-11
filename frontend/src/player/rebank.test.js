@@ -4,6 +4,8 @@ import {
   REBANK_COOLDOWN_MS,
   REBANK_DONE_AT_S,
   REBANK_HEADROOM,
+  REBANK_HEADROOM_LONG,
+  REBANK_LONG_GROWTH,
   REBANK_KEEP_S,
   REBANK_MIN_AHEAD_S,
   REBANK_MIN_RATES,
@@ -237,6 +239,53 @@ describe('rebankDecision', () => {
       const high = { applied: 2, headroom: [NEED_480, NEED_480, NEED_480] };
       expect(decide({ banked, fetched: 2, ...high })).toEqual({ level: 2, from: 300 });
       expect(decide({ banked, fetched: 1, ...high })).toBeNull(); // nothing below 360p in the bank
+    });
+  });
+
+  describe('headroom of 2 x when the long figure agrees', () => {
+    const TWO = 1632 * 1.25; // 2.5 x the 360p level's 816 kbit/s peak
+    const two = (over = {}) => decide({ headroom: [TWO, TWO, TWO], ...over });
+
+    it('names the long-figure constants', () => {
+      expect(REBANK_HEADROOM_LONG).toBe(2);
+      expect(REBANK_LONG_GROWTH).toBe(1);
+    });
+
+    it('passes at 2.5 x with long growth of 1 or more', () => {
+      expect(two({ longGrowth: () => 1 })).toEqual({ level: 1, from: 300 });
+      expect(two({ longGrowth: () => 3 })).toEqual({ level: 1, from: 300 });
+    });
+
+    it('asks the long growth for T, the level it re-banks to', () => {
+      const longGrowth = vi.fn(() => 1);
+      two({ longGrowth });
+      expect(longGrowth).toHaveBeenCalledWith(1);
+    });
+
+    it('fails with long growth under 1, with none, or with no long figure to ask', () => {
+      expect(two({ longGrowth: () => 0.9 })).toBeNull();
+      expect(two({ longGrowth: () => null })).toBeNull();
+      expect(two()).toBeNull();
+    });
+
+    it('fails under 2 x even with the long figure agreeing', () => {
+      const kbps = 1632 * 0.95;
+      expect(decide({ headroom: [kbps, kbps, kbps], longGrowth: () => 5 })).toBeNull();
+    });
+
+    it('allows exactly 2 x', () => {
+      expect(two({ headroom: [1632, 1632, 1632], longGrowth: () => 1 })).toEqual({
+        level: 1,
+        from: 300,
+      });
+    });
+
+    it('refuses inside a known stretch, whatever the long figure says', () => {
+      expect(two({ longGrowth: () => 5, inStretch: true })).toBeNull();
+    });
+
+    it('still passes at 3 x inside a known stretch, with no long figure', () => {
+      expect(decide({ inStretch: true })).toEqual({ level: 1, from: 300 });
     });
   });
 

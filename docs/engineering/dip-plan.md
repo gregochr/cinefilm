@@ -276,6 +276,20 @@ stalls no more.
 
 **Size:** about 500 lines.
 
+**As built:**
+
+- **Two ways to end a re-bank.** `undoRebank` (a cause) sets `lastUndoAt`, and only when a re-bank is under way: a
+  cause with none running starts no cool-down. `clearRebank` is the same clean-up without it.
+  - Cause (`undoRebank`): the bank under 270 s; a lost or failed fragment; the curve's cap falling below the
+    re-bank's level; a stall; the floor tier letting go; a restart (a fatal network error or `online`).
+  - No cause (`clearRebank`): a seek; a new network; the film bank turning on; destroy.
+- **Every attempt is spaced.** `lastRebankAt` is set when a re-bank starts, not only when it is done, so the
+  2-minute quiet spaces each attempt and a flush, clear, refill loop cannot run.
+- **Headroom of 2 ×** (`REBANK_HEADROOM_LONG`) passes when the long figure's growth at the new level is at least 1
+  (`REBANK_LONG_GROWTH`, 2 × real time) and no known stretch, with its tail, is under the playhead (`inStretch`, the
+  memory 2b uses). With no long figure, or inside a stretch, the rule is 3 × as before.
+- Every other condition is unchanged.
+
 ### Phase 4: the end of the film (frontend)
 
 - Film ahead that reaches the film's end counts as unbounded for the hold, the curve and the re-bank.
