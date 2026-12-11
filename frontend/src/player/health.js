@@ -113,6 +113,8 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
   let forcedSafety = null;
   let samples = [];
   const rungMs = new Map();
+  let lastCeiling = 0; // the last curve step's ceiling (a rung code) and bank state, which a new minute starts from
+  let lastBank = 0;
   const minutes = new Map(); // minute -> { moved, stalled, samples, rung, ahead, fetched }
   let rungId = null;
   let rungHeight = null;
@@ -135,8 +137,8 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
         ahead: 0,
         fetched: 0,
         rate: 0,
-        ceiling: 0,
-        bank: 0,
+        ceiling: lastCeiling,
+        bank: lastBank,
       };
       minutes.set(n, entry);
     }
@@ -532,15 +534,17 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
       if (moved) changed();
     },
     // The look-ahead curve's step: `ceilingId` is the rung the curve caps at (null for no ceiling) and `bankState` one
-    // of the four states of curveStep.js. The minute keeps the last step seen in it, and a minute with none writes 0 and 0.
+    // of the four states of curveStep.js. A step comes every 5 s, paused or not, so it never makes a row of its own: it
+    // updates the minute's row when there is one, and a row made later starts from the last step. A minute that has
+    // seen no step writes 0 and 0.
     curve(ceilingId, bankState) {
-      const entry = minuteEntry(minuteOf(advance()));
-      if (!entry) return;
-      const ceiling = RUNG_CODES[ceilingId] ?? 0;
-      const bank = Math.max(0, BANK_STATE_CODES.indexOf(bankState));
-      if (entry.ceiling === ceiling && entry.bank === bank) return;
-      entry.ceiling = ceiling;
-      entry.bank = bank;
+      const n = minuteOf(advance());
+      lastCeiling = RUNG_CODES[ceilingId] ?? 0;
+      lastBank = Math.max(0, BANK_STATE_CODES.indexOf(bankState));
+      const entry = minutes.get(n);
+      if (!entry || (entry.ceiling === lastCeiling && entry.bank === lastBank)) return;
+      entry.ceiling = lastCeiling;
+      entry.bank = lastBank;
       changed();
     },
     throughput(kbps) {

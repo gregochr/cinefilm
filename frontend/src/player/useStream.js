@@ -395,11 +395,8 @@ export function useStream({
           onGear: (figures) => latest.current.health.gear(figures),
           onCurve(step) {
             reportCurve({ ...step, atMs: step.atMs + curveOffsetMs });
-            // The curve's ceiling is an hls.js level index (levels run from the lowest bitrate up); the record keeps
-            // the rung's code.
-            const byBitrate = [...created.renditions].sort((a, b) => a.bitrate - b.bitrate);
-            const ceilingId = step.ceiling === null ? null : (byBitrate[step.ceiling]?.id ?? null);
-            latest.current.health.curve(ceilingId, step.bankState);
+            // The record keeps the ceiling as a rung; the engine names it (a level index moves with hls.js's levels).
+            latest.current.health.curve(step.ceilingId ?? null, step.bankState);
           },
         },
       });

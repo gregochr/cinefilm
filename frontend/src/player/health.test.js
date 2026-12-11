@@ -1954,18 +1954,21 @@ describe('the gear’s record', () => {
 describe('the curve fields of a minute', () => {
   it('writes the last ceiling and bank state seen in the minute, as a rung code and a state code', () => {
     const m = make();
+    m.h.throughput(800); // the minute has a row
     m.h.curve('480p', 'armed');
     m.at(5000);
     m.h.curve('352p', 'on');
     m.at(10_000);
     m.h.curve('352p', 'turningOff');
-    expect(m.report().minutes).toEqual([[0, 0, 0, 0, 0, 0, 0, 0, 7, 3]]);
+    expect(m.report().minutes).toEqual([[0, 800, 0, 0, 0, 0, 0, 0, 7, 3]]);
   });
 
   it('keeps each minute’s own last step', () => {
     const m = make();
+    m.h.throughput(800);
     m.h.curve('480p', 'armed');
     m.at(65_000);
+    m.h.throughput(800);
     m.h.curve('240p', 'off');
     expect(m.report().minutes.map((row) => row.slice(8))).toEqual([
       [4, 1],
@@ -1975,36 +1978,47 @@ describe('the curve fields of a minute', () => {
 
   it('writes 0 for no ceiling, a rung it does not know and a state it does not know', () => {
     const m = make();
+    m.h.throughput(800);
     m.h.curve(null, 'on');
     expect(m.report().minutes[0].slice(8)).toEqual([0, 2]);
     m.h.curve('8k', 'sideways');
     expect(m.report().minutes[0].slice(8)).toEqual([0, 0]);
   });
 
-  it('writes 0 and 0 for a minute with no curve step', () => {
+  it('writes 0 and 0 for a minute in a playback that has seen no curve step', () => {
     const m = make();
     m.h.throughput(800);
     expect(m.report().minutes[0].slice(8)).toEqual([0, 0]);
   });
 
-  it('changes the report only when a figure changes', () => {
+  it('never makes a row of its own: a step alone, paused minutes included, adds none', () => {
     const m = make();
+    for (let i = 0; i < 40; i += 1) {
+      m.at(i * 5000);
+      m.h.curve('352p', 'on');
+    }
+    expect(m.report().minutes).toEqual([]);
+    expect(m.h.version()).toBe(0);
+  });
+
+  it('starts a row made later from the last step, and a later step in the minute replaces it', () => {
+    const m = make();
+    m.h.curve('480p', 'on');
+    m.at(185_000); // minutes on, with no row between
+    m.h.throughput(800);
+    expect(m.report().minutes).toEqual([[3, 800, 0, 0, 0, 0, 0, 0, 4, 2]]);
+    m.h.curve('360p', 'turningOff');
+    expect(m.report().minutes[0].slice(8)).toEqual([5, 3]);
+  });
+
+  it('changes the report only when a figure of a row changes', () => {
+    const m = make();
+    m.h.throughput(800);
     m.h.curve('480p', 'on');
     const first = m.h.version();
     m.h.curve('480p', 'on');
     expect(m.h.version()).toBe(first);
     m.h.curve('360p', 'on');
     expect(m.h.version()).toBe(first + 1);
-  });
-
-  it('adds no row beyond the cap on minutes', () => {
-    const m = make();
-    for (let i = 0; i < MAX_MINUTES; i += 1) {
-      m.at(i * 60_000);
-      m.h.throughput(100);
-    }
-    m.at(MAX_MINUTES * 60_000);
-    m.h.curve('480p', 'on');
-    expect(m.report().minutes).toHaveLength(MAX_MINUTES);
   });
 });
