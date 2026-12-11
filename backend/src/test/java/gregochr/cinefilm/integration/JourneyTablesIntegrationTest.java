@@ -16,11 +16,13 @@ import static gregochr.cinefilm.journey.JourneyTestData.sample;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
+import gregochr.cinefilm.health.PlaybackHealth;
 import gregochr.cinefilm.health.PlaybackHealthRepository;
 import gregochr.cinefilm.journey.DeviceRepository;
 import gregochr.cinefilm.journey.Journey;
@@ -198,6 +200,33 @@ class JourneyTablesIntegrationTest extends IntegrationTestBase {
         assertThat(modems.count()).isZero();
         assertThat(modemSamples.count()).isZero();
         assertThat(devices.findById(deviceId)).isPresent();
+    }
+
+    @Test
+    void theAdminDeleteOfALinkedPlaybackTakesTheLinkAndLeavesTheJourney() throws Exception {
+        send(example(editionId, 1));
+        Long recordId = health.findByPlaybackId(ID).orElseThrow().getId();
+        Long journeyId = storedJourney(1_000_000L, 1);
+        inNewTransaction(() -> links.saveAndFlush(link(journeyId, recordId)));
+        assertThat(health.linkedToJourney(recordId)).isTrue();
+        // A report made now is still playing; the delete waits until it has been quiet.
+        mvc.perform(MockMvcRequestBuilders.delete("/api/admin/playback-health/" + ID)
+                .with(user("owner").roles("OWNER")).header("X-CineFilm", "1"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error").value("Still playing"));
+        assertThat(health.findByPlaybackId(ID)).isPresent();
+        PlaybackHealth quiet = health.findByPlaybackId(ID).orElseThrow();
+        quiet.setUpdatedAt(NOW.minusSeconds(3_600));
+        health.saveAndFlush(quiet);
+
+        mvc.perform(MockMvcRequestBuilders.delete("/api/admin/playback-health/" + ID)
+                .with(user("owner").roles("OWNER")).header("X-CineFilm", "1"))
+            .andExpect(status().isNoContent());
+
+        assertThat(health.findByPlaybackId(ID)).isEmpty();
+        assertThat(links.findByJourneyId(journeyId)).isEmpty();
+        assertThat(journeys.findById(journeyId)).isPresent();
+        assertThat(health.linkedToJourney(recordId)).isFalse();
     }
 
     @Test

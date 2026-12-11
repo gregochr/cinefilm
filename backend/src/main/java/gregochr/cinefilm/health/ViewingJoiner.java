@@ -22,6 +22,11 @@ import java.util.Objects;
  *       operator.</li>
  * </ol>
  *
+ * <p>One exception to the position test: a part that starts within {@link #MAX_RELOAD_GAP} of A's last report joins
+ * when its start position is above 0 and inside A's span (A's start position to A's end position, both ends
+ * included). That is a reload followed by a drag back to somewhere already watched. A start at 0 never takes it: that
+ * is "start from the beginning", a new viewing.
+ *
  * <p>Only the newest viewing of a film on a device can take a part, so a viewing is a chain, never a tree: a row that
  * fails the rules starts a new viewing and becomes the one later rows are tested against. The plan is in
  * {@code docs/engineering/joined-viewings-plan.md}.
@@ -33,6 +38,9 @@ final class ViewingJoiner {
 
     /** Furthest the next part's start position may be from the last part's end position, in ms. */
     static final long MAX_POSITION_DRIFT_MS = 120_000;
+
+    /** Longest gap after the last part's last report at which a reload that drags back inside the span still joins. */
+    static final Duration MAX_RELOAD_GAP = Duration.ofSeconds(60);
 
     private ViewingJoiner() {
     }
@@ -97,9 +105,19 @@ final class ViewingJoiner {
             return false;
         }
         if (last.endPositionMs() != null && next.startPositionMs() != null) {
-            return Math.abs(next.startPositionMs() - last.endPositionMs()) <= MAX_POSITION_DRIFT_MS;
+            return Math.abs(next.startPositionMs() - last.endPositionMs()) <= MAX_POSITION_DRIFT_MS
+                || reloadedInsideSpan(last, next, gap);
         }
         return Objects.equals(last.environment(), next.environment())
             && Objects.equals(last.operator(), next.operator());
+    }
+
+    /** Whether {@code next} started within a minute of {@code last}'s last report, above 0 and inside its span. */
+    private static boolean reloadedInsideSpan(Part last, Part next, Duration gap) {
+        if (gap.compareTo(MAX_RELOAD_GAP) > 0 || last.startPositionMs() == null) {
+            return false;
+        }
+        long start = next.startPositionMs();
+        return start > 0 && start >= last.startPositionMs() && start <= last.endPositionMs();
     }
 }

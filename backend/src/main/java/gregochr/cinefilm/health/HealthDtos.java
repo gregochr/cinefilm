@@ -83,10 +83,15 @@ public final class HealthDtos {
 
     /**
      * One viewing as Admin sees it; {@code report} is the stored report as JSON. {@code source} is {@code person} or
-     * {@code robot} (the headless viewer), see {@link HealthFigures}.
+     * {@code robot} (the headless viewer), see {@link HealthFigures}. {@code viewingId} (the lists only) is the
+     * playbackId of the first part of the viewing this playback belongs to, by {@code ViewingJoiner};
+     * {@code linkedToJourney} (the one-playback answer only) says whether a journey is linked to it. Each is left out
+     * of the answer when null.
      */
     public record PlaybackRow(String playbackId, Long filmId, String filmTitle, Long editionId, Instant startedAt,
-                              Instant updatedAt, String source, JsonNode report) {
+                              Instant updatedAt, String source, JsonNode report,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) String viewingId,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) Boolean linkedToJourney) {
     }
 
     /** Response of {@code GET /api/admin/playback-health} with a filter or a page: one page and the count of all. */
