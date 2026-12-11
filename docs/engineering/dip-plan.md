@@ -297,6 +297,25 @@ stalls no more.
 
 **Size:** about 400 lines.
 
+**As built:**
+
+- **The test** (`filmEnd.js` `restBuffered`): the buffered range from the playhead reaches the film's end within one
+  fragment's duration (the playlist's `targetduration`; none when unknown). The film's length is the media's duration,
+  else the playlist's total; unknown, zero or not finite is never true.
+- **Rules covered** (all in `hlsjsEngine.js`, each reading the film ahead as unbounded, `UNBOUNDED_S`, a finite figure
+  because the floor hold counts a non-finite one as 0):
+  - the buffer curve's ceiling: the step answers "no stretch" (no ceiling, no bank needed), so a cap it held is lifted;
+  - the floor hold's release (`reevaluateHold`) and its arming;
+  - the step gate: hls.js switching down no longer calls `gate.switched`, so the cap is not stepped down;
+  - the champagne ceiling (`applyCap`'s `aheadS`);
+  - the re-bank: none starts (no flush), and one under way is never undone for a short bank (`rebankStep`'s
+    `aheadS`); its curve test reads the clipped stretches.
+- **Stretches** (`filmEnd.js` `clipStretches`): `curveStretches()` takes the film's end, remaining film from now, out of
+  the list for `chooseCurve`, `rungSafe` and the fall's `stretchInS`: one starting at or after it is dropped, one
+  crossing it ends there, its `duration` and `need` losing the cut part. The bank's own list and the gear are unchanged.
+- **Not covered, on purpose:** hls.js's own ABR; the restart after a fatal network error (resets the champagne
+  ceiling, a recovery, not a rule); the gear (its own driver).
+
 ### Phase 5: player fixes (frontend)
 
 1. **A reload resumes.**

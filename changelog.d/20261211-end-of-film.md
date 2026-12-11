@@ -1,0 +1,3 @@
+### Changed — nothing is lowered once the rest of the film is buffered
+
+When the buffer from the playhead reaches the end of the film (within one fragment), there is nothing left to fetch, so no rule of the player lowers the quality any more: the buffer curve's ceiling, the floor hold's release, the step gate and the champagne ceiling stay where they were, and no re-bank flushes film. Known dead stretches that start after the film's end are ignored, and one that crosses it is cut at the end, so the curve never asks for a bank for film that does not exist. Nothing changes while any of the film is still to be fetched, and the player's own adaptive choice is untouched.
