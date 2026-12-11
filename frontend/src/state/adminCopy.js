@@ -286,6 +286,26 @@ export const playbackLog = {
   loadingLabel: 'Loading the playback log', // planner, 5b
   loadError: 'Couldn’t load the playback log.', // planner, 5b
   moreError: 'Couldn’t load more. Try again.', // planner, 5b
+  // Viewings: a viewing is one row, however many playbacks (parts) it was made of (dip plan, Phase 6).
+  parts: (n) => `${n} parts`, // planner, dip plan 6b
+  partTitle: (index, count, started) => `Part ${index} of ${count} · ${started}`, // planner, dip plan 6b
+  partGroup: (index, count, started) => `Part ${index} of ${count}, ${started}`, // planner, dip plan 6b
+  del: {
+    open: 'Delete…', // planner, dip plan 6b
+    spoken: (film, started) => `Delete the playback of ${film}, ${started}`, // planner, dip plan 6b
+    group: 'Delete this playback?', // planner, dip plan 6b
+    sentence: (film, started) =>
+      `Delete the playback of ${film} from ${started}? This cannot be undone.`, // planner, dip plan 6b
+    linked: 'It is linked to a journey: the playback will be unlinked from it.', // planner, dip plan 6b
+    maybeLinked: 'If it is linked to a journey, it will be unlinked from it.', // planner, dip plan 6b
+    confirm: 'Delete playback', // planner, dip plan 6b
+    deleting: 'Deleting…', // planner, dip plan 6b
+    keep: 'Keep', // planner, dip plan 6b
+    toast: 'Playback deleted', // planner, dip plan 6b
+    goneToast: 'That playback was already deleted', // planner, dip plan 6b
+    stillPlaying: 'Still playing: stop it first, or wait until it ends.', // planner, dip plan 6b
+    failed: 'Couldn’t delete the playback. Try again.', // planner, dip plan 6b
+  },
   detailLabels: {
     player: 'Player', // AR4
     network: 'Network', // AR4

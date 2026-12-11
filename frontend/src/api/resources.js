@@ -169,6 +169,11 @@ export const adminApi = {
   /** One playback's whole record, `report.minutes` included (rows of eight, seven or five figures). */
   playbackRecord: (playbackId, options) =>
     get(`/api/admin/playback-health/${pathSegment(playbackId)}`, options),
+  /**
+   * Deletes one playback's record (one part of a viewing), with its link to a journey: 204 with no body; 404 when it is
+   * already gone; 409 "Still playing" when it reported in the last two minutes.
+   */
+  deletePlayback: (playbackId) => del(`/api/admin/playback-health/${pathSegment(playbackId)}`),
   /** Every forced subtitle file beside the films, with where it belongs and how it reads. */
   subtitles: (options) => get('/api/admin/subtitles', options),
   /** One file's cues on the edition's timeline, its offset applied. */
