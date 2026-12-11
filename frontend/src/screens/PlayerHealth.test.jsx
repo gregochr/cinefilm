@@ -194,7 +194,7 @@ describe('what is counted', () => {
       stepsDown: 1,
       stepsUp: 0,
     });
-    expect(lastReport(fetchMock).minutes).toEqual([[0, 0, 3, 3000, 0, 0, 0]]);
+    expect(lastReport(fetchMock).minutes).toEqual([[0, 0, 3, 3000, 0, 0, 0, 0, 0, 0]]);
   });
 
   it('records the seconds buffered ahead and the rung being fetched, per minute', async () => {
@@ -209,7 +209,7 @@ describe('what is counted', () => {
     clock = 11000;
     await moveTo(video, 3862);
     await leave();
-    expect(lastReport(fetchMock).minutes).toEqual([[0, 0, 1, 1000, 0, 8, 3]]);
+    expect(lastReport(fetchMock).minutes).toEqual([[0, 0, 1, 1000, 0, 8, 3, 0, 0, 0]]);
   });
 
   it('counts a 0.3 s hole in the buffer as continuous in the seconds buffered ahead', async () => {
@@ -228,7 +228,7 @@ describe('what is counted', () => {
     clock = 11000;
     await moveTo(video, 3862);
     await leave();
-    expect(lastReport(fetchMock).minutes).toEqual([[0, 0, 1, 1000, 0, 8, 3]]);
+    expect(lastReport(fetchMock).minutes).toEqual([[0, 0, 1, 1000, 0, 8, 3, 0, 0, 0]]);
   });
 
   it('records the speed of each segment, and not the probe’s', async () => {
@@ -556,7 +556,7 @@ describe('falling back to direct play', () => {
       engine: 'direct',
       rungMs: { original: 1000 },
     });
-    expect(lastReport(fetchMock).minutes).toEqual([[0, 0, 1, 1000, 0, 0, 0]]);
+    expect(lastReport(fetchMock).minutes).toEqual([[0, 0, 1, 1000, 0, 0, 0, 0, 0, 0]]);
   });
 
   it('is recorded when no HLS engine could start', async () => {
