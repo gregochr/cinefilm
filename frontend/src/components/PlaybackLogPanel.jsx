@@ -55,8 +55,7 @@ export default function PlaybackLogPanel() {
   const heading = useRef(null);
   const refocus = useRef(false);
   const toggle = (id) => {
-    setConfirming(null);
-    writer.clearFailure();
+    // Hiding a row keeps its open confirmation and any refusal (a delete may be in flight): both show when it is opened again.
     setOpen((previous) => {
       const next = new Set(previous);
       if (!next.delete(id)) next.add(id);
@@ -84,7 +83,8 @@ export default function PlaybackLogPanel() {
   };
   const remove = {
     openId: confirming,
-    busy: writer.busy,
+    // One write at a time on the card: a delete, or a page being added (its answer would overwrite the delete's count).
+    busy: writer.busy || log.loadingMore,
     problemFor: (id) => {
       const failure = writer.failure;
       if (failure?.id !== id) return null;
@@ -96,7 +96,7 @@ export default function PlaybackLogPanel() {
     },
     // A press while a delete is in flight opens nothing: the request is the page's one write.
     onOpen: (id) => {
-      if (writer.busy) return;
+      if (writer.busy || log.loadingMore) return;
       writer.clearFailure();
       setConfirming(id);
     },
@@ -132,7 +132,12 @@ export default function PlaybackLogPanel() {
             </span>
           ) : null}
           {log.hasMore ? (
-            <Button aria-disabled={log.loadingMore || undefined} onClick={log.more}>
+            <Button
+              aria-disabled={log.loadingMore || writer.busy || undefined}
+              onClick={() => {
+                if (!writer.busy) log.more();
+              }}
+            >
               {copy.showMore}
             </Button>
           ) : null}
@@ -156,8 +161,10 @@ export default function PlaybackLogPanel() {
               aria-pressed={log.filter === key}
               onClick={() => {
                 setOpen(new Set());
-                setConfirming(null);
-                writer.clearFailure();
+                if (!writer.busy) {
+                  setConfirming(null);
+                  writer.clearFailure();
+                }
                 log.setFilter(key);
               }}
             >

@@ -115,4 +115,43 @@ describe('usePlaybackLog remove', () => {
     expect(ids(result)).toEqual(Array.from({ length: 59 }, (_, n) => `a-${n + 1}`));
     expect(result.current.hasMore).toBe(false);
   });
+
+  it('appends a row whose start time cannot be read, as the oldest', async () => {
+    const odd = { ...rows('o', 0, 1)[0], startedAt: 'nonsense' };
+    installFetch((m, url) => {
+      if (url === ALL_0) return respond({ playbacks: rows('a', 0, 50), total: 51 });
+      if (url === ALL_1) return respond({ playbacks: [odd], total: 51 });
+      return null;
+    });
+    const { result } = renderHook(() => usePlaybackLog());
+    await waitFor(() => expect(result.current.rows).toHaveLength(50));
+    act(() => result.current.more());
+    await waitFor(() => expect(result.current.rows).toHaveLength(51));
+    expect(ids(result).at(-1)).toBe('o-0');
+  });
+
+  it('does not put a play that started meanwhile under the older rows when the page is read again', async () => {
+    const fresh = { ...rows('n', 0, 1)[0], startedAt: '2030-01-01T00:00:00Z' };
+    const fetchMock = installFetch((m, url) => {
+      if (url === ALL_0) {
+        const reads = fetchMock.mock.calls.filter(([u]) => u === ALL_0).length;
+        return respond(
+          reads === 1
+            ? { playbacks: rows('a', 0, 50), total: 60 }
+            : { playbacks: [fresh, ...rows('a', 1, 50)], total: 60 },
+        );
+      }
+      return null;
+    });
+    const { result } = renderHook(() => usePlaybackLog());
+    await waitFor(() => expect(result.current.rows).toHaveLength(50));
+    act(() => result.current.remove('a-0'));
+    act(() => result.current.more());
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    // Page 0, size 50, was asked for; the new play is not appended, the order holds and the total is the server's.
+    expect(fetchMock.mock.calls.map((c) => c[0]).at(-1)).toBe(ALL_0);
+    expect(ids(result)).toEqual(Array.from({ length: 49 }, (_, n) => `a-${n + 1}`));
+    expect(result.current.total).toBe(60);
+    expect(result.current.hasMore).toBe(true);
+  });
 });

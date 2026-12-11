@@ -3,6 +3,8 @@ import { SIGNED_IN_EVENT } from '../api/client.js';
 import { adminApi } from '../api/resources.js';
 import { LOG_PAGE_SIZE, logQuery } from './playbackLog.js';
 
+const time = (row) => Date.parse(row.startedAt) || 0;
+
 const LOADING = {
   rows: null,
   covered: 0,
@@ -48,7 +50,13 @@ export function usePlaybackLog() {
           const shown = append ? previous.rows : [];
           const known = new Set(shown.map((row) => row.playbackId));
           const listed = answer.playbacks.filter((row) => !deleted.current.has(row.playbackId));
-          const added = listed.filter((row) => !known.has(row.playbackId));
+          // A page asked again after a delete can start with plays newer than the newest shown (they started
+          // meanwhile): they belong at the top, not under the older rows, and come with the next refresh.
+          // With nothing shown yet nothing is newer.
+          const newest = shown.length === 0 ? Infinity : Math.max(...shown.map(time));
+          const added = listed.filter(
+            (row) => !known.has(row.playbackId) && (!append || time(row) <= newest),
+          );
           return {
             ...LOADING,
             rows: [...shown, ...added],

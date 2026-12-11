@@ -276,3 +276,101 @@ describe('PlaybackLogPanel viewings', () => {
     expect(screen.getByText('Showing 2 of 2')).toBeInTheDocument();
   });
 });
+
+describe('PlaybackLogPanel one write at a time', () => {
+  const PAGE_0 = `${BASE}?page=0&size=50`;
+  const PAGE_1 = `${BASE}?page=1&size=50`;
+  const many = (from, to) =>
+    Array.from({ length: to - from }, (_, n) => ({
+      ...structuredClone(ROWS[1]),
+      playbackId: `m-${from + n}`,
+      viewingId: `m-${from + n}`,
+    }));
+  const gate = () => {
+    let release;
+    const promise = new Promise((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  };
+  const requested = (fetchMock) =>
+    fetchMock.mock.calls
+      .filter(([, init]) => (init?.method ?? 'GET') === 'GET')
+      .map(([url]) => url);
+
+  it('does not add a page while a delete runs, and then asks for the page that holds the next row', async () => {
+    const del = gate();
+    const fetchMock = installFetch((method, url) => {
+      if (method === 'DELETE') return del.promise;
+      if (url === PAGE_0) return respond({ playbacks: many(0, 50), total: 60 });
+      if (url === PAGE_1) return respond({ playbacks: many(50, 60), total: 60 });
+      if (url.startsWith(`${BASE}/m-`)) return respond({ ...ROWS[1], linkedToJourney: false });
+      return null;
+    });
+    renderLog();
+    await screen.findByRole('table');
+    await openDetails(0);
+    await userEvent.click(screen.getByRole('button', { name: /^Delete the playback of/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete playback' }));
+    const more = screen.getByRole('button', { name: 'Show 50 more' });
+    expect(more).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(more);
+    expect(requested(fetchMock)).not.toContain(PAGE_1);
+
+    del.release(respond(null, 204));
+    await waitFor(() => expect(dataRows()).toHaveLength(49));
+    expect(screen.getByText('Showing 49 of 59')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show 50 more' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
+  });
+
+  it('opens no delete while a page is being added, and deletes once it has arrived', async () => {
+    const page = gate();
+    const fetchMock = installFetch((method, url) => {
+      if (method === 'DELETE') return respond(null, 204);
+      if (url === PAGE_0) return respond({ playbacks: many(0, 50), total: 60 });
+      if (url === PAGE_1) return page.promise;
+      if (url.startsWith(`${BASE}/m-`)) return respond({ ...ROWS[1], linkedToJourney: false });
+      return null;
+    });
+    renderLog();
+    await screen.findByRole('table');
+    await openDetails(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Show 50 more' }));
+    const opener = screen.getByRole('button', { name: /^Delete the playback of/ });
+    expect(opener).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(opener);
+    expect(screen.queryByRole('group', { name: 'Delete this playback?' })).not.toBeInTheDocument();
+
+    page.release(respond({ playbacks: many(50, 60), total: 60 }));
+    await waitFor(() => expect(screen.getByText('Showing 60 of 60')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: /^Delete the playback of/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete playback' }));
+    await waitFor(() => expect(screen.getByText('Showing 59 of 59')).toBeInTheDocument());
+    expect(deletes(fetchMock)).toHaveLength(1);
+    expect(requested(fetchMock).filter((url) => url === PAGE_1)).toHaveLength(1);
+  });
+
+  it('keeps a refusal that comes while the row is closed and opened again', async () => {
+    const del = gate();
+    installFetch((method, url) => {
+      if (method === 'DELETE') return del.promise;
+      if (url === ALL_0) return respond(LIST);
+      if (url.startsWith(`${BASE}/`)) return respond({ ...ALONE, linkedToJourney: false });
+      return null;
+    });
+    renderLog();
+    await screen.findByRole('table');
+    await openDetails(1);
+    await userEvent.click(screen.getByRole('button', { name: /^Delete the playback of Blade/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete playback' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Hide details/ }));
+    del.release(respond({ error: 'Still playing' }, 409));
+    await waitFor(() => expect(screen.queryByText('Deleting…')).not.toBeInTheDocument());
+    await openDetails(1);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Still playing: stop it first, or wait until it ends.',
+    );
+  });
+});
