@@ -71,7 +71,7 @@ export function createLinkWindow({ now = () => Date.now() } = {}) {
 
     /**
      * The same over the last LONG_WINDOW_S of wall time of the entries not fetched in a stretch (`w`, `d` and the wall
-     * time of those only); null when too few are left, or the newest of them is LONG_STALE_S old.
+     * time of those only); null when too few are left, or nothing at all has been fetched for LONG_STALE_S.
      */
     measureLong(rung, rate) {
       return measureOver(gap, rung, rate, LONG_WINDOW_S, LONG_STALE_S);
@@ -80,7 +80,8 @@ export function createLinkWindow({ now = () => Date.now() } = {}) {
 
   function measureOver(list, rung, rate, windowS, staleS) {
     if (!positive(rate) || list.length === 0) return null;
-    if ((now() - list.at(-1).at) / 1000 >= staleS) return null;
+    // Stale when nothing at all, of either kind, has been fetched for `staleS`: a long stretch keeps the gap figure.
+    if ((now() - entries.at(-1).at) / 1000 >= staleS) return null;
     const { held, wall } = newest(list, windowS);
     if (wall < MIN_MEASURED_S) return null;
     let film = 0;

@@ -243,13 +243,17 @@ describe('the link window', () => {
         expect(long.d).toBe(0.75);
       });
 
-      it('reaches back past a long stretch to the gap fetches before it, until they are stale', () => {
+      it('is still usable 12 minutes into a stretch, before any gap fetch, from the gap fetches before it', () => {
         const { clock, link } = setup();
         for (let i = 0; i < 10; i += 1) link.add(entry({ w: 0, d: 2 }));
-        clock.ms += 300_000;
-        for (let i = 0; i < 100; i += 1) link.add(entry({ inStretch: true }));
+        for (let i = 0; i < 180; i += 1) {
+          clock.ms += 4_000;
+          link.add(entry({ inStretch: true }));
+        }
         expect(link.measureLong('r360', 1000).d).toBe(0.5);
-        clock.ms += 300_000; // the gap fetches are now 600 s old
+        clock.ms += 599_000; // nothing fetched for 599 s
+        expect(link.measureLong('r360', 1000)).not.toBeNull();
+        clock.ms += 1_000; // 600 s
         expect(link.measureLong('r360', 1000)).toBeNull();
       });
     });

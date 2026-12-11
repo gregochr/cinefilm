@@ -901,7 +901,7 @@ describe('limitFall (dip-plan.md, the amendment to 2b)', () => {
   });
 
   it('passes an id the ladder does not have', () => {
-    expect(fall({ previous: '999p' }).ceiling).toBe('240p');
-    expect(fall({ next: '999p' }).ceiling).toBe('999p');
+    expect(fall({ previous: '999p', lastFallAt: 5 })).toEqual({ ceiling: '240p', fellAt: 5 });
+    expect(fall({ next: '999p', lastFallAt: 5 })).toEqual({ ceiling: '999p', fellAt: 5 });
   });
 });

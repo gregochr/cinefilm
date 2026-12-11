@@ -2281,6 +2281,37 @@ describe('one rung at a fall (dip-plan.md, the amendment to 2b)', () => {
     expect(env.hls.autoLevelCapping).toBe(2);
   });
 
+  it('applies the first answer of a fresh playback as it is, with no seek', async () => {
+    const env = world();
+    env.state.ranges = [[0, 485]];
+    chooseCurve.mockReturnValue(at('240p'));
+    feed(env, ARM);
+    await flush();
+    await answerPlaylists(env);
+    loadThroughInner(env, 10);
+    env.state.ranges = [[0, 485]];
+    env.setTime(5);
+    expect(env.hls.autoLevelCapping).toBe(0);
+  });
+
+  it('applies the curve ceiling as it is after the episode closes (an empty list) and the list returns', async () => {
+    const env = await settled('720p'); // the held cap is the top (null)
+    env.engine.bankStretches([]); // no cap to lift: only the episode closes
+    feed(env, ARM);
+    await needBank(at('240p'));
+    expect(env.hls.autoLevelCapping).toBe(0);
+  });
+
+  it('applies the curve ceiling as it is after a fall, a lapse of the list (null) and its return', async () => {
+    const env = await settled('720p');
+    await needBank(at('240p'));
+    expect(env.hls.autoLevelCapping).toBe(2); // the held cap fell one rung
+    feed(env, null);
+    feed(env, ARM);
+    await needBank(at('240p'));
+    expect(env.hls.autoLevelCapping).toBe(0);
+  });
+
   it('applies the first answer as it is, and a rise at once', async () => {
     const env = await settled('240p');
     expect(env.hls.autoLevelCapping).toBe(0);
