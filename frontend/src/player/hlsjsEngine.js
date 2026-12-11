@@ -396,19 +396,29 @@ export function startHlsJs({
     hls.config.minAutoBitrate = floor;
   };
 
-  // Ends a re-bank: the floor comes off first, then the ten minutes of cool-down start. Events that say the link
-  // or the playhead is not to be trusted (a seek, a restart, a stall, trouble, a new network, destroy) always
-  // start it; the others use `undoIfRebanking`.
-  const undoRebank = () => {
-    // Only a re-bank under way is undone: most callers run whether or not there is one, and count once.
+  // Ends a re-bank: the floor comes off. Two ways, by whether the link is to blame (dip-plan.md, Phase 3).
+  // `undoRebank` is for a cause, and starts the ten minutes of cool-down, but only when a re-bank is under way: a
+  // cause with none running has nothing to cool down from (trouble and stalls are spaced by the quiet time on
+  // `lastTroubleAt`). `clearRebank` is the same clean-up with no cool-down. Every caller:
+  //   cause (`undoRebank`): the bank under REBANK_UNDO_BELOW_S (rebankStep); a lost or failed fragment (the
+  //     fragment-trouble branch of the error handler); the curve's cap under the re-bank's level
+  //     (setCurveCeiling); a stall (onWaiting); the floor tier letting go (reevaluateHold's `lost`); a restart
+  //     after a fatal network error or `online` (restart).
+  //   no cause (`clearRebank`): a seek (onSeeking); a new network (currentSamples); the film bank turning on
+  //     (undoIfRebanking); destroy.
+  const clearRebank = () => {
+    // Only a re-bank under way is counted: most callers run whether or not there is one.
     if (rebankFloor > 0) handlers.onRebank?.('undone');
     rebankFloor = 0;
     rebankLevel = null;
     writeFloor();
-    lastUndoAt = now();
+  };
+  const undoRebank = () => {
+    if (rebankFloor > 0) lastUndoAt = now();
+    clearRebank();
   };
   const undoIfRebanking = () => {
-    if (rebankFloor > 0) undoRebank();
+    if (rebankFloor > 0) clearRebank();
   };
 
   // Both tiers let go at once, as fragment trouble, a new network and the bank turning on do.
@@ -426,7 +436,7 @@ export function startHlsJs({
   // The samples, emptied first when the network has changed since they were taken.
   const currentSamples = () => {
     if (samplesNetwork !== networkGeneration()) {
-      undoRebank();
+      clearRebank();
       samples = [];
       headroom = [];
       retriedRun = 0;
@@ -538,6 +548,12 @@ export function startHlsJs({
       lastStepDownAt,
       lastRebankAt,
       lastUndoAt,
+      inStretch: inKnownStretch(),
+      longGrowth: (level) => {
+        const long = currentLongLink();
+        // `rebankDecision` refuses a level that is not there before it asks.
+        return long === null ? null : growth(long, { rate: hls.levels[level].bitrate / 1000 });
+      },
       // A level with a tier starts only when that tier is engaged; one with none has no such condition.
       tierEngaged: (level) => (level === hold480Level ? ok480 : level === holdLevel ? ok360 : true),
       curveSafe: (level, filmAheadS) =>
@@ -557,6 +573,7 @@ export function startHlsJs({
     rebankFloor = hls.levels[decision.level].bitrate;
     rebankLevel = decision.level;
     flushed = false;
+    lastRebankAt = now(); // every attempt is spaced by the quiet time: no flush, clear, refill loop
     flushFrom = decision.from;
     writeFloor();
     hls.trigger(Events.BUFFER_FLUSHING, {
@@ -771,7 +788,7 @@ export function startHlsJs({
     heldCap = undefined; // a seek starts the cap afresh: the curve's ceiling applies as it is
     lastFallAt = null;
     rememberPlayhead();
-    undoRebank();
+    clearRebank();
     bankSeek();
     if (bank) holdBankLevelAtPlayhead();
     else applyCap();
@@ -1764,7 +1781,7 @@ export function startHlsJs({
       clearTimeout(timer);
       timer = null;
       stopHoldTimer();
-      undoRebank();
+      clearRebank();
       window.removeEventListener('online', onOnline);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('timeupdate', onTimeUpdate);
