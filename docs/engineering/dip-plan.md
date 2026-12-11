@@ -88,6 +88,46 @@ mistake that sank the gear: a short window projected over a long horizon (gearin
 
 The rig runs in real time, about 35 min of the Mac. No build runs beside it.
 
+**Outcome (run on the evening of the journey, minutes 30–58, look-ahead on):** the curve is confirmed as the
+cause, though the bank was in a different state from the one the bar expected.
+
+- **What the replay asked for over the network** (the rig's `asked(net)` column) **followed the curve's ceiling
+  step for step**, with no stall:
+  - 480p through minute 38;
+  - 360p and 352p at minutes 39–40;
+  - 352p at minutes 41–43;
+  - 480p at minutes 44–47;
+  - 352p at minutes 48–56;
+  - 480p from minute 57.
+- **The rig's `fetched` column lags `asked(net)`.** It shows the record's own last-fetched rung. While the bank is
+  on, that is the rung of the bank's fragments hls.js loads, so it trails what the network was asked for by up to
+  the bank's depth.
+- **Matched against the record:**
+  - The screen showed 352p from minute 46; the record showed it from minute 45.
+  - The record keeps only the lagging fetched rung, never what was asked over the network. So its fall "in one
+    step" and its return at minute 46 cannot be compared like for like with the replay's `asked(net)`. Its own
+    "no minute at 360p" (see "Why") may be the same lag. Phase 1's fields close this gap for later journeys.
+- **The fall was the curve's ceiling, with the bank armed, not on.**
+  - At minutes 38–42 the short window's growth went down to −0.5.
+  - R, the film the curve requires ahead, rose from about 270 s to 1,721–3,943 s, while the film ahead was 423–483 s.
+  - The ceiling went to 352p, and through the curve's cap on hls.js (`applyCap`, while the bank is armed) it held
+    Auto there.
+- **The return at minute 43 came when the bank turned on.**
+  - The film ahead then counted the bank: 485–889 s through minute 47.
+  - Growth read 0.9–4.9 and R fell to 105–356 s.
+  - The ceiling went back to 480p, and the bank's front followed it.
+- **Minutes 48–56 are a different case.**
+  - The bank was on with 574–863 s ahead, and the link was far weaker than the 352p rung's rate (growth about
+    −0.9, measured at 352p).
+  - R was about 3,100–3,550 s, the ceiling was 352p, and the bank's front followed it (`steerFront`; with the bank
+    on, `applyCap` does not act).
+  - 2a's long window will by then hold mostly this weak link, so it is not expected to change the answer here. Nor
+    is it clear that 360p would have been right on a link that weak. These minutes are **a case to observe, not a
+    bar**: a later phase may compare the film ahead with what the stretches actually need, rather than with R alone.
+- **What this changes:** Phase 2a's long figure, for the refill between stretches, is the fix for the armed fall
+  of minutes 38–42 whatever the bank's state. The bar's "bank on" was the inference's detail, not the cause. 2a's
+  line about a starved window while the bank is on stays, as one case among others.
+
 ### Phase 1: say why in the record (frontend and backend)
 
 Each minute row gets the curve's ceiling (a rung code, 0 for none) and the bank state, one of the four the
@@ -142,10 +182,12 @@ Two PRs, planned as such.
 - **Tests:** the fall, the dwell, the under-180-s escape, and the bank front following one rung.
 - **Size:** aim 600 lines.
 
-**Bar after 2b**, checked with the Phase 0 replay run again:
+**Bar after 2b**, checked with the Phase 0 replay run again and judged on the rig's `asked(net)` column (what was
+asked over the network), or, once Phase 1 has landed, on the curve's ceiling and the bank state. Never on the
+`fetched` column, which trails while the bank is on:
 
-- minutes 38–46 of the first playback fetch nothing below 360p;
-- 480p is fetched again within 2 minutes of the link's return;
+- minutes 38–46 of the first playback ask for nothing below 360p;
+- 480p is asked for again within 2 minutes of the link's return;
 - no stall the current rules do not have;
 - the replays of the two earlier journeys stall no more than today.
 
@@ -168,7 +210,8 @@ A re-bank today is refused by any of these (rebank.js:67-95). For each, whether 
 - **Suspended while the bank is on.**
   - Unchanged.
 
-**Bar:** the replay re-banks the low stretch of minutes 42–45 at 480p, and stalls no more.
+**Bar** (judged on `asked(net)`, as above): the replay re-banks the low stretch of minutes 42–45 at 480p, and
+stalls no more.
 
 **Size:** about 500 lines.
 

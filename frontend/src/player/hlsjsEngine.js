@@ -1389,6 +1389,8 @@ export function startHlsJs({
       filmAheadS: filmAheadNow(),
       requiredS: answer?.curve[0]?.r ?? 0,
       ceiling: curveCeiling,
+      // The ceiling as a rung (the record's code is made from it): a level index moves when hls.js drops a level.
+      ceilingId: hls.levels[curveCeiling] ? rungOfLevelIndex(curveCeiling) : null,
       rung: shownLevel ?? fetched ?? 0,
       bankState: BANK_STATE_OF[phase],
       growth: link === null ? null : growth(link, { rate: hls.levels[fetched].bitrate / 1000 }),

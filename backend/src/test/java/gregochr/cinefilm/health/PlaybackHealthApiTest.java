@@ -254,6 +254,29 @@ class PlaybackHealthApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.report.forcedSafety").doesNotExist());
     }
 
+    @Test
+    void aRowOfTenFiguresIsStoredAndReturnedWithItsCeilingAndBankState() throws Exception {
+        ObjectNode body = report(finalCut, 4);
+        ((ArrayNode) body.withArray("minutes").get(0)).add(0).add(3).add(0).add(7).add(2);
+        send(ID, body);
+
+        mvc.perform(get("/api/admin/playback-health/{id}", ID))
+            .andExpect(jsonPath("$.report.minutes[0].length()").value(10))
+            .andExpect(jsonPath("$.report.minutes[0][8]").value(7))
+            .andExpect(jsonPath("$.report.minutes[0][9]").value(2));
+    }
+
+    @Test
+    void aRowOfTenFiguresWithABankStateAboveThreeIsA400AndStoresNothing() throws Exception {
+        ObjectNode body = report(finalCut, 4);
+        ((ArrayNode) body.withArray("minutes").get(0)).add(0).add(3).add(0).add(7).add(4);
+        mvc.perform(put("/api/playback-health/{id}", ID).content(text(body)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Invalid health report"));
+
+        assertThat(health.count()).isZero();
+    }
+
     @ParameterizedTest
     @CsvSource({"safetyDrops,-1", "forcedSafety,2000000001"})
     void aGearCounterBelowZeroOrAboveTheLimitIsA400AndStoresNothing(String field, long value) throws Exception {
