@@ -1306,6 +1306,8 @@ export function startHlsJs({
     episode.front = next.front;
     episode.seal = next.seal;
     phase = 'armed';
+    heldCap = undefined; // re-armed: no cap is held, so the curve's next ceiling applies as it is
+    lastFallAt = null;
     next.front.arm();
     return next.front;
   };
@@ -1602,11 +1604,8 @@ export function startHlsJs({
       !ahead &&
       // Stryker disable next-line ConditionalExpression: setCurveCeiling(null) with no ceiling set only runs applyCap, which the next event runs anyway
       curveCeiling !== null
-    ) {
-      heldCap = undefined;
-      lastFallAt = null;
+    )
       setCurveCeiling(null); // no stretch left, or the look-ahead has lapsed: no cap
-    }
     // Stryker disable next-line CallExpression: a finished front kept in `finishing` costs memory only: frontBusy reads what is in flight and a destroy's stop() on it does nothing
     for (const front of finishing) if (front.isFinished()) finishing.delete(front);
     if (phase === 'idle') {

@@ -2115,6 +2115,17 @@ describe('off by the curve: a quiet minute, then a prompt release', () => {
     expect(env.requests().armed()).toBe(true);
   });
 
+  it('holds no cap after the prompt release re-arms: the curve ceiling then applies as it is (dip-plan.md, 2b)', async () => {
+    const env = world({ fillMarginS: 0 });
+    await onWithRun(env, 33);
+    await quiet(12, { ...QUIET, ceiling: '720p' }); // the cap held while on is 720p
+    request(env, 3); // the prompt release: re-armed
+    expect(made.fronts).toHaveLength(2);
+    env.state.ranges = [[0, 485]]; // far over the 180 s escape
+    await needBank({ ...NOT_NEEDED, ceiling: '240p' });
+    expect(env.hls.autoLevelCapping).toBe(0); // not 480p, one rung from 720p
+  });
+
   it('is not released while a stretch list says nothing is left, until the quiet minute: then the armed bank closes', async () => {
     const env = world({ fillMarginS: 0 });
     await onWithRun(env, 33);
@@ -2295,8 +2306,8 @@ describe('one rung at a fall (dip-plan.md, the amendment to 2b)', () => {
   });
 
   it('applies the curve ceiling as it is after the episode closes (an empty list) and the list returns', async () => {
-    const env = await settled('720p'); // the held cap is the top (null)
-    env.engine.bankStretches([]); // no cap to lift: only the episode closes
+    const env = await settled('720p'); // the held cap is 720p
+    env.engine.bankStretches([]); // the episode closes
     feed(env, ARM);
     await needBank(at('240p'));
     expect(env.hls.autoLevelCapping).toBe(0);
