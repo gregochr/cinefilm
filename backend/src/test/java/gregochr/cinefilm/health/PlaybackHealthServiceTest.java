@@ -14,6 +14,7 @@ import static gregochr.cinefilm.health.HealthSamples.text;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -616,6 +617,105 @@ class PlaybackHealthServiceTest {
             .hasMessage("No such playback");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void oneSaysWhetherAJourneyIsLinkedToTheRecordAndCarriesNoViewingId(boolean linked) {
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(stored(5, ID, compactExample())));
+        when(repository.linkedToJourney(5L)).thenReturn(linked);
+
+        PlaybackRow row = service.one(ID);
+
+        assertThat(row.linkedToJourney()).isEqualTo(linked);
+        assertThat(row.viewingId()).isNull();
+    }
+
+    // viewingId in the lists
+
+    @Test
+    void recentNamesTheFirstPartOfTheViewingForEveryPartAndTheRowItselfWhenItStandsAlone() {
+        Instant start = NOW.minusSeconds(7_200);
+        String third = "00000000-0000-4000-8000-000000000003";
+        PlaybackHealth a = part(1, ID, start, start.plusSeconds(600), 100_000, 0, example());
+        PlaybackHealth b = part(2, OTHER_ID, start.plusSeconds(606), start.plusSeconds(1_200), 90_000, 0, example());
+        PlaybackHealth other = part(3, third, start.plusSeconds(100_000), start.plusSeconds(100_600), 90_000, 0,
+            example());
+        chartRows(List.of(a, b, other));
+        when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(other, b, a));
+
+        List<PlaybackRow> rows = service.recent().playbacks();
+
+        assertThat(rows).extracting(PlaybackRow::playbackId, PlaybackRow::viewingId, PlaybackRow::linkedToJourney)
+            .containsExactly(tuple(third, third, null), tuple(OTHER_ID, ID, null), tuple(ID, ID, null));
+    }
+
+    @Test
+    void queryNamesTheViewingOfAPartEvenWhenThePageCutsItsEarlierPartOff() {
+        Instant start = NOW.minusSeconds(7_200);
+        PlaybackHealth a = part(1, ID, start, start.plusSeconds(600), 100_000, 0, example());
+        PlaybackHealth b = part(2, OTHER_ID, start.plusSeconds(606), start.plusSeconds(1_200), 90_000, 0, example());
+        chartRows(List.of(a, b));
+        answers(PageRequest.of(0, 1, NEWEST_FIRST), List.of(b), 2);
+
+        PlaybackPage page = service.query(null, null, null, null, 0, 1);
+
+        assertThat(page.playbacks()).extracting(PlaybackRow::playbackId, PlaybackRow::viewingId)
+            .containsExactly(tuple(OTHER_ID, ID));
+    }
+
+    @Test
+    void aReloadDraggedBackInsideTheSpanIsOneViewingInTheList() {
+        Instant start = NOW.minusSeconds(7_200);
+        ObjectNode first = example();
+        first.put("startPositionMs", 133).put("endPositionMs", 3_434_903);
+        ObjectNode second = example();
+        second.put("startPositionMs", 3_053_222).put("endPositionMs", 4_000_000);
+        PlaybackHealth a = part(1, ID, start, start.plusSeconds(600), 100_000, 0, first);
+        PlaybackHealth b = part(2, OTHER_ID, start.plusSeconds(602), start.plusSeconds(1_200), 90_000, 0, second);
+        chartRows(List.of(a, b));
+        when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(b, a));
+
+        assertThat(service.recent().playbacks()).extracting(PlaybackRow::viewingId).containsExactly(ID, ID);
+    }
+
+    // delete
+
+    @Test
+    void deleteRemovesTheRecordOfThatPlaybackId() {
+        when(repository.deleteByPlaybackIdReturningCount(ID)).thenReturn(1);
+
+        service.delete(ID);
+
+        verify(repository).deleteByPlaybackIdReturningCount(ID);
+    }
+
+    @Test
+    void deleteOfAnIdWithNoRecordIsNotFound() {
+        when(repository.deleteByPlaybackIdReturningCount(OTHER_ID)).thenReturn(0);
+
+        assertThatThrownBy(() -> service.delete(OTHER_ID))
+            .isExactlyInstanceOf(NotFoundException.class)
+            .hasMessage("No such playback");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "", "3F2B8C1E-5D4A-4E7B-9A60-1C2D3E4F5A6B", "3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b0"})
+    void deleteOfAMalformedIdIsABadRequestEvenWhenTheStoreWouldDeleteIt(String id) {
+        // A repository that deletes one row for any id, so only the id check can refuse it.
+        PlaybackHealthRepository deletesEverything = mock(PlaybackHealthRepository.class, invocation -> 1);
+        PlaybackHealthService lenientStore = new PlaybackHealthService(deletesEverything, editions, JSON, CLOCK);
+
+        assertThatThrownBy(() -> lenientStore.delete(id))
+            .isExactlyInstanceOf(BadRequestException.class)
+            .hasMessage("Invalid request");
+    }
+
+    @Test
+    void deleteOfNoIdAtAllIsABadRequest() {
+        assertThatThrownBy(() -> service.delete(null))
+            .isExactlyInstanceOf(BadRequestException.class)
+            .hasMessage("Invalid request");
+    }
+
     // query (the filters' predicates, order and paging are proven against a real database in PlaybackHealthApiTest)
 
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "startedAt")
@@ -960,6 +1060,7 @@ class PlaybackHealthServiceTest {
         when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(row));
         when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(row));
         answers(PageRequest.of(0, 20, NEWEST_FIRST), List.of(row), 1);
+        chartRows(List.of(row));
 
         assertThat(service.recent().playbacks().get(0).source()).isEqualTo("robot");
         assertThat(service.one(ID).source()).isEqualTo("robot");

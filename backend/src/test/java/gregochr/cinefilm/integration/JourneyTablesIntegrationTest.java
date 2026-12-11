@@ -201,6 +201,24 @@ class JourneyTablesIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void theAdminDeleteOfALinkedPlaybackTakesTheLinkAndLeavesTheJourney() throws Exception {
+        send(example(editionId, 1));
+        Long recordId = health.findByPlaybackId(ID).orElseThrow().getId();
+        Long journeyId = storedJourney(1_000_000L, 1);
+        inNewTransaction(() -> links.saveAndFlush(link(journeyId, recordId)));
+        assertThat(health.linkedToJourney(recordId)).isTrue();
+
+        mvc.perform(MockMvcRequestBuilders.delete("/api/admin/playback-health/" + ID)
+                .with(user("owner").roles("OWNER")).header("X-CineFilm", "1"))
+            .andExpect(status().isNoContent());
+
+        assertThat(health.findByPlaybackId(ID)).isEmpty();
+        assertThat(links.findByJourneyId(journeyId)).isEmpty();
+        assertThat(journeys.findById(journeyId)).isPresent();
+        assertThat(health.linkedToJourney(recordId)).isFalse();
+    }
+
+    @Test
     void theCapsBulkDeleteOfALinkedViewingTakesTheLinkAndTheNextViewingIsStoredOverHttp() throws Exception {
         send(example(editionId, 1));
         Long recordId = health.findByPlaybackId(ID).orElseThrow().getId();

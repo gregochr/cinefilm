@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -189,7 +191,8 @@ class PlaybackHealthControllerTest {
     private static PlaybackRow row() {
         JsonMapper mapper = JsonMapper.builder().build();
         return new PlaybackRow(ID, 7L, "Blade Runner", 11L, Instant.parse("2024-03-31T23:00:00Z"),
-            Instant.parse("2024-03-31T23:10:00Z"), "person", mapper.readTree("{\"seq\":4,\"quality\":\"auto\"}"));
+            Instant.parse("2024-03-31T23:10:00Z"), "person", mapper.readTree("{\"seq\":4,\"quality\":\"auto\"}"),
+            null, null);
     }
 
     @Test
@@ -207,6 +210,67 @@ class PlaybackHealthControllerTest {
             .andExpect(jsonPath("$.playbacks[0].updatedAt").value("2024-03-31T23:10:00Z"))
             .andExpect(jsonPath("$.playbacks[0].report.seq").value(4))
             .andExpect(jsonPath("$.playbacks[0].report.quality").value("auto"));
+    }
+
+    @Test
+    void theViewingIdAndTheJourneyLinkAreInTheJsonOnlyWhenTheRowHasThem() throws Exception {
+        PlaybackRow plain = row();
+        PlaybackRow rich = new PlaybackRow(OTHER_ID, 7L, "Blade Runner", 11L, plain.startedAt(), plain.updatedAt(),
+            "person", plain.report(), ID, true);
+        when(health.recent()).thenReturn(new PlaybackList(List.of(plain, rich)));
+
+        mvc.perform(signedIn(get("/api/admin/playback-health")))
+            .andExpect(jsonPath("$.playbacks[0].viewingId").doesNotExist())
+            .andExpect(jsonPath("$.playbacks[0].linkedToJourney").doesNotExist())
+            .andExpect(jsonPath("$.playbacks[1].viewingId").value(ID))
+            .andExpect(jsonPath("$.playbacks[1].linkedToJourney").value(true));
+    }
+
+    // DELETE
+
+    @Test
+    void deleteAskedOfTheServiceWithTheIdAnswers204WithNoBody() throws Exception {
+        mvc.perform(signedIn(delete("/api/admin/playback-health/{id}", ID)))
+            .andExpect(status().isNoContent())
+            .andExpect(content().string(""));
+
+        verify(health).delete(ID);
+    }
+
+    @Test
+    void deleteOfAnUnknownIdIsA404WithTheServicesMessage() throws Exception {
+        doThrow(new NotFoundException("No such playback")).when(health).delete(ID);
+
+        mvc.perform(signedIn(delete("/api/admin/playback-health/{id}", ID)))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error").value("No such playback"));
+    }
+
+    @Test
+    void deleteOfAMalformedIdIsA400WithTheServicesMessage() throws Exception {
+        doThrow(new BadRequestException("Invalid request")).when(health).delete("not-an-id");
+
+        mvc.perform(signedIn(delete("/api/admin/playback-health/{id}", "not-an-id")))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Invalid request"));
+    }
+
+    @Test
+    void deleteSignedOutIsA401AndTheServiceIsNotAsked() throws Exception {
+        mvc.perform(delete("/api/admin/playback-health/{id}", ID).header("X-CineFilm", "1"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("Authentication required"));
+
+        verifyNoInteractions(health);
+    }
+
+    @Test
+    void deleteWithoutTheCsrfHeaderIsA403AndTheServiceIsNotAsked() throws Exception {
+        mvc.perform(delete("/api/admin/playback-health/{id}", ID).with(user("owner")))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
+
+        verifyNoInteractions(health);
     }
 
     @Test

@@ -1,0 +1,3 @@
+### Added — one viewing per row and Delete, the server side
+
+The server now joins a reload that is dragged straight back into the same film: a playback that starts within a minute of the last one's final report, at a position above 0 and inside what that part had already covered, is the same viewing, as the chart shows it (a start at 0 is still a new viewing). The Admin playback list also names, for every playback, the viewing it belongs to (`viewingId`), and a new `DELETE /api/admin/playback-health/{playbackId}` removes one playback's record, taking its link to a journey with it; the one-playback answer says whether a journey is linked (`linkedToJourney`). The Admin page itself changes in the next step.

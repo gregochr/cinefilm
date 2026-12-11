@@ -61,4 +61,17 @@ public interface PlaybackHealthRepository
      */
     @Query("select h from PlaybackHealth h where h.updatedAt >= :since order by h.updatedAt desc, h.id desc")
     List<PlaybackHealth> updatedSince(Instant since, Pageable page);
+
+    /**
+     * Deletes the record of one playback in one statement and returns the rows deleted (0 when there is none, so two
+     * deletes at once answer 204 and 404, never an error). The links to journeys go with it: {@code journey_playback}
+     * cascades on delete.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from PlaybackHealth h where h.playbackId = :playbackId")
+    int deleteByPlaybackIdReturningCount(String playbackId);
+
+    /** Whether any journey is linked to the record with this row id. */
+    @Query("select count(l) > 0 from JourneyPlayback l where l.playbackHealthId = :id")
+    boolean linkedToJourney(Long id);
 }

@@ -6,16 +6,23 @@ import static gregochr.cinefilm.health.HealthSamples.example;
 import static gregochr.cinefilm.health.HealthSamples.text;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.ApiTestBase;
 import gregochr.cinefilm.health.HealthDtos.ChartPart;
 import gregochr.cinefilm.health.HealthDtos.ChartRow;
 import gregochr.cinefilm.health.HealthDtos.PlaybackCounts;
+import gregochr.cinefilm.journey.JourneyPlaybackRepository;
+import gregochr.cinefilm.journey.JourneyRepository;
+import gregochr.cinefilm.journey.JourneyTestData;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -224,6 +231,81 @@ class PlaybackHealthViewingsTest extends ApiTestBase {
         assertThat(service.chart(null).sessions()).extracting(ChartRow::playbackId, ChartRow::source)
             .containsExactly(tuple(person.getPlaybackId(), "person"),
                 tuple(robot.getPlaybackId(), "robot"));
+    }
+
+    @Test
+    void aReloadDraggedBackInsideTheSpanJoinsInTheChartAndTheListNamesOneViewing() throws Exception {
+        Instant start = NOW.minusSeconds(86_400);
+        PlaybackHealth a = save(new UUID(0, 1).toString(), 1, start, start.plusSeconds(3_600), 200_000, false,
+            report(OPERATOR, MAC, 133L, 3_434_903L));
+        PlaybackHealth b = save(new UUID(0, 2).toString(), 1, start.plusSeconds(3_602), start.plusSeconds(7_000),
+            200_000, false, report(OPERATOR, MAC, 3_053_222L, 5_000_000L));
+        PlaybackHealth restart = save(new UUID(0, 3).toString(), 1, start.plusSeconds(7_002),
+            start.plusSeconds(8_000), 200_000, false, report(OPERATOR, MAC, 0L, 900_000L));
+
+        assertThat(service.chart(null).sessions()).extracting(s -> s.parts().size()).containsExactly(2, 1);
+        mvc.perform(get("/api/admin/playback-health"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.playbacks[?(@.playbackId=='" + a.getPlaybackId() + "')].viewingId")
+                .value(a.getPlaybackId()))
+            .andExpect(jsonPath("$.playbacks[?(@.playbackId=='" + b.getPlaybackId() + "')].viewingId")
+                .value(a.getPlaybackId()))
+            .andExpect(jsonPath("$.playbacks[?(@.playbackId=='" + restart.getPlaybackId() + "')].viewingId")
+                .value(restart.getPlaybackId()));
+    }
+
+    @Test
+    void thePagedListNamesTheViewingWhoseEarlierPartTheFilterLeavesOut() throws Exception {
+        Instant start = NOW.minusSeconds(86_400);
+        PlaybackHealth a = playback(1, start, start.plusSeconds(600), 100_000, false);
+        PlaybackHealth b = playback(1, start.plusSeconds(606), start.plusSeconds(1_200), 90_000, false);
+
+        mvc.perform(get("/api/admin/playback-health").param("minWatchedMs", "95000"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(1))
+            .andExpect(jsonPath("$.playbacks[0].playbackId").value(a.getPlaybackId()))
+            .andExpect(jsonPath("$.playbacks[0].viewingId").value(a.getPlaybackId()));
+        mvc.perform(get("/api/admin/playback-health").param("minWatchedMs", "0").param("size", "1"))
+            .andExpect(jsonPath("$.playbacks[0].playbackId").value(b.getPlaybackId()))
+            .andExpect(jsonPath("$.playbacks[0].viewingId").value(a.getPlaybackId()));
+    }
+
+    // delete and the journey link
+
+    private static MockHttpServletRequestBuilder del(String url, Object... vars) {
+        return authed(MockMvcRequestBuilders.delete(url, vars));
+    }
+
+    @Autowired
+    private JourneyRepository journeys;
+
+    @Autowired
+    private JourneyPlaybackRepository links;
+
+    @Test
+    void theDetailSaysWhetherAJourneyIsLinkedAndDeletingTheLinkedPlaybackTakesTheLinkOnly() throws Exception {
+        Instant start = NOW.minusSeconds(86_400);
+        PlaybackHealth linked = playback(1, start, start.plusSeconds(600), 100_000, false);
+        PlaybackHealth free = playback(1, start.plusSeconds(100_000), start.plusSeconds(100_600), 100_000, false);
+        Long journeyId = journeys.saveAndFlush(JourneyTestData.journey(1_000_000L, 1, null)).getId();
+        links.saveAndFlush(JourneyTestData.link(journeyId, linked.getId()));
+
+        mvc.perform(get("/api/admin/playback-health/{id}", linked.getPlaybackId()))
+            .andExpect(jsonPath("$.linkedToJourney").value(true));
+        mvc.perform(get("/api/admin/playback-health/{id}", free.getPlaybackId()))
+            .andExpect(jsonPath("$.linkedToJourney").value(false));
+
+        mvc.perform(del("/api/admin/playback-health/{id}", linked.getPlaybackId()))
+            .andExpect(status().isNoContent());
+
+        assertThat(health.findByPlaybackId(linked.getPlaybackId())).isEmpty();
+        assertThat(health.findByPlaybackId(free.getPlaybackId())).isPresent();
+        assertThat(links.findByJourneyId(journeyId)).isEmpty();
+        assertThat(journeys.findById(journeyId)).isPresent();
+        mvc.perform(del("/api/admin/playback-health/{id}", linked.getPlaybackId()))
+            .andExpect(status().isNotFound());
+        mvc.perform(del("/api/admin/playback-health/{id}", "not-an-id"))
+            .andExpect(status().isBadRequest());
     }
 
     @Test
