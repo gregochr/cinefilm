@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
+import { LEAVE_REPORT_CAP_MS } from './Player.jsx';
 import { installFetch, respond } from '../test/mockApi.jsx';
 
 afterEach(() => {
@@ -214,6 +215,7 @@ describe('the fade after the credits', () => {
     });
 
     it('not at all when the viewer went elsewhere while the report was held', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
       const { video, player, fetchMock, release } = await reachEndWithHeldReport();
       fireEvent.ended(video);
       player.focus();
@@ -223,7 +225,7 @@ describe('the fade after the credits', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Leave by hand' }));
       expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
       release();
-      await act(async () => {});
+      await vi.advanceTimersByTimeAsync(LEAVE_REPORT_CAP_MS + 100);
 
       expect(location()).toBe('/library');
     });
