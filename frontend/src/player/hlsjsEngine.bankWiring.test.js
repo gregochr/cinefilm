@@ -2203,16 +2203,11 @@ describe('a dip with a full buffer (dip-plan.md, Phase 2a)', () => {
     return env;
   };
 
-  it('keeps the ceiling and hls.js capped at 480p while the long figure is healthy, and after the link is back', async () => {
+  it('keeps the ceiling and hls.js capped at 480p while the long figure is healthy', async () => {
     const env = await inDip(360);
     const { link, longLink } = chooseCurve.mock.lastCall[0];
     expect(link.d).toBe(5); // the last minute is all dip: 20 s a fetch for 4 s of film
     expect(longLink.d).toBeLessThan(0.5);
-    expect(chooseCurve.mock.results.at(-1).value.ceiling).toBe('720p');
-    expect(env.hls.autoLevelCapping).toBe(2);
-    fetches(60, 0); // a minute of good fetches: the short window is healthy again
-    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 2);
-    expect(chooseCurve.mock.lastCall[0].link.d).toBeLessThan(0.5);
     expect(chooseCurve.mock.results.at(-1).value.ceiling).toBe('720p');
     expect(env.hls.autoLevelCapping).toBe(2);
   });
@@ -2221,6 +2216,12 @@ describe('a dip with a full buffer (dip-plan.md, Phase 2a)', () => {
     const env = await inDip(0);
     expect(chooseCurve.mock.results.at(-1).value).toMatchObject({ ceiling: '240p', needed: true });
     expect(env.hls.autoLevelCapping).toBe(0);
+    fetches(350, 0); // the link is back: both windows are mostly good
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS * 2);
+    expect(chooseCurve.mock.lastCall[0].link.d).toBeLessThan(0.5);
+    expect(chooseCurve.mock.lastCall[0].longLink.d).toBeLessThan(0.5);
+    expect(chooseCurve.mock.results.at(-1).value.ceiling).toBe('720p');
+    expect(env.hls.autoLevelCapping).toBe(2); // the gate restarts at the fetched rung (480p) at once
   });
 });
 
