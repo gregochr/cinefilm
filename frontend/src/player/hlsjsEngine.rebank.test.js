@@ -711,6 +711,21 @@ describe('re-banking one rung up', () => {
       expect(link).toMatchObject({ rate: 816, d: 0.5 });
     });
 
+    it('is given the long figure for both when the short window is stale', () => {
+      const env = world(held);
+      ready(env, 0);
+      for (let i = 0; i < 4; i += 1) {
+        windows[0].add({ rung: '360p', rate: 816, film: 10, w: 0, d: 5 });
+      }
+      env.advance(130_000); // the short window goes stale; the long one does not
+      env.tick();
+      const { link, longLink } = rungSafe.mock.lastCall[0];
+      expect(windows[0].measure('360p', 816)).toBeNull();
+      expect(link).toEqual(windows[0].measureLong('360p', 816));
+      expect(longLink).toEqual(link);
+      expect(link).not.toBeNull();
+    });
+
     it('starts when it is safe', () => {
       const env = armedReady(held, STRETCH);
       env.tick();
