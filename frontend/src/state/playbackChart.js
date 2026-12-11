@@ -296,11 +296,12 @@ export const STRIP = {
  * One `minutes` row as `{ minute, kbps, rung, stalledMs }`, or null for a row that is not one. A row is seven
  * figures `[minute, median kbit/s, rung played, ms moved, ms stalled, seconds buffered ahead, rung being fetched]`,
  * an eighth is the minute's last r* (the gear's rate, kbit/s), not read here; or five (an older record, without
- * the last two); the figures read here are in all three.
+ * the last two). A row of ten (since the dip plan) has r* in the eighth place with 0 meaning none, then the curve's
+ * ceiling (a rung code, 0 for none) and the bank state (0 to 3); none of these is read here. The figures read here are
+ * in all four lengths.
  */
 function minuteRow(row) {
-  if (!Array.isArray(row) || (row.length !== 5 && row.length !== 7 && row.length !== 8))
-    return null;
+  if (!Array.isArray(row) || ![5, 7, 8, 10].includes(row.length)) return null;
   if (!row.every((figure) => Number.isFinite(figure)) || !Number.isInteger(row[0])) return null;
   return { minute: row[0], kbps: row[1], rung: RUNG_OF_CODE[row[2]] ?? null, stalledMs: row[4] };
 }

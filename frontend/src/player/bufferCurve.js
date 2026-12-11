@@ -2,6 +2,11 @@
 // film ahead the player must hold from now on to meet every dead stretch, and the highest rung that keeps the
 // projected film ahead at or above it over the next minute. Safety is tested on one curve R, built with the lowest
 // rung's growth; only the bank's need is judged on the curve R_b of `b`, the rung the bank fetches. Pure.
+//
+// Two link figures (dip-plan.md, Phase 2a): `link`, the short window, is what the next minute is projected on
+// (`projectionSafe`); `longLink`, the long window, gives the growth R and R_b assume for the refill between the
+// stretches. A dip in the short figure then does not stack every stretch's need on the other. `longLink` null (or absent)
+// means `link` too, so with one figure the answers are as they were.
 
 export const H_S = 60;
 /** A rung above the last ceiling must be safe against R + this many film seconds (hysteresis; Amendment 1). */
@@ -138,10 +143,10 @@ const maxRequired = (req, window) =>
   );
 
 // The merged stretches and, per rung, a curve with that rung's growth (never below 0), built when asked.
-function model(stretches, link) {
+function model(stretches, longLink) {
   const merged = mergeStretches(stretches);
   const curveOf = (rung) => {
-    const gpos = Math.max(0, growth(link, rung));
+    const gpos = Math.max(0, growth(longLink, rung));
     return { req: requiredCurve(merged, gpos), gpos };
   };
   return { merged, curveOf };
@@ -156,9 +161,18 @@ const limitOf = (rung, bankCounts) =>
  * against R (the lowest rung's curve), with the bank counted as `bankOn` / `leadS` say? True when there is nothing
  * to protect (no stretch, or no link).
  */
-export function rungSafe({ stretches, filmAhead, link, rungs, index, bankOn, leadS }) {
+export function rungSafe({
+  stretches,
+  filmAhead,
+  link,
+  longLink = null,
+  rungs,
+  index,
+  bankOn,
+  leadS,
+}) {
   if (!link || !stretches || stretches.length === 0) return true;
-  const { merged, curveOf } = model(stretches, link);
+  const { merged, curveOf } = model(stretches, longLink ?? link);
   const rung = rungs[index];
   return projectionSafe({
     req: curveOf(rungs[0]).req,
@@ -172,7 +186,8 @@ export function rungSafe({ stretches, filmAhead, link, rungs, index, bankOn, lea
 
 /**
  * `stretches` `{ start, end, need, duration }` (seconds from now) or `null`; `filmAhead` seconds; `link`
- * `{ w, d, rate }` or `null`; `rungs` ascending `{ id, rate, depthS, bankS }` (`bankS` `null` above 480p);
+ * `{ w, d, rate }` or `null` (the short figure; `longLink`, the long one, builds R and R_b; null means `link`);
+ * `rungs` ascending `{ id, rate, depthS, bankS }` (`bankS` `null` above 480p);
  * `bankOn`; `leadS` (decision 6's L); `lastCeiling` the previous answer's ceiling id or null (hysteresis: a rung
  * above it must be safe against R + MARGIN_S). Returns `null` when the link is unusable (keep the last
  * answer), else `{ ceiling, needed, frontNeed, curve }`: `ceiling` the highest rung safe against R, the lowest
@@ -184,6 +199,7 @@ export function chooseCurve({
   stretches,
   filmAhead,
   link,
+  longLink = null,
   rungs,
   bankOn,
   leadS,
@@ -193,7 +209,7 @@ export function chooseCurve({
   if (!stretches || stretches.length === 0) {
     return { ceiling: null, needed: false, frontNeed: 0, curve: [] };
   }
-  const { merged, curveOf } = model(stretches, link);
+  const { merged, curveOf } = model(stretches, longLink ?? link);
   const lowest = curveOf(rungs[0]);
   const safeOn = (req, rung, limit, margin = 0) =>
     projectionSafe({ req, merged, filmAhead, link, rung, limit, margin });

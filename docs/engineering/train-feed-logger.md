@@ -83,22 +83,61 @@ Each round is one line of JSON in `~/train-feed-logger/logs/train-feed-<date>-<t
 `logs` folder, when the script is the one to create it, and every log are readable by the owner alone. **The log
 holds where the train went**, so it is kept outside any checkout and is never committed (`SECURITY.md`).
 
-The speed sample decides each round from this laptop's own traffic. The script reads the received-bytes counter of
-the interface carrying the default route (`route -n get default`, then `netstat -ibn`, the interface's `<Link#n>` row)
-each round and takes the bytes received since the round before, less what its own samples received. The first round
-only reads the counter: the second decides. If the bytes are more than 128 KB (one round's own feed and internet
-checks are a few KB) the link is busy (the player is fetching), and the sample is then taken at most once every 120
-seconds, and the link stays treated as busy for 10 minutes after the last busy round, because a starved link receives
-little and would otherwise read as quiet. A counter that cannot be read counts the same way: one sample every 120
-seconds, and the last good reading is kept so one failed read does not cost two rounds. When the interface changes or
-the counter goes back, a new baseline is taken and the round decides nothing. The start counts as busy too, so the first 10
-minutes are sparse; only a link that has stayed quiet for 10 minutes (from the start, or since the last busy round) is
-sampled every round.
+The speed sample decides each round from the traffic with the CineFilm server, not the laptop's whole traffic. "Busy"
+means "a film is being fetched from the server": by the owner's Chrome, or by a headless Chrome viewer (it talks to the
+same server, so its film traffic counts as busy too). A chat app uploading screenshots, other tabs and updates do not:
+on a real journey they kept the whole-interface reading busy long after the film ended, so sampling never went back
+to every round.
+
+Each round the script resolves the host of `--speed-site` (every 5 minutes, with a 3-second limit, keeping every
+address seen, IPv4 and IPv6, since a site behind a CDN answers with different ones; a lookup that fails is retried after
+60 seconds, so an outage cannot add its wait to every round). It then runs `nettop -L 1 -x -n -J bytes_in`, which needs
+no sudo and lists each live TCP and UDP socket (`tcp4 local:port<->remote:port`, `tcp6 local.port<->remote.port`, the
+same for `udp4` and `udp6`) with its received bytes so far, under the process that owns it. Its output is read up to
+1 MB (the laptop's whole list is over 14 KB, so the 20 KB cap of the other tools is too small). Rows whose remote address
+is one of the site's, in any process, are kept, keyed by the connection's name. UDP is read because the server speaks
+HTTP/3, so Chrome usually fetches the film over QUIC (UDP 443): a film arriving only over QUIC counts as busy. Chrome's
+QUIC sockets often show no remote address in `nettop` (`udp4 …<->*:*`, `udp6 …<->*.*`; seen carrying megabytes on this
+Mac), so they cannot be tied to the site. Those of a Chrome process (names starting `Google Chrome`, which covers its
+helpers and `Google Chrome for Testing`, or `Chromium`; the headless viewer launches the installed Google Chrome) are
+counted as possibly the film, with the same per-socket delta rules: it fails safe (a film over QUIC reads as busy, never
+as quiet). Other processes' unconnected UDP sockets are not: mDNSResponder alone received about 4.5 times Chrome's bytes
+on them, which would bring the old noise back, so port 5353, mDNSResponder and netbiosd never count. These rows are
+named by their text, their process (`name.pid`) and their place among identical rows of that process, so identical rows
+in several processes are separate sockets, and one closing does not make another read as a reset. The limit: within
+one process, when a group of identical rows changes size between two rounds (a socket closed or opened), the numbers
+shift and its sockets cannot be matched, so the group adds 0 that round (a fresh baseline) and is counted from the next;
+counting it in full would make every round busy, as Chrome's sockets close often. Other groups are unaffected. Traffic that can be
+attributed to another host, TCP or connected UDP, still does not count. `rx_unattributed` says how many of the round's
+bytes came this way.
+
+The round's bytes are the sum, over those connections, of what each received since the round before; a connection not
+seen before counts all it has received. A connection that closed between two rounds is gone from `nettop`, so what it
+received after the first reading is lost: a long fetch is carried by connections that stay open, and a short one that
+is missed was small. A connection whose total went back (the same name reused) counts as new. A reading that fails
+drops the baseline, so the next good one only sets a new one (a gap must not read as a burst). The logger's own sample
+goes to the same host: right after taking one, the script reads the connections again and adds only the connections
+that are new to the baseline, so the sample's connection, whether `nettop` still lists it or not, is never counted,
+while the film's bytes that arrived on known connections during the sample still are.
+
+The rest of the rule is unchanged. The first round only reads; the second decides. If the bytes are more than 128 KB
+(one round's own feed and internet checks are a few KB) the link is busy, and the sample is then taken at most once
+every 120 seconds, and the link stays treated as busy for 10 minutes after the last busy round, because a starved link
+receives little and would otherwise read as quiet. The start counts as busy too, so the first 10 minutes are sparse;
+only a link that has stayed quiet for 10 minutes (from the start, or since the last busy round) is sampled every round.
+
+**Fallback.** When the per-site reading is unavailable for a round (`nettop` missing or failing, output without its
+header, no address for the site ever found), that round uses the old reading, not "quiet": the received-bytes counter
+of the interface carrying the default route (`route -n get default`, then `netstat -ibn`, the interface's `<Link#n>`
+row), less what the script's own samples received. The counter is read every round, so its baseline is always current;
+when the interface changes or the counter goes back, a new baseline is taken and, if the counter is the one in use,
+the round decides nothing. If neither reading works, the round is sampled at most every 120 seconds, and the last good
+readings are kept so one failed read does not cost two rounds. The round says which reading it used in `traffic_from`.
 
 Cost: a quiet link sampled every round is about 70 kbit/s, about 31 MB an hour; a busy or unreadable one is about 17
 kbit/s, about 8 MB an hour. A three-hour journey costs between about 25 and 90 MB, depending on how long the link is
-quiet. `--no-speed` takes no sample at all; `--speed-site` samples from another site; `--no-traffic-read` does not read
-the counter, so every round is sampled as if the link were quiet. The old `--film` and `--no-film` are accepted and
+quiet. `--no-speed` takes no sample at all; `--speed-site` samples from another site (and counts that site's traffic);
+`--no-traffic-read` reads no traffic, so every round is sampled as if the link were quiet. The old `--film` and `--no-film` are accepted and
 ignored (the script says so), and the film question is gone (the class question remains). When a release changes the
 script's name, it reads the page again.
 
@@ -122,7 +161,7 @@ between them holds:
 | `wifi` | first round only, on a Mac: the laptop's own Wi-Fi link |
 | `laptop` | the laptop's power, battery, low power mode, CPU limit, load, swap and the seven `wifi_` fields of its link (above); absent when nothing could be read |
 | `speed`, `speed_from` | the speed sample: `bytes`, `ms`, `first_byte_ms` and `kbps` (null when too fast to measure or nothing arrived), with `why` when it failed (alone, when the page could not be read or names no script); and the script's address, in the round it is found and again whenever a 4xx answer makes it be looked up again |
-| `link_busy`, `rx_bytes` | in a round with a speed sample: whether the laptop's own traffic was busy (true, false, or null when there was no delta to judge: the counter could not be read, or `--no-traffic-read`) and the bytes received since the last good reading, less the samples' own; the log stays version 3, as the import reads only added fields it names |
+| `link_busy`, `rx_bytes`, `traffic_from` | in a round with a speed sample: whether the traffic was busy (true, false, or null when there was no delta to judge: nothing could be read, or `--no-traffic-read`), the bytes received since the last good reading (from the site's connections, or less the samples' own on the interface), and which reading it was: `site`, `interface` (the fallback) or null. With `site`, `rx_unattributed` is how many of `rx_bytes` came on UDP sockets with no remote address (possibly the film over QUIC); the log stays version 3, as the import reads only added fields it names |
 
 A part that fails three rounds running is then asked only every tenth round (`--retry-every`), and so is every
 address but the one in use. A certificate that was refused is tried again at each of those full checks, so

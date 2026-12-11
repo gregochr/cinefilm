@@ -593,6 +593,45 @@ describe('re-banking one rung up', () => {
     });
   });
 
+  describe('the rung of the buffer curve’s ceiling, as the step names it', () => {
+    // The original's bitrate is below 720p's, so the ladder by height is not the ladder by bitrate.
+    const byHeight = [
+      rung('240p', 240, 364_000),
+      rung('480p', 480, 1_328_000),
+      rung('720p', 720, 3_128_000),
+      rung('original', 1080, 2_000_000),
+    ];
+    const lastStep = (env, ceiling) => {
+      env.handlers.onCurve = vi.fn();
+      chooseCurve.mockReturnValue({ ceiling, needed: false, frontNeed: 0, curve: [] });
+      env.setAhead(400);
+      env.tick();
+      env.advance(5000);
+      env.tick();
+      return env.handlers.onCurve.mock.lastCall[0];
+    };
+
+    it('is the rung of the level, the levels running by height', () => {
+      const step = lastStep(armedReady(byHeight), '720p');
+      expect(step.ceiling).toBe(2);
+      expect(step.ceilingId).toBe('720p');
+    });
+
+    it('is the rung still, once hls.js has dropped a level and the indexes have moved', () => {
+      const env = armedReady(byHeight);
+      env.hls.levels.splice(0, 1); // 240p gone: 480p is level 0
+      const step = lastStep(env, '480p');
+      expect(step.ceiling).toBe(0);
+      expect(step.ceilingId).toBe('480p');
+    });
+
+    it('is null with no ceiling', () => {
+      const step = lastStep(armedReady(byHeight), null);
+      expect(step.ceiling).toBeNull();
+      expect(step.ceilingId).toBeNull();
+    });
+  });
+
   describe('a fall of the buffer curve’s ceiling during a re-bank', () => {
     // No 360p rung, so the floor hold plays no part: only the curve can end this re-bank.
     const noHold = [held[0], held[2], held[3]];
@@ -670,6 +709,21 @@ describe('re-banking one rung up', () => {
       const { link } = rungSafe.mock.lastCall[0];
       expect(link).toEqual(windows[0].measure('360p', 816));
       expect(link).toMatchObject({ rate: 816, d: 0.5 });
+    });
+
+    it('is given the long figure for both when the short window is stale', () => {
+      const env = world(held);
+      ready(env, 0);
+      for (let i = 0; i < 4; i += 1) {
+        windows[0].add({ rung: '360p', rate: 816, film: 10, w: 0, d: 5 });
+      }
+      env.advance(130_000); // the short window goes stale; the long one does not
+      env.tick();
+      const { link, longLink } = rungSafe.mock.lastCall[0];
+      expect(windows[0].measure('360p', 816)).toBeNull();
+      expect(link).toEqual(windows[0].measureLong('360p', 816));
+      expect(longLink).toEqual(link);
+      expect(link).not.toBeNull();
     });
 
     it('starts when it is safe', () => {

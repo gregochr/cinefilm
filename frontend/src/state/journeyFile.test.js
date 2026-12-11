@@ -698,6 +698,8 @@ describe('a version 3 log from the logger that adapts its speed sample', () => {
         ...feedOf([link()]),
         link_busy: false,
         rx_bytes: 1234,
+        traffic_from: 'site',
+        rx_unattributed: 1000,
         speed_from: 'https://example.test/assets/a.js',
         speed: { bytes: 262144, ms: 900, first_byte_ms: 80, kbps: 2300 },
       }),

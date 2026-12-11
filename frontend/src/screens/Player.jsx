@@ -31,6 +31,7 @@ import Scrubber from '../components/Scrubber.jsx';
 import { ErrorState } from '../components/StateMessages.jsx';
 import { bankedAhead } from '../player/buffered.js';
 import { useAutoHide } from '../player/autohide.js';
+import { END_FADE_MS, prefersReducedMotion } from '../player/endFade.js';
 import { exitFullscreen, toggleFullscreen } from '../player/fullscreen.js';
 import { QUESTION, isAway, questionText } from '../player/environment.js';
 import { clampVolume, keyToAction, resolveEscape } from '../player/keymap.js';
@@ -139,6 +140,7 @@ export const LEAVE_REPORT_CAP_MS = 1500;
 
 function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   const navigate = useNavigate();
+  const [, setParams] = useSearchParams();
   // Computed once: the clock, remaining time and scrubber show the start point from the first render. A time in
   // the address (`at`, "Play from here" in Film detail's Fix… panel) beats the resume point.
   const [initialSeekMs] = useState(() =>
@@ -169,6 +171,23 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   const [menu, setMenu] = useState(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
+  // The film ended after the viewer chose to keep watching the credits (the button and Esc are the same choice):
+  // the picture fades to the film's page.
+  const [fadingOut, setFadingOut] = useState(false);
+  // How the fade leaves: after the final progress report, once (a second Esc during the capped wait does nothing).
+  const leaveAfterFadeRef = useRef(() => {});
+  const fadeLeftRef = useRef(false);
+  // Admin stopped the playback after the fade began: a leave still waiting for its report must not open the page.
+  const fadeCancelledRef = useRef(false);
+  // False once the player has gone: a leave still waiting for its report must not then open the film's page over
+  // wherever the viewer went (browser Back, a link).
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [toast, setToast] = useState(null);
   const [quality, setQuality] = useState(() => resolveQuality(prefs.quality, edition.qualities));
   const [audio, setAudio] = useState(() => {
@@ -250,6 +269,35 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   useEffect(() => {
     if (stoppedByAdmin) setMenu(null);
   }, [stoppedByAdmin]);
+  // "From the beginning" puts start=0 in the address. Once the film has actually played, the entry is replaced
+  // without it (same entry, no remount: the start point was taken once), so a reload resumes from the saved position.
+  useEffect(() => {
+    if (!started || !startAtZero) return;
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('start');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [started, startAtZero, setParams]);
+  // Admin stopping the playback during the fade ends it: the stopped card is the only card, and Escape is its own.
+  useEffect(() => {
+    if (!stoppedByAdmin) return;
+    fadeCancelledRef.current = true;
+    setFadingOut(false);
+  }, [stoppedByAdmin]);
+  // The fade runs its second, then the film's page opens; leaving the player first cancels it.
+  useEffect(() => {
+    if (!fadingOut) return undefined;
+    if (prefersReducedMotion()) {
+      leaveAfterFadeRef.current();
+      return undefined;
+    }
+    const id = setTimeout(() => leaveAfterFadeRef.current(), END_FADE_MS);
+    return () => clearTimeout(id);
+  }, [fadingOut]);
   const { visible, poke } = useAutoHide({ playing, menuOpen: menu !== null, ended: endOverlay });
   // One card at a time: the question waits for the slow-connection card, the end card and the unavailable card,
   // and hides while a menu is open (on a phone it would lie over it).
@@ -526,6 +574,12 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     const onButton = target.tagName === 'BUTTON';
     const action = keyToAction(event, { hasSubtitles });
     if (!action) return;
+    if (fadingOut) {
+      // Esc during the fade goes at once; nothing else acts on a film that has ended.
+      if (action.type === 'escape') leaveAfterFadeRef.current();
+      event.preventDefault();
+      return;
+    }
     if (action.type !== 'escape' && (inMenu || onRange)) return;
     if (action.type === 'togglePlay' && onButton) return; // Space activates the focused button.
     event.preventDefault();
@@ -622,12 +676,19 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
 
   // Leave for the detail page only after the final progress report has landed (or the cap passes), so the
   // page does not fetch a stale position.
-  const leaveToDetail = async () => {
+  const leaveWhen = async (isCancelled) => {
     await Promise.race([
       playback.report(),
       new Promise((resolve) => setTimeout(resolve, LEAVE_REPORT_CAP_MS)),
     ]);
-    navigate(`/films/${film.id}`);
+    if (mountedRef.current && !isCancelled()) navigate(`/films/${film.id}`);
+  };
+  const leaveToDetail = () => leaveWhen(() => false);
+
+  leaveAfterFadeRef.current = () => {
+    if (fadeLeftRef.current) return;
+    fadeLeftRef.current = true;
+    void leaveWhen(() => fadeCancelledRef.current);
   };
 
   const markWatchedAndLeave = async () => {
@@ -717,6 +778,11 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
           setPlaying(false);
           setPositionMs(durationMs);
           health.ended();
+          if (endDismissed && !stoppedByAdmin) {
+            fadeCancelledRef.current = false;
+            fadeLeftRef.current = false;
+            setFadingOut(true);
+          }
         }}
       >
         {edition.subtitleStreams.map((stream) => (
@@ -1005,6 +1071,10 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
             setMenu('quality');
           }}
         />
+      ) : null}
+
+      {fadingOut && !prefersReducedMotion() ? (
+        <div className="player__fadeout" data-testid="player-fadeout" aria-hidden="true" />
       ) : null}
 
       {endOverlay ? (
