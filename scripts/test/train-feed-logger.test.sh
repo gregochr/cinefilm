@@ -1939,6 +1939,13 @@ def sampled_rounds(readings, ticks):
     return records, logger
 
 
+# A group that shrinks during the sample takes the new values, so the survivor's growth counts right next round.
+records, logger = sampled_rounds([{G0: 100, G1: 200000}, {G0: 100, G1: 200000}, {G0: 350000}, {G0: 600000},
+                                  {G0: 600000}], [0, m.STICKY_S + 30, 130])
+check("by site: a group that shrinks during a sample counts only the survivor's growth next round",
+      (True, 250000, "site", 250000),
+      (records[2].get("link_busy"), records[2].get("rx_bytes"), records[2].get("traffic_from"),
+       records[2].get("rx_unattributed")))
 # Film bytes that arrive while the sample runs still count: only the connections new after it join the baseline.
 records, logger = sampled_rounds([{C4: 100}, {C4: 100}, {C4: 600000, C4B: 270000}, {C4: 600000, C4B: 270000},
                                   {C4: 600000, C4B: 270000}], [0, m.STICKY_S + 30, 130])
@@ -2041,7 +2048,7 @@ while IFS= read -r line; do
         "FAIL "*) bad "${line#FAIL }"; PURE=$((PURE + 1)) ;;
     esac
 done <<< "$RESULTS"
-assert_eq "all 400 pure checks reported" 400 "$PURE"
+assert_eq "all 401 pure checks reported" 401 "$PURE"
 
 echo "compiles"
 PYTHONPYCACHEPREFIX="$TMP/pyc" python3 -m py_compile "$LOGGER" "$STAND_IN"

@@ -508,6 +508,24 @@ def unattributed(key):
     return protocol in ("udp4", "udp6") and rest.endswith("<->*:*" if protocol == "udp4" else "<->*.*")
 
 
+def group_of(key):
+    """The group of identical rows of one process a parse_site_connections name belongs to (`text @name.pid`), or None."""
+    return key.rsplit("#", 1)[0] if " @" in key else None
+
+
+def resized_groups(before, now):
+    """The groups present in both readings whose number of sockets differs: their `#n` numbers have shifted."""
+    sizes = []
+    for table in (before, now):
+        counts = {}
+        for key in table:
+            group = group_of(key)
+            if group is not None:
+                counts[group] = counts.get(group, 0) + 1
+        sizes.append(counts)
+    return {group for group, size in sizes[0].items() if group in sizes[1] and sizes[1][group] != size}
+
+
 def film_socket(process, text):
     """Whether an unattributed UDP socket of this process (nettop's `name.pid`) can be the film's: a Chrome or Chromium
     process, and not on port 5353. Other processes' sockets (mDNSResponder, netbiosd, ...) are noise."""
@@ -982,14 +1000,9 @@ class Logger:
         grown = {key: got - before[key] if key in before and got >= before[key] else got for key, got in now.items()}
         # A group of identical rows of one process (`text @name.pid#n`) that changed size has shifted its numbers, so
         # its sockets cannot be matched: it adds nothing this round (a fresh baseline) and is counted from the next.
-        was, is_now = {}, {}
-        for table, sizes in ((before, was), (now, is_now)):
-            for key in table:
-                if " @" in key:
-                    sizes[key.rsplit("#", 1)[0]] = sizes.get(key.rsplit("#", 1)[0], 0) + 1
+        resized = resized_groups(before, now)
         for key in grown:
-            group = key.rsplit("#", 1)[0] if " @" in key else None
-            if group in was and was[group] != is_now[group]:
+            if group_of(key) in resized:
                 grown[key] = 0
         self.unattributed_bytes = sum(size for key, size in grown.items() if unattributed(key))
         return True, sum(grown.values())
@@ -1055,8 +1068,9 @@ class Logger:
                 after = None
             if after is not None:
                 before = self.site_before
-                self.site_before = {key: before[key] if key in before and got >= before[key] else got
-                                    for key, got in after.items()}
+                resized = resized_groups(before, after)  # these take the new values: their numbers have shifted
+                self.site_before = {key: before[key] if key in before and got >= before[key]
+                                    and group_of(key) not in resized else got for key, got in after.items()}
         if re.match(r"answered 4\d\d$", record["speed"].get("why", "")):
             # A release changes the script's hashed name: read the page again next round.
             self.script_url = None
