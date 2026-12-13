@@ -41,7 +41,7 @@ class SubtitleAdminControllerTest {
         "Taken", 70L, "Original", 1, 1, false, true, 12, "No problems found", -250, true, false, 1700000000000L,
         true, null, null, null, "FILE", null, null, "Plays: nothing says it is wrong, but it is not proven yet", false,
         "FORCED",
-            null, null, null, null, null, null);
+            null, null, null, null, null, null, null);
 
     @Autowired
     private MockMvc mvc;
@@ -197,7 +197,7 @@ class SubtitleAdminControllerTest {
             "Original", 1, null, true, false, 12, "Downloaded from OpenSubtitles", 0, false, false,
             1700000000000L, true, null, null, null, "OPENSUBTITLES", "Taken.2008.BluRay", 5011L,
             "Plays: it agrees with OpenSubtitles", false, "FORCED",
-            null, null, null, null, null, null);
+            null, null, null, null, null, null, null);
         when(service.list()).thenReturn(List.of(download, DTO));
 
         mvc.perform(get("/api/admin/subtitles").with(user("owner")))
@@ -220,7 +220,7 @@ class SubtitleAdminControllerTest {
         SidecarDto replaced = new SidecarDto(5L, "Taken.en.forced.srt", "PRESENT", "matched", 7L, "Taken", 70L,
             "Original", 1, 1, false, false, 12, "No problems found", 0, false, false, 1700000000000L, false, null,
             null, null, "FILE", null, null, "Replaced by an OpenSubtitles download that agrees", true, "FORCED",
-            null, null, null, null, null, null);
+            null, null, null, null, null, null, null);
         when(service.list()).thenReturn(List.of(replaced));
 
         mvc.perform(get("/api/admin/subtitles").with(user("owner")))
@@ -234,7 +234,7 @@ class SubtitleAdminControllerTest {
             "Original", 1, null, true, false, 12, "Downloaded from OpenSubtitles", 0, false, false, 1700000000000L,
             true, null, null, null, "OPENSUBTITLES", "Taken.2008", 5011L, "Plays: it agrees with OpenSubtitles", false,
             "FORCED", 23.976, 25.0, "AUTO", 0.9590400000000001,
-            "Timed for 23.976 fps; this film is 25 fps, so it is sped up 4%", "DONT");
+            "Timed for 23.976 fps; this film is 25 fps, so it is sped up 4%", "DONT", null);
         when(service.retime(8L, new RetimeRequest(true))).thenReturn(retimed);
         when(service.retime(8L, new RetimeRequest(false))).thenReturn(DTO);
 
@@ -253,6 +253,48 @@ class SubtitleAdminControllerTest {
             .andExpect(jsonPath("$.retimeAction").doesNotExist());
         verify(service).retime(8L, new RetimeRequest(true));
         verify(service).retime(8L, new RetimeRequest(false));
+    }
+
+    @Test
+    void driftUndoAnswersTheRowWithItsDriftLineAndAListCarriesTheLine() throws Exception {
+        SidecarDto undone = new SidecarDto(8L, "opensubtitles:70:5011", "PRESENT", "matched", 7L, "Taken", 70L,
+            "Original", 1, null, true, false, 12, "Downloaded from OpenSubtitles", 0, false, false, 1700000000000L,
+            true, null, null, null, "OPENSUBTITLES", "Taken.2008", 5011L, "Plays: it agrees with OpenSubtitles", false,
+            "FORCED", null, null, null, null, null, null, new SubtitleDtos.DriftDto("SLOW", 4, false, "UNDONE"));
+        when(service.driftUndo(8L)).thenReturn(undone);
+        when(service.list()).thenReturn(List.of(undone, DTO));
+
+        mvc.perform(signedIn(post("/api/admin/subtitles/8/drift-undo")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(8))
+            .andExpect(jsonPath("$.drift.direction").value("SLOW"))
+            .andExpect(jsonPath("$.drift.percent").value(4))
+            .andExpect(jsonPath("$.drift.corrected").value(false))
+            .andExpect(jsonPath("$.drift.reason").value("UNDONE"));
+        mvc.perform(get("/api/admin/subtitles").with(user("owner")))
+            .andExpect(jsonPath("$[0].drift.reason").value("UNDONE"))
+            .andExpect(jsonPath("$[1].drift").value((Object) null));
+        verify(service).driftUndo(8L);
+    }
+
+    @Test
+    void driftUndoErrorsMapTo400And404And409WithTheirMessages() throws Exception {
+        when(service.driftUndo(5L)).thenThrow(new BadRequestException("Only a flagged one can be undone"));
+        when(service.driftUndo(9L)).thenThrow(new NotFoundException("No such subtitle"));
+        when(service.driftUndo(8L)).thenThrow(new ConflictException("A scan is running"));
+
+        mvc.perform(signedIn(post("/api/admin/subtitles/5/drift-undo")))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Only a flagged one can be undone"));
+        mvc.perform(signedIn(post("/api/admin/subtitles/9/drift-undo")))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error").value("No such subtitle"));
+        mvc.perform(signedIn(post("/api/admin/subtitles/8/drift-undo")))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error").value("A scan is running"));
+        mvc.perform(signedIn(post("/api/admin/subtitles/abc/drift-undo")))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Invalid request"));
     }
 
     @Test
@@ -299,7 +341,7 @@ class SubtitleAdminControllerTest {
             .andExpect(jsonPath("$.error").value("Authentication required"));
         for (MockHttpServletRequestBuilder request : List.of(post("/api/admin/subtitles/5/attach"),
             post("/api/admin/subtitles/5/detach"), put("/api/admin/subtitles/5/offset"),
-            put("/api/admin/subtitles/5/retime"),
+            put("/api/admin/subtitles/5/retime"), post("/api/admin/subtitles/5/drift-undo"),
             post("/api/admin/subtitles/5/verify"), delete("/api/admin/subtitles/5/verify"),
             delete("/api/admin/subtitles/5"))) {
             mvc.perform(request.header("X-CineFilm", "1").contentType("application/json").content("{}"))
@@ -330,7 +372,7 @@ class SubtitleAdminControllerTest {
             "Original", 1, 1, false, true, 12, "No problems found", -250, true, false, 1700000000000L, true, check,
             null, null, "FILE", null, null, "Plays: nothing says it is wrong, but it is not proven yet", false,
             "FORCED",
-            null, null, null, null, null, null);
+            null, null, null, null, null, null, null);
         when(service.list()).thenReturn(List.of(checked, DTO));
 
         mvc.perform(get("/api/admin/subtitles").with(user("owner")))
@@ -355,7 +397,7 @@ class SubtitleAdminControllerTest {
             "Original", 1, 1, false, true, 12, "No problems found", 900, false, false, 1700000000000L, true, null,
             "AUTO", alignment, "FILE", null, null, "Plays: nothing says it is wrong, but it is not proven yet", false,
             "FORCED",
-            null, null, null, null, null, null);
+            null, null, null, null, null, null, null);
         SubtitleDtos.AlignmentDto doubtful = new SubtitleDtos.AlignmentDto("CHECK",
             List.of("Only 4 of 12 lines line up with the film's English track"), 600, 0.33, 4, 12, false,
             Instant.parse("2024-04-01T02:30:00Z"), "OPENSUBTITLES", "Alien.1979.BluRay");
@@ -363,7 +405,7 @@ class SubtitleAdminControllerTest {
             "Original", 1, 1, false, true, 12, "No problems found", 0, false, false, 1700000000000L, true, null,
             null, doubtful, "FILE", null, null, "Plays: nothing says it is wrong, but it is not proven yet", false,
             "FORCED",
-            null, null, null, null, null, null);
+            null, null, null, null, null, null, null);
         when(service.list()).thenReturn(List.of(fitted, checked, DTO));
 
         mvc.perform(get("/api/admin/subtitles").with(user("owner")))

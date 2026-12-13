@@ -36,6 +36,26 @@ class SpeechMapsTest {
     }
 
     @Test
+    void theCurrentMapRowIsGivenWithItsIdAndSizeWithoutReadingItsStretches() {
+        SpeechMap map = new SpeechMap();
+        map.setId(3L);
+        map.setSourceSize(4_000L);
+        map.setStretches("not json");
+        when(repository.findCurrent(7L, "tiny")).thenReturn(Optional.of(map));
+
+        assertThat(new SpeechMaps(repository).currentMap(7L)).containsSame(map);
+        assertThat(new SpeechMaps(repository).currentMap(8L)).isEmpty();
+    }
+
+    @Test
+    void theStretchesOfARowAreItsStoredStretches() {
+        SpeechMap map = new SpeechMap();
+        map.setStretches("[{\"start_ms\":1,\"end_ms\":2,\"vad_p\":0.5,\"p_en\":0.1,\"no_speech_p\":0.2}]");
+
+        assertThat(SpeechMaps.stretches(map)).containsExactly(new SpeechStretch(1, 2, 0.5, 0.1, 0.2));
+    }
+
+    @Test
     void aMapWithNoSpeechIsAnEmptyList() {
         SpeechMap map = new SpeechMap();
         map.setStretches("[]");

@@ -312,4 +312,37 @@ class ForcedChoiceTest {
         assertThat(decision.step()).isEqualTo(Step.UNCHECKED_FILE);
         assertThat(decision.downloadReasons().get(2L)).isEqualTo("Not used: it failed its checks");
     }
+
+    private static Decision ownerNotNeeded(FileSide file, boolean embedded, DownloadSide... downloads) {
+        return ForcedChoice.decide(new Input(file, List.of(downloads), embedded, true));
+    }
+
+    @Test
+    void theOwnersNotNeededSilencesAProvenOwnerFileAndSaysWhy() {
+        Decision decision = ownerNotNeeded(file(VERIFIED), false, download(1, AGREES));
+
+        assertThat(decision.step()).isEqualTo(Step.OWNER_NOT_NEEDED);
+        assertThat(decision.source()).isEqualTo(Source.NONE);
+        assertThat(decision.downloadId()).isNull();
+        assertThat(decision.fileReason()).isEqualTo("Not used: you marked this film as not needing forced subtitles");
+        assertThat(decision.downloadReasons().get(1L))
+            .isEqualTo("Not used: you marked this film as not needing forced subtitles");
+    }
+
+    @Test
+    void theOwnersNotNeededSilencesTheEmbeddedTrackToo() {
+        Decision decision = ownerNotNeeded(null, true);
+
+        assertThat(decision.step()).isEqualTo(Step.OWNER_NOT_NEEDED);
+        assertThat(decision.source()).isEqualTo(Source.NONE);
+        assertThat(decision.fileReason()).isNull();
+    }
+
+    @Test
+    void anAutomaticNotNeededIsNotTheOwnersChoiceAndAnOwnerFileStillPlays() {
+        Decision decision = ForcedChoice.decide(new Input(file(VERIFIED), List.of(), true, false));
+
+        assertThat(decision.step()).isEqualTo(Step.PROVEN_FILE);
+        assertThat(decision.source()).isEqualTo(Source.FILE);
+    }
 }

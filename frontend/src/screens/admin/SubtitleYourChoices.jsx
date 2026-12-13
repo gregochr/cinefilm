@@ -13,8 +13,8 @@ const keyOf = (kind, row) => `${kind}:${row.filmId}`;
 /**
  * "Your choices ({n})": a quiet toggle (shown only while the owner has choices) over the films the owner has chosen
  * for, in the full-subtitles list (`full`) and the forced list (`forced`), each with what was chosen and "Let CineFilm
- * decide", which sends choice `null` through that list's own route. It is the way back from "It's English", "No
- * foreign scenes" and an owner "needed", now that the old panels are gone. The lists are the hooks' state
+ * decide", which sends choice `null` through that list's own route. It is the way back from "It's English", "Not
+ * needed" and an owner "needed", now that the old panels are gone. The lists are the hooks' state
  * (`useNeedChoices`): a saved row leaves here at once, and the page reads again through their `onSaved`.
  *
  * One request per film: a click on a row that is saving does nothing (`aria-disabled`, still focusable). A failure

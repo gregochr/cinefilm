@@ -117,10 +117,91 @@ class ViewingJoinerTest {
     void positionsTwoMinutesAndOneMillisecondApartDoNotJoin() {
         Part a = at(first(), 0L, 1_000_000L);
         Part ahead = at(after(Duration.ofSeconds(6)), 1_120_001L, 2_000_000L);
-        Part behind = at(after(Duration.ofSeconds(6)), 879_999L, 2_000_000L);
+        Part behind = at(after(Duration.ofSeconds(61)), 879_999L, 2_000_000L);
 
         assertThat(ids(ViewingJoiner.join(List.of(a, ahead)))).containsExactly(List.of("a"), List.of("b"));
         assertThat(ids(ViewingJoiner.join(List.of(a, behind)))).containsExactly(List.of("a"), List.of("b"));
+    }
+
+    // the reload exception: it also feeds the chart, which joins through the same method
+
+    /** The 12 December case: the first part ran 133 to 3,434,903, the second began 2 s later at 3,053,222. */
+    @Test
+    void aReloadTwoSecondsLaterDraggedBackInsideTheSpanJoinsEvenWhenTheStartIsOverTwoMinutesBehind() {
+        Part a = at(first(), 133L, 3_434_903L);
+        Part b = at(after(Duration.ofSeconds(2)), 3_053_222L, 4_000_000L);
+
+        assertThat(ids(ViewingJoiner.join(List.of(a, b)))).containsExactly(List.of("a", "b"));
+    }
+
+    @Test
+    void aReloadExactlyAMinuteLaterInsideTheSpanJoins() {
+        Part a = at(first(), 0L, 1_000_000L);
+        Part b = at(after(Duration.ofSeconds(60)), 500_000L, 2_000_000L);
+
+        assertThat(ids(ViewingJoiner.join(List.of(a, b)))).containsExactly(List.of("a", "b"));
+    }
+
+    @Test
+    void aReloadAMinuteAndOneMillisecondLaterWithTheStartOverTwoMinutesBehindDoesNotJoin() {
+        Part a = at(first(), 0L, 1_000_000L);
+        Part b = at(after(Duration.ofMillis(60_001)), 500_000L, 2_000_000L);
+
+        assertThat(ids(ViewingJoiner.join(List.of(a, b)))).containsExactly(List.of("a"), List.of("b"));
+    }
+
+    @Test
+    void aReloadThatStartsAtZeroIsANewViewing() {
+        Part a = at(first(), 0L, 1_000_000L);
+        Part b = at(after(Duration.ofSeconds(2)), 0L, 2_000_000L);
+
+        assertThat(ids(ViewingJoiner.join(List.of(a, b)))).containsExactly(List.of("a"), List.of("b"));
+    }
+
+    @Test
+    void aReloadThatStartsOneMillisecondInsideTheFilmJoins() {
+        Part a = at(first(), 0L, 1_000_000L);
+        Part b = at(after(Duration.ofSeconds(2)), 1L, 2_000_000L);
+
+        assertThat(ids(ViewingJoiner.join(List.of(a, b)))).containsExactly(List.of("a", "b"));
+    }
+
+    @Test
+    void theSpanIncludesBothOfTheLastPartsPositions() {
+        Part a = at(first(), 100_000L, 1_000_000L);
+        Part atStart = at(after(Duration.ofSeconds(2)), 100_000L, 2_000_000L);
+        Part atEnd = at(after(Duration.ofSeconds(2)), 1_000_000L, 2_000_000L);
+
+        assertThat(ids(ViewingJoiner.join(List.of(a, atStart)))).containsExactly(List.of("a", "b"));
+        assertThat(ids(ViewingJoiner.join(List.of(a, atEnd)))).containsExactly(List.of("a", "b"));
+    }
+
+    @Test
+    void aReloadOutsideTheSpanDoesNotJoinWhenItIsOverTwoMinutesFromTheEnd() {
+        Part a = at(first(), 100_000L, 1_000_000L);
+        Part before = at(after(Duration.ofSeconds(2)), 99_999L, 2_000_000L);
+        Part beyond = at(after(Duration.ofSeconds(2)), 1_120_001L, 2_000_000L);
+
+        assertThat(ids(ViewingJoiner.join(List.of(a, before)))).containsExactly(List.of("a"), List.of("b"));
+        assertThat(ids(ViewingJoiner.join(List.of(a, beyond)))).containsExactly(List.of("a"), List.of("b"));
+    }
+
+    @Test
+    void theExceptionNeedsTheLastPartsStartPosition() {
+        Part a = at(first(), null, 1_000_000L);
+        Part b = at(after(Duration.ofSeconds(2)), 500_000L, 2_000_000L);
+
+        assertThat(ids(ViewingJoiner.join(List.of(a, b)))).containsExactly(List.of("a"), List.of("b"));
+    }
+
+    @Test
+    void theExceptionNeverJoinsAcrossDevicesOrFilms() {
+        Part a = at(first(), 0L, 1_000_000L);
+        Part otherDevice = with(at(after(Duration.ofSeconds(2)), 500_000L, 2_000_000L), 1, "train", OPERATOR, IPAD);
+        Part otherFilm = with(at(after(Duration.ofSeconds(2)), 500_000L, 2_000_000L), 2, "train", OPERATOR, MAC);
+
+        assertThat(ids(ViewingJoiner.join(List.of(a, otherDevice)))).containsExactly(List.of("a"), List.of("b"));
+        assertThat(ids(ViewingJoiner.join(List.of(a, otherFilm)))).containsExactly(List.of("a"), List.of("b"));
     }
 
     @Test

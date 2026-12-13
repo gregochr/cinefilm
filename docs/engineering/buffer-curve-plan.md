@@ -425,6 +425,20 @@ decisions.
 - **The off minute and the rise once a minute** slow the response to a good link by up to a minute. That is
   accepted as the price of not flapping.
 
+## Amendment 3: a long link figure (dip-plan.md, Phase 2a)
+
+**Why.** In a dip the 60 s window's growth fell to between -0.5 and -0.9, and R, built with that growth for the refill
+between all the stretches ahead, rose from about 270 s to thousands of seconds against under 500 s of film ahead.
+Nothing was safe, so the lowest rung was answered and held for minutes after the link recovered.
+
+**Decision 1, amended.** The link window keeps a second measure of the same entries over the last 600 s of fetch wall
+time (`LONG_WINDOW_S`), with its own staleness cut-off of 600 s with no fetch.
+
+**Decisions 3 and 4, amended.** R and R_b take the long figure's growth for the gaps between stretches; the
+projection of the next minute (decision 4) keeps the short figure. With no long figure, or when both are equal, the
+answers are unchanged. The engine uses the long figure in place of an unusable short one, whatever the bank state,
+never the dip's frozen last measure; with both unusable the last answer stands, in every bank state.
+
 ## Not in this plan
 
 - A link-speed timeline from the map (it holds bad and good, not rates).

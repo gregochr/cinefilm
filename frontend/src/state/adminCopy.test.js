@@ -4,6 +4,7 @@ import {
   footerDesktop,
   footerPhone,
   conversion,
+  driftCheck,
   libraryPage,
   networks,
   playbackLog,
@@ -73,12 +74,19 @@ const SEVEN = [
 const AR1 = [
   ['confirmGuess', 'Confirms the guess and fetches its poster and details'],
   ['searchEnglishSubtitles', 'Shows OpenSubtitles results for this film so you can pick one'],
-  ['noForeignScenes', '“No foreign scenes” marks it done and stops asking'],
 ];
 
 describe('adminCopy buttons', () => {
   it.each(AR1)('%s says what AR1 says', (key, hint) => {
     expect(buttons[key]).toMatchObject({ hint, source: 'AR1' });
+  });
+
+  it("words the forced row's “Not needed” as the owner decided on 2026-12-10", () => {
+    expect(buttons.forcedNotNeeded).toEqual({
+      label: 'Not needed',
+      hint: 'No foreign scenes, or they’re burned into the picture. Marks it done and stops asking.',
+      source: 'owner 2026-12-10',
+    });
   });
 
   it("uses the owner's Q3 wording for the forced-subtitle search, not 07's", () => {
@@ -126,14 +134,14 @@ describe('adminCopy buttons', () => {
   });
 
   it('has the subtitle answers from the boards', () => {
-    expect(buttons.noForeignScenes.label).toBe('No foreign scenes');
+    expect(buttons.forcedNotNeeded.label).toBe('Not needed');
     expect(buttons.searchEnglishSubtitles.label).toBe('Search for English subtitles…');
   });
 
   it('gives every entry a known source', () => {
     for (const entry of Object.values(buttons)) {
       expect(entry.source).toMatch(
-        /^(07|AR[1-7]|README|plan|planner|planner, 4a|owner 2026-11-17)$/,
+        /^(07|AR[1-7]|README|plan|planner|planner, 4a|owner 2026-11-17|owner 2026-12-10)$/,
       );
     }
   });
@@ -260,7 +268,6 @@ describe('adminCopy: the Subtitles section', () => {
       hint: '“It’s English” marks it done and stops asking',
       source: 'AR2',
     });
-    expect(buttons.noForeignScenes.label).toBe('No foreign scenes');
   });
 
   it('words "Add my own file…" on a row with a hint that fits a film that is already fixed', () => {
@@ -514,5 +521,36 @@ describe('"Leave unmatched" (planner copy, on no board)', () => {
       stale: 'This film is no longer left unmatched. The list is being updated.',
       other: 'Couldn’t put it back — try again.',
     });
+  });
+});
+
+describe('the drift check copy (D3b)', () => {
+  it('words the line for a corrected and an uncorrected flag', () => {
+    expect(driftCheck.line(4, driftCheck.direction.SLOW, driftCheck.corrected)).toBe(
+      'Drift check: plays 4% slow, corrected',
+    );
+    expect(driftCheck.line(4, driftCheck.direction.FAST, driftCheck.notCorrected)).toBe(
+      'Drift check: plays 4% fast, not corrected',
+    );
+  });
+
+  it('has a reason for each of the server’s six codes, the plan’s words for the owner’s timing', () => {
+    expect(driftCheck.reasons).toEqual({
+      REPORT_ONLY: 'report only',
+      RETIME_OFF: 'retime off',
+      FITS_AS_IS: 'fits as it is',
+      YOUR_TIMING: 'your timing',
+      UNDONE: 'you undid it',
+      PENDING: 'corrected at the next retime',
+    });
+  });
+
+  it('has the Undo button, its hint, its spoken name and its notice', () => {
+    expect(driftCheck.undo.label).toBe('Undo');
+    expect(driftCheck.undo.hint).toBe(
+      'Turns the drift check off for this file: it won’t be corrected now or later.',
+    );
+    expect(driftCheck.undo.spoken('Heat.1995')).toBe('Undo: drift check, Heat.1995');
+    expect(driftCheck.undo.done).toBe('The drift check is off for this file.');
   });
 });

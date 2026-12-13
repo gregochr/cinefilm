@@ -714,3 +714,21 @@
     bottom: 50%;
   }
 }
+
+/* After "Keep watching the credits" and the end of the film: the picture fades out before the film page opens. */
+.player__fadeout {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--cf-bg-deep);
+  pointer-events: none;
+  animation: player-fadeout 1s ease forwards;
+}
+@keyframes player-fadeout {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -7,6 +7,7 @@
 //   filmAheadS film ahead of the playhead, in seconds
 //   requiredS  R now, in seconds
 //   ceiling    a level index, or null for no ceiling
+//   ceilingId  the rung id of that level, or null: the playback record's ceiling is made from it (optional, kept as sent)
 //   rung       the level index on screen
 //   bankState  'off' | 'armed' | 'on' | 'turningOff'
 //   growth     net film seconds gained per second at the fetched rung (gained less the second played, so negative
@@ -65,6 +66,10 @@ export function parseStep(value) {
     if (value[name] === undefined) continue;
     if (!finiteOrNull(value[name])) return null;
     gear[name] = value[name];
+  }
+  if (value.ceilingId !== undefined) {
+    if (value.ceilingId !== null && typeof value.ceilingId !== 'string') return null;
+    gear.ceilingId = value.ceilingId;
   }
   if (value.safety !== undefined) {
     if (typeof value.safety !== 'boolean') return null;

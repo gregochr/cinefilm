@@ -23,6 +23,10 @@ export const REBANK_QUIET_MS = 120000;
 export const REBANK_COOLDOWN_MS = 600000;
 /** The link's headroom against the new rung's peak bitrate. */
 export const REBANK_HEADROOM = 3;
+/** The smaller headroom, allowed when the long link figure agrees (dip-plan.md, Phase 3). */
+export const REBANK_HEADROOM_LONG = 2;
+/** The long figure agrees when it carries the new level at this growth (2x real time) or better. */
+export const REBANK_LONG_GROWTH = 1;
 /** Fewest headroom rates the decision reads. */
 export const REBANK_MIN_RATES = 3;
 
@@ -40,7 +44,7 @@ const since = (now, at) => (Number.isFinite(at) ? now - at : Infinity);
  * `{ start, end, level }` in any order (every one from `from` onward must be at T or below), `headroom` the recent
  * first-byte fragment rates in kbit/s, `inFlight` whether a fragment is loading, `troubled` fragment trouble since
  * the last load, and `lastTroubleAt`, `lastStepDownAt`, `lastRebankAt`, `lastUndoAt` times in ms (null when it
- * never happened) read against `now`, and `curveSafe(level, filmAheadS)` whether `level` is safe by the buffer
+ * never happened) read against `now`, and `longGrowth(level)` the long link figure's growth at `level` (null: none; at REBANK_LONG_GROWTH or better the headroom is REBANK_HEADROOM_LONG, unless `inStretch`), and `curveSafe(level, filmAheadS)` whether `level` is safe by the buffer
  * curve from that much film ahead (null: no curve), and `tierEngaged(level)` whether the floor hold's tier at
  * `level` is engaged (true when it has none; null: no condition). `from` must be under REBANK_DONE_AT_S ahead of
  * the playhead, else the next tick would call the re-bank done before anything was fetched again. Every condition
@@ -63,6 +67,8 @@ export function rebankDecision({
   lastUndoAt = null,
   curveSafe = null,
   tierEngaged = null,
+  longGrowth = null,
+  inStretch = false,
 }) {
   if (!(aheadS >= REBANK_MIN_AHEAD_S) || inFlight || troubled) return null;
   if (since(now, lastUndoAt) < REBANK_COOLDOWN_MS) return null;
@@ -92,6 +98,13 @@ export function rebankDecision({
   if (curveSafe !== null && !curveSafe(t, REBANK_KEEP_S)) return null;
   if (headroom.length < REBANK_MIN_RATES) return null;
   const kbps = lowerMiddle(headroom);
-  if (!(kbps >= (REBANK_HEADROOM * peakOf(levels[t])) / 1000)) return null;
+  const peakKbps = peakOf(levels[t]) / 1000;
+  if (!(kbps >= REBANK_HEADROOM * peakKbps)) {
+    // 2x is enough when the long figure carries T at 2x real time or better and no known stretch is under the
+    // playhead (inside one the figure is the stretch's own).
+    if (inStretch || !(kbps >= REBANK_HEADROOM_LONG * peakKbps)) return null;
+    const g = longGrowth?.(t);
+    if (!(g >= REBANK_LONG_GROWTH)) return null;
+  }
   return { level: t, from };
 }

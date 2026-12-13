@@ -192,6 +192,7 @@ When resuming, the frame at the resume point is shown behind the startup indicat
 - Primary: **Mark as watched**, focused by default.
 - Secondary: **Back to library**.
 - Text link: "Keep watching the credits". Esc does the same.
+- After "Keep watching the credits", when the film ends the picture fades out (about 1 s) and the film's page opens; Esc goes at once, reduced motion skips the fade (owner, 2026-12-10).
 - No "Up next".
 
 ## 5. States (`13-states.png`, plus where noted)

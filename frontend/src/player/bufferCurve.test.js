@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   chooseCurve,
+  FALL_DWELL_S,
+  FALL_ESCAPE_S,
   G_BANK_MIN,
   growth,
   H_S,
+  limitFall,
   mergeStretches,
   requiredCurve,
   rungSafe,
@@ -757,5 +760,148 @@ describe('rungSafe with nothing to protect', () => {
     const base = { link: slow, rungs: RUNGS, index: 1, filmAhead: 10, bankOn: false, leadS: 100 };
     expect(rungSafe({ ...base, stretches: [] })).toBe(true);
     expect(rungSafe({ ...base, stretches: [stretch(30, 40, 100)] })).toBe(false);
+  });
+});
+
+describe('two link figures: the short one for the next minute, the long one for R (dip-plan.md, Phase 2a)', () => {
+  // A dip in the short figure: 480p gains nothing (d 2 per film second: growth -0.5, and the lowest rung's -0.25,
+  // so R gets no refill from it). The long figure is healthy: the lowest rung gains 3 s a second.
+  const DIP = { w: 0, d: 2, rate: 1000 };
+  const HEALTHY = { w: 0, d: 0.5, rate: 1000 };
+  // Two stretches, 120 s and 260 s away, each needing 400 s of film.
+  const stretches = [stretch(120, 220, 400), stretch(260, 360, 400)];
+  const both = (link, longLink, o = {}) =>
+    run({ stretches, filmAhead: 450, link, longLink, leadS: 120, ...o });
+
+  it('answers as before when the two figures are equal, or the long one is absent', () => {
+    for (const link of [LINK, DIP, HEALTHY]) {
+      const alone = both(link, undefined);
+      expect(both(link, link)).toEqual(alone);
+      expect(both(link, null)).toEqual(alone);
+    }
+  });
+
+  it('keeps R near its normal value through a dip in the short figure when the long one is healthy', () => {
+    const normal = both(HEALTHY, HEALTHY);
+    const dip = both(DIP, HEALTHY);
+    // R at the first stretch is its own need, 400: the refill between the stretches comes from the long figure.
+    expect(dip.curve).toEqual(normal.curve);
+    const alone = both(DIP, DIP); // today: no refill, so R stacks the needs
+    expect(alone.curve[0].r).toBeGreaterThan(dip.curve[0].r);
+  });
+
+  it('keeps the rungs through a short dip with 450 s ahead, where the short figure alone falls to 240p', () => {
+    expect(both(DIP, HEALTHY)).toMatchObject({ ceiling: '720p', needed: false });
+    expect(both(DIP, DIP)).toMatchObject({ ceiling: '240p', needed: true });
+  });
+
+  it('behaves as today when both figures are poor', () => {
+    expect(both(DIP, DIP)).toEqual(both(DIP, undefined));
+  });
+
+  it('projects the next minute on the short figure: a stretch 30 s away still needs a link that gains now', () => {
+    const near = [stretch(30, 130, 300)];
+    const go = (link, longLink) =>
+      run({ stretches: near, filmAhead: 280, link, longLink, leadS: 0, bankOn: true });
+    expect(go(HEALTHY, HEALTHY)).toMatchObject({ ceiling: '480p', needed: false });
+    expect(go(DIP, HEALTHY)).toMatchObject({ ceiling: '240p', needed: true });
+    expect(go(DIP, DIP)).toMatchObject({ ceiling: '240p', needed: true });
+  });
+
+  it('gives rungSafe the same two figures', () => {
+    const base = { stretches, filmAhead: 450, rungs: RUNGS, index: 1, bankOn: false, leadS: 120 };
+    expect(rungSafe({ ...base, link: DIP, longLink: HEALTHY })).toBe(true);
+    expect(rungSafe({ ...base, link: DIP, longLink: DIP })).toBe(false);
+    expect(rungSafe({ ...base, link: DIP })).toBe(false);
+  });
+});
+
+describe('limitFall (dip-plan.md, the amendment to 2b)', () => {
+  const LADDER = ['240p', '360p', '480p', '720p'].map((id) => ({ id }));
+  const fall = (over) =>
+    limitFall({
+      previous: '720p',
+      next: '240p',
+      rungs: LADDER,
+      lastFallAt: null,
+      nowMs: 1_000_000,
+      filmAhead: 400,
+      requiredS: 100,
+      stretchInS: 600,
+      ...over,
+    });
+
+  it('exports the numbers', () => {
+    expect([FALL_DWELL_S, FALL_ESCAPE_S]).toEqual([60, 180]);
+  });
+
+  it('lowers a fall of three rungs by one and notes the time', () => {
+    expect(fall()).toEqual({ ceiling: '480p', fellAt: 1_000_000 });
+  });
+
+  it('holds a second fall within 59 s and goes one more rung at 60 s', () => {
+    const last = 1_000_000;
+    expect(fall({ previous: '480p', lastFallAt: last, nowMs: last + 59_999 })).toEqual({
+      ceiling: '480p',
+      fellAt: last,
+    });
+    expect(fall({ previous: '480p', lastFallAt: last, nowMs: last + 60_000 })).toEqual({
+      ceiling: '360p',
+      fellAt: last + 60_000,
+    });
+  });
+
+  it('goes straight to the curve ceiling with under 180 s ahead, and not at 180 s', () => {
+    expect(fall({ filmAhead: 179.9 })).toEqual({ ceiling: '240p', fellAt: 1_000_000 });
+    expect(fall({ filmAhead: 180 }).ceiling).toBe('480p');
+    expect(fall({ filmAhead: 100, lastFallAt: 999_990, nowMs: 1_000_000 }).ceiling).toBe('240p');
+  });
+
+  it('goes straight to the curve ceiling when the film ahead is under R now, and not at R', () => {
+    expect(fall({ filmAhead: 400, requiredS: 400.1 }).ceiling).toBe('240p');
+    expect(fall({ filmAhead: 400, requiredS: 400 }).ceiling).toBe('480p');
+  });
+
+  it('goes straight to the curve ceiling when the first stretch starts within 120 s, and not at 120.1', () => {
+    expect(fall({ stretchInS: 120 }).ceiling).toBe('240p');
+    expect(fall({ stretchInS: 0 }).ceiling).toBe('240p');
+    expect(fall({ stretchInS: 120.1 }).ceiling).toBe('480p');
+    expect(fall({ stretchInS: null }).ceiling).toBe('480p');
+  });
+
+  it('lets a one-rung fall through to the curve ceiling it lands on', () => {
+    expect(fall({ previous: '360p', next: '240p' }).ceiling).toBe('240p');
+  });
+
+  it('passes the same ceiling unchanged, keeping the last fall time', () => {
+    expect(fall({ previous: '480p', next: '480p', lastFallAt: 5 })).toEqual({
+      ceiling: '480p',
+      fellAt: 5,
+    });
+  });
+
+  it('passes a rise and resets the dwell, so the first fall after it goes one rung at once', () => {
+    const rise = fall({ previous: '240p', next: '720p', lastFallAt: 999_000 });
+    expect(rise).toEqual({ ceiling: '720p', fellAt: null });
+    expect(
+      fall({ previous: '720p', next: '240p', lastFallAt: rise.fellAt, nowMs: 1_000_010 }).ceiling,
+    ).toBe('480p');
+  });
+
+  it('reads a null ceiling as the top: a fall from it goes one rung, a rise to it passes', () => {
+    expect(fall({ previous: null })).toEqual({ ceiling: '480p', fellAt: 1_000_000 });
+    expect(fall({ previous: '240p', next: null })).toEqual({ ceiling: null, fellAt: null });
+    expect(fall({ previous: null, next: null }).ceiling).toBeNull();
+    expect(fall({ previous: '720p', next: null }).ceiling).toBeNull();
+  });
+
+  it('applies no limit when no cap is held (undefined), which is not the same as null', () => {
+    expect(fall({ previous: undefined })).toEqual({ ceiling: '240p', fellAt: null });
+    expect(fall({ previous: null }).ceiling).toBe('480p');
+  });
+
+  it('passes an id the ladder does not have', () => {
+    expect(fall({ previous: '999p', lastFallAt: 5 })).toEqual({ ceiling: '240p', fellAt: 5 });
+    expect(fall({ next: '999p', lastFallAt: 5 })).toEqual({ ceiling: '999p', fellAt: 5 });
   });
 });

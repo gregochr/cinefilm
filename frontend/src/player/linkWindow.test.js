@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_WAIT_S, MIN_MEASURED_S, STALE_S, WINDOW_S, createLinkWindow } from './linkWindow.js';
+import {
+  LONG_STALE_S,
+  LONG_WINDOW_S,
+  MAX_WAIT_S,
+  MIN_MEASURED_S,
+  STALE_S,
+  WINDOW_S,
+  createLinkWindow,
+} from './linkWindow.js';
 
 function setup() {
   const clock = { ms: 1_000_000 };
@@ -13,6 +21,7 @@ const entry = (over = {}) => ({ rung: 'r360', rate: 1000, film: 4, w: 1, d: 3, .
 describe('the link window', () => {
   it('exports the plan numbers', () => {
     expect([WINDOW_S, MIN_MEASURED_S, STALE_S, MAX_WAIT_S]).toEqual([60, 20, 120, 120]);
+    expect([LONG_WINDOW_S, LONG_STALE_S]).toEqual([600, 600]);
   });
 
   it('is empty at the start, and null for a bad rate', () => {
@@ -119,5 +128,134 @@ describe('the link window', () => {
     link.add(entry({ w: 10, d: 10 }));
     expect(link.measure('r360', 1000)).not.toBeNull();
     expect(createLinkWindow({}).measure('r360', 1000)).toBeNull();
+  });
+
+  describe('the long measure', () => {
+    it('is empty at the start, and null for a bad rate', () => {
+      const { link } = setup();
+      expect(link.measureLong('r360', 1000)).toBeNull();
+      link.add(entry({ w: 10, d: 10 }));
+      expect(link.measureLong('r360', 0)).toBeNull();
+    });
+
+    it('is usable at 20 s of wall time and not under it', () => {
+      const { link } = setup();
+      for (let i = 0; i < 4; i += 1) link.add(entry());
+      link.add(entry({ w: 1, d: 2.9 }));
+      expect(link.measureLong('r360', 1000)).toBeNull();
+      link.add(entry());
+      expect(link.measureLong('r360', 1000)).not.toBeNull();
+    });
+
+    it('takes the newest entries until their wall time reaches 600 s, where the short one stops at 60 s', () => {
+      const { link } = setup();
+      // 150 entries of wall 4 are 600 s. An older one with a huge d must not count.
+      link.add(entry({ film: 4, w: 0, d: 1000 }));
+      for (let i = 0; i < 150; i += 1) link.add(entry());
+      const long = link.measureLong('r360', 1000);
+      expect(long.measuredWallS).toBe(600);
+      expect(long.w).toBe(150 / 600);
+      expect(long.d).toBe(450 / 600);
+      expect(link.measure('r360', 1000).measuredWallS).toBe(60);
+    });
+
+    it('sees a dip in the short measure as a small part of the whole', () => {
+      const { link } = setup();
+      for (let i = 0; i < 100; i += 1) link.add(entry({ w: 0, d: 1 }));
+      for (let i = 0; i < 4; i += 1) link.add(entry({ w: 0, d: 15 }));
+      expect(link.measure('r360', 1000).d).toBe(60 / 16);
+      expect(link.measureLong('r360', 1000).d).toBe((100 + 60) / 416);
+    });
+
+    it('is stale 600 s after the newest entry, not at 599.9, while the short one is stale at 120 s', () => {
+      const { clock, link } = setup();
+      for (let i = 0; i < 5; i += 1) link.add(entry());
+      clock.ms += 120_000;
+      expect(link.measure('r360', 1000)).toBeNull();
+      expect(link.measureLong('r360', 1000)).not.toBeNull();
+      clock.ms += 479_900;
+      expect(link.measureLong('r360', 1000)).not.toBeNull();
+      clock.ms += 100;
+      expect(link.measureLong('r360', 1000)).toBeNull();
+    });
+
+    it('scales d to another rung and keeps w per film second the same', () => {
+      const { link } = setup();
+      for (let i = 0; i < 3; i += 1) link.add(entry({ rung: 'r240', rate: 500, w: 2, d: 2 }));
+      for (let i = 0; i < 3; i += 1) link.add(entry());
+      const m = link.measureLong('r480', 2000);
+      expect(m.w).toBe((6 + 3) / 24);
+      expect(m.d).toBe(42 / 24);
+      expect(m.rate).toBe(2000);
+    });
+
+    describe('with fetches made in a known stretch', () => {
+      it('leaves them out of the long figure but not the short one', () => {
+        const { link } = setup();
+        for (let i = 0; i < 20; i += 1) link.add(entry({ w: 0, d: 1 })); // the gap: fast, 20 s
+        for (let i = 0; i < 15; i += 1) link.add(entry({ w: 0, d: 10, inStretch: true })); // a slow stretch
+        expect(link.measure('r360', 1000).d).toBe(2.5); // the newest 60 s, all of them in the stretch
+        expect(link.measureLong('r360', 1000)).toEqual({
+          w: 0,
+          d: 0.25,
+          rate: 1000,
+          measuredWallS: 20,
+        });
+      });
+
+      it('is null when every fetch was in a stretch, and when too few gap ones are left, the short one unchanged', () => {
+        const { link } = setup();
+        for (let i = 0; i < 6; i += 1) link.add(entry({ inStretch: true }));
+        expect(link.measureLong('r360', 1000)).toBeNull();
+        expect(link.measure('r360', 1000)).not.toBeNull();
+        for (let i = 0; i < 4; i += 1) link.add(entry()); // 16 s of gap
+        expect(link.measureLong('r360', 1000)).toBeNull();
+        link.add(entry()); // 20 s
+        expect(link.measureLong('r360', 1000)).not.toBeNull();
+      });
+
+      it('counts every fetch when none is flagged', () => {
+        const { link } = setup();
+        for (let i = 0; i < 5; i += 1) link.add(entry());
+        expect(link.measureLong('r360', 1000).measuredWallS).toBe(20);
+        for (let i = 0; i < 5; i += 1) link.add(entry({ inStretch: false }));
+        expect(link.measureLong('r360', 1000).measuredWallS).toBe(40);
+      });
+
+      it('keeps a usable long figure through 12 minutes of stretch fetching, and only gap time fills its window', () => {
+        const { clock, link } = setup();
+        for (let i = 0; i < 10; i += 1) link.add(entry({ w: 0, d: 2 })); // 20 s of gap
+        for (let i = 0; i < 180; i += 1) {
+          clock.ms += 4_000;
+          link.add(entry({ w: 0, d: 4, inStretch: true })); // 720 s of stretch
+        }
+        for (let i = 0; i < 2; i += 1) link.add(entry({ w: 0, d: 3 })); // the stretch is over: 6 s of gap
+        // The gap fetches from before the stretch are still held: 26 s, not the 6 s the new ones alone give.
+        expect(link.measureLong('r360', 1000)).toEqual({
+          w: 0,
+          d: (10 * 2 + 2 * 3) / 48,
+          rate: 1000,
+          measuredWallS: 26,
+        });
+        for (let i = 0; i < 200; i += 1) link.add(entry({ w: 0, d: 3 })); // 600 s of gap, filling the window
+        const long = link.measureLong('r360', 1000);
+        expect(long.measuredWallS).toBe(600);
+        expect(long.d).toBe(0.75);
+      });
+
+      it('is still usable 12 minutes into a stretch, before any gap fetch, from the gap fetches before it', () => {
+        const { clock, link } = setup();
+        for (let i = 0; i < 10; i += 1) link.add(entry({ w: 0, d: 2 }));
+        for (let i = 0; i < 180; i += 1) {
+          clock.ms += 4_000;
+          link.add(entry({ inStretch: true }));
+        }
+        expect(link.measureLong('r360', 1000).d).toBe(0.5);
+        clock.ms += 599_000; // nothing fetched for 599 s
+        expect(link.measureLong('r360', 1000)).not.toBeNull();
+        clock.ms += 1_000; // 600 s
+        expect(link.measureLong('r360', 1000)).toBeNull();
+      });
+    });
   });
 });

@@ -274,4 +274,9 @@ public class Film {
         this.title = newTitle;
         this.sortTitle = SortTitles.of(newTitle);
     }
+
+    /** True when the owner (not an automatic rule) marked the film as not needing forced subtitles. */
+    public boolean ownerMarkedForcedNotNeeded() {
+        return forcedNeedOwner == ForcedNeedChoice.NOT_NEEDED;
+    }
 }

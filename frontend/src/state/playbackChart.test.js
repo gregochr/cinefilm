@@ -454,7 +454,15 @@ describe('minuteStrip', () => {
     );
   });
 
-  it('refuses rows of six and of nine figures', () => {
+  it('reads rows of ten figures (r*, the curve’s ceiling and the bank state added) to the same strip, a 0 r* being none', () => {
+    const rows = [seven(0, 1000, 1), seven(1, 2000, 3, 4000), seven(2, 500, 5)];
+    expect(minuteStrip(rows.map((r) => [...r, 0, 4, 2]))).toEqual(minuteStrip(rows));
+    expect(minuteStrip(rows.map((r) => [...r, 1800, 7, 3]))).toEqual(minuteStrip(rows));
+  });
+
+  it('refuses rows of six, nine and eleven figures', () => {
+    expect(minuteStrip([[...seven(0, 1000, 1), 1, 2, 3, 4]])).toBeNull();
+    expect(minuteStrip([[...seven(0, 1000, 1), 1, 2]])).toBeNull();
     expect(minuteStrip([[...five(0, 1000, 1), 9]])).toBeNull();
     expect(minuteStrip([[...seven(0, 1000, 1), 1, 2]])).toBeNull();
   });

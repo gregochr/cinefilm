@@ -1,6 +1,7 @@
 package gregochr.cinefilm.health;
 
 import gregochr.cinefilm.config.BadRequestException;
+import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
@@ -22,6 +23,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -142,11 +144,13 @@ public class PlaybackHealthService {
     @Transactional(readOnly = true)
     public PlaybackList recent() {
         List<PlaybackRow> rows = new ArrayList<>();
+        Map<String, String> viewingIds = viewingIds();
         for (PlaybackHealth stored : repository.findTop20ByOrderByUpdatedAtDescIdDesc()) {
             ObjectNode report = readable(stored);
             if (report != null) {
                 report.remove("minutes");
-                rows.add(row(stored, report));
+                rows.add(row(stored, report, viewingIds.getOrDefault(stored.getPlaybackId(), stored.getPlaybackId()),
+                    null));
             }
         }
         return new PlaybackList(rows);
@@ -177,11 +181,13 @@ public class PlaybackHealthService {
         Page<PlaybackHealth> found = repository.findAll(matching(since, minWatchedMs, problems, source),
             PageRequest.of(pageNumber, pageSize, newestFirst));
         List<PlaybackRow> rows = new ArrayList<>();
+        Map<String, String> viewingIds = viewingIds();
         for (PlaybackHealth stored : found.getContent()) {
             ObjectNode report = readable(stored);
             if (report != null) {
                 report.remove("minutes");
-                rows.add(row(stored, report));
+                rows.add(row(stored, report, viewingIds.getOrDefault(stored.getPlaybackId(), stored.getPlaybackId()),
+                    null));
             }
         }
         return new PlaybackPage(rows, found.getTotalElements());
@@ -223,6 +229,20 @@ public class PlaybackHealthService {
             }
         }
         return new PlaybackCounts(films, smooth);
+    }
+
+    /**
+     * The first part's playback id of the viewing of every playback, by playback id. Built from every row, as the
+     * chart's join is, so a page that cuts a viewing's parts off still names the whole viewing.
+     */
+    private Map<String, String> viewingIds() {
+        Map<String, String> ids = new HashMap<>();
+        for (Viewing viewing : viewings(null)) {
+            for (Part part : viewing.parts()) {
+                ids.put(part.playbackId(), viewing.first().playbackId());
+            }
+        }
+        return ids;
     }
 
     /** The rows that started at or after {@code since}, oldest first, joined into viewings. */
@@ -339,7 +359,28 @@ public class PlaybackHealthService {
         if (report == null) {
             throw notFound();
         }
-        return row(stored, report);
+        return row(stored, report, null, repository.linkedToJourney(stored.getId()));
+    }
+
+    /**
+     * Deletes the record of one playback (one part of a viewing, not the whole viewing). Its link to a journey goes
+     * with it. A malformed id is a 400 {@code Invalid request}; an id with no record, a 404 {@code No such playback};
+     * a playback that reported within {@link #PLAYING_WINDOW} (the boundary included, as "playing now" counts it) is
+     * a 409 {@code Still playing}, because the player's next report would put the record back.
+     */
+    @Transactional
+    public void delete(String playbackId) {
+        if (playbackId == null || !PLAYBACK_ID.matcher(playbackId).matches()) {
+            throw new BadRequestException("Invalid request");
+        }
+        // One conditional statement, so a report that lands between a check and the delete is never deleted.
+        Instant cutoff = clock.instant().minus(PLAYING_WINDOW);
+        if (repository.deleteQuietByPlaybackId(playbackId, cutoff) == 0) {
+            if (repository.findByPlaybackId(playbackId).isPresent()) {
+                throw new ConflictException("Still playing");
+            }
+            throw notFound();
+        }
     }
 
     private void create(String playbackId, HealthReport report, String summary, Instant now) {
@@ -420,9 +461,11 @@ public class PlaybackHealthService {
         return null;
     }
 
-    private static PlaybackRow row(PlaybackHealth stored, JsonNode report) {
+    private static PlaybackRow row(PlaybackHealth stored, JsonNode report, String viewingId,
+                                   Boolean linkedToJourney) {
         return new PlaybackRow(stored.getPlaybackId(), stored.getFilmId(), stored.getFilmTitle(),
-            stored.getEditionId(), stored.getStartedAt(), stored.getUpdatedAt(), stored.getSource(), report);
+            stored.getEditionId(), stored.getStartedAt(), stored.getUpdatedAt(), stored.getSource(), report,
+            viewingId, linkedToJourney);
     }
 
     private static BadRequestException invalid() {

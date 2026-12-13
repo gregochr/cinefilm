@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAdminContext } from '../state/adminContext.js';
 import { playbackLog as copy } from '../state/adminCopy.js';
+import { groupViewings } from '../state/playbackViewings.js';
+import { usePlaybackDelete } from '../state/usePlaybackDelete.js';
 import { usePlaybackLog } from '../state/usePlaybackLog.js';
 import { Button } from './Button.jsx';
 import PlaybackLogRow from './PlaybackLogRow.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
 import AdminErrorBanner from './AdminErrorBanner.jsx';
 
-function Table({ rows, open, onToggle }) {
+function Table({ viewings, open, onToggle, remove }) {
   return (
     <table className="plog__table" aria-label={copy.tableLabel}>
       <thead>
@@ -22,12 +25,13 @@ function Table({ rows, open, onToggle }) {
         </tr>
       </thead>
       <tbody>
-        {rows.map((row) => (
+        {viewings.map((viewing) => (
           <PlaybackLogRow
-            key={row.playbackId}
-            row={row}
-            open={open.has(row.playbackId)}
-            onToggle={() => onToggle(row.playbackId)}
+            key={viewing.id}
+            viewing={viewing}
+            open={open.has(viewing.id)}
+            onToggle={() => onToggle(viewing.id)}
+            remove={remove}
           />
         ))}
       </tbody>
@@ -36,18 +40,73 @@ function Table({ rows, open, onToggle }) {
 }
 
 /**
- * Admin Playback: every playback newest first, 50 to a page, filtered by the server (All, Films only, With
- * problems). Details open under a row; which rows are open is this card's own state.
+ * Admin Playback: every viewing newest first (the playbacks the server says belong together are one row, "2 parts"),
+ * 50 playbacks to a page, filtered by the server (All, Films only, With problems). Details open under a row, with each
+ * part's own "Delete…"; which rows are open, and which part's confirmation, is this card's own state. One delete runs
+ * at a time; the part goes from the list when the server says 204 or 404.
  */
 export default function PlaybackLogPanel() {
   const log = usePlaybackLog();
+  const { showToast } = useAdminContext();
+  const writer = usePlaybackDelete();
   const [open, setOpen] = useState(() => new Set());
-  const toggle = (id) =>
+  // The one part whose "Delete…" confirmation is open, by its playbackId.
+  const [confirming, setConfirming] = useState(null);
+  const heading = useRef(null);
+  const refocus = useRef(false);
+  const toggle = (id) => {
+    // Hiding a row keeps its open confirmation and any refusal (a delete may be in flight): both show when it is opened again.
     setOpen((previous) => {
       const next = new Set(previous);
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  };
+  const viewings = log.rows === null ? [] : groupViewings(log.rows);
+
+  // A deleted part's buttons are gone: if focus fell to the page, it goes to the card's title.
+  useEffect(() => {
+    if (refocus.current && document.activeElement === document.body) heading.current?.focus();
+    refocus.current = false;
+  }, [log.rows]);
+
+  const confirmDelete = async (playbackId) => {
+    const outcome = await writer.run(playbackId);
+    if (outcome.ignored) return;
+    const gone = outcome.ok || outcome.failure.kind === 'gone';
+    if (gone) {
+      refocus.current = true;
+      setConfirming((current) => (current === playbackId ? null : current));
+      log.remove(playbackId);
+      showToast(outcome.ok ? copy.del.toast : copy.del.goneToast);
+    }
+  };
+  const remove = {
+    openId: confirming,
+    // One write at a time on the card: a delete, or a page being added (its answer would overwrite the delete's count).
+    busy: writer.busy || log.loadingMore,
+    deleting: writer.busy,
+    problemFor: (id) => {
+      const failure = writer.failure;
+      if (failure?.id !== id) return null;
+      return failure.kind === 'stillPlaying'
+        ? copy.del.stillPlaying
+        : failure.kind === 'failed'
+          ? copy.del.failed
+          : null;
+    },
+    // A press while a delete is in flight opens nothing: the request is the page's one write.
+    onOpen: (id) => {
+      if (writer.busy || log.loadingMore) return;
+      writer.clearFailure();
+      setConfirming(id);
+    },
+    onKeep: () => {
+      writer.clearFailure();
+      setConfirming(null);
+    },
+    onConfirm: confirmDelete,
+  };
   let body;
   if (log.loading) {
     body = (
@@ -63,7 +122,9 @@ export default function PlaybackLogPanel() {
     // With no rows but more pages (a page whose stored reports were all unreadable), the footer still offers them.
     body = (
       <>
-        {log.rows.length > 0 ? <Table rows={log.rows} open={open} onToggle={toggle} /> : null}
+        {log.rows.length > 0 ? (
+          <Table viewings={viewings} open={open} onToggle={toggle} remove={remove} />
+        ) : null}
         <div className="plog__more">
           <span className="admin__text">{copy.showing(log.rows.length, log.total)}</span>
           {log.moreError ? (
@@ -72,7 +133,12 @@ export default function PlaybackLogPanel() {
             </span>
           ) : null}
           {log.hasMore ? (
-            <Button aria-disabled={log.loadingMore || undefined} onClick={log.more}>
+            <Button
+              aria-disabled={log.loadingMore || writer.busy || undefined}
+              onClick={() => {
+                if (!writer.busy) log.more();
+              }}
+            >
               {copy.showMore}
             </Button>
           ) : null}
@@ -83,7 +149,7 @@ export default function PlaybackLogPanel() {
   return (
     <section className="admin__card plog" aria-labelledby="admin-playback-log-title">
       <div className="plog__head">
-        <h2 id="admin-playback-log-title" className="admin__title">
+        <h2 id="admin-playback-log-title" ref={heading} tabIndex={-1} className="admin__title">
           {copy.title}
         </h2>
         <span className="admin__text">{copy.why}</span>
@@ -96,6 +162,10 @@ export default function PlaybackLogPanel() {
               aria-pressed={log.filter === key}
               onClick={() => {
                 setOpen(new Set());
+                if (!writer.busy) {
+                  setConfirming(null);
+                  writer.clearFailure();
+                }
                 log.setFilter(key);
               }}
             >

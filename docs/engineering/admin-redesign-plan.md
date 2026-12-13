@@ -316,7 +316,7 @@ the phone row renders at a phone width with Header and TabBar hidden; Fix match 
   - **Actions built:** foreign tab "Add my own file…" (the existing attach route scoped to the film: it lists the
     owner's own full subtitle files not already on that film, then the edition and part; `AddOwnFile`,
     `useFilmFilePicker`) and, for unlabelled audio (`ORIGINAL_AUDIO_ASSUMED`), "It's English" (`NOT_NEEDED` through
-    `PUT /api/admin/films/{id}/full-need`); forced tab "No foreign scenes" (`NOT_NEEDED` through the forced route).
+    `PUT /api/admin/films/{id}/full-need`); forced tab "Not needed" (`NOT_NEEDED` through the forced route).
     One request per film: a click on a row that is saving does nothing (the button is `aria-disabled`, still
     focusable). A saved choice calls `markChanged` (`onSaved` of `useNeedChoices`), so the summary, rail counts, To do
     groups and both lists re-read; the row leaves at once from the saved row. A failure keeps the row with the existing
@@ -400,7 +400,7 @@ the phone row renders at a phone width with Header and TabBar hidden; Fix match 
     Foundation plan, contract tests and fixtures updated.
   - **Buttons.** Foreign rows: "Search for English subtitles…" (AR1's hint) or, for unlabelled audio with a known
     language, "It's in {language} — find subtitles", then "Add my own file…" and "It's English". Forced rows:
-    "Find forced subtitles…" then "No foreign scenes". To do's English-subtitles and forced rows get the picker button
+    "Find forced subtitles…" then "Not needed". To do's English-subtitles and forced rows get the picker button
     only (the other choices stay in Subtitles). **Departure from the README and AR1, stated plainly:** the forced button
     is "Find forced subtitles…", not "Yes, find forced subtitles…", and it does not save `NEEDED` first. Q3's tab and
     To do group list only films that are already `NEEDED`, so there is no question to answer yes to and the save would
@@ -714,7 +714,7 @@ Split into **5a-1** (the first two bullets) and **5a-2** (the rest).
 
 All four defaults chosen: **Q1** leave the credits dataset out of Admin; **Q2** drop both switches; **Q3** (a) the
 forced tab lists `NEEDED` films with no forced subtitle found, titled "Forced subtitles not found", actions "Find
-forced subtitles…" / "No foreign scenes" (To do group 4 and its why-line follow); **Q4** the networks line is
+forced subtitles…" / "Not needed" (To do group 4 and its why-line follow); **Q4** the networks line is
 "Forget makes CineFilm ask where you're watching next time on that network." No phase now waits on the owner.
 
 ## Open questions for the owner (answered above)
@@ -726,7 +726,7 @@ forced subtitles…" / "No foreign scenes" (To do group 4 and its why-line follo
   (default), or specify them for a later phase?
 - **Q3.** The forced tab can't hold "unsure after the online check": once searched, a film is decided. Either (a) the
   tab lists `NEEDED` films with no forced subtitle found, retitled "Forced subtitles not found" with "Find forced
-  subtitles…" / "No foreign scenes" (default), or (b) the rule changes so `NO_FORCED_ONLINE` films whose TMDB
+  subtitles…" / "Not needed" (default), or (b) the rule changes so `NO_FORCED_ONLINE` films whose TMDB
   spoken languages include a foreign language surface as the question.
 - **Q4.** Forget doesn't reset start quality; it makes the player ask where you are again. Use "Forget makes CineFilm
   ask where you're watching next time on that network." (default)?

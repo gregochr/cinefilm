@@ -18,6 +18,7 @@ import {
   FULL_KEY,
   SUBTITLE_OFF,
   audioText,
+  editionHasForced,
   effectiveSubtitleChoice,
   qualityName,
   resolveAudioChoice,
@@ -104,8 +105,7 @@ export default function FilmDetail() {
     return fallback ? String(streamKey(fallback)) : '';
   })();
   const subtitleChoices = subtitleOptions(edition.subtitleStreams, edition.fullSubtitle);
-  const hasForced =
-    edition.subtitleStreams.some((s) => s.forced) || Boolean(edition.forcedSubtitle);
+  const hasForced = editionHasForced(edition);
   // What the player will use: a choice made here or saved, else (never chosen) the full-subtitle default.
   const subtitleValue = String(
     effectiveSubtitleChoice({
@@ -337,7 +337,12 @@ export default function FilmDetail() {
       ) : null}
       {fixing ? (
         <FilmSubtitlesFix
-          film={{ id: film.id, title: film.title, year: film.year }}
+          film={{
+            id: film.id,
+            title: film.title,
+            year: film.year,
+            forcedNotNeeded: film.editions.some((e) => e.forcedNotNeeded === true),
+          }}
           opener={fixing.opener}
           onClose={() => setFixing(null)}
           onChanged={reload}

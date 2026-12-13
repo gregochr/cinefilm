@@ -237,10 +237,13 @@ an `OFF`, `OFF_FITS` or owner-timed row, "plays 4% slow, not corrected" with the
 restore), and no later run sets it again. No line when not flagged.
 
 **Speech maps on the server.** The kit's map maker runs on the server, unchanged in what it computes:
-- The runtime image (`eclipse-temurin:25-jre`, Ubuntu noble, whose `python3` is 3.12, the kit's version) gains
-  `python3` and `python3-venv` from apt, a virtual env installed from a hash-pinned lock (the kit's `faster-whisper`
-  1.2.1 lock, `--require-hashes`), and the `tiny` model files, fetched at image build and checked by SHA-256. The
-  build fails if `python3` is not 3.12. No network at run time.
+- The runtime image (`eclipse-temurin:25-jre`, now Ubuntu 26.04, whose apt `python3` is newer than the kit's 3.12)
+  gains a standalone CPython 3.12 (python-build-standalone, pinned by URL and SHA-256, unpacked under
+  `/app/speechmap/python`), a virtual env built from it and installed from a hash-pinned lock (the kit's
+  `faster-whisper` 1.2.1 lock, `--require-hashes`, cp312 wheels), and the `tiny` model files, fetched at image build
+  and checked by SHA-256. The build fails if that python is not 3.12. No network at run time. (As planned, this said
+  Ubuntu noble with apt's `python3`; the base image moved to 26.04 before D2a was built. The `Dockerfile` is the
+  record.)
 - The backend starts it as a child process per media file (`nice -n 19`, one at a time, a timeout of 3 hours of wall
   time), reading the file it would play. It starts only when `PlaybackGuard.check()` passes; while the child runs, the job
   calls `check()` every 5 s (one indexed query) and, on `Busy`, destroys the child (forcibly after 10 s), keeps nothing of its output, and
@@ -278,8 +281,31 @@ at about 800):
    `/app/speechmap/...`. The container's `mem_limit` is 2g with a 512 MB heap (`deploy/docker-compose.yml`); the map
    maker peaks near 620 MB, so a map and a transcode together are tight.
 4. **D3a, the check and the fix** (about 900). The result table, `drift_k` and `drift` on the download, the job that
-   measures, the `SubtitleRetimeService` changes above, the switch.
+   measures, the `SubtitleRetimeService` changes above, the switch. Built in two PRs: the check, then the fix.
+   *As built, part 1 (the check):* V42 (`drift_check`, one row per download with the key: cues hash of the original,
+   played k, offset, map id and size; `drift_k`, `drift_played_k` and `drift` on `subtitle_sidecar`). `DriftCheckJob`
+   (nightly 07:30, on `timingCheckExecutor`; in `auto` a run that flagged something starts the retime at once) visits
+   every present forced OpenSubtitles download with 8 or more cues through `DriftCheckService`, under the library lock.
+   It measures only an edition with **one** original file (a split edition is skipped, as in the measurement), with that
+   file's current map, and only while the row really plays at its played k (`DriftRule.playedK`; a row waiting for the
+   retime to catch up, or already corrected, is left as it is). The offset is the row's `offset_ms` (the applied fit, or
+   the owner's, as the kit's `candidate_ms` took it). A row with `drift` OFF is never measured. The switch's default is
+   now `report`: it also starts the speech map job and the nightly check; nothing is rewritten until part 2.
+   *As built, part 2 (the comparisons):* a drift-corrected download is compared as served in the timing fit and the
+   forced-download check (`RateComparison.Side.driftFixed`), so a fit after the fix belongs to the corrected cues and an
+   unknown stated rate still gets a verdict; `subtitle-frame-rate-plan.md` "How two files are compared" notes the exception.
+   *As built, part 2 (the fix):* `SubtitleRetimeService` applies a flag only in `auto`, when the row still plays at the
+   k it was measured at (`drift_played_k`), `drift` is not OFF and the owner's timing is not on the row: the target is
+   `drift_played_k` x `drift_k`, compared with and written to `retimed_by`, from the kept original, so a second run
+   finds it equal. An unknown rate no longer leaves a flagged row alone, and a null-retime row with stated k 1 goes
+   through `timingSetByHand` then `OffFitsRule`. OFF and OFF_FITS rows are never rewritten for drift. In `report` or
+   `off` a corrected row goes back to its stated k, except one whose timing the owner has since set, which is left as it
+   is when only the switch leaves `auto` (the owner's timing wins). The owner's own Undo (`drift` OFF) puts such a row
+   back at once, by the same rewrite or restore, which clears the offset and verification set on the corrected cues. A
+   flag whose target is exactly 1 leaves the original cues with no `retimed_by`; that row still counts as corrected.
+   The retime's candidates include rows with `drift_k`.
 5. **D3b, the Admin** (about 600). The line, its reason, the undo route, backend and frontend.
+   *As built:* `SidecarDto.drift` (`DriftDto`: SLOW or FAST from `drift_k` below or above 1, a whole percent with halves up, corrected, reason) comes from `DriftLine`, which reads `DriftRule` and tests the reasons in the retime's order: UNDONE, REPORT_ONLY (the switch is not `auto`), YOUR_TIMING, RETIME_OFF, FITS_AS_IS, else PENDING. It is null for an owner's file, a full download and an unflagged row, and for a flagged row whose flag no longer applies (it no longer plays at `drift_played_k`) unless the owner undid it (UNDONE is tested first, and a row is shown as corrected only while its flag still applies). `POST /api/admin/subtitles/{id}/drift-undo` sets `drift` OFF and calls `SubtitleRetimeService.applyDriftUndo`, the same per-row path as the retime route, under the library lock, so the row is put back at once; under `cinefilm.subtitles.retime=restore` it restores the original cues instead (`RetimeMode.RESTORE`), as the retime route refuses an "on" then; it is idempotent, 400 for a row that is not a flagged forced download, 404 for an unknown id. The line and an "Undo" button sit in Film detail's Fix… panel, where the download's other per-file tools are (Admin's Subtitles page no longer lists files); Undo has no confirming step, as "Don't retime" has none, and is not offered once undone. There is no way back from Undo.
 
 Then a release, the parity check and the `report` run, then the owner's ears on any new flag, then `auto`.
 

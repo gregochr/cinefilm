@@ -121,14 +121,14 @@ class ForcedNeedApiTest extends SubtitleTestBase {
     }
 
     @Test
-    void theAnsweredRowSaysWhetherAFileIsAttached() throws Exception {
+    void theAnsweredRowOfAFilmTheOwnerMarkedNotNeededHasNoForcedSubtitleEvenWithAFileAttached() throws Exception {
         Film film = withLanguages("Taken", "en", "en");
         sidecar("Taken.en.forced.srt", fileId(film, 1), false);
 
         mvc.perform(put("/api/admin/films/{id}/forced-need", film.getId()).content("{\"choice\":\"NOT_NEEDED\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.need").value("NOT_NEEDED"))
-            .andExpect(jsonPath("$.hasForcedSubtitle").value(true));
+            .andExpect(jsonPath("$.hasForcedSubtitle").value(false));
     }
 
     private Film zeroCueOnly() {

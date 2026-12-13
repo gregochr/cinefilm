@@ -435,6 +435,8 @@ describe('Forced subtitle resources', () => {
       method: 'PUT',
       body: { retime: true },
     });
+    await adminApi.undoSubtitleDrift(5);
+    expect(last()).toMatchObject({ path: '/api/admin/subtitles/5/drift-undo', method: 'POST' });
     await adminApi.verifySubtitle(5);
     expect(last()).toMatchObject({ path: '/api/admin/subtitles/5/verify', method: 'POST' });
     await adminApi.unverifySubtitle(5);
@@ -565,6 +567,11 @@ describe('API resources: an id is one segment of the path', () => {
       'adminApi.retimeSubtitle',
       (id) => adminApi.retimeSubtitle(id, false),
       (segment) => `/api/admin/subtitles/${segment}/retime`,
+    ],
+    [
+      'adminApi.undoSubtitleDrift',
+      (id) => adminApi.undoSubtitleDrift(id),
+      (segment) => `/api/admin/subtitles/${segment}/drift-undo`,
     ],
     [
       'adminApi.verifySubtitle',

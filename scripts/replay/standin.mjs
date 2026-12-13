@@ -682,7 +682,7 @@ function readStretches(source) {
     .map((e) => ({ needS: e.needS, aheadS: e.aheadS, rung: e.rung }));
 }
 
-const isMinuteRow = (row) => Array.isArray(row) && (row.length === 5 || row.length === 7 || row.length === 8) && row.every(isNumber);
+const isMinuteRow = (row) => Array.isArray(row) && [5, 7, 8, 10].includes(row.length) && row.every(isNumber);
 
 // A fresh object, field by field from the lists above: nothing else the player sent is kept.
 function readReport(value, rungs) {

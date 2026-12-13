@@ -555,6 +555,45 @@ describe('fixture server: Admin settings', () => {
     });
   });
 
+  it('takes the forced choice for a film Admin’s list lacks, and Film detail then says it on every edition', async () => {
+    const flags = (film) => film.editions.map((e) => e.forcedNotNeeded);
+    const before = await call('GET', '/api/films/8');
+    expect(flags(before).every((flag) => flag === undefined)).toBe(true);
+
+    const chosen = await call('PUT', '/api/admin/films/8/forced-need', { choice: 'NOT_NEEDED' });
+    const wholeRow = {
+      filmId: 8,
+      title: 'The Wicker Man',
+      year: before.year,
+      need: 'NOT_NEEDED',
+      reason: 'OWNER',
+      ownerChoice: 'NOT_NEEDED',
+      originalLanguage: 'en',
+      spokenLanguages: ['en'],
+      hasForcedSubtitle: false,
+      openSubtitlesForcedCount: null,
+      openSubtitlesSearchedAt: null,
+      unresolved: false,
+      beingChecked: false,
+      editionId: null,
+      editionName: null,
+      openSubtitlesOnlyInParts: false,
+    };
+    expect(chosen).toEqual(wholeRow);
+    const after = await call('GET', '/api/films/8');
+    expect(flags(after)).toEqual(before.editions.map(() => true));
+
+    const automatic = await call('PUT', '/api/admin/films/8/forced-need', { choice: null });
+    expect(automatic).toEqual({
+      ...wholeRow,
+      need: 'NOT_NEEDED',
+      reason: 'ENGLISH_ONLY',
+      ownerChoice: null,
+    });
+    const back = await call('GET', '/api/films/8');
+    expect(flags(back)).toEqual(before.editions.map(() => false));
+  });
+
   it('serves the full-subtitles list, and a PUT applies the owner’s choice and Automatic restores the rule', async () => {
     const before = await call('GET', '/api/admin/subtitles/full-need');
     expect(titles(before)).toEqual(['Das Boot', 'Léon', 'Amélie', 'Rashomon', 'Come and See']);

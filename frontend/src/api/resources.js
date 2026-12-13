@@ -169,6 +169,11 @@ export const adminApi = {
   /** One playback's whole record, `report.minutes` included (rows of eight, seven or five figures). */
   playbackRecord: (playbackId, options) =>
     get(`/api/admin/playback-health/${pathSegment(playbackId)}`, options),
+  /**
+   * Deletes one playback's record (one part of a viewing), with its link to a journey: 204 with no body; 404 when it is
+   * already gone; 409 "Still playing" when it reported in the last two minutes.
+   */
+  deletePlayback: (playbackId) => del(`/api/admin/playback-health/${pathSegment(playbackId)}`),
   /** Every forced subtitle file beside the films, with where it belongs and how it reads. */
   subtitles: (options) => get('/api/admin/subtitles', options),
   /** One file's cues on the edition's timeline, its offset applied. */
@@ -190,6 +195,11 @@ export const adminApi = {
    */
   retimeSubtitle: (id, retime, options) =>
     put(`/api/admin/subtitles/${pathSegment(id)}/retime`, { retime }, options),
+  /**
+   * The owner's Undo of the drift check's flag on a forced download: the file goes back to its stated timing at once and
+   * is not flagged again. Answers the updated row; a 400 for a file the check did not flag, a 404 for an unknown one.
+   */
+  undoSubtitleDrift: (id) => post(`/api/admin/subtitles/${pathSegment(id)}/drift-undo`),
   /** Removes an OpenSubtitles download (never the owner's own file); CineFilm will not use it for that edition again. */
   removeSubtitle: (id, options) => del(`/api/admin/subtitles/${pathSegment(id)}`, options),
   /** Every film with whether it needs forced subtitles and why: `{ films: [...], counts: {...} }`. */

@@ -2,6 +2,7 @@
 // themselves (what a file is, where it sits, how it reads) stay in `subtitleAdmin.js`; Admin and Film detail share them.
 import { ApiError } from '../api/client.js';
 import { FORCED_KEY, FULL_KEY, activeSubtitleKey } from '../player/tracks.js';
+import { driftCheck } from './adminCopy.js';
 import { subtitleFix, subtitlesWrong } from './subtitleFixCopy.js';
 import { filterSidecars, isDownload, isFull, subtitleProblem } from './subtitleAdmin.js';
 
@@ -53,6 +54,28 @@ export function retimeTool(item) {
   if (item.retimeAction === 'DONT') return 'dont';
   if (item.retimeAction === 'RETIME') return 'retime';
   return null;
+}
+
+/**
+ * The drift check's one line for a forced download, or null when the server sent none (not flagged): "Drift check:
+ * plays 4% slow, corrected", or "... not corrected: <reason>". Nothing is worked out here but the words.
+ */
+export function driftLine(item) {
+  const drift = item.drift;
+  if (!drift) return null;
+  const direction = driftCheck.direction[drift.direction] ?? drift.direction;
+  if (drift.corrected) return driftCheck.line(drift.percent, direction, driftCheck.corrected);
+  const reason = driftCheck.reasons[drift.reason];
+  return driftCheck.line(
+    drift.percent,
+    direction,
+    reason ? `${driftCheck.notCorrected}: ${reason}` : driftCheck.notCorrected,
+  );
+}
+
+/** Whether "Undo" is offered for the drift line: it shows, and the owner has not undone it already. */
+export function driftUndoable(item) {
+  return Boolean(item.drift) && item.drift.reason !== 'UNDONE';
 }
 
 /**

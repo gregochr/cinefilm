@@ -3,9 +3,11 @@ import { SIGNED_IN_EVENT } from '../api/client.js';
 import { adminApi } from '../api/resources.js';
 import { LOG_PAGE_SIZE, logQuery } from './playbackLog.js';
 
+const time = (row) => Date.parse(row.startedAt) || 0;
+
 const LOADING = {
   rows: null,
-  pages: 0,
+  covered: 0,
   total: 0,
   error: false,
   moreError: false,
@@ -15,7 +17,7 @@ const LOADING = {
 /**
  * The Admin "Playback log": one page of playbacks at a time for the chosen filter ('all', 'films', 'problems' or 'robots'),
  * read from the server, which does the filtering (the browser never filters). `more()` appends the next page
- * until the pages read cover `total` (`pages` counts the pages read, so a row that moved between pages cannot skip
+ * until the pages read cover `total` (`covered` counts the plays read, in the server's own numbering, so a delete moves the next page back by one, so a row that moved between pages cannot skip
  * one, and a failed "show more" counts as none). More is decided from that page offset, never from the rows
  * returned: a page can hold fewer than 50 rows when a stored report is unreadable (the server leaves it out of
  * `playbacks` but counts it in `total`), and a play that started meanwhile pushes rows down a page, so the rows
@@ -23,12 +25,14 @@ const LOADING = {
  * abandons the older request (it is aborted, and an answer that still arrives is ignored).
  *
  * `rows` is null until the first page of the filter arrives (or has failed: `error`). `moreError` is a failed
- * "show more", which keeps the rows already shown.
+ * "show more", which keeps the rows already shown. `remove(playbackId)` takes a deleted playback out of the rows.
  */
 export function usePlaybackLog() {
   const [filter, setFilterState] = useState('all');
   const [state, setState] = useState(LOADING);
   const latest = useRef({ id: 0, controller: null });
+  // Playbacks deleted from this card: an answer still on its way, asked for before the delete, may list them.
+  const deleted = useRef(new Set());
 
   const fetchPage = useCallback((filterKey, page, append) => {
     latest.current.controller?.abort();
@@ -45,12 +49,22 @@ export function usePlaybackLog() {
           // twice.
           const shown = append ? previous.rows : [];
           const known = new Set(shown.map((row) => row.playbackId));
-          const added = answer.playbacks.filter((row) => !known.has(row.playbackId));
+          const listed = answer.playbacks.filter((row) => !deleted.current.has(row.playbackId));
+          // A page asked again after a delete can start with plays newer than the newest shown (they started
+          // meanwhile): they belong at the top, not under the older rows, and come with the next refresh.
+          // With nothing shown yet nothing is newer.
+          const newest = shown.length === 0 ? Infinity : Math.max(...shown.map(time));
+          const added = listed.filter(
+            (row) => !known.has(row.playbackId) && (!append || time(row) <= newest),
+          );
           return {
             ...LOADING,
             rows: [...shown, ...added],
-            pages: append ? previous.pages + 1 : 1,
-            total: answer.total,
+            // The page read ends at (page + 1) * size in the numbering of the time it was asked; what was deleted
+            // since is not in the server's count any more.
+            covered: (page + 1) * LOG_PAGE_SIZE - (answer.playbacks.length - listed.length),
+            // The server's count still holds what was deleted meanwhile.
+            total: answer.total - (answer.playbacks.length - listed.length),
           };
         });
       })
@@ -106,8 +120,25 @@ export function usePlaybackLog() {
   const more = useCallback(() => {
     if (state.loadingMore) return;
     setState((previous) => ({ ...previous, loadingMore: true, moreError: false }));
-    fetchPage(filter, state.pages, true);
-  }, [fetchPage, filter, state.pages, state.loadingMore]);
+    // After a delete `covered` is not a multiple of the page size: the page that holds the next row starts earlier, and
+    // the rows of it already shown are left out as known.
+    fetchPage(filter, Math.floor(state.covered / LOG_PAGE_SIZE), true);
+  }, [fetchPage, filter, state.covered, state.loadingMore]);
+
+  // A playback deleted (or found already gone): out of the rows shown at once, and out of any answer that arrives later.
+  const remove = useCallback((playbackId) => {
+    deleted.current.add(playbackId);
+    setState((previous) =>
+      previous.rows?.some((row) => row.playbackId === playbackId)
+        ? {
+            ...previous,
+            rows: previous.rows.filter((row) => row.playbackId !== playbackId),
+            covered: Math.max(0, previous.covered - 1),
+            total: Math.max(0, previous.total - 1),
+          }
+        : previous,
+    );
+  }, []);
 
   return {
     filter,
@@ -118,8 +149,9 @@ export function usePlaybackLog() {
     error: state.error,
     moreError: state.moreError,
     loadingMore: state.loadingMore,
-    hasMore: state.rows !== null && state.pages * LOG_PAGE_SIZE < state.total,
+    hasMore: state.rows !== null && state.covered < state.total,
     more,
     reload,
+    remove,
   };
 }

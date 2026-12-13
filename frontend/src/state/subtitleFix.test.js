@@ -3,6 +3,8 @@ import { ApiError } from '../api/client.js';
 import { FULL_KEY, SUBTITLE_OFF } from '../player/tracks.js';
 import {
   Changed,
+  driftLine,
+  driftUndoable,
   fileTools,
   filmFiles,
   kindTag,
@@ -236,5 +238,65 @@ describe('retimeTool', () => {
     expect(retimeTool(row({ retimeAction: null }))).toBeNull();
     expect(retimeTool(row({}))).toBeNull();
     expect(retimeTool(row({ origin: 'FILE', retimeAction: 'DONT' }))).toBeNull();
+  });
+});
+
+describe('driftLine', () => {
+  const drift = (over = {}) => ({
+    direction: 'SLOW',
+    percent: 4,
+    corrected: true,
+    reason: null,
+    ...over,
+  });
+
+  it('says a corrected flag in the plan’s words, slow or fast', () => {
+    expect(driftLine(row({ drift: drift() }))).toBe('Drift check: plays 4% slow, corrected');
+    expect(driftLine(row({ drift: drift({ direction: 'FAST', percent: 5 }) }))).toBe(
+      'Drift check: plays 5% fast, corrected',
+    );
+  });
+
+  it.each([
+    ['REPORT_ONLY', 'report only'],
+    ['RETIME_OFF', 'retime off'],
+    ['FITS_AS_IS', 'fits as it is'],
+    ['YOUR_TIMING', 'your timing'],
+    ['UNDONE', 'you undid it'],
+    ['PENDING', 'corrected at the next retime'],
+  ])('gives the reason for %s', (reason, words) => {
+    expect(driftLine(row({ drift: drift({ corrected: false, reason }) }))).toBe(
+      `Drift check: plays 4% slow, not corrected: ${words}`,
+    );
+  });
+
+  it('says "not corrected" with no reason for a code it does not know', () => {
+    expect(driftLine(row({ drift: drift({ corrected: false, reason: 'NEW_ONE' }) }))).toBe(
+      'Drift check: plays 4% slow, not corrected',
+    );
+  });
+
+  it('gives no line for a row the server did not flag', () => {
+    expect(driftLine(row())).toBeNull();
+    expect(driftLine(row({ drift: null }))).toBeNull();
+  });
+
+  it('keeps a direction it does not know as it came', () => {
+    expect(driftLine(row({ drift: drift({ direction: 'SIDEWAYS' }) }))).toBe(
+      'Drift check: plays 4% SIDEWAYS, corrected',
+    );
+  });
+});
+
+describe('driftUndoable', () => {
+  it('offers Undo while the line shows and the owner has not undone it', () => {
+    expect(driftUndoable(row({ drift: { corrected: true, reason: null } }))).toBe(true);
+    expect(driftUndoable(row({ drift: { corrected: false, reason: 'REPORT_ONLY' } }))).toBe(true);
+  });
+
+  it('offers none once undone, or with no line', () => {
+    expect(driftUndoable(row({ drift: { corrected: false, reason: 'UNDONE' } }))).toBe(false);
+    expect(driftUndoable(row())).toBe(false);
+    expect(driftUndoable(row({ drift: null }))).toBe(false);
   });
 });

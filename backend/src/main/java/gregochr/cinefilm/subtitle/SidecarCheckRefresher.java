@@ -527,11 +527,12 @@ public class SidecarCheckRefresher {
     }
 
     /**
-     * True when the download being checked is retimed and OpenSubtitles states no rate for a candidate that is not
+     * True when the download being checked is retimed (and not by a drift fix, which is compared as served, whatever
+     * the rates) and OpenSubtitles states no rate for a candidate that is not
      * stored yet: its reference would arrive with no rate, and rule 2 of the rate rule gives no verdict for the pair.
      */
     private boolean statesNoRateForRetimed(DueCheck due, OpenSubtitlesResult candidate) {
-        return due.rateSide().retimed() && candidate.fps() == null
+        return due.rateSide().retimed() && !due.rateSide().driftFixed() && candidate.fps() == null
             && !fetcher.isStored(due.filmId(), due.imdbId(), candidate.fileId());
     }
 

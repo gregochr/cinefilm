@@ -433,6 +433,51 @@ class SidecarTimingServiceDownloadedUnitTest {
         });
     }
 
+    /**
+     * The served download as the drift fix leaves it: scaled by 0.959, the stated rate as given, and its original
+     * cues starting 90 s later than the cues it serves. No film rate is stubbed: a fix is judged as served.
+     */
+    private void driftFixed(Double statedRate) {
+        sidecar.setOrigin(SubtitleSidecar.Origin.OPENSUBTITLES);
+        sidecar.setOpenSubtitlesFileId(5099L);
+        sidecar.setPath("opensubtitles:40:5099");
+        sidecar.setImdbId(IMDB);
+        sidecar.setWholeEdition(true);
+        sidecar.setTimedFps(statedRate);
+        sidecar.setRetime(RetimeChoice.AUTO);
+        sidecar.setRetimedBy(0.959);
+        sidecar.setDriftPlayedK(1.0);
+        sidecar.setDriftK(0.959);
+        sidecar.setOriginalCuesText(SrtParser.format(STARTS.stream()
+            .map(s -> new SubtitleCue(s + 90_000, s + 91_500, "line")).toList()));
+    }
+
+    @Test
+    void aDriftCorrectedDownloadIsFittedToARawFileOfTheSameFamilyOnItsServedCuesNotItsOriginalOnes() {
+        driftFixed(23.976);
+        OpenSubtitlesReference raw = reference(5012, 300, IMDB);
+        raw.setTimedFps(23.976);
+
+        FitJob job = jobsAgainst(raw).get(0);
+
+        assertThat(job.osReferences()).singleElement().satisfies(fit -> {
+            assertThat(fit.starts()).hasSize(300).startsWith(10_000L, 20_000L);
+            assertThat(fit.servedStarts()).isEqualTo(STARTS);
+        });
+    }
+
+    @ParameterizedTest(name = "stated rate {0}")
+    @CsvSource(value = {"23.976", "NULL"}, nullValues = "NULL")
+    void aDriftCorrectedDownloadIsFittedWhateverRatesAreKnownAndGetsNoNoRateVerdict(Double statedRate) {
+        driftFixed(statedRate);
+
+        assertThat(jobsAgainst(reference(5012, 300, IMDB))).singleElement().satisfies(job -> {
+            assertThat(job.noReference()).isNull();
+            assertThat(job.osReferences()).extracting(DownloadedFit.Reference::osFileId).containsExactly(5012L);
+            assertThat(job.osReferences().get(0).servedStarts()).isEqualTo(STARTS);
+        });
+    }
+
     @Test
     void anUnknownFilmRateGivesNoFitAndOnceTheRateIsIndexedTheNextRunFitsIt() {
         OpenSubtitlesReference retimed = reference(5012, 300, IMDB);

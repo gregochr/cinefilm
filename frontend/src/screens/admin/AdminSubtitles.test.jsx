@@ -134,7 +134,7 @@ describe('Admin Subtitles section: the page', () => {
     }
   });
 
-  it('words the forced rows and offers the search and "No foreign scenes"', async () => {
+  it('words the forced rows and offers the search and "Not needed"', async () => {
     serve();
     renderApp('/admin/subtitles');
 
@@ -146,10 +146,8 @@ describe('Admin Subtitles section: the page', () => {
     expect(
       within(panel).getByText('OpenSubtitles has 2 foreign-parts-only files'),
     ).toBeInTheDocument();
-    expect(
-      within(panel).getByRole('button', { name: 'No foreign scenes' }),
-    ).toHaveAccessibleDescription(
-      expect.stringContaining('“No foreign scenes” marks it done and stops asking'),
+    expect(within(panel).getByRole('button', { name: 'Not needed' })).toHaveAccessibleDescription(
+      expect.stringContaining('No foreign scenes, or they’re burned into the picture'),
     );
     expect(
       within(panel).getByRole('button', { name: 'Find forced subtitles…' }),
@@ -250,12 +248,12 @@ describe('Admin Subtitles section: owner choices', () => {
     expect(server.calls[1]).toEqual({ filmId: 8, kind: 'full', body: { choice: null } });
   });
 
-  it('"No foreign scenes" saves NOT_NEEDED for the film, the row leaves, and it stays gone after a reload', async () => {
+  it('"Not needed" saves NOT_NEEDED for the film, the row leaves, and it stays gone after a reload', async () => {
     const server = serve();
     const first = renderApp('/admin/subtitles');
     await userEvent.click(await tab('Forced subtitles not found 1'));
 
-    await userEvent.click(screen.getByRole('button', { name: 'No foreign scenes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Not needed' }));
 
     await waitFor(() => expect(screen.queryByText('Taken')).not.toBeInTheDocument());
     expect(server.calls).toEqual([{ filmId: 2, kind: 'forced', body: { choice: 'NOT_NEEDED' } }]);
@@ -298,7 +296,7 @@ describe('Admin Subtitles section: owner choices', () => {
     renderApp('/admin/subtitles');
     await userEvent.click(await tab('Forced subtitles not found 1'));
 
-    await userEvent.click(screen.getByRole('button', { name: 'No foreign scenes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Not needed' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'A scan is running: try again when it finishes',

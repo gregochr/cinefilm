@@ -114,12 +114,14 @@ public final class FilmDtos {
      * in one piece): a split film plays as one continuous film (times are edition times, from the start of part 1), is
      * never direct-played and shows no part numbers; the audio and subtitle streams are part 1's, the logical ones.
      * {@code forcedSubtitle} is null when the edition has no forced subtitle to play; {@code fullSubtitle} is null when
-     * it has no full English subtitle file to offer.
+     * it has no full English subtitle file to offer. {@code forcedNotNeeded} is true when the owner marked the film as
+     * not needing forced subtitles: the player then shows no forced track by itself, its own embedded one included.
      */
     public record EditionDto(Long id, String name, Integer year, long runtimeMs, String note, Long creditsMarkerMs,
                              long positionMs, boolean watched, FileInfo file, List<AudioStreamDto> audioStreams,
                              List<SubtitleStreamDto> subtitleStreams, List<QualityDto> qualities, int parts,
-                             ForcedSubtitleDto forcedSubtitle, FullSubtitleDto fullSubtitle) {
+                             ForcedSubtitleDto forcedSubtitle, FullSubtitleDto fullSubtitle,
+                             boolean forcedNotNeeded) {
     }
 
     /** Remembered per-film choices. */

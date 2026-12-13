@@ -14,8 +14,9 @@ import java.util.function.Supplier;
  * of 23.976 or 24.0), "25" (within 0.01 of 25) or other. A side's original is its original cues when retimed, else its
  * stored cues. In this order:
  * <ol>
- *   <li>neither side retimed: stored against stored, whatever the rates (unknown included); the film rate is never
- *       asked for;</li>
+ *   <li>neither side retimed, or either side's cues are as a drift fix left them: stored against stored, whatever
+ *       the rates (unknown included); the film rate is never asked for. A drift fix is measured on the cues as
+ *       served, so they are compared as served, never through the original cues or the stated rate;</li>
  *   <li>a rate not known: {@link Reason#UNKNOWN_RATE}, no verdict;</li>
  *   <li>same family: original against original (they share a timeline). A stated rate is "about 24" within 0.01 of
  *       23.976 or 24.0 and "25" within 0.01 of 25; a film's rate (an owner's file, the embedded track, a download that
@@ -70,8 +71,16 @@ public final class RateComparison {
      * @param retime the retime decision of a download, or null
      * @param retimedBy the factor its stored cues were multiplied by; null when never retimed
      * @param originalCuesText the cues before they were retimed; null until then
+     * @param driftFixed true when the cues are as the drift fix left them: served scaled by {@code retimedBy} (or, when
+     *     the fix undid the stated k, the original cues), whatever the stated rate
      */
-    public record Side(Kind kind, Double timedFps, RetimeChoice retime, Double retimedBy, String originalCuesText) {
+    public record Side(Kind kind, Double timedFps, RetimeChoice retime, Double retimedBy, String originalCuesText,
+                       boolean driftFixed) {
+
+        /** A side that no drift fix has touched. */
+        public Side(Kind kind, Double timedFps, RetimeChoice retime, Double retimedBy, String originalCuesText) {
+            this(kind, timedFps, retime, retimedBy, originalCuesText, false);
+        }
 
         /** A download of no known rate that is not retimed: what a download with no side given is. */
         public static Side download() {
@@ -91,7 +100,8 @@ public final class RateComparison {
         /** The side a stored subtitle is: a download, or the owner's file. */
         public static Side of(SubtitleSidecar sidecar) {
             return new Side(sidecar.isDownload() ? Kind.DOWNLOAD : Kind.FILE, sidecar.getTimedFps(),
-                sidecar.getRetime(), sidecar.getRetimedBy(), sidecar.getOriginalCuesText());
+                sidecar.getRetime(), sidecar.getRetimedBy(), sidecar.getOriginalCuesText(),
+                sidecar.isDownload() && DriftRule.corrected(sidecar));
         }
 
         /** The side a stored reference is. */
@@ -157,7 +167,7 @@ public final class RateComparison {
                                       List<SubtitleCue> secondStored, Supplier<List<SubtitleCue>> secondOriginal,
                                       BiFunction<List<SubtitleCue>, List<SubtitleCue>, R> compare,
                                       Predicate<R> fails, Predicate<R> agrees) {
-        if (!first.retimed() && !second.retimed()) {
+        if (!first.retimed() && !second.retimed() || first.driftFixed() || second.driftFixed()) {
             return new Judged<>(compare.apply(firstStored, secondStored), firstStored, secondStored, null);
         }
         Double film = filmFps.get();

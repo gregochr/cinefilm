@@ -173,6 +173,9 @@ the switch says, because rewritten rows outlive it:
   "25" within 0.01 of 25; a film's rate (taken by `FILE`, `EMBEDDED` and `OFF_FITS`) is "about 24" in 23.9–24.1 and
   "25" in 24.85–25.15, the retime bands. Any other known rate (29.97, say) is a family of its own.
   A row's **original** is its `original_cues_text` when it is retimed, else its stored cues.
+- **Exception (drift fix, 2026-12-09, `subtitle-drift-check-plan.md` D3a):** a download the drift fix corrected
+  (`DriftRule.corrected`) is compared as served, its stored cues on the film's timeline, whatever the rates; its
+  original is not used and an unknown stated rate gives no `UNKNOWN_RATE`.
 - In this order:
   1. **Neither side retimed** (`retimed_by` null on both): compared as stored, exactly as today, whatever the rates.
   2. **One side retimed, the other's rate unknown:** no verdict. The reference is skipped, the case is counted, and

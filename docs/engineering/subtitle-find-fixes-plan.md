@@ -147,7 +147,7 @@ minute of the film's runtime, and by a sample of their lines. Each film has one 
    parts, which CineFilm can't use", not "OpenSubtitles has 1 foreign-parts-only file".
 
 Moana, The Holdovers, 28 Years Later and Willy Wonka stay on the Admin list, with their reason. The owner may mark them
-"No foreign scenes". The data cannot settle them, and a wrong guess either way costs subtitles.
+"Not needed" (no foreign scenes, or they're burned into the picture). The data cannot settle them, and a wrong guess either way costs subtitles.
 
 ## Expected after release (checked by the owner's read-only query)
 
@@ -220,7 +220,7 @@ The query is run before, and again after the re-judging has finished. Per film i
 
 1. **The narrowest rules that get every film in the data right.** Moana is the one the data cannot settle, so it is
    left to the owner. A web-aware Claude call per film was tried as plan B and paused (next section).
-2. **No owner taps added.** The owner's existing "No foreign scenes" stays the only control.
+2. **No owner taps added.** The owner's existing "Not needed" stays the only control.
 3. **Decision 69 is narrowed** (rule 1): an OpenSubtitles file no longer outranks "not made in English".
 4. **No joining of multi-part files.** There is no safe join point; it is named, not guessed.
 5. **No Plex input** (`no-plex-baselines`).

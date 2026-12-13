@@ -228,16 +228,16 @@ describe('SubtitleNeedRow: an English film with foreign scenes', () => {
     expect(screen.queryByText(/foreign-parts-only/)).not.toBeInTheDocument();
   });
 
-  it('offers "Find forced subtitles…" and "No foreign scenes", and saves the second through onChoose', async () => {
+  it('offers "Find forced subtitles…" and "Not needed", and saves the second through onChoose', async () => {
     const row = forcedRow();
     const { onChoose, onFind } = renderRow({ row, kind: 'forced' });
 
     expect(screen.getByText('OpenSubtitles has 2 foreign-parts-only files')).toBeInTheDocument();
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Find forced subtitles…',
-      'No foreign scenes',
+      'Not needed',
     ]);
-    await userEvent.click(screen.getByRole('button', { name: 'No foreign scenes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Not needed' }));
 
     expect(onChoose).toHaveBeenCalledWith(row, 'NOT_NEEDED');
     expect(onFind).not.toHaveBeenCalled();
@@ -254,16 +254,16 @@ describe('SubtitleNeedRow: an English film with foreign scenes', () => {
     expect(onChoose).not.toHaveBeenCalled();
   });
 
-  it('offers only "No foreign scenes" when the film has no edition to search', () => {
+  it('offers only "Not needed" when the film has no edition to search', () => {
     renderRow({ row: forcedRow({ editionId: null }), kind: 'forced' });
 
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['No foreign scenes']);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Not needed']);
   });
 
   it('does nothing while saving', async () => {
     const { onChoose, onFind } = renderRow({ row: forcedRow(), kind: 'forced', saving: true });
 
-    await userEvent.click(screen.getByRole('button', { name: 'No foreign scenes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Not needed' }));
     await userEvent.click(screen.getByRole('button', { name: 'Find forced subtitles…' }));
 
     expect(onChoose).not.toHaveBeenCalled();
@@ -280,7 +280,7 @@ describe('SubtitleNeedRow: an English film with foreign scenes', () => {
 
     it('describes the forced-row buttons with the film too', () => {
       renderRow({ row: forcedRow(), kind: 'forced' });
-      for (const name of ['Find forced subtitles…', 'No foreign scenes']) {
+      for (const name of ['Find forced subtitles…', 'Not needed']) {
         expect(screen.getByRole('button', { name })).toHaveAccessibleDescription(/Taken/);
       }
     });

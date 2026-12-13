@@ -35,7 +35,12 @@ public final class HealthRules {
     private static final int MINUTE_FIELDS_WITH_BUFFER = 7;
     /** The same with the minute's last r* (the gear's rate, kbit/s) added. */
     private static final int MINUTE_FIELDS_WITH_GEAR = 8;
+    /** The same with r* (0 for none), the curve's ceiling (a rung code, 0 for none) and the bank state (0 to 3). */
+    private static final int MINUTE_FIELDS_WITH_CURVE = 10;
     private static final int FETCHED_RUNG_CODE_INDEX = 6;
+    private static final int CEILING_CODE_INDEX = 8;
+    private static final int BANK_STATE_INDEX = 9;
+    private static final long MAX_BANK_STATE = 3;
     private static final int RUNG_CODE_INDEX = 2;
     private static final long MAX_RUNG_CODE = 7;
     private static final int MAX_OPERATOR = 100;
@@ -141,7 +146,8 @@ public final class HealthRules {
 
     private static boolean minute(List<Long> minute) {
         if (minute == null || (minute.size() != MINUTE_FIELDS
-            && minute.size() != MINUTE_FIELDS_WITH_BUFFER && minute.size() != MINUTE_FIELDS_WITH_GEAR)) {
+            && minute.size() != MINUTE_FIELDS_WITH_BUFFER && minute.size() != MINUTE_FIELDS_WITH_GEAR
+            && minute.size() != MINUTE_FIELDS_WITH_CURVE)) {
             return false;
         }
         for (Long value : minute) {
@@ -152,8 +158,13 @@ public final class HealthRules {
         if (minute.get(RUNG_CODE_INDEX) > MAX_RUNG_CODE) {
             return false;
         }
-        return minute.size() == MINUTE_FIELDS
-            || minute.get(FETCHED_RUNG_CODE_INDEX) <= MAX_RUNG_CODE;
+        if (minute.size() == MINUTE_FIELDS) {
+            return true;
+        }
+        return minute.get(FETCHED_RUNG_CODE_INDEX) <= MAX_RUNG_CODE
+            && (minute.size() != MINUTE_FIELDS_WITH_CURVE
+                || (minute.get(CEILING_CODE_INDEX) <= MAX_RUNG_CODE
+                    && minute.get(BANK_STATE_INDEX) <= MAX_BANK_STATE));
     }
 
     private static boolean client(ClientInfo client) {

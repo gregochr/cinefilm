@@ -368,7 +368,7 @@ class HealthRulesTest {
     }
 
     @Test
-    void aMinuteOfFourSixOrNineNumbersIsRefusedFiveSevenAndEightArePassed() {
+    void aMinuteOfFourSixNineOrElevenNumbersIsRefusedFiveSevenEightAndTenArePassed() {
         ObjectNode four = example();
         ((ArrayNode) minutes(four).get(0)).remove(4);
         assertRefused(four);
@@ -391,6 +391,59 @@ class HealthRulesTest {
         ObjectNode nine = example();
         ((ArrayNode) minutes(nine).get(0)).add(0).add(0).add(0).add(0);
         assertRefused(nine);
+
+        ObjectNode ten = example();
+        ((ArrayNode) minutes(ten).get(0)).add(0).add(0).add(0).add(0).add(0);
+        assertValid(ten);
+
+        ObjectNode eleven = example();
+        ((ArrayNode) minutes(eleven).get(0)).add(0).add(0).add(0).add(0).add(0).add(0);
+        assertRefused(eleven);
+    }
+
+    private static ObjectNode withTen(long rate, long ceiling, long bank) {
+        ObjectNode node = example();
+        ((ArrayNode) minutes(node).get(0)).add(0).add(3).add(rate).add(ceiling).add(bank);
+        return node;
+    }
+
+    @Test
+    void theCeilingAndBankStateOfATenFigureRowPassAtTheirLimitsAndAreRefusedAbove() {
+        assertValid(withTen(0, 0, 0));
+        assertValid(withTen(2_000_000_000L, 7, 3));
+        assertRefused(withTen(0, 8, 0));
+        assertRefused(withTen(0, 0, 4));
+        assertRefused(withTen(0, -1, 0));
+        assertRefused(withTen(0, 0, -1));
+        assertRefused(withTen(2_000_000_001L, 0, 0));
+    }
+
+    @Test
+    void theLargestReportAPlayerCanSendFitsTheBodyLimit() {
+        ObjectNode node = example();
+        ArrayNode rows = minutes(node);
+        rows.removeAll();
+        for (int minute = 0; minute < 360; minute++) {
+            // The largest a minute can be in practice: 60 s moved, 60 s stalled, kbit/s and r* of five digits.
+            rows.addArray().add(minute).add(99_999).add(7).add(60_000).add(60_000).add(999).add(7)
+                .add(99_999).add(7).add(3);
+        }
+        ArrayNode stretches = node.putArray("lookaheadStretches");
+        for (int i = 0; i < HealthRules.MAX_STRETCHES; i++) {
+            stretches.addObject().put("needS", 2_000_000_000L).put("aheadS", 2_000_000_000L).put("rung", "352p");
+        }
+        node.put("operator", "o".repeat(100));
+        ((ObjectNode) node.get("client")).put("userAgent", "u".repeat(300));
+
+        assertValid(node);
+        assertThat(node.toString().length()).isLessThanOrEqualTo(PlaybackHealthService.MAX_BODY_LENGTH);
+    }
+
+    @Test
+    void theFetchedRungCodeOfATenFigureRowIsStillBounded() {
+        ObjectNode node = example();
+        ((ArrayNode) minutes(node).get(0)).add(0).add(8).add(0).add(0).add(0);
+        assertRefused(node);
     }
 
     @Test
@@ -425,13 +478,14 @@ class HealthRulesTest {
     }
 
     @Test
-    void rowsOfFiveSevenAndEightFiguresMayMixInOneReport() {
+    void rowsOfFiveSevenEightAndTenFiguresMayMixInOneReport() {
         ObjectNode node = example();
         ArrayNode rows = minutes(node);
         rows.removeAll();
         rows.add(fullMinute());
         ((ArrayNode) rows.add(fullMinute()).get(1)).add(0).add(3);
         ((ArrayNode) rows.add(fullMinute()).get(2)).add(0).add(3).add(900);
+        ((ArrayNode) rows.add(fullMinute()).get(3)).add(0).add(3).add(0).add(7).add(2);
         assertValid(node);
     }
 

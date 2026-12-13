@@ -29,8 +29,9 @@ import { FRONT_MAX_HEIGHT, createBankFront } from './bankFront.js';
 import { createBankLoaders } from './bankLoader.js';
 import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
 import { bankedAhead } from './buffered.js';
-import { chooseCurve, growth, mergeStretches, rungSafe } from './bufferCurve.js';
+import { chooseCurve, growth, limitFall, mergeStretches, rungSafe } from './bufferCurve.js';
 import { champagneBase, champagneCeiling } from './champagne.js';
+import { UNBOUNDED_S, clipStretches, restBuffered } from './filmEnd.js';
 import { createLinkWindow } from './linkWindow.js';
 import { createFloorHold } from './floorHold.js';
 import { rungForLevel } from './ladder.js';
@@ -276,6 +277,7 @@ export function startHlsJs({
               film,
               w,
               d,
+              inStretch: inKnownStretch(),
             });
           }
         },
@@ -366,6 +368,10 @@ export function startHlsJs({
     [...finishing].some((front) => front.fetching() !== null || front.boundaryFetching() !== null);
   let stretchList = null; // the last bankStretches: the merged-stretch list, null when lapsed or unknown
   let answer = null; // the last usable `chooseCurve` answer (an unusable step keeps it)
+  // The Auto cap as limited to one rung at a fall (bufferCurve.js `limitFall`): a rung id, null for none (the top),
+  // undefined while none is held (the start, a closed episode, a seek). `answer.ceiling` stays the curve's own.
+  let heldCap;
+  let lastFallAt = null; // when the cap last fell (clock ms): the next fall waits FALL_DWELL_S
   let lastCurveAt = null; // when the curve was last worked out (clock ms)
   let quietSteps = 0; // usable steps in a row that did not need the bank
   let lastRiseAt = null; // when the front's rung last rose (clock ms)
@@ -383,6 +389,25 @@ export function startHlsJs({
     hls.config.startPosition = resumeAt;
   };
 
+  // The end of the film (dip-plan.md, Phase 4): the media's duration, else the playlist's total, and the
+  // playlist's last fragment, which the buffer must reach the middle of. With the rest of the film buffered no rule of ours lowers the cap or the rung, and the
+  // film ahead counts as unbounded for them.
+  const filmDetails = () => hls.levels?.[fetched ?? 0]?.details;
+  const filmDurationS = () => {
+    const media = video.duration;
+    return Number.isFinite(media) && media > 0 ? media : filmDetails()?.totalduration;
+  };
+  const restIsBuffered = () =>
+    restBuffered({
+      playheadS: video.currentTime,
+      aheadS: bankedAhead(video),
+      lastFragment: filmDetails()?.fragments?.at(-1),
+    });
+  // The film ahead the cap, hold and re-bank rules read from the buffer: unbounded once the rest is buffered.
+  const ruleAheadS = () => (restIsBuffered() ? UNBOUNDED_S : bankedAhead(video));
+  // The known stretches the curve and the re-bank test read: those past the film's end dropped, the one crossing it cut.
+  const curveStretches = () => clipStretches(stretchList, filmDurationS() - video.currentTime);
+
   // The one writer of `minAutoBitrate`: the larger of the hold's floor and the re-bank's.
   const writeFloor = () => {
     const floor = Math.max(holdFloor, rebankFloor);
@@ -391,19 +416,29 @@ export function startHlsJs({
     hls.config.minAutoBitrate = floor;
   };
 
-  // Ends a re-bank: the floor comes off first, then the ten minutes of cool-down start. Events that say the link
-  // or the playhead is not to be trusted (a seek, a restart, a stall, trouble, a new network, destroy) always
-  // start it; the others use `undoIfRebanking`.
-  const undoRebank = () => {
-    // Only a re-bank under way is undone: most callers run whether or not there is one, and count once.
+  // Ends a re-bank: the floor comes off. Two ways, by whether the link is to blame (dip-plan.md, Phase 3).
+  // `undoRebank` is for a cause, and starts the ten minutes of cool-down, but only when a re-bank is under way: a
+  // cause with none running has nothing to cool down from (trouble and stalls are spaced by the quiet time on
+  // `lastTroubleAt`). `clearRebank` is the same clean-up with no cool-down. Every caller:
+  //   cause (`undoRebank`): the bank under REBANK_UNDO_BELOW_S (rebankStep); a lost or failed fragment (the
+  //     fragment-trouble branch of the error handler); the curve's cap under the re-bank's level
+  //     (setCurveCeiling); a stall (onWaiting); the floor tier letting go (reevaluateHold's `lost`); a restart
+  //     after a fatal network error or `online` (restart).
+  //   no cause (`clearRebank`): a seek (onSeeking); a new network (currentSamples); the film bank turning on
+  //     (undoIfRebanking); destroy.
+  const clearRebank = () => {
+    // Only a re-bank under way is counted: most callers run whether or not there is one.
     if (rebankFloor > 0) handlers.onRebank?.('undone');
     rebankFloor = 0;
     rebankLevel = null;
     writeFloor();
-    lastUndoAt = now();
+  };
+  const undoRebank = () => {
+    if (rebankFloor > 0) lastUndoAt = now();
+    clearRebank();
   };
   const undoIfRebanking = () => {
-    if (rebankFloor > 0) undoRebank();
+    if (rebankFloor > 0) clearRebank();
   };
 
   // Both tiers let go at once, as fragment trouble, a new network and the bank turning on do.
@@ -421,13 +456,16 @@ export function startHlsJs({
   // The samples, emptied first when the network has changed since they were taken.
   const currentSamples = () => {
     if (samplesNetwork !== networkGeneration()) {
-      undoRebank();
+      clearRebank();
       samples = [];
       headroom = [];
       retriedRun = 0;
-      ceiling = champagneBase(hls.levels); // nothing measured on this link has earned a rung above 480p
       samplesNetwork = networkGeneration();
-      resetHolds(); // the link it was armed on is gone
+      // With the rest of the film buffered nothing is left to fetch, so nothing is taken back (dip-plan.md, Phase 4).
+      if (!restIsBuffered()) {
+        ceiling = champagneBase(hls.levels); // nothing measured on this link has earned a rung above 480p
+        resetHolds(); // the link it was armed on is gone
+      }
     }
     return samples;
   };
@@ -459,7 +497,7 @@ export function startHlsJs({
     const recent = currentSamples();
     const flying = inFlightKbps();
     const reading = {
-      aheadS: bankedAhead(video),
+      aheadS: ruleAheadS(),
       armKbps: lowerMiddle(recent),
       releaseKbps: Math.min(...recent.slice(-RELEASE_SAMPLES), flying ?? Infinity),
     };
@@ -504,7 +542,8 @@ export function startHlsJs({
   // Auto only; a pinned quality never re-banks.
   const rebankStep = () => {
     if (!auto || bank || gear) return; // the re-bank does not run under the gear (gearing-plan.md)
-    const aheadS = bankedAhead(video);
+    const restDone = restIsBuffered();
+    const aheadS = restDone ? Infinity : bankedAhead(video);
     if (rebankFloor > 0) {
       if (aheadS < REBANK_UNDO_BELOW_S) {
         undoRebank();
@@ -517,6 +556,7 @@ export function startHlsJs({
       }
       return;
     }
+    if (restDone) return; // nothing is left to fetch: a flush would throw away film that cannot come back
     pruneBanked();
     const decision = rebankDecision({
       levels: hls.levels,
@@ -533,13 +573,20 @@ export function startHlsJs({
       lastStepDownAt,
       lastRebankAt,
       lastUndoAt,
+      inStretch: inKnownStretch(),
+      longGrowth: (level) => {
+        const long = currentLongLink();
+        // `rebankDecision` refuses a level that is not there before it asks.
+        return long === null ? null : growth(long, { rate: hls.levels[level].bitrate / 1000 });
+      },
       // A level with a tier starts only when that tier is engaged; one with none has no such condition.
       tierEngaged: (level) => (level === hold480Level ? ok480 : level === holdLevel ? ok360 : true),
       curveSafe: (level, filmAheadS) =>
         rungSafe({
-          stretches: stretchList,
+          stretches: curveStretches(),
           filmAhead: filmAheadS,
-          link: currentLink() ?? lastLink,
+          link: currentLink() ?? currentLongLink() ?? lastLink,
+          longLink: currentLongLink(),
           rungs: curveRungs(),
           index: level,
           bankOn: false,
@@ -551,6 +598,7 @@ export function startHlsJs({
     rebankFloor = hls.levels[decision.level].bitrate;
     rebankLevel = decision.level;
     flushed = false;
+    lastRebankAt = now(); // every attempt is spaced by the quiet time: no flush, clear, refill loop
     flushFrom = decision.from;
     writeFloor();
     hls.trigger(Events.BUFFER_FLUSHING, {
@@ -574,7 +622,7 @@ export function startHlsJs({
         levels: hls.levels,
         applied: applied ?? 0,
         count: headroom.length,
-        aheadS: bankedAhead(video),
+        aheadS: ruleAheadS(),
         kbps: lowerMiddle(headroom),
         troubled,
         bank: {
@@ -584,10 +632,13 @@ export function startHlsJs({
         },
       });
       // While the last fragments needed a retry (until a clean one loads) the ceiling never rises.
-      ceiling = retriedRun > 0 ? Math.min(raised, ceiling) : raised;
+      // With the rest of the film buffered the ceiling never falls and the gate is not stepped down (Phase 4).
+      const restDone = restIsBuffered();
+      if (restDone) ceiling = Math.max(ceiling, raised);
+      else ceiling = retriedRun > 0 ? Math.min(raised, ceiling) : raised;
       // A pull down to the champagne ceiling is a step down for the gate only below the curve's cap (`switched`
       // leaves a gate already at or below the ceiling alone).
-      if (ceiling < curveCap()) gateCap = gate.switched(ceiling);
+      if (!restDone && ceiling < curveCap()) gateCap = gate.switched(ceiling);
       const level = Math.min(gateCap, ceiling, curveCap());
       if (level !== applied) {
         applied = level;
@@ -762,8 +813,10 @@ export function startHlsJs({
     bankStep();
   };
   const onSeeking = () => {
+    heldCap = undefined; // a seek starts the cap afresh: the curve's ceiling applies as it is
+    lastFallAt = null;
     rememberPlayhead();
-    undoRebank();
+    clearRebank();
     bankSeek();
     if (bank) holdBankLevelAtPlayhead();
     else applyCap();
@@ -827,7 +880,8 @@ export function startHlsJs({
     handlers.onFetching?.(rung);
     if (arrived) gate.arrived();
     if (auto) {
-      if (below) cap(gate.switched(data.level));
+      // With the rest of the film buffered the gate does not step down (hls.js's own choice is untouched).
+      if (below && !restIsBuffered()) cap(gate.switched(data.level));
       else applyCap();
     }
     // Stryker disable next-line CallExpression: cap and applyCap, which both branches above end in, already end in reevaluateHold (a pinned quality holds nothing)
@@ -992,7 +1046,8 @@ export function startHlsJs({
       marks.trouble();
       lastTroubleAt = now();
       undoRebank();
-      if (auto && fetched !== null && fetched < curveCap()) gateCap = gate.switched(fetched);
+      if (auto && fetched !== null && fetched < curveCap() && !restIsBuffered())
+        gateCap = gate.switched(fetched);
       // Stryker disable next-line BooleanLiteral: the samples and the headroom are emptied here and only a loaded fragment, which clears `troubled`, fills them again, so nothing that reads it can tell
       troubled = true;
       samples = []; // what was measured before the trouble says nothing about the link now
@@ -1139,7 +1194,14 @@ export function startHlsJs({
       else merged.push({ ...k });
     }
     gearMemory.known = merged;
-    supply.setKnownStretches(merged);
+    if (gear) supply.setKnownStretches(merged);
+  };
+
+  // Whether the clock is in a known stretch or its STRETCH_AFTER_S tail, by the playback's memory of them (it holds a
+  // begun stretch through a lapse of the list): the link window leaves such fetches out of its long figure.
+  const inKnownStretch = () => {
+    const at = clock();
+    return gearMemory.known.some((k) => k.startMs <= at && at <= k.endMs + STRETCH_AFTER_S * 1000);
   };
 
   // The look-ahead's record of one stretch list: whether a stretch has begun (the record keeps that across engines) and
@@ -1172,6 +1234,8 @@ export function startHlsJs({
     // Stryker disable next-line BooleanLiteral: read only in the on phase, which turnOn enters after setting it false
     offDecided = false;
     answer = null;
+    heldCap = undefined;
+    lastFallAt = null;
     lastLink = null;
     quietSteps = 0;
     lastCurveAt = null;
@@ -1216,7 +1280,7 @@ export function startHlsJs({
       reconnectMs,
       onThroughput: (kbps) => handlers.onThroughput(kbps),
       onFetched: (entry) => {
-        linkWindow.add(entry);
+        linkWindow.add({ ...entry, inStretch: inKnownStretch() });
         // Under the gear the mix counts the film of the active bank's own front: not a sealed one finishing a fetch
         // (`closeEpisode`, `promptRelease`), whose landing a new bank must not take as its own.
         if (bank !== null && driver && episode?.front === front) {
@@ -1289,6 +1353,8 @@ export function startHlsJs({
     episode.front = next.front;
     episode.seal = next.seal;
     phase = 'armed';
+    heldCap = undefined; // re-armed: no cap is held, so the curve's next ceiling applies as it is
+    lastFallAt = null;
     next.front.arm();
     return next.front;
   };
@@ -1325,16 +1391,26 @@ export function startHlsJs({
     return level ? linkWindow.measure(rungForLevel(renditions, level), level.bitrate / 1000) : null;
   };
 
+  // The long figure (dip-plan.md, Phase 2a): the same at the rung hls.js fetches, over the last 600 s of fetching.
+  const currentLongLink = () => {
+    const level = hls.levels[fetched];
+    return level
+      ? linkWindow.measureLong(rungForLevel(renditions, level), level.bitrate / 1000)
+      : null;
+  };
+
   // One step of the curve (decisions 1 and 6): the stretches, the film ahead, the link at the rung hls.js fetches.
   // An unusable link answers null: the last answer stands and the step counts for nothing.
   const curveStep = () => {
     lastCurveAt = clock();
     let result = NO_STRETCH;
     let link = currentLink();
-    // On, the held answers are not counted and starve the window: the last usable measure stands. Armed, an unusable
-    // window keeps the last answer.
+    const longLink = currentLongLink();
+    // A starved or stale short window (a dip, or the bank's held answers) is replaced by the long figure, never by
+    // the dip's frozen `lastLink`. With neither, the link stays null and the last answer stands, in every bank state.
     if (link !== null) lastLink = link;
-    else if (phase === 'on') link = lastLink;
+    else if (longLink !== null) link = longLink;
+    const stretches = curveStretches();
     if (stretchList.length > 0 && gear) {
       // The gear's answer: R at r* against hls.js's depth, the front's need R at the next stretch's start, and the
       // gear's own rung for the front (decision 7).
@@ -1346,24 +1422,43 @@ export function startHlsJs({
         frontNeed: g.frontNeedS,
         curve: [{ r: g.requiredS }],
       };
-    } else if (stretchList.length > 0) {
+    } else if (stretches.length > 0) {
       result = chooseCurve({
-        stretches: stretchList,
+        stretches,
         filmAhead: filmAheadNow(),
         link,
+        longLink,
         rungs: curveRungs(),
         bankOn: phase === 'on',
         leadS: leadS(),
         lastCeiling: answer?.ceiling ?? null,
       });
     }
+    // The rest of the film is buffered: the film ahead is unbounded, so the curve asks for nothing and caps nothing
+    // (and needs no link to say so).
+    if (!gear && restIsBuffered()) result = NO_STRETCH;
     if (result === null) return;
     answer = result;
     // The gear's need has its own hysteresis (12 quiet steps): not needed means off now.
     quietSteps = result.needed ? 0 : gear ? QUIET_STEPS : quietSteps + 1;
     if (gear) return; // the gear's rung is the front's; no ceiling caps Auto
     // The ceiling caps Auto from this step on (a fall is obeyed now, a lift starts the gate again).
-    const index = result.ceiling === null ? -1 : bankLevelOfRung(result.ceiling);
+    // One rung at a time (dip-plan.md, the amendment to 2b), on the Auto cap only: `answer.ceiling`, which the bank's
+    // front follows, stays the curve's own. While the bank is on the cap is not in play (the release starts the gate).
+    const limited = limitFall({
+      previous: heldCap,
+      next: result.ceiling,
+      rungs: curveRungs(),
+      lastFallAt,
+      nowMs: clock(),
+      filmAhead: filmAheadNow(),
+      requiredS: result.curve[0]?.r ?? 0,
+      stretchInS: mergeStretches(stretches)[0]?.start ?? null,
+    });
+    const cap = limited.ceiling;
+    lastFallAt = limited.fellAt;
+    heldCap = cap;
+    const index = cap === null ? -1 : bankLevelOfRung(cap);
     setCurveCeiling(index < 0 ? null : index);
   };
 
@@ -1378,6 +1473,8 @@ export function startHlsJs({
       filmAheadS: filmAheadNow(),
       requiredS: answer?.curve[0]?.r ?? 0,
       ceiling: curveCeiling,
+      // The ceiling as a rung (the record's code is made from it): a level index moves when hls.js drops a level.
+      ceilingId: hls.levels[curveCeiling] ? rungOfLevelIndex(curveCeiling) : null,
       rung: shownLevel ?? fetched ?? 0,
       bankState: BANK_STATE_OF[phase],
       growth: link === null ? null : growth(link, { rate: hls.levels[fetched].bitrate / 1000 }),
@@ -1656,7 +1753,7 @@ export function startHlsJs({
     bankStretches(list) {
       if (!destroyed && store !== null) recordStretches(list);
       stretchList = list;
-      if (gear) noteKnownStretches(list);
+      noteKnownStretches(list);
       bankStep();
     },
     /**
@@ -1718,7 +1815,7 @@ export function startHlsJs({
       clearTimeout(timer);
       timer = null;
       stopHoldTimer();
-      undoRebank();
+      clearRebank();
       window.removeEventListener('online', onOnline);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('timeupdate', onTimeUpdate);

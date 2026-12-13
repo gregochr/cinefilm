@@ -613,6 +613,7 @@ describe('the object it returns', () => {
       api.bankRungChanged();
       api.bankBypassed();
       api.gear({ safetyDrops: 1, forcedSafety: 0, rateKbps: 900 });
+      api.curve('480p', 'on');
       api.throughput(100);
     }).not.toThrow();
     await advance(START_GRACE_MS + REPORT_INTERVAL_MS);
@@ -628,6 +629,7 @@ describe('the object it returns', () => {
       'bankRungChanged',
       'beat',
       'canPlay',
+      'curve',
       'end',
       'ended',
       'engine',
@@ -901,7 +903,7 @@ describe('fetching', () => {
     result.current.fetching('480p');
     result.current.throughput(900);
     result.current.playing();
-    expect(bodies(fetchMock)[0].minutes).toEqual([[0, 900, 0, 0, 0, 0, 4]]);
+    expect(bodies(fetchMock)[0].minutes).toEqual([[0, 900, 0, 0, 0, 0, 4, 0, 0, 0]]);
   });
 
   it('does not throw into the caller when the counter throws', () => {

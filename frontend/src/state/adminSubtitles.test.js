@@ -191,9 +191,9 @@ describe('foreignActions', () => {
 });
 
 describe('forcedActions', () => {
-  it('offers "Find forced subtitles…" then "No foreign scenes", or the second alone without an edition', () => {
-    expect(forcedActions(full())).toEqual(['findForced', 'noForeignScenes']);
-    expect(forcedActions(full({ editionId: null }))).toEqual(['noForeignScenes']);
+  it('offers "Find forced subtitles…" then "Not needed", or the second alone without an edition', () => {
+    expect(forcedActions(full())).toEqual(['findForced', 'forcedNotNeeded']);
+    expect(forcedActions(full({ editionId: null }))).toEqual(['forcedNotNeeded']);
   });
 });
 

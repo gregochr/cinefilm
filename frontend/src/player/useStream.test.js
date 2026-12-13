@@ -35,6 +35,7 @@ const makeHealth = () => ({
   bankRungChanged: vi.fn(),
   bankBypassed: vi.fn(),
   gear: vi.fn(),
+  curve: vi.fn(),
   end: vi.fn(),
 });
 
@@ -477,6 +478,21 @@ describe('what the running engine reports', () => {
     handlersOf().onGear(figures);
 
     expect(hook.health.gear).toHaveBeenCalledWith(figures);
+  });
+
+  it('records each curve step’s ceiling rung, as the engine names it, and its bank state', async () => {
+    const { hook } = await running();
+    const step = { atMs: 5000, rung: 1, bankState: 'on', stretches: [] };
+
+    handlersOf().onCurve({ ...step, ceiling: 2, ceilingId: '480p' });
+    handlersOf().onCurve({ ...step, ceiling: null, ceilingId: null, bankState: 'armed' });
+    handlersOf().onCurve(step); // a step without it
+
+    expect(hook.health.curve.mock.calls).toEqual([
+      ['480p', 'on'],
+      [null, 'armed'],
+      [null, 'on'],
+    ]);
   });
 
   it('hands each curve step to the page’s binding only when it has one', async () => {

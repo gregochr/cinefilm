@@ -33,6 +33,23 @@ never a tree.
 
 A rewatch from the start fails rule 4 once positions are recorded, so it stays apart.
 
+**The reload exception (Admin viewings, `ViewingJoiner.MAX_RELOAD_GAP`).** When both parts carry positions and the
+2-minute test of rule 4 fails, B still joins if both of these hold:
+
+- B started **within 60 seconds, inclusive,** of A's last report (`B.startedAt - A.updatedAt` from 0 to 60 s);
+- B's `startPositionMs` is **above 0** and **inside A's span**: from A's `startPositionMs` to A's `endPositionMs`,
+  both ends included. A without a `startPositionMs` never takes the exception.
+
+That is a reload followed by a drag back to somewhere already watched (the first part ran 133 to 3,434,903 ms; the
+second began 2 s later at 3,053,222 ms, 381 s back). A start at 0 never joins by it: "start from the beginning" after
+the film ends is a new viewing. The chart joins through the same method, so it takes the exception too. The device and
+film rules (1 and 2) and the 6-hour limit (3) still apply.
+
+**Cost of the list's `viewingId`.** The joiner's inputs (user agent, operator, positions, rung times) are inside the
+stored report JSON, not in columns, so `GET /api/admin/playback-health` reads and parses every stored report (at most
+2,000, the table cap) to join, as the chart does, and then pages. Moving those inputs into columns would remove that
+cost; it was left, to keep the change additive.
+
 The 3-minute "film session" rule (`FILM_SESSION_MIN_MS`) applies to the **joined** viewing's total watched time,
 after joining. Joining runs over every row in the window, the short ones included, so a 2-minute part between two
 long ones still joins. A part that started before `since` is not read: the window is by `startedAt` of rows, as

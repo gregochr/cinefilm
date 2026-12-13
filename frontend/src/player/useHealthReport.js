@@ -37,6 +37,7 @@ const INPUTS = [
   'bankRungChanged',
   'bankBypassed',
   'gear',
+  'curve',
   'throughput',
 ];
 

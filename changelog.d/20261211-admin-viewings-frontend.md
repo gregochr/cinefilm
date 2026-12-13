@@ -1,0 +1,3 @@
+### Added — one viewing per row and Delete on the Admin playback list
+
+The Admin Playback log now shows one row per viewing: playbacks the server says belong together (a reload, a long pause) are one row, with the newest part's time and state and "2 parts" under the film. Opening it lists each part with its own details, "Copy raw report" and a new "Delete…". The confirmation names the film and the part's time, says it cannot be undone, and says the playback will be unlinked from its journey when it is linked to one. A playback that is still playing is refused ("Still playing: stop it first, or wait until it ends."), one that is already gone leaves the list, and one delete runs at a time.

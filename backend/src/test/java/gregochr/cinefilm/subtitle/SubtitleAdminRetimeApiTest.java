@@ -4,7 +4,9 @@ import static gregochr.cinefilm.TestData.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
+import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.subtitle.SubtitleDtos.RetimeRequest;
@@ -199,6 +201,89 @@ class SubtitleAdminRetimeApiTest extends ForcedDownloadTestBase {
         assertThat(off.retimeAction()).isEqualTo("RETIME");
         assertThat(reread(id).getCuesText()).isEqualTo(CUES);
         assertThat(reread(id).getOriginalCuesText()).isNull();
+    }
+
+    private static final double SLOW = 23.976 / 25;
+
+    /** A download stated for the film's own rate, flagged SLOW; with {@code corrected} its cues are the fix. */
+    private SubtitleSidecar flaggedDownload(String title, long osFileId, boolean corrected) {
+        SubtitleSidecar download = statedDownload(title, osFileId, 25.0, 25.0);
+        download.setRetime(RetimeChoice.AUTO);
+        download.setDriftPlayedK(1.0);
+        download.setDriftK(SLOW);
+        if (corrected) {
+            download.setOriginalCuesText(CUES);
+            download.setCuesText(CueScaler.scale(CUES, SLOW));
+            download.setRetimedBy(SLOW);
+        }
+        return sidecars.saveAndFlush(download);
+    }
+
+    @Test
+    void aFlaggedDownloadListsItsDriftLineAndAnUnflaggedOneListsNone() {
+        SubtitleSidecar flagged = flaggedDownload("Taken", 2001, false);
+        SubtitleSidecar corrected = flaggedDownload("Alien", 2002, true);
+        SubtitleSidecar plain = statedDownload("Heat", 2003, 25.0, 25.0);
+
+        assertThat(listed(flagged.getId()).drift()).isEqualTo(new SubtitleDtos.DriftDto("SLOW", 4, false,
+            "REPORT_ONLY"));
+        assertThat(listed(corrected.getId()).drift()).isEqualTo(new SubtitleDtos.DriftDto("SLOW", 4, true, null));
+        assertThat(listed(plain.getId()).drift()).isNull();
+    }
+
+    @Test
+    void driftUndoPutsACorrectedRowBackAtOnceAndKeepsTheLineAsUndone() {
+        Long id = flaggedDownload("Taken", 2001, true).getId();
+
+        SidecarDto dto = admin.driftUndo(id);
+
+        assertThat(dto.drift()).isEqualTo(new SubtitleDtos.DriftDto("SLOW", 4, false, "UNDONE"));
+        assertThat(dto.retimedBy()).isNull();
+        SubtitleSidecar row = reread(id);
+        assertThat(row.getDrift()).isEqualTo(DriftChoice.OFF);
+        assertThat(row.getCuesText()).isEqualTo(CUES);
+        assertThat(row.getOriginalCuesText()).isNull();
+        assertThat(row.getRetimedBy()).isNull();
+        assertThat(listed(id).drift().reason()).isEqualTo("UNDONE");
+    }
+
+    @Test
+    void aSecondDriftUndoChangesNothing() {
+        Long id = flaggedDownload("Taken", 2001, true).getId();
+        SidecarDto first = admin.driftUndo(id);
+
+        SidecarDto second = admin.driftUndo(id);
+
+        assertThat(second).isEqualTo(first);
+        assertThat(reread(id).getCuesText()).isEqualTo(CUES);
+    }
+
+    @Test
+    void driftUndoOfAFlagNotYetAppliedOnlyRecordsTheChoice() {
+        Long id = flaggedDownload("Taken", 2001, false).getId();
+
+        SidecarDto dto = admin.driftUndo(id);
+
+        assertThat(dto.drift().reason()).isEqualTo("UNDONE");
+        assertThat(reread(id).getDrift()).isEqualTo(DriftChoice.OFF);
+        assertThat(reread(id).getCuesText()).isEqualTo(CUES);
+    }
+
+    @Test
+    void driftUndoRefusesARowThatIsNotAFlaggedForcedDownloadAndAnUnknownId() {
+        Long plain = statedDownload("Taken", 2001, 25.0, 25.0).getId();
+        SubtitleSidecar fullRow = statedDownload("Alien", 2101, 25.0, 25.0, SubtitleKind.FULL);
+        fullRow.setDriftPlayedK(1.0);
+        fullRow.setDriftK(SLOW);
+        Long full = sidecars.saveAndFlush(fullRow).getId();
+        Long owners = sidecar("Taken.en.forced.srt", reread(plain).getMediaFileId(), true).getId();
+
+        for (Long refused : new Long[] {plain, full, owners}) {
+            assertThatThrownBy(() -> admin.driftUndo(refused)).isInstanceOf(BadRequestException.class)
+                .hasMessage("Only a forced subtitle from OpenSubtitles that the drift check flagged can be undone");
+            assertThat(reread(refused).getDrift()).isNull();
+        }
+        assertThatThrownBy(() -> admin.driftUndo(999_999L)).isInstanceOf(NotFoundException.class);
     }
 
     @Test

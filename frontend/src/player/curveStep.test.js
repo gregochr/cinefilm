@@ -100,3 +100,14 @@ describe('the gear’s fields', () => {
     expect(parseStep(step(1, bad))).toBeNull();
   });
 });
+
+describe('the ceiling’s rung', () => {
+  test('is kept when sent, as a rung id or a null', () => {
+    expect(parseStep(step(1, { ceilingId: '480p' }))).toEqual(step(1, { ceilingId: '480p' }));
+    expect(parseStep(step(1, { ceilingId: null }))).toEqual(step(1, { ceilingId: null }));
+  });
+
+  test('a rung that is not text or null makes it no step', () => {
+    expect(parseStep(step(1, { ceilingId: 4 }))).toBeNull();
+  });
+});

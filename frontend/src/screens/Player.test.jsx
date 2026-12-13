@@ -770,6 +770,17 @@ describe('Player subtitle tracks', () => {
     expect(mode('English')).toBe('disabled');
   });
 
+  it('keeps the embedded forced track off when the owner marked the film not needed', async () => {
+    await openPlayer(
+      '/films/1/play?edition=11',
+      heatWith((f) => {
+        f.editions[0].forcedNotNeeded = true;
+      }),
+    );
+    expect(mode('English (forced)')).toBe('disabled');
+    expect(mode('English')).toBe('disabled');
+  });
+
   it('shows nothing when Subtitles is Off and the film has no forced track', async () => {
     await openPlayer(
       '/films/1/play?edition=11',
