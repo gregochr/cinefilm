@@ -363,13 +363,15 @@ export function heldUpgradeFigures({ report, upgrades = [] }) {
   const figure = (value) => (Number.isFinite(value) ? value : null);
   const before = upgrades.filter((u) => Number.isFinite(u.ms) && u.ms <= UPGRADE_MINUTE * 60000 && Number.isFinite(u.upgradedMs));
   const latest = before.reduce((best, u) => (best === null || u.ms >= best.ms ? u : best), null);
-  const rows = [...rowsOf(report).values()].filter((row) => row[0] >= SHARE_FROM && row[0] <= SHARE_TO);
+  const allRows = [...rowsOf(report).values()].filter((row) => Number.isFinite(row[0]));
+  const rows = allRows.filter((row) => row[0] >= SHARE_FROM && row[0] <= SHARE_TO);
   return {
     passes: figure(report.heldUpgradePasses),
     upgradedMs: figure(report.heldUpgradedMs),
     upgradedByMinute45: latest === null ? null : latest.upgradedMs,
     share480p: rows.length === 0 ? null : rows.filter((row) => row[2] === RUNG_480P).length / rows.length,
     minutesRead: rows.length,
+    lastMinute: allRows.length === 0 ? null : Math.max(...allRows.map((row) => row[0])),
   };
 }
 

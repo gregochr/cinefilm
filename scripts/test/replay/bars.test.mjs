@@ -12,16 +12,22 @@ const sample = (ms, ahead, start = 0) => ({ ms, minute: start + Math.floor(ms / 
 const samples = (aheads) => aheads.map((ahead, minute) => sample(minute * 60000 + 1000, ahead));
 const seg = (restart) => ({ kind: 'segment', rung: '480p', ...(restart && { restart }) });
 
+// The curve's steps for samples: the total film ahead (`filmAheadS`) on the samples' clock (`rigMs`). A sample's own
+// `ahead` is only what the browser has buffered, which the bars never read.
+const stepsOf = (list) => list.map((x) => ({ atMs: x.ms, rigMs: x.ms, filmAheadS: x.ahead }));
+const withSteps = (r) => ({ ...r, steps: r.steps ?? stepsOf(r.samples) });
+
 // A run that passes every bar against `base()`.
-const base = () => ({
-  report: { stallCount: 2, bankBypassRequests: 3, minutes: rowsWith480(10), heldUpgradedMs: 0 },
+const base = () => withSteps({
+  report: { stallCount: 2, bankBypassRequests: 3, minutes: rowsWith480(10), heldUpgradedMs: 0, elapsedMs: 3600000 },
   samples: samples([200, 200, 200]), requests: [seg('ahead'), seg()],
   upgrades: [{ ms: 2400000, passes: 4, upgradedMs: 900000 }],
 });
-const run = (more = {}) => ({
-  report: { stallCount: 2, bankBypassRequests: 4, minutes: rowsWith480(25), releaseAheadMinS: 475 },
+const baseOn = (list) => withSteps({ ...base(), samples: list, steps: undefined });
+const run = (more = {}) => withSteps({
+  report: { stallCount: 2, bankBypassRequests: 4, minutes: rowsWith480(25), releaseAheadMinS: 475, elapsedMs: 3600000 },
   samples: samples([200, 150, 141]), requests: [seg('ahead'), seg('behind'), seg()],
-  upgrades: [{ ms: 2400000, passes: 4, upgradedMs: 900000 }], ...more,
+  upgrades: [{ ms: 2400000, passes: 4, upgradedMs: 900000 }], ...(more.samples && !more.steps ? { steps: undefined } : {}), ...more,
 });
 const byName = (bars) => Object.fromEntries(bars.map((b) => [b.name, b]));
 
@@ -88,7 +94,7 @@ describe('shortBufferBars', () => {
     const at = sample;
     const flat = Array.from({ length: 12 }, (_, i) => at((i + 1) * 5000, 200));
     const dropped = (ahead) => flat.map((x, i) => (i === 5 ? at(x.ms, ahead) : x));
-    const gapBar = (samples) => byName(shortBufferBars({ run: run({ samples }), base: { ...base(), samples: flat } }))['film ahead never over 60 s under the base run'];
+    const gapBar = (samples) => byName(shortBufferBars({ run: run({ samples }), base: baseOn(flat) }))['film ahead never over 60 s under the base run'];
     assert.equal(gapBar(dropped(139)).ok, false);
     assert.equal(gapBar(dropped(140)).ok, true);
     const lone = gapBar([at(500000, 0)]);
@@ -98,7 +104,7 @@ describe('shortBufferBars', () => {
 
   test('the bar is judged only when 90% of the run\'s samples have a base counterpart: exactly 90% passes, under it is by hand', () => {
     const flat = Array.from({ length: 10 }, (_, i) => sample((i + 1) * 5000, 200));
-    const gapBar = (samples) => byName(shortBufferBars({ run: run({ samples }), base: { ...base(), samples: flat } }))['film ahead never over 60 s under the base run'];
+    const gapBar = (samples) => byName(shortBufferBars({ run: run({ samples }), base: baseOn(flat) }))['film ahead never over 60 s under the base run'];
     const far = (n) => Array.from({ length: n }, (_, i) => sample(500000 + i * 5000, 200));
     assert.equal(gapBar([...flat.slice(0, 9), ...far(1)]).ok, true);
     const under = gapBar([...flat.slice(0, 8), ...far(2)]);
@@ -111,7 +117,7 @@ describe('shortBufferBars', () => {
   test('runs that began at different record minutes are not matched: by hand, naming both; one with no record minute too', () => {
     const flat = Array.from({ length: 4 }, (_, i) => sample((i + 1) * 5000, 200));
     const barFor = (mine, theirs) => byName(shortBufferBars({
-      run: run({ samples: mine }), base: { ...base(), samples: theirs },
+      run: run({ samples: mine }), base: baseOn(theirs),
     }))['film ahead never over 60 s under the base run'];
     const later = flat.map((x) => sample(x.ms, 0, 24));
     const different = barFor(later, flat);
@@ -136,6 +142,44 @@ describe('shortBufferBars', () => {
     assert.equal(byName(exact)['film ahead never over 60 s under the base run'].ok, true);
   });
 
+  test('the film ahead is the curve\'s total, not the browser\'s buffer: 120 s buffered against 480 s passes when the totals are equal', () => {
+    const buffered = (list, ahead) => list.map((x) => ({ ...x, ahead }));
+    const total = stepsOf(samples([300, 300, 300]));
+    const gapBar = (mine, theirs) => byName(shortBufferBars({ run: mine, base: theirs }))['film ahead never over 60 s under the base run'];
+    const mine = run({ samples: buffered(samples([0, 0, 0]), 120), steps: total });
+    const theirs = { ...base(), samples: buffered(samples([0, 0, 0]), 480), steps: total };
+    assert.equal(gapBar(mine, theirs).ok, true);
+    // a real deficit of the total over 60 s fails whatever the buffers say
+    const deficit = run({ samples: buffered(samples([0, 0, 0]), 480), steps: stepsOf(samples([300, 239, 300])) });
+    assert.equal(gapBar(deficit, { ...theirs, samples: buffered(samples([0, 0, 0]), 120) }).ok, false);
+    // no step with a total, or none on the rig's clock, is by hand
+    assert.equal(gapBar(run({ steps: [{ atMs: 0, filmAheadS: 200 }] }), base()).ok, null);
+    assert.equal(gapBar(run({ steps: [] }), base()).ok, null);
+  });
+
+  test('the 480p bar needs both reports to cover minutes 30 to 59: a short run, a stale final report and a missing row read by hand', () => {
+    const share = (r, b = base()) => byName(shortBufferBars({ run: r, base: b }))['480p on screen 15 points above the base run'];
+    const rows = (upTo) => rowsWith480(25).filter((row) => row[0] <= upTo);
+    assert.equal(share(run()).ok, true);
+    const short = share(run({ report: { ...run().report, minutes: rows(45) } }));
+    assert.equal(short.ok, null);
+    assert.equal(short.text, 'minutes 30-59 are not all in both reports (16 and 30 of 30 rows, last minute 45 and 59): by hand');
+    assert.equal(share(run(), { ...base(), report: { ...base().report, minutes: rowsWith480(10).filter((row) => row[0] <= 58) } }).ok, null);
+    const gap = rowsWith480(25).filter((row) => row[0] !== 40);
+    assert.equal(share(run({ report: { ...run().report, minutes: gap } })).ok, null);
+  });
+
+  test('the upgraded-by-45 bar needs both reports to reach minute 45: 44 minutes, or no elapsed figure, reads by hand', () => {
+    const upg = (r, b = base()) => byName(shortBufferBars({ run: r, base: b }))['upgraded time by minute 45 not below the base run\'s'];
+    assert.equal(upg(run()).ok, true);
+    const stale = upg(run({ report: { ...run().report, elapsedMs: 2699999 } }));
+    assert.equal(stale.ok, null);
+    assert.equal(stale.text, 'a run\'s last report does not reach minute 45 (44 min and 60 min): by hand');
+    assert.equal(upg(run(), { ...base(), report: { ...base().report, elapsedMs: 2699999 } }).ok, null);
+    assert.match(upg(run({ report: { ...run().report, elapsedMs: undefined } })).text, /not recorded and 60 min/);
+    assert.equal(upg(run({ report: { ...run().report, elapsedMs: 2700000 } })).ok, true);
+  });
+
   test('a release under 472 s is read by hand, and one with none recorded too, never passed or failed', () => {
     const low = byName(shortBufferBars({ run: run({ report: { ...run().report, releaseAheadMinS: 120 } }), base: base() }));
     assert.equal(low['release ahead at least min(480, held) - 8 s'].ok, null);
@@ -145,11 +189,11 @@ describe('shortBufferBars', () => {
 
   test('a figure a run does not record makes its bar by hand, not a pass', () => {
     const none = byName(shortBufferBars({
-      run: { report: {}, samples: [], requests: [], upgrades: [] }, base: { report: {}, samples: [], requests: [], upgrades: [] },
+      run: { report: {}, samples: [], requests: [], upgrades: [], steps: [] }, base: { report: {}, samples: [], requests: [], upgrades: [], steps: [] },
     }));
     assert.deepEqual(Object.values(none).map((b) => b.ok), [null, null, null, null, null, true, null]);
     assert.equal(none['no new stall'].text, 'a stall count is not recorded: by hand');
-    assert.equal(none['film ahead never over 60 s under the base run'].text, 'a run\'s record start minute is not in its samples: by hand');
+    assert.equal(none['film ahead never over 60 s under the base run'].text, 'a run has no curve steps with filmAheadS and rigMs (the total film ahead): by hand');
   });
 });
 
@@ -174,10 +218,13 @@ describe('compareRuns on two runs\' files', () => {
   after(() => rmSync(tmp, { recursive: true, force: true }));
   const write = (name, files) => {
     mkdirSync(join(tmp, name));
-    for (const [file, value] of Object.entries(files)) writeFileSync(join(tmp, name, file), JSON.stringify(value));
+    for (const [file, value] of Object.entries(files)) {
+      writeFileSync(join(tmp, name, file), file.endsWith('.jsonl') ? value.map((x) => JSON.stringify(x)).join('\n') : JSON.stringify(value));
+    }
   };
-  const files = ({ report, samples: s, requests, upgrades }) => ({
+  const files = ({ report, samples: s, requests, upgrades, steps }) => ({
     'health.json': { viewings: 1, final: { report }, ...(upgrades && { upgrades }) }, 'samples.json': s, 'requests.json': requests,
+    ...(steps && { 'curve.jsonl': steps.map((x) => ({ requiredS: 0, ceiling: null, rung: 1, bankState: 'off', growth: null, stretches: [], ...x })) }),
   });
   write('short', files(run()));
   write('held', files(base()));

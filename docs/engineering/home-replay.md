@@ -343,11 +343,15 @@ step carries `hlsDepthS`.
 
 The short buffer's proof bars (the plan's "Proof before release") are judged by
 `node scripts/replay/bars.mjs <short-buffer run> <held-upgrade-only run> [root]`: no new stall, film ahead never over 60 s
-under the base run's at any one 5 s sample (each sample against the base run's nearest in replay time; one with no base
+under the base run's at any one 5 s sample of the TOTAL film ahead (the curve steps' `filmAheadS`, buffered plus
+bank-held, on the rig's clock `rigMs`; the browser's own `ahead` in `samples.json` is only hls.js's buffer, which a
+short buffer lowers by design, so it is never compared; a run with no such steps reads "by hand") (each sample against the base run's nearest in replay time; one with no base
 sample within 5 s is skipped and counted, an exact tie takes the earlier, and the worst gap is printed with its replay
 time; the bar reads "by hand" when under 90% of the run's samples have a counterpart, or when the two runs began at
 different record minutes, which it reads from the samples' `minute`), 480p in minutes 30 to 59 at least 15 points
-above, bank bypasses and encoder restarts at most the base run's plus one, and upgraded time by minute 45 not below.
+above (both reports must hold a row for every minute of the window, to minute 59, or it reads "by hand"), bank
+bypasses and encoder restarts at most the base run's plus one, and upgraded time by minute 45 not below the base run's
+(both final reports must reach minute 45, by `elapsedMs`, or it reads "by hand").
 `releaseAheadMinS` passes at 472 s or more; below that the bar needs the film held at the raise, which the record
 does not carry, so it reads "by hand", as does any bar whose figure a run lacks. A proof run:
 

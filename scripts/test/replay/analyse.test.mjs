@@ -728,7 +728,7 @@ describe('heldUpgradeFigures', () => {
 
   test('the figure by minute 45 is the latest snapshot at or before 2,700,000 ms, whatever the order', () => {
     const f = heldUpgradeFigures({ report: { heldUpgradePasses: 9, heldUpgradedMs: 2000000 }, upgrades });
-    assert.deepEqual(f, { passes: 9, upgradedMs: 2000000, upgradedByMinute45: 1000000, share480p: null, minutesRead: 0 });
+    assert.deepEqual(f, { passes: 9, upgradedMs: 2000000, upgradedByMinute45: 1000000, share480p: null, minutesRead: 0, lastMinute: null });
   });
 
   test('no snapshot by minute 45, or none with a figure, is null', () => {
@@ -742,6 +742,7 @@ describe('heldUpgradeFigures', () => {
     const f = heldUpgradeFigures({ report: { minutes } });
     assert.equal(f.share480p, 0.5);
     assert.equal(f.minutesRead, 4);
+    assert.equal(f.lastMinute, 60);
     assert.equal(f.passes, null);
     assert.equal(f.upgradedMs, null);
   });
