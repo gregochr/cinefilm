@@ -262,7 +262,9 @@ the checkout: see "Riding a journey"):
   quality being fetched and the seconds buffered (all from the player's own health report); what the stand-in
   was asked for; and beside them the 12 November record's stalled seconds and quality for the same minute.
 - `health.json`: how many playback-health reports the stand-in kept and from how many viewings, and the last
-  report of the last viewing: when it arrived, and the figures kept of it.
+  report of the last viewing: when it arrived, and the figures kept of it. Also `upgrades`: for each report of the
+  last viewing that carries `heldUpgradedMs`, `{ ms, passes, upgradedMs }`, `ms` being the stand-in's clock when it
+  arrived (the report's minute rows hold no such figure, so "upgraded by minute 45" is read from these).
 - `samples.json`: every five seconds, the playhead, the film's length, the film buffered ahead and what the screen says, as
   printable ASCII (a few common signs, such as the dot between the parts of the quality pill, are written as
   their plain equivalents; anything else outside ASCII becomes `?`).
@@ -324,7 +326,12 @@ minute is up compares nothing, and that line reads `delivered 0 MB of the 0 MB t
 lists the stretches when nothing was being fetched (a segment the player cut short counts as being fetched until
 it was cut), the buffer going into each of the six bad spells and its lowest point in each (the least of the
 five-second samples taken in the spell), what the screen showed against the link, and the time at each quality
-beside 12 November.
+beside 12 November. Section 4 ends with three lines for the held-film upgrade's proof: the encoder restarts by
+reason (`ahead`, `behind`, `stopped`, `lost-stop`, `rebuilt`, and `other` for a reason not among them; counted from the
+`restart` the stand-in logs on segment requests, so a run without `--encoder` has none), the report's
+`heldUpgradePasses` and `heldUpgradedMs` with the upgraded time by replay minute 45 (the latest snapshot in
+`health.json`'s `upgrades` at or before 45 minutes), and the share of the rows of replay minutes 30 to 59 that played
+480p. A figure the report or the files do not have reads "not in the report".
 
 A spell is compared whole or not at all. The run must cover it from the minute before it to the end of its last
 minute, by the samples and by the player's last health report, which is where its stalled seconds come from. A
