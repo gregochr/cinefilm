@@ -31,6 +31,8 @@ const NO_HEALTH = {
   networkError: noop,
   rebank: noop,
   marksForgotten: noop,
+  heldUpgradeStarted: noop,
+  heldUpgraded: noop,
   lookaheadHeld: noop,
   bankRungChanged: noop,
   bankBypassed: noop,
@@ -388,6 +390,8 @@ export function useStream({
           onNetworkError: (error) => latest.current.health.networkError(error),
           onRebank: (kind) => latest.current.health.rebank(kind),
           onMarksForgotten: (n) => latest.current.health.marksForgotten(n),
+          onHeldUpgradeStarted: () => latest.current.health.heldUpgradeStarted(),
+          onHeldUpgraded: (ms) => latest.current.health.heldUpgraded(ms),
           onLookaheadHeld: (begun, describe) =>
             latest.current.health.lookaheadHeld(begun, describe),
           onBankRungChange: () => latest.current.health.bankRungChanged(),

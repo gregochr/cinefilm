@@ -33,7 +33,7 @@ function surface(error) {
   });
 }
 
-function parsePlaylist(text, playlistUrl) {
+export function parsePlaylist(text, playlistUrl) {
   const base = new URL(playlistUrl, globalThis.location.href);
   const segments = new Map();
   let seq = 0;

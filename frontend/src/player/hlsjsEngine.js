@@ -25,7 +25,7 @@
 // goes to the optional `onCurve` for the replay's chart. With the rung pinned, or while no stretch is ahead, none of
 // it runs and the loaders pass everything through.
 import { createAttemptLoader } from './attemptLoader.js';
-import { FRONT_MAX_HEIGHT, createBankFront } from './bankFront.js';
+import { FRONT_MAX_HEIGHT, createBankFront, parsePlaylist } from './bankFront.js';
 import { createBankLoaders } from './bankLoader.js';
 import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
 import { bankedAhead } from './buffered.js';
@@ -38,6 +38,20 @@ import { rungForLevel } from './ladder.js';
 import { MAX_RETRY_DELAY_MS, RECONNECT_MS } from './reconnect.js';
 import { createGearDriver } from './gearDriver.js';
 import { createGearMemory } from './gearMemory.js';
+import {
+  INITIAL_BACKOFF,
+  afterPass,
+  chooseFilm,
+  gateAllows,
+  guardStart,
+  guessTransferPerFilmS,
+  mayStartPass,
+  memoryAllows,
+  reserveBytes,
+  restartCost,
+  resumePaysRestart,
+} from './heldUpgrade.js';
+import { measurePass } from './heldUpgradePass.js';
 import { STRETCH_AFTER_S } from './linkSupply.js';
 import { createNoProgressLoader } from './noProgressLoader.js';
 import { REBANK_DONE_AT_S, REBANK_UNDO_BELOW_S, rebankDecision } from './rebank.js';
@@ -176,6 +190,10 @@ export function hlsConfig(startSeconds) {
  * `levelRule` is 'caps' (today's rules, the default) or 'gear' (gearing-plan.md, G4a1: in Auto the gear alone writes
  * hls.js's level and cap, and the step gate, the champagne ceiling, the floor hold and the re-bank are off; with the
  * film bank on the gear steers the front's rung and writes neither, G4b); no caller sets it before the flip. `gearMemory` is the playback's (`gearMemory.js`).
+ * `heldUpgrade` (held-upgrade-plan.md, U2a-1; default false, no caller sets it before the flip) lets the bank, once
+ * the link has been idle for UPGRADE_IDLE_S, fetch film it holds at a lower rung again at its best banked rung and
+ * swap each copy in whole (`heldUpgrade.js`); it calls `handlers.onHeldUpgradeStarted()` for each pass and
+ * `handlers.onHeldUpgraded(filmMs)` for each segment swapped. Off, none of it runs.
  * `fetch` is the film bank's (default: the browser's). Returns { destroy, bankStretches } and the bank's own
  * `bankOn`, `bankWrongRung` and `bankRelease`.
  */
@@ -195,6 +213,7 @@ export function startHlsJs({
   // option: no caller, setting, URL or stored value sets it before the flip. `gearMemory` is the playback's
   // (`gearMemory.js`, held by `useStream`); an engine built without one has a memory of its own.
   levelRule = 'caps',
+  heldUpgrade = false,
   gearMemory = createGearMemory({ now: clock, generation: networkGeneration }),
 }) {
   const gear = levelRule === 'gear' && auto; // a pinned quality is never the gear's
@@ -251,6 +270,25 @@ export function startHlsJs({
   // by the bank front's (with the bank on). Only the gear reads it. It is the playback's, not the engine's: the
   // in-flight reading is this engine's.
   const supply = gearMemory.supply;
+  // When any request last went to the session, the front's, a pass's or hls.js's own (clock ms): a pass may start only
+  // after UPGRADE_IDLE_S of none, so the server's run has stopped. Watched only with the option on.
+  let lastRequestAt = clock();
+  const touchRequest = () => {
+    lastRequestAt = clock();
+  };
+  const callFetch = fetchFn ?? ((...args) => globalThis.fetch(...args));
+  const frontFetch = heldUpgrade
+    ? (...args) => {
+        touchRequest();
+        return callFetch(...args);
+      }
+    : fetchFn;
+  const recordAttempt = heldUpgrade
+    ? (report) => {
+        touchRequest();
+        supply.record(report);
+      }
+    : (report) => supply.record(report);
   gearMemory.inFlight = () => [
     ...attempts.inFlight(),
     ...(episode?.front.inFlight() ?? []),
@@ -258,7 +296,7 @@ export function startHlsJs({
   ];
   const attempts = createAttemptLoader(createNoProgressLoader(Hls.DefaultConfig.loader), {
     now: clock,
-    onAttempt: supply.record,
+    onAttempt: recordAttempt,
     generation: networkGeneration,
   });
   const innerF = attempts.Loader;
@@ -1275,19 +1313,20 @@ export function startHlsJs({
     const front = createBankFront({
       rungs,
       bank: view,
-      fetch: fetchFn,
+      fetch: frontFetch,
       now: clock,
       reconnectMs,
       onThroughput: (kbps) => handlers.onThroughput(kbps),
       onFetched: (entry) => {
         linkWindow.add({ ...entry, inStretch: inKnownStretch() });
+        if (entry.d > 0) lastFrontBytesPerS = entry.bytes / entry.d; // a pass's opening guess of the link
         // Under the gear the mix counts the film of the active bank's own front: not a sealed one finishing a fetch
         // (`closeEpisode`, `promptRelease`), whose landing a new bank must not take as its own.
         if (bank !== null && driver && episode?.front === front) {
           driver.onBankFetched(entry.film, entry.rung, entry.bytes);
         }
       },
-      onAttempt: supply.record,
+      onAttempt: recordAttempt,
       generation: networkGeneration,
       onStopped: endStopped,
       onSessionLost: endLost,
@@ -1641,6 +1680,145 @@ export function startHlsJs({
     requests.endGap();
   };
 
+  // ---- Held-film upgrade (held-upgrade-plan.md, U2a-1) ----
+  // The backoff and the figures kept from pass to pass: the failed-pass wait, the last restart's cost, the encoder's
+  // last measured speed and the last ordinary fetch's rate (the guess a pass opens with, before it has timed itself).
+  let upgradeBackoff = INITIAL_BACKOFF;
+  let failedPassAt = null; // when the last pass that landed nothing ended (clock ms); null when the last landed
+  let lastRestartS = null;
+  let lastVE = null;
+  let lastFrontBytesPerS = null;
+
+  // Decision 4's reserve now: the film the curve may still ask for beyond what is held, at the front's rung.
+  const upgradeReserve = (rungs, filmAhead) =>
+    reserveBytes({
+      curve: answer?.curve ?? [],
+      filmAhead,
+      bitrateBps: rungs.find((r) => r.id === episode.requests.chosenRung()).kbps * 1000,
+    });
+
+  // Decisions 1, 3 and 4: starts a pass when every condition holds. `filmAhead` and `need` are what the front was just
+  // handed. A refusal at any point starts nothing and changes nothing.
+  const maybeStartUpgrade = (filmAhead, need) => {
+    const t = clock();
+    const sinceFetchS = (t - lastRequestAt) / 1000;
+    if (
+      !mayStartPass({
+        optionOn: heldUpgrade,
+        phase,
+        offDecided,
+        finishing: false, // a finishing front refuses `startUpgrade` itself; `phase` is 'on' only before `finish`
+        filmAhead,
+        need,
+        atLimit: store.atLimit(),
+        sinceFetchS,
+        backoff: upgradeBackoff,
+        sinceFailedPassS: failedPassAt === null ? null : (t - failedPassAt) / 1000,
+      })
+    )
+      return;
+    const { front, rungIds } = episode;
+    const target = rungIds.at(-1);
+    const rungs = bankRungs();
+    const targetRung = rungs.find((r) => r.id === target);
+    const text = store.getPlaylist(target);
+    if (targetRung === undefined || text === null) return;
+    // The same URLs the front's ordinary fetches use: its own parse of the target rung's playlist.
+    const playlist = parsePlaylist(text, targetRung.playlistUrl);
+    const held = [];
+    for (const [seq, s] of playlist) {
+      const rung = store.rungOf(seq);
+      if (rung !== null) held.push({ seq, start: s.start, duration: s.end - s.start, rung });
+    }
+    const choice = chooseFilm({
+      held,
+      rungOrder: rungIds,
+      target,
+      bufferedEnd: bufferEnd(video.currentTime, pending),
+    });
+    if (choice === null) return;
+    // The start cut: the segment before the first one, held at another rung with no copy at the target, is fetched
+    // first and held aside until the first swap commits it.
+    const segments = [];
+    const before = choice.firstSeq - 1;
+    const beforeRung = store.rungOf(before);
+    if (beforeRung !== null && beforeRung !== target && store.boundaryRungOf(before) !== target) {
+      segments.push({ seq: before, url: playlist.get(before).url, probe: true });
+    }
+    for (const { seq } of choice.seqs) segments.push({ seq, url: playlist.get(seq).url });
+    const filmOf = (seq) => playlist.get(seq).end - playlist.get(seq).start;
+    const films = segments.map(({ seq }) => filmOf(seq));
+    const bytesOf = (seq) => (targetRung.kbps * 1000 * filmOf(seq)) / 8;
+    const memoryOk = (seq, ahead) =>
+      memoryAllows({
+        heldBytes: store.heldBytes(),
+        inFlightBytes: bytesOf(seq),
+        reserve: upgradeReserve(rungs, ahead),
+      });
+    if (!memoryOk(segments[0].seq, filmAhead)) return;
+    const opening = {
+      filmS: choice.filmS,
+      d: guessTransferPerFilmS(lastFrontBytesPerS, targetRung.kbps * 1000),
+      w: 0,
+      restartS: restartCost(lastRestartS),
+      vE: lastVE,
+      resumeRestart: resumePaysRestart(sinceFetchS),
+    };
+    if (!gateAllows(opening)) return;
+    const fromRungs = new Map(choice.seqs.map((s) => [s.seq, s.rung]));
+    let startCut = null;
+    let upgraded = 0;
+    const started = front.startUpgrade({
+      segments,
+      onLanded: (seq, bytes, timings) => {
+        touchRequest();
+        const stamp = { start: timings.start, first: timings.first, end: timings.end };
+        if (timings.probe) {
+          startCut = { bytes, timings: stamp };
+          return true;
+        }
+        const result = store.replaceHeld(
+          seq,
+          { rung: target, bytes, timings: stamp },
+          {
+            fromRung: fromRungs.get(seq),
+            notBefore: guardStart(bufferEnd(video.currentTime, pending)),
+            startCut: seq === choice.firstSeq ? startCut : null,
+          },
+        );
+        if (!result.landed) return false;
+        upgraded += 1;
+        handlers.onHeldUpgraded?.(filmOf(seq) * 1000);
+        return true;
+      },
+      // The gate again, on the pass's own figures only (never the link window), and the memory test for the next fetch.
+      shouldContinue: (figures) => {
+        const m = measurePass({ timings: figures.timings, films });
+        const next = segments[figures.timings.length].seq;
+        return (
+          memoryOk(next, filmAheadNow()) &&
+          gateAllows({
+            filmS: choice.filmS,
+            d: m.d,
+            w: m.w,
+            restartS: restartCost(m.restartS ?? lastRestartS),
+            vE: m.vE ?? lastVE,
+            resumeRestart: resumePaysRestart(sinceFetchS),
+          })
+        );
+      },
+      onEnded: (_reason, figures) => {
+        const m = measurePass({ timings: figures.timings, films });
+        lastRestartS = m.restartS ?? lastRestartS;
+        lastVE = m.vE ?? lastVE;
+        touchRequest();
+        upgradeBackoff = afterPass(upgradeBackoff, upgraded > 0);
+        failedPassAt = upgraded > 0 ? null : clock();
+      },
+    });
+    if (started) handlers.onHeldUpgradeStarted?.();
+  };
+
   // Moves the bank along its phases; run on the look-ahead's input, the playhead, and every fragment event.
   const bankStep = () => {
     stepBank();
@@ -1701,10 +1879,10 @@ export function startHlsJs({
       if (!offDecided) steerFront();
       // A settled seek restarts the front and pumps at once: after the steer, so it fetches at the new rung.
       if (pendingSeek && waiting.size === 0) settleSeek();
-      episode.requests.update({
-        filmAhead: filmAheadNow(),
-        need: offDecided ? 0 : frontNeedFor(episode.requests.chosenRung(), answer.frontNeed),
-      });
+      const filmAhead = filmAheadNow();
+      const need = offDecided ? 0 : frontNeedFor(episode.requests.chosenRung(), answer.frontNeed);
+      episode.requests.update({ filmAhead, need });
+      if (heldUpgrade) maybeStartUpgrade(filmAhead, need);
     }
   };
 

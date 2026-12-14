@@ -38,6 +38,8 @@ const health = () => ({
   networkError: vi.fn(),
   rebank: vi.fn(),
   marksForgotten: vi.fn(),
+  heldUpgradeStarted: vi.fn(),
+  heldUpgraded: vi.fn(),
   lookaheadHeld: vi.fn(),
   bankRungChanged: vi.fn(),
   bankBypassed: vi.fn(),
