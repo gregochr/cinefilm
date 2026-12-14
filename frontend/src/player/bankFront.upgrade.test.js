@@ -95,6 +95,9 @@ async function answerPlaylist(call) {
   await flush();
 }
 
+// Every front a test makes: stopped in afterEach, so no fetch, retry or pause timer outlives its test.
+const fronts = [];
+
 function setup(options = {}) {
   const server = makeServer();
   const bank = createSegmentBank();
@@ -113,6 +116,7 @@ function setup(options = {}) {
     },
     ...options,
   });
+  fronts.push(front);
   return { server, bank, front, seen };
 }
 
@@ -180,6 +184,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // stop() cancels a pass and clears the front's fetch, retry and pause timers; it runs before the clock is restored.
+  for (const front of fronts.splice(0)) front.stop();
   vi.useRealTimers();
 });
 
