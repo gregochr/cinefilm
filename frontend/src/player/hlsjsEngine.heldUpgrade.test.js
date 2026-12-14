@@ -727,6 +727,60 @@ describe('a pass ends', () => {
     expect(env.server.calls).toHaveLength(calls);
   });
 
+  // The 360p playlist is gone from the store: an end cut at 360p cannot be fetched.
+  const withoutPlaylist360 = (env) => {
+    const real = env.store().getPlaylist;
+    return vi
+      .spyOn(env.store(), 'getPlaylist')
+      .mockImplementation((id) => (id === '360p' ? null : real(id)));
+  };
+
+  it('judges the gate on the film the shortened list upgrades, not on the whole run chosen', async () => {
+    const env = world({ heldUpgrade: true });
+    // 40 to 43 is 16 s of film, enough for the opening gate (two restarts cost 10 s of the 24 s allowed); but segment 41
+    // needs an end cut at 360p, so the list is 40 alone, 4 s, which the same restarts cost more than the 6 s allowed.
+    const rungAt = (seq) => {
+      if (seq === 40 || seq === 41) return '240p';
+      return seq === 42 || seq === 43 ? '360p' : '480p';
+    };
+    const T = await ready(env, { rungAt, boundary: false });
+    const startUpgrade = vi.spyOn(env.front(), 'startUpgrade');
+    const calls = env.server.calls.length;
+    const playlist = withoutPlaylist360(env);
+
+    await advanceTo(T + seconds(400));
+
+    expect(startUpgrade).not.toHaveBeenCalled();
+    expect(env.server.calls).toHaveLength(calls);
+    // With the playlist held, the whole run goes ahead: the film, not the link, was what stopped it.
+    playlist.mockRestore();
+    await advanceTo(Date.now() + seconds(2));
+    expect(env.server.calls).toHaveLength(calls + 1);
+    expect(env.server.calls[calls].url).toBe(segUrl('480p', 40));
+  });
+
+  it('starts no pass when the list holds a start cut but no segment to swap, and leaves the backoff alone', async () => {
+    const env = world({ heldUpgrade: true });
+    const rungAt = (seq) => {
+      if (seq === 39 || (seq > 40 && seq <= 60)) return '360p';
+      return seq === 40 ? '240p' : '480p';
+    };
+    const T = await ready(env, { rungAt, boundary: false });
+    const startUpgrade = vi.spyOn(env.front(), 'startUpgrade');
+    const calls = env.server.calls.length;
+    const playlist = withoutPlaylist360(env);
+
+    await advanceTo(T + seconds(400));
+
+    expect(startUpgrade).not.toHaveBeenCalled();
+    expect(env.server.calls).toHaveLength(calls);
+    // No pass ended, so no backoff: with the playlist back, a pass starts within a tick, not after 120 s or more.
+    playlist.mockRestore();
+    await advanceTo(Date.now() + seconds(2));
+    expect(env.server.calls).toHaveLength(calls + 1);
+    expect(env.server.calls[calls].url).toBe(segUrl('480p', 39));
+  });
+
   it('when the gate finds the pass too slow, after the segment that showed it', async () => {
     const env = world({ heldUpgrade: true });
     const { calls } = await pass(env);
