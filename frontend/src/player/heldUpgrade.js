@@ -118,17 +118,21 @@ export function chooseFilm({ held, rungOrder, target, bufferedEnd, leadS = 0 }) 
 }
 
 /**
- * How far past the guard the first segment must begin to still be past it when it lands: the restart, the start-cut
- * probe and the first segment's transfer (each at most 1 / UPGRADE_MIN_GROWTH wall seconds per film second, which is
- * what the gate allows; a non-finite figure counts as that), and one segment of slack.
+ * How far past the guard the first segment must begin to still be past it when it lands: the restart, the
+ * `fetchesBeforeSwap` fetches before the first swap (1 to 3: the segment itself, plus a start cut and an end cut when
+ * the film needs them), each at most 1 / UPGRADE_MIN_GROWTH wall seconds per film second (what the gate allows; a
+ * non-finite figure counts as that), and one segment of slack.
  */
-export function passLeadS({ restartS, segmentS, transferPerFilmS }) {
+export function passLeadS({ restartS, segmentS, transferPerFilmS, fetchesBeforeSwap }) {
   const perFilmS = Math.min(
     Number.isFinite(transferPerFilmS) ? transferPerFilmS : Infinity,
     1 / UPGRADE_MIN_GROWTH,
   );
-  return restartS + 2 * segmentS * perFilmS + segmentS;
+  return restartS + fetchesBeforeSwap * segmentS * perFilmS + segmentS;
 }
+
+/** The most fetches a pass makes before its first swap: a start cut, an end cut, then the segment. */
+export const MOST_FETCHES_BEFORE_SWAP = 3;
 
 /**
  * True when the next segment of a pass cannot land: it begins before the guard will have moved to by the time it has

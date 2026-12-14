@@ -1237,10 +1237,10 @@ describe('the backoff after a pass that landed nothing', () => {
 describe('a pass is not overtaken by its own guard', () => {
   // While the bank is on, hls.js's buffer tops up from the bank and its end moves 1 s per wall second. The ticker
   // moves it from the moment the pass starts (the buffered end was 40 s then).
-  const advancingBuffer = (env) => {
+  const advancingBuffer = (env, from = 40) => {
     const startedAt = Date.now();
     const timer = setInterval(() => {
-      env.state.ranges = [[0, 40 + (Date.now() - startedAt) / 1000]];
+      env.state.ranges = [[0, from + (Date.now() - startedAt) / 1000]];
     }, 100);
     return () => clearInterval(timer);
   };
@@ -1302,5 +1302,36 @@ describe('a pass is not overtaken by its own guard', () => {
     expect(env.server.calls).toHaveLength(calls + 1); // segment 44 was never fetched
     expect(env.store().rungOf(44)).toBe('360p');
     expect(env.front().upgradeActive()).toBe(false);
+  });
+  // 240p at 41, 360p at 42, 240p at 43, 360p at 44, 240p at 45, 360p at 46 to 70, 480p elsewhere.
+  const THREE = (seq) => {
+    if ([41, 43, 45].includes(seq)) return '240p';
+    return seq === 42 || seq === 44 || (seq >= 46 && seq <= 70) ? '360p' : '480p';
+  };
+
+  it('lands the first swap when it needs a start cut and an end cut before it, three fetches', async () => {
+    // The last ordinary fetch ran at about 0.5 wall s per film s, so the lead is 5 + 3 x 4 x 0.5 + 4 = 15 s, not 13.
+    // From a buffered end of 38 s the first segment must then begin at 173 s: segment 44, not 43 (172 s).
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env, { rungAt: THREE, bufferedEnd: 38, size: 830_000 });
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    const stop = advancingBuffer(env, 38);
+    try {
+      // 2.4 s a segment (0.6 s per film s) after the 5 s restart on the first.
+      await answerAfter(env.server.calls[calls], 5000, 2400);
+      await answerAfter(env.server.calls[calls + 1], 0, 2400);
+      await answerAfter(env.server.calls[calls + 2], 0, 2400);
+    } finally {
+      stop();
+    }
+
+    expect(env.server.calls.slice(calls, calls + 3).map((c) => c.url)).toEqual([
+      segUrl('480p', 43), // the start cut
+      segUrl('240p', 44), // the end cut: segment 45 is held at 240p
+      segUrl('480p', 44), // the swap
+    ]);
+    expect(env.store().rungOf(44)).toBe('480p');
+    expect(env.handlers.onHeldUpgraded.mock.calls[0]).toEqual([4000]);
   });
 });

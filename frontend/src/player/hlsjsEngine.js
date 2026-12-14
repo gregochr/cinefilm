@@ -40,6 +40,7 @@ import { createGearDriver } from './gearDriver.js';
 import { createGearMemory } from './gearMemory.js';
 import {
   INITIAL_BACKOFF,
+  MOST_FETCHES_BEFORE_SWAP,
   UPGRADE_MIN_GROWTH,
   afterPass,
   chooseFilm,
@@ -1814,6 +1815,8 @@ export function startHlsJs({
         restartS: restartCost(lastRestartS),
         segmentS,
         transferPerFilmS: guessD,
+        // The film is chosen before its fetches are known, so the lead allows the most there can be.
+        fetchesBeforeSwap: MOST_FETCHES_BEFORE_SWAP,
       }),
     });
     if (choice === null) return;

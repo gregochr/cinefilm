@@ -406,17 +406,39 @@ describe('the lead of a pass over the guard', () => {
   const first = (leadS) =>
     chooseFilm({ held: film, rungOrder, target: 'r480', bufferedEnd: 0, leadS })?.firstSeq;
 
-  it('is the restart, the probe and the first segment at the measured transfer, and a segment of slack', () => {
-    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 0.5 })).toBe(13);
-  });
+  it.each([
+    [1, 11],
+    [2, 13],
+    [3, 15],
+  ])(
+    'is the restart, %s fetches before the swap at the measured transfer, and a segment of slack',
+    (fetchesBeforeSwap, lead) => {
+      expect(
+        passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 0.5, fetchesBeforeSwap }),
+      ).toBe(lead);
+    },
+  );
 
-  it('caps the transfer at what the gate allows, 1.5 wall seconds per film second', () => {
-    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 1.5 })).toBe(21);
-    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 3 })).toBe(21);
-  });
+  it.each([
+    [1, 15],
+    [2, 21],
+    [3, 27],
+  ])(
+    'caps the transfer at 1.5 wall seconds per film second: %s fetches',
+    (fetchesBeforeSwap, lead) => {
+      expect(
+        passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 1.5, fetchesBeforeSwap }),
+      ).toBe(lead);
+      expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 3, fetchesBeforeSwap })).toBe(
+        lead,
+      );
+    },
+  );
 
   it.each([Infinity, NaN, null])('counts a transfer of %s as that cap', (transferPerFilmS) => {
-    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS })).toBe(21);
+    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS, fetchesBeforeSwap: 2 })).toBe(
+      21,
+    );
   });
 
   it('takes the first segment starting exactly at the guard plus the lead, and not one 0.001 s short', () => {
