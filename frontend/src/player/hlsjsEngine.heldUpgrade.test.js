@@ -1047,20 +1047,6 @@ describe('a pass gives way to playback at once', () => {
     expect(env.front().upgradeActive()).toBe(false);
   });
 
-  it('cancels before the episode closes: the store is sealed and cleared only after the fetch is aborted', async () => {
-    const { env, probe } = await running();
-    const order = [];
-    vi.spyOn(env.store(), 'clear').mockImplementation(() => order.push(['clear', probe.aborted]));
-    vi.spyOn(env.store(), 'dropAfter').mockImplementation(() =>
-      order.push(['dropAfter', probe.aborted]),
-    );
-
-    env.seekTo(1000);
-
-    expect(order.length).toBeGreaterThan(0);
-    expect(order.filter(([, aborted]) => !aborted)).toEqual([]);
-  });
-
   it('cancels on a stall', async () => {
     const { env, probe } = await running();
     const cancel = cancelSpy(env);

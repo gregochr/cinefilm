@@ -46,7 +46,6 @@ const UNCOUNTED_REASONS = new Set([
   'session-ended',
   'phase-change',
   'off-decided',
-  'close-episode',
   'stop',
   'finish',
   'abandon',

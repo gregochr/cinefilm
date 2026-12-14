@@ -382,7 +382,6 @@ describe('passCountsAsFailed', () => {
     'session-ended',
     'phase-change',
     'off-decided',
-    'close-episode',
     'stop',
     'finish',
     'abandon',

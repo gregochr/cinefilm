@@ -1325,7 +1325,6 @@ export function startHlsJs({
   const closeEpisode = () => {
     const done = episode;
     const level = fetchedBankLevel();
-    givePassWay('close-episode');
     episode = null;
     phase = 'idle';
     // Stryker disable next-line BooleanLiteral: read only in the on phase, which turnOn enters after setting it false
