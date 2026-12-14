@@ -467,16 +467,74 @@ describe('the depth goes down and up with the held run', () => {
     expect(log.max).toEqual([120, 300]);
   });
 
-  it('keeps and counts an hls.js reduction made while short when it raises', async () => {
+  it('counts an hls.js write that raised the depth once, writes the short depth again, and raises to its cap', async () => {
     const env = world({ shortBuffer: true });
+    const log = watchDepth(env);
     await bankedOn(env);
     await tick(3);
-    env.hls.config.maxMaxBufferLength = 60; // hls.js halved 120 s on a full buffer
+    expect(log.max).toEqual([120]);
+
+    // hls.js met a full buffer just after the lowering, with about 400 s still held: it wrote 388, above 120.
+    env.hls.config.maxMaxBufferLength = 388;
+    await tick();
+
+    expect(depthOf(env)).toBe(120); // the short spell goes on
+    expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1);
+    await tick(3);
+    expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1); // once per write
 
     env.engine.bankStretches(null);
 
-    expect(depthOf(env)).toBe(240); // 480 * 60 / 120
+    expect(depthOf(env)).toBe(388); // min(480, the cap): never above what hls.js allows
     expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a cap below the short depth while short and raises to it', async () => {
+    const env = world({ shortBuffer: true });
+    await bankedOn(env);
+    await tick(3);
+
+    env.hls.config.maxMaxBufferLength = 60; // hls.js halved 120 s on a full buffer
+    await tick(3);
+
+    expect(depthOf(env)).toBe(60); // not written back up to 120
+    expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1);
+
+    env.engine.bankStretches(null);
+
+    expect(depthOf(env)).toBe(60); // min(480, 60)
+    expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the least of the caps hls.js set in the episode', async () => {
+    const env = world({ shortBuffer: true });
+    await bankedOn(env);
+    await tick(3);
+    env.hls.config.maxMaxBufferLength = 300;
+    await tick();
+    env.hls.config.maxMaxBufferLength = 200;
+    await tick();
+    env.hls.config.maxMaxBufferLength = 400; // a later, larger write does not lift the cap
+
+    env.engine.bankStretches(null);
+
+    expect(depthOf(env)).toBe(200);
+    expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not count the playback of a tick in which hls.js had left the depth above the short one', async () => {
+    const env = world({ shortBuffer: true });
+    await bankedOn(env);
+    await tick(3);
+    env.handlers.onShortBufferPlayed.mockClear();
+
+    await tick(2);
+    env.hls.config.maxMaxBufferLength = 388; // written just after the tick
+    await tick(); // this tick met it: its second is not counted
+    await tick(2);
+
+    const counted = env.handlers.onShortBufferPlayed.mock.calls.map(([ms]) => ms);
+    expect(counted).toEqual([1000, 1000, 1000, 1000]); // five seconds passed, four counted
   });
 
   it('counts no reduction when hls.js did not reduce', async () => {
@@ -521,7 +579,7 @@ describe('the depth goes down and up with the held run', () => {
     expect(log.max).toEqual(expected);
   });
 
-  it('writes nothing with the rung pinned (no bank)', async () => {
+  it('writes nothing with the rung pinned: a pinned rung has no bank to turn on', async () => {
     const env = world({ shortBuffer: true, auto: false });
     const log = watchDepth(env);
 
