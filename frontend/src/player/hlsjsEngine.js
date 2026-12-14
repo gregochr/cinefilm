@@ -1849,9 +1849,14 @@ export function startHlsJs({
     const upgradeFilmS = upgrades.reduce((sum, { seq }) => sum + filmOf(seq), 0);
     const films = segments.map(({ seq }) => filmOf(seq));
     const bytesOf = (seq) => (targetRung.kbps * 1000 * filmOf(seq)) / 8;
+    // The cuts fetched and held aside until their swap are memory too: not in the store yet, and gone from here the
+    // moment they are committed (or the pass ends).
+    let startCut = null;
+    let endCut = null;
+    const asideBytes = () => (startCut?.bytes.byteLength ?? 0) + (endCut?.bytes.byteLength ?? 0);
     const memoryOk = (seq, ahead) =>
       memoryAllows({
-        heldBytes: store.heldBytes(),
+        heldBytes: store.heldBytes() + asideBytes(),
         inFlightBytes: bytesOf(seq),
         reserve: upgradeReserve(rungs, ahead),
       });
@@ -1866,8 +1871,6 @@ export function startHlsJs({
     };
     if (!gateAllows(opening)) return;
     const fromRungs = new Map(choice.seqs.map((s) => [s.seq, s.rung]));
-    let startCut = null;
-    let endCut = null;
     let landedEntries = 0;
     let upgraded = 0;
     const started = front.startUpgrade({
@@ -1894,6 +1897,7 @@ export function startHlsJs({
             endCut,
           },
         );
+        startCut = null;
         endCut = null;
         if (!result.landed) return false;
         upgraded += 1;
@@ -1937,6 +1941,8 @@ export function startHlsJs({
         lastRestartS = m.restartS ?? lastRestartS;
         lastVE = m.vE ?? lastVE;
         touchRequest();
+        startCut = null;
+        endCut = null;
         // A pass that landed nothing doubles the backoff, except one ended by the viewer or the session's
         // lifecycle (`passCountsAsFailed`): that says nothing about the pass and leaves the backoff as it was.
         if (upgraded > 0) {
