@@ -76,7 +76,7 @@ function parsePlaylist(text, playlistUrl) {
  * passed in; this file imports no decision from the engine or the store.
  * - `startUpgrade({ segments, onLanded, shouldContinue, onEnded })` begins a pass and returns true; false (and
  *   nothing started) when a pass is already active (one at a time: a second is refused, not a replacement), the front
- *   is not armed, is stopped or finishing, or has a fetch in flight or a retry pending (the ordinary path goes
+ *   is not armed, is stopped, finishing or paused (a pause is the front waiting out a problem, not spare link time), or has a fetch in flight or a retry pending (the ordinary path goes
  *   first). `segments` is `[{ seq, url, probe? }]`, fetched one at a time in that order (a `probe` is a start-cut
  *   copy: the caller holds it aside). `onLanded(seq, bytes, timings)` hears each segment whole, `timings` being
  *   `{ start, first, end, attempts, saw503, probe }` (`start` the first attempt's, kept across 503 retries; `first`
@@ -514,7 +514,7 @@ export function createBankFront({
   }
 
   function startUpgrade({ segments, onLanded, shouldContinue, onEnded }) {
-    if (upgrade !== null || !armed || stopped || finishing || busy || retryTimer !== null)
+    if (upgrade !== null || !armed || stopped || finishing || busy || paused || retryTimer !== null)
       return false;
     if (segments.length === 0) return false;
     const pass = {
@@ -694,7 +694,6 @@ export function createBankFront({
   }
 
   function fetchSegment() {
-    cancelUpgrade('fetch');
     const rung = lockedRung ?? wantedRung;
     const segments = segmentsOf(rung);
     if (segments === undefined) return;
@@ -709,6 +708,7 @@ export function createBankFront({
     }
     const segment = segments.get(next);
     if (segment === undefined) return; // the end of the film: nothing more to fetch
+    cancelUpgrade('fetch'); // a request is about to start: the pass gives way first
     lockedRung = rung;
     const seq = next;
     // Deliberately not awaited: request() settles every failure of the fetch as an outcome, so a rejection here
@@ -755,7 +755,6 @@ export function createBankFront({
   // (`boundaryNeeded`) is dropped: fetching it then would send the server's playhead backwards, and the decider's
   // on-demand fetch covers a later re-ask. Its failure is `failedBoundary`'s.
   function fetchBoundary() {
-    cancelUpgrade('boundary');
     const { seq, rung } = boundaryDue;
     // Stryker disable next-line OptionalChaining: the rung's playlist is held: it was fetched at that rung and boundaryNeeded runs only once every playlist is held
     const segment = segmentsOf(rung)?.get(seq);
@@ -763,6 +762,7 @@ export function createBankFront({
       boundaryDue = null;
       return;
     }
+    cancelUpgrade('boundary'); // a request is about to start: the pass gives way first
     void run(
       segment.url,
       seq,

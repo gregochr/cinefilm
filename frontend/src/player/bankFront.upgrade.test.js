@@ -133,7 +133,7 @@ async function idle(options) {
 
 // A pass over `seqs` at r480 that records what it is told.
 function startPass(t, { seqs = [10, 11, 12], probe = false, stored = true, gate = true } = {}) {
-  const log = { landed: [], gates: [], ended: [] };
+  const log = { landed: [], gates: [], ended: [], callsAtEnd: [] };
   const started = t.front.startUpgrade({
     segments: seqs.map((seq, i) => ({ seq, url: segUrl('r480', seq), probe: probe && i === 0 })),
     onLanded: (seq, bytes, timings) => {
@@ -144,7 +144,10 @@ function startPass(t, { seqs = [10, 11, 12], probe = false, stored = true, gate 
       log.gates.push(figures);
       return gate;
     },
-    onEnded: (reason, figures) => log.ended.push({ reason, figures }),
+    onEnded: (reason, figures) => {
+      log.callsAtEnd.push(t.server.calls.length);
+      log.ended.push({ reason, figures });
+    },
   });
   return { log, started };
 }
@@ -284,7 +287,7 @@ describe('the upgrade path: a pass', () => {
     expect(second.log.landed).toEqual([]);
   });
 
-  it('refuses with nothing to fetch, before it is armed, once stopped or finishing, and over a fetch in flight', async () => {
+  it('refuses with nothing to fetch, before it is armed, once stopped or finishing, while paused, and over a fetch in flight', async () => {
     const empty = await idle();
     expect(empty.front.startUpgrade({ segments: [] })).toBe(false);
 
@@ -298,6 +301,11 @@ describe('the upgrade path: a pass', () => {
     const finishing = await idle();
     finishing.front.finish();
     expect(startPass(finishing).started).toBe(false);
+
+    const paused = await idle();
+    paused.front.pause();
+    expect(startPass(paused).started).toBe(false);
+    expect(paused.front.upgradeActive()).toBe(false);
 
     const busy = await idle();
     busy.front.update({ filmAhead: 0, need: 1000 }); // the ordinary fetch of seq 0 starts
@@ -599,8 +607,41 @@ describe('the upgrade path: every entry point of the front', () => {
 
     t.front.update({ filmAhead: 0, need: 1000 });
     expect(log.ended.map((e) => e.reason)).toEqual(['fetch']);
+    expect(log.callsAtEnd).toEqual([4]); // cancelled before the ordinary request was made
     expect(upgradeCalls(t)[0].aborted).toBe(true);
     expect(upgradeCalls(t).at(-1).url).toBe(segUrl('r480', 0));
+  });
+
+  it('leaves the pass running when film is wanted but nothing is fetchable (the end of the film)', async () => {
+    const t = await idle();
+    t.front.movePast(39); // the last segment of the 40: nothing lies beyond it
+    const { log } = startPass(t);
+    t.front.update({ filmAhead: 0, need: 1000 });
+    t.front.arm();
+    t.front.update({ filmAhead: 0, need: 2000 });
+    await flush();
+    expect(log.ended).toEqual([]);
+    expect(t.front.upgradeActive()).toBe(true);
+    expect(upgradeCalls(t)).toHaveLength(1);
+  });
+
+  it('leaves the pass running when a held run is skipped and nothing is fetchable beyond it', async () => {
+    const t = await idle();
+    for (let seq = 0; seq < 40; seq += 1) {
+      t.bank.putSegment({
+        seq,
+        rung: 'r480',
+        start: seq * 4,
+        end: seq * 4 + 4,
+        bytes: new ArrayBuffer(10),
+        timings: { start: 0, first: 0, end: 0 },
+      });
+    }
+    const { log } = startPass(t);
+    t.front.update({ filmAhead: 0, need: 1000 }); // wanted: everything is held, so the front fetches nothing
+    await flush();
+    expect(log.ended).toEqual([]);
+    expect(t.front.position().seq).toBe(40);
   });
 
   it('pump (arm again) leaves the pass running with nothing to start', async () => {
@@ -612,16 +653,16 @@ describe('the upgrade path: every entry point of the front', () => {
     expect(t.front.upgradeActive()).toBe(true);
   });
 
-  it('pump fetches a missing playlist and cancels the pass for it', async () => {
-    const t = setup();
-    t.front.arm();
-    t.server.calls[0].status(503); // a plain 503: paused, the playlist still missing
-    await flush();
+  it('pump fetches a missing playlist and cancels the pass before that request', async () => {
+    const t = await idle();
     const { log } = startPass(t);
-    expect(log.ended).toEqual([]);
-    t.front.serverAnswered(); // ends the pause: pump goes for the playlist
+    const held = t.bank.getPlaylist;
+    t.bank.getPlaylist = (id) => (id === 'r480' ? null : held(id)); // the bank lost a playlist
+    const before = t.server.calls.length;
+    t.front.update({ filmAhead: 1000, need: 1000 });
     expect(log.ended.map((e) => e.reason)).toEqual(['playlist']);
-    expect(t.server.calls.at(-1).url).toContain('index.m3u8');
+    expect(log.callsAtEnd).toEqual([before]);
+    expect(t.server.calls.at(-1).url).toContain('r480/index.m3u8');
   });
 
   it('serverAnswered and resume leave the pass running when the front is not paused', async () => {
@@ -631,33 +672,6 @@ describe('the upgrade path: every entry point of the front', () => {
     await flush();
     expect(log.ended).toEqual([]);
     expect(t.front.upgradeActive()).toBe(true);
-  });
-
-  it('serverAnswered ending a pause leaves the pass running when nothing is wanted, and cancels it when film is', async () => {
-    const quiet = await idle();
-    quiet.front.pause();
-    const a = startPass(quiet);
-    quiet.front.serverAnswered(); // the pause ends; pump finds nothing wanted
-    await flush();
-    expect(a.log.ended).toEqual([]);
-    expect(quiet.front.isPaused()).toBe(false);
-
-    const wanting = await idle();
-    wanting.front.pause();
-    wanting.front.update({ filmAhead: 0, need: 1000 }); // wanted, but paused: nothing starts
-    const b = startPass(wanting);
-    expect(b.log.ended).toEqual([]);
-    wanting.front.serverAnswered();
-    expect(b.log.ended.map((e) => e.reason)).toEqual(['fetch']);
-  });
-
-  it('the pause timer is a resume: it cancels the pass only when it starts a fetch', async () => {
-    const t = await idle();
-    t.front.pause();
-    t.front.update({ filmAhead: 0, need: 1000 });
-    const { log } = startPass(t);
-    await vi.advanceTimersByTimeAsync(10_000); // RECONNECT_MS
-    expect(log.ended.map((e) => e.reason)).toEqual(['fetch']);
   });
 
   it('a boundary copy due cancels the pass as the boundary fetch starts, not before', async () => {
@@ -681,29 +695,7 @@ describe('the upgrade path: every entry point of the front', () => {
     expect(log.ended).toEqual([]);
     t.front.update({ filmAhead: 0, need: 1000 });
     expect(log.ended.map((e) => e.reason)).toEqual(['boundary']);
+    expect(log.callsAtEnd).toEqual([t.server.calls.length - 1]); // before the copy's request
     expect(t.front.boundaryFetching()).toEqual({ seq: 4, rung: 'r480' });
-  });
-});
-
-describe('the upgrade path: the stopwatch', () => {
-  it('resets it when a pass ends, so the next ordinary entry holds no upgrade time', async () => {
-    const t = setup({ reconnectMs: 1e9 });
-    t.front.arm();
-    for (let i = 0; i < 3; i += 1) {
-      await flush();
-      await answerPlaylist(t.server.calls.at(-1));
-    }
-    t.front.pause(); // wanting film while paused: the stopwatch runs, nothing is fetched
-    t.front.update({ filmAhead: 0, need: 1000 });
-    t.front.start({ seq: 0, rung: 'r480' });
-    await flush();
-    const { log } = startPass(t);
-    await vi.advanceTimersByTimeAsync(5000); // five seconds of a pass awaiting its first byte
-    t.front.cancelUpgrade('mine');
-    expect(log.ended).toHaveLength(1);
-    t.front.serverAnswered(); // the ordinary fetch starts now
-    await complete(t.server.calls.at(-1), { size: 100, firstMs: 1000, bodyMs: 1000 });
-    // Film is 4 s: a wait of 1 s, a transfer of 1 s; none of the pass's 5 s.
-    expect(t.front.window()).toMatchObject({ w: 0.25, d: 0.25, measuredS: 4 });
   });
 });
