@@ -1048,3 +1048,105 @@ describe('the upgrade path: the stopwatch', () => {
     expect(withPass).toEqual(without);
   });
 });
+
+describe('the upgrade path: timers and the end', () => {
+  // The ids the front clears (the fake clock's own clearTimeout, watched): never a null.
+  const watchClears = () => vi.spyOn(globalThis, 'clearTimeout');
+  const idsOf = (spy) => spy.mock.calls.map(([id]) => id);
+
+  it('clears the retry wait of a cancelled pass, and only timers that were set', async () => {
+    const t = await idle();
+    startPass(t, { seqs: [10] });
+    upgradeCalls(t)[0].status(503, 1);
+    await flush();
+    const waiting = vi.getTimerCount();
+    const clears = watchClears();
+
+    t.front.cancelUpgrade('mid-wait');
+
+    expect(vi.getTimerCount()).toBe(waiting - 1);
+    expect(clears).toHaveBeenCalledTimes(1);
+    expect(idsOf(clears).every((id) => id !== null && id !== undefined)).toBe(true);
+    clears.mockRestore();
+  });
+
+  it('clears no timer that is not there: a pass cancelled mid-fetch and one that completes', async () => {
+    const t = await idle();
+    const clears = watchClears();
+    startPass(t, { seqs: [10] });
+    t.front.cancelUpgrade('early');
+    startPass(t, { seqs: [11, 12] });
+    await complete(upgradeCalls(t)[1], { size: 50 });
+    await complete(upgradeCalls(t)[2], { size: 50 });
+
+    expect(clears.mock.calls.length).toBeGreaterThan(0);
+    expect(idsOf(clears).every((id) => id !== null && id !== undefined)).toBe(true);
+    clears.mockRestore();
+  });
+
+  it('leaves no timer behind when a pass is cancelled while the server ignores the abort', async () => {
+    const t = await idle();
+    const base = vi.getTimerCount();
+    t.server.ignoreAbort = true;
+    startPass(t);
+    expect(vi.getTimerCount()).toBe(base + 1); // the first-byte limit
+
+    t.front.cancelUpgrade('early');
+
+    expect(vi.getTimerCount()).toBe(base);
+  });
+
+  it('holds one request limit at a time: the landed segment’s is cleared before the next one starts', async () => {
+    const t = await idle();
+    const base = vi.getTimerCount();
+    startPass(t, { seqs: [10, 11] });
+    await complete(upgradeCalls(t)[0], { size: 50 });
+
+    expect(upgradeCalls(t)).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(base + 1); // only the second request's first-byte limit
+  });
+
+  it('ends on a status other than 503 even with a Retry-After, with one request', async () => {
+    const t = await idle();
+    const { log } = startPass(t, { seqs: [10] });
+    upgradeCalls(t)[0].status(500, 3);
+    await flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(log.ended.map((e) => e.reason)).toEqual(['status']);
+    expect(upgradeCalls(t)).toHaveLength(1);
+  });
+
+  it('lands nothing, and asks for no gate, when the pass is cancelled just as a segment lands', async () => {
+    const t = await idle();
+    const log = { landed: 0, gates: 0, ended: [] };
+    t.front.startUpgrade({
+      segments: [
+        {
+          seq: 10,
+          url: segUrl('r480', 10),
+          // read when the landed segment is built: the cancel comes between the request and the landing
+          get probe() {
+            t.front.cancelUpgrade('race');
+            return false;
+          },
+        },
+        { seq: 11, url: segUrl('r480', 11) },
+      ],
+      onLanded: () => {
+        log.landed += 1;
+        return true;
+      },
+      shouldContinue: () => {
+        log.gates += 1;
+        return true;
+      },
+      onEnded: (reason) => log.ended.push(reason),
+    });
+    await complete(upgradeCalls(t)[0], { size: 50 });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(log).toEqual({ landed: 0, gates: 0, ended: ['race'] });
+    expect(upgradeCalls(t)).toHaveLength(1);
+  });
+});

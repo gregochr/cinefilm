@@ -263,6 +263,7 @@ describe('decision 3: the gate', () => {
     // 1 Mbit/s of video over 250 kB/s: 125 kB per film s over 250 kB/s = 0.5
     expect(guessTransferPerFilmS(250_000, 1_000_000)).toBe(0.5);
     expect(guessTransferPerFilmS(0, 1_000_000)).toBe(Infinity);
+    expect(guessTransferPerFilmS(-250_000, 1_000_000)).toBe(Infinity);
   });
 
   it('uses the measured restart figure when there is one, else 5 s', () => {

@@ -1712,6 +1712,27 @@ describe('the held-film upgrade counters', () => {
     expect(m.report()).toMatchObject({ heldUpgradePasses: 2, heldUpgradedMs: 3000 });
   });
 
+  it.each([
+    ['a pass started', (h) => h.heldUpgradeStarted()],
+    ['film upgraded', (h) => h.heldUpgraded(10)],
+  ])('settles the time up to the call first: %s', (_, call) => {
+    const m = started(0);
+    m.h.waiting();
+    m.at(100000);
+    call(m.h);
+    m.at(200000);
+    // two steps of 100 s each count; one of 200 s would count for nothing
+    expect(m.report().stallMs).toBe(200000);
+  });
+
+  it('counts film upgraded of 0 as a change of the report, as it counts the pass', () => {
+    const m = make();
+    const before = m.h.version();
+    m.h.heldUpgraded(0);
+    expect(m.h.version()).toBeGreaterThan(before);
+    expect(m.report().heldUpgradedMs).toBe(0);
+  });
+
   it('is a change of the report, so a changed counter is sent', () => {
     const m = make();
     const before = m.h.version();
