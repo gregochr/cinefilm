@@ -31,6 +31,8 @@ const makeHealth = () => ({
   networkError: vi.fn(),
   rebank: vi.fn(),
   marksForgotten: vi.fn(),
+  heldUpgradeStarted: vi.fn(),
+  heldUpgraded: vi.fn(),
   lookaheadHeld: vi.fn(),
   bankRungChanged: vi.fn(),
   bankBypassed: vi.fn(),
@@ -455,6 +457,16 @@ describe('what the running engine reports', () => {
 
     expect(hook.health.rebank).toHaveBeenCalledWith('started');
     expect(hook.health.marksForgotten).toHaveBeenCalledWith(2);
+  });
+
+  it('passes on the held-film upgrades the engine made', async () => {
+    const { hook } = await running();
+
+    handlersOf().onHeldUpgradeStarted();
+    handlersOf().onHeldUpgraded(4000);
+
+    expect(hook.health.heldUpgradeStarted).toHaveBeenCalledTimes(1);
+    expect(hook.health.heldUpgraded).toHaveBeenCalledWith(4000);
   });
 
   it('passes on what the look-ahead and the bank did', async () => {
