@@ -431,3 +431,79 @@ describe('edges within a millisecond are the same edge (playlist times are summe
     expect(bank.covers(0, 16 + MS)).toBe(true);
   });
 });
+
+describe('isHeld and cutsAnswered (short-buffer-plan.md, decision 3)', () => {
+  const timings = { start: 1, first: 2, end: 3 };
+  const bytes = new ArrayBuffer(4);
+  const put = (bank, seq, rung) =>
+    bank.putSegment({ seq, rung, start: seq * 4, end: seq * 4 + 4, bytes, timings });
+  // Segments 0 to 9 at 480p, except 5 and 6 at 360p: the cuts are after 4 and after 6.
+  const held = () => {
+    const bank = createSegmentBank();
+    for (let seq = 0; seq < 10; seq += 1) put(bank, seq, seq === 5 || seq === 6 ? '360p' : '480p');
+    return bank;
+  };
+
+  it('is true with no cut in the range', () => {
+    const bank = createSegmentBank();
+    for (let seq = 0; seq < 10; seq += 1) put(bank, seq, '480p');
+    expect(bank.cutsAnswered(0, 40)).toBe(true);
+  });
+
+  it('is false while a cut in the range has no boundary copy at the next rung', () => {
+    const bank = held();
+    expect(bank.cutsAnswered(0, 40)).toBe(false);
+    bank.putBoundary(4, '360p', bytes, timings); // the first cut only
+    expect(bank.cutsAnswered(0, 40)).toBe(false);
+    bank.putBoundary(6, '480p', bytes, timings);
+    expect(bank.cutsAnswered(0, 40)).toBe(true);
+  });
+
+  it('does not take a boundary copy at another rung as the answer', () => {
+    const bank = held();
+    bank.putBoundary(4, '240p', bytes, timings);
+    bank.putBoundary(6, '480p', bytes, timings);
+    expect(bank.cutsAnswered(0, 40)).toBe(false);
+  });
+
+  it('counts the cut at `from` itself: the segment ending there is asked again at the new rung', () => {
+    const bank = held(); // segment 4 ends at 20 and the next one is at another rung
+    expect(bank.cutsAnswered(20, 40)).toBe(false); // segment 4's copy is missing (and segment 6's)
+    bank.putBoundary(6, '480p', bytes, timings);
+    expect(bank.cutsAnswered(20, 40)).toBe(false); // segment 4's copy is still missing
+    bank.putBoundary(4, '360p', bytes, timings);
+    expect(bank.cutsAnswered(20, 40)).toBe(true);
+  });
+
+  it('ignores a cut in a segment that ends before `from` and one that starts at or after `to`', () => {
+    const bank = held(); // segment 4 ends at 20, segment 6 starts at 24
+    bank.putBoundary(4, '360p', bytes, timings);
+    expect(bank.cutsAnswered(20.5, 40)).toBe(false); // segment 6's cut counts
+    expect(bank.cutsAnswered(20.5, 24)).toBe(true); // segment 4 ended before `from`; segment 6 starts at `to`
+    expect(bank.cutsAnswered(19.5, 24)).toBe(true); // segment 4 counts and has its copy
+    expect(held().cutsAnswered(19.5, 24)).toBe(false);
+  });
+
+  it('isHeld is true only inside a held segment', () => {
+    const bank = createSegmentBank();
+    put(bank, 1, '480p'); // 4 to 8
+    put(bank, 3, '480p'); // 12 to 16
+    expect([3.9, 4, 7.9, 8, 10, 12, 15.9, 16].map((t) => bank.isHeld(t))).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('counts a segment with no next one held as answerable', () => {
+    const bank = createSegmentBank();
+    put(bank, 0, '480p');
+    put(bank, 2, '360p');
+    expect(bank.cutsAnswered(0, 40)).toBe(true);
+  });
+});

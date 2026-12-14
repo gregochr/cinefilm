@@ -137,7 +137,7 @@ afterEach(() => {
 // hls.js's depth of 480 s, so the bank is needed (a stretch of 350 s is not: R is 470 s).
 const LONG = [{ start: 60, end: 400, need: 0, duration: 340, begun: false }];
 
-function world({ fillMarginS, levelRule = 'gear', levels = LEVELS_WITH_URI } = {}) {
+function world({ fillMarginS, levelRule = 'gear', levels = LEVELS_WITH_URI, shortBuffer } = {}) {
   const video = document.createElement('video');
   const state = { time: 0, ranges: [] };
   Object.defineProperty(video, 'currentTime', { get: () => state.time });
@@ -178,6 +178,7 @@ function world({ fillMarginS, levelRule = 'gear', levels = LEVELS_WITH_URI } = {
     clock: () => Date.now(),
     gearMemory: memory,
     levelRule,
+    ...(shortBuffer === undefined ? {} : { shortBuffer }),
     ...(fillMarginS === undefined ? {} : { fillMarginS }),
   });
   engines.push(engine);
@@ -299,6 +300,30 @@ describe('the bank turns on under the gear', () => {
     expect(env.handlers.onCurve.mock.lastCall[0].requiredS).toBeGreaterThan(480);
     expect(env.handlers.onCurve.mock.lastCall[0].ceiling).toBeNull(); // the gear's rung is the front's: no ceiling caps Auto
     expect(segmentCalls(env)).toEqual([segUrl(gearRung(env), 118)]);
+  });
+
+  it('leaves hls.js’s depth alone with the short buffer asked for: the gear plans with 480 s', async () => {
+    const env = world({ shortBuffer: true });
+    const writes = [];
+    let depth = env.hls.config.maxMaxBufferLength;
+    Object.defineProperty(env.hls.config, 'maxMaxBufferLength', {
+      get: () => depth,
+      set: (v) => {
+        writes.push(v);
+        depth = v;
+      },
+      configurable: true,
+    });
+    // 560 s held and buffered, a stretch the link does not cross: the bank is on, with a held run that would be short.
+    await turnedOn(env, {
+      count: 140,
+      list: [{ start: 60, end: 700, need: 0, duration: 640, begun: false }],
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(env.handlers.onCurve.mock.lastCall[0].bankState).toBe('on');
+    expect(writes).toEqual([]);
+    expect(env.handlers.onCurve.mock.lastCall[0]).not.toHaveProperty('hlsDepthS');
   });
 
   it('stays armed when R stays under the depth: a short stretch', async () => {
