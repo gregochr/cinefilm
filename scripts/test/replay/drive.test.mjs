@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
 import {
-  buildCommand, claimPort, cleanSample, consoleText, createStop, cutShort, exitCodeFor, notePageError, options,
+  buildCommand, claimPort, cleanSample, consoleText, createStop, cutShort, distFor, exitCodeFor, notePageError, options,
   pickFinal, upgradeSeries, portError, progressLine, shouldWriteResults, standStillWarning, summarise, templateFor, traceFor,
   writeFailure,
 } from '../../replay/drive.mjs';
@@ -23,7 +23,7 @@ describe('options: what is given', () => {
   test('with nothing given: from minute 0 for 15 minutes on the sampled trace, media padding, the trace\'s own weight', () => {
     assert.deepEqual(options([]), {
       start: 0, minutes: 15, trace: 'sampled', name: 'run-0-15-sampled', tmp: tmpdir(), fill: 'media', wire: WIRE,
-      encoder: null, encoderStartMs: 0, rebuild: false, away: false, positions: null, map: null, record: null, ladder: '2026-11-12', outDir: null,
+      encoder: null, encoderStartMs: 0, rebuild: false, away: false, shortBuffer: false, positions: null, map: null, record: null, ladder: '2026-11-12', outDir: null,
       sessionExpiry: null,
     });
     assert.equal(WIRE, 1.08);
@@ -39,7 +39,7 @@ describe('options: what is given', () => {
     ]);
     assert.deepEqual(given, {
       start: 24, minutes: 15, trace: 'cautious', name: 'my.run_2-b', tmp: '/some/folder', fill: 'null', wire: 1.5,
-      encoder: 19.5, encoderStartMs: 1500, rebuild: true, away: true, positions: '/some/positions.json',
+      encoder: 19.5, encoderStartMs: 1500, rebuild: true, away: true, shortBuffer: false, positions: '/some/positions.json',
       map: '/some/map.json', outDir: join(tmp, 'journeys'), sessionExpiry: 10, record: join(tmp, 'a-record.json'), ladder: 'current',
     });
   });
@@ -48,6 +48,14 @@ describe('options: what is given', () => {
     assert.equal(options(['--start', '5', '--minutes', '2', '--trace', 'flat:3000']).name, 'run-5-2-flat-3000');
     assert.equal(options(['--trace', 'cautious']).name, 'run-0-15-cautious');
     assert.equal(options(['--trace', 'jitter:3000:0.5']).name, 'run-0-15-jitter-3000-0.5');
+  });
+
+  test('--short-buffer takes no value, and is off unless given', () => {
+    const given = options(['--short-buffer', '--minutes', '3']);
+    assert.equal(given.shortBuffer, true);
+    assert.equal(given.minutes, 3);
+    assert.equal(options(['--minutes', '3']).shortBuffer, false);
+    assert.throws(() => options(['--short-buffer', '--short-buffer']), { message: '--short-buffer was given twice' });
   });
 
   test('--rebuild takes no value: the argument after it is an option of its own', () => {
@@ -299,6 +307,14 @@ describe('upgradeSeries', () => {
   test('with no readable report it is empty', () => {
     assert.deepEqual(upgradeSeries([]), []);
     assert.deepEqual(upgradeSeries([{ at: 1, viewing: 0, unreadable: true, bytes: 3 }]), []);
+  });
+});
+
+describe('summarise: the short buffer', () => {
+  test('the header ends by saying so when the option is on, and is unchanged when it is off', () => {
+    assert.equal(run({ opt: { ...OPT, shortBuffer: true } })[0], `${HEADER}, short buffer on`);
+    assert.equal(run({ opt: { ...OPT, shortBuffer: false } })[0], HEADER);
+    assert.equal(run()[0], HEADER);
   });
 });
 
@@ -558,6 +574,25 @@ describe('buildCommand', () => {
       'build', '--outDir', join(ROOT, 'scripts', 'replay', 'dist'), '--emptyOutDir',
     ]);
     assert.equal(cwd, join(ROOT, 'frontend'));
+  });
+});
+
+describe('buildCommand with the short buffer on', () => {
+  test('builds with the short-buffer config into its own folder, so the ordinary build is never replaced', () => {
+    const { file, args, cwd } = buildCommand(true);
+    assert.equal(file, process.execPath);
+    assert.deepEqual(args, [
+      join(ROOT, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'),
+      'build', '--config', join(ROOT, 'scripts', 'replay', 'vite.short-buffer.config.mjs'),
+      '--outDir', join(ROOT, 'scripts', 'replay', 'dist-short'), '--emptyOutDir',
+    ]);
+    assert.equal(cwd, join(ROOT, 'frontend'));
+    assert.deepEqual(buildCommand(false), buildCommand());
+  });
+
+  test('the app is served from the folder of the build that was made', () => {
+    assert.equal(distFor(true), join(ROOT, 'scripts', 'replay', 'dist-short'));
+    assert.equal(distFor(false), join(ROOT, 'scripts', 'replay', 'dist'));
   });
 });
 

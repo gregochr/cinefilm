@@ -257,6 +257,39 @@ describe('renderChart and writeChart', () => {
     assert.doesNotMatch(html, /(set|remove)Attribute\('hidden'/);
   });
 
+  test('with no step carrying hlsDepthS the chart is the same size, with no depth panel, path or readout', () => {
+    const html = renderChart(run);
+    assert.ok(html.includes('viewBox="0 0 960 540"'));
+    assert.equal(count(html, '<path class="s-depth"'), 0);
+    assert.equal(count(html, '<rect class="frame"'), 4);
+    assert.equal(count(html, 'depth s</text>'), 0);
+    assert.match(html, /<line id="cursor"[^>]*y2="516"/);
+    assert.equal(html.includes('"d":'), false);
+  });
+
+  test('with hlsDepthS on a step the chart gains a taller frame, a depth panel, an exact stepped path and a depth readout', () => {
+    const steps = [step(0, { hlsDepthS: 480 }), step(5000, { hlsDepthS: 120 }), step(10000, { hlsDepthS: 120 })];
+    const html = renderChart(steps);
+    assert.ok(html.includes('viewBox="0 0 960 600"'));
+    assert.equal(count(html, '<rect class="frame"'), 5);
+    assert.ok(html.includes('<rect class="frame" x="56" y="530" width="890" height="56"/>'));
+    // 480 s is the top of the panel (y 530), 120 s a quarter of its 56 px above its foot (y 586): 586 - 14 = 572.
+    assert.equal(attr(html, 's-depth', 'd'), 'M56 530L501 530L501 572L946 572L946 572');
+    assert.ok(html.includes('<text class="tick" x="4" y="542">depth s</text>'));
+    assert.ok(html.includes('<text class="tick" x="50" y="534" text-anchor="end">480</text>'));
+    assert.match(html, /<line id="cursor"[^>]*y2="586"/);
+    assert.ok(html.includes('"d":480') && html.includes('"d":120'));
+    assert.match(html, /hls\.js depth/);
+    assert.doesNotMatch(html, /NaN|undefined/);
+  });
+
+  test('a step with no depth among steps that have one breaks the depth line there and reads as none', () => {
+    const html = renderChart([step(0, { hlsDepthS: 480 }), step(5000), step(10000, { hlsDepthS: 120 })]);
+    assert.equal(count(attr(html, 's-depth', 'd'), 'M'), 2);
+    assert.ok(html.includes('"d":null'));
+    assert.doesNotMatch(html, /NaN|undefined/);
+  });
+
   // Plot: x from 56 to 946 for 0 to 10 s; film panel y from 262 (0) up by 250 for the top of 108 s (100 x 1.08).
   const pair = (more0 = {}, more1 = {}) => [
     step(0, { filmAheadS: 0, requiredS: 0, ...more0 }), step(10000, { filmAheadS: 100, requiredS: 0, ...more1 }),

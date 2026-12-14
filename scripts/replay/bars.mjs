@@ -1,0 +1,148 @@
+// The short buffer's proof bars (short-buffer-plan.md, "Proof before release"), judged for one run against the
+// held-upgrade-only run of the same journey, from the two runs' results folders:
+//
+//   node scripts/replay/bars.mjs <short-buffer run> <held-upgrade run> [root]
+//
+// Each bar answers yes, no, or "by hand" when what it needs is not in the results (the figure is then still printed).
+// It reads the same files as analyse.mjs and changes nothing.
+import { fileURLToPath } from 'node:url';
+import { heldUpgradeFigures, readJson, restartsByReason, runDir } from './analyse.mjs';
+import { isRunName, printable } from './text.mjs';
+
+const FILM_AHEAD_GAP_S = 60; // the run's film ahead may be this far under the base run's at the same minute
+const SHARE_GAIN = 0.15; // 480p on screen in minutes 30-59: at least 15 points above the base run
+const RELEASE_MARGIN_S = 8; // two segments
+const FULL_DEPTH_S = 480;
+const ALLOWED_MORE = 1; // bank bypasses and encoder restarts: the base run's plus one
+const LINE_LIMIT = 300;
+
+const count = (value) => (Number.isFinite(value) ? value : null);
+const noun = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Mean film ahead (s) of the samples in each replay minute: a map from minute to mean. Samples without a figure are skipped. */
+export function aheadByMinute(samples) {
+  const sums = new Map();
+  for (const s of samples) {
+    if (!Number.isFinite(s.ahead) || !Number.isFinite(s.ms)) continue;
+    const minute = Math.floor(s.ms / 60000);
+    const entry = sums.get(minute) ?? { total: 0, n: 0 };
+    entry.total += s.ahead;
+    entry.n += 1;
+    sums.set(minute, entry);
+  }
+  return new Map([...sums].map(([minute, { total, n }]) => [minute, total / n]));
+}
+
+/**
+ * The most the run's mean film ahead was under the base run's in a minute both have, `{ worstS, minute, minutes }`
+ * (worstS is 0 when the run was never under, and null when the runs share no minute).
+ */
+export function aheadGap(run, base) {
+  const mine = aheadByMinute(run);
+  const theirs = aheadByMinute(base);
+  let worst = null;
+  for (const [minute, ahead] of theirs) {
+    if (!mine.has(minute)) continue;
+    const gap = Math.max(0, ahead - mine.get(minute));
+    if (worst === null || gap > worst.worstS) worst = { worstS: gap, minute };
+  }
+  return { worstS: worst?.worstS ?? null, minute: worst?.minute ?? null, minutes: [...theirs.keys()].filter((m) => mine.has(m)).length };
+}
+
+const bar = (name, ok, text) => ({ name, ok, text });
+const pointsOf = (share) => `${(share * 100).toFixed(0)}%`;
+
+/**
+ * The bars for `run` against `base`, each `{ name, ok, text }` with `ok` true, false, or null for "by hand". A run is
+ * `{ report, samples, requests, upgrades }`. A figure either run lacks is "not recorded" and its bar is by hand.
+ */
+export function shortBufferBars({ run, base }) {
+  const stalls = [count(run.report.stallCount), count(base.report.stallCount)];
+  const gap = aheadGap(run.samples, base.samples);
+  const mine = heldUpgradeFigures({ report: run.report, upgrades: run.upgrades });
+  const theirs = heldUpgradeFigures({ report: base.report, upgrades: base.upgrades });
+  const release = count(run.report.releaseAheadMinS);
+  const bypass = [count(run.report.bankBypassRequests), count(base.report.bankBypassRequests)];
+  const restarts = [restartsByReason(run.requests).total, restartsByReason(base.requests).total];
+  const known = (pair) => pair.every((v) => v !== null);
+  const bars = [];
+
+  bars.push(known(stalls)
+    ? bar('no new stall', stalls[0] <= stalls[1], `${noun(stalls[0], 'stall')} against ${stalls[1]}`)
+    : bar('no new stall', null, 'a stall count is not recorded: by hand'));
+
+  bars.push(gap.worstS === null
+    ? bar('film ahead within 60 s of the base run', null, 'no minute in common: by hand')
+    : bar('film ahead within 60 s of the base run', gap.worstS <= FILM_AHEAD_GAP_S,
+      `at most ${gap.worstS.toFixed(0)} s under (minute ${gap.minute}), over ${noun(gap.minutes, 'minute')} in common`));
+
+  if (release === null) {
+    bars.push(bar('release ahead at least min(480, held) - 8 s', null, 'releaseAheadMinS not recorded or no release: by hand'));
+  } else if (release >= FULL_DEPTH_S - RELEASE_MARGIN_S) {
+    bars.push(bar('release ahead at least min(480, held) - 8 s', true, `${release} s, over 472 s whatever was held`));
+  } else {
+    bars.push(bar('release ahead at least min(480, held) - 8 s', null,
+      `${release} s: under 472 s, so it needs the film held at the raise, which the record does not carry: by hand`));
+  }
+
+  bars.push(mine.share480p === null || theirs.share480p === null
+    ? bar('480p on screen 15 points above the base run', null, '480p share of minutes 30-59 not read in one run: by hand')
+    : bar('480p on screen 15 points above the base run', mine.share480p - theirs.share480p >= SHARE_GAIN - 1e-9,
+      `${pointsOf(mine.share480p)} against ${pointsOf(theirs.share480p)} in minutes 30-59`));
+
+  bars.push(known(bypass)
+    ? bar('bank bypasses at most the base run\'s plus one', bypass[0] <= bypass[1] + ALLOWED_MORE, `${bypass[0]} against ${bypass[1]}`)
+    : bar('bank bypasses at most the base run\'s plus one', null, 'bankBypassRequests not recorded in one run: by hand'));
+
+  bars.push(bar('encoder restarts at most the base run\'s plus one', restarts[0] <= restarts[1] + ALLOWED_MORE,
+    `${restarts[0]} against ${restarts[1]}`));
+
+  bars.push(mine.upgradedByMinute45 === null || theirs.upgradedByMinute45 === null
+    ? bar('upgraded time by minute 45 not below the base run\'s', null, 'no snapshot by minute 45 in one run: by hand')
+    : bar('upgraded time by minute 45 not below the base run\'s', mine.upgradedByMinute45 >= theirs.upgradedByMinute45,
+      `${(mine.upgradedByMinute45 / 1000).toFixed(0)} s against ${(theirs.upgradedByMinute45 / 1000).toFixed(0)} s`));
+  return bars;
+}
+
+const verdict = (ok) => (ok === true ? 'pass' : ok === false ? 'FAIL' : 'by hand');
+
+/** The lines to print for the bars: one each, and a last line that says whether the flip is held. */
+export function barLines(bars) {
+  const lines = bars.map((b) => `  ${verdict(b.ok).padEnd(7)} ${b.name}: ${b.text}`);
+  const failed = bars.filter((b) => b.ok === false).length;
+  const hand = bars.filter((b) => b.ok === null).length;
+  lines.push(failed > 0 ? `${noun(failed, 'bar')} missed: the flip is held`
+    : hand > 0 ? `no bar missed, ${hand} to read by hand` : 'every bar passed');
+  return lines;
+}
+
+function loadRun(name, root) {
+  if (!isRunName(name)) throw new Error('a run name is letters, digits, dot, dash and underscore');
+  const dir = runDir(name, root);
+  const health = readJson(dir, 'health.json');
+  const report = health?.final?.report;
+  if (report === null || typeof report !== 'object' || Array.isArray(report)) throw new Error(`no health report in run ${name}`);
+  const list = (file) => {
+    const value = readJson(dir, file);
+    if (!Array.isArray(value)) throw new Error(`${file} of run ${name} is not a list`);
+    return value;
+  };
+  const upgrades = Array.isArray(health.upgrades) ? health.upgrades.filter((u) => u !== null && typeof u === 'object') : [];
+  return { report, samples: list('samples.json'), requests: list('requests.json'), upgrades };
+}
+
+/** Reads both runs from `root` (default scripts/replay/out) and returns the lines of their comparison. */
+export function compareRuns(runName, baseName, root) {
+  const lines = shortBufferBars({ run: loadRun(runName, root), base: loadRun(baseName, root) });
+  return [`${runName} against ${baseName}:`, ...barLines(lines)];
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    if (process.argv.length < 4) throw new Error('usage: node scripts/replay/bars.mjs <short-buffer run> <held-upgrade run> [root]');
+    for (const line of compareRuns(process.argv[2], process.argv[3], process.argv[4])) console.log(printable(line, LINE_LIMIT));
+  } catch (error) {
+    console.error(printable(error?.message ?? error, LINE_LIMIT));
+    process.exitCode = 1;
+  }
+}

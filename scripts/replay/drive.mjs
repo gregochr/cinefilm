@@ -40,6 +40,9 @@
 //               times, and leaves out what is 12 November's (its six spells)
 //   --ladder    with --record, needed: the ladder the record's viewing played on, 2026-11-12 (before the 240p floor of #123) or
 //               current; the file names none. Refused without --record
+//   --short-buffer  run the app with the player's short buffer on (short-buffer-plan.md): built apart, into
+//               scripts/replay/dist-short, with the option's default turned on in memory (short-buffer.mjs); the summary
+//               says so, and analyse.mjs shows the record's three figures and the depth
 //   --rebuild   build the app again first (do this after the checkout changes)
 //
 // Ctrl-C (or SIGTERM) ends the replay early. Its results are written once the driver has looked at the film for the
@@ -81,6 +84,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = join(HERE, '..', '..', 'frontend');
 const VITE = join(FRONTEND, 'node_modules', 'vite', 'bin', 'vite.js');
 const DIST = join(HERE, 'dist');
+const DIST_SHORT = join(HERE, 'dist-short');
+const SHORT_CONFIG = join(HERE, 'vite.short-buffer.config.mjs');
 const FILM = join(FRONTEND, 'src', 'test', 'fixtures', 'film-heat.json');
 const PORT = 5301;
 const SAMPLE_MS = 5000;
@@ -96,7 +101,7 @@ const RUNG_IDS = ['original', '1080p', '720p', '480p', '360p', '240p', '352p'];
 const VALUE_OPTIONS = new Set([
   'start', 'minutes', 'trace', 'name', 'fill', 'wire', 'tmp', 'encoder', 'encoder-start-ms', 'positions', 'map', 'out-dir', 'session-expiry', 'record', 'ladder',
 ]);
-const FLAG_OPTIONS = new Set(['rebuild', 'away']);
+const FLAG_OPTIONS = new Set(['rebuild', 'away', 'short-buffer']);
 const WHOLE = /^\d{1,9}$/;
 const DECIMAL = /^\d{1,3}(?:\.\d{1,6})?$/;
 const FLAT = /^flat:\d{1,7}$/;
@@ -256,6 +261,7 @@ export function options(argv) {
     encoderStartMs: encoderStartOption(given),
     rebuild: given.has('rebuild'),
     away: given.has('away'),
+    shortBuffer: given.has('short-buffer'),
     positions: fileOption(given, 'positions'),
     map: fileOption(given, 'map'),
     record: recordOption(given),
@@ -363,7 +369,7 @@ function headerLine(opt, record) {
   const last = opt.start + opt.minutes - 1;
   const other = opt.record ? ', record from outside the checkout' : '';
   return `Replay of record minutes ${opt.start} to ${last} (${span}), ${opt.trace} trace${other}, ${opt.fill} padding, `
-    + `segments at ${opt.wire} of their rung's average bitrate`;
+    + `segments at ${opt.wire} of their rung's average bitrate${opt.shortBuffer ? ', short buffer on' : ''}`;
 }
 
 function minuteLine({ opt, m, record, trace, row, old, asked }) {
@@ -687,26 +693,34 @@ function say(text) {
   console.log(printable(text, LINE_LIMIT));
 }
 
-/** What builds the app: this Node running Vite's own script, by absolute paths, in `frontend/`. */
-export function buildCommand() {
+/**
+ * What builds the app: this Node running Vite's own script, by absolute paths, in `frontend/`. With `shortBuffer` the
+ * build is into its own folder, by the config that turns the player's short buffer on (short-buffer.mjs).
+ */
+export function buildCommand(shortBuffer = false) {
   return {
     file: process.execPath,
-    args: [VITE, 'build', '--outDir', DIST, '--emptyOutDir'],
+    args: shortBuffer
+      ? [VITE, 'build', '--config', SHORT_CONFIG, '--outDir', DIST_SHORT, '--emptyOutDir']
+      : [VITE, 'build', '--outDir', DIST, '--emptyOutDir'],
     cwd: FRONTEND,
   };
 }
 
-function ensureBuild(rebuild) {
+/** The folder the app is served from: the short-buffer build's own, or the ordinary one. */
+export const distFor = (shortBuffer) => (shortBuffer ? DIST_SHORT : DIST);
+
+function ensureBuild(rebuild, shortBuffer) {
   if (!rebuild) {
     try {
-      accessSync(join(DIST, 'index.html'));
+      accessSync(join(distFor(shortBuffer), 'index.html'));
       return;
     } catch {
       // Not built yet.
     }
   }
-  say('building the app into scripts/replay/dist ...');
-  const { file, args, cwd } = buildCommand();
+  say(`building the app into scripts/replay/${shortBuffer ? 'dist-short, with the short buffer on' : 'dist'} ...`);
+  const { file, args, cwd } = buildCommand(shortBuffer);
   const built = spawnSync(file, args, { cwd, stdio: 'ignore' });
   if (built.status !== 0) throw new Error('the app did not build (run `npm ci` in frontend/ first)');
 }
@@ -894,7 +908,7 @@ async function main(argv, stop, held) {
   const fixes = opt.positions ? readPositions(opt.positions) : null;
   const map = opt.map ? readMap(opt.map) : parseMap(EMPTY_MAP);
   const claim = await claimPort(PORT);
-  ensureBuild(opt.rebuild);
+  ensureBuild(opt.rebuild, opt.shortBuffer);
   const template = await templateFor({
     path: TEMPLATE_PATH,
     make: () => makeTemplate({ profileRoot: opt.tmp, onSpawn: (kill) => { held.kill = kill; } }),
@@ -907,7 +921,7 @@ async function main(argv, stop, held) {
   const run = { samples: [], pageErrors: [], warnings: [], cardDismissed: false, curve: [] };
   await new Promise((resolve) => claim.close(resolve));
   const standIn = await startOnPort({
-    port: PORT, distDir: DIST, filmPath: FILM, template, trace, startMinute: opt.start, fill: opt.fill, wire: opt.wire,
+    port: PORT, distDir: distFor(opt.shortBuffer), filmPath: FILM, template, trace, startMinute: opt.start, fill: opt.fill, wire: opt.wire,
     encoderSpeed: opt.encoder,
     sessionExpiryMs: opt.sessionExpiry === null ? undefined : opt.sessionExpiry * 60000,
     encoderStartMs: opt.encoderStartMs,

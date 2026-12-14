@@ -60,6 +60,7 @@ be 22 or newer; nothing else is installed.
 | `--ladder` | With `--record`, needed: which ladder the record's viewing played on, `2026-11-12` or `current`; refused without `--record`. See "Riding a journey". |
 | `--out-dir` | A folder, outside any checkout, to put the run's folder in (`<out-dir>/<name>`). **A run given `--positions`, `--map` or `--record` needs it** and is refused without it; `scripts/replay/out/` keeps position-free results only. See "Riding a journey". |
 | `--session-expiry` | With `--encoder`: after this many minutes (1 to 60) with no request a session is rebuilt, as the real server's is after ten. Default off. See "The server's one playhead". |
+| `--short-buffer` | Run the app with the player's short buffer on (`short-buffer-plan.md`). The option is an engine argument no caller sets, so the rig builds the app apart, into `scripts/replay/dist-short`, with a Vite plugin (`short-buffer.mjs`, config `vite.short-buffer.config.mjs`) that turns the engine's `shortBuffer = false,` default to true in memory; the build fails when the engine has no such line, so a run never goes on with the option off. The summary's first line ends `, short buffer on`. The ordinary build in `dist` is never touched. |
 | `--rebuild` | Build the app again first. Use it after the checkout changes. |
 
 The stand-in uses port 5301 on `127.0.0.1`, so one replay runs at a time; a second one stops with an error
@@ -332,6 +333,24 @@ reason (`ahead`, `behind`, `stopped`, `lost-stop`, `rebuilt`, and `other` for a 
 `heldUpgradePasses` and `heldUpgradedMs` with the upgraded time by replay minute 45 (the latest snapshot in
 `health.json`'s `upgrades` at or before 45 minutes), and the share of the rows of replay minutes 30 to 59 that played
 480p. A figure the report or the files do not have reads "not in the report".
+
+Section 6, the short buffer: the final report's `shortBufferMs` (playback with hls.js's depth lowered),
+`releaseAheadMinS` (the least film hls.js had ahead at a bank release) and `depthReducedByHls`, and the depth over
+time from the curve steps' `hlsDepthS` (runs of one depth, the time below 480 s, the least depth). A figure the report
+or the steps do not carry reads "not recorded", never 0; `releaseAheadMinS` absent beside a `shortBufferMs` that is
+there reads "none: no bank release came while the option was on". The chart gains a depth panel under the others when a
+step carries `hlsDepthS`.
+
+The short buffer's proof bars (the plan's "Proof before release") are judged by
+`node scripts/replay/bars.mjs <short-buffer run> <held-upgrade-only run> [root]`: no new stall, film ahead (the mean of
+each replay minute's samples) never over 60 s under the base run's, 480p in minutes 30 to 59 at least 15 points
+above, bank bypasses and encoder restarts at most the base run's plus one, and upgraded time by minute 45 not below.
+`releaseAheadMinS` passes at 472 s or more; below that the bar needs the film held at the raise, which the record
+does not carry, so it reads "by hand", as does any bar whose figure a run lacks. A proof run:
+
+    node scripts/replay/drive.mjs --short-buffer --rebuild --record <record> --ladder current --positions <positions> \
+      --map <map> --away --encoder 4 --encoder-start-ms 5000 --session-expiry 10 --start <minute> --minutes 60 \
+      --out-dir <folder outside the checkout> --name short-buffer-b
 
 A spell is compared whole or not at all. The run must cover it from the minute before it to the end of its last
 minute, by the samples and by the player's last health report, which is where its stalled seconds come from. A
