@@ -628,6 +628,105 @@ describe('a pass ends', () => {
     expect(env.handlers.onHeldUpgraded).toHaveBeenCalledTimes(4);
   });
 
+  // Starts the pass on a held film shaped by `rungAt`, after `prepare` has changed the store; returns the calls so far.
+  async function begin(env, options, prepare = () => {}) {
+    const T = await ready(env, options);
+    prepare();
+    const replaceHeld = vi.spyOn(env.store(), 'replaceHeld');
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    return { replaceHeld, calls };
+  }
+  const answerAll = async (env, from, sizes) => {
+    for (const [i, size] of sizes.entries()) await answerSegment(env.server.calls[from + i], size);
+  };
+
+  it('keeps the start cut and the end cut of a first segment apart, each in its own boundary copy', async () => {
+    const env = world({ heldUpgrade: true });
+    const rungAt = (seq) => ({ 39: '360p', 40: '240p', 41: '360p', 42: '360p' })[seq] ?? '480p';
+    const { calls } = await begin(env, { rungAt, boundary: false });
+    expect(env.server.calls.slice(calls).map((c) => c.url)).toEqual([segUrl('480p', 39)]);
+
+    await answerAll(env, calls, [111, 222, 1040]);
+
+    expect(env.server.calls.slice(calls, calls + 3).map((c) => c.url)).toEqual([
+      segUrl('480p', 39),
+      segUrl('360p', 40),
+      segUrl('480p', 40),
+    ]);
+    expect(env.store().getBoundary(39, '480p').bytes.byteLength).toBe(111);
+    expect(env.store().getBoundary(40, '360p').bytes.byteLength).toBe(222);
+    expect(env.store().rungOf(40)).toBe('480p');
+  });
+
+  it('offers an end cut to the swap it was fetched for only', async () => {
+    const env = world({ heldUpgrade: true });
+    const rungAt = (seq) =>
+      ({ 40: '240p', 41: '360p', 42: '360p', 43: '240p', 44: '360p' })[seq] ?? '480p';
+    const cutOf = (seq, rungId) => env.store().putBoundary(seq, rungId, new ArrayBuffer(10), {});
+    const { replaceHeld, calls } = await begin(env, { rungAt, boundary: false }, () => {
+      cutOf(42, '240p'); // 42 and 43 have their end cuts already: none is fetched for them
+      cutOf(43, '360p');
+    });
+    // Only segment 40 needs an end cut (at 360p), fetched before it.
+    expect(env.server.calls[calls].url).toBe(segUrl('360p', 40));
+    await answerAll(env, calls, [1, 2, 3, 4]); // the cut, 40, 41, 42
+    cutOf(43, '480p'); // the copy 43 had is gone by its swap: it now needs an end cut at 360p, which nothing fetched
+
+    await answerSegment(env.server.calls[calls + 4]); // 43
+
+    expect(replaceHeld.mock.calls.map(([seq]) => seq)).toEqual([40, 41, 42, 43]);
+    expect(replaceHeld.mock.calls[3][2].endCut).toBeNull();
+    expect(replaceHeld.mock.results[3].value).toEqual({ landed: false, reason: 'no-end-cut' });
+    expect(env.store().rungOf(43)).toBe('240p');
+    expect(env.server.calls).toHaveLength(calls + 5);
+  });
+
+  it('ends before a segment whose end-cut rung has no playlist, with the segments before it swapped', async () => {
+    const env = world({ heldUpgrade: true });
+    // 240p from 40 to 50, then 360p: segment 50 needs an end cut at 360p, and no 360p playlist is held.
+    const rungAt = (seq) => {
+      if (seq === 39 || (seq > 50 && seq < 53)) return '360p';
+      return seq >= 40 && seq <= 50 ? '240p' : '480p';
+    };
+    const { calls } = await begin(env, { rungAt, boundary: false }, () => {
+      const real = env.store().getPlaylist;
+      vi.spyOn(env.store(), 'getPlaylist').mockImplementation((id) =>
+        id === '360p' ? null : real(id),
+      );
+    });
+
+    await answerAll(env, calls, Array(11).fill(1)); // the probe and segments 40 to 49
+
+    expect(env.server.calls.slice(calls).map((c) => c.url)).toEqual([
+      segUrl('480p', 39),
+      ...Array.from({ length: 10 }, (_, i) => segUrl('480p', 40 + i)),
+    ]);
+    expect(env.store().rungOf(49)).toBe('480p');
+    expect(env.store().rungOf(50)).toBe('240p');
+    expect(env.front().upgradeActive()).toBe(false);
+  });
+
+  it('starts no pass when the first segment needs an end cut and its rung has no playlist', async () => {
+    const env = world({ heldUpgrade: true });
+    const rungAt = (seq) => {
+      if (seq === 40) return '240p';
+      return seq > 40 && seq <= 60 ? '360p' : '480p';
+    };
+    const T = await ready(env, { rungAt, boundary: false });
+    const real = env.store().getPlaylist;
+    vi.spyOn(env.store(), 'getPlaylist').mockImplementation((id) =>
+      id === '360p' ? null : real(id),
+    );
+    const startUpgrade = vi.spyOn(env.front(), 'startUpgrade');
+    const calls = env.server.calls.length;
+
+    await advanceTo(T + seconds(400));
+
+    expect(startUpgrade).not.toHaveBeenCalled();
+    expect(env.server.calls).toHaveLength(calls);
+  });
+
   it('when the gate finds the pass too slow, after the segment that showed it', async () => {
     const env = world({ heldUpgrade: true });
     const { calls } = await pass(env);
@@ -745,20 +844,29 @@ describe("the idle clock reads hls.js's own requests", () => {
     expect(first.at - endedAt).toBeLessThan(131_000);
   });
 
-  it('counts a request that ended in error or was aborted as no longer in flight', async () => {
-    const env = world({ heldUpgrade: true });
-    await ready(env);
-    const failed = requestPlaylist(env);
-    failed.inner.callbacks.onError({ code: 500, text: 'x' }, {}, null, {});
-    const aborted = requestPlaylist(env);
-    aborted.loader.abort();
-    const destroyed = requestPlaylist(env);
-    destroyed.loader.destroy();
+  it.each([
+    ['an error', (r) => r.inner.callbacks.onError({ code: 500, text: 'x' }, {}, null, {})],
+    ['an abort', (r) => r.loader.abort()],
+    ['a destroy', (r) => r.loader.destroy()],
+  ])(
+    'counts a request that ended in %s as closed once, whatever else is called after',
+    async (_name, end) => {
+      const env = world({ heldUpgrade: true });
+      await ready(env);
+      const first = requestPlaylist(env);
+      end(first);
+      // A real loader reports its end again after an abort or a destroy: that must not close it a second time.
+      first.inner.callbacks.onAbort({}, {}, null);
+      first.inner.callbacks.onError({ code: 0, text: 'x' }, {}, null, {});
+      const second = requestPlaylist(env);
 
-    const first = await startOf(env, Date.now());
+      expect(await startOf(env, Date.now())).toBeNull(); // the second is open: no pass beside it
+      second.inner.succeed();
+      const started = await startOf(env, Date.now());
 
-    expect(first).not.toBeNull();
-  });
+      expect(started).not.toBeNull();
+    },
+  );
 });
 
 describe('a pass cannot outlive its bank episode', () => {

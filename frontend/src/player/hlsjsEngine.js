@@ -1805,12 +1805,15 @@ export function startHlsJs({
         store.boundaryRungOf(seq) !== nextRung
       ) {
         const cut = segmentsOfRung(nextRung)?.get(seq);
-        if (cut === undefined) return; // no playlist for that rung: the swap could not be made
+        if (cut === undefined) break; // no playlist for that rung: the pass ends before this segment
         segments.push({ seq, url: cut.url, probe: true, cut: 'end', rung: nextRung });
       }
-      segments.push({ seq, url: playlist.get(seq).url });
+      segments.push({ seq, url: playlist.get(seq).url, upgrade: true });
     }
+    const upgrades = segments.filter((entry) => entry.upgrade);
+    if (upgrades.length === 0) return; // not even the first segment can be swapped
     const filmOf = (seq) => playlist.get(seq).end - playlist.get(seq).start;
+    const upgradeFilmS = upgrades.reduce((sum, { seq }) => sum + filmOf(seq), 0);
     const films = segments.map(({ seq }) => filmOf(seq));
     const bytesOf = (seq) => (targetRung.kbps * 1000 * filmOf(seq)) / 8;
     const memoryOk = (seq, ahead) =>
@@ -1821,7 +1824,7 @@ export function startHlsJs({
       });
     if (!memoryOk(segments[0].seq, filmAhead)) return;
     const opening = {
-      filmS: choice.filmS,
+      filmS: upgradeFilmS,
       d: guessTransferPerFilmS(lastFrontBytesPerS, targetRung.kbps * 1000),
       w: 0,
       restartS: restartCost(lastRestartS),
@@ -1871,7 +1874,7 @@ export function startHlsJs({
         return (
           memoryOk(next, filmAheadNow()) &&
           gateAllows({
-            filmS: choice.filmS,
+            filmS: upgradeFilmS,
             d: m.d,
             w: m.w,
             restartS: restartCost(m.restartS ?? lastRestartS),
