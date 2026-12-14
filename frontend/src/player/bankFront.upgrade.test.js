@@ -132,7 +132,10 @@ async function idle(options) {
 }
 
 // A pass over `seqs` at r480 that records what it is told.
-function startPass(t, { seqs = [10, 11, 12], probe = false, stored = true, gate = true } = {}) {
+function startPass(
+  t,
+  { seqs = [10, 11, 12], probe = false, stored = true, gate = true, hook = () => {} } = {},
+) {
   const log = { landed: [], gates: [], ended: [], callsAtEnd: [] };
   const started = t.front.startUpgrade({
     segments: seqs.map((seq, i) => ({ seq, url: segUrl('r480', seq), probe: probe && i === 0 })),
@@ -146,11 +149,28 @@ function startPass(t, { seqs = [10, 11, 12], probe = false, stored = true, gate 
     },
     onEnded: (reason, figures) => {
       log.callsAtEnd.push(t.server.calls.length);
+      hook(reason);
       log.ended.push({ reason, figures });
     },
   });
   return { log, started };
 }
+
+// From inside `onEnded`: tries to start another pass and notes what the front looks like at that moment.
+const restartProbe = (t, seen) => () => {
+  seen.push({
+    again: t.front.startUpgrade({
+      segments: [{ seq: 20, url: segUrl('r480', 20) }],
+      onLanded: () => true,
+      shouldContinue: () => true,
+      onEnded: () => {},
+    }),
+    paused: t.front.isPaused(),
+    finished: t.front.isFinished(),
+    fetching: t.front.fetching(),
+  });
+};
+const asked20 = (t) => t.server.calls.some((c) => c.url === segUrl('r480', 20));
 
 const upgradeCalls = (t) => t.server.calls.slice(3);
 
@@ -471,12 +491,14 @@ describe('the upgrade path: failures', () => {
 
   it('on a 404 mid-pass ends it, stops the front and tells the session is lost, once', async () => {
     const t = await idle();
-    const { log } = startPass(t);
+    const seen = [];
+    const { log } = startPass(t, { hook: restartProbe(t, seen) });
     await complete(upgradeCalls(t)[0]);
     upgradeCalls(t)[1].status(404);
     await flush();
     expect(log.landed.map((l) => l.seq)).toEqual([10]);
     expect(log.ended.map((e) => e.reason)).toEqual(['session-lost']);
+    expect(seen.map((x) => x.again)).toEqual([false]); // the front was stopped before onEnded
     expect(t.seen).toMatchObject({ lost: 1, stopped: 0 });
     expect(t.front.upgradeActive()).toBe(false);
     t.front.update({ filmAhead: 0, need: 1000 });
@@ -485,10 +507,13 @@ describe('the upgrade path: failures', () => {
 
   it('on a 410 ends it, stops the front and tells it was stopped, once', async () => {
     const t = await idle();
-    const { log } = startPass(t);
+    const seen = [];
+    const { log } = startPass(t, { hook: restartProbe(t, seen) });
     upgradeCalls(t)[0].status(410);
     await flush();
     expect(log.ended.map((e) => e.reason)).toEqual(['stopped']);
+    expect(seen.map((x) => x.again)).toEqual([false]);
+    expect(asked20(t)).toBe(false);
     expect(t.seen).toMatchObject({ lost: 0, stopped: 1 });
   });
 });
@@ -547,20 +572,79 @@ describe('the upgrade path: cancel', () => {
     expect(upgradeCalls(t)).toHaveLength(1);
   });
 
-  it('can start a new pass from onEnded', async () => {
+  it('lets a pass that ended on its own start the next one from onEnded', async () => {
     const t = await idle();
-    const second = [];
-    t.front.startUpgrade({
-      segments: [{ seq: 10, url: segUrl('r480', 10) }],
-      onLanded: () => true,
-      shouldContinue: () => true,
-      onEnded: () => {
-        second.push(startPass(t, { seqs: [20] }).started);
-      },
-    });
-    t.front.cancelUpgrade('next');
-    expect(second).toEqual([true]);
+    const seen = [];
+    startPass(t, { seqs: [10], hook: restartProbe(t, seen) });
+    await complete(upgradeCalls(t)[0]);
+    expect(seen.map((x) => x.again)).toEqual([true]);
     expect(upgradeCalls(t).at(-1).url).toBe(segUrl('r480', 20));
+  });
+
+  it('refuses a pass started from the onEnded of a cancel by the caller', async () => {
+    const t = await idle();
+    const seen = [];
+    startPass(t, { hook: restartProbe(t, seen) });
+    t.front.cancelUpgrade('mine');
+    expect(seen.map((x) => x.again)).toEqual([false]);
+    expect(asked20(t)).toBe(false);
+    expect(t.front.cancelUpgrade('mine')).toBe(false);
+  });
+
+  it('can start one after a cancel has finished', async () => {
+    const t = await idle();
+    startPass(t);
+    t.front.cancelUpgrade('mine');
+    expect(startPass(t, { seqs: [20] }).started).toBe(true);
+  });
+});
+
+describe('the upgrade path: a callback that throws', () => {
+  it('ends the pass with the error when onLanded throws, and the front is free', async () => {
+    const t = await idle();
+    const boom = new Error('boom');
+    const ended = [];
+    t.front.startUpgrade({
+      segments: [
+        { seq: 10, url: segUrl('r480', 10) },
+        { seq: 11, url: segUrl('r480', 11) },
+      ],
+      onLanded: () => {
+        throw boom;
+      },
+      shouldContinue: () => true,
+      onEnded: (reason, figures, error) => ended.push({ reason, figures, error }),
+    });
+    await complete(upgradeCalls(t)[0]);
+    expect(ended).toHaveLength(1);
+    expect(ended[0].reason).toBe('error');
+    expect(ended[0].error).toBe(boom);
+    expect(t.front.upgradeActive()).toBe(false);
+    expect(upgradeCalls(t)).toHaveLength(1);
+    expect(startPass(t, { seqs: [20] }).started).toBe(true);
+  });
+
+  it('ends the pass with the error when shouldContinue throws, and the front is free', async () => {
+    const t = await idle();
+    const boom = new Error('gate broke');
+    const ended = [];
+    t.front.startUpgrade({
+      segments: [
+        { seq: 10, url: segUrl('r480', 10) },
+        { seq: 11, url: segUrl('r480', 11) },
+      ],
+      onLanded: () => true,
+      shouldContinue: () => {
+        throw boom;
+      },
+      onEnded: (reason, figures, error) => ended.push({ reason, figures, error }),
+    });
+    await complete(upgradeCalls(t)[0]);
+    expect(ended.map((e) => [e.reason, e.error])).toEqual([['error', boom]]);
+    expect(ended[0].figures.landed).toBe(1);
+    expect(t.front.upgradeActive()).toBe(false);
+    expect(upgradeCalls(t)).toHaveLength(1);
+    expect(startPass(t, { seqs: [20] }).started).toBe(true);
   });
 });
 
@@ -574,13 +658,19 @@ describe('the upgrade path: every entry point of the front', () => {
     move: (t) => t.front.movePast(5),
     start: (t) => t.front.start({ seq: 3, rung: 'r480' }),
     forced: (t) => t.front.fetchNow(),
+    fetch: (t) => t.front.update({ filmAhead: 0, need: 1000 }),
+    caller: (t) => t.front.cancelUpgrade('caller'),
   };
 
   it.each(Object.entries(cancellers))('%s cancels the pass', async (reason, call) => {
     const t = await idle();
-    const { log } = startPass(t);
+    const seen = [];
+    const { log } = startPass(t, { hook: restartProbe(t, seen) });
     call(t);
     expect(log.ended.map((e) => e.reason)).toEqual([reason]);
+    // From inside onEnded the entry point is not done: no new pass, no request, the front not yet changed.
+    expect(seen).toEqual([{ again: false, paused: false, finished: false, fetching: null }]);
+    expect(asked20(t)).toBe(false);
     expect(t.front.upgradeActive()).toBe(false);
     expect(upgradeCalls(t)[0].aborted).toBe(true);
     await flush();
@@ -655,13 +745,16 @@ describe('the upgrade path: every entry point of the front', () => {
 
   it('pump fetches a missing playlist and cancels the pass before that request', async () => {
     const t = await idle();
-    const { log } = startPass(t);
+    const seen = [];
+    const { log } = startPass(t, { hook: restartProbe(t, seen) });
     const held = t.bank.getPlaylist;
     t.bank.getPlaylist = (id) => (id === 'r480' ? null : held(id)); // the bank lost a playlist
     const before = t.server.calls.length;
     t.front.update({ filmAhead: 1000, need: 1000 });
     expect(log.ended.map((e) => e.reason)).toEqual(['playlist']);
     expect(log.callsAtEnd).toEqual([before]);
+    expect(seen.map((x) => x.again)).toEqual([false]);
+    expect(asked20(t)).toBe(false);
     expect(t.server.calls.at(-1).url).toContain('r480/index.m3u8');
   });
 
@@ -690,12 +783,48 @@ describe('the upgrade path: every entry point of the front', () => {
     await flush();
     await complete(t.server.calls.at(-1), { size: 10 });
     expect(t.front.position().seq).toBe(6);
-    const { log } = startPass(t);
+    const seen = [];
+    const { log } = startPass(t, { hook: restartProbe(t, seen) });
     t.front.update({ filmAhead: 4, need: 4 }); // not wanted: the copy waits
     expect(log.ended).toEqual([]);
     t.front.update({ filmAhead: 0, need: 1000 });
     expect(log.ended.map((e) => e.reason)).toEqual(['boundary']);
+    expect(seen.map((x) => x.again)).toEqual([false]);
+    expect(asked20(t)).toBe(false);
     expect(log.callsAtEnd).toEqual([t.server.calls.length - 1]); // before the copy's request
     expect(t.front.boundaryFetching()).toEqual({ seq: 4, rung: 'r480' });
+  });
+});
+
+describe('the upgrade path: the stopwatch', () => {
+  // An ordinary network error, its retry wait (stopwatch on), film no longer wanted (off, holding 1 s), the retry
+  // doing nothing, then a pass (or not), then film wanted again and the fetch completing.
+  async function windowAfter(withPass) {
+    const t = await idle();
+    t.front.update({ filmAhead: 0, need: 1000 });
+    t.server.calls.at(-1).fail();
+    await vi.advanceTimersByTimeAsync(1000);
+    t.front.update({ filmAhead: 1000, need: 1000 });
+    await vi.advanceTimersByTimeAsync(1000); // the retry fires and finds nothing wanted
+    let log = null;
+    if (withPass) {
+      ({ log } = startPass(t));
+      expect(t.front.upgradeActive()).toBe(true);
+      await vi.advanceTimersByTimeAsync(3000);
+    } else {
+      await vi.advanceTimersByTimeAsync(3000);
+    }
+    t.front.update({ filmAhead: 0, need: 1000 });
+    if (withPass) expect(log.ended.map((e) => e.reason)).toEqual(['fetch']);
+    await complete(t.server.calls.at(-1), { size: 100, firstMs: 500, bodyMs: 500 });
+    return t.front.window();
+  }
+
+  it('reads the same window with a pass in the middle as without one', async () => {
+    const without = await windowAfter(false);
+    const withPass = await windowAfter(true);
+    // 4 s of film: 1 s held by the stopwatch plus the fetch's 1 s of wall time, 0.5 s of it transfer.
+    expect(without).toMatchObject({ w: 0.375, d: 0.125, measuredS: 4 });
+    expect(withPass).toEqual(without);
   });
 });

@@ -85,15 +85,17 @@ function parsePlaylist(text, playlistUrl) {
  *   `figures` is `{ landed, bytes, retried, startedAt, wallMs, timings: [timings] }`. `onEnded(reason, figures)` is
  *   called exactly once: reason `done`, `not-stored`, `gate`, `network`, `timeout`, `status`, `unavailable` (a plain
  *   503), `retry-limit` (UPGRADE_RETRY_S spent), `session-lost` (404), `stopped` (410), or the reason given to
- *   `cancelUpgrade`. Nothing is called after it.
+ *   `cancelUpgrade`, or `error` when `onLanded` or `shouldContinue` threw (the error is `onEnded`'s third argument,
+ *   not thrown). Nothing is called after it.
  * - `cancelUpgrade(reason)` ends the pass, aborting the fetch under way (only its bytes are lost); true if one was
  *   active. `upgradeActive()` says whether one is.
  * - Every entry point that starts or changes an ordinary request cancels it first, before doing anything else
  *   (`fetchSegment` and so `pump`, `forceFetch`/`fetchNow`, `start`, `movePast`; `fetchBoundary`; `stop`; `finish`;
  *   `pause`; `abandon`). `update`, `pump`, `serverAnswered` and `resume` cancel it only when the ordinary path
  *   starts a request (a playlist is missing, or `wants()` sends `pump` to a fetch), never merely for being called.
- *   Its end resets the stopwatch, so the next ordinary entry's `w` holds no upgrade time. A 404 or 410 stops the
- *   front as any fetch's does.
+ *   The pass's time never reaches the front's stopwatch, which counts only the ordinary path (a test pins that
+ *   `window()` is the same with and without a pass). No pass may start from the `onEnded` of a cancel: the entry
+ *   point that cancelled is not done yet. A 404 or 410 stops the front (before `onEnded`) as any fetch's does.
  *
  * Hooks for the requests hls.js waits on (decisions 4 and 8), used by the bank loader:
  * - `pause()` is the pause of a plain 503 (a fatal network error from hls.js): the timer runs from the first
@@ -392,9 +394,10 @@ export function createBankFront({
     timings: pass.timings.map((t) => ({ ...t })),
   });
 
-  // Ends the pass, once: the fetch under way is aborted, a retry wait cleared, the stopwatch reset (no upgrade time in
-  // the next ordinary entry's `w`), then `onEnded` hears the reason. After it, nothing of the pass is called.
-  function endUpgrade(pass, reason) {
+  // Ends the pass, once: the fetch under way is aborted, a retry wait cleared, `before` run, then `onEnded` hears the
+  // reason (and the `error` a callback threw, if any). After it, nothing of the pass is called. The stopwatch is not
+  // touched: the pass's time never reaches it (`syncWatch` counts only the ordinary path's wants and fetches).
+  function endUpgrade(pass, reason, { before, error } = {}) {
     if (pass.ended) return false;
     pass.ended = true;
     if (upgrade === pass) upgrade = null;
@@ -402,14 +405,23 @@ export function createBankFront({
     pass.retryTimer = null;
     pass.ctx?.cancel();
     pass.wake?.();
-    resetWatch();
-    pass.onEnded(reason, upgradeFigures(pass));
+    before?.();
+    pass.onEnded(reason, upgradeFigures(pass), error);
     return true;
   }
 
-  // Cancels the pass, if any, first thing in an entry point.
+  // Cancels the pass, if any, first thing in an entry point. While it runs (so while `onEnded` hears it, before the
+  // entry point has done its own work) no pass may start: `cancelling`.
+  let cancelling = false;
   function cancelUpgrade(reason) {
-    return upgrade === null ? false : endUpgrade(upgrade, reason);
+    if (upgrade === null) return false;
+    const was = cancelling;
+    cancelling = true;
+    try {
+      return endUpgrade(upgrade, reason);
+    } finally {
+      cancelling = was;
+    }
   }
 
   // One request of a pass: the same transport as `request`, with none of its state.
@@ -464,8 +476,8 @@ export function createBankFront({
       if (res.outcome !== 'status') {
         endUpgrade(pass, res.outcome);
       } else if (res.status === 410 || res.status === 404) {
-        endUpgrade(pass, res.status === 410 ? 'stopped' : 'session-lost');
-        stop();
+        // The front is stopped before `onEnded` hears it.
+        endUpgrade(pass, res.status === 410 ? 'stopped' : 'session-lost', { before: stop });
         if (res.status === 410) onStopped();
         else onSessionLost();
       } else if (res.status === 503 && res.retryAfter > 0) {
@@ -498,13 +510,27 @@ export function createBankFront({
       if (landed === null || pass.ended) return;
       pass.timings.push(landed.timings);
       pass.bytes += landed.bytes.byteLength;
-      if (!pass.onLanded(seg.seq, landed.bytes, { ...landed.timings })) {
+      let stored;
+      try {
+        stored = pass.onLanded(seg.seq, landed.bytes, { ...landed.timings });
+      } catch (error) {
+        endUpgrade(pass, 'error', { error });
+        return;
+      }
+      if (!stored) {
         endUpgrade(pass, 'not-stored');
         return;
       }
       if (pass.ended) return; // onLanded cancelled it
       if (i === pass.segments.length - 1) break;
-      if (!pass.shouldContinue(upgradeFigures(pass))) {
+      let go;
+      try {
+        go = pass.shouldContinue(upgradeFigures(pass));
+      } catch (error) {
+        endUpgrade(pass, 'error', { error });
+        return;
+      }
+      if (!go) {
         endUpgrade(pass, 'gate');
         return;
       }
@@ -514,7 +540,16 @@ export function createBankFront({
   }
 
   function startUpgrade({ segments, onLanded, shouldContinue, onEnded }) {
-    if (upgrade !== null || !armed || stopped || finishing || busy || paused || retryTimer !== null)
+    if (
+      upgrade !== null ||
+      cancelling ||
+      !armed ||
+      stopped ||
+      finishing ||
+      busy ||
+      paused ||
+      retryTimer !== null
+    )
       return false;
     if (segments.length === 0) return false;
     const pass = {
