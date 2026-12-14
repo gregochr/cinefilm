@@ -13,6 +13,8 @@
 //   growth     net film seconds gained per second at the fetched rung (gained less the second played, so negative
 //              on a poor link and 0 when it just keeps up), or null when the link window is unusable
 //   stretches  the merged stretches ahead, in seconds from now
+// With the short-buffer option on (short-buffer-plan.md) the step also carries, optional and kept only when sent:
+//   hlsDepthS   hls.js's forward depth in force (its `maxMaxBufferLength`), in seconds
 // Each stretch's absolute time is atMs / 1000 + startS.
 //
 // Under the gear (gearing-plan.md, decision 12) the step also carries, each optional and kept only when sent:
@@ -70,6 +72,10 @@ export function parseStep(value) {
   if (value.ceilingId !== undefined) {
     if (value.ceilingId !== null && typeof value.ceilingId !== 'string') return null;
     gear.ceilingId = value.ceilingId;
+  }
+  if (value.hlsDepthS !== undefined) {
+    if (!finite(value.hlsDepthS)) return null;
+    gear.hlsDepthS = value.hlsDepthS;
   }
   if (value.safety !== undefined) {
     if (typeof value.safety !== 'boolean') return null;

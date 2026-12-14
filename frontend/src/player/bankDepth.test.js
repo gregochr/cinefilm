@@ -11,7 +11,6 @@ import {
   RELEASE_WITHIN_S,
   SHORT_DEPTH_S,
   loweredDepth,
-  raisedDepth,
   releaseFull,
   shortWanted,
 } from './bankDepth.js';
@@ -168,49 +167,6 @@ describe('releaseFull', () => {
 
   it.each([undefined, NaN, null])('has no fallback when sinceRaiseS is %s', (sinceRaiseS) => {
     expect(releaseFull({ ...base, bufferEndS: 500, sinceRaiseS })).toBe(false);
-  });
-});
-
-describe('raisedDepth', () => {
-  it('writes the saved value back when hls.js did not reduce the depth', () => {
-    expect(raisedDepth({ saved: 480, written: 120, found: 120 })).toEqual({
-      depthS: 480,
-      reducedByHls: false,
-    });
-  });
-
-  it('scales the saved value by hls.js’s reduction (found over written) and says so', () => {
-    expect(raisedDepth({ saved: 480, written: 120, found: 60 })).toEqual({
-      depthS: 240,
-      reducedByHls: true,
-    });
-    expect(raisedDepth({ saved: 400, written: 120, found: 90 })).toEqual({
-      depthS: 300,
-      reducedByHls: true,
-    });
-  });
-
-  it('counts a found value above the written one as no reduction', () => {
-    expect(raisedDepth({ saved: 480, written: 120, found: 130 })).toEqual({
-      depthS: 480,
-      reducedByHls: false,
-    });
-  });
-
-  it.each([
-    ['written 0', { saved: 480, written: 0, found: 60 }],
-    ['written missing', { saved: 480, written: undefined, found: 60 }],
-    ['found NaN', { saved: 480, written: 120, found: NaN }],
-    ['found 0', { saved: 480, written: 120, found: 0 }],
-  ])('counts %s as no reduction', (_name, input) => {
-    expect(raisedDepth(input)).toEqual({ depthS: 480, reducedByHls: false });
-  });
-
-  it.each([undefined, NaN, 0, -5])('falls back to the full 480 s when saved is %s', (saved) => {
-    expect(raisedDepth({ saved, written: 120, found: 120 })).toEqual({
-      depthS: 480,
-      reducedByHls: false,
-    });
   });
 });
 

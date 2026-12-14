@@ -111,3 +111,21 @@ describe('the ceiling’s rung', () => {
     expect(parseStep(step(1, { ceilingId: 4 }))).toBeNull();
   });
 });
+
+describe('the short buffer’s depth', () => {
+  test('is kept when sent', () => {
+    expect(parseStep(step(1, { hlsDepthS: 120 }))).toEqual(step(1, { hlsDepthS: 120 }));
+  });
+
+  test('a step without it is kept without it', () => {
+    expect(parseStep(step(1))).not.toHaveProperty('hlsDepthS');
+  });
+
+  test.each([
+    ['text', '120'],
+    ['NaN', NaN],
+    ['null', null],
+  ])('a depth that is %s makes it no step', (_name, bad) => {
+    expect(parseStep(step(1, { hlsDepthS: bad }))).toBeNull();
+  });
+});
