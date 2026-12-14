@@ -53,7 +53,6 @@ describe('decision 1: when a pass may start', () => {
   const ready = {
     optionOn: true,
     phase: 'on',
-    offDecided: false,
     finishing: false,
     filmAhead: 600,
     need: 600,
@@ -67,10 +66,13 @@ describe('decision 1: when a pass may start', () => {
     expect(mayStartPass(ready)).toBe(true);
   });
 
+  it('starts when the bank has decided it is off and winds down: the extra input is ignored', () => {
+    expect(mayStartPass({ ...ready, offDecided: true })).toBe(true);
+  });
+
   it.each([
     ['the option is off', { optionOn: false }],
     ['the bank is not on', { phase: 'armed' }],
-    ['the bank is on its way off', { offDecided: true }],
     ['the front is finishing', { finishing: true }],
     ['film ahead is just below the need', { filmAhead: 599.9 }],
     ['the bank is at its limit', { atLimit: true }],
@@ -89,7 +91,7 @@ describe('decision 1: when a pass may start', () => {
     },
   );
 
-  it.each(['optionOn', 'phase', 'offDecided', 'finishing', 'atLimit'])(
+  it.each(['optionOn', 'phase', 'finishing', 'atLimit'])(
     'does not start when %s is missing',
     (name) => {
       expect(mayStartPass({ ...ready, [name]: undefined })).toBe(false);
@@ -384,7 +386,6 @@ describe('passCountsAsFailed', () => {
     'admin-stop',
     'session-ended',
     'phase-change',
-    'off-decided',
     'stop',
     'finish',
     'abandon',

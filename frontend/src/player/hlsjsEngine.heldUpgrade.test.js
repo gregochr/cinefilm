@@ -485,11 +485,6 @@ describe('a pass does not start', () => {
   // Each case is `ready`'s options and what is changed after it; one thing differs from the pass that starts.
   it.each([
     ['while the bank is turning off', {}, (env) => feed(env, null)],
-    [
-      'while the curve has decided the bank is off',
-      {},
-      () => chooseCurve.mockReturnValue(NOT_NEEDED),
-    ],
     ['with less film ahead than the need', { answer: { ...NEEDED, frontNeed: 2000 } }],
     [
       'when the curve may still ask for more film than the memory can hold',
@@ -1155,17 +1150,6 @@ describe('a pass gives way to playback at once', () => {
     expect(env.front().upgradeActive()).toBe(false);
   });
 
-  it('cancels when the curve decides the bank is off', async () => {
-    const { env, probe } = await running();
-    const cancel = cancelSpy(env);
-    chooseCurve.mockReturnValue(NOT_NEEDED);
-
-    await advanceTo(Date.now() + seconds(60));
-
-    expect(cancel.mock.calls[0]).toEqual(['off-decided']);
-    expect(probe.aborted).toBe(true);
-  });
-
   it('cancels nothing when the option is off, and nothing is running to cancel', async () => {
     const env = world();
     await ready(env);
@@ -1357,5 +1341,118 @@ describe('a pass is not overtaken by its own guard', () => {
     ]);
     expect(env.store().rungOf(44)).toBe('480p');
     expect(env.handlers.onHeldUpgraded.mock.calls[0]).toEqual([4000]);
+  });
+});
+
+describe('a pass while the bank winds down towards its release', () => {
+  // Needs the bank for the first stretch, then none: after QUIET_STEPS the bank is off by the curve's rule and its
+  // requests are 'releasing' (the front is told need 0), yet the held film is still answered until the release.
+  const windingDown = async (heldUpgrade) => {
+    const env = world({ heldUpgrade });
+    const T = await ready(env);
+    vi.spyOn(env.front(), 'update');
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+    return { env, T, calls: env.server.calls.length };
+  };
+  // hls.js asks for segment `sn` at 480p, as the decider sees it.
+  const request = (env, sn) => {
+    const frag = { sn, level: 2, start: sn * 4, duration: 4, end: sn * 4 + 4, type: 'main' };
+    env.hls.fragLoading(frag);
+    const loader = new env.hls.config.fLoader(env.hls.config);
+    frag.stats = loader.stats;
+    loader.load(
+      {
+        url: segUrl('480p', sn),
+        type: 'media-fragment',
+        frag,
+        responseType: 'arraybuffer',
+        resetIV: false,
+      },
+      {},
+      { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn(), onAbort: vi.fn() },
+    );
+  };
+  const releaseLevelWrites = (env) =>
+    env.hls.writes.filter((w) => w.kind === 'level' && w.value === -1).length;
+  // The buffered end reaches the end of the held run (segment 199 ends at 800 s): the next request releases.
+  const nearTheEnd = (env) => {
+    env.state.ranges = [[0, 762]];
+  };
+
+  it('starts a pass once the bank is off by the curve, and lands the upgraded film', async () => {
+    const { env, T, calls } = await windingDown(true);
+
+    await advanceTo(T + seconds(131));
+
+    expect(env.front().update.mock.lastCall[0].need).toBe(0); // 'releasing': the front is asked for nothing
+    expect(env.server.calls).toHaveLength(calls + 1);
+    expect(env.server.calls[calls].url).toBe(segUrl('480p', 39));
+    expect(env.handlers.onHeldUpgradeStarted).toHaveBeenCalledTimes(1);
+    await answerSegment(env.server.calls[calls], 777);
+    for (const [i, seq] of [40, 41, 42, 43].entries()) {
+      await answerSegment(env.server.calls[calls + 1 + i], 1000 + seq, 200);
+    }
+    expect([40, 41, 42, 43].map((s) => env.store().rungOf(s))).toEqual(Array(4).fill('480p'));
+    expect(env.handlers.onHeldUpgraded.mock.calls).toEqual([[4000], [4000], [4000], [4000]]);
+    expect(made.fronts).toHaveLength(1); // nothing released: it only winds down
+  });
+
+  it('is cancelled by the release before the bank is released, and nothing lands after', async () => {
+    const { env, T, calls } = await windingDown(true);
+    await advanceTo(T + seconds(131));
+    await answerSegment(env.server.calls[calls], 777); // the start cut (segment 39) lands aside
+    const inFlight = env.server.calls[calls + 1]; // segment 40, a real swap, now in flight
+    expect(inFlight.url).toBe(segUrl('480p', 40));
+    const old = env.front();
+    expect(old.upgradeActive()).toBe(true);
+    const activeAtRelease = [];
+    const push = env.hls.writes.push.bind(env.hls.writes);
+    vi.spyOn(env.hls.writes, 'push').mockImplementation((w) => {
+      if (w.kind === 'level' && w.value === -1) activeAtRelease.push(old.upgradeActive());
+      return push(w);
+    });
+    const replaceHeld = vi.spyOn(env.store(), 'replaceHeld');
+    nearTheEnd(env);
+
+    request(env, 190);
+
+    expect(activeAtRelease).toEqual([false]);
+    expect(inFlight.aborted).toBe(true);
+    expect(old.upgradeActive()).toBe(false);
+    expect(made.fronts).toHaveLength(2);
+    // The bytes arrive after the release: they must land nowhere. An aborted call has no reader left to end.
+    inFlight.respond(new Uint8Array(1040).fill(5));
+    await vi.advanceTimersByTimeAsync(200);
+    inFlight.end?.();
+    await flush();
+    await advanceTo(Date.now() + seconds(300));
+    expect(replaceHeld).not.toHaveBeenCalled();
+    expect(env.handlers.onHeldUpgraded).not.toHaveBeenCalled();
+    expect(env.store().rungOf(40)).toBe('240p');
+  });
+
+  it('does not delay the release: the same request releases with and without the pass', async () => {
+    const released = async (heldUpgrade) => {
+      const { env, T } = await windingDown(heldUpgrade);
+      await advanceTo(T + seconds(131));
+      nearTheEnd(env);
+      request(env, 190);
+      return {
+        fronts: made.fronts.length,
+        releases: releaseLevelWrites(env),
+        loadedSn: InnerLoader.last.context.frag.sn,
+      };
+    };
+
+    const without = await released(false);
+    engines.splice(0).forEach((e) => e.destroy());
+    FakeHls.reset();
+    made.fronts.length = 0;
+    made.stores.length = 0;
+    made.links.length = 0;
+    const withPass = await released(true);
+
+    expect(without).toEqual({ fronts: 2, releases: 1, loadedSn: 190 });
+    expect(withPass).toEqual(without);
   });
 });

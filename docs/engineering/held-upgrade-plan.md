@@ -118,8 +118,9 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
 
 1. **When a pass may start.** All of these must hold:
    - the engine option `heldUpgrade` is on (decision 10);
-   - the bank is on and not on its way off: the engine's `phase === 'on' && !offDecided`
-     (hlsjsEngine.js:1690-1696), and the front is not finishing;
+   - the bank is on: the engine's `phase === 'on'`, and the front is not finishing. A bank that has decided to
+     wind down (`offDecided`, need 0 for a few quiet steps) still allows a pass: it is when the link is good, nothing
+     is feared ahead and the most floor film is held (U2a-3, from the first proof replay);
    - the front's ordinary work is done: `filmAhead ≥ need` and not `atLimit` (bankFront.js:151);
    - no request of any kind, the front's or a pass's, has gone to the session for `UPGRADE_IDLE_S` = 130 s: the
      server's idle stop (120 s) plus its 2 s upkeep round and a margin. So the run has stopped, and the pass's first
@@ -128,7 +129,7 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
      without landing a segment, up to 960 s. A landed segment resets it. A pass therefore cannot repeat every 120 s
      on a dead link. A pass that landed nothing but was ended by the viewer or the session's lifecycle leaves the
      wait as it was (`passCountsAsFailed`, U2a-2): a seek, a start or move of the front, an Admin stop, the session
-     ending, a phase change, the bank deciding to turn off, a stop, the front finishing (at turning off and at the
+     ending, a phase change, a stop, the front finishing (at turning off and at the
      release), the gear's abandon, a pause, or the pass running out of film (`done`). Every other end counts as
      failed: a link or server failure (`network`, `timeout`, `status`, `unavailable`, `retry-limit`, the session
      lost or stopped), `gate`, `overtaken`, `not-stored`, a callback that threw (`error`), a stall, reconnect or
@@ -141,7 +142,8 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
 2. **When a pass ends.** The upgrade fetch in flight is cancelled (only its bytes are lost) when:
    - the ordinary path is about to start a request: a playlist is missing, `wants()` or `boundaryNeeded()` is true,
      or a fetch is forced (`fetchNow`, `start`, `movePast`, a seek);
-   - the bank does any of: `stop`, `finish`, `pause`, `abandon`, a phase change, `offDecided`, `closeEpisode`;
+   - the bank does any of: `stop`, `finish` (which every release and `closeEpisode` calls first), `pause`, `abandon`, a
+     phase change;
    - the player does any of: a network change, a reconnect, a stall, an Admin stop;
    - the held run ends, or an upgrade fetch has a network error or a timeout.
 

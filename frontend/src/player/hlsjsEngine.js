@@ -1770,7 +1770,6 @@ export function startHlsJs({
       !mayStartPass({
         optionOn: heldUpgrade,
         phase,
-        offDecided,
         finishing: false, // a finishing front refuses `startUpgrade` itself; `phase` is 'on' only before `finish`
         filmAhead,
         need,
@@ -2013,8 +2012,9 @@ export function startHlsJs({
       } else if (!offDecided && quietSteps >= QUIET_STEPS) {
         // Off: need 0 shrinks the held run towards hls.js's buffered end, and the first request once it ends near
         // that releases (the decider).
+        // A running pass carries on: the held film is still answered until the release, which cancels it (the front's
+        // `finish`, in `promptRelease` and `closeEpisode`, before the bank is released or the store cleared).
         offDecided = true;
-        givePassWay('off-decided');
         episode.requests.setMode('releasing');
       }
       // The rung first: an update that raises the need can start a fetch at once, and it must lock the new rung.
