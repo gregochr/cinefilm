@@ -126,10 +126,14 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
      request restarts it (a running run would answer 503 instead, above);
    - no failed pass in the last `UPGRADE_BACKOFF_S`. This starts at 120 s and doubles after each pass that ends
      without landing a segment, up to 960 s. A landed segment resets it. A pass therefore cannot repeat every 120 s
-     on a dead link. A pass that the viewer or the session ended leaves the wait as it was, whatever it landed: a
-     seek, a start, a move, a pause, an admin stop, the session ended, the end of the film, the bank changing phase
-     or deciding to turn off (`passCountsAsFailed`, U2a-2). A stall, a reconnect, a network change, a fatal fetch
-     error, an end the pass could not land (`overtaken`), the gate and the link failures count as failed.
+     on a dead link. A pass that landed nothing but was ended by the viewer or the session's lifecycle leaves the
+     wait as it was (`passCountsAsFailed`, U2a-2): a seek, a start or move of the front, an Admin stop, the session
+     ending, a phase change, the bank deciding to turn off, a stop, the front finishing (at turning off and at the
+     release), the gear's abandon, a pause, or the pass running out of film (`done`). Every other end counts as
+     failed: a link or server failure (`network`, `timeout`, `status`, `unavailable`, `retry-limit`, the session
+     lost or stopped), `gate`, `overtaken`, `not-stored`, a callback that threw (`error`), a stall, reconnect or
+     network change (the pass shares the link, so it may have caused them), and the ordinary path wanting the link
+     back (`fetch`, `boundary`, `forced`, `playlist`).
 
    In practice the front is idle that long only inside a begun stretch, whose need falls at 1 s per second
    (`memberNeed`, bufferCurve.js:31). Outside one, `rs` holds the need steady and the front tops up every segment.

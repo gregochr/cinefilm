@@ -3,9 +3,10 @@
 Owner request: "never play back 352p unless absolutely necessary". This is the owner's option 3: while the bank is on,
 keep hls.js's own forward buffer short, and raise it back to its full depth before the bank lets go.
 
-Code references are to `main` at c9e1abc8, and to the held upgrade's engine wiring on `feat/held-upgrade-u2a1` (PR
-495, open). hls.js references are to `frontend/node_modules/hls.js/src` at 1.7.4. This plan depends on the held
-upgrade (U2a-1 and U2a-2): without passes there is no upgraded film to bring forward.
+Code line references are to `main` at c9e1abc8, before the held upgrade's engine wiring (PR 495, since merged)
+moved most of hlsjsEngine.js by 80 to 260 lines: S2's builder finds each place by the name given beside it. hls.js
+references are to `frontend/node_modules/hls.js/src` at 1.7.4. This plan depends on the held upgrade (U2a-1 merged,
+U2a-2 in review): without passes there is no upgraded film to bring forward.
 
 ## Why
 
@@ -37,12 +38,12 @@ upgrade (U2a-1 and U2a-2): without passes there is no upgraded film to bring for
 
 1. **The switch.** A new engine option, `shortBuffer`, default false, beside `heldUpgrade` and `levelRule`. It is
    ignored under the gear (parked; it plans with a depth of 480, gear.js:41, 671-680) and with the rung pinned (no
-   bank, hlsjsEngine.js:362). The proof runs on a branch that sets it on and is never merged; a one-line flip PR
+   bank: `auto` false, hlsjsEngine.js:361, 544). The proof runs on a branch that sets it on and is never merged; a one-line flip PR
    follows once the bars pass.
 2. **The short depth: `SHORT_DEPTH_S` = 120 s** (`MIN_BUFFER_AHEAD_S`).
    - With the guard, film from about 240 s ahead can be upgraded, against about 600 s today.
    - The bank answers held film from memory in a microtask (bankLoader.js:279, 294). hls.js waits on it only at a
-     rung cut (a `bank-rung` 503 retried after 1 s, hlsjsEngine.js:95, bankRequests.js:126-133) or for film the bank
+     rung cut (a `bank-rung` 503 retried after 1 s, hlsjsEngine.js:95, bankRequests.js:43-44 and 153) or for film the bank
      does not hold, which decision 3 rules out within reach.
    - 180 s is the fallback if the pane check or the rig shows a stall. Below 120 s is not proposed.
 3. **When the buffer is short.** All of these, checked on every 1 s `bankStep` (hlsjsEngine.js:1644-1708):
