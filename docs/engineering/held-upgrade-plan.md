@@ -189,17 +189,23 @@ No server change. U1a's builder pins this in a backend test:
    - **The stopwatch:** `resetWatch` when a pass ends, so the next ordinary entry's `w` holds no upgrade time.
 6. **The store, and rung boundaries.** When hls.js changes level it asks again for the segment before the cut, at the
    new level (segmentBank.js:77-82, bankRequests.js:46-54, 293-311). Today `putBoundary` keeps one copy per seq and
-   replaces it (segmentBank.js:72-79), and `putSegment` drops the seq's boundary copy (segmentBank.js:55). So the
+   replaces it (segmentBank.js:83-90), and `putSegment` drops the seq's boundary copy (segmentBank.js:62-63). A re-ask
+   of seq n is answered from a boundary copy only when that copy is at `rungOf(n + 1)` (bankRequests.js:297-311);
+   otherwise it is fetched at play time. So the
    store gets one new method, `replaceHeld(seq, copy, { startCut })`, which swaps atomically:
-   - **The start cut.** When the pass's first segment s follows a segment held at the old rung, the probe fetches
-     s − 1 at the target rung. Its bytes are held aside in the pass, not stored. They are committed as s − 1's
+   - **The start cut.** When s − 1 is held at any rung other than the target (hls.js re-asks s − 1 at s's new rung
+     whatever s − 1 is held at), the probe fetches s − 1 at the target rung. Its bytes are held aside in the pass, not stored. They are committed as s − 1's
      boundary copy only in the same step as s's swap (`startCut`). Any boundary copy s − 1 already had is left
      alone until then. If s never lands, the probe is discarded and nothing in the store changed. A pass that
      follows an upgraded patch needs no start cut.
-   - **The end cut.** On each swap of a seq e:
-     - if e already has a boundary copy, it is kept: it exists only because e + 1 is held at another rung, so it is
-       already the copy hls.js will ask for;
-     - otherwise e's old copy becomes its boundary copy, which is right because e and e + 1 then share the old rung.
+   - **The end cut.** On each swap of a seq e, e's boundary copy must end up at `rungOf(e + 1)`, or absent:
+     - if e's old rung equals `rungOf(e + 1)`, e's old copy becomes its boundary copy;
+     - otherwise, if e has a boundary copy at `rungOf(e + 1)`, it is kept;
+     - otherwise e is left with no boundary copy. When e + 1 is held at another rung that no copy covers (the front
+       dropped it, bankFront.js:555-559), the pass first fetches e at `rungOf(e + 1)` as e's boundary copy, held aside
+       and committed with e's swap. If that is not possible, the pass ends before e, without swapping it;
+     - when e + 1 is at the target rung (the pass met a 480p patch), e keeps no boundary copy at all: none is asked
+       for, and dead bytes would count against the limit.
 
      The swap drops the boundary copy of e − 1 only when e − 1 was itself landed by this pass. So the end cut is
      answered wherever the pass stops, including at a rung change inside the held film (a 352p run followed by
