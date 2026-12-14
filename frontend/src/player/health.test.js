@@ -1730,7 +1730,7 @@ describe('the held-film upgrade counters', () => {
     },
   );
 
-  it('rounds each call on its own, and a total built from calls under the cap is capped exactly', () => {
+  it('rounds each call on its own', () => {
     const m = make();
     m.h.heldUpgraded(0.4);
     m.h.heldUpgraded(0.4);
@@ -1740,6 +1740,9 @@ describe('the held-film upgrade counters', () => {
     k.h.heldUpgraded(0.5);
     k.h.heldUpgraded(0.5);
     expect(k.report().heldUpgradedMs).toBe(2);
+  });
+
+  it('caps a total built from calls that are each under the cap', () => {
     const n = make();
     n.h.heldUpgraded(1_500_000_000);
     n.h.heldUpgraded(1_500_000_000);
