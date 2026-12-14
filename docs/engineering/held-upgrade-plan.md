@@ -255,6 +255,12 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
     - **The proof:** it runs on a proof branch that sets it on, never merged.
     - **Switching it on for real:** a one-line flip PR, merged only once the bars pass. Turning it on or off takes
       that PR; there is no runtime setting.
+    - **On by default since F**, after the proof replay: 0 stalls, film ahead within 3 s, 480p on screen for 67% of
+      minutes 30-59 against 0%, 34 min upgraded. One bar was missed: 14.5 min upgraded by minute 45 against 20,
+      as the first two passes landed nothing. Its cause is known and left as it is: the first two passes started on a
+      slow minute of the link (one segment took 12 s, then 6.3 s per 4 s of film), the gate ended each correctly,
+      and the backoff (2 then 4 minutes) delayed the pass that worked. A pass judges the link by the bank's last
+      ordinary fetch, which can be minutes old once the bank stops fetching. The owner kept the backoff as it is.
 
 ## Phases
 

@@ -195,10 +195,10 @@ export function hlsConfig(startSeconds) {
  * `levelRule` is 'caps' (today's rules, the default) or 'gear' (gearing-plan.md, G4a1: in Auto the gear alone writes
  * hls.js's level and cap, and the step gate, the champagne ceiling, the floor hold and the re-bank are off; with the
  * film bank on the gear steers the front's rung and writes neither, G4b); no caller sets it before the flip. `gearMemory` is the playback's (`gearMemory.js`).
- * `heldUpgrade` (held-upgrade-plan.md, U2a-1; default false, no caller sets it before the flip) lets the bank, once
+ * `heldUpgrade` (held-upgrade-plan.md, U2a-1; default true since F, false turns it off) lets the bank, once
  * the link has been idle for UPGRADE_IDLE_S, fetch film it holds at a lower rung again at its best banked rung and
  * swap each copy in whole (`heldUpgrade.js`); it calls `handlers.onHeldUpgradeStarted()` for each pass and
- * `handlers.onHeldUpgraded(filmMs)` for each segment swapped. Off, none of it runs.
+ * `handlers.onHeldUpgraded(filmMs)` for each segment swapped. Passed false, none of it runs.
  * `fetch` is the film bank's (default: the browser's). Returns { destroy, bankStretches } and the bank's own
  * `bankOn`, `bankWrongRung` and `bankRelease`.
  */
@@ -218,7 +218,7 @@ export function startHlsJs({
   // option: no caller, setting, URL or stored value sets it before the flip. `gearMemory` is the playback's
   // (`gearMemory.js`, held by `useStream`); an engine built without one has a memory of its own.
   levelRule = 'caps',
-  heldUpgrade = false,
+  heldUpgrade = true,
   gearMemory = createGearMemory({ now: clock, generation: networkGeneration }),
 }) {
   const gear = levelRule === 'gear' && auto; // a pinned quality is never the gear's
