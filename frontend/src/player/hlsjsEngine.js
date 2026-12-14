@@ -28,6 +28,7 @@ import { createAttemptLoader } from './attemptLoader.js';
 import { FRONT_MAX_HEIGHT, createBankFront, parsePlaylist } from './bankFront.js';
 import { createBankLoaders } from './bankLoader.js';
 import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
+import { shortWanted, loweredDepth, raisedDepth, releaseFull } from './bankDepth.js';
 import { bankedAhead } from './buffered.js';
 import { chooseCurve, growth, limitFall, mergeStretches, rungSafe } from './bufferCurve.js';
 import { champagneBase, champagneCeiling } from './champagne.js';
@@ -199,6 +200,10 @@ export function hlsConfig(startSeconds) {
  * the link has been idle for UPGRADE_IDLE_S, fetch film it holds at a lower rung again at its best banked rung and
  * swap each copy in whole (`heldUpgrade.js`); it calls `handlers.onHeldUpgradeStarted()` for each pass and
  * `handlers.onHeldUpgraded(filmMs)` for each segment swapped. Passed false, none of it runs.
+ * `shortBuffer` (short-buffer-plan.md, S2; default false) keeps hls.js's own forward buffer short (`bankDepth.js`)
+ * while the bank holds the film ahead, and raises it before the bank lets go. It is ignored under the gear and with
+ * the rung pinned. It calls `handlers.onShortBufferPlayed(ms)`, `handlers.onReleaseAhead(s)` and
+ * `handlers.onDepthReducedByHls()` for the record.
  * `fetch` is the film bank's (default: the browser's). Returns { destroy, bankStretches } and the bank's own
  * `bankOn`, `bankWrongRung` and `bankRelease`.
  */
@@ -219,6 +224,7 @@ export function startHlsJs({
   // (`gearMemory.js`, held by `useStream`); an engine built without one has a memory of its own.
   levelRule = 'caps',
   heldUpgrade = true,
+  shortBuffer = false,
   gearMemory = createGearMemory({ now: clock, generation: networkGeneration }),
 }) {
   const gear = levelRule === 'gear' && auto; // a pinned quality is never the gear's
@@ -510,6 +516,84 @@ export function startHlsJs({
     if (floor === floorSet) return;
     floorSet = floor;
     hls.config.minAutoBitrate = floor;
+  };
+
+  // The short buffer (short-buffer-plan.md, decisions 3 to 5). `writeDepth` is the one writer of hls.js's
+  // `maxMaxBufferLength` (`maxBufferLength` is never touched, nothing is flushed). The invariant: the depth is the saved
+  // full value whenever `bank` is null, so every way the bank lets go raises first.
+  const shortOption = shortBuffer === true && auto && !gear;
+  let shortOn = false; // the depth is lowered
+  let depthSaved = null; // the value found at the lowering
+  let depthWritten = null; // the value written at the lowering
+  let raisedAt = null; // when the raise now in force was made (clock ms); null until one, cleared by any lowering
+  let loweredThisEpisode = false; // the depth was lowered since this episode began
+  let shortCountAt = null; // when the playback with the depth lowered was last counted (clock ms)
+  const countShort = () => {
+    const at = clock();
+    if (shortCountAt !== null && !video.paused) handlers.onShortBufferPlayed?.(at - shortCountAt);
+    shortCountAt = shortOn ? at : null;
+  };
+  const writeDepth = (short) => {
+    countShort();
+    if (short === shortOn) return;
+    const found = hls.config.maxMaxBufferLength;
+    if (short) {
+      depthSaved = found;
+      depthWritten = loweredDepth(found);
+      hls.config.maxMaxBufferLength = depthWritten;
+      raisedAt = null;
+      loweredThisEpisode = true;
+      shortCountAt = clock();
+    } else {
+      const { depthS, reducedByHls } = raisedDepth({
+        saved: depthSaved,
+        written: depthWritten,
+        found,
+      });
+      hls.config.maxMaxBufferLength = depthS;
+      if (reducedByHls) handlers.onDepthReducedByHls?.();
+      raisedAt = clock();
+      shortCountAt = null;
+    }
+    shortOn = short;
+  };
+  // The bank is on and hls.js's depth should be short, by `shortWanted`, on this tick.
+  const depthStep = () => {
+    const t = video.currentTime;
+    writeDepth(
+      shortWanted({
+        optionOn: shortOption,
+        gear,
+        pinned: !auto,
+        phase,
+        offDecided,
+        heldAheadS: store.filmAheadHeld(t),
+        cutsAnswered: store.cutsAnswered(bufferEnd(t, pending), t + MAX_BUFFER_AHEAD_S),
+        filmLeftS: filmDurationS() - t,
+        wasShort: shortOn,
+      }),
+    );
+  };
+  // The least film hls.js had ahead at a release, for the record (option on, bank on).
+  const noteReleaseAhead = () => {
+    if (!shortOption || bank === null) return;
+    const t = video.currentTime;
+    handlers.onReleaseAhead?.(bufferEnd(t, pending) - t);
+  };
+  // Today's release condition and, once the depth was lowered in this episode, that hls.js is full again.
+  const releaseIsReady = () => {
+    if (!heldRunEndsNearBuffer()) return false;
+    if (!shortOption || !loweredThisEpisode) return true;
+    writeDepth(false); // never release with the depth lowered
+    const t = video.currentTime;
+    return releaseFull({
+      raised: !shortOn,
+      heldEndS: t + store.filmAheadHeld(t),
+      bufferEndS: bufferEnd(t, pending),
+      t,
+      depthS: hls.config.maxMaxBufferLength,
+      sinceRaiseS: raisedAt === null ? null : (clock() - raisedAt) / 1000,
+    });
   };
 
   // Ends a re-bank: the floor comes off. Two ways, by whether the link is to blame (dip-plan.md, Phase 3).
@@ -1329,6 +1413,8 @@ export function startHlsJs({
   const closeEpisode = () => {
     const done = episode;
     const level = fetchedBankLevel();
+    writeDepth(false); // before the bank lets go
+    loweredThisEpisode = false;
     episode = null;
     phase = 'idle';
     // Stryker disable next-line BooleanLiteral: read only in the on phase, which turnOn enters after setting it false
@@ -1413,10 +1499,11 @@ export function startHlsJs({
       rungOfLevel: bankRungOfLevel,
       wrongRung: (level) => engine.bankWrongRung(level),
       onRelease: () => {
+        noteReleaseAhead();
         releasing = true; // the pass that follows is the release, not a bypass
         closeEpisode();
       }, // before the inner loader's `load`: the decider calls it first
-      releaseReady: () => heldRunEndsNearBuffer(),
+      releaseReady: releaseIsReady,
       onPromptRelease: () => promptRelease(rungs),
       firstByteMs: policy.maxTimeToFirstByteMs,
       loadMs: policy.maxLoadTimeMs,
@@ -1440,6 +1527,9 @@ export function startHlsJs({
   const promptRelease = (rungs) => {
     const old = episode;
     const level = fetchedBankLevel();
+    noteReleaseAhead();
+    writeDepth(false); // before the bank lets go
+    loweredThisEpisode = false;
     releasing = true; // the pass that follows is the release, not a bypass
     pendingSeek = false;
     // Stryker disable next-line BooleanLiteral: read only in the on phase, which turnOn enters after setting it false
@@ -1578,6 +1668,7 @@ export function startHlsJs({
       ceilingId: hls.levels[curveCeiling] ? rungOfLevelIndex(curveCeiling) : null,
       rung: shownLevel ?? fetched ?? 0,
       bankState: BANK_STATE_OF[phase],
+      ...(shortOption && { hlsDepthS: hls.config.maxMaxBufferLength }),
       growth: link === null ? null : growth(link, { rate: hls.levels[fetched].bitrate / 1000 }),
       stretches: mergeStretches(stretchList ?? []).map(({ start, end }) => ({
         startS: start,
@@ -2002,6 +2093,7 @@ export function startHlsJs({
         episode.requests.setMode('turningOff');
         // Stryker disable next-line BooleanLiteral: read only in the on phase, which a turning-off episode never returns to: it closes at the release
         offDecided = false;
+        writeDepth(false); // before the bank can let go
         phase = 'turningOff';
         return;
       }
@@ -2017,6 +2109,7 @@ export function startHlsJs({
         offDecided = true;
         episode.requests.setMode('releasing');
       }
+      depthStep(); // after the decisions above: an offDecided tick raises the depth
       // The rung first: an update that raises the need can start a fetch at once, and it must lock the new rung.
       if (!offDecided) steerFront();
       // A settled seek restarts the front and pumps at once: after the steer, so it fetches at the new rung.
@@ -2040,6 +2133,7 @@ export function startHlsJs({
       else pendingSeek = true;
       return;
     }
+    if (verdict !== 'inside') writeDepth(false); // film not held: hls.js asks the server for it
     episode.requests.endGap();
     if (verdict !== 'beyond') return;
     if (phase === 'armed') {
@@ -2117,6 +2211,7 @@ export function startHlsJs({
         throw new Error(`bankRelease needs the level the bank last fetched, got ${fetchedLevel}`);
       }
       if (destroyed || !bank) return;
+      writeDepth(false); // the backstop: whatever way the bank lets go, the depth is full first
       bank = null;
       pending = null;
       if (gear) {
@@ -2130,6 +2225,7 @@ export function startHlsJs({
       cap(gate.start(fetchedLevel));
     },
     destroy() {
+      writeDepth(false);
       destroyed = true;
       bank = null;
       clearTimeout(timer);

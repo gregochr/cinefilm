@@ -33,6 +33,9 @@ const makeHealth = () => ({
   marksForgotten: vi.fn(),
   heldUpgradeStarted: vi.fn(),
   heldUpgraded: vi.fn(),
+  shortBufferPlayed: vi.fn(),
+  releaseAhead: vi.fn(),
+  depthReducedByHls: vi.fn(),
   lookaheadHeld: vi.fn(),
   bankRungChanged: vi.fn(),
   bankBypassed: vi.fn(),
@@ -467,6 +470,18 @@ describe('what the running engine reports', () => {
 
     expect(hook.health.heldUpgradeStarted).toHaveBeenCalledTimes(1);
     expect(hook.health.heldUpgraded).toHaveBeenCalledWith(4000);
+  });
+
+  it('passes on the short buffer’s figures the engine made', async () => {
+    const { hook } = await running();
+
+    handlersOf().onShortBufferPlayed(3000);
+    handlersOf().onReleaseAhead(195);
+    handlersOf().onDepthReducedByHls();
+
+    expect(hook.health.shortBufferPlayed).toHaveBeenCalledWith(3000);
+    expect(hook.health.releaseAhead).toHaveBeenCalledWith(195);
+    expect(hook.health.depthReducedByHls).toHaveBeenCalledTimes(1);
   });
 
   it('passes on what the look-ahead and the bank did', async () => {
