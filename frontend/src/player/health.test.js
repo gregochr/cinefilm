@@ -1730,6 +1730,18 @@ describe('the held-film upgrade counters', () => {
     },
   );
 
+  it('rounds each call on its own, and a total built from calls under the cap is capped exactly', () => {
+    const m = make();
+    m.h.heldUpgraded(0.4);
+    expect(m.report().heldUpgradedMs).toBe(0);
+    m.h.heldUpgraded(0.6);
+    expect(m.report().heldUpgradedMs).toBe(1);
+    const n = make();
+    n.h.heldUpgraded(1_500_000_000);
+    n.h.heldUpgraded(1_500_000_000);
+    expect(n.report().heldUpgradedMs).toBe(2000000000);
+  });
+
   it('keeps the counts whole numbers within the cap', () => {
     const m = make();
     m.h.heldUpgraded(3_000_000_000);
