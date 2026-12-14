@@ -218,7 +218,7 @@ export function startHlsJs({
   // option: no caller, setting, URL or stored value sets it before the flip. `gearMemory` is the playback's
   // (`gearMemory.js`, held by `useStream`); an engine built without one has a memory of its own.
   levelRule = 'caps',
-  heldUpgrade = false,
+  heldUpgrade = true,
   gearMemory = createGearMemory({ now: clock, generation: networkGeneration }),
 }) {
   const gear = levelRule === 'gear' && auto; // a pinned quality is never the gear's
