@@ -75,6 +75,69 @@ export function createSegmentBank({ limitBytes = BANK_LIMIT_BYTES } = {}) {
       heldBytes += own.byteLength;
     },
     /**
+     * Swaps the held copy of `seq` for a better one (held-upgrade-plan.md, decision 6), atomically, or changes
+     * nothing. `copy`: `{ rung, bytes, timings }`. Options:
+     * - `fromRung`: the rung the pass saw `seq` held at; `notBefore`: the film second `seq` must start at or after
+     *   (hls.js's buffered end plus the guard).
+     * - `startCut`: `{ bytes, timings }`, `seq - 1` at the new rung, held aside by the pass: committed as `seq - 1`'s
+     *   boundary copy in this step. Needed when `seq - 1` is held at another rung and has no boundary copy at it.
+     * - `endCut`: `{ rung, bytes, timings }`, `seq` at `rungOf(seq + 1)`, committed as `seq`'s boundary copy; needed
+     *   only when no held copy of `seq` covers that rung.
+     * `seq`'s boundary copy ends at `rungOf(seq + 1)`, or absent (when `seq + 1` is not held or is at the new rung);
+     * `seq - 1`'s boundary copy ends at the new rung or absent: dropped when `seq - 1` is held at the new rung too,
+     * whoever landed it.
+     * Returns `{ landed: true }` or `{ landed: false, reason }`: 'not-held' (dropped, cleared), 'rung-changed',
+     * 'guard', 'no-end-cut', 'no-start-cut'.
+     */
+    replaceHeld(seq, copy, { fromRung, notBefore, startCut = null, endCut = null } = {}) {
+      const s = segments.get(seq);
+      if (s === undefined) return { landed: false, reason: 'not-held' };
+      if (s.rung !== fromRung || copy.rung === s.rung)
+        return { landed: false, reason: 'rung-changed' };
+      if (!Number.isFinite(notBefore) || s.start < notBefore - EDGE_EPSILON_S)
+        return { landed: false, reason: 'guard' };
+      const nextRung = segments.get(seq + 1)?.rung ?? null;
+      let boundary = null;
+      if (nextRung !== null && nextRung !== copy.rung) {
+        if (s.rung === nextRung)
+          boundary = { rung: s.rung, bytes: s.bytes, size: s.size, timings: s.timings };
+        else if (s.boundary?.rung === nextRung) boundary = s.boundary;
+        else if (endCut?.rung === nextRung) {
+          const own = endCut.bytes.slice(0);
+          boundary = { rung: nextRung, bytes: own, size: own.byteLength, timings: endCut.timings };
+        } else return { landed: false, reason: 'no-end-cut' };
+      }
+      const prev = segments.get(seq - 1);
+      let prevBoundary; // undefined: leave it as it is
+      if (prev !== undefined && prev.rung !== copy.rung) {
+        if (prev.boundary?.rung !== copy.rung) {
+          if (startCut === null) return { landed: false, reason: 'no-start-cut' };
+          const own = startCut.bytes.slice(0);
+          prevBoundary = {
+            rung: copy.rung,
+            bytes: own,
+            size: own.byteLength,
+            timings: startCut.timings,
+          };
+        }
+      } else if (prev !== undefined && prev.boundary !== null) {
+        prevBoundary = null;
+      }
+      if (prevBoundary !== undefined) {
+        heldBytes += (prevBoundary?.size ?? 0) - (prev.boundary?.size ?? 0);
+        prev.boundary = prevBoundary;
+      }
+      const own = copy.bytes.slice(0);
+      heldBytes += own.byteLength + (boundary === s.boundary ? 0 : (boundary?.size ?? 0));
+      heldBytes -= s.size + (boundary === s.boundary ? 0 : (s.boundary?.size ?? 0));
+      s.rung = copy.rung;
+      s.bytes = own;
+      s.size = own.byteLength;
+      s.timings = copy.timings;
+      s.boundary = boundary;
+      return { landed: true };
+    },
+    /**
      * A boundary copy: the held segment `seq` also at a second rung, fetched after the first segment of a new rung
      * because hls.js, on a change of level, asks again for the segment before it at the new level. At most one per
      * segment (a later one replaces it); counted in `heldBytes` and dropped with its segment. Ignored when `seq` is
