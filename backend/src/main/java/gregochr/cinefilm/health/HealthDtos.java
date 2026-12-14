@@ -33,6 +33,8 @@ public final class HealthDtos {
      * of it is dropped, as it is on the report itself.
      * {@code safetyDrops} and {@code forcedSafety} count the gear's safety-net entries and the ones the plan had
      * predicted (gearing-plan.md, decision 8). Both are optional, with the figure rule above.
+     * {@code heldUpgradePasses} and {@code heldUpgradedMs} count the held-film upgrade passes started and the film
+     * milliseconds whose held copy a better one replaced. Both are optional, with the figure rule above.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record HealthReport(Long seq, Long editionId, Long elapsedMs, String environment, String operator,
@@ -54,7 +56,9 @@ public final class HealthDtos {
                                @JsonInclude(JsonInclude.Include.NON_NULL) Long bankRungChanges,
                                @JsonInclude(JsonInclude.Include.NON_NULL) Long bankBypassRequests,
                                @JsonInclude(JsonInclude.Include.NON_NULL) Long safetyDrops,
-                               @JsonInclude(JsonInclude.Include.NON_NULL) Long forcedSafety) {
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long forcedSafety,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long heldUpgradePasses,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long heldUpgradedMs) {
     }
 
     /**

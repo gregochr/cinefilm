@@ -69,7 +69,7 @@ public final class HealthRules {
         refuseUnless(optionalFigures(r.latencyMs(), r.startupMs(), r.kbpsLow(), r.kbpsMedian(), r.kbpsHigh(),
             r.startPositionMs(), r.endPositionMs(), r.rebanksStarted(), r.rebanksDone(), r.rebanksUndone(),
             r.marksForgotten(), r.lookaheadMinutes(), r.bankRungChanges(), r.bankBypassRequests(),
-            r.safetyDrops(), r.forcedSafety()));
+            r.safetyDrops(), r.forcedSafety(), r.heldUpgradePasses(), r.heldUpgradedMs()));
         refuseUnless(stretches(r.lookaheadStretches()));
         refuseUnless(rungMs(r.rungMs()));
         refuseUnless(minutes(r.minutes()));

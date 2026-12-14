@@ -609,6 +609,8 @@ describe('the object it returns', () => {
       api.networkError({ timeout: true });
       api.rebank('started');
       api.marksForgotten(1);
+      api.heldUpgradeStarted();
+      api.heldUpgraded(1000);
       api.lookaheadHeld(true, () => ({ needS: 1, aheadS: 1, rung: '480p' }));
       api.bankRungChanged();
       api.bankBypassed();
@@ -637,6 +639,8 @@ describe('the object it returns', () => {
       'fellBack',
       'fetching',
       'gear',
+      'heldUpgradeStarted',
+      'heldUpgraded',
       'id',
       'lookaheadHeld',
       'marksForgotten',
@@ -893,6 +897,17 @@ describe('when the recorder cannot be made', () => {
     expect(Object.keys(inert.result.current).sort()).toEqual(
       Object.keys(working.result.current).sort(),
     );
+  });
+});
+
+describe('the held-film upgrade counters', () => {
+  it('reach the counter: a pass and the film upgraded are in the report that is sent', async () => {
+    const fetchMock = stubFetch();
+    const { result } = mount();
+    result.current.heldUpgradeStarted();
+    result.current.heldUpgraded(90000);
+    result.current.playing();
+    expect(bodies(fetchMock)[0]).toMatchObject({ heldUpgradePasses: 1, heldUpgradedMs: 90000 });
   });
 });
 
