@@ -107,9 +107,12 @@ held film are long gone on the server.
   ordinary fetch is a restart when the idle spell was shorter than `REBANK_EXPIRY_S` = 540 s (gearRebank.js:33-37).
   The gate charges it.
 
-No server change. U1a's builder pins this in a backend test:
-- a request more than 2 min behind the playhead, at another rung, restarts and answers;
-- the files from that segment on are deleted.
+No server change. U1a's builder pins this in backend tests (SessionManagerTest):
+- a request more than 2 min behind the playhead, to a session whose run has idle-stopped, restarts there and
+  answers; the files from that segment on are deleted, and those below it stay;
+- a run that is still running from before that segment is not restarted, even when the segment's files were
+  deleted: the request waits `WAIT_MAX` and answers 503. Decision 1's idle rule is what keeps a pass from meeting
+  it.
 
 ## Decisions
 
@@ -118,8 +121,9 @@ No server change. U1a's builder pins this in a backend test:
    - the bank is on and not on its way off: the engine's `phase === 'on' && !offDecided`
      (hlsjsEngine.js:1690-1696), and the front is not finishing;
    - the front's ordinary work is done: `filmAhead ≥ need` and not `atLimit` (bankFront.js:151);
-   - the front has made no fetch for `UPGRADE_IDLE_S` = 120 s, the server's idle stop, so the run it would have
-     reused has stopped anyway;
+   - no request of any kind, the front's or a pass's, has gone to the session for `UPGRADE_IDLE_S` = 130 s: the
+     server's idle stop (120 s) plus its 2 s upkeep round and a margin. So the run has stopped, and the pass's first
+     request restarts it (a running run would answer 503 instead, above);
    - no failed pass in the last `UPGRADE_BACKOFF_S`. This starts at 120 s and doubles after each pass that ends
      without landing a segment, up to 960 s. A landed segment resets it. A pass therefore cannot repeat every 120 s
      on a dead link.
@@ -142,16 +146,17 @@ No server change. U1a's builder pins this in a backend test:
 3. **Which film, which rung, and the gate.**
    - **Which film:** the first held segment below the target rung that begins at least `UPGRADE_GUARD_S` = 120 s past
      hls.js's buffered end. From there it runs forward and contiguously, one segment at a time, to the first segment
-     held at or above the target rung, or the end of the held run.
+     held at or above the target rung, or the end of the held run. The run may cross rungs below the target (352p
+     then 360p), so each segment carries its own held rung, and the landing check compares against that.
    - **Which rung:** the best banked rung (480p today), never above it.
-   - **The gate.** A pass goes on only while its expected wall time is at most `1 / UPGRADE_MIN_GROWTH` (1.5) of the
-     film it upgrades. The expected wall time counts:
+   - **The gate.** A pass goes on only while its expected wall time is at most 1.5 times the film it upgrades
+     (`film / UPGRADE_MIN_GROWTH`, with `UPGRADE_MIN_GROWTH` = 2/3). The expected wall time counts:
      - the transfer time per film second (`d`, from bytes and duration);
      - the wait before the first byte per film second (`w`), from the pass's own fetches;
      - one restart at the start, one per L s of film, and one for the front's resume when the idle spell is under
        540 s.
    - **Where its figures come from: the pass's own fetches only.** Never `linkWindow`: its short figure is always
-     stale when a pass starts (`STALE_S` = 120 = `UPGRADE_IDLE_S`), and `measureLong` leaves out film fetched in
+     stale when a pass starts (`STALE_S` = 120 < `UPGRADE_IDLE_S`), and `measureLong` leaves out film fetched in
      stretches.
      - **The opening.** The pass's first fetch is the probe. Before it is timed, the gate decides from `d` at the
        last ordinary fetch's rate, scaled to the target rung's bitrate, and the restart figure of the last pass.
@@ -186,7 +191,9 @@ No server change. U1a's builder pins this in a backend test:
      the entry point either cancels the pass or, for `update`, `pump`, `serverAnswered` and `resume`, leaves it
      running when the ordinary path starts nothing.
    - **A 404 or 410** still goes to `stop`, `onStopped` and `onSessionLost`, as any fetch's does.
-   - **The stopwatch:** `resetWatch` when a pass ends, so the next ordinary entry's `w` holds no upgrade time.
+   - **The stopwatch:** no reset when a pass ends. The pass's time never reaches the front's stopwatch, which counts
+     only ordinary wants and fetches; a reset would erase ordinary waiting time and change what the curve reads. A
+     test pins that the front's figures are the same with and without a pass.
 6. **The store, and rung boundaries.** When hls.js changes level it asks again for the segment before the cut, at the
    new level (segmentBank.js:77-82, bankRequests.js:46-54, 293-311). Today `putBoundary` keeps one copy per seq and
    replaces it (segmentBank.js:83-90), and `putSegment` drops the seq's boundary copy (segmentBank.js:62-63). A re-ask
