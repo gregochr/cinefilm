@@ -207,7 +207,8 @@ No server change. U1a's builder pins this in a backend test:
      - when e + 1 is at the target rung (the pass met a 480p patch), e keeps no boundary copy at all: none is asked
        for, and dead bytes would count against the limit.
 
-     The swap drops the boundary copy of e − 1 only when e − 1 was itself landed by this pass. So the end cut is
+     The same holds one segment back: after any swap of e, e − 1's boundary copy must be at `rungOf(e)` or absent.
+     So the swap of e drops e − 1's boundary copy whenever e − 1 is held at the target rung, whoever landed it. So the end cut is
      answered wherever the pass stops, including at a rung change inside the held film (a 352p run followed by
      360p). U1a tests that mixed-rung stop.
    - **Landing checks, inside `replaceHeld`.** A replacement is stored only if:
