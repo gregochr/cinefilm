@@ -249,7 +249,8 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
 9. **What does not change.** The curve, the map's need, the floor at turn-on, hls.js's buffer depth, the release, the
    champagne ceiling, the floor hold and the re-bank of hls.js's buffer (rebank.js) all stay as they are. Pass
    fetches never reach `linkWindow`, so the curve reads exactly what it reads today.
-10. **The switch.** `heldUpgrade` is an engine option, off by default until F and on since F, beside `levelRule` (hlsjsEngine.js:197).
+10. **The switch.** `heldUpgrade` is an engine option, off by default until F and on since F, beside `levelRule`
+    (hlsjsEngine.js:197).
     - **Where it comes in:** U2a-1, the first phase that can start a pass, so no tag between phases ships passes
       without their cancels.
     - **The proof:** it runs on a proof branch that sets it on, never merged.
