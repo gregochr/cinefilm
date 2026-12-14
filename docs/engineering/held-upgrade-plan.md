@@ -126,7 +126,10 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
      request restarts it (a running run would answer 503 instead, above);
    - no failed pass in the last `UPGRADE_BACKOFF_S`. This starts at 120 s and doubles after each pass that ends
      without landing a segment, up to 960 s. A landed segment resets it. A pass therefore cannot repeat every 120 s
-     on a dead link.
+     on a dead link. A pass that the viewer or the session ended leaves the wait as it was, whatever it landed: a
+     seek, a start, a move, a pause, an admin stop, the session ended, the end of the film, the bank changing phase
+     or deciding to turn off (`passCountsAsFailed`, U2a-2). A stall, a reconnect, a network change, a fatal fetch
+     error, an end the pass could not land (`overtaken`), the gate and the link failures count as failed.
 
    In practice the front is idle that long only inside a begun stretch, whose need falls at 1 s per second
    (`memberNeed`, bufferCurve.js:31). Outside one, `rs` holds the need steady and the front tops up every segment.
@@ -145,7 +148,12 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
    (bankFront.js:399-406), for at most `UPGRADE_RETRY_S` = 60 s of wall time.
 3. **Which film, which rung, and the gate.**
    - **Which film:** the first held segment below the target rung that begins at least `UPGRADE_GUARD_S` = 120 s past
-     hls.js's buffered end. From there it runs forward and contiguously, one segment at a time, to the first segment
+     hls.js's buffered end, plus a lead (`passLeadS`, U2a-2): the swap's guard is checked against the live buffered
+     end, which moves forward a second every second while hls.js tops up, so the first segment must lie far enough
+     past it to cover the restart and up to three fetches before the first swap (start cut, end cut, the segment),
+     at the transfer rate capped at 1.5, plus one segment. Before each further fetch the pass ends `overtaken` if the
+     next segment could no longer land. From there it runs forward and contiguously, one segment at a time, to the
+     first segment
      held at or above the target rung, or the end of the held run. The run may cross rungs below the target (352p
      then 360p), so each segment carries its own held rung, and the landing check compares against that.
    - **Which rung:** the best banked rung (480p today), never above it.
