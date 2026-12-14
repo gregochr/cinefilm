@@ -326,9 +326,9 @@ async function ready(
 const advanceTo = (t) => vi.advanceTimersByTimeAsync(t - Date.now());
 const seconds = (ms) => ms * 1000;
 
-describe('the option is off (the default)', () => {
+describe('the option is off', () => {
   it('makes no upgrade call through a whole quiet bank episode', async () => {
-    const env = world();
+    const env = world({ heldUpgrade: false });
     const T = await ready(env);
     const startUpgrade = vi.spyOn(env.front(), 'startUpgrade');
     const replaceHeld = vi.spyOn(env.store(), 'replaceHeld');
@@ -342,15 +342,18 @@ describe('the option is off (the default)', () => {
     expect(env.handlers.onHeldUpgradeStarted).not.toHaveBeenCalled();
     expect(env.handlers.onHeldUpgraded).not.toHaveBeenCalled();
   });
+});
 
-  it('is off when the option is given as false too', async () => {
-    const env = world({ heldUpgrade: false });
+describe('the option is on by default', () => {
+  it('starts a pass in a quiet bank episode when no option is passed', async () => {
+    const env = world();
     const T = await ready(env);
     const startUpgrade = vi.spyOn(env.front(), 'startUpgrade');
 
-    await advanceTo(T + seconds(600));
+    await advanceTo(T + seconds(131));
 
-    expect(startUpgrade).not.toHaveBeenCalled();
+    expect(startUpgrade).toHaveBeenCalled();
+    expect(env.handlers.onHeldUpgradeStarted).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1151,7 +1154,7 @@ describe('a pass gives way to playback at once', () => {
   });
 
   it('cancels nothing when the option is off, and nothing is running to cancel', async () => {
-    const env = world();
+    const env = world({ heldUpgrade: false });
     await ready(env);
     const cancel = cancelSpy(env);
 
