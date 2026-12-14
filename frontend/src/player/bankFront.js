@@ -11,6 +11,9 @@ export const FIRST_BYTE_MS = 10000;
 export const NETWORK_RETRY_MS = 2000;
 export const RETRY_AFTER_CAP_MS = 5000;
 export const WINDOW_S = 60;
+// A held-film upgrade fetch (held-upgrade-plan.md, decision 2) waits out 503s with Retry-After for at most this long
+// per segment, counted from the segment's first attempt.
+export const UPGRADE_RETRY_S = 60;
 
 const CANCELLED = { outcome: 'cancelled' };
 
@@ -21,6 +24,13 @@ function causeOf(res) {
   if (res.outcome !== 'status') return 'failure';
   if (res.status !== 503) return 'failure';
   return res.retryAfter > 0 ? 'retry-after' : 'pause';
+}
+
+// A throw from a caller's callback that must not unwind the front's own work: reported after it, as an uncaught error.
+function surface(error) {
+  queueMicrotask(() => {
+    throw error;
+  });
 }
 
 function parsePlaylist(text, playlistUrl) {
@@ -65,6 +75,34 @@ function parsePlaylist(text, playlistUrl) {
  * ahead of the playhead and the need F (call it again as the bank drops film, for the limit); `setRung(id)`
  * applies from the next fetch; `serverAnswered()` says a request elsewhere had a successful answer; `window()` is
  * decision 7's measurement; `stop()` ends everything.
+ *
+ * The upgrade path (held-upgrade-plan.md, decisions 2 and 5): the bank fetches film it already holds again, at a
+ * better rung, in spare link time. It is separate from everything above: its own request and state, outside `current`,
+ * `busy`, `flights`, `next`, `lockedRung`, `filmAhead`, `entries`, `answer()`, `window()`, `onAttempt` and
+ * `onThroughput`, so `position()`, `window()`, `inFlight()` and `fetching()` never see it. Its collaborators are
+ * passed in; this file imports no decision from the engine or the store.
+ * - `startUpgrade({ segments, onLanded, shouldContinue, onEnded })` begins a pass and returns true; false (and
+ *   nothing started) when a pass is already active (one at a time: a second is refused, not a replacement), the front
+ *   is not armed, is stopped, finishing or paused (a pause is the front waiting out a problem, not spare link time), or has a fetch in flight or a retry pending (the ordinary path goes
+ *   first). `segments` is `[{ seq, url, probe? }]`, fetched one at a time in that order (a `probe` is a start-cut
+ *   copy: the caller holds it aside). `onLanded(seq, bytes, timings)` hears each segment whole, `timings` being
+ *   `{ start, first, end, attempts, saw503, probe }` (`start` the first attempt's, kept across 503 retries; `first`
+ *   and `end` the successful attempt's), and returns true if the caller stored it (false ends the pass).
+ *   `shouldContinue(figures)` is the gate, run after each landed segment but the last (false ends the pass).
+ *   `figures` is `{ landed, bytes, retried, startedAt, wallMs, timings: [timings] }`. `onEnded(reason, figures)` is
+ *   called exactly once: reason `done`, `not-stored`, `gate`, `network`, `timeout`, `status`, `unavailable` (a plain
+ *   503), `retry-limit` (UPGRADE_RETRY_S spent), `session-lost` (404), `stopped` (410), or the reason given to
+ *   `cancelUpgrade`, or `error` when `onLanded` or `shouldContinue` threw (the error is `onEnded`'s third argument,
+ *   not thrown). Nothing is called after it.
+ * - `cancelUpgrade(reason)` ends the pass, aborting the fetch under way (only its bytes are lost); true if one was
+ *   active. `upgradeActive()` says whether one is.
+ * - Every entry point that starts or changes an ordinary request cancels it first, before doing anything else
+ *   (`fetchSegment` and so `pump`, `forceFetch`/`fetchNow`, `start`, `movePast`; `fetchBoundary`; `stop`; `finish`;
+ *   `pause`; `abandon`). `update`, `pump`, `serverAnswered` and `resume` cancel it only when the ordinary path
+ *   starts a request (a playlist is missing, or `wants()` sends `pump` to a fetch), never merely for being called.
+ *   The pass's time never reaches the front's stopwatch, which counts only the ordinary path (a test pins that
+ *   `window()` is the same with and without a pass). No pass may start from the `onEnded` of a cancel: the entry
+ *   point that cancelled is not done yet. A 404 or 410 stops the front (before `onEnded`) as any fetch's does.
  *
  * Hooks for the requests hls.js waits on (decisions 4 and 8), used by the bank loader:
  * - `pause()` is the pause of a plain 503 (a fatal network error from hls.js): the timer runs from the first
@@ -116,6 +154,7 @@ export function createBankFront({
   let running = false;
   let stopped = false;
   let busy = false;
+  let upgrade = null; // the held-film upgrade pass (`startUpgrade`): its own state, never `current` or `busy`
   let paused = false;
   let current = null;
   let retryTimer = null;
@@ -244,6 +283,24 @@ export function createBankFront({
     resetWatch();
   }
 
+  // A request's timeout: a first-byte limit, then a no-progress one, each restarted by `limit`.
+  function timeouts(controller) {
+    let timer = null;
+    let timedOut = false;
+    const stopTimer = () => {
+      if (timer !== null) clearTimer(timer);
+      timer = null;
+    };
+    const limit = (ms) => {
+      stopTimer();
+      timer = setTimer(() => {
+        timedOut = true;
+        controller.abort();
+      }, ms);
+    };
+    return { stopTimer, limit, timedOut: () => timedOut };
+  }
+
   async function attempt(url, { ctx, controller, limit, notify, trace }) {
     const startedAt = now();
     limit(FIRST_BYTE_MS);
@@ -290,19 +347,7 @@ export function createBankFront({
   async function request(url, seq, boundary) {
     const controller = new AbortController();
     const ctx = { aborted: false, segment: seq !== null, boundary };
-    let timer = null;
-    let timedOut = false;
-    const stopTimer = () => {
-      if (timer !== null) clearTimer(timer);
-      timer = null;
-    };
-    const limit = (ms) => {
-      stopTimer();
-      timer = setTimer(() => {
-        timedOut = true;
-        controller.abort();
-      }, ms);
-    };
+    const { stopTimer, limit, timedOut } = timeouts(controller);
     const notify = (name, ...args) => {
       if (seq === null || ctx.aborted) return;
       if (boundary) emitBoundary(seq, name, ...args);
@@ -339,12 +384,204 @@ export function createBankFront({
     try {
       result = await attempt(url, { ctx, controller, limit, notify, trace });
     } catch {
-      result = { outcome: timedOut ? 'timeout' : 'network', startedAt };
+      result = { outcome: timedOut() ? 'timeout' : 'network', startedAt };
       notify('onError', result.outcome);
     }
     stopTimer();
     finish(causeOf(result));
     return ctx.aborted ? CANCELLED : result;
+  }
+
+  const upgradeFigures = (pass) => ({
+    landed: pass.timings.length,
+    bytes: pass.bytes,
+    retried: pass.timings.filter((t) => t.saw503).length,
+    startedAt: pass.startedAt,
+    wallMs: now() - pass.startedAt,
+    timings: pass.timings.map((t) => ({ ...t })),
+  });
+
+  // Ends the pass, once: the fetch under way is aborted, a retry wait cleared, `before` run, then `onEnded` hears the
+  // reason (and the `error` a callback threw, if any). After it, nothing of the pass is called. The stopwatch is not
+  // touched: the pass's time never reaches it (`syncWatch` counts only the ordinary path's wants and fetches).
+  function endUpgrade(pass, reason, { before, error } = {}) {
+    if (pass.ended) return false;
+    pass.ended = true;
+    if (upgrade === pass) upgrade = null;
+    if (pass.retryTimer !== null) clearTimer(pass.retryTimer);
+    pass.retryTimer = null;
+    pass.ctx?.cancel();
+    pass.wake?.();
+    before?.();
+    try {
+      pass.onEnded(reason, upgradeFigures(pass), error);
+    } catch (thrown) {
+      surface(thrown); // the entry point that cancelled goes on with its own work
+    }
+    return true;
+  }
+
+  // Cancels the pass, if any, first thing in an entry point. While it runs (so while `onEnded` hears it, before the
+  // entry point has done its own work) no pass may start: `cancelling`.
+  let cancelling = false;
+  function cancelUpgrade(reason) {
+    if (upgrade === null) return false;
+    const was = cancelling;
+    cancelling = true;
+    try {
+      return endUpgrade(upgrade, reason);
+    } finally {
+      cancelling = was;
+    }
+  }
+
+  // One request of a pass: the same transport as `request`, with none of its state.
+  async function upgradeRequest(pass, url) {
+    const controller = new AbortController();
+    const { stopTimer, limit, timedOut } = timeouts(controller);
+    const ctx = { aborted: false };
+    ctx.cancel = () => {
+      ctx.aborted = true;
+      stopTimer();
+      controller.abort();
+    };
+    pass.ctx = ctx;
+    let result;
+    try {
+      result = await attempt(url, {
+        ctx,
+        controller,
+        limit,
+        notify: () => {},
+        trace: { firstAt: null, loaded: 0 },
+      });
+    } catch {
+      result = { outcome: timedOut() ? 'timeout' : 'network' };
+    }
+    stopTimer();
+    return ctx.aborted ? CANCELLED : result;
+  }
+
+  // One segment of a pass, with its own stopwatch from the first attempt across 503 retries. Null when the pass has
+  // ended (it has been told why); else the landed segment's timings and bytes.
+  async function upgradeSegment(pass, segment) {
+    const start = now();
+    let attempts = 0;
+    let backoff = 0;
+    let saw503 = false;
+    for (;;) {
+      attempts += 1;
+      const res = await upgradeRequest(pass, segment.url);
+      if (pass.ended) return null;
+      if (res.outcome === 'ok') {
+        const timings = {
+          start,
+          first: res.firstAt,
+          end: res.endAt,
+          attempts,
+          saw503,
+          probe: segment.probe === true,
+        };
+        return { timings, bytes: res.bytes };
+      }
+      if (res.outcome !== 'status') {
+        endUpgrade(pass, res.outcome);
+      } else if (res.status === 410 || res.status === 404) {
+        // The front is stopped before `onEnded` hears it.
+        endUpgrade(pass, res.status === 410 ? 'stopped' : 'session-lost', { before: stop });
+        if (res.status === 410) onStopped();
+        else onSessionLost();
+      } else if (res.status === 503 && res.retryAfter > 0) {
+        saw503 = true;
+        const delay = Math.min(res.retryAfter * 1000 * 2 ** backoff, RETRY_AFTER_CAP_MS);
+        backoff += 1;
+        if (now() - start + delay > UPGRADE_RETRY_S * 1000) {
+          endUpgrade(pass, 'retry-limit');
+        } else {
+          await new Promise((resolve) => {
+            pass.wake = resolve;
+            pass.retryTimer = setTimer(resolve, delay);
+          });
+          pass.wake = null;
+          pass.retryTimer = null;
+          if (pass.ended) return null;
+          continue;
+        }
+      } else {
+        endUpgrade(pass, res.status === 503 ? 'unavailable' : 'status');
+      }
+      return null;
+    }
+  }
+
+  async function runUpgrade(pass) {
+    for (let i = 0; i < pass.segments.length; i += 1) {
+      const seg = pass.segments[i];
+      const landed = await upgradeSegment(pass, seg);
+      if (landed === null || pass.ended) return;
+      pass.timings.push(landed.timings);
+      pass.bytes += landed.bytes.byteLength;
+      let stored;
+      try {
+        stored = pass.onLanded(seg.seq, landed.bytes, { ...landed.timings });
+      } catch (error) {
+        // A callback that ended the pass itself and then threw: nobody else would hear the error.
+        if (!endUpgrade(pass, 'error', { error })) surface(error);
+        return;
+      }
+      if (!stored) {
+        endUpgrade(pass, 'not-stored');
+        return;
+      }
+      if (pass.ended) return; // onLanded cancelled it
+      if (i === pass.segments.length - 1) break;
+      let go;
+      try {
+        go = pass.shouldContinue(upgradeFigures(pass));
+      } catch (error) {
+        // A callback that ended the pass itself and then threw: nobody else would hear the error.
+        if (!endUpgrade(pass, 'error', { error })) surface(error);
+        return;
+      }
+      if (!go) {
+        endUpgrade(pass, 'gate');
+        return;
+      }
+      if (pass.ended) return;
+    }
+    endUpgrade(pass, 'done');
+  }
+
+  function startUpgrade({ segments, onLanded, shouldContinue, onEnded }) {
+    if (
+      upgrade !== null ||
+      cancelling ||
+      !armed ||
+      stopped ||
+      finishing ||
+      busy ||
+      paused ||
+      retryTimer !== null
+    )
+      return false;
+    if (segments.length === 0) return false;
+    const pass = {
+      segments,
+      onLanded,
+      shouldContinue,
+      onEnded,
+      ended: false,
+      ctx: null,
+      retryTimer: null,
+      wake: null,
+      timings: [],
+      bytes: 0,
+      startedAt: now(),
+    };
+    upgrade = pass;
+    // Not awaited: it settles every failure of its fetches as an outcome; a throw would be a caller's callback's.
+    void runUpgrade(pass);
+    return true;
   }
 
   function endPause() {
@@ -361,6 +598,7 @@ export function createBankFront({
   }
 
   function pause() {
+    cancelUpgrade('pause');
     if (paused) return; // the timer runs from the first pause: nothing during it restarts it
     paused = true;
     pauseTimer = setTimer(resume, reconnectMs);
@@ -518,6 +756,7 @@ export function createBankFront({
     }
     const segment = segments.get(next);
     if (segment === undefined) return; // the end of the film: nothing more to fetch
+    cancelUpgrade('fetch'); // a request is about to start: the pass gives way first
     lockedRung = rung;
     const seq = next;
     // Deliberately not awaited: request() settles every failure of the fetch as an outcome, so a rejection here
@@ -571,6 +810,7 @@ export function createBankFront({
       boundaryDue = null;
       return;
     }
+    cancelUpgrade('boundary'); // a request is about to start: the pass gives way first
     void run(
       segment.url,
       seq,
@@ -603,6 +843,7 @@ export function createBankFront({
   }
 
   function forceFetch() {
+    cancelUpgrade('forced');
     if (stopped || finishing || !armed || !running) return;
     if (!eligible.every((r) => bank.getPlaylist(r.id) !== null)) return;
     forced = true; // a retry of this position goes ahead whatever the wants and the pause say
@@ -621,6 +862,7 @@ export function createBankFront({
     if (stopped || finishing || busy || paused || retryTimer !== null || !armed) return;
     const missing = eligible.find((r) => bank.getPlaylist(r.id) === null);
     if (missing !== undefined) {
+      cancelUpgrade('playlist');
       // run() never rejects, as above.
       void run(missing.playlistUrl, null, (res) => {
         endPause(); // a successful answer to any request ends a pause
@@ -636,6 +878,7 @@ export function createBankFront({
   }
 
   function stop() {
+    cancelUpgrade('stop');
     stopped = true;
     boundaryDue = null;
     current?.cancel();
@@ -654,6 +897,7 @@ export function createBankFront({
       pump();
     },
     start({ seq, rung, outOfOrder: offTurn = false }) {
+      cancelUpgrade('start');
       if (stopped || finishing) return;
       // A fetch now for subscribers at this very position carries on, with one new request.
       const keep = forced && seq === next && listeners.get(seq)?.size > 0;
@@ -670,6 +914,7 @@ export function createBankFront({
       pump();
     },
     movePast(seq) {
+      cancelUpgrade('move');
       if (stopped || finishing || seq < next) return;
       resetPosition();
       const dropped = detachSubscribers((q) => q <= seq);
@@ -694,6 +939,7 @@ export function createBankFront({
      * `stop()` is the cut; only a destroy uses it.
      */
     finish() {
+      cancelUpgrade('finish');
       if (stopped || finishing) return;
       finishing = true;
       if (retryTimer !== null && (lockedRung === null || !(listeners.get(next)?.size > 0))) {
@@ -749,8 +995,12 @@ export function createBankFront({
      * reports `abandoned`, a cause that is evidence of the link, not `aborted`, which is none.
      */
     abandon() {
+      cancelUpgrade('abandon');
       if (current?.segment && !current.boundary) current.cause = 'abandoned';
     },
+    startUpgrade,
+    cancelUpgrade: (reason) => cancelUpgrade(reason),
+    upgradeActive: () => upgrade !== null,
     isPaused: () => paused,
     position: () => ({ seq: next, rung: lockedRung ?? wantedRung }),
     /** The rung the front has chosen (`start`, `setRung`), not the one a fetch in flight is locked to. */
