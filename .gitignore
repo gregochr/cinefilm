@@ -33,4 +33,5 @@ train-feed-*.jsonl
 
 # The home replay rig's build of the app and its results (scripts/replay/)
 scripts/replay/dist/
+scripts/replay/dist-short/
 scripts/replay/out/

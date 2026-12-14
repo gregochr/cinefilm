@@ -363,14 +363,84 @@ export function heldUpgradeFigures({ report, upgrades = [] }) {
   const figure = (value) => (Number.isFinite(value) ? value : null);
   const before = upgrades.filter((u) => Number.isFinite(u.ms) && u.ms <= UPGRADE_MINUTE * 60000 && Number.isFinite(u.upgradedMs));
   const latest = before.reduce((best, u) => (best === null || u.ms >= best.ms ? u : best), null);
-  const rows = [...rowsOf(report).values()].filter((row) => row[0] >= SHARE_FROM && row[0] <= SHARE_TO);
+  const allRows = [...rowsOf(report).values()].filter((row) => Number.isFinite(row[0]));
+  const rows = allRows.filter((row) => row[0] >= SHARE_FROM && row[0] <= SHARE_TO);
   return {
     passes: figure(report.heldUpgradePasses),
     upgradedMs: figure(report.heldUpgradedMs),
     upgradedByMinute45: latest === null ? null : latest.upgradedMs,
     share480p: rows.length === 0 ? null : rows.filter((row) => row[2] === RUNG_480P).length / rows.length,
     minutesRead: rows.length,
+    lastMinute: allRows.length === 0 ? null : Math.max(...allRows.map((row) => row[0])),
   };
+}
+
+// ---- the short buffer (short-buffer-plan.md) ---------------------------------------------------------------------
+
+const FULL_DEPTH_S = 480; // hls.js's own depth, `MAX_BUFFER_AHEAD_S`: a step below it is a short buffer
+const DEPTH_RUNS_SHOWN = 30;
+
+/**
+ * The depth hls.js had over time, from the curve steps that carry `hlsDepthS`: runs of the same depth, `{ fromMs, toMs,
+ * depthS }` (a run ends where the next one starts; the last ends at the last step), and the time spent below 480 s.
+ * Null when no step carries it (a run with the option off, or one from a player that predates it).
+ */
+export function depthOverTime(steps) {
+  const sent = steps.filter((s) => Number.isFinite(s.hlsDepthS)).sort((a, b) => a.atMs - b.atMs);
+  if (sent.length === 0) return null;
+  const runs = [];
+  for (const s of sent) {
+    const last = runs[runs.length - 1];
+    if (last && last.depthS === s.hlsDepthS) last.toMs = s.atMs;
+    else {
+      if (last) last.toMs = s.atMs;
+      runs.push({ fromMs: s.atMs, toMs: s.atMs, depthS: s.hlsDepthS });
+    }
+  }
+  const shortMs = runs.filter((run) => run.depthS < FULL_DEPTH_S).reduce((sum, run) => sum + run.toMs - run.fromMs, 0);
+  return { runs, shortMs, leastS: Math.min(...sent.map((s) => s.hlsDepthS)), steps: sent.length };
+}
+
+/**
+ * The short buffer's figures of a run: the final report's `shortBufferMs`, `releaseAheadMinS` and `depthReducedByHls`,
+ * and the depth over time from the steps. A field the report lacks is null, never 0: `shortBufferMs` absent means the
+ * player predates the record, while `shortBufferMs` present with `releaseAheadMinS` absent means no bank release came
+ * while the option was on (`noRelease`).
+ */
+export function shortBufferFigures({ report, steps = [] }) {
+  const figure = (value) => (Number.isFinite(value) ? value : null);
+  const shortMs = figure(report.shortBufferMs);
+  const releaseAheadMinS = figure(report.releaseAheadMinS);
+  return {
+    shortMs,
+    releaseAheadMinS,
+    noRelease: shortMs !== null && releaseAheadMinS === null,
+    reducedByHls: figure(report.depthReducedByHls),
+    depth: depthOverTime(steps),
+  };
+}
+
+const NOT_RECORDED = 'not recorded';
+
+/** The lines of section 6 for `shortBufferFigures`. A figure that is absent says "not recorded", never 0. */
+export function shortBufferLines(f) {
+  const lines = ['', '== 6. The short buffer =='];
+  lines.push(`  playback with the depth lowered (the report): ${f.shortMs === null ? NOT_RECORDED : `${secs(f.shortMs)} s`}`);
+  const release = f.releaseAheadMinS !== null ? `${f.releaseAheadMinS} s`
+    : f.noRelease ? 'none: no bank release came while the option was on' : NOT_RECORDED;
+  lines.push(`  least film hls.js had ahead at a bank release: ${release}`);
+  lines.push(`  reductions by hls.js met at a raise: ${f.reducedByHls === null ? NOT_RECORDED : f.reducedByHls}`);
+  if (f.depth === null) {
+    lines.push(`  hls.js's depth over time (the curve's steps): ${NOT_RECORDED}`);
+    return lines;
+  }
+  const { runs, shortMs, leastS, steps } = f.depth;
+  lines.push(`  hls.js's depth over time (the curve's ${steps} steps): ${secs(shortMs)} s below ${FULL_DEPTH_S} s, least ${leastS} s`);
+  for (const run of runs.slice(0, DEPTH_RUNS_SHOWN)) {
+    lines.push(`    ${pad(clock(run.fromMs), 6)} to ${pad(clock(run.toMs), 6)}: ${run.depthS} s`);
+  }
+  if (runs.length > DEPTH_RUNS_SHOWN) lines.push(`    and ${runs.length - DEPTH_RUNS_SHOWN} more`);
+  return lines;
 }
 
 // ---- the words ---------------------------------------------------------------------------------------------------
@@ -468,7 +538,7 @@ function screenLines({ screen, fetched, report, before, restarts, upgrade }) {
  * default. `record` is the 12 November record, or null for a run that followed another one (its spells and its
  * totals are not those of that record, so they are left out and the output says so).
  */
-export function describe({ name, heading, samples, requests, delivered, report, record, start, viewings = 1, upgrades = [] }) {
+export function describe({ name, heading, samples, requests, delivered, report, record, start, viewings = 1, upgrades = [], steps = [] }) {
   const link = linkByMinute(samples);
   return [
     `${name}: ${heading}`,
@@ -482,6 +552,7 @@ export function describe({ name, heading, samples, requests, delivered, report, 
       screen: screenAgainstLink(samples), fetched: rungsAndBytes(requests), report, before: record?.report ?? null,
       restarts: restartsByReason(requests), upgrade: heldUpgradeFigures({ report, upgrades }),
     }),
+    ...shortBufferLines(shortBufferFigures({ report, steps })),
   ];
 }
 
@@ -613,7 +684,7 @@ export function safetyLines(items, steps) {
 
 // ---- as a program ------------------------------------------------------------------------------------------------
 
-function readJson(dir, file) {
+export function readJson(dir, file) {
   let text;
   try {
     text = readFileSync(join(dir, file), 'utf8');
@@ -629,7 +700,7 @@ function readJson(dir, file) {
 }
 
 // The run's curve steps, none when it has no curve.jsonl.
-function readCurve(dir) {
+export function readCurve(dir) {
   try {
     return readSteps(readFileSync(join(dir, 'curve.jsonl'), 'utf8'));
   } catch {
@@ -693,14 +764,14 @@ export function analyseRun(name, root) {
   const summary = readSummary(dir);
   const heading = summary.split('\n').find((line) => line.startsWith('Replay')) ?? '(no summary line)';
   const start = startOf(summary);
+  const steps = readCurve(dir);
   const lines = describe({
-    name, heading, samples, requests, delivered, report, start: start ?? 0, viewings,
+    name, heading, samples, requests, delivered, report, start: start ?? 0, viewings, steps,
     upgrades: Array.isArray(health.upgrades) ? health.upgrades.filter(isObject) : [],
     record: OTHER_RECORD.test(heading) ? null : loadRecord(),
   });
   // The curve's chart, when the player emitted steps (see curve.mjs); a run without them has none.
   const chart = writeChart(dir, (path) => readFileSync(path, 'utf8'));
-  const steps = readCurve(dir);
   const listed = safetyListing({ steps, ...filmEvents({ steps, samples }) });
   const all = chart ? [...lines, ...safetyLines(listed, steps), `chart: ${chart}`] : lines;
   return start === null ? [NO_SUMMARY, ...all] : all;

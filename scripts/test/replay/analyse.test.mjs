@@ -2,7 +2,7 @@
 // made-up figures; and `analyseRun` over small runs written to a temporary folder (no test reads what is in
 // scripts/replay/out).
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import {
   aheadAt, analyseRun, deliveryAgainstTrace, describe as describeRun, filmEvents, idleGaps, linkByMinute, notPlaying,
   playheadLag, RUNS_DIR, rungsAndBytes, runDir, safetyLines, safetyListing, samplingGaps, screenAgainstLink, soundness,
-  spellFigures, spellsLeftOut, startOf, withFilmInHand, heldUpgradeFigures, restartsByReason,
+  spellFigures, spellsLeftOut, startOf, withFilmInHand, heldUpgradeFigures, restartsByReason, depthOverTime, shortBufferFigures, shortBufferLines,
 } from '../../replay/analyse.mjs';
 import { loadRecord } from '../../replay/trace.mjs';
 
@@ -607,6 +607,12 @@ describe('describe: the lines of an analysis', () => {
       '  encoder restarts: 0 (0 ahead, 0 behind, 0 stopped, 0 lost-stop, 0 rebuilt, 0 other)',
       '  held-film upgrades: not in the report passes, not in the report upgraded in all; by minute 45: not in the report',
       '  480p on screen in minutes 30-59: not in the report',
+      '',
+      '== 6. The short buffer ==',
+      '  playback with the depth lowered (the report): not recorded',
+      '  least film hls.js had ahead at a bank release: not recorded',
+      '  reductions by hls.js met at a raise: not recorded',
+      "  hls.js's depth over time (the curve's steps): not recorded",
     ]);
   });
 
@@ -620,11 +626,81 @@ describe('describe: the lines of an analysis', () => {
       upgrades: [{ ms: 600000, passes: 1, upgradedMs: 100000 }, { ms: 2700000, passes: 5, upgradedMs: 1200000 },
         { ms: 2700001, passes: 6, upgradedMs: 1400000 }],
     });
-    assert.deepEqual(lines.slice(-3), [
+    assert.deepEqual(lines.slice(-9, -6), [
       '  encoder restarts: 3 (2 ahead, 0 behind, 1 stopped, 0 lost-stop, 0 rebuilt, 0 other)',
       '  held-film upgrades: 7 passes, 1500 s upgraded in all; by minute 45: 1200 s',
       '  480p on screen in minutes 30-59: 67% of 3 minutes',
     ]);
+  });
+});
+
+describe('depthOverTime', () => {
+  const at = (atMs, hlsDepthS) => ({ atMs, hlsDepthS });
+
+  test('no step with a depth is null, whatever else the steps carry', () => {
+    assert.equal(depthOverTime([]), null);
+    assert.equal(depthOverTime([{ atMs: 0 }, { atMs: 5000, hlsDepthS: 'x' }, { atMs: 6000, hlsDepthS: null }]), null);
+  });
+
+  test('runs of one depth end where the next begins; time below 480 s counts the short runs only', () => {
+    const steps = [at(20000, 120), at(0, 480), at(5000, 480), at(10000, 120), at(15000, 120), at(25000, 480), at(30000, 480)];
+    assert.deepEqual(depthOverTime(steps), {
+      runs: [
+        { fromMs: 0, toMs: 10000, depthS: 480 },
+        { fromMs: 10000, toMs: 25000, depthS: 120 },
+        { fromMs: 25000, toMs: 30000, depthS: 480 },
+      ],
+      shortMs: 15000, leastS: 120, steps: 7,
+    });
+  });
+
+  test('a single step is a run of no length, and a depth of 480 is not short', () => {
+    assert.deepEqual(depthOverTime([at(7000, 480)]), { runs: [{ fromMs: 7000, toMs: 7000, depthS: 480 }], shortMs: 0, leastS: 480, steps: 1 });
+    assert.equal(depthOverTime([at(0, 479), at(1000, 479)]).shortMs, 1000);
+  });
+});
+
+describe('shortBufferFigures and shortBufferLines', () => {
+  test('a report with none of the fields reads as not recorded, never 0', () => {
+    const figures = shortBufferFigures({ report: {}, steps: [] });
+    assert.deepEqual(figures, { shortMs: null, releaseAheadMinS: null, noRelease: false, reducedByHls: null, depth: null });
+    assert.deepEqual(shortBufferLines(figures), [
+      '', '== 6. The short buffer ==',
+      '  playback with the depth lowered (the report): not recorded',
+      '  least film hls.js had ahead at a bank release: not recorded',
+      '  reductions by hls.js met at a raise: not recorded',
+      "  hls.js's depth over time (the curve's steps): not recorded",
+    ]);
+  });
+
+  test('zeros the player sent are shown as zeros, and a field that is not a number is not recorded', () => {
+    const f = shortBufferFigures({ report: { shortBufferMs: 0, depthReducedByHls: 0, releaseAheadMinS: 'x' } });
+    assert.deepEqual([f.shortMs, f.reducedByHls, f.releaseAheadMinS], [0, 0, null]);
+    assert.equal(shortBufferLines(f)[2], '  playback with the depth lowered (the report): 0 s');
+    assert.equal(shortBufferLines(f)[4], '  reductions by hls.js met at a raise: 0');
+  });
+
+  test('time lowered with no release figure says no release came; with a figure it shows it', () => {
+    const none = shortBufferFigures({ report: { shortBufferMs: 300000 } });
+    assert.equal(none.noRelease, true);
+    assert.equal(shortBufferLines(none)[3], '  least film hls.js had ahead at a bank release: none: no bank release came while the option was on');
+    const some = shortBufferFigures({ report: { shortBufferMs: 300000, releaseAheadMinS: 95, depthReducedByHls: 3 } });
+    assert.equal(some.noRelease, false);
+    assert.deepEqual(shortBufferLines(some).slice(2, 5), [
+      '  playback with the depth lowered (the report): 300 s',
+      '  least film hls.js had ahead at a bank release: 95 s',
+      '  reductions by hls.js met at a raise: 3',
+    ]);
+  });
+
+  test('the depth lists its runs, and says how many more when there are over thirty', () => {
+    const steps = Array.from({ length: 40 }, (_, i) => ({ atMs: i * 5000, hlsDepthS: i % 2 === 0 ? 480 : 120 }));
+    const lines = shortBufferLines(shortBufferFigures({ report: {}, steps }));
+    assert.equal(lines[5], "  hls.js's depth over time (the curve's 40 steps): 95 s below 480 s, least 120 s");
+    assert.equal(lines[6], '      0:00 to   0:05: 480 s');
+    assert.equal(lines[7], '      0:05 to   0:10: 120 s');
+    assert.equal(lines.length, 6 + 30 + 1);
+    assert.equal(lines.at(-1), '    and 10 more');
   });
 });
 
@@ -652,7 +728,7 @@ describe('heldUpgradeFigures', () => {
 
   test('the figure by minute 45 is the latest snapshot at or before 2,700,000 ms, whatever the order', () => {
     const f = heldUpgradeFigures({ report: { heldUpgradePasses: 9, heldUpgradedMs: 2000000 }, upgrades });
-    assert.deepEqual(f, { passes: 9, upgradedMs: 2000000, upgradedByMinute45: 1000000, share480p: null, minutesRead: 0 });
+    assert.deepEqual(f, { passes: 9, upgradedMs: 2000000, upgradedByMinute45: 1000000, share480p: null, minutesRead: 0, lastMinute: null });
   });
 
   test('no snapshot by minute 45, or none with a figure, is null', () => {
@@ -666,6 +742,7 @@ describe('heldUpgradeFigures', () => {
     const f = heldUpgradeFigures({ report: { minutes } });
     assert.equal(f.share480p, 0.5);
     assert.equal(f.minutesRead, 4);
+    assert.equal(f.lastMinute, 60);
     assert.equal(f.passes, null);
     assert.equal(f.upgradedMs, null);
   });
@@ -818,6 +895,26 @@ describe('analyseRun on a run\'s files', () => {
     assert.ok(analyseRun(name, tmp).includes('  held-film upgrades: not in the report passes, not in the report upgraded in all; by minute 45: 321 s'));
     const bad = writeRun({ ...good, 'health.json': JSON.stringify({ viewings: 1, final: { report }, upgrades: 'x' }) });
     assert.deepEqual(analyseRun(bad, tmp), expected(bad, HEADING, 24));
+  });
+
+  // The step reader is the frontend's own (curveStep.js): since the short buffer's engine (S2) it keeps `hlsDepthS`.
+  test('reads the depth from the run\'s curve steps and the record\'s figures from its report, and draws the chart with the depth panel', () => {
+    const step = (atMs, hlsDepthS) => ({ atMs, filmAheadS: 100, requiredS: 30, ceiling: 4, rung: 4, bankState: 'on', growth: 1, stretches: [], hlsDepthS });
+    const curve = [step(0, 480), step(5000, 120), step(10000, 120), step(15000, 480)].map((x) => JSON.stringify(x)).join('\n');
+    const withReport = { ...report, shortBufferMs: 10000, releaseAheadMinS: 470, depthReducedByHls: 1 };
+    const name = writeRun({ ...good, 'curve.jsonl': curve, 'health.json': JSON.stringify({ viewings: 1, final: { report: withReport } }) });
+    const lines = analyseRun(name, tmp);
+    const at6 = lines.indexOf('== 6. The short buffer ==');
+    assert.deepEqual(lines.slice(at6 + 1, at6 + 8), [
+      '  playback with the depth lowered (the report): 10 s',
+      '  least film hls.js had ahead at a bank release: 470 s',
+      '  reductions by hls.js met at a raise: 1',
+      "  hls.js's depth over time (the curve's 4 steps): 10 s below 480 s, least 120 s",
+      '      0:00 to   0:05: 480 s',
+      '      0:05 to   0:15: 120 s',
+      '      0:15 to   0:15: 480 s',
+    ]);
+    assert.ok(readFileSync(join(tmp, name, 'chart.html'), 'utf8').includes('depth s</text>'));
   });
 
   test('a run that followed another record has no 12 November spells or totals, and says so', () => {

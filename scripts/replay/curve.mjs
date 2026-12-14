@@ -101,6 +101,9 @@ const PANELS = {
   bank: { top: 392, h: 20 },
   growth: { top: 446, h: 70 },
 };
+// hls.js's forward depth (short-buffer-plan.md), drawn under the others only when a step carries `hlsDepthS`.
+const DEPTH_PANEL = { top: 530, h: 56 };
+const DEPTH_H = 600;
 const STATE_CLASS = { off: 'bk-off', armed: 'bk-armed', on: 'bk-on', turningOff: 'bk-turning' };
 const r = (n) => Math.round(n * 10) / 10;
 
@@ -134,9 +137,12 @@ export function renderChart(steps) {
   const endS = Math.max(steps[steps.length - 1].atMs / 1000, 1);
   const x = (s) => LEFT + (Math.min(Math.max(s, 0), endS) / endS) * (W - LEFT - RIGHT);
   const bands = absoluteStretches(steps).filter(([from]) => from < endS);
-  const top = (p) => PANELS[p].top;
-  const bottom = (p) => PANELS[p].top + PANELS[p].h;
-  const scale = (p, max) => (v) => (v === null ? null : bottom(p) - (v / max) * PANELS[p].h);
+  const hasDepth = steps.some((s) => Number.isFinite(s.hlsDepthS));
+  const panels = hasDepth ? { ...PANELS, depth: DEPTH_PANEL } : PANELS;
+  const height = hasDepth ? DEPTH_H : H;
+  const top = (p) => panels[p].top;
+  const bottom = (p) => panels[p].top + panels[p].h;
+  const scale = (p, max) => (v) => (v === null ? null : bottom(p) - (v / max) * panels[p].h);
   const filmMax = Math.max(10, ...steps.map((s) => Math.max(s.filmAheadS, s.requiredS))) * 1.08;
   const levelMax = Math.max(1, ...steps.flatMap((s) => [s.rung, s.ceiling ?? 0]));
   // Growth is net, so the panel runs from the least to the greatest of it and 0 (never a span of nothing).
@@ -153,18 +159,18 @@ export function renderChart(steps) {
   for (const [from, to] of bands) {
     const w = r(Math.max(x(to) - x(from), 1));
     parts.push(`<rect class="band" x="${r(x(from))}" y="${top('film')}" width="${w}" height="${PANELS.film.h}"/>`);
-    for (const p of ['levels', 'bank', 'growth']) {
-      parts.push(`<rect class="band-echo" x="${r(x(from))}" y="${top(p)}" width="${w}" height="${PANELS[p].h}"/>`);
+    for (const p of ['levels', 'bank', 'growth', ...(hasDepth ? ['depth'] : [])]) {
+      parts.push(`<rect class="band-echo" x="${r(x(from))}" y="${top(p)}" width="${w}" height="${panels[p].h}"/>`);
     }
   }
-  for (const p of Object.keys(PANELS)) {
-    parts.push(`<rect class="frame" x="${LEFT}" y="${top(p)}" width="${W - LEFT - RIGHT}" height="${PANELS[p].h}"/>`);
+  for (const p of Object.keys(panels)) {
+    parts.push(`<rect class="frame" x="${LEFT}" y="${top(p)}" width="${W - LEFT - RIGHT}" height="${panels[p].h}"/>`);
   }
   const every = Math.max(1, Math.ceil(Math.round(endS / 60) / 12));
   for (let m = 0; m * 60 <= endS; m += every) {
-    parts.push(`<text class="tick" x="${r(x(m * 60))}" y="${H - 8}" text-anchor="middle">${m}</text>`);
+    parts.push(`<text class="tick" x="${r(x(m * 60))}" y="${height - 8}" text-anchor="middle">${m}</text>`);
   }
-  parts.push(`<text class="tick" x="${W - RIGHT}" y="${H - 22}" text-anchor="end">time, minutes</text>`);
+  parts.push(`<text class="tick" x="${W - RIGHT}" y="${height - 22}" text-anchor="end">time, minutes</text>`);
   for (const v of [0, 0.5, 1].map((f) => Math.round((f * filmMax) / 10) * 10)) {
     parts.push(`<text class="tick" x="${LEFT - 6}" y="${r(yFilm(v) + 4)}" text-anchor="end">${v}</text>`);
   }
@@ -183,6 +189,15 @@ export function renderChart(steps) {
   parts.push(`<path class="s-ceiling" d="${stepPath(series((s) => yLevel(s.ceiling)))}"/>`);
   parts.push(`<path class="s-rung" d="${stepPath(series((s) => yLevel(s.rung)))}"/>`);
   parts.push(`<path class="s-growth" d="${linePath(series((s) => yGrowth(s.growth)))}"/>`);
+  if (hasDepth) {
+    const depthMax = Math.max(...steps.map((s) => s.hlsDepthS ?? 0), 1);
+    const yDepth = scale('depth', depthMax);
+    const depthOrNull = (s) => (Number.isFinite(s.hlsDepthS) ? yDepth(s.hlsDepthS) : null);
+    parts.push(`<path class="s-depth" d="${stepPath(series(depthOrNull))}"/>`);
+    parts.push(`<text class="tick" x="${LEFT - 6}" y="${r(yDepth(depthMax) + 4)}" text-anchor="end">${depthMax}</text>`);
+    parts.push(`<text class="tick" x="${LEFT - 6}" y="${bottom('depth')}" text-anchor="end">0</text>`);
+    parts.push(`<text class="tick" x="4" y="${top('depth') + 12}">depth s</text>`);
+  }
   steps.forEach((s, i) => {
     const next = steps[i + 1] ? at(steps[i + 1]) : x(endS);
     parts.push(`<rect class="bank ${STATE_CLASS[s.bankState]}" x="${r(at(s))}" y="${top('bank')}" `
@@ -191,12 +206,13 @@ export function renderChart(steps) {
       parts.push(`<text class="bank-label" x="${r(at(s) + 3)}" y="${bottom('bank') - 6}">${s.bankState}</text>`);
     }
   });
-  parts.push(`<line id="cursor" class="cursor" x1="0" x2="0" y1="${top('film')}" y2="${bottom('growth')}" visibility="hidden"/>`);
+  parts.push(`<line id="cursor" class="cursor" x1="0" x2="0" y1="${top('film')}" y2="${bottom(hasDepth ? 'depth' : 'growth')}" visibility="hidden"/>`);
 
   const data = JSON.stringify(steps.map((s) => ({
     t: s.atMs / 1000, a: s.filmAheadS, r: s.requiredS, c: s.ceiling, u: s.rung, b: s.bankState, g: s.growth,
+    ...(hasDepth && { d: Number.isFinite(s.hlsDepthS) ? s.hlsDepthS : null }),
   }))).replace(/</g, '\\u003c');
-  return PAGE.replaceAll('{{W}}', String(W)).replaceAll('{{H}}', String(H))
+  return PAGE.replaceAll('{{W}}', String(W)).replaceAll('{{H}}', String(height))
     .replace('{{GEOM}}', () => JSON.stringify({ left: LEFT, right: W - RIGHT, endS }))
     .replace('{{DATA}}', () => data)
     .replace('{{SVG}}', () => parts.join('\n'));
@@ -216,7 +232,7 @@ svg { width:100%; max-width:960px; height:auto; display:block; }
 .tick, .bank-label { fill:var(--mute); font-size:11px; } .bank-label { fill:var(--fg); }
 path { fill:none; stroke-width:2; } .real { stroke:var(--grid); stroke-dasharray:2 3; }
 .s-ahead { stroke:var(--ahead); } .s-required { stroke:var(--req); stroke-dasharray:7 4; }
-.s-ceiling { stroke:var(--ceil); } .s-rung { stroke:var(--rung); stroke-dasharray:2 3; } .s-growth { stroke:var(--grow); stroke-width:1.5; }
+.s-ceiling { stroke:var(--ceil); } .s-rung { stroke:var(--rung); stroke-dasharray:2 3; } .s-growth { stroke:var(--grow); stroke-width:1.5; } .s-depth { stroke:var(--ahead); stroke-width:1.5; }
 .bank { opacity:.8; } .bk-off { fill:var(--grid); } .bk-armed { fill:#e6a23c88; } .bk-on { fill:var(--ahead); opacity:.45; }
 .bk-turning { fill:var(--req); opacity:.45; } .cursor { stroke:var(--fg); stroke-width:1; }
 .legend { display:flex; flex-wrap:wrap; gap:4px 18px; margin:8px 0; padding:0; list-style:none; }
@@ -250,7 +266,8 @@ path { fill:none; stroke-width:2; } .real { stroke:var(--grid); stroke-dasharray
     cur.setAttribute('x1', px); cur.setAttribute('x2', px); cur.setAttribute('visibility', 'visible');
     var n = function (v) { return v === null ? 'none' : String(Math.round(v * 100) / 100); };
     out.textContent = 'minute ' + n(best.t / 60) + ': film ahead ' + n(best.a) + ' s, R ' + n(best.r) + ' s, ceiling ' +
-      n(best.c) + ', rung ' + n(best.u) + ', bank ' + best.b + ', growth ' + n(best.g);
+      n(best.c) + ', rung ' + n(best.u) + ', bank ' + best.b + ', growth ' + n(best.g) +
+      ('d' in best ? ', hls.js depth ' + n(best.d) + ' s' : '');
   }
   svg.addEventListener('mousemove', show);
   svg.addEventListener('mouseleave', function () { cur.setAttribute('visibility', 'hidden'); });
