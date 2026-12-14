@@ -13,7 +13,7 @@
 //
 // The sums are exported functions over a run's data (what the driver wrote to scripts/replay/out/<name>/); the
 // lines they give are made by `describe` and printed only when this runs as a program. From the request log it reads
-// only `kind`, `rung`, `ms`, `sent`, `doneMs`, `cutMs` and `aborted`; what was delivered each minute it takes from
+// only `kind`, `rung`, `ms`, `sent`, `doneMs`, `cutMs`, `aborted` and `restart`; what was delivered each minute it takes from
 // `delivered.json`, which the stand-in counted as it let bytes through the link (nothing is estimated).
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -327,6 +327,52 @@ export function rungsAndBytes(requests) {
   return { bytes: [...bytes], count: segments.length, cut: cut.length, cutBytes: sumOf(cut, (r) => r.sent) };
 }
 
+const RESTART_REASONS = ['ahead', 'behind', 'stopped', 'lost-stop', 'rebuilt'];
+const UPGRADE_MINUTE = 45; // the bar: held film upgraded by this replay minute
+const SHARE_FROM = 30; // the bar: 480p on screen in replay minutes 30 to 59
+const SHARE_TO = 59;
+const RUNG_480P = 4; // the code of 480p in a minute row (RUNG, above)
+
+/**
+ * The encoder restarts the stand-in logged on segment requests, by reason (`restart` on the request: the reasons of
+ * playhead.mjs, and 'rebuilt' for the first request of a session the expiry rebuilt): `{ total, byReason }` with every
+ * reason present, 0 when it did not happen. Only segment requests count; a restart whose reason is not one of these
+ * counts in the total and under `other`.
+ */
+export function restartsByReason(requests) {
+  const byReason = Object.fromEntries([...RESTART_REASONS, 'other'].map((reason) => [reason, 0]));
+  let total = 0;
+  for (const r of requests) {
+    if (r.kind !== 'segment' || !r.restart) continue;
+    total += 1;
+    byReason[RESTART_REASONS.includes(r.restart) ? r.restart : 'other'] += 1;
+  }
+  return { total, byReason };
+}
+
+/**
+ * The held-film upgrade figures of a run. `report` is the final playback report (`heldUpgradePasses`,
+ * `heldUpgradedMs`, and `minutes`, whose rows carry the rung played in their third figure); `upgrades` is the list
+ * `{ ms, passes, upgradedMs }` that the driver kept from the successive reports (`ms` is the replay clock when the
+ * stand-in received it; the rows carry no such figure). `upgradedByMinute45` is the latest snapshot at or before
+ * replay minute 45, null when there is none; `share480p` is the fraction of the rows of replay minutes 30 to 59 that
+ * played 480p, null when there are none. Passes and upgraded time are null when the report has no such figure
+ * (a player that predates them).
+ */
+export function heldUpgradeFigures({ report, upgrades = [] }) {
+  const figure = (value) => (Number.isFinite(value) ? value : null);
+  const before = upgrades.filter((u) => Number.isFinite(u.ms) && u.ms <= UPGRADE_MINUTE * 60000 && Number.isFinite(u.upgradedMs));
+  const latest = before.reduce((best, u) => (best === null || u.ms >= best.ms ? u : best), null);
+  const rows = [...rowsOf(report).values()].filter((row) => row[0] >= SHARE_FROM && row[0] <= SHARE_TO);
+  return {
+    passes: figure(report.heldUpgradePasses),
+    upgradedMs: figure(report.heldUpgradedMs),
+    upgradedByMinute45: latest === null ? null : latest.upgradedMs,
+    share480p: rows.length === 0 ? null : rows.filter((row) => row[2] === RUNG_480P).length / rows.length,
+    minutesRead: rows.length,
+  };
+}
+
 // ---- the words ---------------------------------------------------------------------------------------------------
 
 function soundLines(s, viewings) {
@@ -383,7 +429,19 @@ function totalsLine(label, r) {
     + `${secs(r.watchedMs)} s watched, steps down ${r.stepsDown}, up ${r.stepsUp}, timeouts ${r.timeouts}`;
 }
 
-function screenLines({ screen, fetched, report, before }) {
+function upgradeLines({ restarts, upgrade }) {
+  const { byReason } = restarts;
+  const none = (value, show) => (value === null ? 'not in the report' : show(value));
+  const share = (value) => `${(value * 100).toFixed(0)}% of ${upgrade.minutesRead} minutes`;
+  return [
+    `  encoder restarts: ${restarts.total} (${RESTART_REASONS.map((r) => `${byReason[r]} ${r}`).join(', ')}, ${byReason.other} other)`,
+    `  held-film upgrades: ${none(upgrade.passes, String)} passes, ${none(upgrade.upgradedMs, (v) => `${secs(v)} s`)} upgraded in all; `
+      + `by minute ${UPGRADE_MINUTE}: ${none(upgrade.upgradedByMinute45, (v) => `${secs(v)} s`)}`,
+    `  480p on screen in minutes ${SHARE_FROM}-${SHARE_TO}: ${none(upgrade.share480p, share)}`,
+  ];
+}
+
+function screenLines({ screen, fetched, report, before, restarts, upgrade }) {
   const then = before
     ? [`  ${totalsLine('12 Nov', before)}`, `          seconds on each rung: ${listRungs(before.rungMs)}`]
     : [];
@@ -399,6 +457,7 @@ function screenLines({ screen, fetched, report, before }) {
     ...then,
     `  fetched: ${bytes}; ${fetched.count} segments, ${fetched.cut} cut short by the player `
       + `(${(fetched.cutBytes / 1e6).toFixed(1)} MB thrown away)`,
+    ...upgradeLines({ restarts, upgrade }),
   ];
 }
 
@@ -409,7 +468,7 @@ function screenLines({ screen, fetched, report, before }) {
  * default. `record` is the 12 November record, or null for a run that followed another one (its spells and its
  * totals are not those of that record, so they are left out and the output says so).
  */
-export function describe({ name, heading, samples, requests, delivered, report, record, start, viewings = 1 }) {
+export function describe({ name, heading, samples, requests, delivered, report, record, start, viewings = 1, upgrades = [] }) {
   const link = linkByMinute(samples);
   return [
     `${name}: ${heading}`,
@@ -421,6 +480,7 @@ export function describe({ name, heading, samples, requests, delivered, report, 
     ].sort((a, b) => a.first - b.first)),
     ...screenLines({
       screen: screenAgainstLink(samples), fetched: rungsAndBytes(requests), report, before: record?.report ?? null,
+      restarts: restartsByReason(requests), upgrade: heldUpgradeFigures({ report, upgrades }),
     }),
   ];
 }
@@ -635,6 +695,7 @@ export function analyseRun(name, root) {
   const start = startOf(summary);
   const lines = describe({
     name, heading, samples, requests, delivered, report, start: start ?? 0, viewings,
+    upgrades: Array.isArray(health.upgrades) ? health.upgrades.filter(isObject) : [],
     record: OTHER_RECORD.test(heading) ? null : loadRecord(),
   });
   // The curve's chart, when the player emitted steps (see curve.mjs); a run without them has none.
