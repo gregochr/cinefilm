@@ -24,6 +24,8 @@ import {
   isRestart,
   mayStartPass,
   memoryAllows,
+  passIsOvertaken,
+  passLeadS,
   reserveBytes,
   restartCost,
   restartCostS,
@@ -364,6 +366,7 @@ describe('passCountsAsFailed', () => {
     'session-lost',
     'stopped',
     'stall',
+    'overtaken',
     'reconnect',
     'network-change',
     'fetch',
@@ -389,5 +392,46 @@ describe('passCountsAsFailed', () => {
     'done',
   ])('does not count %s: the viewer or the session ended it', (reason) => {
     expect(passCountsAsFailed(reason)).toBe(false);
+  });
+});
+
+describe('the lead of a pass over the guard', () => {
+  const rungOrder = ['r352', 'r480'];
+  const film = Array.from({ length: 60 }, (_, seq) => ({
+    seq,
+    start: seq * 4,
+    duration: 4,
+    rung: 'r352',
+  }));
+  const first = (leadS) =>
+    chooseFilm({ held: film, rungOrder, target: 'r480', bufferedEnd: 0, leadS })?.firstSeq;
+
+  it('is the restart, the probe and the first segment at the measured transfer, and a segment of slack', () => {
+    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 0.5 })).toBe(13);
+  });
+
+  it('caps the transfer at what the gate allows, 1.5 wall seconds per film second', () => {
+    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 1.5 })).toBe(21);
+    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 3 })).toBe(21);
+  });
+
+  it.each([Infinity, NaN, null])('counts a transfer of %s as that cap', (transferPerFilmS) => {
+    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS })).toBe(21);
+  });
+
+  it('takes the first segment starting exactly at the guard plus the lead, and not one 0.001 s short', () => {
+    expect(first(16)).toBe(34); // 120 + 16 = 136 s: segment 34 starts there
+    expect(first(16.001)).toBe(35);
+    expect(first(15.999)).toBe(34);
+  });
+
+  it("leaves today's choice alone with no lead", () => {
+    expect(first(undefined)).toBe(30);
+  });
+
+  it('calls a segment overtaken when it starts before the guard, the wait to fetch it and a segment of slack', () => {
+    const base = { bufferedEnd: 10, expectedWallS: 8, segmentS: 4 }; // 130 + 8 + 4 = 142
+    expect(passIsOvertaken({ ...base, nextStartS: 142 })).toBe(false);
+    expect(passIsOvertaken({ ...base, nextStartS: 141.999 })).toBe(true);
   });
 });

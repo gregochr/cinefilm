@@ -94,13 +94,15 @@ export const guardStart = (bufferedEnd) => bufferedEnd + UPGRADE_GUARD_S;
  * segment below the target that begins at least UPGRADE_GUARD_S past `bufferedEnd`, with the contiguous run from it
  * to the first segment held at the target or above, or the end of the held run; null when there is none.
  * `{ firstSeq, lastSeq, seqs: [{ seq, rung }], filmS }`: the run may cross rungs below the target (352p then 360p), so
- * each seq carries its own rung, the `fromRung` its swap needs.
+ * each seq carries its own rung, the `fromRung` its swap needs. `leadS` (see `passLeadS`) is how far past the guard the
+ * first segment must begin: the buffered end moves on while the pass fetches, so the first landing is checked against a
+ * later guard than the choice was made against.
  */
-export function chooseFilm({ held, rungOrder, target, bufferedEnd }) {
+export function chooseFilm({ held, rungOrder, target, bufferedEnd, leadS = 0 }) {
   const rank = (rung) => rungOrder.indexOf(rung);
   const below = (s) => rank(s.rung) < rank(target);
   const bySeq = new Map(held.map((s) => [s.seq, s]));
-  const from = guardStart(bufferedEnd);
+  const from = guardStart(bufferedEnd) + leadS;
   const first = [...held].sort((a, b) => a.seq - b.seq).find((s) => below(s) && s.start >= from);
   if (first === undefined) return null;
   const run = [first];
@@ -114,6 +116,27 @@ export function chooseFilm({ held, rungOrder, target, bufferedEnd }) {
     filmS: run.reduce((sum, s) => sum + s.duration, 0),
   };
 }
+
+/**
+ * How far past the guard the first segment must begin to still be past it when it lands: the restart, the start-cut
+ * probe and the first segment's transfer (each at most 1 / UPGRADE_MIN_GROWTH wall seconds per film second, which is
+ * what the gate allows; a non-finite figure counts as that), and one segment of slack.
+ */
+export function passLeadS({ restartS, segmentS, transferPerFilmS }) {
+  const perFilmS = Math.min(
+    Number.isFinite(transferPerFilmS) ? transferPerFilmS : Infinity,
+    1 / UPGRADE_MIN_GROWTH,
+  );
+  return restartS + 2 * segmentS * perFilmS + segmentS;
+}
+
+/**
+ * True when the next segment of a pass cannot land: it begins before the guard will have moved to by the time it has
+ * been fetched (`expectedWallS` of fetching, the buffered end advancing as fast as the wall clock) plus one segment of
+ * slack. Its bytes would be fetched for nothing.
+ */
+export const passIsOvertaken = ({ nextStartS, bufferedEnd, expectedWallS: wallS, segmentS }) =>
+  nextStartS < guardStart(bufferedEnd) + wallS + segmentS;
 
 /** Wall seconds of transfer per film second at the last ordinary fetch's rate, for the target rung's bitrate. */
 export function guessTransferPerFilmS(lastBytesPerS, targetBitrateBps) {

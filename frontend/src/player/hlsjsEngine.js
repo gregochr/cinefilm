@@ -40,6 +40,7 @@ import { createGearDriver } from './gearDriver.js';
 import { createGearMemory } from './gearMemory.js';
 import {
   INITIAL_BACKOFF,
+  UPGRADE_MIN_GROWTH,
   afterPass,
   chooseFilm,
   gateAllows,
@@ -48,6 +49,8 @@ import {
   mayStartPass,
   memoryAllows,
   passCountsAsFailed,
+  passIsOvertaken,
+  passLeadS,
   reserveBytes,
   restartCost,
   resumePaysRestart,
@@ -1797,11 +1800,21 @@ export function startHlsJs({
       const rung = store.rungOf(seq);
       if (rung !== null) held.push({ seq, start: s.start, duration: s.end - s.start, rung });
     }
+    // The choice leads the guard: hls.js's buffer keeps filling from the bank while the pass restarts the run and
+    // fetches, so the first landing is checked against a guard that has moved on (`passLeadS`).
+    const guessD = guessTransferPerFilmS(lastFrontBytesPerS, targetRung.kbps * 1000);
+    const firstEntry = playlist.values().next().value;
+    const segmentS = firstEntry.end - firstEntry.start;
     const choice = chooseFilm({
       held,
       rungOrder: rungIds,
       target,
       bufferedEnd: bufferEnd(video.currentTime, pending),
+      leadS: passLeadS({
+        restartS: restartCost(lastRestartS),
+        segmentS,
+        transferPerFilmS: guessD,
+      }),
     });
     if (choice === null) return;
     // The start cut: the segment before the first one, held at another rung with no copy at the target, is fetched
@@ -1843,7 +1856,7 @@ export function startHlsJs({
     if (!memoryOk(segments[0].seq, filmAhead)) return;
     const opening = {
       filmS: upgradeFilmS,
-      d: guessTransferPerFilmS(lastFrontBytesPerS, targetRung.kbps * 1000),
+      d: guessD,
       w: 0,
       restartS: restartCost(lastRestartS),
       vE: lastVE,
@@ -1888,7 +1901,23 @@ export function startHlsJs({
       // The gate again, on the pass's own figures only (never the link window), and the memory test for the next fetch.
       shouldContinue: (figures) => {
         const m = measurePass({ timings: figures.timings, films });
-        const next = segments[figures.timings.length].seq;
+        const rest = segments.slice(figures.timings.length);
+        const next = rest[0].seq;
+        // Never fetch bytes that cannot land: the segment the pass fetches next that will be swapped (after any cut
+        // fetches before it) must still begin past the guard as it will stand once they are in.
+        const landing = rest.findIndex((entry) => entry.upgrade);
+        const perFilmS = Number.isFinite(m.d) ? m.d : 1 / UPGRADE_MIN_GROWTH;
+        if (
+          passIsOvertaken({
+            nextStartS: playlist.get(rest[landing].seq).start,
+            bufferedEnd: bufferEnd(video.currentTime, pending),
+            expectedWallS: (landing + 1) * segmentS * perFilmS,
+            segmentS,
+          })
+        ) {
+          front.cancelUpgrade('overtaken');
+          return false;
+        }
         return (
           memoryOk(next, filmAheadNow()) &&
           gateAllows({

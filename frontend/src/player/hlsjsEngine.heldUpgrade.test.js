@@ -297,13 +297,21 @@ const PATCHES = (seq) => {
 // (segment 10) done at `size` bytes over 2.5 s. Returns the time of the last request, the front's fetch's end.
 async function ready(
   env,
-  { answer = NEEDED, rungAt = PATCHES, boundary = true, fetchTen = true, size = 10_000_000 } = {},
+  {
+    answer = NEEDED,
+    rungAt = PATCHES,
+    boundary = true,
+    fetchTen = true,
+    size = 10_000_000,
+    bufferedEnd = 30,
+  } = {},
 ) {
   chooseCurve.mockReturnValue(NOT_NEEDED);
   feed(env, { need: 600, timeToStretch: 1500, stretchBegun: false });
   await flush();
   for (let i = 0; i < 3; i += 1) await answerPlaylist(env.server.calls.at(-1));
   loadFirstTen(env);
+  env.state.ranges = [[0, bufferedEnd]]; // 30 s: the pass's lead (about 9 s) still leaves segment 40 past the guard
   env.setTime(5);
   for (let seq = fetchTen ? 11 : 10; seq < 200; seq += 1) hold(env, seq, rungAt(seq));
   if (boundary)
@@ -395,7 +403,7 @@ describe('a pass over held film', () => {
       '360p',
       '360p',
     ]);
-    expect(replaceHeld.mock.calls.map(([, , o]) => o.notBefore)).toEqual([160, 160, 160, 160]);
+    expect(replaceHeld.mock.calls.map(([, , o]) => o.notBefore)).toEqual([150, 150, 150, 150]);
     const [, copy, options] = replaceHeld.mock.calls[0];
     expect(copy.rung).toBe('480p');
     expect(copy.bytes.byteLength).toBe(1040);
@@ -1223,5 +1231,76 @@ describe('the backoff after a pass that landed nothing', () => {
     const { early, late } = await startedBy(env, t2, second);
     expect(early).toBe(false);
     expect(late).toBe(true);
+  });
+});
+
+describe('a pass is not overtaken by its own guard', () => {
+  // While the bank is on, hls.js's buffer tops up from the bank and its end moves 1 s per wall second. The ticker
+  // moves it from the moment the pass starts (the buffered end was 40 s then).
+  const advancingBuffer = (env) => {
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      env.state.ranges = [[0, 40 + (Date.now() - startedAt) / 1000]];
+    }, 100);
+    return () => clearInterval(timer);
+  };
+  // A call answered `firstMs` after it is asked, its body taking `bodyMs`.
+  const answerAfter = async (call, firstMs, bodyMs) => {
+    await vi.advanceTimersByTimeAsync(firstMs);
+    call.respond(new Uint8Array(1000).fill(5));
+    await vi.advanceTimersByTimeAsync(bodyMs);
+    call.end();
+    await flush();
+  };
+  // 360p for 40 to 89 with 39 at 480p; 480p elsewhere.
+  const LONG = (seq) => (seq >= 40 && seq <= 89 ? '360p' : '480p');
+  // 360p for 43 to 49 only.
+  const SHORT = (seq) => (seq >= 43 && seq <= 49 ? '360p' : '480p');
+
+  it('lands the first segment, and a run of them, when the run restarts for 5 s before the first byte', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env, { rungAt: LONG, bufferedEnd: 40 });
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    const stop = advancingBuffer(env);
+    try {
+      // The lead puts the first segment at 172 s (43), not 160 s (40): segment 42 is held at 360p, so its start cut
+      // is fetched first, and it is that fetch that waits the restart out.
+      expect(env.server.calls[calls].url).toBe(segUrl('480p', 42));
+      await answerAfter(env.server.calls[calls], 5000, 500);
+      for (let i = 1; i < 60 && env.front().upgradeActive(); i += 1) {
+        await answerAfter(env.server.calls[calls + i], 0, 500);
+      }
+    } finally {
+      stop();
+    }
+
+    expect(env.server.calls[calls + 1].url).toBe(segUrl('480p', 43));
+    expect(env.store().rungOf(43)).toBe('480p');
+    expect(env.handlers.onHeldUpgraded.mock.calls.length).toBe(47);
+    expect([43, 66, 89].map((seq) => env.store().rungOf(seq))).toEqual(['480p', '480p', '480p']);
+  });
+
+  it('ends overtaken before a segment it could not land, with what landed before kept', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env, { rungAt: SHORT, bufferedEnd: 40 });
+    const calls = env.server.calls.length;
+    const cancel = vi.spyOn(env.front(), 'cancelUpgrade');
+    await advanceTo(T + seconds(131));
+    const stop = advancingBuffer(env);
+    try {
+      expect(env.server.calls[calls].url).toBe(segUrl('480p', 43));
+      // A link at 1.4 s per film second: 5.6 s for a 4 s segment, after the 5 s restart.
+      await answerAfter(env.server.calls[calls], 5000, 5600);
+    } finally {
+      stop();
+    }
+
+    expect(env.store().rungOf(43)).toBe('480p');
+    expect(env.handlers.onHeldUpgraded.mock.calls).toEqual([[4000]]);
+    expect(cancel.mock.calls).toEqual([['overtaken']]);
+    expect(env.server.calls).toHaveLength(calls + 1); // segment 44 was never fetched
+    expect(env.store().rungOf(44)).toBe('360p');
+    expect(env.front().upgradeActive()).toBe(false);
   });
 });
