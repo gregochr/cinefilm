@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { aheadByMinute, aheadGap, barLines, compareRuns, shortBufferBars } from '../../replay/bars.mjs';
+import { aheadGap, barLines, compareRuns, shortBufferBars } from '../../replay/bars.mjs';
 
 // Rows of replay minutes 30 to 59 (rung code 4 is 480p), `share` of which played 480p.
 const rowsWith480 = (count) => Array.from({ length: 30 }, (_, i) => [30 + i, 0, i < count ? 4 : 5, 0, 0, 90, 4]);
@@ -25,17 +25,31 @@ const run = (more = {}) => ({
 });
 const byName = (bars) => Object.fromEntries(bars.map((b) => [b.name, b]));
 
-describe('aheadByMinute and aheadGap', () => {
-  test('the mean of each minute\'s samples, skipping samples with no figure', () => {
-    const means = aheadByMinute([sample(0, 100), sample(59999, 200), sample(60000, 50), { ms: 61000 }, { ahead: 9 }]);
-    assert.deepEqual([...means], [[0, 150], [1, 50]]);
+describe('aheadGap', () => {
+  // Samples every 5 s from 5 s on, with the film ahead given for each.
+  const every5 = (aheads) => aheads.map((ahead, i) => sample((i + 1) * 5000, ahead));
+
+  test('compares each sample with the base sample at its own time, never a mean: the worst one and when', () => {
+    const gap = aheadGap(every5([100, 50, 300]), every5([90, 120, 200]));
+    assert.deepEqual(gap, { worstS: 70, atMs: 10000, compared: 3, skipped: 0 });
+    assert.deepEqual(aheadGap(every5([300]), every5([100])), { worstS: 0, atMs: 5000, compared: 1, skipped: 0 });
   });
 
-  test('the worst minute the run was under the base run, never counting a minute it was over, null with no minute in common', () => {
-    const gap = aheadGap(samples([100, 50, 300]), samples([90, 120, 200, 500]));
-    assert.deepEqual(gap, { worstS: 70, minute: 1, minutes: 3 });
-    assert.deepEqual(aheadGap(samples([300]), samples([100])), { worstS: 0, minute: 0, minutes: 1 });
-    assert.deepEqual(aheadGap([], samples([100])), { worstS: null, minute: null, minutes: 0 });
+  test('one sample 61 s under inside a minute whose mean is within 60 s is seen', () => {
+    const flat = Array.from({ length: 12 }, () => 200);
+    const drop = [...flat.slice(0, 5), 139, ...flat.slice(6)];
+    assert.deepEqual(aheadGap(every5(drop), every5(flat)), { worstS: 61, atMs: 30000, compared: 12, skipped: 0 });
+    assert.equal(drop.reduce((a, b) => a + b) / 12 > 200 - 60, true);
+  });
+
+  test('the base sample nearest in time is the counterpart, within one interval; one further off is skipped and counted', () => {
+    const run = [sample(12000, 100), sample(60000, 100), sample(5000, undefined), { ahead: 5 }];
+    const base = [sample(10000, 150), sample(13000, 120), sample(70000, 500)];
+    assert.deepEqual(aheadGap(run, base), { worstS: 20, atMs: 12000, compared: 1, skipped: 1 });
+    assert.deepEqual(aheadGap(every5([1]), []), { worstS: null, atMs: null, compared: 0, skipped: 1 });
+    assert.deepEqual(aheadGap([], every5([1])), { worstS: null, atMs: null, compared: 0, skipped: 0 });
+    assert.equal(aheadGap([sample(10000, 0)], [sample(15000, 60)]).worstS, 60);
+    assert.equal(aheadGap([sample(10000, 0)], [sample(15001, 60)]).compared, 0);
   });
 });
 
@@ -44,7 +58,7 @@ describe('shortBufferBars', () => {
     const bars = byName(shortBufferBars({ run: run(), base: base() }));
     assert.deepEqual(Object.values(bars).map((b) => b.ok), [true, true, true, true, true, true, true]);
     assert.equal(bars['no new stall'].text, '2 stalls against 2');
-    assert.equal(bars['film ahead within 60 s of the base run'].text, 'at most 59 s under (minute 2), over 3 minutes in common');
+    assert.equal(bars['film ahead never over 60 s under the base run'].text, 'at most 59 s under (at 2:01), over 3 samples, 0 with no base sample skipped');
     assert.equal(bars['release ahead at least min(480, held) - 8 s'].text, '475 s, over 472 s whatever was held');
     assert.equal(bars['480p on screen 15 points above the base run'].text, '83% against 33% in minutes 30-59');
     assert.equal(bars['bank bypasses at most the base run\'s plus one'].text, '4 against 3');
@@ -55,11 +69,23 @@ describe('shortBufferBars', () => {
   test('each bar fails at its edge: one more stall, 61 s under, 14 points, two more bypasses, two more restarts, less upgraded', () => {
     const fails = (more) => shortBufferBars({ run: run(more), base: base() }).filter((b) => b.ok === false).map((b) => b.name);
     assert.deepEqual(fails({ report: { ...run().report, stallCount: 3 } }), ['no new stall']);
-    assert.deepEqual(fails({ samples: samples([200, 150, 139]) }), ['film ahead within 60 s of the base run']);
+    assert.deepEqual(fails({ samples: samples([200, 150, 139]) }), ['film ahead never over 60 s under the base run']);
     assert.deepEqual(fails({ report: { ...run().report, minutes: rowsWith480(14) } }), ['480p on screen 15 points above the base run']);
     assert.deepEqual(fails({ report: { ...run().report, bankBypassRequests: 5 } }), ['bank bypasses at most the base run\'s plus one']);
     assert.deepEqual(fails({ requests: [seg('ahead'), seg('behind'), seg('stopped')] }), ['encoder restarts at most the base run\'s plus one']);
     assert.deepEqual(fails({ upgrades: [{ ms: 2400000, passes: 1, upgradedMs: 899999 }] }), ['upgraded time by minute 45 not below the base run\'s']);
+  });
+
+  test('one sample 61 s under fails the bar though its minute\'s mean is within 60 s; exactly 60 s under passes; no counterpart is skipped', () => {
+    const at = (ms, ahead) => ({ ms, ahead });
+    const flat = Array.from({ length: 12 }, (_, i) => at((i + 1) * 5000, 200));
+    const dropped = (ahead) => flat.map((x, i) => (i === 5 ? at(x.ms, ahead) : x));
+    const gapBar = (samples) => byName(shortBufferBars({ run: run({ samples }), base: { ...base(), samples: flat } }))['film ahead never over 60 s under the base run'];
+    assert.equal(gapBar(dropped(139)).ok, false);
+    assert.equal(gapBar(dropped(140)).ok, true);
+    const lone = gapBar([at(500000, 0)]);
+    assert.equal(lone.ok, null);
+    assert.equal(gapBar([...dropped(140), at(500000, 0)]).text, 'at most 60 s under (at 0:30), over 12 samples, 1 with no base sample skipped');
   });
 
   test('exactly 15 points above passes, and exactly 60 s under passes', () => {
@@ -67,7 +93,7 @@ describe('shortBufferBars', () => {
       run: run({ report: { ...run().report, minutes: rowsWith480(15) }, samples: samples([200, 150, 140]) }), base: base(),
     });
     assert.equal(byName(exact)['480p on screen 15 points above the base run'].ok, true);
-    assert.equal(byName(exact)['film ahead within 60 s of the base run'].ok, true);
+    assert.equal(byName(exact)['film ahead never over 60 s under the base run'].ok, true);
   });
 
   test('a release under 472 s is read by hand, and one with none recorded too, never passed or failed', () => {
@@ -83,7 +109,7 @@ describe('shortBufferBars', () => {
     }));
     assert.deepEqual(Object.values(none).map((b) => b.ok), [null, null, null, null, null, true, null]);
     assert.equal(none['no new stall'].text, 'a stall count is not recorded: by hand');
-    assert.equal(none['film ahead within 60 s of the base run'].text, 'no minute in common: by hand');
+    assert.equal(none['film ahead never over 60 s under the base run'].text, 'no sample of the run has a base sample within 5 s: by hand');
   });
 });
 

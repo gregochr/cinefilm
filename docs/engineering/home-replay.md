@@ -342,8 +342,9 @@ there reads "none: no bank release came while the option was on". The chart gain
 step carries `hlsDepthS`.
 
 The short buffer's proof bars (the plan's "Proof before release") are judged by
-`node scripts/replay/bars.mjs <short-buffer run> <held-upgrade-only run> [root]`: no new stall, film ahead (the mean of
-each replay minute's samples) never over 60 s under the base run's, 480p in minutes 30 to 59 at least 15 points
+`node scripts/replay/bars.mjs <short-buffer run> <held-upgrade-only run> [root]`: no new stall, film ahead never over 60 s
+under the base run's at any one 5 s sample (each sample against the base run's nearest in replay time; one with no base
+sample within 5 s is skipped and counted, and the worst gap is printed with its replay time), 480p in minutes 30 to 59 at least 15 points
 above, bank bypasses and encoder restarts at most the base run's plus one, and upgraded time by minute 45 not below.
 `releaseAheadMinS` passes at 472 s or more; below that the bar needs the film held at the raise, which the record
 does not carry, so it reads "by hand", as does any bar whose figure a run lacks. A proof run:

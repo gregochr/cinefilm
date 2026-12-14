@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { heldUpgradeFigures, readJson, restartsByReason, runDir } from './analyse.mjs';
 import { isRunName, printable } from './text.mjs';
 
-const FILM_AHEAD_GAP_S = 60; // the run's film ahead may be this far under the base run's at the same minute
+const FILM_AHEAD_GAP_S = 60; // the run's film ahead may be this far under the base run's at the same moment
 const SHARE_GAIN = 0.15; // 480p on screen in minutes 30-59: at least 15 points above the base run
 const RELEASE_MARGIN_S = 8; // two segments
 const FULL_DEPTH_S = 480;
@@ -19,34 +19,34 @@ const LINE_LIMIT = 300;
 const count = (value) => (Number.isFinite(value) ? value : null);
 const noun = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** Mean film ahead (s) of the samples in each replay minute: a map from minute to mean. Samples without a figure are skipped. */
-export function aheadByMinute(samples) {
-  const sums = new Map();
-  for (const s of samples) {
-    if (!Number.isFinite(s.ahead) || !Number.isFinite(s.ms)) continue;
-    const minute = Math.floor(s.ms / 60000);
-    const entry = sums.get(minute) ?? { total: 0, n: 0 };
-    entry.total += s.ahead;
-    entry.n += 1;
-    sums.set(minute, entry);
-  }
-  return new Map([...sums].map(([minute, { total, n }]) => [minute, total / n]));
-}
+const SAMPLE_INTERVAL_MS = 5000; // the driver's sampling: a base sample further than this from a run's has no counterpart
+
+const clockOf = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 /**
- * The most the run's mean film ahead was under the base run's in a minute both have, `{ worstS, minute, minutes }`
- * (worstS is 0 when the run was never under, and null when the runs share no minute).
+ * Each of the run's samples against the base run's sample nearest in replay time, `{ worstS, atMs, compared, skipped }`:
+ * `worstS` is the most the run's film ahead was under the base run's at any one sample (0 when never under, null when
+ * nothing was compared) and `atMs` the replay time of it. A sample with no figure is ignored; one with no base sample
+ * within one sample interval is `skipped`, not compared. Never a mean: a short drop after a raise must show.
  */
 export function aheadGap(run, base) {
-  const mine = aheadByMinute(run);
-  const theirs = aheadByMinute(base);
+  const usable = (list) => list.filter((s) => Number.isFinite(s.ahead) && Number.isFinite(s.ms));
+  const theirs = usable(base);
   let worst = null;
-  for (const [minute, ahead] of theirs) {
-    if (!mine.has(minute)) continue;
-    const gap = Math.max(0, ahead - mine.get(minute));
-    if (worst === null || gap > worst.worstS) worst = { worstS: gap, minute };
+  let compared = 0;
+  let skipped = 0;
+  for (const s of usable(run)) {
+    let near = null;
+    for (const t of theirs) if (near === null || Math.abs(t.ms - s.ms) < Math.abs(near.ms - s.ms)) near = t;
+    if (near === null || Math.abs(near.ms - s.ms) > SAMPLE_INTERVAL_MS) {
+      skipped += 1;
+      continue;
+    }
+    compared += 1;
+    const gap = Math.max(0, near.ahead - s.ahead);
+    if (worst === null || gap > worst.worstS) worst = { worstS: gap, atMs: s.ms };
   }
-  return { worstS: worst?.worstS ?? null, minute: worst?.minute ?? null, minutes: [...theirs.keys()].filter((m) => mine.has(m)).length };
+  return { worstS: worst?.worstS ?? null, atMs: worst?.atMs ?? null, compared, skipped };
 }
 
 const bar = (name, ok, text) => ({ name, ok, text });
@@ -72,9 +72,9 @@ export function shortBufferBars({ run, base }) {
     : bar('no new stall', null, 'a stall count is not recorded: by hand'));
 
   bars.push(gap.worstS === null
-    ? bar('film ahead within 60 s of the base run', null, 'no minute in common: by hand')
-    : bar('film ahead within 60 s of the base run', gap.worstS <= FILM_AHEAD_GAP_S,
-      `at most ${gap.worstS.toFixed(0)} s under (minute ${gap.minute}), over ${noun(gap.minutes, 'minute')} in common`));
+    ? bar('film ahead never over 60 s under the base run', null, 'no sample of the run has a base sample within 5 s: by hand')
+    : bar('film ahead never over 60 s under the base run', gap.worstS <= FILM_AHEAD_GAP_S,
+      `at most ${gap.worstS.toFixed(0)} s under (at ${clockOf(gap.atMs)}), over ${noun(gap.compared, 'sample')}, ${gap.skipped} with no base sample skipped`));
 
   if (release === null) {
     bars.push(bar('release ahead at least min(480, held) - 8 s', null, 'releaseAheadMinS not recorded or no release: by hand'));
