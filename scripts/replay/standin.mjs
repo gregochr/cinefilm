@@ -67,7 +67,7 @@ const REPORT_NUMBERS = [
   'seekCount', 'seekWaitMs', 'reloadCount', 'reloadMs', 'reconnectCount', 'reconnectMs', 'recoveries', 'stepsDown',
   'stepsUp', 'netErrors', 'timeouts', 'kbpsLow', 'kbpsMedian', 'kbpsHigh', 'kbpsSamples',
   'startPositionMs', 'endPositionMs', 'rebanksStarted', 'rebanksDone', 'rebanksUndone', 'marksForgotten',
-  'heldUpgradePasses', 'heldUpgradedMs',
+  'heldUpgradePasses', 'heldUpgradedMs', 'shortBufferMs', 'releaseAheadMinS', 'depthReducedByHls',
   'lookaheadMinutes', 'bankRungChanges', 'bankBypassRequests', 'safetyDrops', 'forcedSafety',
 ];
 // A look-ahead stretch (HealthDtos.LookaheadStretch): two figures and a rung name or null, no more than 50 of them.
