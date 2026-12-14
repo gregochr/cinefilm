@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeHls } from '../test/fakeHls.js';
 import { CURVE_EVERY_MS, startHlsJs } from './hlsjsEngine.js';
+import { BANK_LIMIT_BYTES } from './segmentBank.js';
 
 // The held-film upgrade (held-upgrade-plan.md, U2a-1) driven through the engine with the real front, store and
 // requests over a fake hls.js and server. The curve is the test's to give, as in the bank wiring tests.
@@ -921,6 +922,78 @@ describe("the idle clock reads hls.js's own requests", () => {
       expect(started).not.toBeNull();
     },
   );
+});
+
+describe('the memory test counts the cuts held aside', () => {
+  const SEGMENT = 664_000; // 4 s at the 480p bitrate: the estimate of each fetch
+  // The curve's reserve is set so the bank has `free` bytes (to within one second of film, 166,000 bytes) left under its
+  // limit beyond what it holds.
+  async function leaveFree(env, free) {
+    const held = env.store().heldBytes();
+    const r = 795 + Math.floor((BANK_LIMIT_BYTES - held - free) / 166_000);
+    chooseCurve.mockReturnValue({ ...NEEDED, curve: [{ t: 0, r }] });
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    return BANK_LIMIT_BYTES - held - (r - 795) * 166_000;
+  }
+
+  it('ends the pass before a fetch the probe held aside and that fetch together would not fit', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    const free = await leaveFree(env, 1_000_000);
+    expect(free).toBeGreaterThanOrEqual(1_000_000);
+    expect(free).toBeLessThan(1_166_000); // one 664,000-byte fetch fits, the probe and a second do not
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+
+    await answerSegment(env.server.calls[calls], SEGMENT); // the probe: held aside
+
+    expect(env.server.calls).toHaveLength(calls + 1);
+    expect(env.store().rungOf(40)).toBe('240p');
+    expect(env.handlers.onHeldUpgraded).not.toHaveBeenCalled();
+    expect(env.front().upgradeActive()).toBe(false);
+  });
+
+  it('stops counting the probe once its swap has committed it', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    const free = await leaveFree(env, 1_500_000);
+    expect(free).toBeGreaterThanOrEqual(1_500_000);
+    expect(free).toBeLessThan(1_666_000);
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+
+    await answerSegment(env.server.calls[calls], SEGMENT); // the probe: 664,000 aside, a fetch of 664,000 still fits
+    await answerSegment(env.server.calls[calls + 1]); // segment 40: the probe is committed as 39's boundary copy
+    // The 664,000 bytes now sit in the store: counted twice, the next fetch would not fit; counted once, it does.
+    await answerSegment(env.server.calls[calls + 2]);
+    await answerSegment(env.server.calls[calls + 3]);
+    await answerSegment(env.server.calls[calls + 4]);
+
+    expect(env.server.calls).toHaveLength(calls + 5);
+    expect([40, 41, 42, 43].map((seq) => env.store().rungOf(seq))).toEqual(Array(4).fill('480p'));
+    expect(env.store().getBoundary(39, '480p').bytes.byteLength).toBe(SEGMENT);
+    expect(env.handlers.onHeldUpgraded).toHaveBeenCalledTimes(4);
+  });
+
+  it('counts an end cut held aside too', async () => {
+    const env = world({ heldUpgrade: true });
+    const rungAt = (seq) => {
+      if (seq === 39) return '480p';
+      return seq >= 40 && seq <= 41 ? '240p' : seq === 42 || seq === 43 ? '360p' : '480p';
+    };
+    const T = await ready(env, { rungAt, boundary: false });
+    await leaveFree(env, 1_000_000);
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    await answerSegment(env.server.calls[calls], 1000); // segment 40, whole: lands
+    expect(env.server.calls[calls + 1].url).toBe(segUrl('360p', 41)); // 41's end cut
+
+    await answerSegment(env.server.calls[calls + 1], SEGMENT); // held aside: the swap's fetch no longer fits
+
+    expect(env.server.calls).toHaveLength(calls + 2);
+    expect(env.store().rungOf(41)).toBe('240p');
+    expect(env.front().upgradeActive()).toBe(false);
+  });
 });
 
 describe('a pass cannot outlive its bank episode', () => {
