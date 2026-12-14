@@ -30,26 +30,30 @@ export const UPGRADE_RESTART_WAIT_S = 2;
 export const INITIAL_BACKOFF = Object.freeze({ waitS: 0 });
 
 /**
- * The reasons a pass ends that mean the link or the server failed it (bankFront's `onEnded` reasons): the fetch had no
- * answer (`network`, `timeout`), an error status or a plain 503 (`status`, `unavailable`), the 503 retries ran out
- * (`retry-limit`), the session or the film was gone (`session-lost`, `stopped`), the gate found the link too slow
- * (`gate`), the store refused the landing (`not-stored`: the film under it moved, so the pass cannot be trusted to
- * succeed soon) or a callback threw (`error`). Every other reason is a pass that gave way to playback or to the front's
- * ordinary path, which says nothing about the link: it leaves the backoff as it was.
+ * The reasons a pass ends with nothing landed that say nothing about the pass's effect on the link: the viewer or the
+ * session's lifecycle ended it (a seek, a start or move of the front, an Admin stop, the session ending, a phase
+ * change, the bank turning off or closing, a stop, finish, abandon or pause), or it finished (`done`). Every other
+ * reason counts as a failed pass and doubles the backoff: a link or server failure (`network`, `timeout`, `status`,
+ * `unavailable`, `retry-limit`, `session-lost`, `stopped`, `gate`, `not-stored`, `error`), a stall, reconnect or
+ * network change (the pass shares the link, so it may have caused them) and the ordinary path wanting the link back
+ * (`fetch`, `boundary`, `forced`, `playlist`).
  */
-const LINK_FAILURE_REASONS = new Set([
-  'network',
-  'timeout',
-  'status',
-  'unavailable',
-  'retry-limit',
-  'gate',
-  'not-stored',
-  'error',
-  'session-lost',
-  'stopped',
+const UNCOUNTED_REASONS = new Set([
+  'seek',
+  'start',
+  'move',
+  'admin-stop',
+  'session-ended',
+  'phase-change',
+  'off-decided',
+  'close-episode',
+  'stop',
+  'finish',
+  'abandon',
+  'pause',
+  'done',
 ]);
-export const passFailedTheLink = (reason) => LINK_FAILURE_REASONS.has(reason);
+export const passCountsAsFailed = (reason) => !UNCOUNTED_REASONS.has(reason);
 
 /** The backoff after a pass: reset by a landed segment, else 120 s, then doubled up to 960 s. */
 export function afterPass(backoff, landed) {

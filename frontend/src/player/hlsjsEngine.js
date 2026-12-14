@@ -47,7 +47,7 @@ import {
   guessTransferPerFilmS,
   mayStartPass,
   memoryAllows,
-  passFailedTheLink,
+  passCountsAsFailed,
   reserveBytes,
   restartCost,
   resumePaysRestart,
@@ -1438,7 +1438,6 @@ export function startHlsJs({
     const old = episode;
     const level = fetchedBankLevel();
     releasing = true; // the pass that follows is the release, not a bypass
-    givePassWay('phase-change');
     pendingSeek = false;
     // Stryker disable next-line BooleanLiteral: read only in the on phase, which turnOn enters after setting it false
     offDecided = false;
@@ -1908,12 +1907,12 @@ export function startHlsJs({
         lastRestartS = m.restartS ?? lastRestartS;
         lastVE = m.vE ?? lastVE;
         touchRequest();
-        // Only a pass the link or the server failed counts as failed: one that gave way to playback, or to the
-        // front's ordinary path, says nothing about the link and leaves the backoff as it was.
+        // A pass that landed nothing doubles the backoff, except one ended by the viewer or the session's
+        // lifecycle (`passCountsAsFailed`): that says nothing about the pass and leaves the backoff as it was.
         if (upgraded > 0) {
           upgradeBackoff = afterPass(upgradeBackoff, true);
           failedPassAt = null;
-        } else if (passFailedTheLink(reason)) {
+        } else if (passCountsAsFailed(reason)) {
           upgradeBackoff = afterPass(upgradeBackoff, false);
           failedPassAt = clock();
         }

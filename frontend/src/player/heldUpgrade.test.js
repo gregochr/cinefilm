@@ -14,7 +14,7 @@ import {
   UPGRADE_RESUME_EXPIRY_S,
   UPGRADE_RETRY_S,
   afterPass,
-  passFailedTheLink,
+  passCountsAsFailed,
   chooseFilm,
   encoderSpeed,
   expectedWallS,
@@ -351,7 +351,7 @@ describe('decision 4: memory', () => {
   });
 });
 
-describe('passFailedTheLink', () => {
+describe('passCountsAsFailed', () => {
   it.each([
     'network',
     'timeout',
@@ -363,32 +363,32 @@ describe('passFailedTheLink', () => {
     'error',
     'session-lost',
     'stopped',
-  ])('counts %s as the link or the server failing the pass', (reason) => {
-    expect(passFailedTheLink(reason)).toBe(true);
-  });
-
-  it.each([
-    'done',
+    'stall',
+    'reconnect',
+    'network-change',
     'fetch',
     'boundary',
     'forced',
+    'playlist',
+  ])('counts %s as a failed pass: it doubles the backoff when nothing landed', (reason) => {
+    expect(passCountsAsFailed(reason)).toBe(true);
+  });
+
+  it.each([
+    'seek',
     'start',
     'move',
-    'playlist',
-    'pause',
-    'stop',
-    'finish',
-    'abandon',
-    'seek',
-    'stall',
-    'network-change',
-    'reconnect',
     'admin-stop',
     'session-ended',
     'phase-change',
     'off-decided',
     'close-episode',
-  ])('does not count %s: the pass gave way or ended whole', (reason) => {
-    expect(passFailedTheLink(reason)).toBe(false);
+    'stop',
+    'finish',
+    'abandon',
+    'pause',
+    'done',
+  ])('does not count %s: the viewer or the session ended it', (reason) => {
+    expect(passCountsAsFailed(reason)).toBe(false);
   });
 });

@@ -1047,6 +1047,20 @@ describe('a pass gives way to playback at once', () => {
     expect(env.front().upgradeActive()).toBe(false);
   });
 
+  it('cancels before the episode closes: the store is sealed and cleared only after the fetch is aborted', async () => {
+    const { env, probe } = await running();
+    const order = [];
+    vi.spyOn(env.store(), 'clear').mockImplementation(() => order.push(['clear', probe.aborted]));
+    vi.spyOn(env.store(), 'dropAfter').mockImplementation(() =>
+      order.push(['dropAfter', probe.aborted]),
+    );
+
+    env.seekTo(1000);
+
+    expect(order.length).toBeGreaterThan(0);
+    expect(order.filter(([, aborted]) => !aborted)).toEqual([]);
+  });
+
   it('cancels on a stall', async () => {
     const { env, probe } = await running();
     const cancel = cancelSpy(env);
@@ -1164,7 +1178,7 @@ describe('a pass gives way to playback at once', () => {
   });
 });
 
-describe('the backoff after a pass that gave way', () => {
+describe('the backoff after a pass that landed nothing', () => {
   // Starts a pass, ends it with `end(env)`, lets the next one start 131 s on, ends it the same way and reports when
   // the third could start: 131 s on if no backoff, 241 s on if the second ending doubled it.
   const passesAfter = async (end) => {
@@ -1193,18 +1207,30 @@ describe('the backoff after a pass that gave way', () => {
     env.server.calls.at(-1).status(500);
     await flush();
   };
-  it.each([
-    ['a stall', (env) => env.video.dispatchEvent(new Event('waiting'))],
-    ['the network coming back', () => window.dispatchEvent(new Event('online'))],
-    ['a seek inside the held film', (env) => env.seekTo(20)],
-  ])('is unchanged by %s: the next pass still starts 130 s after, twice over', async (_n, fire) => {
+  it('is unchanged by a seek inside the held film: the next pass still starts 130 s after, twice over', async () => {
     const { env, t2, second } = await passesAfter(async (e) => {
-      fire(e);
+      e.seekTo(20);
       await flush();
     });
     const { early } = await startedBy(env, t2, second);
     expect(early).toBe(true);
   });
+
+  it.each([
+    ['a stall', (env) => env.video.dispatchEvent(new Event('waiting'))],
+    ['the network coming back', () => window.dispatchEvent(new Event('online'))],
+  ])(
+    'is doubled by %s, which the pass may have caused: 240 s after the second',
+    async (_n, fire) => {
+      const { env, t2, second } = await passesAfter(async (e) => {
+        fire(e);
+        await flush();
+      });
+      const { early, late } = await startedBy(env, t2, second);
+      expect(early).toBe(false);
+      expect(late).toBe(true);
+    },
+  );
 
   it('doubles after a pass the server answered with an error, to 240 s', async () => {
     const { env, t2, second } = await passesAfter(failEnd);
