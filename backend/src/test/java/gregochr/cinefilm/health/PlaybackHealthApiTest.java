@@ -176,6 +176,9 @@ class PlaybackHealthApiTest extends ApiTestBase {
         withCounters.put("marksForgotten", 5);
         withCounters.put("heldUpgradePasses", 4);
         withCounters.put("heldUpgradedMs", 200000);
+        withCounters.put("shortBufferMs", 300000);
+        withCounters.put("releaseAheadMinS", 95);
+        withCounters.put("depthReducedByHls", 3);
         send(ID, withCounters);
         send(idOf(2), report(finalCut, 4));
 
@@ -185,12 +188,18 @@ class PlaybackHealthApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.report.rebanksUndone").value(0))
             .andExpect(jsonPath("$.report.marksForgotten").value(5))
             .andExpect(jsonPath("$.report.heldUpgradePasses").value(4))
-            .andExpect(jsonPath("$.report.heldUpgradedMs").value(200000));
+            .andExpect(jsonPath("$.report.heldUpgradedMs").value(200000))
+            .andExpect(jsonPath("$.report.shortBufferMs").value(300000))
+            .andExpect(jsonPath("$.report.releaseAheadMinS").value(95))
+            .andExpect(jsonPath("$.report.depthReducedByHls").value(3));
         mvc.perform(get("/api/admin/playback-health/{id}", idOf(2)))
             .andExpect(jsonPath("$.report.rebanksStarted").doesNotExist())
             .andExpect(jsonPath("$.report.marksForgotten").doesNotExist())
             .andExpect(jsonPath("$.report.heldUpgradePasses").doesNotExist())
-            .andExpect(jsonPath("$.report.heldUpgradedMs").doesNotExist());
+            .andExpect(jsonPath("$.report.heldUpgradedMs").doesNotExist())
+            .andExpect(jsonPath("$.report.shortBufferMs").doesNotExist())
+            .andExpect(jsonPath("$.report.releaseAheadMinS").doesNotExist())
+            .andExpect(jsonPath("$.report.depthReducedByHls").doesNotExist());
     }
 
     @Test
@@ -298,7 +307,8 @@ class PlaybackHealthApiTest extends ApiTestBase {
 
     @ParameterizedTest
     @CsvSource({"rebanksStarted,-1", "rebanksDone,-1", "rebanksUndone,2000000001", "marksForgotten,2000000001",
-        "heldUpgradePasses,-1", "heldUpgradedMs,2000000001"})
+        "heldUpgradePasses,-1", "heldUpgradedMs,2000000001", "shortBufferMs,-1", "releaseAheadMinS,2000000001",
+        "depthReducedByHls,-1"})
     void aRungCounterBelowZeroOrAboveTheLimitIsA400AndStoresNothing(String field, long value) throws Exception {
         ObjectNode body = report(finalCut, 4);
         body.put(field, value);

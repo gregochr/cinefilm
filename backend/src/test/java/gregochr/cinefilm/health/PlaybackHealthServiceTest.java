@@ -210,6 +210,9 @@ class PlaybackHealthServiceTest {
         body.put("marksForgotten", 4);
         body.put("heldUpgradePasses", 5);
         body.put("heldUpgradedMs", 90000);
+        body.put("shortBufferMs", 240000);
+        body.put("releaseAheadMinS", 110);
+        body.put("depthReducedByHls", 2);
 
         service.report(ID, text(body));
 
@@ -220,6 +223,9 @@ class PlaybackHealthServiceTest {
         assertThat(summary.get("marksForgotten").asLong()).isEqualTo(4);
         assertThat(summary.get("heldUpgradePasses").asLong()).isEqualTo(5);
         assertThat(summary.get("heldUpgradedMs").asLong()).isEqualTo(90000);
+        assertThat(summary.get("shortBufferMs").asLong()).isEqualTo(240000);
+        assertThat(summary.get("releaseAheadMinS").asLong()).isEqualTo(110);
+        assertThat(summary.get("depthReducedByHls").asLong()).isEqualTo(2);
     }
 
     @Test
@@ -302,6 +308,9 @@ class PlaybackHealthServiceTest {
         assertThat(summary.has("rebanksUndone")).isFalse();
         assertThat(summary.has("heldUpgradePasses")).isFalse();
         assertThat(summary.has("heldUpgradedMs")).isFalse();
+        assertThat(summary.has("shortBufferMs")).isFalse();
+        assertThat(summary.has("releaseAheadMinS")).isFalse();
+        assertThat(summary.has("depthReducedByHls")).isFalse();
         assertThat(summary.has("marksForgotten")).isFalse();
     }
 

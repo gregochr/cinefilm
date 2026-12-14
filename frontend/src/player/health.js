@@ -103,6 +103,10 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
   let marksForgotten = 0;
   let heldUpgradePasses = 0; // upgrade passes started over the held film (held-film upgrade plan)
   let heldUpgradedMs = 0; // film ms whose held copy a better one replaced
+  // The short player buffer's record (short-buffer-plan.md, "The record").
+  let shortBufferMs = 0; // playback ms with hls.js's depth lowered
+  let releaseAheadMinS = null; // the least film (s) hls.js had ahead at a bank release with the option on; null with none
+  let depthReducedByHls = 0; // hls.js buffer-full reductions met when raising the depth
   // The train look-ahead's record (train-lookahead-plan.md, 5b). Nothing here says where: SECURITY.md rule 7.
   const lookaheadMinuteSet = new Set(); // the minutes (minuteOf, as `minutes`) in which the look-ahead held an input
   let lookaheadStretches = []; // { needS, aheadS, rung } of each stretch reached, at most MAX_STRETCHES
@@ -272,6 +276,9 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
       marksForgotten: whole(marksForgotten),
       heldUpgradePasses: whole(heldUpgradePasses),
       heldUpgradedMs: whole(heldUpgradedMs),
+      shortBufferMs: whole(shortBufferMs),
+      releaseAheadMinS: wholeOrNull(releaseAheadMinS),
+      depthReducedByHls: whole(depthReducedByHls),
       lookaheadMinutes: whole(lookaheadMinuteSet.size),
       lookaheadStretches: lookaheadStretches.map((s) => ({
         needS: whole(s.needS),
@@ -497,6 +504,29 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
       advance();
       if (!Number.isFinite(ms) || ms < 0) return;
       heldUpgradedMs += Math.round(ms);
+      changed();
+    },
+    // `ms` of playback passed with hls.js's depth lowered; anything but a finite number from 0 is ignored.
+    shortBufferPlayed(ms) {
+      advance();
+      if (!Number.isFinite(ms) || ms < 0) return;
+      shortBufferMs += Math.round(ms);
+      changed();
+    },
+    // The film hls.js had ahead (s) at a bank release while the short-buffer option was on: the record keeps the least.
+    // Anything but a finite number from 0 is ignored; a figure that rounds to the one kept changes nothing.
+    releaseAhead(s) {
+      advance();
+      if (!Number.isFinite(s) || s < 0) return;
+      const rounded = Math.round(s);
+      if (releaseAheadMinS !== null && rounded >= releaseAheadMinS) return;
+      releaseAheadMinS = rounded;
+      changed();
+    },
+    // hls.js reduced the depth itself (buffer full) when the engine raised it: kept, counted.
+    depthReducedByHls() {
+      advance();
+      depthReducedByHls += 1;
       changed();
     },
     // The look-ahead held an input (not null, so fresh and unlapsed) just now: the minute counts, once, as the
