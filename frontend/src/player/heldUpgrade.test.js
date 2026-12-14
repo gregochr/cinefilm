@@ -14,6 +14,7 @@ import {
   UPGRADE_RESUME_EXPIRY_S,
   UPGRADE_RETRY_S,
   afterPass,
+  passCountsAsFailed,
   chooseFilm,
   encoderSpeed,
   expectedWallS,
@@ -23,6 +24,8 @@ import {
   isRestart,
   mayStartPass,
   memoryAllows,
+  passIsOvertaken,
+  passLeadS,
   reserveBytes,
   restartCost,
   restartCostS,
@@ -347,5 +350,110 @@ describe('decision 4: memory', () => {
     expect(memoryAllows({ heldBytes: 5, inFlightBytes: 2, reserve: 3, limitBytes: 10 })).toBe(
       false,
     );
+  });
+});
+
+describe('passCountsAsFailed', () => {
+  it.each([
+    'network',
+    'timeout',
+    'status',
+    'unavailable',
+    'retry-limit',
+    'gate',
+    'not-stored',
+    'error',
+    'session-lost',
+    'stopped',
+    'stall',
+    'overtaken',
+    'reconnect',
+    'network-change',
+    'fetch',
+    'boundary',
+    'forced',
+    'playlist',
+  ])('counts %s as a failed pass: it doubles the backoff when nothing landed', (reason) => {
+    expect(passCountsAsFailed(reason)).toBe(true);
+  });
+
+  it.each([
+    'seek',
+    'start',
+    'move',
+    'admin-stop',
+    'session-ended',
+    'phase-change',
+    'off-decided',
+    'stop',
+    'finish',
+    'abandon',
+    'pause',
+    'done',
+  ])('does not count %s: the viewer or the session ended it', (reason) => {
+    expect(passCountsAsFailed(reason)).toBe(false);
+  });
+});
+
+describe('the lead of a pass over the guard', () => {
+  const rungOrder = ['r352', 'r480'];
+  const film = Array.from({ length: 60 }, (_, seq) => ({
+    seq,
+    start: seq * 4,
+    duration: 4,
+    rung: 'r352',
+  }));
+  const first = (leadS) =>
+    chooseFilm({ held: film, rungOrder, target: 'r480', bufferedEnd: 0, leadS })?.firstSeq;
+
+  it.each([
+    [1, 11],
+    [2, 13],
+    [3, 15],
+  ])(
+    'is the restart, %s fetches before the swap at the measured transfer, and a segment of slack',
+    (fetchesBeforeSwap, lead) => {
+      expect(
+        passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 0.5, fetchesBeforeSwap }),
+      ).toBe(lead);
+    },
+  );
+
+  it.each([
+    [1, 15],
+    [2, 21],
+    [3, 27],
+  ])(
+    'caps the transfer at 1.5 wall seconds per film second: %s fetches',
+    (fetchesBeforeSwap, lead) => {
+      expect(
+        passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 1.5, fetchesBeforeSwap }),
+      ).toBe(lead);
+      expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS: 3, fetchesBeforeSwap })).toBe(
+        lead,
+      );
+    },
+  );
+
+  it.each([Infinity, NaN, null])('counts a transfer of %s as that cap', (transferPerFilmS) => {
+    expect(passLeadS({ restartS: 5, segmentS: 4, transferPerFilmS, fetchesBeforeSwap: 2 })).toBe(
+      21,
+    );
+  });
+
+  it('takes the first segment starting exactly at the guard plus the lead, and not one 0.001 s short', () => {
+    expect(first(16)).toBe(34); // 120 + 16 = 136 s: segment 34 starts there
+    expect(first(16.001)).toBe(35);
+    expect(first(15.999)).toBe(34);
+  });
+
+  it("leaves today's choice alone with no lead", () => {
+    expect(first(undefined)).toBe(30);
+  });
+
+  it('calls a segment overtaken when it starts before the guard, the wait to fetch it and a segment of slack', () => {
+    const base = { bufferedEnd: 10, expectedWallS: 8, segmentS: 4 }; // 130 + 8 + 4 = 142
+    expect(passIsOvertaken({ ...base, nextStartS: 142 })).toBe(false);
+    expect(passIsOvertaken({ ...base, nextStartS: 141.999 })).toBe(true);
   });
 });

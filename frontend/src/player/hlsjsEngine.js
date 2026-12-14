@@ -40,6 +40,8 @@ import { createGearDriver } from './gearDriver.js';
 import { createGearMemory } from './gearMemory.js';
 import {
   INITIAL_BACKOFF,
+  MOST_FETCHES_BEFORE_SWAP,
+  UPGRADE_MIN_GROWTH,
   afterPass,
   chooseFilm,
   gateAllows,
@@ -47,6 +49,9 @@ import {
   guessTransferPerFilmS,
   mayStartPass,
   memoryAllows,
+  passCountsAsFailed,
+  passIsOvertaken,
+  passLeadS,
   reserveBytes,
   restartCost,
   resumePaysRestart,
@@ -388,16 +393,28 @@ export function startHlsJs({
   const startedAt = clock();
   let initial = true;
   let lost = false;
+  // Held-film upgrade, decision 2: every case where playback needs the link cancels the pass first and holds back
+  // any new one until the bank step after it (`stepBank` clears the hold at its end), so a pass never starts in the
+  // step of a seek, stall, network change, reconnect, stop or phase change. The front's own entry points cancel too,
+  // with their own reasons, but later and not for every case.
+  let passHeldBack = false;
+  const givePassWay = (reason) => {
+    if (!heldUpgrade) return;
+    passHeldBack = true;
+    episode?.front.cancelUpgrade(reason);
+  };
   // Admin stopped this playback (410), or the session is gone (404): once, whichever of hls.js's requests or the
   // film bank's front hears it first.
   const endStopped = () => {
     if (lost) return;
     lost = true;
+    givePassWay('admin-stop');
     handlers.onStopped?.();
   };
   const endLost = () => {
     if (lost) return;
     lost = true;
+    givePassWay('session-ended');
     handlers.onSessionLost();
   };
   let reconnecting = false;
@@ -869,11 +886,13 @@ export function startHlsJs({
 
   // The connection is back: a pending restart need not wait out its 5 s.
   const onOnline = () => {
+    givePassWay('network-change'); // the link just changed: playback may need it whole
     if (timer !== null) restart();
   };
   window.addEventListener('online', onOnline);
 
   const onWaiting = () => {
+    givePassWay('stall');
     gate.trouble();
     marks.trouble();
     lastTroubleAt = now();
@@ -892,6 +911,7 @@ export function startHlsJs({
     bankStep();
   };
   const onSeeking = () => {
+    givePassWay('seek'); // before the store's drops and the front's move: no landing may race them
     heldCap = undefined; // a seek starts the cap afresh: the curve's ceiling applies as it is
     lastFallAt = null;
     rememberPlayhead();
@@ -1165,6 +1185,7 @@ export function startHlsJs({
     if (!data.fatal) return;
     if (data.type === ErrorTypes.NETWORK_ERROR) {
       dropPending(); // hls.js stops loading here: the fragment loaded but not appended is gone
+      givePassWay('reconnect');
       if (phase === 'on') episode.front.pause(); // decision 8: the clock runs from the first pause only
       beginReconnecting();
     } else if (data.type === ErrorTypes.MEDIA_ERROR) {
@@ -1741,6 +1762,7 @@ export function startHlsJs({
   // Decisions 1, 3 and 4: starts a pass when every condition holds. `filmAhead` and `need` are what the front was just
   // handed. A refusal at any point starts nothing and changes nothing.
   const maybeStartUpgrade = (filmAhead, need) => {
+    if (passHeldBack) return; // a cancel case fired in this bank step
     if (openLoads > 0) return; // an hls.js request is in flight to the server: the link is not idle
     const t = clock();
     const sinceFetchS = (t - lastRequestAt) / 1000;
@@ -1779,11 +1801,23 @@ export function startHlsJs({
       const rung = store.rungOf(seq);
       if (rung !== null) held.push({ seq, start: s.start, duration: s.end - s.start, rung });
     }
+    // The choice leads the guard: hls.js's buffer keeps filling from the bank while the pass restarts the run and
+    // fetches, so the first landing is checked against a guard that has moved on (`passLeadS`).
+    const guessD = guessTransferPerFilmS(lastFrontBytesPerS, targetRung.kbps * 1000);
+    const firstEntry = playlist.values().next().value;
+    const segmentS = firstEntry.end - firstEntry.start;
     const choice = chooseFilm({
       held,
       rungOrder: rungIds,
       target,
       bufferedEnd: bufferEnd(video.currentTime, pending),
+      leadS: passLeadS({
+        restartS: restartCost(lastRestartS),
+        segmentS,
+        transferPerFilmS: guessD,
+        // The film is chosen before its fetches are known, so the lead allows the most there can be.
+        fetchesBeforeSwap: MOST_FETCHES_BEFORE_SWAP,
+      }),
     });
     if (choice === null) return;
     // The start cut: the segment before the first one, held at another rung with no copy at the target, is fetched
@@ -1830,7 +1864,7 @@ export function startHlsJs({
     if (!memoryOk(segments[0].seq, filmAhead)) return;
     const opening = {
       filmS: upgradeFilmS,
-      d: guessTransferPerFilmS(lastFrontBytesPerS, targetRung.kbps * 1000),
+      d: guessD,
       w: 0,
       restartS: restartCost(lastRestartS),
       vE: lastVE,
@@ -1874,7 +1908,23 @@ export function startHlsJs({
       // The gate again, on the pass's own figures only (never the link window), and the memory test for the next fetch.
       shouldContinue: (figures) => {
         const m = measurePass({ timings: figures.timings, films });
-        const next = segments[figures.timings.length].seq;
+        const rest = segments.slice(figures.timings.length);
+        const next = rest[0].seq;
+        // Never fetch bytes that cannot land: the segment the pass fetches next that will be swapped (after any cut
+        // fetches before it) must still begin past the guard as it will stand once they are in.
+        const landing = rest.findIndex((entry) => entry.upgrade);
+        const perFilmS = Number.isFinite(m.d) ? m.d : 1 / UPGRADE_MIN_GROWTH;
+        if (
+          passIsOvertaken({
+            nextStartS: playlist.get(rest[landing].seq).start,
+            bufferedEnd: bufferEnd(video.currentTime, pending),
+            expectedWallS: (landing + 1) * segmentS * perFilmS,
+            segmentS,
+          })
+        ) {
+          front.cancelUpgrade('overtaken');
+          return false;
+        }
         return (
           memoryOk(next, filmAheadNow()) &&
           gateAllows({
@@ -1887,15 +1937,22 @@ export function startHlsJs({
           })
         );
       },
-      onEnded: (_reason, figures) => {
+      onEnded: (reason, figures) => {
         const m = measurePass({ timings: figures.timings, films });
         lastRestartS = m.restartS ?? lastRestartS;
         lastVE = m.vE ?? lastVE;
         touchRequest();
         startCut = null;
         endCut = null;
-        upgradeBackoff = afterPass(upgradeBackoff, upgraded > 0);
-        failedPassAt = upgraded > 0 ? null : clock();
+        // A pass that landed nothing doubles the backoff, except one ended by the viewer or the session's
+        // lifecycle (`passCountsAsFailed`): that says nothing about the pass and leaves the backoff as it was.
+        if (upgraded > 0) {
+          upgradeBackoff = afterPass(upgradeBackoff, true);
+          failedPassAt = null;
+        } else if (passCountsAsFailed(reason)) {
+          upgradeBackoff = afterPass(upgradeBackoff, false);
+          failedPassAt = clock();
+        }
       },
     });
     if (started) handlers.onHeldUpgradeStarted?.();
@@ -1904,6 +1961,7 @@ export function startHlsJs({
   // Moves the bank along its phases; run on the look-ahead's input, the playhead, and every fragment event.
   const bankStep = () => {
     stepBank();
+    passHeldBack = false;
     if (destroyed || store === null) return;
     recordGear();
     emitCurve();
@@ -1939,6 +1997,7 @@ export function startHlsJs({
       if (stretchList === null) {
         // The look-ahead lapses: the front finishes the fetch in flight (answering whoever waits on it) and starts
         // nothing new, held film is still answered, and the first request for film not held releases (the decider).
+        givePassWay('phase-change');
         episode.requests.update({ filmAhead: filmAheadNow(), need: 0 });
         episode.front.finish();
         episode.requests.setMode('turningOff');
@@ -1955,6 +2014,7 @@ export function startHlsJs({
         // Off: need 0 shrinks the held run towards hls.js's buffered end, and the first request once it ends near
         // that releases (the decider).
         offDecided = true;
+        givePassWay('off-decided');
         episode.requests.setMode('releasing');
       }
       // The rung first: an update that raises the need can start a fetch at once, and it must lock the new rung.

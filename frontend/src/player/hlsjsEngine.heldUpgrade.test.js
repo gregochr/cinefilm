@@ -293,13 +293,21 @@ const PATCHES = (seq) => {
 // (segment 10) done at `size` bytes over 2.5 s. Returns the time of the last request, the front's fetch's end.
 async function ready(
   env,
-  { answer = NEEDED, rungAt = PATCHES, boundary = true, fetchTen = true, size = 10_000_000 } = {},
+  {
+    answer = NEEDED,
+    rungAt = PATCHES,
+    boundary = true,
+    fetchTen = true,
+    size = 10_000_000,
+    bufferedEnd = 30,
+  } = {},
 ) {
   chooseCurve.mockReturnValue(NOT_NEEDED);
   feed(env, { need: 600, timeToStretch: 1500, stretchBegun: false });
   await flush();
   for (let i = 0; i < 3; i += 1) await answerPlaylist(env.server.calls.at(-1));
   loadFirstTen(env);
+  env.state.ranges = [[0, bufferedEnd]]; // 30 s: the pass's lead (about 9 s) still leaves segment 40 past the guard
   env.setTime(5);
   for (let seq = fetchTen ? 11 : 10; seq < 200; seq += 1) hold(env, seq, rungAt(seq));
   if (boundary)
@@ -391,7 +399,7 @@ describe('a pass over held film', () => {
       '360p',
       '360p',
     ]);
-    expect(replaceHeld.mock.calls.map(([, , o]) => o.notBefore)).toEqual([160, 160, 160, 160]);
+    expect(replaceHeld.mock.calls.map(([, , o]) => o.notBefore)).toEqual([150, 150, 150, 150]);
     const [, copy, options] = replaceHeld.mock.calls[0];
     expect(copy.rung).toBe('480p');
     expect(copy.bytes.byteLength).toBe(1040);
@@ -1022,5 +1030,332 @@ describe('after a pass that landed nothing', () => {
     expect(env.server.calls).toHaveLength(index + 2);
     expect(env.server.calls[index + 1].url).toBe(segUrl('480p', 60));
     expect(env.server.calls[index + 1].at - t4).toBeLessThan(131_000);
+  });
+});
+
+describe('a pass gives way to playback at once', () => {
+  // A pass is running: its probe (segment 39) is in flight. Returns the env, that call and the calls before it.
+  const running = async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    const probe = env.server.calls[calls];
+    expect(env.front().upgradeActive()).toBe(true);
+    expect(probe.url).toBe(segUrl('480p', 39));
+    return { env, T, calls, probe };
+  };
+  const cancelSpy = (env) => vi.spyOn(env.front(), 'cancelUpgrade');
+
+  it('cancels on a seek inside the held run before the store drops anything, and the fetch is aborted', async () => {
+    const { env, probe } = await running();
+    const seenActive = [];
+    for (const method of ['seek', 'dropBehind', 'dropAfter']) {
+      const real = env.store()[method].bind(env.store());
+      vi.spyOn(env.store(), method).mockImplementation((...args) => {
+        seenActive.push([method, env.front().upgradeActive()]);
+        return real(...args);
+      });
+    }
+    const cancel = cancelSpy(env);
+
+    env.seekTo(20);
+
+    expect(cancel.mock.calls[0]).toEqual(['seek']);
+    expect(probe.aborted).toBe(true);
+    expect(seenActive.length).toBeGreaterThan(0);
+    expect(seenActive.filter(([, active]) => active)).toEqual([]);
+    expect(env.handlers.onHeldUpgraded).not.toHaveBeenCalled();
+  });
+
+  it('cancels on a seek that releases the bank, with reason seek first', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.seekTo(1000);
+
+    expect(cancel.mock.calls[0]).toEqual(['seek']);
+    expect(probe.aborted).toBe(true);
+    expect(env.front().upgradeActive()).toBe(false);
+  });
+
+  it('cancels on a stall', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.video.dispatchEvent(new Event('waiting'));
+
+    expect(cancel.mock.calls).toEqual([['stall']]);
+    expect(probe.aborted).toBe(true);
+    expect(env.front().upgradeActive()).toBe(false);
+  });
+
+  it('cancels when the network comes back', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    window.dispatchEvent(new Event('online'));
+
+    expect(cancel.mock.calls).toEqual([['network-change']]);
+    expect(probe.aborted).toBe(true);
+  });
+
+  it('cancels at a fatal network error, before the reconnect begins', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.hls.error({ fatal: true, type: 'networkError', details: 'manifestLoadError' });
+
+    expect(cancel.mock.calls[0]).toEqual(['reconnect']);
+    expect(probe.aborted).toBe(true);
+    expect(env.handlers.onReconnecting).toHaveBeenCalledWith(true);
+  });
+
+  it('cancels when Admin stops the playback', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.hls.error({
+      fatal: true,
+      type: 'networkError',
+      details: 'fragLoadError',
+      response: { code: 410 },
+    });
+
+    expect(cancel.mock.calls[0]).toEqual(['admin-stop']);
+    expect(probe.aborted).toBe(true);
+    expect(env.handlers.onStopped).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels when the session is gone', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.hls.error({
+      fatal: true,
+      type: 'networkError',
+      details: 'fragLoadError',
+      response: { code: 404 },
+    });
+
+    expect(cancel.mock.calls[0]).toEqual(['session-ended']);
+    expect(probe.aborted).toBe(true);
+    expect(env.handlers.onSessionLost).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels when the bank leaves the on phase because the look-ahead lapses', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    feed(env, null);
+    await advanceTo(Date.now() + 1000);
+
+    expect(cancel.mock.calls[0]).toEqual(['phase-change']);
+    expect(probe.aborted).toBe(true);
+    expect(env.front().upgradeActive()).toBe(false);
+  });
+
+  it('cancels when the curve decides the bank is off', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+
+    await advanceTo(Date.now() + seconds(60));
+
+    expect(cancel.mock.calls[0]).toEqual(['off-decided']);
+    expect(probe.aborted).toBe(true);
+  });
+
+  it('cancels nothing when the option is off, and nothing is running to cancel', async () => {
+    const env = world();
+    await ready(env);
+    const cancel = cancelSpy(env);
+
+    env.video.dispatchEvent(new Event('waiting'));
+    window.dispatchEvent(new Event('online'));
+    env.seekTo(20);
+
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a seek', (env) => env.seekTo(20)],
+    ['a stall', (env) => env.video.dispatchEvent(new Event('waiting'))],
+    ['the network coming back', () => window.dispatchEvent(new Event('online'))],
+  ])('starts no pass in the bank step of %s, even with nothing running', async (_name, fire) => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    await advanceTo(T + seconds(130.2)); // idle for 130 s, a tick not yet run: nothing started the pass
+    const startUpgrade = vi.spyOn(env.front(), 'startUpgrade');
+    env.state.time = 5;
+
+    fire(env);
+    env.video.dispatchEvent(new Event('timeupdate')); // the bank step that follows the event
+
+    expect(startUpgrade).not.toHaveBeenCalled();
+  });
+});
+
+describe('the backoff after a pass that landed nothing', () => {
+  // Starts a pass, ends it with `end(env)`, lets the next one start 131 s on, ends it the same way and reports when
+  // the third could start: 131 s on if no backoff, 241 s on if the second ending doubled it.
+  const passesAfter = async (end) => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    await advanceTo(T + seconds(131));
+    const first = env.server.calls.length;
+    expect(env.front().upgradeActive()).toBe(true);
+    await end(env);
+    const t1 = Date.now();
+    await advanceTo(t1 + seconds(131));
+    const second = env.server.calls.length;
+    expect(second).toBeGreaterThan(first);
+    expect(env.front().upgradeActive()).toBe(true);
+    await end(env);
+    const t2 = Date.now();
+    return { env, t2, second };
+  };
+  const startedBy = async (env, t2, after) => {
+    await advanceTo(t2 + seconds(131));
+    const early = env.server.calls.length > after;
+    await advanceTo(t2 + seconds(500));
+    return { early, late: env.server.calls.length > after };
+  };
+  const failEnd = async (env) => {
+    env.server.calls.at(-1).status(500);
+    await flush();
+  };
+  it('is unchanged by a seek inside the held film: the next pass still starts 130 s after, twice over', async () => {
+    const { env, t2, second } = await passesAfter(async (e) => {
+      e.seekTo(20);
+      await flush();
+    });
+    const { early } = await startedBy(env, t2, second);
+    expect(early).toBe(true);
+  });
+
+  it.each([
+    ['a stall', (env) => env.video.dispatchEvent(new Event('waiting'))],
+    ['the network coming back', () => window.dispatchEvent(new Event('online'))],
+  ])(
+    'is doubled by %s, which the pass may have caused: 240 s after the second',
+    async (_n, fire) => {
+      const { env, t2, second } = await passesAfter(async (e) => {
+        fire(e);
+        await flush();
+      });
+      const { early, late } = await startedBy(env, t2, second);
+      expect(early).toBe(false);
+      expect(late).toBe(true);
+    },
+  );
+
+  it('doubles after a pass the server answered with an error, to 240 s', async () => {
+    const { env, t2, second } = await passesAfter(failEnd);
+    const { early, late } = await startedBy(env, t2, second);
+    expect(early).toBe(false);
+    expect(late).toBe(true);
+  });
+});
+
+describe('a pass is not overtaken by its own guard', () => {
+  // While the bank is on, hls.js's buffer tops up from the bank and its end moves 1 s per wall second. The ticker
+  // moves it from the moment the pass starts (the buffered end was 40 s then).
+  const advancingBuffer = (env, from = 40) => {
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      env.state.ranges = [[0, from + (Date.now() - startedAt) / 1000]];
+    }, 100);
+    return () => clearInterval(timer);
+  };
+  // A call answered `firstMs` after it is asked, its body taking `bodyMs`.
+  const answerAfter = async (call, firstMs, bodyMs) => {
+    await vi.advanceTimersByTimeAsync(firstMs);
+    call.respond(new Uint8Array(1000).fill(5));
+    await vi.advanceTimersByTimeAsync(bodyMs);
+    call.end();
+    await flush();
+  };
+  // 360p for 40 to 89 with 39 at 480p; 480p elsewhere.
+  const LONG = (seq) => (seq >= 40 && seq <= 89 ? '360p' : '480p');
+  // 360p for 43 to 49 only.
+  const SHORT = (seq) => (seq >= 43 && seq <= 49 ? '360p' : '480p');
+
+  it('lands the first segment, and a run of them, when the run restarts for 5 s before the first byte', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env, { rungAt: LONG, bufferedEnd: 40 });
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    const stop = advancingBuffer(env);
+    try {
+      // The lead puts the first segment at 172 s (43), not 160 s (40): segment 42 is held at 360p, so its start cut
+      // is fetched first, and it is that fetch that waits the restart out.
+      expect(env.server.calls[calls].url).toBe(segUrl('480p', 42));
+      await answerAfter(env.server.calls[calls], 5000, 500);
+      for (let i = 1; i < 60 && env.front().upgradeActive(); i += 1) {
+        await answerAfter(env.server.calls[calls + i], 0, 500);
+      }
+    } finally {
+      stop();
+    }
+
+    expect(env.server.calls[calls + 1].url).toBe(segUrl('480p', 43));
+    expect(env.store().rungOf(43)).toBe('480p');
+    expect(env.handlers.onHeldUpgraded.mock.calls.length).toBe(47);
+    expect([43, 66, 89].map((seq) => env.store().rungOf(seq))).toEqual(['480p', '480p', '480p']);
+  });
+
+  it('ends overtaken before a segment it could not land, with what landed before kept', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env, { rungAt: SHORT, bufferedEnd: 40 });
+    const calls = env.server.calls.length;
+    const cancel = vi.spyOn(env.front(), 'cancelUpgrade');
+    await advanceTo(T + seconds(131));
+    const stop = advancingBuffer(env);
+    try {
+      expect(env.server.calls[calls].url).toBe(segUrl('480p', 43));
+      // A link at 1.4 s per film second: 5.6 s for a 4 s segment, after the 5 s restart.
+      await answerAfter(env.server.calls[calls], 5000, 5600);
+    } finally {
+      stop();
+    }
+
+    expect(env.store().rungOf(43)).toBe('480p');
+    expect(env.handlers.onHeldUpgraded.mock.calls).toEqual([[4000]]);
+    expect(cancel.mock.calls).toEqual([['overtaken']]);
+    expect(env.server.calls).toHaveLength(calls + 1); // segment 44 was never fetched
+    expect(env.store().rungOf(44)).toBe('360p');
+    expect(env.front().upgradeActive()).toBe(false);
+  });
+  // 240p at 41, 360p at 42, 240p at 43, 360p at 44, 240p at 45, 360p at 46 to 70, 480p elsewhere.
+  const THREE = (seq) => {
+    if ([41, 43, 45].includes(seq)) return '240p';
+    return seq === 42 || seq === 44 || (seq >= 46 && seq <= 70) ? '360p' : '480p';
+  };
+
+  it('lands the first swap when it needs a start cut and an end cut before it, three fetches', async () => {
+    // The last ordinary fetch ran at about 0.5 wall s per film s, so the lead is 5 + 3 x 4 x 0.5 + 4 = 15 s, not 13.
+    // From a buffered end of 38 s the first segment must then begin at 173 s: segment 44, not 43 (172 s).
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env, { rungAt: THREE, bufferedEnd: 38, size: 830_000 });
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    const stop = advancingBuffer(env, 38);
+    try {
+      // 2.4 s a segment (0.6 s per film s) after the 5 s restart on the first.
+      await answerAfter(env.server.calls[calls], 5000, 2400);
+      await answerAfter(env.server.calls[calls + 1], 0, 2400);
+      await answerAfter(env.server.calls[calls + 2], 0, 2400);
+    } finally {
+      stop();
+    }
+
+    expect(env.server.calls.slice(calls, calls + 3).map((c) => c.url)).toEqual([
+      segUrl('480p', 43), // the start cut
+      segUrl('240p', 44), // the end cut: segment 45 is held at 240p
+      segUrl('480p', 44), // the swap
+    ]);
+    expect(env.store().rungOf(44)).toBe('480p');
+    expect(env.handlers.onHeldUpgraded.mock.calls[0]).toEqual([4000]);
   });
 });
