@@ -253,13 +253,14 @@ export function createSegmentBank({ limitBytes = BANK_LIMIT_BYTES } = {}) {
     },
     /**
      * True when every rung cut in `from` to `to` can be answered from memory (short-buffer-plan.md, decision 3): each
-     * held segment that ends after `from` and starts before `to` and whose next one is held at another rung has a
+     * held segment that ends at or after `from` and starts before `to` and whose next one is held at another rung has a
      * boundary copy at that rung. A cut with its next segment not held counts as answerable here (the held run's gap
      * is the caller's own condition).
      */
     cutsAnswered(from, to) {
       for (const s of segments.values()) {
-        if (s.end <= from + EDGE_EPSILON_S || s.start >= to - EDGE_EPSILON_S) continue;
+        // A segment ending exactly at `from` counts: hls.js re-asks it at the new rung when the cut is at its buffered end.
+        if (s.end < from - EDGE_EPSILON_S || s.start >= to - EDGE_EPSILON_S) continue;
         const next = segments.get(s.seq + 1);
         if (next !== undefined && next.rung !== s.rung && s.boundary?.rung !== next.rung) {
           return false;
@@ -267,6 +268,8 @@ export function createSegmentBank({ limitBytes = BANK_LIMIT_BYTES } = {}) {
       }
       return true;
     },
+    /** True when a held segment holds film second `t`. */
+    isHeld: (t) => runHolding(t).length > 0,
     /** Seconds of film held without a gap from film second `t` to the end of its run; 0 when `t` is not held. */
     filmAheadHeld(t) {
       const run = runHolding(t);

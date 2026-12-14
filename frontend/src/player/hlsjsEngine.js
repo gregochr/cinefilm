@@ -536,9 +536,11 @@ export function startHlsJs({
     if (hls.config.maxMaxBufferLength !== value) hls.config.maxMaxBufferLength = value;
   };
   // `skip`: the interval just ended had hls.js's own write above the short depth in it, so it is not counted.
+  // The same signals health.js stops watched time on: the media element waiting, until it is playing again.
+  let stalledNow = false;
   const countShort = (skip = false) => {
     const at = clock();
-    if (shortCountAt !== null && !skip && !video.paused) {
+    if (shortCountAt !== null && !skip && !video.paused && !stalledNow) {
       handlers.onShortBufferPlayed?.(at - shortCountAt);
     }
     shortCountAt = shortOn ? at : null;
@@ -1004,6 +1006,8 @@ export function startHlsJs({
   window.addEventListener('online', onOnline);
 
   const onWaiting = () => {
+    countShort(meetHlsDepth(false)); // the time up to the stall counts (unless hls.js wrote the depth in it), the stall does not
+    stalledNow = true;
     givePassWay('stall');
     gate.trouble();
     marks.trouble();
@@ -1033,7 +1037,12 @@ export function startHlsJs({
     else applyCap();
     driver?.onSeeking();
   };
+  const onPlaying = () => {
+    stalledNow = false;
+    if (shortOn) shortCountAt = clock();
+  };
   video.addEventListener('waiting', onWaiting);
+  video.addEventListener('playing', onPlaying);
   video.addEventListener('timeupdate', onTimeUpdate);
   video.addEventListener('seeking', onSeeking);
   video.addEventListener('play', followHole);
@@ -2156,12 +2165,13 @@ export function startHlsJs({
     if (episode === null) return;
     const target = video.currentTime;
     const verdict = store.seek(target);
+    // `seek` calls any target under the last held end 'inside', gaps and film before all of it too: raise unless held.
+    if (!store.isHeld(target)) writeDepth(false);
     if (verdict === 'inside' && phase === 'on') {
       if (waiting.size === 0) settleSeek();
       else pendingSeek = true;
       return;
     }
-    if (verdict !== 'inside') writeDepth(false); // film not held: hls.js asks the server for it
     episode.requests.endGap();
     if (verdict !== 'beyond') return;
     if (phase === 'armed') {
@@ -2262,6 +2272,7 @@ export function startHlsJs({
       clearRebank();
       window.removeEventListener('online', onOnline);
       video.removeEventListener('waiting', onWaiting);
+      video.removeEventListener('playing', onPlaying);
       video.removeEventListener('timeupdate', onTimeUpdate);
       video.removeEventListener('seeking', onSeeking);
       video.removeEventListener('play', followHole);

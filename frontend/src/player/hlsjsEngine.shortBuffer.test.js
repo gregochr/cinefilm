@@ -669,6 +669,26 @@ describe('the depth is full before the bank lets go, on every path', () => {
     expect(depthOf(env)).toBe(480);
   });
 
+  it.each([
+    ['backward to film before everything held', 5, true],
+    ['into a gap between held segments', 620, true],
+    ['inside held film', 400, false],
+  ])(
+    'a seek %s raises it at once only when the target is not held',
+    async (_name, target, raised) => {
+      const env = world({ shortBuffer: true });
+      await bankedOn(env, { heldTo: 150 });
+      holdMore(env, 160, 170); // a gap from 604 to 640
+      await tick(3);
+      expect(depthOf(env)).toBe(120);
+      env.store().dropBehind(300); // nothing held before about 270
+
+      env.seekTo(target); // no bank step runs before the check
+
+      expect(depthOf(env)).toBe(raised ? 480 : 120);
+    },
+  );
+
   it('a destroy raises it', async () => {
     const env = world({ shortBuffer: true });
     await bankedOn(env);
@@ -844,6 +864,39 @@ describe('the record', () => {
 
     const total = env.handlers.onShortBufferPlayed.mock.calls.reduce((sum, [ms]) => sum + ms, 0);
     expect(total).toBe(log.maxAt[1] - log.maxAt[0] - 10000);
+  });
+
+  it('does not count a stall: the time while the player waits is not playback', async () => {
+    const env = world({ shortBuffer: true });
+    await bankedOn(env);
+    await tick(3);
+    env.handlers.onShortBufferPlayed.mockClear();
+
+    await tick(2);
+    env.video.dispatchEvent(new Event('waiting'));
+    await tick(10); // the element is not paused, but nothing plays
+    env.video.dispatchEvent(new Event('playing'));
+    await tick(2);
+
+    const total = env.handlers.onShortBufferPlayed.mock.calls.reduce((sum, [ms]) => sum + ms, 0);
+    expect(total).toBe(4000);
+  });
+
+  it('does not count the interval of a stall that begins after an hls.js write above the short depth', async () => {
+    const env = world({ shortBuffer: true });
+    await bankedOn(env);
+    await tick(3);
+    env.handlers.onShortBufferPlayed.mockClear();
+
+    await tick(2);
+    await vi.advanceTimersByTimeAsync(500);
+    env.hls.config.maxMaxBufferLength = 388; // hls.js wrote it inside this half second
+    env.video.dispatchEvent(new Event('waiting'));
+
+    const total = env.handlers.onShortBufferPlayed.mock.calls.reduce((sum, [ms]) => sum + ms, 0);
+    expect(total).toBe(2000); // the half second is not counted as short play
+    expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1);
+    expect(depthOf(env)).toBe(120);
   });
 
   it('puts the depth in force on the curve step', async () => {
