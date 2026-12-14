@@ -599,6 +599,21 @@ describe('the upgrade path: cancel', () => {
   });
 });
 
+// Errors the front reports after its own work (queued as uncaught): collected instead of thrown.
+function captureSurfaced() {
+  const queued = [];
+  vi.stubGlobal('queueMicrotask', (fn) => queued.push(fn));
+  return () =>
+    queued.map((fn) => {
+      try {
+        fn();
+      } catch (error) {
+        return error;
+      }
+      return null;
+    });
+}
+
 describe('the upgrade path: a callback that throws', () => {
   it('ends the pass with the error when onLanded throws, and the front is free', async () => {
     const t = await idle();
@@ -793,6 +808,107 @@ describe('the upgrade path: every entry point of the front', () => {
     expect(asked20(t)).toBe(false);
     expect(log.callsAtEnd).toEqual([t.server.calls.length - 1]); // before the copy's request
     expect(t.front.boundaryFetching()).toEqual({ seq: 4, rung: 'r480' });
+  });
+});
+
+describe('the upgrade path: errors are not lost and do not unwind the front', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reports a throw from onLanded after the callback ended the pass itself', async () => {
+    const t = await idle();
+    const surfaced = captureSurfaced();
+    const boom = new Error('late throw');
+    const ended = [];
+    t.front.startUpgrade({
+      segments: [{ seq: 10, url: segUrl('r480', 10) }],
+      onLanded: () => {
+        t.front.cancelUpgrade('x');
+        throw boom;
+      },
+      shouldContinue: () => true,
+      onEnded: (reason) => ended.push(reason),
+    });
+    await complete(upgradeCalls(t)[0]);
+    expect(ended).toEqual(['x']);
+    expect(surfaced()).toEqual([boom]);
+  });
+
+  it('reports a throw from shouldContinue after the callback ended the pass itself', async () => {
+    const t = await idle();
+    const surfaced = captureSurfaced();
+    const boom = new Error('late gate throw');
+    t.front.startUpgrade({
+      segments: [
+        { seq: 10, url: segUrl('r480', 10) },
+        { seq: 11, url: segUrl('r480', 11) },
+      ],
+      onLanded: () => true,
+      shouldContinue: () => {
+        t.front.cancelUpgrade('x');
+        throw boom;
+      },
+      onEnded: () => {},
+    });
+    await complete(upgradeCalls(t)[0]);
+    expect(surfaced()).toEqual([boom]);
+  });
+
+  it('does not report a throw as well when the throw itself ended the pass', async () => {
+    const t = await idle();
+    const surfaced = captureSurfaced();
+    t.front.startUpgrade({
+      segments: [{ seq: 10, url: segUrl('r480', 10) }],
+      onLanded: () => {
+        throw new Error('once');
+      },
+      shouldContinue: () => true,
+      onEnded: () => {},
+    });
+    await complete(upgradeCalls(t)[0]);
+    expect(surfaced()).toEqual([]);
+  });
+
+  it('a throwing onEnded during stop() leaves the front stopped, and the error is reported', async () => {
+    const t = await idle();
+    const surfaced = captureSurfaced();
+    const boom = new Error('ended broke');
+    t.front.startUpgrade({
+      segments: [{ seq: 10, url: segUrl('r480', 10) }],
+      onLanded: () => true,
+      shouldContinue: () => true,
+      onEnded: () => {
+        throw boom;
+      },
+    });
+    expect(() => t.front.stop()).not.toThrow();
+    expect(surfaced()).toEqual([boom]);
+    expect(startPass(t).started).toBe(false); // stopped
+    t.front.update({ filmAhead: 0, need: 1000 });
+    expect(upgradeCalls(t)).toHaveLength(1); // nothing fetched by a stopped front
+  });
+
+  it.each([
+    [410, 'stopped', 'stopped'],
+    [404, 'lost', 'session-lost'],
+  ])('a %s whose onEnded throws still stops the front and tells its owner', async (status, key) => {
+    const t = await idle();
+    const surfaced = captureSurfaced();
+    const boom = new Error('ended broke');
+    t.front.startUpgrade({
+      segments: [{ seq: 10, url: segUrl('r480', 10) }],
+      onLanded: () => true,
+      shouldContinue: () => true,
+      onEnded: () => {
+        throw boom;
+      },
+    });
+    upgradeCalls(t)[0].status(status);
+    await flush();
+    expect(t.seen[key]).toBe(1);
+    expect(surfaced()).toEqual([boom]);
+    expect(startPass(t).started).toBe(false);
   });
 });
 

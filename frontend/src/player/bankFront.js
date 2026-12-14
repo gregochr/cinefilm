@@ -26,6 +26,13 @@ function causeOf(res) {
   return res.retryAfter > 0 ? 'retry-after' : 'pause';
 }
 
+// A throw from a caller's callback that must not unwind the front's own work: reported after it, as an uncaught error.
+function surface(error) {
+  queueMicrotask(() => {
+    throw error;
+  });
+}
+
 function parsePlaylist(text, playlistUrl) {
   const base = new URL(playlistUrl, globalThis.location.href);
   const segments = new Map();
@@ -406,7 +413,11 @@ export function createBankFront({
     pass.ctx?.cancel();
     pass.wake?.();
     before?.();
-    pass.onEnded(reason, upgradeFigures(pass), error);
+    try {
+      pass.onEnded(reason, upgradeFigures(pass), error);
+    } catch (thrown) {
+      surface(thrown); // the entry point that cancelled goes on with its own work
+    }
     return true;
   }
 
@@ -514,7 +525,8 @@ export function createBankFront({
       try {
         stored = pass.onLanded(seg.seq, landed.bytes, { ...landed.timings });
       } catch (error) {
-        endUpgrade(pass, 'error', { error });
+        // A callback that ended the pass itself and then threw: nobody else would hear the error.
+        if (!endUpgrade(pass, 'error', { error })) surface(error);
         return;
       }
       if (!stored) {
@@ -527,7 +539,8 @@ export function createBankFront({
       try {
         go = pass.shouldContinue(upgradeFigures(pass));
       } catch (error) {
-        endUpgrade(pass, 'error', { error });
+        // A callback that ended the pass itself and then threw: nobody else would hear the error.
+        if (!endUpgrade(pass, 'error', { error })) surface(error);
         return;
       }
       if (!go) {
