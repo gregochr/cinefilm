@@ -811,6 +811,104 @@ describe('the upgrade path: every entry point of the front', () => {
   });
 });
 
+describe('the upgrade path: an onEnded that changes the front before the ordinary request', () => {
+  const changes = {
+    fetchNow: (t) => t.front.fetchNow(),
+    stop: (t) => t.front.stop(),
+    pause: (t) => t.front.pause(),
+    finish: (t) => t.front.finish(),
+  };
+  const requestsFor = (t, url) => t.server.calls.filter((c) => c.url === url).length;
+
+  it.each(Object.keys(changes))(
+    'the fetch of a segment: onEnded calling %s leaves one request or none, never two',
+    async (name) => {
+      const t = await idle();
+      startPass(t, { hook: () => changes[name](t) });
+      t.front.update({ filmAhead: 0, need: 1000 });
+      await flush();
+      expect(requestsFor(t, segUrl('r480', 0))).toBe(name === 'fetchNow' ? 1 : 0);
+      if (name === 'fetchNow') expect(t.server.open).toBe(1);
+    },
+  );
+
+  it('the fetch of a segment: onEnded calling setRung starts no request at the old rung', async () => {
+    const t = await idle();
+    startPass(t, { hook: () => t.front.setRung('r360') });
+    t.front.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    expect(requestsFor(t, segUrl('r480', 0))).toBe(0);
+    expect(t.server.calls).toHaveLength(3 + 1); // the three playlists and the pass's own request
+    expect(t.front.chosenRung()).toBe('r360');
+  });
+
+  it.each([
+    ['movePast', (t) => t.front.movePast(5), 6],
+    ['start', (t) => t.front.start({ seq: 7, rung: 'r480' }), 7],
+  ])(
+    'the fetch of a segment: onEnded calling %s leaves one request, for the new position only',
+    async (name, move, seq) => {
+      const t = await idle();
+      startPass(t, { hook: () => move(t) });
+      t.front.update({ filmAhead: 0, need: 1000 });
+      await flush();
+      expect(requestsFor(t, segUrl('r480', 0))).toBe(0);
+      expect(t.server.calls.slice(4).map((c) => c.url)).toEqual([segUrl('r480', seq)]);
+      expect(t.server.open).toBe(1);
+    },
+  );
+
+  async function withBoundaryDue(hookName) {
+    const t = await idle();
+    t.bank.putSegment({
+      seq: 4,
+      rung: 'r360',
+      start: 16,
+      end: 20,
+      bytes: new ArrayBuffer(10),
+      timings: { start: 0, first: 0, end: 0 },
+    });
+    t.front.start({ seq: 5, rung: 'r480' });
+    t.front.update({ filmAhead: 0, need: 4 });
+    await flush();
+    await complete(t.server.calls.at(-1), { size: 10 });
+    startPass(t, { hook: () => changes[hookName](t) });
+    const before = t.server.calls.length;
+    t.front.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    return { t, before };
+  }
+
+  it.each(['stop', 'pause', 'finish'])(
+    'the boundary copy: onEnded calling %s starts no request',
+    async (name) => {
+      const { t, before } = await withBoundaryDue(name);
+      expect(t.server.calls).toHaveLength(before);
+    },
+  );
+
+  it('the boundary copy: onEnded calling fetchNow leaves the one request it started, for the next segment', async () => {
+    const { t, before } = await withBoundaryDue('fetchNow');
+    expect(t.server.calls).toHaveLength(before + 1);
+    expect(t.server.calls.at(-1).url).toBe(segUrl('r480', 6));
+    expect(t.server.open).toBe(1);
+  });
+
+  it.each(['stop', 'pause', 'finish'])(
+    'the playlist: onEnded calling %s starts no request',
+    async (name) => {
+      const t = await idle();
+      startPass(t, { hook: () => changes[name](t) });
+      const held = t.bank.getPlaylist;
+      t.bank.getPlaylist = (id) => (id === 'r480' ? null : held(id));
+      const before = t.server.calls.length;
+      t.front.update({ filmAhead: 1000, need: 1000 });
+      await flush();
+      expect(t.server.calls).toHaveLength(before);
+    },
+  );
+});
+
 describe('the upgrade path: errors are not lost and do not unwind the front', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

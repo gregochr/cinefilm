@@ -421,6 +421,32 @@ export function createBankFront({
     return true;
   }
 
+  // The front's own state that a request about to start depends on.
+  const frontState = () => [
+    stopped,
+    finishing,
+    paused,
+    busy,
+    next,
+    retryTimer,
+    current,
+    boundaryDue,
+    outOfOrder,
+    wantedRung,
+    lockedRung,
+  ];
+
+  // The pass gives way to an ordinary request about to start. Its `onEnded` runs first and may change the front (a
+  // fetch now, a stop, a pause, a move): true only when the front is as it was, so the request still goes ahead;
+  // otherwise whatever it started or stopped stands and the caller starts nothing.
+  function giveWay(reason) {
+    if (upgrade === null) return true;
+    const before = frontState();
+    cancelUpgrade(reason);
+    const after = frontState();
+    return before.every((v, i) => v === after[i]);
+  }
+
   // Cancels the pass, if any, first thing in an entry point. While it runs (so while `onEnded` hears it, before the
   // entry point has done its own work) no pass may start: `cancelling`.
   let cancelling = false;
@@ -756,7 +782,7 @@ export function createBankFront({
     }
     const segment = segments.get(next);
     if (segment === undefined) return; // the end of the film: nothing more to fetch
-    cancelUpgrade('fetch'); // a request is about to start: the pass gives way first
+    if (!giveWay('fetch')) return; // a request is about to start: the pass gives way first
     lockedRung = rung;
     const seq = next;
     // Deliberately not awaited: request() settles every failure of the fetch as an outcome, so a rejection here
@@ -810,7 +836,7 @@ export function createBankFront({
       boundaryDue = null;
       return;
     }
-    cancelUpgrade('boundary'); // a request is about to start: the pass gives way first
+    if (!giveWay('boundary')) return; // a request is about to start: the pass gives way first
     void run(
       segment.url,
       seq,
@@ -862,7 +888,7 @@ export function createBankFront({
     if (stopped || finishing || busy || paused || retryTimer !== null || !armed) return;
     const missing = eligible.find((r) => bank.getPlaylist(r.id) === null);
     if (missing !== undefined) {
-      cancelUpgrade('playlist');
+      if (!giveWay('playlist')) return;
       // run() never rejects, as above.
       void run(missing.playlistUrl, null, (res) => {
         endPause(); // a successful answer to any request ends a pause
