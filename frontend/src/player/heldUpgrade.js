@@ -1,0 +1,149 @@
+// The rule for upgrading held film (held-upgrade-plan.md, decisions 1, 3 and 4): pure decisions on plain inputs, no
+// engine, no timers, no I/O. Nothing here is in use yet; the front's upgrade path and the engine come in later phases.
+
+import { BANK_LIMIT_BYTES } from './segmentBank.js';
+
+// Decision 1: the front has made no fetch for this long (the server's idle stop), and the first wait after a pass
+// that landed nothing; the wait doubles after each such pass, up to the maximum.
+export const UPGRADE_IDLE_S = 120;
+export const UPGRADE_BACKOFF_START_S = 120;
+export const UPGRADE_BACKOFF_MAX_S = 960;
+// Decision 2: a 503 with Retry-After is retried for at most this long.
+export const UPGRADE_RETRY_S = 60;
+// Decision 3: film is upgraded only this far past hls.js's buffered end.
+export const UPGRADE_GUARD_S = 120;
+// A pass goes on only while its wall time is at most film / UPGRADE_MIN_GROWTH, that is 1.5 times the film.
+export const UPGRADE_MIN_GROWTH = 2 / 3;
+// First guesses, each replaced by a measurement: the restart cost, and the encoder's speed in film s per wall s.
+export const UPGRADE_RESTART_S = 5;
+export const UPGRADE_ENCODER_SPEED = 4;
+// The server ends a run that is this far ahead of the latest request (`LOOK_AHEAD`).
+export const LOOK_AHEAD_S = 180;
+// After an idle spell shorter than this the front's next ordinary fetch is a restart the pass caused
+// (`REBANK_EXPIRY_S`).
+export const UPGRADE_RESUME_EXPIRY_S = 540;
+// A first byte later than this is taken for a restart.
+export const UPGRADE_RESTART_WAIT_S = 2;
+
+/** The wait after the failed passes so far: `afterPass` moves it. `waitS` 0 means none has failed since a landing. */
+export const INITIAL_BACKOFF = Object.freeze({ waitS: 0 });
+
+/** The backoff after a pass: reset by a landed segment, else 120 s, then doubled up to 960 s. */
+export function afterPass(backoff, landed) {
+  if (landed) return INITIAL_BACKOFF;
+  if (backoff.waitS === 0) return { waitS: UPGRADE_BACKOFF_START_S };
+  return { waitS: Math.min(backoff.waitS * 2, UPGRADE_BACKOFF_MAX_S) };
+}
+
+/**
+ * Decision 1. `sinceFetchS`: seconds since the front's last fetch. `sinceFailedPassS`: seconds since the last pass
+ * that landed nothing, null when the last pass landed or none has run.
+ */
+export function mayStartPass({
+  optionOn,
+  phase,
+  offDecided,
+  finishing,
+  filmAhead,
+  need,
+  atLimit,
+  sinceFetchS,
+  backoff,
+  sinceFailedPassS,
+}) {
+  if (!optionOn || phase !== 'on' || offDecided || finishing) return false;
+  if (filmAhead < need || atLimit) return false;
+  if (sinceFetchS < UPGRADE_IDLE_S) return false;
+  return sinceFailedPassS === null || sinceFailedPassS >= backoff.waitS;
+}
+
+/** The film second from which a segment may be upgraded: hls.js's buffered end plus the guard. */
+export const guardStart = (bufferedEnd) => bufferedEnd + UPGRADE_GUARD_S;
+
+/**
+ * Decision 3's choice of film. `held`: the held segments as `{ seq, start, duration, rung }` in any order;
+ * `rungOrder`: rung ids from the lowest to the highest; `target`: the best banked rung. Returns the first held
+ * segment below the target that begins at least UPGRADE_GUARD_S past `bufferedEnd`, with the contiguous run from it
+ * to the first segment held at the target or above, or the end of the held run; null when there is none.
+ * `{ firstSeq, lastSeq, seqs, filmS, fromRung }`.
+ */
+export function chooseFilm({ held, rungOrder, target, bufferedEnd }) {
+  const rank = (rung) => rungOrder.indexOf(rung);
+  const below = (s) => rank(s.rung) < rank(target);
+  const bySeq = new Map(held.map((s) => [s.seq, s]));
+  const from = guardStart(bufferedEnd);
+  const first = [...held].sort((a, b) => a.seq - b.seq).find((s) => below(s) && s.start >= from);
+  if (first === undefined) return null;
+  const run = [first];
+  for (let n = bySeq.get(first.seq + 1); n !== undefined && below(n); n = bySeq.get(n.seq + 1)) {
+    run.push(n);
+  }
+  return {
+    firstSeq: first.seq,
+    lastSeq: run[run.length - 1].seq,
+    seqs: run.map((s) => s.seq),
+    filmS: run.reduce((sum, s) => sum + s.duration, 0),
+    fromRung: first.rung,
+  };
+}
+
+/** Wall seconds of transfer per film second at the last ordinary fetch's rate, for the target rung's bitrate. */
+export function guessTransferPerFilmS(lastBytesPerS, targetBitrateBps) {
+  return lastBytesPerS > 0 ? targetBitrateBps / 8 / lastBytesPerS : Infinity;
+}
+
+/** The restart cost to use: the last pass's measured figure, else the first guess. */
+export const restartCost = (lastMeasuredS) => lastMeasuredS ?? UPGRADE_RESTART_S;
+
+/** Film seconds that pass between two run restarts: 180 · v_e / (v_e − v_f); Infinity when v_f >= v_e. */
+export function runRestartEveryS(vE, vF) {
+  return vF >= vE ? Infinity : (LOOK_AHEAD_S * vE) / (vE - vF);
+}
+
+/**
+ * The expected wall seconds of a pass over `filmS` film seconds. `d`: transfer, `w`: wait for the first byte, each
+ * per film second; `restartS`: one restart's cost; `vE`: the encoder's speed in film s per wall s. One restart at the
+ * start, one per L s of film, and one for the front's resume when `resumeRestart`. With the pass at least as fast as
+ * the encoder there are no run restarts, and the wall time is at least film / v_e.
+ */
+export function expectedWallS({ filmS, d, w, restartS, vE, resumeRestart }) {
+  const vF = 1 / (d + w);
+  const restarts = 1 + filmS / runRestartEveryS(vE, vF) + (resumeRestart ? 1 : 0);
+  const wall = filmS * (d + w) + restarts * restartS;
+  return vF >= vE ? Math.max(wall, filmS / vE) : wall;
+}
+
+/** True when the front's resume would pay a restart the pass caused: the idle spell is under 540 s. */
+export const resumePaysRestart = (idleS) => idleS < UPGRADE_RESUME_EXPIRY_S;
+
+/** The gate: the pass's expected wall time is at most film / UPGRADE_MIN_GROWTH (inclusive). */
+export function gateAllows(figures) {
+  return expectedWallS(figures) <= figures.filmS / UPGRADE_MIN_GROWTH;
+}
+
+/** A restart is a 503 or a first byte later than UPGRADE_RESTART_WAIT_S. */
+export const isRestart = ({ status, firstByteS }) =>
+  status === 503 || firstByteS > UPGRADE_RESTART_WAIT_S;
+
+/** A restart's cost from the pass's own stopwatch, started at the segment's first attempt: its time to first byte. */
+export const restartCostS = ({ startedMs, firstByteMs }) => (firstByteMs - startedMs) / 1000;
+
+/** v_e from the film L between two detected run restarts and v_f: L · v_f / (L − 180); the guess when L <= 180. */
+export function encoderSpeed(filmBetweenRestartsS, vF) {
+  if (!(filmBetweenRestartsS > LOOK_AHEAD_S)) return UPGRADE_ENCODER_SPEED;
+  return (filmBetweenRestartsS * vF) / (filmBetweenRestartsS - LOOK_AHEAD_S);
+}
+
+/**
+ * Decision 4's reserve: the further film the curve may still ask for beyond what is held, in bytes at the front's
+ * current rung. `curve`: `{ t, r }` points, empty gives 0.
+ */
+export function reserveBytes({ curve, filmAhead, bitrateBps }) {
+  const furthest = curve.reduce((m, p) => Math.max(m, p.r), 0);
+  return (Math.max(0, furthest - filmAhead) * bitrateBps) / 8;
+}
+
+/** Decision 4's memory test: held + in flight + reserve stay strictly under the bank's limit. */
+export function memoryAllows({ heldBytes, inFlightBytes, reserve, limitBytes = BANK_LIMIT_BYTES }) {
+  return heldBytes + inFlightBytes + reserve < limitBytes;
+}

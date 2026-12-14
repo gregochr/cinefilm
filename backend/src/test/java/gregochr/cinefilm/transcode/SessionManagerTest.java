@@ -332,6 +332,23 @@ class SessionManagerTest {
     }
 
     @Test
+    void aRequestMoreThanTwoMinutesBehindThePlayheadAtAnotherRungRestartsTheRunThereAnswersAndClearsFromThere() {
+        // The held-film upgrade relies on this (held-upgrade-plan.md): the playhead sits far ahead, the files for
+        // the film behind it are long gone, and one request for it at the rung the run is not on restarts there.
+        String id = create(7, 60);
+        write(1, "original", 60, 70);
+        write(1, "720p", 60, 70);
+        waiter.whileWaiting = () -> write(1, "720p", 20, 21);
+
+        assertThat(manager.segment(id, "720p", 20)).isEqualTo(seg(1, "720p", 20));
+
+        assertThat(transcoder.plans).hasSize(2);
+        assertThat(transcoder.lastPlan().startSegment()).isEqualTo(20);
+        assertThat(transcoder.encoders.get(0).stops).isEqualTo(1);
+        assertThat(files.existing).containsExactlyInAnyOrder(seg(1, "720p", 20), seg(1, "720p", 21));
+    }
+
+    @Test
     void seekingBackMoreThanTwoMinutesMovesThePlayheadButASmallStepBackDoesNot() {
         String id = create(7, 0);
         write(1, "original", 0, 61);
