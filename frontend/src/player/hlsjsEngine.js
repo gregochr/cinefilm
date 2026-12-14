@@ -521,15 +521,20 @@ export function startHlsJs({
   // The short buffer (short-buffer-plan.md, decisions 3 to 5). `writeDepth` is the one writer of hls.js's
   // `maxMaxBufferLength` (`maxBufferLength` is never touched, nothing is flushed). The invariant: the depth is the saved
   // full value whenever `bank` is null, so every way the bank lets go raises first.
-  // Stryker disable next-line LogicalOperator: a pinned rung never reaches the bank's on branch
-  const shortOption = shortBuffer === true && auto && !gear;
+  let shortOption = shortBuffer === true && !gear;
+  // Stryker disable next-line ConditionalExpression: a pinned rung never reaches the bank's on branch
+  if (!auto) shortOption = false;
   let shortOn = false; // the depth is lowered
   let depthSaved = null; // the value found at the lowering
-  let depthWritten = null; // the value in force that we wrote (the lowering's, or a cap hls.js set)
+  let depthShort = null; // the short depth written at the lowering
+  let depthWritten = null; // the value in force that we wrote while short (the short depth, or a cap below it)
   let depthCap = Infinity; // the least value hls.js wrote while short: the most it allows
   let raisedAt = null; // when the raise now in force was made (clock ms); null until one, cleared by any lowering
   let loweredThisEpisode = false; // the depth was lowered since this episode began
   let shortCountAt = null; // when the playback with the depth lowered was last counted (clock ms)
+  const setDepth = (value) => {
+    if (hls.config.maxMaxBufferLength !== value) hls.config.maxMaxBufferLength = value;
+  };
   // `skip`: the interval just ended had hls.js's own write above the short depth in it, so it is not counted.
   const countShort = (skip = false) => {
     const at = clock();
@@ -540,34 +545,40 @@ export function startHlsJs({
   };
   // hls.js writes `maxMaxBufferLength` too (a buffer-full error: base-stream-controller.ts `reduceMaxBufferLength`),
   // and may raise it above the short depth. A value other than the one we wrote while short is hls.js's: counted once,
-  // remembered as the cap (the most it allows), and the short depth is written again, never above the cap.
-  // Returns whether it left the depth above the short depth.
-  const meetHlsDepth = () => {
+  // remembered as the cap (the most it allows). Unless the same call raises, the short depth is written again, never
+  // above the cap. Returns whether it left the depth above what we want while short.
+  const meetHlsDepth = (raising) => {
     if (!shortOn) return false;
     const found = hls.config.maxMaxBufferLength;
     if (found === depthWritten) return false;
     handlers.onDepthReducedByHls?.();
     depthCap = Math.min(depthCap, found);
-    depthWritten = Math.min(loweredDepth(depthSaved), depthCap);
-    if (depthWritten !== found) hls.config.maxMaxBufferLength = depthWritten;
+    depthWritten = Math.min(depthShort, depthCap);
+    if (!raising) setDepth(depthWritten);
     return found > depthWritten;
   };
+  // What a raise writes: the saved full value; a cap below the short depth scales it as hls.js alone would have
+  // (saved x cap / short); a cap at or above the short depth is the most it allows. Never above the saved value.
+  const raisedDepthS = () => {
+    const full = Number.isFinite(depthSaved) && depthSaved > 0 ? depthSaved : MAX_BUFFER_AHEAD_S;
+    if (depthCap < depthShort) return (full * depthCap) / depthShort;
+    return Math.min(full, depthCap);
+  };
   const writeDepth = (short) => {
-    countShort(meetHlsDepth());
+    countShort(meetHlsDepth(shortOn && !short));
     if (short === shortOn) return;
     if (short) {
       const found = hls.config.maxMaxBufferLength;
       depthSaved = found;
       depthCap = Infinity;
-      depthWritten = loweredDepth(found);
-      hls.config.maxMaxBufferLength = depthWritten;
+      depthShort = loweredDepth(found);
+      depthWritten = depthShort;
+      setDepth(depthShort);
       raisedAt = null;
       loweredThisEpisode = true;
       shortCountAt = clock();
     } else {
-      // Back to the saved full value, never above a cap hls.js set while short.
-      const full = Number.isFinite(depthSaved) && depthSaved > 0 ? depthSaved : MAX_BUFFER_AHEAD_S;
-      hls.config.maxMaxBufferLength = Math.min(full, depthCap);
+      setDepth(raisedDepthS());
       raisedAt = clock();
       shortCountAt = null;
     }

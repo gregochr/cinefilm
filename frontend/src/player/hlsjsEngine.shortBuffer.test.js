@@ -489,21 +489,45 @@ describe('the depth goes down and up with the held run', () => {
     expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a cap below the short depth while short and raises to it', async () => {
+  it('keeps a cap below the short depth while short, raises scaled as hls.js alone would have, and saves that on', async () => {
     const env = world({ shortBuffer: true });
+    const log = watchDepth(env);
     await bankedOn(env);
     await tick(3);
 
-    env.hls.config.maxMaxBufferLength = 60; // hls.js halved 120 s on a full buffer
+    env.hls.config.maxMaxBufferLength = 60; // hls.js halved our 120 s on a full buffer
     await tick(3);
 
     expect(depthOf(env)).toBe(60); // not written back up to 120
     expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1);
 
+    env.store().dropAfter(484); // the held run falls under 480 s: raised
+    await tick();
+
+    expect(depthOf(env)).toBe(240); // 480 * 60 / 120: what hls.js alone would have done
+    expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1);
+
+    holdMore(env, 121, 150); // short again: it saves what it finds, 240
+    await tick();
     env.engine.bankStretches(null);
 
-    expect(depthOf(env)).toBe(60); // min(480, 60)
-    expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(1);
+    expect(log.max).toEqual([120, 60, 240, 120, 240]);
+  });
+
+  it('writes once at a raise that meets an hls.js write in the same call: no short depth in between', async () => {
+    const env = world({ shortBuffer: true });
+    const log = watchDepth(env);
+    await bankedOn(env);
+    await tick(3);
+    env.hls.config.maxMaxBufferLength = 300;
+    await tick(); // met: the short depth is written again
+    env.hls.config.maxMaxBufferLength = 400; // not yet met
+
+    env.engine.bankStretches(null); // raises, and meets 400 in the same call
+
+    expect(log.max).toEqual([120, 300, 120, 400, 300]);
+    expect(depthOf(env)).toBe(300);
+    expect(env.handlers.onDepthReducedByHls).toHaveBeenCalledTimes(2);
   });
 
   it('takes the least of the caps hls.js set in the episode', async () => {

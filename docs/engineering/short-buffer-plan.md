@@ -73,8 +73,13 @@ U2a-2 in review): without passes there is no upgraded film to bring forward.
 5. **One writer, `writeDepth(short)`,** like `writeFloor` (hlsjsEngine.js:412-417): it writes
    `hls.config.maxMaxBufferLength` only on a change.
    - Lowering saves the value it finds (perhaps already an hls.js reduction) and writes `min(found, SHORT_DEPTH_S)`.
-   - Raising writes the saved value scaled by any reduction hls.js made while it was short (found ÷ written), so a
-     buffer-full reduction is kept, not undone; the record counts it.
+   - **hls.js writes the same setting** (a buffer-full error writes `max(len − 3·fragDuration, maxMax/2, …)`, which can
+     be above the short depth just after a lowering). Each step while short compares the setting with what we wrote:
+     a different value is hls.js's, counted once (`depthReducedByHls`), and its least value this episode is the cap.
+     The short depth is written again, never above the cap.
+   - Raising writes the saved value, never above it: a cap below the short depth scales it as hls.js alone would have
+     (saved × cap ÷ short depth, so 60 from 120 writes 240 from 480); a cap at or above the short depth writes
+     `min(saved, cap)`. A raise that meets an hls.js write in the same call writes once, with no short depth between.
    - **Raised on every way off, before `bankRelease`:** entering turningOff (hlsjsEngine.js:1679-1688), `offDecided`,
      `promptRelease` (:1339-1360), `closeEpisode` (:1229-1252, which also covers a seek beyond held film), a seek to
      film not held (decision 3 fails), and `destroy` (:1812).
@@ -107,7 +112,7 @@ U2a-2 in review): without passes there is no upgraded film to bring forward.
 
 - Playback report fields, end to end as the held upgrade's U2b did: `shortBufferMs` (playback ms with the depth
   lowered), `releaseAheadMinS` (the least film hls.js had ahead at any release while the option was on; absent with no
-  release), and `depthReducedByHls` (hls.js reductions met at a raise).
+  release), and `depthReducedByHls` (each hls.js write of the depth met while short).
 - The curve step gains an optional `hlsDepthS`, the depth in force, for the rig's chart.
 
 ## Phases
