@@ -120,6 +120,14 @@ describe('replaceHeld: the swap (decision 6)', () => {
     expect(bank.heldBytes()).toBe(20);
     expect(bank.replaceHeld(10, copy('r480'), { ...OPTIONS, notBefore: 40 }).landed).toBe(true);
   });
+
+  it('allows a seq that starts exactly one epsilon (1 ms) before notBefore', () => {
+    const bank = bankOf(['r352', 'r352']);
+    expect(bank.replaceHeld(10, copy('r480'), { ...OPTIONS, notBefore: 40 + 1e-3 })).toEqual({
+      landed: true,
+    });
+    expect(bank.rungOf(10)).toBe('r480');
+  });
 });
 
 describe('replaceHeld: the guard value and atomicity', () => {
@@ -190,6 +198,14 @@ describe('replaceHeld: the end cut', () => {
     expect(bank.heldBytes()).toBe(10 + 100 + 15 + 10);
   });
 
+  it('does not keep the caller end-cut buffer', () => {
+    const bank = bankOf(['r480', 'r352', 'r360']);
+    const end = cut(4, 'r360', 7);
+    bank.replaceHeld(11, copy('r480'), { ...OPTIONS, endCut: end });
+    new Uint8Array(end.bytes).fill(0);
+    expect(new Uint8Array(bank.getBoundary(11, 'r360').bytes)).toEqual(new Uint8Array(4).fill(7));
+  });
+
   it('refuses an end-cut copy at a rung other than the next seq', () => {
     const bank = bankOf(['r480', 'r352', 'r360']);
     const result = bank.replaceHeld(11, copy('r480'), {
@@ -238,6 +254,14 @@ describe('replaceHeld: the start cut', () => {
     expect(before.bytes.byteLength).toBe(25);
     expect(before.timings).toEqual({ start: 8, first: 9, end: 10 });
     expect(bank.heldBytes()).toBe(10 + 25 + 100 + 10 + 10);
+  });
+
+  it('does not keep the caller start-cut buffer', () => {
+    const bank = bankOf(['r360', 'r352', 'r352']);
+    const start = cut(4, 'r480', 7);
+    bank.replaceHeld(11, copy('r480'), { ...OPTIONS, startCut: start });
+    new Uint8Array(start.bytes).fill(0);
+    expect(new Uint8Array(bank.getBoundary(10, 'r480').bytes)).toEqual(new Uint8Array(4).fill(7));
   });
 
   it('replaces a boundary copy s - 1 already had, only in the same step as the swap', () => {

@@ -82,6 +82,22 @@ describe("a pass's own figures", () => {
     expect(figures.vE).toBeCloseTo((200 * vF) / 20, 9);
   });
 
+  it('give no encoder speed with one restart, or none, however long the pass', () => {
+    const one = measurePass({
+      timings: withRestartsAt([5], 51),
+      films: Array(51).fill(FILM),
+    });
+    const none = measurePass({ timings: withRestartsAt([], 51), films: Array(51).fill(FILM) });
+    const late = measurePass({ timings: withRestartsAt([50], 51), films: Array(51).fill(FILM) });
+
+    expect(one.restartS).toBe(5);
+    expect(one.vE).toBeNull();
+    expect(none.restartS).toBeNull();
+    expect(none.vE).toBeNull();
+    expect(late.restartS).toBe(5);
+    expect(late.vE).toBeNull();
+  });
+
   it('give no encoder speed when the film between two restarts is no more than the look-ahead', () => {
     const timings = withRestartsAt([0, 45], 46); // 180 s of film between them
 

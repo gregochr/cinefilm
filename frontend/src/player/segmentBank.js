@@ -120,7 +120,7 @@ export function createSegmentBank({ limitBytes = BANK_LIMIT_BYTES } = {}) {
             timings: startCut.timings,
           };
         }
-      } else if (prev !== undefined && prev.boundary !== null) {
+      } else if (prev !== undefined) {
         prevBoundary = null;
       }
       if (prevBoundary !== undefined) {

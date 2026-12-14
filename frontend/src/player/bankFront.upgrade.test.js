@@ -1048,3 +1048,135 @@ describe('the upgrade path: the stopwatch', () => {
     expect(withPass).toEqual(without);
   });
 });
+
+describe('the upgrade path: timers and the end', () => {
+  it('leaves no retry wait armed when a pass is cancelled in it', async () => {
+    const t = await idle();
+    const base = vi.getTimerCount();
+    startPass(t, { seqs: [10] });
+    upgradeCalls(t)[0].status(503, 1);
+    await flush();
+    expect(vi.getTimerCount()).toBe(base + 1); // the retry wait
+
+    t.front.cancelUpgrade('mid-wait');
+
+    expect(vi.getTimerCount()).toBe(base);
+  });
+
+  // A cancel that lands in the microtask between the request returning its answer and the segment's code resuming:
+  // the front's clearTimer, called as the request returns, queues it.
+  async function cancelledAsTheAnswerReturns() {
+    let armed = false;
+    const t = await idle({
+      clearTimer: (id) => {
+        clearTimeout(id);
+        if (!armed) return;
+        armed = false;
+        queueMicrotask(() => t.front.cancelUpgrade('race'));
+      },
+    });
+    const base = vi.getTimerCount();
+    const { log } = startPass(t, { seqs: [10] });
+    armed = true;
+    return { t, base, log };
+  }
+
+  it('does not tell the front it was stopped when the pass is cancelled as a 410 comes back', async () => {
+    const { t, log } = await cancelledAsTheAnswerReturns();
+    upgradeCalls(t)[0].status(410);
+    await flush();
+
+    expect(log.ended.map((e) => e.reason)).toEqual(['race']);
+    expect(t.seen.stopped).toBe(0);
+    expect(t.seen.lost).toBe(0);
+  });
+
+  it('does not tell the session is lost when the pass is cancelled as a 404 comes back', async () => {
+    const { t, log } = await cancelledAsTheAnswerReturns();
+    upgradeCalls(t)[0].status(404);
+    await flush();
+
+    expect(log.ended.map((e) => e.reason)).toEqual(['race']);
+    expect(t.seen.lost).toBe(0);
+    expect(t.seen.stopped).toBe(0);
+  });
+
+  it('arms no retry wait when the pass is cancelled as a 503 comes back', async () => {
+    const { t, base, log } = await cancelledAsTheAnswerReturns();
+    upgradeCalls(t)[0].status(503, 1);
+    await flush();
+
+    expect(log.ended.map((e) => e.reason)).toEqual(['race']);
+    expect(vi.getTimerCount()).toBe(base);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(upgradeCalls(t)).toHaveLength(1);
+  });
+
+  it('leaves no timer behind when a pass is cancelled while the server ignores the abort', async () => {
+    const t = await idle();
+    const base = vi.getTimerCount();
+    t.server.ignoreAbort = true;
+    startPass(t);
+    expect(vi.getTimerCount()).toBe(base + 1); // the first-byte limit
+
+    t.front.cancelUpgrade('early');
+
+    expect(vi.getTimerCount()).toBe(base);
+  });
+
+  it('holds one request limit at a time: the landed segment’s is cleared before the next one starts', async () => {
+    const t = await idle();
+    const base = vi.getTimerCount();
+    startPass(t, { seqs: [10, 11] });
+    await complete(upgradeCalls(t)[0], { size: 50 });
+
+    expect(upgradeCalls(t)).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(base + 1); // only the second request's first-byte limit
+  });
+
+  it('ends on a status other than 503 even with a Retry-After, with one request', async () => {
+    const t = await idle();
+    const { log } = startPass(t, { seqs: [10] });
+    upgradeCalls(t)[0].status(500, 3);
+    await flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(log.ended.map((e) => e.reason)).toEqual(['status']);
+    expect(upgradeCalls(t)).toHaveLength(1);
+  });
+
+  it('lands nothing, and asks for no gate, when the pass is cancelled just as a segment lands', async () => {
+    const t = await idle();
+    const log = { landed: 0, gates: 0, ended: [] };
+    t.front.startUpgrade({
+      segments: [
+        {
+          seq: 10,
+          url: segUrl('r480', 10),
+          // Depends on bankFront reading `segment.probe` after the request has returned (in upgradeSegment's ok
+          // branch): if that read moves, so must this cancel.
+          // read when the landed segment is built: the cancel comes between the request and the landing
+          get probe() {
+            t.front.cancelUpgrade('race');
+            return false;
+          },
+        },
+        { seq: 11, url: segUrl('r480', 11) },
+      ],
+      onLanded: () => {
+        log.landed += 1;
+        return true;
+      },
+      shouldContinue: () => {
+        log.gates += 1;
+        return true;
+      },
+      onEnded: (reason) => log.ended.push(reason),
+    });
+    await complete(upgradeCalls(t)[0], { size: 50 });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(log).toEqual({ landed: 0, gates: 0, ended: ['race'] });
+    expect(upgradeCalls(t)).toHaveLength(1);
+  });
+});
