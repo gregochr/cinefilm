@@ -241,30 +241,25 @@ function world({ heldUpgrade } = {}) {
 }
 
 // hls.js loads the first ten segments (4 s each, 480p) itself while the bank is armed: the bank keeps copies.
+function requestFragment(env, sn) {
+  const frag = { sn, level: 2, start: sn * 4, duration: 4, end: sn * 4 + 4, type: 'main' };
+  env.hls.fragLoading(frag);
+  const loader = new env.hls.config.fLoader(env.hls.config);
+  frag.stats = loader.stats;
+  const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn(), onAbort: vi.fn() };
+  const context = {
+    url: segUrl('480p', sn),
+    type: 'media-fragment',
+    frag,
+    responseType: 'arraybuffer',
+  };
+  loader.load({ ...context, resetIV: false }, {}, callbacks);
+  return { frag, callbacks };
+}
+
 function loadFirstTen(env) {
   for (let sn = 0; sn < 10; sn += 1) {
-    const frag = {
-      sn,
-      level: 2,
-      start: sn * 4,
-      duration: 4,
-      end: sn * 4 + 4,
-      type: 'main',
-    };
-    env.hls.fragLoading(frag);
-    const loader = new env.hls.config.fLoader(env.hls.config);
-    frag.stats = loader.stats;
-    loader.load(
-      {
-        url: segUrl('480p', sn),
-        type: 'media-fragment',
-        frag,
-        responseType: 'arraybuffer',
-        resetIV: false,
-      },
-      {},
-      { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn(), onAbort: vi.fn() },
-    );
+    const { frag } = requestFragment(env, sn);
     InnerLoader.last.succeed();
     env.hls.emit(FakeHls.Events.FRAG_LOADED, {
       frag,
@@ -422,25 +417,28 @@ describe('a pass over held film', () => {
     expect(env.handlers.onThroughput.mock.calls).toHaveLength(throughput);
   });
 
-  it('leaves out the start cut when segment before already has a copy at the best rung', async () => {
+  it.each([
+    [
+      'the segment before already has a copy at the best rung',
+      {},
+      40,
+      (env) =>
+        env.store().putBoundary(39, '480p', new ArrayBuffer(10), { start: 0, first: 1, end: 2 }),
+    ],
+    [
+      'the film follows a segment already at the best rung',
+      { rungAt: (seq) => (seq >= 60 && seq <= 61 ? '360p' : '480p') },
+      60,
+    ],
+  ])('has no start cut when %s', async (_name, options, first, change = () => {}) => {
     const env = world({ heldUpgrade: true });
-    const T = await ready(env);
-    env.store().putBoundary(39, '480p', new ArrayBuffer(10), { start: 0, first: 1, end: 2 });
+    const T = await ready(env, options);
+    change(env);
     const calls = env.server.calls.length;
 
     await advanceTo(T + seconds(131));
 
-    expect(env.server.calls[calls].url).toBe(segUrl('480p', 40));
-  });
-
-  it('has no start cut when the film follows a segment already at the best rung', async () => {
-    const env = world({ heldUpgrade: true });
-    const T = await ready(env, { rungAt: (seq) => (seq >= 60 && seq <= 61 ? '360p' : '480p') });
-    const calls = env.server.calls.length;
-
-    await advanceTo(T + seconds(131));
-
-    expect(env.server.calls[calls].url).toBe(segUrl('480p', 60));
+    expect(env.server.calls[calls].url).toBe(segUrl('480p', first));
   });
 
   it('keeps a request of the pass in the idle clock: the next pass starts 130 s after its last byte, not its request', async () => {
@@ -476,23 +474,30 @@ describe('a pass does not start', () => {
     expect(env.handlers.onHeldUpgradeStarted).not.toHaveBeenCalled();
   };
 
-  it('while the bank is turning off', async () => {
+  // Each case is `ready`'s options and what is changed after it; one thing differs from the pass that starts.
+  it.each([
+    ['while the bank is turning off', {}, (env) => feed(env, null)],
+    [
+      'while the curve has decided the bank is off',
+      {},
+      () => chooseCurve.mockReturnValue(NOT_NEEDED),
+    ],
+    ['with less film ahead than the need', { answer: { ...NEEDED, frontNeed: 2000 } }],
+    [
+      'when the curve may still ask for more film than the memory can hold',
+      { answer: { ...NEEDED, curve: [{ t: 0, r: 1_000_000 }] } },
+    ],
+    ['when the last ordinary fetch was too slow for the opening gate', { size: 1000 }],
+    ['when no ordinary fetch has measured the link yet', { fetchTen: false }],
+    ['when everything held is at the best rung already', { rungAt: () => '480p' }],
+    [
+      'when the film below the best rung is inside the guard from the buffered end',
+      { rungAt: (seq) => (seq <= 39 ? '360p' : '480p') },
+    ],
+  ])('%s', async (_name, options, change = () => {}) => {
     const env = world({ heldUpgrade: true });
-    const T = await ready(env);
-    feed(env, null);
-    await quiet(env, T);
-  });
-
-  it('while the curve has decided the bank is off', async () => {
-    const env = world({ heldUpgrade: true });
-    const T = await ready(env);
-    chooseCurve.mockReturnValue(NOT_NEEDED);
-    await quiet(env, T);
-  });
-
-  it('with less film ahead than the need', async () => {
-    const env = world({ heldUpgrade: true });
-    const T = await ready(env, { answer: { ...NEEDED, frontNeed: 2000 } });
+    const T = await ready(env, options);
+    change(env);
     await quiet(env, T);
   });
 
@@ -501,36 +506,6 @@ describe('a pass does not start', () => {
     const env = world({ heldUpgrade: true });
     const T = await ready(env);
     expect(env.store().atLimit()).toBe(true);
-    await quiet(env, T);
-  });
-
-  it('when the curve may still ask for more film than the memory can hold', async () => {
-    const env = world({ heldUpgrade: true });
-    const T = await ready(env, { answer: { ...NEEDED, curve: [{ t: 0, r: 1_000_000 }] } });
-    await quiet(env, T);
-  });
-
-  it('when the last ordinary fetch was too slow for the opening gate', async () => {
-    const env = world({ heldUpgrade: true });
-    const T = await ready(env, { size: 1000 });
-    await quiet(env, T);
-  });
-
-  it('when no ordinary fetch has measured the link yet', async () => {
-    const env = world({ heldUpgrade: true });
-    const T = await ready(env, { fetchTen: false });
-    await quiet(env, T);
-  });
-
-  it('when everything held is at the best rung already', async () => {
-    const env = world({ heldUpgrade: true });
-    const T = await ready(env, { rungAt: () => '480p' });
-    await quiet(env, T);
-  });
-
-  it('when the film below the best rung is inside the guard from the buffered end', async () => {
-    const env = world({ heldUpgrade: true });
-    const T = await ready(env, { rungAt: (seq) => (seq <= 39 ? '360p' : '480p') });
     await quiet(env, T);
   });
 });
@@ -810,30 +785,6 @@ describe('a pass ends', () => {
 });
 
 describe("the idle clock reads hls.js's own requests", () => {
-  const requestHeld = (env, sn) => {
-    const frag = { sn, level: 2, start: sn * 4, duration: 4, end: sn * 4 + 4, type: 'main' };
-    env.hls.fragLoading(frag);
-    const loader = new env.hls.config.fLoader(env.hls.config);
-    frag.stats = loader.stats;
-    const callbacks = {
-      onSuccess: vi.fn(),
-      onError: vi.fn(),
-      onTimeout: vi.fn(),
-      onAbort: vi.fn(),
-    };
-    loader.load(
-      {
-        url: segUrl('480p', sn),
-        type: 'media-fragment',
-        frag,
-        responseType: 'arraybuffer',
-        resetIV: false,
-      },
-      {},
-      callbacks,
-    );
-    return callbacks;
-  };
   // A level playlist the bank does not keep (720p) goes to the server through hls.js's own loader.
   const requestPlaylist = (env) => {
     const callbacks = {
@@ -856,7 +807,7 @@ describe("the idle clock reads hls.js's own requests", () => {
     const env = world({ heldUpgrade: true });
     const T = await ready(env);
     await advanceTo(T + seconds(60));
-    const callbacks = requestHeld(env, 20);
+    const { callbacks } = requestFragment(env, 20);
     await flush();
     expect(callbacks.onSuccess).toHaveBeenCalledTimes(1);
 
