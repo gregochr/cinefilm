@@ -576,18 +576,56 @@ describe('a pass ends', () => {
     expect(env.front().upgradeActive()).toBe(false);
   });
 
-  it('before a segment that needs an end cut, without fetching one', async () => {
+  it("fetches the end cut at the next segment's rung and commits it with the swap", async () => {
     const env = world({ heldUpgrade: true });
     const { replaceHeld, calls } = await pass(env, { boundary: false });
+    await answerSegment(env.server.calls[calls + 1]); // segment 40 lands: segment 41 follows it at 240p too
+    expect(env.server.calls[calls + 2].url).toBe(segUrl('360p', 41)); // 41's end cut: it is followed by 42 at 360p
+    await answerSegment(env.server.calls[calls + 2], 555);
+    expect(env.server.calls[calls + 3].url).toBe(segUrl('480p', 41));
+    expect(replaceHeld).toHaveBeenCalledTimes(1); // the end cut is held aside, not swapped
+
+    await answerSegment(env.server.calls[calls + 3], 1041);
+
+    const [seq, , options] = replaceHeld.mock.calls[1];
+    expect(seq).toBe(41);
+    expect(options.endCut.rung).toBe('360p');
+    expect(options.endCut.bytes.byteLength).toBe(555);
+    expect(replaceHeld.mock.results[1].value).toEqual({ landed: true });
+    expect(env.store().rungOf(41)).toBe('480p');
+    expect(env.store().boundaryRungOf(41)).toBe('360p');
+    expect(env.handlers.onHeldUpgraded).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends before the segment when its end-cut fetch fails, leaving it as it was, and the next pass goes on past it', async () => {
+    const env = world({ heldUpgrade: true });
+    const { calls } = await pass(env, { boundary: false });
     await answerSegment(env.server.calls[calls + 1]);
 
-    await answerSegment(env.server.calls[calls + 2]);
+    env.server.calls[calls + 2].status(500);
+    await flush();
 
-    expect(replaceHeld.mock.results[1].value).toEqual({ landed: false, reason: 'no-end-cut' });
-    expect(env.store().rungOf(41)).toBe('240p');
     expect(env.store().rungOf(40)).toBe('480p');
+    expect(env.store().rungOf(41)).toBe('240p');
+    expect(env.store().boundaryRungOf(41)).toBeNull();
     expect(env.server.calls).toHaveLength(calls + 3);
-    expect(env.handlers.onHeldUpgraded).toHaveBeenCalledTimes(1);
+    expect(env.front().upgradeActive()).toBe(false);
+    // Segment 40 landed, so the failure leaves no backoff: the next pass starts at 130 s and takes up from 41.
+    const failedAt = Date.now();
+    await advanceTo(failedAt + seconds(131));
+    expect(env.server.calls).toHaveLength(calls + 4);
+    expect(env.server.calls[calls + 3].url).toBe(segUrl('360p', 41));
+    for (const [i, size] of [1, 2, 3, 4].entries()) {
+      await answerSegment(env.server.calls[calls + 3 + i], size);
+    }
+    expect([41, 42, 43].map((s) => env.store().rungOf(s))).toEqual(['480p', '480p', '480p']);
+    expect(env.server.calls.slice(calls + 3).map((c) => c.url)).toEqual([
+      segUrl('360p', 41),
+      segUrl('480p', 41),
+      segUrl('480p', 42),
+      segUrl('480p', 43),
+    ]);
+    expect(env.handlers.onHeldUpgraded).toHaveBeenCalledTimes(4);
   });
 
   it('when the gate finds the pass too slow, after the segment that showed it', async () => {
@@ -614,6 +652,112 @@ describe('a pass ends', () => {
     expect(env.store().rungOf(40)).toBe('480p');
     expect(env.server.calls).toHaveLength(calls + 2);
     expect(env.front().upgradeActive()).toBe(false);
+  });
+});
+
+describe("the idle clock reads hls.js's own requests", () => {
+  const requestHeld = (env, sn) => {
+    const frag = { sn, level: 2, start: sn * 4, duration: 4, end: sn * 4 + 4, type: 'main' };
+    env.hls.fragLoading(frag);
+    const loader = new env.hls.config.fLoader(env.hls.config);
+    frag.stats = loader.stats;
+    const callbacks = {
+      onSuccess: vi.fn(),
+      onError: vi.fn(),
+      onTimeout: vi.fn(),
+      onAbort: vi.fn(),
+    };
+    loader.load(
+      {
+        url: segUrl('480p', sn),
+        type: 'media-fragment',
+        frag,
+        responseType: 'arraybuffer',
+        resetIV: false,
+      },
+      {},
+      callbacks,
+    );
+    return callbacks;
+  };
+  // A level playlist the bank does not keep (720p) goes to the server through hls.js's own loader.
+  const requestPlaylist = (env) => {
+    const callbacks = {
+      onSuccess: vi.fn(),
+      onError: vi.fn(),
+      onTimeout: vi.fn(),
+      onAbort: vi.fn(),
+    };
+    const loader = new env.hls.config.pLoader(env.hls.config);
+    loader.load({ type: 'level', level: 3, url: playlistUrl('720p') }, {}, callbacks);
+    return { loader, callbacks, inner: InnerLoader.last };
+  };
+  const startOf = async (env, from) => {
+    const calls = env.server.calls.length;
+    await advanceTo(from + seconds(131));
+    return env.server.calls.length > calls ? env.server.calls[calls] : null;
+  };
+
+  it('is left alone by a request the bank answers from held film', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    await advanceTo(T + seconds(60));
+    const callbacks = requestHeld(env, 20);
+    await flush();
+    expect(callbacks.onSuccess).toHaveBeenCalledTimes(1);
+
+    const first = await startOf(env, T);
+
+    expect(first.at - T).toBeGreaterThanOrEqual(130_000);
+    expect(first.at - T).toBeLessThan(131_000);
+  });
+
+  it('is pushed back 130 s by a level playlist that goes through to the server', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    await advanceTo(T + seconds(60));
+    const { inner, callbacks } = requestPlaylist(env);
+    inner.succeed();
+    expect(callbacks.onSuccess).toHaveBeenCalledTimes(1);
+    const at = Date.now();
+
+    expect(await startOf(env, T)).toBeNull(); // would have started by T + 131 s
+    const first = await startOf(env, at);
+
+    expect(first.at - at).toBeGreaterThanOrEqual(130_000);
+    expect(first.at - at).toBeLessThan(131_000);
+  });
+
+  it('waits for a request in flight to end, then 130 s from its end', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    await advanceTo(T + seconds(60));
+    const { inner } = requestPlaylist(env);
+
+    expect(await startOf(env, T + seconds(100))).toBeNull(); // 130 s idle at T + 131 s, 231 s here
+    await advanceTo(T + seconds(300));
+    inner.succeed();
+    const endedAt = Date.now();
+    expect(await startOf(env, endedAt - seconds(100))).toBeNull(); // 31 s after its end
+    const first = await startOf(env, endedAt);
+
+    expect(first.at - endedAt).toBeGreaterThanOrEqual(130_000);
+    expect(first.at - endedAt).toBeLessThan(131_000);
+  });
+
+  it('counts a request that ended in error or was aborted as no longer in flight', async () => {
+    const env = world({ heldUpgrade: true });
+    await ready(env);
+    const failed = requestPlaylist(env);
+    failed.inner.callbacks.onError({ code: 500, text: 'x' }, {}, null, {});
+    const aborted = requestPlaylist(env);
+    aborted.loader.abort();
+    const destroyed = requestPlaylist(env);
+    destroyed.loader.destroy();
+
+    const first = await startOf(env, Date.now());
+
+    expect(first).not.toBeNull();
   });
 });
 

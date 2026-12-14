@@ -283,12 +283,53 @@ export function startHlsJs({
         return callFetch(...args);
       }
     : fetchFn;
+  // The front's attempts end here (a segment's whole body counts); the lazy form keeps the off path as it was.
   const recordAttempt = heldUpgrade
     ? (report) => {
         touchRequest();
         supply.record(report);
       }
     : (report) => supply.record(report);
+  // hls.js's own loaders, with the option on: a request that reaches the server counts as open until it ends, and its
+  // end stamps the idle clock (a pass never starts beside one, and waits 130 s from its end). Requests the bank
+  // answers never reach the inner loader, so they leave the clock alone.
+  let openLoads = 0;
+  const watchLoader = (Base) =>
+    heldUpgrade
+      ? class extends Base {
+          load(context, config, callbacks) {
+            openLoads += 1;
+            let open = true;
+            this.closeWatch = () => {
+              if (!open) return;
+              open = false;
+              openLoads -= 1;
+              touchRequest();
+            };
+            const ends =
+              (name) =>
+              (...args) => {
+                this.closeWatch();
+                return callbacks[name]?.(...args);
+              };
+            super.load(context, config, {
+              ...callbacks,
+              onSuccess: ends('onSuccess'),
+              onError: ends('onError'),
+              onTimeout: ends('onTimeout'),
+              onAbort: ends('onAbort'),
+            });
+          }
+          abort() {
+            this.closeWatch?.();
+            super.abort();
+          }
+          destroy() {
+            this.closeWatch?.();
+            super.destroy();
+          }
+        }
+      : Base;
   gearMemory.inFlight = () => [
     ...attempts.inFlight(),
     ...(episode?.front.inFlight() ?? []),
@@ -296,14 +337,14 @@ export function startHlsJs({
   ];
   const attempts = createAttemptLoader(createNoProgressLoader(Hls.DefaultConfig.loader), {
     now: clock,
-    onAttempt: recordAttempt,
+    onAttempt: supply.record,
     generation: networkGeneration,
   });
-  const innerF = attempts.Loader;
+  const innerF = watchLoader(attempts.Loader);
   const loaders = auto
     ? createBankLoaders({
         InnerF: innerF,
-        InnerP: Hls.DefaultConfig.loader,
+        InnerP: watchLoader(Hls.DefaultConfig.loader),
         bank: decider,
         now: clock,
         onFetched: ({ rung: level, film, w, d }) => {
@@ -1700,6 +1741,7 @@ export function startHlsJs({
   // Decisions 1, 3 and 4: starts a pass when every condition holds. `filmAhead` and `need` are what the front was just
   // handed. A refusal at any point starts nothing and changes nothing.
   const maybeStartUpgrade = (filmAhead, need) => {
+    if (openLoads > 0) return; // an hls.js request is in flight to the server: the link is not idle
     const t = clock();
     const sinceFetchS = (t - lastRequestAt) / 1000;
     if (
@@ -1723,6 +1765,13 @@ export function startHlsJs({
     const targetRung = rungs.find((r) => r.id === target);
     const text = store.getPlaylist(target);
     if (targetRung === undefined || text === null) return;
+    const segmentsOfRung = (id) => {
+      const other = rungs.find((r) => r.id === id);
+      const body = store.getPlaylist(id);
+      return other === undefined || body === null
+        ? undefined
+        : parsePlaylist(body, other.playlistUrl);
+    };
     // The same URLs the front's ordinary fetches use: its own parse of the target rung's playlist.
     const playlist = parsePlaylist(text, targetRung.playlistUrl);
     const held = [];
@@ -1745,7 +1794,22 @@ export function startHlsJs({
     if (beforeRung !== null && beforeRung !== target && store.boundaryRungOf(before) !== target) {
       segments.push({ seq: before, url: playlist.get(before).url, probe: true });
     }
-    for (const { seq } of choice.seqs) segments.push({ seq, url: playlist.get(seq).url });
+    // The end cut: where the next segment is held at another rung and this one has no copy at it, this one is fetched
+    // at that rung first, held aside, and committed with its swap (`replaceHeld`'s `endCut`).
+    for (const { seq, rung } of choice.seqs) {
+      const nextRung = store.rungOf(seq + 1);
+      if (
+        nextRung !== null &&
+        nextRung !== target &&
+        nextRung !== rung &&
+        store.boundaryRungOf(seq) !== nextRung
+      ) {
+        const cut = segmentsOfRung(nextRung)?.get(seq);
+        if (cut === undefined) return; // no playlist for that rung: the swap could not be made
+        segments.push({ seq, url: cut.url, probe: true, cut: 'end', rung: nextRung });
+      }
+      segments.push({ seq, url: playlist.get(seq).url });
+    }
     const filmOf = (seq) => playlist.get(seq).end - playlist.get(seq).start;
     const films = segments.map(({ seq }) => filmOf(seq));
     const bytesOf = (seq) => (targetRung.kbps * 1000 * filmOf(seq)) / 8;
@@ -1767,14 +1831,21 @@ export function startHlsJs({
     if (!gateAllows(opening)) return;
     const fromRungs = new Map(choice.seqs.map((s) => [s.seq, s.rung]));
     let startCut = null;
+    let endCut = null;
+    let landedEntries = 0;
     let upgraded = 0;
     const started = front.startUpgrade({
       segments,
       onLanded: (seq, bytes, timings) => {
         touchRequest();
         const stamp = { start: timings.start, first: timings.first, end: timings.end };
+        // The pass's entries land in order, so this one is `segments[landedEntries]`: told apart by its own flag, not
+        // by seq (an end cut shares its seq with the swap that follows it).
+        const entry = segments[landedEntries];
+        landedEntries += 1;
         if (timings.probe) {
-          startCut = { bytes, timings: stamp };
+          if (entry.cut === 'end') endCut = { rung: entry.rung, bytes, timings: stamp };
+          else startCut = { bytes, timings: stamp };
           return true;
         }
         const result = store.replaceHeld(
@@ -1784,8 +1855,10 @@ export function startHlsJs({
             fromRung: fromRungs.get(seq),
             notBefore: guardStart(bufferEnd(video.currentTime, pending)),
             startCut: seq === choice.firstSeq ? startCut : null,
+            endCut,
           },
         );
+        endCut = null;
         if (!result.landed) return false;
         upgraded += 1;
         handlers.onHeldUpgraded?.(filmOf(seq) * 1000);
