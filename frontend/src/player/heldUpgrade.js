@@ -51,10 +51,12 @@ export function mayStartPass({
   backoff,
   sinceFailedPassS,
 }) {
-  if (!optionOn || phase !== 'on' || offDecided || finishing) return false;
-  if (filmAhead < need || atLimit) return false;
-  if (sinceFetchS < UPGRADE_IDLE_S) return false;
-  return sinceFailedPassS === null || sinceFailedPassS >= backoff.waitS;
+  // Fail closed: a missing or NaN number never starts a pass.
+  if (optionOn !== true || phase !== 'on' || offDecided !== false || finishing !== false)
+    return false;
+  if (!(filmAhead >= need) || atLimit !== false) return false;
+  if (!(sinceFetchS >= UPGRADE_IDLE_S)) return false;
+  return sinceFailedPassS === null || sinceFailedPassS >= backoff?.waitS;
 }
 
 /** The film second from which a segment may be upgraded: hls.js's buffered end plus the guard. */
@@ -65,7 +67,8 @@ export const guardStart = (bufferedEnd) => bufferedEnd + UPGRADE_GUARD_S;
  * `rungOrder`: rung ids from the lowest to the highest; `target`: the best banked rung. Returns the first held
  * segment below the target that begins at least UPGRADE_GUARD_S past `bufferedEnd`, with the contiguous run from it
  * to the first segment held at the target or above, or the end of the held run; null when there is none.
- * `{ firstSeq, lastSeq, seqs, filmS, fromRung }`.
+ * `{ firstSeq, lastSeq, seqs: [{ seq, rung }], filmS }`: the run may cross rungs below the target (352p then 360p), so
+ * each seq carries its own rung, the `fromRung` its swap needs.
  */
 export function chooseFilm({ held, rungOrder, target, bufferedEnd }) {
   const rank = (rung) => rungOrder.indexOf(rung);
@@ -81,9 +84,8 @@ export function chooseFilm({ held, rungOrder, target, bufferedEnd }) {
   return {
     firstSeq: first.seq,
     lastSeq: run[run.length - 1].seq,
-    seqs: run.map((s) => s.seq),
+    seqs: run.map((s) => ({ seq: s.seq, rung: s.rung })),
     filmS: run.reduce((sum, s) => sum + s.duration, 0),
-    fromRung: first.rung,
   };
 }
 
@@ -106,7 +108,8 @@ export function runRestartEveryS(vE, vF) {
  * start, one per L s of film, and one for the front's resume when `resumeRestart`. With the pass at least as fast as
  * the encoder there are no run restarts, and the wall time is at least film / v_e.
  */
-export function expectedWallS({ filmS, d, w, restartS, vE, resumeRestart }) {
+export function expectedWallS({ filmS, d, w, restartS, vE: measuredVE, resumeRestart }) {
+  const vE = Number.isFinite(measuredVE) && measuredVE > 0 ? measuredVE : UPGRADE_ENCODER_SPEED;
   const vF = 1 / (d + w);
   const restarts = 1 + filmS / runRestartEveryS(vE, vF) + (resumeRestart ? 1 : 0);
   const wall = filmS * (d + w) + restarts * restartS;
@@ -128,9 +131,14 @@ export const isRestart = ({ status, firstByteS }) =>
 /** A restart's cost from the pass's own stopwatch, started at the segment's first attempt: its time to first byte. */
 export const restartCostS = ({ startedMs, firstByteMs }) => (firstByteMs - startedMs) / 1000;
 
-/** v_e from the film L between two detected run restarts and v_f: L · v_f / (L − 180); the guess when L <= 180. */
+/**
+ * v_e from the film L between two detected run restarts and v_f: L · v_f / (L − 180). null when there is no
+ * measurement (L at most 180 or not finite, v_f not finite and above 0): the caller keeps its last figure, or the
+ * first guess (UPGRADE_ENCODER_SPEED) before any.
+ */
 export function encoderSpeed(filmBetweenRestartsS, vF) {
-  if (!(filmBetweenRestartsS > LOOK_AHEAD_S)) return UPGRADE_ENCODER_SPEED;
+  if (!Number.isFinite(filmBetweenRestartsS) || !(filmBetweenRestartsS > LOOK_AHEAD_S)) return null;
+  if (!Number.isFinite(vF) || !(vF > 0)) return null;
   return (filmBetweenRestartsS * vF) / (filmBetweenRestartsS - LOOK_AHEAD_S);
 }
 

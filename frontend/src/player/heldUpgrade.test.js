@@ -76,6 +76,30 @@ describe('decision 1: when a pass may start', () => {
     expect(mayStartPass({ ...ready, ...change })).toBe(false);
   });
 
+  it.each(['filmAhead', 'need', 'sinceFetchS'])(
+    'does not start when %s is undefined or NaN',
+    (name) => {
+      for (const bad of [undefined, NaN]) {
+        expect(mayStartPass({ ...ready, [name]: bad })).toBe(false);
+      }
+    },
+  );
+
+  it.each(['optionOn', 'phase', 'offDecided', 'finishing', 'atLimit'])(
+    'does not start when %s is missing',
+    (name) => {
+      expect(mayStartPass({ ...ready, [name]: undefined })).toBe(false);
+    },
+  );
+
+  it('does not start when the backoff or the time since the failed pass is missing or NaN', () => {
+    expect(mayStartPass({ ...ready, backoff: undefined, sinceFailedPassS: 500 })).toBe(false);
+    expect(mayStartPass({ ...ready, backoff: { waitS: 120 }, sinceFailedPassS: NaN })).toBe(false);
+    expect(mayStartPass({ ...ready, backoff: { waitS: 120 }, sinceFailedPassS: undefined })).toBe(
+      false,
+    );
+  });
+
   it('starts with film ahead just above the need and the front idle just over 120 s', () => {
     expect(mayStartPass({ ...ready, filmAhead: 600.1, sinceFetchS: 120.1 })).toBe(true);
   });
@@ -139,15 +163,25 @@ describe('decision 3: which film', () => {
     expect(choose(film, -120)).toEqual({
       firstSeq: 0,
       lastSeq: 3,
-      seqs: [0, 1, 2, 3],
+      seqs: [
+        { seq: 0, rung: 'r352' },
+        { seq: 1, rung: 'r352' },
+        { seq: 2, rung: 'r360' },
+        { seq: 3, rung: 'r352' },
+      ],
       filmS: 16,
-      fromRung: 'r352',
     });
   });
 
   it('runs on to the end of the held run, and stops at a gap', () => {
     const film = [...held(['r352', 'r360']), ...held(['r352'], 3)];
-    expect(choose(film, -120)).toMatchObject({ seqs: [0, 1], filmS: 8 });
+    expect(choose(film, -120)).toMatchObject({
+      seqs: [
+        { seq: 0, rung: 'r352' },
+        { seq: 1, rung: 'r360' },
+      ],
+      filmS: 8,
+    });
   });
 
   it('skips segments at the target before the first below it, in any input order', () => {
@@ -158,7 +192,12 @@ describe('decision 3: which film', () => {
   it('never goes above the target: a target below the best rung leaves higher film alone', () => {
     const film = held(['r240', 'r352', 'r360']);
     const found = chooseFilm({ held: film, rungOrder, target: 'r360', bufferedEnd: -120 });
-    expect(found).toMatchObject({ seqs: [0, 1], fromRung: 'r240' });
+    expect(found).toMatchObject({
+      seqs: [
+        { seq: 0, rung: 'r240' },
+        { seq: 1, rung: 'r352' },
+      ],
+    });
   });
 
   it('returns null when everything is at the target, inside the guard, or nothing is held', () => {
@@ -251,11 +290,25 @@ describe('decision 3: measuring', () => {
     expect(runRestartEveryS(encoderSpeed(360, 2), 2)).toBe(360);
   });
 
-  it('keeps the first guess of 4 until L is above 180 s', () => {
-    expect(encoderSpeed(180, 2)).toBe(4);
-    expect(encoderSpeed(100, 2)).toBe(4);
-    expect(encoderSpeed(undefined, 2)).toBe(4);
+  it('has no measurement (null) until L is above 180 s, and when L is not a finite number', () => {
+    expect(encoderSpeed(180, 2)).toBeNull();
+    expect(encoderSpeed(100, 2)).toBeNull();
+    expect(encoderSpeed(undefined, 2)).toBeNull();
+    expect(encoderSpeed(NaN, 2)).toBeNull();
+    expect(encoderSpeed(Infinity, 2)).toBeNull();
     expect(encoderSpeed(180.01, 2)).toBeCloseTo((180.01 * 2) / 0.01, 3);
+  });
+
+  it('has no measurement when v_f is not a finite number above 0', () => {
+    for (const vF of [0, -1, NaN, undefined, Infinity]) expect(encoderSpeed(360, vF)).toBeNull();
+  });
+
+  it('uses the first guess of 4 for v_e in the gate when v_e is 0, negative, NaN or missing', () => {
+    const base = { filmS: 100, d: 0.5, w: 0, restartS: 5, resumeRestart: false };
+    const guess = expectedWallS({ ...base, vE: 4 });
+    for (const vE of [0, -2, NaN, undefined, Infinity]) {
+      expect(expectedWallS({ ...base, vE })).toBe(guess);
+    }
   });
 });
 

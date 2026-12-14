@@ -94,7 +94,8 @@ export function createSegmentBank({ limitBytes = BANK_LIMIT_BYTES } = {}) {
       if (s === undefined) return { landed: false, reason: 'not-held' };
       if (s.rung !== fromRung || copy.rung === s.rung)
         return { landed: false, reason: 'rung-changed' };
-      if (s.start < notBefore - EDGE_EPSILON_S) return { landed: false, reason: 'guard' };
+      if (!Number.isFinite(notBefore) || s.start < notBefore - EDGE_EPSILON_S)
+        return { landed: false, reason: 'guard' };
       const nextRung = segments.get(seq + 1)?.rung ?? null;
       let boundary = null;
       if (nextRung !== null && nextRung !== copy.rung) {
