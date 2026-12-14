@@ -4,11 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { aheadGap, barLines, compareRuns, shortBufferBars } from '../../replay/bars.mjs';
+import { aheadGap, recordStart, barLines, compareRuns, shortBufferBars } from '../../replay/bars.mjs';
 
 // Rows of replay minutes 30 to 59 (rung code 4 is 480p), `share` of which played 480p.
 const rowsWith480 = (count) => Array.from({ length: 30 }, (_, i) => [30 + i, 0, i < count ? 4 : 5, 0, 0, 90, 4]);
-const sample = (ms, ahead) => ({ ms, ahead });
+const sample = (ms, ahead, start = 0) => ({ ms, minute: start + Math.floor(ms / 60000), ahead });
 const samples = (aheads) => aheads.map((ahead, minute) => sample(minute * 60000 + 1000, ahead));
 const seg = (restart) => ({ kind: 'segment', rung: '480p', ...(restart && { restart }) });
 
@@ -40,6 +40,14 @@ describe('aheadGap', () => {
     const drop = [...flat.slice(0, 5), 139, ...flat.slice(6)];
     assert.deepEqual(aheadGap(every5(drop), every5(flat)), { worstS: 61, atMs: 30000, compared: 12, skipped: 0 });
     assert.equal(drop.reduce((a, b) => a + b) / 12 > 200 - 60, true);
+  });
+
+  test('an exact tie takes the earlier base sample, whatever order the base samples come in', () => {
+    const early = sample(10000, 300);
+    const late = sample(15000, 100); // 2.5 s either side of a run sample at 12.5 s: 200 s ahead of the later one, 0 of the earlier
+    const run = [sample(12500, 240)];
+    assert.deepEqual(aheadGap(run, [early, late]), { worstS: 60, atMs: 12500, compared: 1, skipped: 0 });
+    assert.deepEqual(aheadGap(run, [late, early]), { worstS: 60, atMs: 12500, compared: 1, skipped: 0 });
   });
 
   test('the base sample nearest in time is the counterpart, within one interval; one further off is skipped and counted', () => {
@@ -77,7 +85,7 @@ describe('shortBufferBars', () => {
   });
 
   test('one sample 61 s under fails the bar though its minute\'s mean is within 60 s; exactly 60 s under passes; no counterpart is skipped', () => {
-    const at = (ms, ahead) => ({ ms, ahead });
+    const at = sample;
     const flat = Array.from({ length: 12 }, (_, i) => at((i + 1) * 5000, 200));
     const dropped = (ahead) => flat.map((x, i) => (i === 5 ? at(x.ms, ahead) : x));
     const gapBar = (samples) => byName(shortBufferBars({ run: run({ samples }), base: { ...base(), samples: flat } }))['film ahead never over 60 s under the base run'];
@@ -86,6 +94,38 @@ describe('shortBufferBars', () => {
     const lone = gapBar([at(500000, 0)]);
     assert.equal(lone.ok, null);
     assert.equal(gapBar([...dropped(140), at(500000, 0)]).text, 'at most 60 s under (at 0:30), over 12 samples, 1 with no base sample skipped');
+  });
+
+  test('the bar is judged only when 90% of the run\'s samples have a base counterpart: exactly 90% passes, under it is by hand', () => {
+    const flat = Array.from({ length: 10 }, (_, i) => sample((i + 1) * 5000, 200));
+    const gapBar = (samples) => byName(shortBufferBars({ run: run({ samples }), base: { ...base(), samples: flat } }))['film ahead never over 60 s under the base run'];
+    const far = (n) => Array.from({ length: n }, (_, i) => sample(500000 + i * 5000, 200));
+    assert.equal(gapBar([...flat.slice(0, 9), ...far(1)]).ok, true);
+    const under = gapBar([...flat.slice(0, 8), ...far(2)]);
+    assert.equal(under.ok, null);
+    assert.equal(under.text, 'only 8 of 10 samples have a base sample within 5 s (under 90%): by hand; worst so far 0 s');
+    assert.equal(gapBar([...far(700), flat[0]]).ok, null);
+    assert.equal(gapBar([...far(3)]).text, 'only 0 of 3 samples have a base sample within 5 s (under 90%): by hand; worst so far none');
+  });
+
+  test('runs that began at different record minutes are not matched: by hand, naming both; one with no record minute too', () => {
+    const flat = Array.from({ length: 4 }, (_, i) => sample((i + 1) * 5000, 200));
+    const barFor = (mine, theirs) => byName(shortBufferBars({
+      run: run({ samples: mine }), base: { ...base(), samples: theirs },
+    }))['film ahead never over 60 s under the base run'];
+    const later = flat.map((x) => sample(x.ms, 0, 24));
+    const different = barFor(later, flat);
+    assert.equal(different.ok, null);
+    assert.equal(different.text, 'the runs start at different record minutes (24 and 0): by hand');
+    assert.equal(barFor(later.map((x) => ({ ...x, ahead: 300 })), later).ok, true);
+    assert.equal(barFor(flat.map(({ minute: _m, ...x }) => x), flat).ok, null);
+  });
+
+  test('recordStart is the first sample\'s record minute less the minutes the run had run, null with none', () => {
+    assert.equal(recordStart([{ ms: 1 }, { ms: 125000, minute: 26 }, { ms: 130000, minute: 99 }]), 24);
+    assert.equal(recordStart([sample(5000, 1, 7)]), 7);
+    assert.equal(recordStart([{ ahead: 1 }]), null);
+    assert.equal(recordStart([]), null);
   });
 
   test('exactly 15 points above passes, and exactly 60 s under passes', () => {
@@ -109,7 +149,7 @@ describe('shortBufferBars', () => {
     }));
     assert.deepEqual(Object.values(none).map((b) => b.ok), [null, null, null, null, null, true, null]);
     assert.equal(none['no new stall'].text, 'a stall count is not recorded: by hand');
-    assert.equal(none['film ahead never over 60 s under the base run'].text, 'no sample of the run has a base sample within 5 s: by hand');
+    assert.equal(none['film ahead never over 60 s under the base run'].text, 'a run\'s record start minute is not in its samples: by hand');
   });
 });
 

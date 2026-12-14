@@ -19,6 +19,7 @@ const LINE_LIMIT = 300;
 const count = (value) => (Number.isFinite(value) ? value : null);
 const noun = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+const MIN_COMPARED = 0.9; // the share of the run's usable samples that must have a base counterpart for the bar to be judged
 const SAMPLE_INTERVAL_MS = 5000; // the driver's sampling: a base sample further than this from a run's has no counterpart
 
 const clockOf = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
@@ -31,7 +32,7 @@ const clockOf = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000
  */
 export function aheadGap(run, base) {
   const usable = (list) => list.filter((s) => Number.isFinite(s.ahead) && Number.isFinite(s.ms));
-  const theirs = usable(base);
+  const theirs = usable(base).sort((a, b) => a.ms - b.ms); // nearest by `<` over this order: a tie takes the earlier
   let worst = null;
   let compared = 0;
   let skipped = 0;
@@ -47,6 +48,15 @@ export function aheadGap(run, base) {
     if (worst === null || gap > worst.worstS) worst = { worstS: gap, atMs: s.ms };
   }
   return { worstS: worst?.worstS ?? null, atMs: worst?.atMs ?? null, compared, skipped };
+}
+
+/**
+ * The record minute a run began at, from its first sample with a clock and a record minute (a sample's `ms` counts from
+ * the run's own start, `minute` is the record's); null when no sample has both.
+ */
+export function recordStart(samples) {
+  const first = samples.find((s) => Number.isFinite(s.ms) && Number.isFinite(s.minute));
+  return first ? first.minute - Math.floor(first.ms / 60000) : null;
 }
 
 const bar = (name, ok, text) => ({ name, ok, text });
@@ -71,10 +81,20 @@ export function shortBufferBars({ run, base }) {
     ? bar('no new stall', stalls[0] <= stalls[1], `${noun(stalls[0], 'stall')} against ${stalls[1]}`)
     : bar('no new stall', null, 'a stall count is not recorded: by hand'));
 
-  bars.push(gap.worstS === null
-    ? bar('film ahead never over 60 s under the base run', null, 'no sample of the run has a base sample within 5 s: by hand')
-    : bar('film ahead never over 60 s under the base run', gap.worstS <= FILM_AHEAD_GAP_S,
+  const starts = [recordStart(run.samples), recordStart(base.samples)];
+  const name = 'film ahead never over 60 s under the base run';
+  const usable = gap.compared + gap.skipped;
+  if (!known(starts)) {
+    bars.push(bar(name, null, 'a run\'s record start minute is not in its samples: by hand'));
+  } else if (starts[0] !== starts[1]) {
+    bars.push(bar(name, null, `the runs start at different record minutes (${starts[0]} and ${starts[1]}): by hand`));
+  } else if (gap.compared === 0 || gap.compared < MIN_COMPARED * usable) {
+    bars.push(bar(name, null, `only ${gap.compared} of ${noun(usable, 'sample')} have a base sample within 5 s `
+      + `(under ${MIN_COMPARED * 100}%): by hand; worst so far ${gap.worstS === null ? 'none' : `${gap.worstS.toFixed(0)} s`}`));
+  } else {
+    bars.push(bar(name, gap.worstS <= FILM_AHEAD_GAP_S,
       `at most ${gap.worstS.toFixed(0)} s under (at ${clockOf(gap.atMs)}), over ${noun(gap.compared, 'sample')}, ${gap.skipped} with no base sample skipped`));
+  }
 
   if (release === null) {
     bars.push(bar('release ahead at least min(480, held) - 8 s', null, 'releaseAheadMinS not recorded or no release: by hand'));
