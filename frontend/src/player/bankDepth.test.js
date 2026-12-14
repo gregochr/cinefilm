@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_BUFFER_AHEAD_S, RELEASE_WITHIN_S as ENGINE_RELEASE_WITHIN_S } from './hlsjsEngine.js';
+import {
+  MAX_BUFFER_AHEAD_S,
+  MIN_BUFFER_AHEAD_S,
+  RELEASE_WITHIN_S as ENGINE_RELEASE_WITHIN_S,
+} from './hlsjsEngine.js';
 import {
   FULL_DEPTH_S,
   RAISE_SETTLE_S,
@@ -16,6 +20,7 @@ describe('the constants', () => {
   it('repeat the engine’s and the plan’s figures', () => {
     expect(FULL_DEPTH_S).toBe(MAX_BUFFER_AHEAD_S);
     expect(RELEASE_WITHIN_S).toBe(ENGINE_RELEASE_WITHIN_S);
+    expect(SHORT_DEPTH_S).toBe(MIN_BUFFER_AHEAD_S);
     expect(SHORT_DEPTH_S).toBe(120);
     expect(RAISE_SETTLE_S).toBe(30);
     expect(RELEASE_SLACK_S).toBe(8);
@@ -138,8 +143,11 @@ describe('releaseFull', () => {
     expect(releaseFull({ ...stuck, sinceRaiseS: 30.001 })).toBe(true);
   });
 
-  it('releases on the fallback even when the depth was never raised', () => {
-    expect(releaseFull({ ...base, raised: false, bufferEndS: 500, sinceRaiseS: 30 })).toBe(true);
+  it('has no fallback while the depth is not raised, whatever sinceRaiseS says (a stale raise time)', () => {
+    expect(releaseFull({ ...base, raised: false, bufferEndS: 500, sinceRaiseS: 30 })).toBe(false);
+    expect(releaseFull({ ...base, raised: false, bufferEndS: 500, sinceRaiseS: 3_000 })).toBe(
+      false,
+    );
   });
 
   it.each([

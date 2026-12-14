@@ -1,13 +1,13 @@
 // How deep hls.js's own forward buffer is while the bank is on (docs/engineering/short-buffer-plan.md, decisions
 // 2 to 5). Pure rules: the engine reads the numbers, asks here, and writes `maxMaxBufferLength` itself.
 //
-// FULL_DEPTH_S and RELEASE_WITHIN_S repeat the engine's MAX_BUFFER_AHEAD_S and RELEASE_WITHIN_S as plain values:
-// the engine will import this module, so importing them back would make a cycle. bankDepth.test.js pins both to
-// the engine's exports.
+// FULL_DEPTH_S, SHORT_DEPTH_S and RELEASE_WITHIN_S repeat the engine's MAX_BUFFER_AHEAD_S, MIN_BUFFER_AHEAD_S and
+// RELEASE_WITHIN_S as plain values: the engine will import this module, so importing them back would make a cycle.
+// bankDepth.test.js pins all three to the engine's exports.
 
 export const FULL_DEPTH_S = 480; // the engine's MAX_BUFFER_AHEAD_S
 export const RELEASE_WITHIN_S = 100; // the engine's RELEASE_WITHIN_S
-export const SHORT_DEPTH_S = 120; // the depth while the bank holds the film ahead
+export const SHORT_DEPTH_S = 120; // the engine's MIN_BUFFER_AHEAD_S: the depth while the bank holds the film ahead
 export const RAISE_SETTLE_S = 30; // after a raise, hls.js has this long to fill before today's release applies
 export const HYSTERESIS_S = 60; // the held run needed beyond FULL_DEPTH_S to turn short; staying short needs none
 export const RELEASE_SLACK_S = 8; // two segments
@@ -45,16 +45,17 @@ export function shortWanted({
 /**
  * Whether the bank may let go. All the seconds are film time. It may when the depth is back at full
  * (`raised === true`) and hls.js is full: its buffered end less `t` is at least `min(depthS, heldEndS - t)` less
- * RELEASE_SLACK_S. Or, as the fallback, when RAISE_SETTLE_S or more have passed since the raise (`sinceRaiseS`):
- * a browser out of buffer space must not hold the bank on. Any other input that is missing or not finite fails
- * closed, except that the fallback needs only `sinceRaiseS`.
+ * RELEASE_SLACK_S. Or, as the fallback, when RAISE_SETTLE_S or more have passed since the raise now in force
+ * (`sinceRaiseS`, null before the raise; any lowering clears it): a browser out of buffer space must not hold the
+ * bank on. The fallback applies only while `raised === true`. Any other input that is missing or not finite fails
+ * closed, except that the fallback needs only `raised` and `sinceRaiseS`.
  *
  * This is only the depth half of the release. Today's condition, the held run ending less than RELEASE_WITHIN_S
  * past the buffered end, stays in the engine, which ANDs it with this.
  */
 export function releaseFull({ raised, heldEndS, bufferEndS, t, depthS, sinceRaiseS }) {
-  if (finite(sinceRaiseS) && sinceRaiseS >= RAISE_SETTLE_S) return true;
   if (raised !== true) return false;
+  if (finite(sinceRaiseS) && sinceRaiseS >= RAISE_SETTLE_S) return true;
   if (!finite(heldEndS) || !finite(bufferEndS) || !finite(t) || !finite(depthS)) return false;
   return bufferEndS - t >= Math.min(depthS, heldEndS - t) - RELEASE_SLACK_S;
 }
