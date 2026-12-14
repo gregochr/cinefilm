@@ -288,6 +288,7 @@ export function createBankFront({
     let timer = null;
     let timedOut = false;
     const stopTimer = () => {
+      // Stryker disable next-line ConditionalExpression: `true` only calls clearTimer(null), which does nothing; this also disables `false`, which the timer-count tests in bankFront.upgrade.test.js kill
       if (timer !== null) clearTimer(timer);
       timer = null;
     };
@@ -407,9 +408,11 @@ export function createBankFront({
   function endUpgrade(pass, reason, { before, error } = {}) {
     if (pass.ended) return false;
     pass.ended = true;
-    if (upgrade === pass) upgrade = null;
+    upgrade = null; // a pass that has not ended is the front's `upgrade`: set at the start, cleared only here, once
+    // Stryker disable next-line ConditionalExpression: `true` only calls clearTimer(null), which does nothing; this also disables `false`, which the retry-wait timer-count test in bankFront.upgrade.test.js kills
     if (pass.retryTimer !== null) clearTimer(pass.retryTimer);
     pass.retryTimer = null;
+    // Stryker disable next-line OptionalChaining: `ctx` is set synchronously by the pass's first request, inside startUpgrade, before any entry point can cancel
     pass.ctx?.cancel();
     pass.wake?.();
     before?.();
@@ -440,7 +443,6 @@ export function createBankFront({
   // fetch now, a stop, a pause, a move): true only when the front is as it was, so the request still goes ahead;
   // otherwise whatever it started or stopped stands and the caller starts nothing.
   function giveWay(reason) {
-    if (upgrade === null) return true;
     const before = frontState();
     cancelUpgrade(reason);
     const after = frontState();
@@ -465,8 +467,10 @@ export function createBankFront({
   async function upgradeRequest(pass, url) {
     const controller = new AbortController();
     const { stopTimer, limit, timedOut } = timeouts(controller);
+    // Stryker disable next-line ObjectLiteral: `aborted` is only read as a truth value, and undefined is as falsy as false
     const ctx = { aborted: false };
     ctx.cancel = () => {
+      // Stryker disable next-line BooleanLiteral: `pass.ended` is set before `cancel` runs and every reader of the request's answer checks it first, so the aborted flag only shortens work that is dropped
       ctx.aborted = true;
       stopTimer();
       controller.abort();
@@ -479,6 +483,7 @@ export function createBankFront({
         controller,
         limit,
         notify: () => {},
+        // Stryker disable next-line ObjectLiteral: the attempt only writes its trace; the pass reads its own timings
         trace: { firstAt: null, loaded: 0 },
       });
     } catch {
@@ -541,8 +546,7 @@ export function createBankFront({
   }
 
   async function runUpgrade(pass) {
-    for (let i = 0; i < pass.segments.length; i += 1) {
-      const seg = pass.segments[i];
+    for (const [i, seg] of pass.segments.entries()) {
       const landed = await upgradeSegment(pass, seg);
       if (landed === null || pass.ended) return;
       pass.timings.push(landed.timings);
