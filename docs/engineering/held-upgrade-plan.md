@@ -126,7 +126,14 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
      request restarts it (a running run would answer 503 instead, above);
    - no failed pass in the last `UPGRADE_BACKOFF_S`. This starts at 120 s and doubles after each pass that ends
      without landing a segment, up to 960 s. A landed segment resets it. A pass therefore cannot repeat every 120 s
-     on a dead link.
+     on a dead link. A pass that landed nothing but was ended by the viewer or the session's lifecycle leaves the
+     wait as it was (`passCountsAsFailed`, U2a-2): a seek, a start or move of the front, an Admin stop, the session
+     ending, a phase change, the bank deciding to turn off, a stop, the front finishing (at turning off and at the
+     release), the gear's abandon, a pause, or the pass running out of film (`done`). Every other end counts as
+     failed: a link or server failure (`network`, `timeout`, `status`, `unavailable`, `retry-limit`, the session
+     lost or stopped), `gate`, `overtaken`, `not-stored`, a callback that threw (`error`), a stall, reconnect or
+     network change (the pass shares the link, so it may have caused them), and the ordinary path wanting the link
+     back (`fetch`, `boundary`, `forced`, `playlist`).
 
    In practice the front is idle that long only inside a begun stretch, whose need falls at 1 s per second
    (`memberNeed`, bufferCurve.js:31). Outside one, `rs` holds the need steady and the front tops up every segment.
@@ -145,7 +152,12 @@ No server change. U1a's builder pins this in backend tests (SessionManagerTest):
    (bankFront.js:399-406), for at most `UPGRADE_RETRY_S` = 60 s of wall time.
 3. **Which film, which rung, and the gate.**
    - **Which film:** the first held segment below the target rung that begins at least `UPGRADE_GUARD_S` = 120 s past
-     hls.js's buffered end. From there it runs forward and contiguously, one segment at a time, to the first segment
+     hls.js's buffered end, plus a lead (`passLeadS`, U2a-2): the swap's guard is checked against the live buffered
+     end, which moves forward a second every second while hls.js tops up, so the first segment must lie far enough
+     past it to cover the restart and up to three fetches before the first swap (start cut, end cut, the segment),
+     at the transfer rate capped at 1.5, plus one segment. Before each further fetch the pass ends `overtaken` if the
+     next segment could no longer land. From there it runs forward and contiguously, one segment at a time, to the
+     first segment
      held at or above the target rung, or the end of the held run. The run may cross rungs below the target (352p
      then 360p), so each segment carries its own held rung, and the landing check compares against that.
    - **Which rung:** the best banked rung (480p today), never above it.
