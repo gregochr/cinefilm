@@ -832,6 +832,32 @@ describe('the upgrade path: an onEnded that changes the front before the ordinar
     },
   );
 
+  it('the fetch of a segment: onEnded calling setRung starts no request at the old rung', async () => {
+    const t = await idle();
+    startPass(t, { hook: () => t.front.setRung('r360') });
+    t.front.update({ filmAhead: 0, need: 1000 });
+    await flush();
+    expect(requestsFor(t, segUrl('r480', 0))).toBe(0);
+    expect(t.server.calls).toHaveLength(3 + 1); // the three playlists and the pass's own request
+    expect(t.front.chosenRung()).toBe('r360');
+  });
+
+  it.each([
+    ['movePast', (t) => t.front.movePast(5), 6],
+    ['start', (t) => t.front.start({ seq: 7, rung: 'r480' }), 7],
+  ])(
+    'the fetch of a segment: onEnded calling %s leaves one request, for the new position only',
+    async (name, move, seq) => {
+      const t = await idle();
+      startPass(t, { hook: () => move(t) });
+      t.front.update({ filmAhead: 0, need: 1000 });
+      await flush();
+      expect(requestsFor(t, segUrl('r480', 0))).toBe(0);
+      expect(t.server.calls.slice(4).map((c) => c.url)).toEqual([segUrl('r480', seq)]);
+      expect(t.server.open).toBe(1);
+    },
+  );
+
   async function withBoundaryDue(hookName) {
     const t = await idle();
     t.bank.putSegment({
