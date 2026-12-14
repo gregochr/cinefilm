@@ -10,7 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import {
   aheadAt, analyseRun, deliveryAgainstTrace, describe as describeRun, filmEvents, idleGaps, linkByMinute, notPlaying,
   playheadLag, RUNS_DIR, rungsAndBytes, runDir, safetyLines, safetyListing, samplingGaps, screenAgainstLink, soundness,
-  spellFigures, spellsLeftOut, startOf, withFilmInHand,
+  spellFigures, spellsLeftOut, startOf, withFilmInHand, heldUpgradeFigures, restartsByReason,
 } from '../../replay/analyse.mjs';
 import { loadRecord } from '../../replay/trace.mjs';
 
@@ -604,7 +604,70 @@ describe('describe: the lines of an analysis', () => {
       '  12 Nov: 155 stalls, 2011 s stalled, longest 192.0 s, 6331 s watched, steps down 39, up 38, timeouts 3',
       '          seconds on each rung: 480p 1800, 360p 4500',
       '  fetched: 480p 1 MB, 240p 0 MB; 2 segments, 1 cut short by the player (0.3 MB thrown away)',
+      '  encoder restarts: 0 (0 ahead, 0 behind, 0 stopped, 0 lost-stop, 0 rebuilt, 0 other)',
+      '  held-film upgrades: not in the report passes, not in the report upgraded in all; by minute 45: not in the report',
+      '  480p on screen in minutes 30-59: not in the report',
     ]);
+  });
+
+  test('with upgrade figures, restarts and minutes 30 to 59, the three lines carry them', () => {
+    const rows = [[29, 0, 4, 0, 0, 90, 4], [30, 0, 4, 0, 0, 90, 4], [31, 0, 5, 0, 0, 90, 5], [59, 0, 4, 0, 0, 90, 4], [60, 0, 4, 0, 0, 90, 4]];
+    const lines = describeRun({
+      name: 'demo', heading: 'Replay of record minutes 0 to 7', samples, delivered: [600000, 300000], record: null, start: 0,
+      report: { ...report, heldUpgradePasses: 7, heldUpgradedMs: 1500000, minutes: rows },
+      requests: [...requests, { kind: 'segment', rung: '480p', restart: 'ahead' }, { kind: 'segment', rung: '480p', restart: 'ahead' },
+        { kind: 'segment', rung: '480p', restart: 'stopped' }],
+      upgrades: [{ ms: 600000, passes: 1, upgradedMs: 100000 }, { ms: 2700000, passes: 5, upgradedMs: 1200000 },
+        { ms: 2700001, passes: 6, upgradedMs: 1400000 }],
+    });
+    assert.deepEqual(lines.slice(-3), [
+      '  encoder restarts: 3 (2 ahead, 0 behind, 1 stopped, 0 lost-stop, 0 rebuilt, 0 other)',
+      '  held-film upgrades: 7 passes, 1500 s upgraded in all; by minute 45: 1200 s',
+      '  480p on screen in minutes 30-59: 67% of 3 minutes',
+    ]);
+  });
+});
+
+describe('restartsByReason', () => {
+  test('counts segment requests by their restart reason, and anything else as other', () => {
+    const requests = [
+      { kind: 'segment', restart: 'ahead' }, { kind: 'segment', restart: 'behind' }, { kind: 'segment', restart: 'behind' },
+      { kind: 'segment', restart: 'stopped' }, { kind: 'segment', restart: 'lost-stop' }, { kind: 'segment', restart: 'rebuilt' },
+      { kind: 'segment', restart: 'odd' }, { kind: 'segment' }, { kind: 'segment', restart: null },
+      { kind: 'api', restart: 'ahead' },
+    ];
+    assert.deepEqual(restartsByReason(requests), {
+      total: 7, byReason: { ahead: 1, behind: 2, stopped: 1, 'lost-stop': 1, rebuilt: 1, other: 1 },
+    });
+    assert.deepEqual(restartsByReason([]).total, 0);
+  });
+});
+
+describe('heldUpgradeFigures', () => {
+  const row = (minute, rung) => [minute, 0, rung, 0, 0, 0, rung];
+  const upgrades = [
+    { ms: 2699999, passes: 2, upgradedMs: 900000 }, { ms: 2700000, passes: 3, upgradedMs: 1000000 },
+    { ms: 2700001, passes: 4, upgradedMs: 1100000 }, { ms: 100, passes: 1, upgradedMs: 5 },
+  ];
+
+  test('the figure by minute 45 is the latest snapshot at or before 2,700,000 ms, whatever the order', () => {
+    const f = heldUpgradeFigures({ report: { heldUpgradePasses: 9, heldUpgradedMs: 2000000 }, upgrades });
+    assert.deepEqual(f, { passes: 9, upgradedMs: 2000000, upgradedByMinute45: 1000000, share480p: null, minutesRead: 0 });
+  });
+
+  test('no snapshot by minute 45, or none with a figure, is null', () => {
+    assert.equal(heldUpgradeFigures({ report: {}, upgrades: [{ ms: 2700001, upgradedMs: 1 }] }).upgradedByMinute45, null);
+    assert.equal(heldUpgradeFigures({ report: {}, upgrades: [{ ms: 5, upgradedMs: 'x' }] }).upgradedByMinute45, null);
+    assert.equal(heldUpgradeFigures({ report: {} }).upgradedByMinute45, null);
+  });
+
+  test('the share counts the rows of minutes 30 to 59 inclusive that played 480p (code 4)', () => {
+    const minutes = [row(29, 4), row(30, 4), row(31, 5), row(45, 4), row(59, 5), row(60, 4)];
+    const f = heldUpgradeFigures({ report: { minutes } });
+    assert.equal(f.share480p, 0.5);
+    assert.equal(f.minutesRead, 4);
+    assert.equal(f.passes, null);
+    assert.equal(f.upgradedMs, null);
   });
 });
 
@@ -744,6 +807,17 @@ describe('analyseRun on a run\'s files', () => {
     const lines = analyseRun(name, tmp);
     assert.deepEqual(lines, expected(name, HEADING, 24));
     assert.ok(lines.includes(`${THIN}24:300/0`), 'minute 24 is named');
+  });
+
+  test('reads the upgrade snapshots the driver kept in health.json, and leaves a malformed list out', () => {
+    const upgrades = [{ ms: 600000, passes: 2, upgradedMs: 321000 }];
+    const name = writeRun({ ...good, 'health.json': JSON.stringify({ viewings: 1, final: { report }, upgrades }) });
+    assert.deepEqual(analyseRun(name, tmp), describeRun({
+      name, heading: HEADING, samples, requests, delivered: [1000], report, record: loadRecord(), start: 24, upgrades,
+    }));
+    assert.ok(analyseRun(name, tmp).includes('  held-film upgrades: not in the report passes, not in the report upgraded in all; by minute 45: 321 s'));
+    const bad = writeRun({ ...good, 'health.json': JSON.stringify({ viewings: 1, final: { report }, upgrades: 'x' }) });
+    assert.deepEqual(analyseRun(bad, tmp), expected(bad, HEADING, 24));
   });
 
   test('a run that followed another record has no 12 November spells or totals, and says so', () => {

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
 import {
   buildCommand, claimPort, cleanSample, consoleText, createStop, cutShort, exitCodeFor, notePageError, options,
-  pickFinal, portError, progressLine, shouldWriteResults, standStillWarning, summarise, templateFor, traceFor,
+  pickFinal, upgradeSeries, portError, progressLine, shouldWriteResults, standStillWarning, summarise, templateFor, traceFor,
   writeFailure,
 } from '../../replay/drive.mjs';
 import { WIRE, jitterTrace, loadRecord, traces } from '../../replay/trace.mjs';
@@ -277,6 +277,30 @@ const run = (more = {}) => summarise({
 const HEADER = 'Replay of record minutes 5 to 6 (18:01:53 to 18:03:53), sampled trace, media padding, '
   + 'segments at 1.08 of their rung\'s average bitrate';
 const TABLE_HEAD = 'minute clock     link   | replay: stalled played fetched ahead  asked(net) | 12 Nov: stalled played';
+
+describe('upgradeSeries', () => {
+  const entry = (viewing, ms, report) => ({ at: 1, ms, viewing, report });
+
+  test('keeps, in order, the last viewing\'s readable reports that carry heldUpgradedMs', () => {
+    const reports = [
+      entry(0, 1000, { heldUpgradePasses: 9, heldUpgradedMs: 9 }),
+      entry(1, 2000, { heldUpgradePasses: 1, heldUpgradedMs: 100 }),
+      entry(1, 3000, { heldUpgradedMs: 250 }),
+      entry(1, 4000, { seq: 3 }),
+      entry(1, 5000, { heldUpgradedMs: 'x' }),
+      entry(1, undefined, { heldUpgradedMs: 300 }),
+      { at: 1, viewing: 1, unreadable: true, bytes: 3 },
+    ];
+    assert.deepEqual(upgradeSeries(reports), [
+      { ms: 2000, passes: 1, upgradedMs: 100 }, { ms: 3000, passes: null, upgradedMs: 250 },
+    ]);
+  });
+
+  test('with no readable report it is empty', () => {
+    assert.deepEqual(upgradeSeries([]), []);
+    assert.deepEqual(upgradeSeries([{ at: 1, viewing: 0, unreadable: true, bytes: 3 }]), []);
+  });
+});
 
 describe('summarise: the 352p floor', () => {
   test('names code 7 as 352 in the table, and counts its segments by rung id', () => {
