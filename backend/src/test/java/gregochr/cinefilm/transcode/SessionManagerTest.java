@@ -332,6 +332,46 @@ class SessionManagerTest {
     }
 
     @Test
+    void anIdleStoppedRunIsRestartedByARequestMoreThanTwoMinutesBehindThePlayheadAtAnotherRungAndClearsFromThere() {
+        // The held-film upgrade relies on this (held-upgrade-plan.md): the playhead sits far ahead, the run has
+        // idle-stopped, and one request for film far behind it, at a rung the run is not on, restarts there.
+        String id = create(7, 60);
+        write(1, "original", 60, 70);
+        write(1, "720p", 60, 70);
+        clock.advance(IDLE);
+        manager.sweep();
+        assertThat(transcoder.encoders.get(0).stops).isEqualTo(1);
+        write(1, "720p", 5, 19);
+        write(1, "original", 5, 19);
+        waiter.whileWaiting = () -> write(1, "720p", 20, 21);
+
+        assertThat(manager.segment(id, "720p", 20)).isEqualTo(seg(1, "720p", 20));
+
+        assertThat(transcoder.plans).hasSize(2);
+        assertThat(transcoder.lastPlan().startSegment()).isEqualTo(20);
+        assertThat(files.existing).contains(seg(1, "720p", 5), seg(1, "720p", 19), seg(1, "original", 5),
+            seg(1, "original", 19), seg(1, "720p", 20), seg(1, "720p", 21));
+        assertThat(files.existing).doesNotContain(seg(1, "720p", 60), seg(1, "720p", 70), seg(1, "original", 60),
+            seg(1, "original", 70));
+    }
+
+    @Test
+    void aRunStillWorkingFromBeforeTheSegmentIsNotRestartedWhenDeleteBehindHasRemovedItsFilesTheRequestWaits() {
+        // What the code does today, not a rule the plan wants: a running run that started before n and is within
+        // reach of it is trusted to write n, even though deleteBehind removed n's file and the run is past it.
+        String id = create(7, 0);
+        write(1, "original", 0, 61);
+        manager.segment(id, "original", 60);
+        manager.sweep();
+        assertThat(files.existing).doesNotContain(seg(1, "original", 20));
+
+        assertThatThrownBy(() -> manager.segment(id, "720p", 20)).isInstanceOf(SegmentNotReadyException.class);
+
+        assertThat(transcoder.plans).hasSize(1);
+        assertThat(transcoder.encoders.get(0).stops).isZero();
+    }
+
+    @Test
     void seekingBackMoreThanTwoMinutesMovesThePlayheadButASmallStepBackDoesNot() {
         String id = create(7, 0);
         write(1, "original", 0, 61);

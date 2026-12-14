@@ -33,6 +33,8 @@ const INPUTS = [
   'networkError',
   'rebank',
   'marksForgotten',
+  'heldUpgradeStarted',
+  'heldUpgraded',
   'lookaheadHeld',
   'bankRungChanged',
   'bankBypassed',

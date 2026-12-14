@@ -174,6 +174,8 @@ class PlaybackHealthApiTest extends ApiTestBase {
         withCounters.put("rebanksDone", 1);
         withCounters.put("rebanksUndone", 0);
         withCounters.put("marksForgotten", 5);
+        withCounters.put("heldUpgradePasses", 4);
+        withCounters.put("heldUpgradedMs", 200000);
         send(ID, withCounters);
         send(idOf(2), report(finalCut, 4));
 
@@ -181,10 +183,14 @@ class PlaybackHealthApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.report.rebanksStarted").value(2))
             .andExpect(jsonPath("$.report.rebanksDone").value(1))
             .andExpect(jsonPath("$.report.rebanksUndone").value(0))
-            .andExpect(jsonPath("$.report.marksForgotten").value(5));
+            .andExpect(jsonPath("$.report.marksForgotten").value(5))
+            .andExpect(jsonPath("$.report.heldUpgradePasses").value(4))
+            .andExpect(jsonPath("$.report.heldUpgradedMs").value(200000));
         mvc.perform(get("/api/admin/playback-health/{id}", idOf(2)))
             .andExpect(jsonPath("$.report.rebanksStarted").doesNotExist())
-            .andExpect(jsonPath("$.report.marksForgotten").doesNotExist());
+            .andExpect(jsonPath("$.report.marksForgotten").doesNotExist())
+            .andExpect(jsonPath("$.report.heldUpgradePasses").doesNotExist())
+            .andExpect(jsonPath("$.report.heldUpgradedMs").doesNotExist());
     }
 
     @Test
@@ -291,7 +297,8 @@ class PlaybackHealthApiTest extends ApiTestBase {
     }
 
     @ParameterizedTest
-    @CsvSource({"rebanksStarted,-1", "rebanksDone,-1", "rebanksUndone,2000000001", "marksForgotten,2000000001"})
+    @CsvSource({"rebanksStarted,-1", "rebanksDone,-1", "rebanksUndone,2000000001", "marksForgotten,2000000001",
+        "heldUpgradePasses,-1", "heldUpgradedMs,2000000001"})
     void aRungCounterBelowZeroOrAboveTheLimitIsA400AndStoresNothing(String field, long value) throws Exception {
         ObjectNode body = report(finalCut, 4);
         body.put(field, value);
