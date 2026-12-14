@@ -61,21 +61,6 @@ export function releaseFull({ raised, heldEndS, bufferEndS, t, depthS, sinceRais
 }
 
 /**
- * The depth to write when raising: `saved`, the value found before the lowering, scaled by any reduction hls.js
- * made while it was short (`found` over `written`, `found` being what is in the config now and `written` what we
- * wrote), so a buffer-full reduction is kept, not undone. With no reduction it is `saved`. `reducedByHls` says
- * whether a reduction was met. A `saved` that is not a positive number falls back to FULL_DEPTH_S, and a `written`
- * or `found` that is not a positive number counts as no reduction.
- */
-export function raisedDepth({ saved, written, found }) {
-  const base = finite(saved) && saved > 0 ? saved : FULL_DEPTH_S;
-  const reduced = finite(written) && finite(found) && written > 0 && found > 0 && found < written;
-  return reduced
-    ? { depthS: (base * found) / written, reducedByHls: true }
-    : { depthS: base, reducedByHls: false };
-}
-
-/**
  * The depth to write when lowering: what is found, but no more than SHORT_DEPTH_S. A `found` that is not a
  * positive finite number gives SHORT_DEPTH_S.
  */
