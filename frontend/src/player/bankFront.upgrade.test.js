@@ -1050,38 +1050,66 @@ describe('the upgrade path: the stopwatch', () => {
 });
 
 describe('the upgrade path: timers and the end', () => {
-  // The ids the front clears (the fake clock's own clearTimeout, watched): never a null.
-  const watchClears = () => vi.spyOn(globalThis, 'clearTimeout');
-  const idsOf = (spy) => spy.mock.calls.map(([id]) => id);
-
-  it('clears the retry wait of a cancelled pass, and only timers that were set', async () => {
+  it('leaves no retry wait armed when a pass is cancelled in it', async () => {
     const t = await idle();
+    const base = vi.getTimerCount();
     startPass(t, { seqs: [10] });
     upgradeCalls(t)[0].status(503, 1);
     await flush();
-    const waiting = vi.getTimerCount();
-    const clears = watchClears();
+    expect(vi.getTimerCount()).toBe(base + 1); // the retry wait
 
     t.front.cancelUpgrade('mid-wait');
 
-    expect(vi.getTimerCount()).toBe(waiting - 1);
-    expect(clears).toHaveBeenCalledTimes(1);
-    expect(idsOf(clears).every((id) => id !== null && id !== undefined)).toBe(true);
-    clears.mockRestore();
+    expect(vi.getTimerCount()).toBe(base);
   });
 
-  it('clears no timer that is not there: a pass cancelled mid-fetch and one that completes', async () => {
-    const t = await idle();
-    const clears = watchClears();
-    startPass(t, { seqs: [10] });
-    t.front.cancelUpgrade('early');
-    startPass(t, { seqs: [11, 12] });
-    await complete(upgradeCalls(t)[1], { size: 50 });
-    await complete(upgradeCalls(t)[2], { size: 50 });
+  // A cancel that lands in the microtask between the request returning its answer and the segment's code resuming:
+  // the front's clearTimer, called as the request returns, queues it.
+  async function cancelledAsTheAnswerReturns() {
+    let armed = false;
+    const t = await idle({
+      clearTimer: (id) => {
+        clearTimeout(id);
+        if (!armed) return;
+        armed = false;
+        queueMicrotask(() => t.front.cancelUpgrade('race'));
+      },
+    });
+    const base = vi.getTimerCount();
+    const { log } = startPass(t, { seqs: [10] });
+    armed = true;
+    return { t, base, log };
+  }
 
-    expect(clears.mock.calls.length).toBeGreaterThan(0);
-    expect(idsOf(clears).every((id) => id !== null && id !== undefined)).toBe(true);
-    clears.mockRestore();
+  it('does not tell the front it was stopped when the pass is cancelled as a 410 comes back', async () => {
+    const { t, log } = await cancelledAsTheAnswerReturns();
+    upgradeCalls(t)[0].status(410);
+    await flush();
+
+    expect(log.ended.map((e) => e.reason)).toEqual(['race']);
+    expect(t.seen.stopped).toBe(0);
+    expect(t.seen.lost).toBe(0);
+  });
+
+  it('does not tell the session is lost when the pass is cancelled as a 404 comes back', async () => {
+    const { t, log } = await cancelledAsTheAnswerReturns();
+    upgradeCalls(t)[0].status(404);
+    await flush();
+
+    expect(log.ended.map((e) => e.reason)).toEqual(['race']);
+    expect(t.seen.lost).toBe(0);
+    expect(t.seen.stopped).toBe(0);
+  });
+
+  it('arms no retry wait when the pass is cancelled as a 503 comes back', async () => {
+    const { t, base, log } = await cancelledAsTheAnswerReturns();
+    upgradeCalls(t)[0].status(503, 1);
+    await flush();
+
+    expect(log.ended.map((e) => e.reason)).toEqual(['race']);
+    expect(vi.getTimerCount()).toBe(base);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(upgradeCalls(t)).toHaveLength(1);
   });
 
   it('leaves no timer behind when a pass is cancelled while the server ignores the abort', async () => {
@@ -1125,6 +1153,8 @@ describe('the upgrade path: timers and the end', () => {
         {
           seq: 10,
           url: segUrl('r480', 10),
+          // Depends on bankFront reading `segment.probe` after the request has returned (in upgradeSegment's ok
+          // branch): if that read moves, so must this cancel.
           // read when the landed segment is built: the cancel comes between the request and the landing
           get probe() {
             t.front.cancelUpgrade('race');

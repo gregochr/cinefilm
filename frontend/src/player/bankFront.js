@@ -288,6 +288,7 @@ export function createBankFront({
     let timer = null;
     let timedOut = false;
     const stopTimer = () => {
+      // Stryker disable next-line ConditionalExpression: `true` only calls clearTimer(null), which does nothing; this also disables `false`, which the timer-count tests in bankFront.upgrade.test.js kill
       if (timer !== null) clearTimer(timer);
       timer = null;
     };
@@ -407,8 +408,8 @@ export function createBankFront({
   function endUpgrade(pass, reason, { before, error } = {}) {
     if (pass.ended) return false;
     pass.ended = true;
-    // Stryker disable next-line ConditionalExpression: a pass that has not ended is always the front's `upgrade`: it is set at the start and cleared only here, once
-    if (upgrade === pass) upgrade = null;
+    upgrade = null; // a pass that has not ended is the front's `upgrade`: set at the start, cleared only here, once
+    // Stryker disable next-line ConditionalExpression: `true` only calls clearTimer(null), which does nothing; this also disables `false`, which the retry-wait timer-count test in bankFront.upgrade.test.js kills
     if (pass.retryTimer !== null) clearTimer(pass.retryTimer);
     pass.retryTimer = null;
     // Stryker disable next-line OptionalChaining: `ctx` is set synchronously by the pass's first request, inside startUpgrade, before any entry point can cancel
@@ -442,8 +443,6 @@ export function createBankFront({
   // fetch now, a stop, a pause, a move): true only when the front is as it was, so the request still goes ahead;
   // otherwise whatever it started or stopped stands and the caller starts nothing.
   function giveWay(reason) {
-    // Stryker disable next-line ConditionalExpression: with no pass `cancelUpgrade` does nothing and the state is as it was, so the answer is true either way
-    if (upgrade === null) return true;
     const before = frontState();
     cancelUpgrade(reason);
     const after = frontState();
@@ -504,7 +503,6 @@ export function createBankFront({
     for (;;) {
       attempts += 1;
       const res = await upgradeRequest(pass, segment.url);
-      // Stryker disable next-line ConditionalExpression: a cancelled request answers CANCELLED, which falls to endUpgrade's no-op on the ended pass and returns null all the same
       if (pass.ended) return null;
       if (res.outcome === 'ok') {
         const timings = {
@@ -548,9 +546,7 @@ export function createBankFront({
   }
 
   async function runUpgrade(pass) {
-    // Stryker disable next-line EqualityOperator: the loop leaves at the last segment (`break` below) and `endUpgrade` follows, so the index never reaches the length
-    for (let i = 0; i < pass.segments.length; i += 1) {
-      const seg = pass.segments[i];
+    for (const [i, seg] of pass.segments.entries()) {
       const landed = await upgradeSegment(pass, seg);
       if (landed === null || pass.ended) return;
       pass.timings.push(landed.timings);

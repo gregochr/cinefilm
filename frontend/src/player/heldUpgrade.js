@@ -143,7 +143,7 @@ export const passIsOvertaken = ({ nextStartS, bufferedEnd, expectedWallS: wallS,
 
 /** Wall seconds of transfer per film second at the last ordinary fetch's rate, for the target rung's bitrate. */
 export function guessTransferPerFilmS(lastBytesPerS, targetBitrateBps) {
-  // Stryker disable next-line EqualityOperator: at a rate of 0 the division is Infinity too
+  // Stryker disable next-line EqualityOperator: `>=` is equivalent (a rate of 0 divides to Infinity too); this also disables `<=`, which the 250_000 case in heldUpgrade.test.js kills
   return lastBytesPerS > 0 ? targetBitrateBps / 8 / lastBytesPerS : Infinity;
 }
 
@@ -152,7 +152,7 @@ export const restartCost = (lastMeasuredS) => lastMeasuredS ?? UPGRADE_RESTART_S
 
 /** Film seconds that pass between two run restarts: 180 · v_e / (v_e − v_f); Infinity when v_f >= v_e. */
 export function runRestartEveryS(vE, vF) {
-  // Stryker disable next-line EqualityOperator: at v_f == v_e the other branch divides by zero and is Infinity too
+  // Stryker disable next-line EqualityOperator: `>` is equivalent (at v_f == v_e the other branch divides by zero and is Infinity too); this also disables `<`, which the runRestartEveryS cases in heldUpgrade.test.js kill
   return vF >= vE ? Infinity : (LOOK_AHEAD_S * vE) / (vE - vF);
 }
 
@@ -167,8 +167,8 @@ export function expectedWallS({ filmS, d, w, restartS, vE: measuredVE, resumeRes
   const vF = 1 / (d + w);
   const restarts = 1 + filmS / runRestartEveryS(vE, vF) + (resumeRestart ? 1 : 0);
   const wall = filmS * (d + w) + restarts * restartS;
-  // Stryker disable next-line ConditionalExpression,EqualityOperator: at v_f <= v_e the wall (filmS / v_f plus at least one restart) already exceeds filmS / v_e, so the floor never binds there
-  return vF >= vE ? Math.max(wall, filmS / vE) : wall;
+  // Below the encoder's speed the wall time already exceeds film / v_e, so the floor binds only at or above it.
+  return Math.max(wall, filmS / vE);
 }
 
 /** True when the front's resume would pay a restart the pass caused: the idle spell is under 540 s. */
