@@ -101,6 +101,8 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
   let rebanksDone = 0;
   let rebanksUndone = 0;
   let marksForgotten = 0;
+  let heldUpgradePasses = 0; // upgrade passes started over the held film (held-film upgrade plan)
+  let heldUpgradedMs = 0; // film ms whose held copy a better one replaced
   // The train look-ahead's record (train-lookahead-plan.md, 5b). Nothing here says where: SECURITY.md rule 7.
   const lookaheadMinuteSet = new Set(); // the minutes (minuteOf, as `minutes`) in which the look-ahead held an input
   let lookaheadStretches = []; // { needS, aheadS, rung } of each stretch reached, at most MAX_STRETCHES
@@ -268,6 +270,8 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
       rebanksDone: whole(rebanksDone),
       rebanksUndone: whole(rebanksUndone),
       marksForgotten: whole(marksForgotten),
+      heldUpgradePasses: whole(heldUpgradePasses),
+      heldUpgradedMs: whole(heldUpgradedMs),
       lookaheadMinutes: whole(lookaheadMinuteSet.size),
       lookaheadStretches: lookaheadStretches.map((s) => ({
         needS: whole(s.needS),
@@ -480,6 +484,19 @@ export function createHealth({ now, openedAt, editionId, client = {} }) {
       advance();
       if (!(n > 0)) return;
       marksForgotten += n;
+      changed();
+    },
+    // An upgrade pass began over film the in-browser bank already holds.
+    heldUpgradeStarted() {
+      advance();
+      heldUpgradePasses += 1;
+      changed();
+    },
+    // `ms` of film had its held copy replaced by a better one; anything but a finite number from 0 is ignored.
+    heldUpgraded(ms) {
+      advance();
+      if (!Number.isFinite(ms) || ms < 0) return;
+      heldUpgradedMs += Math.round(ms);
       changed();
     },
     // The look-ahead held an input (not null, so fresh and unlapsed) just now: the minute counts, once, as the

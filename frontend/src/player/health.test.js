@@ -81,6 +81,8 @@ describe('the report', () => {
       rebanksDone: 0,
       rebanksUndone: 0,
       marksForgotten: 0,
+      heldUpgradePasses: 0,
+      heldUpgradedMs: 0,
       lookaheadMinutes: 0,
       lookaheadStretches: [],
       bankRungChanges: 0,
@@ -1696,6 +1698,45 @@ describe('the stuck-rung and re-bank counters', () => {
   });
 });
 
+describe('the held-film upgrade counters', () => {
+  it('counts passes started and rounds the film upgraded to whole milliseconds', () => {
+    const m = make();
+    m.h.heldUpgradeStarted();
+    m.h.heldUpgradeStarted();
+    m.h.heldUpgraded(1000.4);
+    m.h.heldUpgraded(0);
+    m.h.heldUpgraded(2000);
+    expect(m.report()).toMatchObject({ heldUpgradePasses: 2, heldUpgradedMs: 3000 });
+  });
+
+  it('is a change of the report, so a changed counter is sent', () => {
+    const m = make();
+    const before = m.h.version();
+    m.h.heldUpgradeStarted();
+    const afterPass = m.h.version();
+    m.h.heldUpgraded(500);
+    expect(afterPass).toBeGreaterThan(before);
+    expect(m.h.version()).toBeGreaterThan(afterPass);
+  });
+
+  it.each([[-1], [NaN], [Infinity], [undefined], [null], ['x']])(
+    'ignores %s film upgraded',
+    (ms) => {
+      const m = make();
+      const before = m.h.version();
+      m.h.heldUpgraded(ms);
+      expect(m.h.version()).toBe(before);
+      expect(m.report().heldUpgradedMs).toBe(0);
+    },
+  );
+
+  it('keeps the counts whole numbers within the cap', () => {
+    const m = make();
+    m.h.heldUpgraded(3_000_000_000);
+    expect(m.report().heldUpgradedMs).toBe(2000000000);
+  });
+});
+
 describe('the look-ahead and the bank’s record', () => {
   // The only keys a report and a stretch may have: nothing positional (SECURITY.md rule 7).
   const REPORT_KEYS = [
@@ -1711,6 +1752,8 @@ describe('the look-ahead and the bank’s record', () => {
     'engine',
     'environment',
     'fellBack',
+    'heldUpgradePasses',
+    'heldUpgradedMs',
     'kbpsHigh',
     'kbpsLow',
     'kbpsMedian',

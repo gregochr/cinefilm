@@ -915,7 +915,7 @@ const FULL_REPORT = {
   engine: 'hlsjs', quality: 'auto', autoplayRefused: false, startupMs: 900, watchedMs: 590_000, stallCount: 2,
   stallMs: 4000, longestStallMs: 3000, seekCount: 1, seekWaitMs: 500, reloadCount: 0, reloadMs: 0, reconnectCount: 0,
   reconnectMs: 0, recoveries: 0, fellBack: false, stepsDown: 3, stepsUp: 2, netErrors: 1, timeouts: 1, kbpsLow: 100,
-  kbpsMedian: 900, kbpsHigh: 5000, kbpsSamples: 40, startPositionMs: 12_000, endPositionMs: 600_000, rebanksStarted: 2, rebanksDone: 1, rebanksUndone: 1, marksForgotten: 3, lookaheadMinutes: 9, bankRungChanges: 2, bankBypassRequests: 0, lookaheadStretches: [{ needS: 900, aheadS: 120, rung: '480p' }, { needS: 600, aheadS: 0, rung: null }], rungMs: { '720p': 1000, '360p': 2000 },
+  kbpsMedian: 900, kbpsHigh: 5000, kbpsSamples: 40, startPositionMs: 12_000, endPositionMs: 600_000, rebanksStarted: 2, rebanksDone: 1, rebanksUndone: 1, marksForgotten: 3, heldUpgradePasses: 4, heldUpgradedMs: 200_000, lookaheadMinutes: 9, bankRungChanges: 2, bankBypassRequests: 0, lookaheadStretches: [{ needS: 900, aheadS: 120, rung: '480p' }, { needS: 600, aheadS: 0, rung: null }], rungMs: { '720p': 1000, '360p': 2000 },
   minutes: [[0, 900, 4, 50_000, 1000], [1, 800, 3, 40_000, 0, 12, 3]],
   client: { userAgent: 'Mozilla/5.0 (A Test Browser)', screen: '1920x1080', cores: 8, touch: false },
 };

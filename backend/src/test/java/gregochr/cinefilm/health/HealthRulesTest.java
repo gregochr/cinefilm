@@ -33,7 +33,7 @@ class HealthRulesTest {
         "kbpsMedian", "kbpsHigh", "startPositionMs", "endPositionMs", "rebanksStarted", "rebanksDone",
         "rebanksUndone", "marksForgotten", "lookaheadMinutes", "lookaheadStretches", "bankRungChanges",
         "bankBypassRequests",
-        "safetyDrops", "forcedSafety"};
+        "safetyDrops", "forcedSafety", "heldUpgradePasses", "heldUpgradedMs"};
 
     /** Every figure at the top level except seq and editionId (those start at 1), nullable or not. */
     private static final String[] FIGURES = {"elapsedMs", "latencyMs", "startupMs", "watchedMs", "stallCount",
@@ -41,7 +41,7 @@ class HealthRulesTest {
         "reconnectMs", "recoveries", "stepsDown", "stepsUp", "netErrors", "timeouts", "kbpsLow", "kbpsMedian",
         "kbpsHigh", "kbpsSamples", "startPositionMs", "endPositionMs", "rebanksStarted", "rebanksDone",
         "rebanksUndone", "marksForgotten", "lookaheadMinutes", "bankRungChanges", "bankBypassRequests",
-        "safetyDrops", "forcedSafety"};
+        "safetyDrops", "forcedSafety", "heldUpgradePasses", "heldUpgradedMs"};
 
     private static void assertValid(ObjectNode node) {
         assertThatCode(() -> HealthRules.validate(report(node))).doesNotThrowAnyException();
