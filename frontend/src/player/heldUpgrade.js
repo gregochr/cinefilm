@@ -3,9 +3,10 @@
 
 import { BANK_LIMIT_BYTES } from './segmentBank.js';
 
-// Decision 1: the front has made no fetch for this long (the server's idle stop), and the first wait after a pass
+// Decision 1: the session has had no request for this long: the server's idle stop (120 s), its 2 s upkeep sweep
+// and a margin, so a pass's first request always finds the run stopped and restarts it. And the first wait after a pass
 // that landed nothing; the wait doubles after each such pass, up to the maximum.
-export const UPGRADE_IDLE_S = 120;
+export const UPGRADE_IDLE_S = 130;
 export const UPGRADE_BACKOFF_START_S = 120;
 export const UPGRADE_BACKOFF_MAX_S = 960;
 // Decision 2: a 503 with Retry-After is retried for at most this long.
@@ -36,7 +37,7 @@ export function afterPass(backoff, landed) {
 }
 
 /**
- * Decision 1. `sinceFetchS`: seconds since the front's last fetch. `sinceFailedPassS`: seconds since the last pass
+ * Decision 1. `sinceFetchS`: seconds since the last request of any kind to the session (the front's or a pass's). `sinceFailedPassS`: seconds since the last pass
  * that landed nothing, null when the last pass landed or none has run.
  */
 export function mayStartPass({

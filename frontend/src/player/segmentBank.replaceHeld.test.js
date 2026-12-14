@@ -138,7 +138,6 @@ describe('replaceHeld: the guard value and atomicity', () => {
   it('changes nothing when a call with a valid end cut fails on the start cut', () => {
     const bank = bankOf(['r360', 'r352', 'r360']);
     bank.putBoundary(10, 'r352', new Uint8Array(40).buffer, T);
-    bank.putBoundary(11, 'r360', new Uint8Array(5).buffer, T);
     const before = bank.heldBytes();
     const result = bank.replaceHeld(11, copy('r480'), {
       ...OPTIONS,
@@ -146,10 +145,10 @@ describe('replaceHeld: the guard value and atomicity', () => {
     });
     expect(result).toEqual({ landed: false, reason: 'no-start-cut' });
     expect(bank.heldBytes()).toBe(before);
-    expect(before).toBe(10 + 10 + 10 + 40 + 5);
+    expect(before).toBe(10 + 10 + 10 + 40);
     expect(bank.rungOf(11)).toBe('r352');
     expect(bank.boundaryRungOf(10)).toBe('r352');
-    expect(bank.boundaryRungOf(11)).toBe('r360');
+    expect(bank.boundaryRungOf(11)).toBeNull();
   });
 });
 

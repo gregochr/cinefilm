@@ -32,7 +32,7 @@ import {
 
 describe('the constants of the plan', () => {
   it('are the figures the plan names', () => {
-    expect(UPGRADE_IDLE_S).toBe(120);
+    expect(UPGRADE_IDLE_S).toBe(130);
     expect(UPGRADE_GUARD_S).toBe(120);
     expect(UPGRADE_MIN_GROWTH).toBeCloseTo(1 / 1.5, 12);
     expect(UPGRADE_RETRY_S).toBe(60);
@@ -55,12 +55,12 @@ describe('decision 1: when a pass may start', () => {
     filmAhead: 600,
     need: 600,
     atLimit: false,
-    sinceFetchS: 120,
+    sinceFetchS: 130,
     backoff: INITIAL_BACKOFF,
     sinceFailedPassS: null,
   };
 
-  it('starts when every condition holds, at the edges: film ahead equal to the need, 120 s idle', () => {
+  it('starts when every condition holds, at the edges: film ahead equal to the need, 130 s idle', () => {
     expect(mayStartPass(ready)).toBe(true);
   });
 
@@ -71,7 +71,8 @@ describe('decision 1: when a pass may start', () => {
     ['the front is finishing', { finishing: true }],
     ['film ahead is just below the need', { filmAhead: 599.9 }],
     ['the bank is at its limit', { atLimit: true }],
-    ['the front fetched just under 120 s ago', { sinceFetchS: 119.9 }],
+    ['the session had a request just under 130 s ago', { sinceFetchS: 129.9 }],
+    ['the session had a request 129 s ago', { sinceFetchS: 129 }],
   ])('does not start when %s', (_name, change) => {
     expect(mayStartPass({ ...ready, ...change })).toBe(false);
   });
@@ -100,8 +101,9 @@ describe('decision 1: when a pass may start', () => {
     );
   });
 
-  it('starts with film ahead just above the need and the front idle just over 120 s', () => {
-    expect(mayStartPass({ ...ready, filmAhead: 600.1, sinceFetchS: 120.1 })).toBe(true);
+  it('starts with film ahead just above the need and the session idle just over 130 s', () => {
+    expect(mayStartPass({ ...ready, filmAhead: 600.1, sinceFetchS: 130.1 })).toBe(true);
+    expect(mayStartPass({ ...ready, sinceFetchS: 131 })).toBe(true);
   });
 
   it('waits out the backoff after a failed pass: just below not yet, at it yes', () => {
