@@ -14,6 +14,7 @@ import {
   UPGRADE_RESUME_EXPIRY_S,
   UPGRADE_RETRY_S,
   afterPass,
+  passFailedTheLink,
   chooseFilm,
   encoderSpeed,
   expectedWallS,
@@ -347,5 +348,47 @@ describe('decision 4: memory', () => {
     expect(memoryAllows({ heldBytes: 5, inFlightBytes: 2, reserve: 3, limitBytes: 10 })).toBe(
       false,
     );
+  });
+});
+
+describe('passFailedTheLink', () => {
+  it.each([
+    'network',
+    'timeout',
+    'status',
+    'unavailable',
+    'retry-limit',
+    'gate',
+    'not-stored',
+    'error',
+    'session-lost',
+    'stopped',
+  ])('counts %s as the link or the server failing the pass', (reason) => {
+    expect(passFailedTheLink(reason)).toBe(true);
+  });
+
+  it.each([
+    'done',
+    'fetch',
+    'boundary',
+    'forced',
+    'start',
+    'move',
+    'playlist',
+    'pause',
+    'stop',
+    'finish',
+    'abandon',
+    'seek',
+    'stall',
+    'network-change',
+    'reconnect',
+    'admin-stop',
+    'session-ended',
+    'phase-change',
+    'off-decided',
+    'close-episode',
+  ])('does not count %s: the pass gave way or ended whole', (reason) => {
+    expect(passFailedTheLink(reason)).toBe(false);
   });
 });

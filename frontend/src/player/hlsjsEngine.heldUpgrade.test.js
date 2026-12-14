@@ -1000,3 +1000,216 @@ describe('after a pass that landed nothing', () => {
     expect(env.server.calls[index + 1].at - t4).toBeLessThan(131_000);
   });
 });
+
+describe('a pass gives way to playback at once', () => {
+  // A pass is running: its probe (segment 39) is in flight. Returns the env, that call and the calls before it.
+  const running = async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    const probe = env.server.calls[calls];
+    expect(env.front().upgradeActive()).toBe(true);
+    expect(probe.url).toBe(segUrl('480p', 39));
+    return { env, T, calls, probe };
+  };
+  const cancelSpy = (env) => vi.spyOn(env.front(), 'cancelUpgrade');
+
+  it('cancels on a seek inside the held run before the store drops anything, and the fetch is aborted', async () => {
+    const { env, probe } = await running();
+    const seenActive = [];
+    for (const method of ['seek', 'dropBehind', 'dropAfter']) {
+      const real = env.store()[method].bind(env.store());
+      vi.spyOn(env.store(), method).mockImplementation((...args) => {
+        seenActive.push([method, env.front().upgradeActive()]);
+        return real(...args);
+      });
+    }
+    const cancel = cancelSpy(env);
+
+    env.seekTo(20);
+
+    expect(cancel.mock.calls[0]).toEqual(['seek']);
+    expect(probe.aborted).toBe(true);
+    expect(seenActive.length).toBeGreaterThan(0);
+    expect(seenActive.filter(([, active]) => active)).toEqual([]);
+    expect(env.handlers.onHeldUpgraded).not.toHaveBeenCalled();
+  });
+
+  it('cancels on a seek that releases the bank, with reason seek first', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.seekTo(1000);
+
+    expect(cancel.mock.calls[0]).toEqual(['seek']);
+    expect(probe.aborted).toBe(true);
+    expect(env.front().upgradeActive()).toBe(false);
+  });
+
+  it('cancels on a stall', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.video.dispatchEvent(new Event('waiting'));
+
+    expect(cancel.mock.calls).toEqual([['stall']]);
+    expect(probe.aborted).toBe(true);
+    expect(env.front().upgradeActive()).toBe(false);
+  });
+
+  it('cancels when the network comes back', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    window.dispatchEvent(new Event('online'));
+
+    expect(cancel.mock.calls).toEqual([['network-change']]);
+    expect(probe.aborted).toBe(true);
+  });
+
+  it('cancels at a fatal network error, before the reconnect begins', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.hls.error({ fatal: true, type: 'networkError', details: 'manifestLoadError' });
+
+    expect(cancel.mock.calls[0]).toEqual(['reconnect']);
+    expect(probe.aborted).toBe(true);
+    expect(env.handlers.onReconnecting).toHaveBeenCalledWith(true);
+  });
+
+  it('cancels when Admin stops the playback', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.hls.error({
+      fatal: true,
+      type: 'networkError',
+      details: 'fragLoadError',
+      response: { code: 410 },
+    });
+
+    expect(cancel.mock.calls[0]).toEqual(['admin-stop']);
+    expect(probe.aborted).toBe(true);
+    expect(env.handlers.onStopped).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels when the session is gone', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    env.hls.error({
+      fatal: true,
+      type: 'networkError',
+      details: 'fragLoadError',
+      response: { code: 404 },
+    });
+
+    expect(cancel.mock.calls[0]).toEqual(['session-ended']);
+    expect(probe.aborted).toBe(true);
+    expect(env.handlers.onSessionLost).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels when the bank leaves the on phase because the look-ahead lapses', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+
+    feed(env, null);
+    await advanceTo(Date.now() + 1000);
+
+    expect(cancel.mock.calls[0]).toEqual(['phase-change']);
+    expect(probe.aborted).toBe(true);
+    expect(env.front().upgradeActive()).toBe(false);
+  });
+
+  it('cancels when the curve decides the bank is off', async () => {
+    const { env, probe } = await running();
+    const cancel = cancelSpy(env);
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+
+    await advanceTo(Date.now() + seconds(60));
+
+    expect(cancel.mock.calls[0]).toEqual(['off-decided']);
+    expect(probe.aborted).toBe(true);
+  });
+
+  it('cancels nothing when the option is off, and nothing is running to cancel', async () => {
+    const env = world();
+    await ready(env);
+    const cancel = cancelSpy(env);
+
+    env.video.dispatchEvent(new Event('waiting'));
+    window.dispatchEvent(new Event('online'));
+    env.seekTo(20);
+
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a seek', (env) => env.seekTo(20)],
+    ['a stall', (env) => env.video.dispatchEvent(new Event('waiting'))],
+    ['the network coming back', () => window.dispatchEvent(new Event('online'))],
+  ])('starts no pass in the bank step of %s, even with nothing running', async (_name, fire) => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    await advanceTo(T + seconds(130.2)); // idle for 130 s, a tick not yet run: nothing started the pass
+    const startUpgrade = vi.spyOn(env.front(), 'startUpgrade');
+    env.state.time = 5;
+
+    fire(env);
+    env.video.dispatchEvent(new Event('timeupdate')); // the bank step that follows the event
+
+    expect(startUpgrade).not.toHaveBeenCalled();
+  });
+});
+
+describe('the backoff after a pass that gave way', () => {
+  // Starts a pass, ends it with `end(env)`, lets the next one start 131 s on, ends it the same way and reports when
+  // the third could start: 131 s on if no backoff, 241 s on if the second ending doubled it.
+  const passesAfter = async (end) => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    await advanceTo(T + seconds(131));
+    const first = env.server.calls.length;
+    expect(env.front().upgradeActive()).toBe(true);
+    await end(env);
+    const t1 = Date.now();
+    await advanceTo(t1 + seconds(131));
+    const second = env.server.calls.length;
+    expect(second).toBeGreaterThan(first);
+    expect(env.front().upgradeActive()).toBe(true);
+    await end(env);
+    const t2 = Date.now();
+    return { env, t2, second };
+  };
+  const startedBy = async (env, t2, after) => {
+    await advanceTo(t2 + seconds(131));
+    const early = env.server.calls.length > after;
+    await advanceTo(t2 + seconds(500));
+    return { early, late: env.server.calls.length > after };
+  };
+  const failEnd = async (env) => {
+    env.server.calls.at(-1).status(500);
+    await flush();
+  };
+  it.each([
+    ['a stall', (env) => env.video.dispatchEvent(new Event('waiting'))],
+    ['the network coming back', () => window.dispatchEvent(new Event('online'))],
+    ['a seek inside the held film', (env) => env.seekTo(20)],
+  ])('is unchanged by %s: the next pass still starts 130 s after, twice over', async (_n, fire) => {
+    const { env, t2, second } = await passesAfter(async (e) => {
+      fire(e);
+      await flush();
+    });
+    const { early } = await startedBy(env, t2, second);
+    expect(early).toBe(true);
+  });
+
+  it('doubles after a pass the server answered with an error, to 240 s', async () => {
+    const { env, t2, second } = await passesAfter(failEnd);
+    const { early, late } = await startedBy(env, t2, second);
+    expect(early).toBe(false);
+    expect(late).toBe(true);
+  });
+});
