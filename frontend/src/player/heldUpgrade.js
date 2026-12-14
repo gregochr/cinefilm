@@ -32,7 +32,7 @@ export const INITIAL_BACKOFF = Object.freeze({ waitS: 0 });
 /**
  * The reasons a pass ends with nothing landed that say nothing about the pass's effect on the link: the viewer or the
  * session's lifecycle ended it (a seek, a start or move of the front, an Admin stop, the session ending, a phase
- * change, the bank turning off or closing, a stop, finish, abandon or pause), or it finished (`done`). Every other
+ * change, the bank turning off or closing, a stop, finish (which a release also ends with), abandon or pause), or it finished (`done`). Every other
  * reason counts as a failed pass and doubles the backoff: a link or server failure (`network`, `timeout`, `status`,
  * `unavailable`, `retry-limit`, `session-lost`, `stopped`, `gate`, `not-stored`, `error`), a stall, reconnect or
  * network change (the pass shares the link, so it may have caused them) and the ordinary path wanting the link back
@@ -45,7 +45,6 @@ const UNCOUNTED_REASONS = new Set([
   'admin-stop',
   'session-ended',
   'phase-change',
-  'off-decided',
   'stop',
   'finish',
   'abandon',
@@ -62,13 +61,14 @@ export function afterPass(backoff, landed) {
 }
 
 /**
- * Decision 1. `sinceFetchS`: seconds since the last request of any kind to the session (the front's or a pass's). `sinceFailedPassS`: seconds since the last pass
+ * Decision 1. The bank's off decision does not refuse a pass: while the bank winds down towards its release, the held
+ * film is still answered and still worth upgrading, and the release cancels the pass (the front's `finish`).
+ * `sinceFetchS`: seconds since the last request of any kind to the session (the front's or a pass's). `sinceFailedPassS`: seconds since the last pass
  * that landed nothing, null when the last pass landed or none has run.
  */
 export function mayStartPass({
   optionOn,
   phase,
-  offDecided,
   finishing,
   filmAhead,
   need,
@@ -78,8 +78,7 @@ export function mayStartPass({
   sinceFailedPassS,
 }) {
   // Fail closed: a missing or NaN number never starts a pass.
-  if (optionOn !== true || phase !== 'on' || offDecided !== false || finishing !== false)
-    return false;
+  if (optionOn !== true || phase !== 'on' || finishing !== false) return false;
   if (!(filmAhead >= need) || atLimit !== false) return false;
   if (!(sinceFetchS >= UPGRADE_IDLE_S)) return false;
   return sinceFailedPassS === null || sinceFailedPassS >= backoff?.waitS;
