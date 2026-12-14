@@ -318,6 +318,20 @@ export function traceFor(opt, record) {
   return trace;
 }
 
+/**
+ * What the last viewing's reports said of held-film upgrades, in the order they came: `{ ms, passes, upgradedMs }` for
+ * each readable report with a numeric `heldUpgradedMs`, `ms` being the replay clock when the stand-in took it. The
+ * minute rows of a report carry no such figure, so the proof's "upgraded by minute 45" is read from these.
+ */
+export function upgradeSeries(healthReports) {
+  const readable = healthReports.filter((entry) => entry.report);
+  if (readable.length === 0) return [];
+  const last = Math.max(...readable.map((entry) => entry.viewing));
+  return readable
+    .filter((entry) => entry.viewing === last && Number.isFinite(entry.report.heldUpgradedMs) && Number.isFinite(entry.ms))
+    .map((entry) => ({ ms: entry.ms, passes: entry.report.heldUpgradePasses ?? null, upgradedMs: entry.report.heldUpgradedMs }));
+}
+
 // ---- the viewing's report -----------------------------------------------------------------------------------------
 
 /**
@@ -862,7 +876,7 @@ async function stopAsked(stop) {
 
 function writeResults({ outDir, picked, standIn, run, summary }) {
   mkdirSync(outDir, { recursive: true });
-  const health = { sent: picked?.readable ?? 0, viewings: picked?.viewings ?? 0, final: picked?.final ?? null };
+  const health = { sent: picked?.readable ?? 0, viewings: picked?.viewings ?? 0, final: picked?.final ?? null, upgrades: upgradeSeries(standIn.healthReports) };
   writeFileSync(join(outDir, 'health.json'), JSON.stringify(health, null, 1));
   writeFileSync(join(outDir, 'samples.json'), JSON.stringify(run.samples));
   writeFileSync(join(outDir, 'requests.json'), JSON.stringify(standIn.requests));
