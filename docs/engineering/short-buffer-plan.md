@@ -75,7 +75,7 @@ U2a-2 in review): without passes there is no upgraded film to bring forward.
    - Lowering saves the value it finds (perhaps already an hls.js reduction) and writes `min(found, SHORT_DEPTH_S)`.
    - **hls.js writes the same setting** (a buffer-full error writes `max(len − 3·fragDuration, maxMax/2, …)`, which can
      be above the short depth just after a lowering). Each step while short compares the setting with what we wrote:
-     a different value is hls.js's, counted once (`depthReducedByHls`), and its least value this episode is the cap.
+     a different value is hls.js's, counted once (`depthReducedByHls`), and its least value since the lowering is the cap.
      The short depth is written again, never above the cap.
    - Raising writes the saved value, never above it: a cap below the short depth scales it as hls.js alone would have
      (saved × cap ÷ short depth, so 60 from 120 writes 240 from 480); a cap at or above the short depth writes

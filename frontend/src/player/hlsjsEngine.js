@@ -522,7 +522,7 @@ export function startHlsJs({
   // `maxMaxBufferLength` (`maxBufferLength` is never touched, nothing is flushed). The invariant: the depth is the saved
   // full value whenever `bank` is null, so every way the bank lets go raises first.
   let shortOption = shortBuffer === true && !gear;
-  // Stryker disable next-line ConditionalExpression: a pinned rung never reaches the bank's on branch
+  // Stryker disable next-line BooleanLiteral,ConditionalExpression: a pinned rung never reaches the bank's on branch, so shortOption is never read (BooleanLiteral: `false` to `true`; ConditionalExpression: `if (false)` is equivalent, and `if (true)` is killed by the short-buffer tests)
   if (!auto) shortOption = false;
   let shortOn = false; // the depth is lowered
   let depthSaved = null; // the value found at the lowering
@@ -561,6 +561,7 @@ export function startHlsJs({
   // (saved x cap / short); a cap at or above the short depth is the most it allows. Never above the saved value.
   const raisedDepthS = () => {
     const full = Number.isFinite(depthSaved) && depthSaved > 0 ? depthSaved : MAX_BUFFER_AHEAD_S;
+    // Stryker disable next-line EqualityOperator: the cap never equals the short depth: a write of exactly the short depth is only seen as hls.js's when what we wrote is already below it
     if (depthCap < depthShort) return (full * depthCap) / depthShort;
     return Math.min(full, depthCap);
   };
