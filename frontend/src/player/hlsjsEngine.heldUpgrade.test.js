@@ -1400,7 +1400,9 @@ describe('a pass while the bank winds down towards its release', () => {
   it('is cancelled by the release before the bank is released, and nothing lands after', async () => {
     const { env, T, calls } = await windingDown(true);
     await advanceTo(T + seconds(131));
-    const probe = env.server.calls[calls];
+    await answerSegment(env.server.calls[calls], 777); // the start cut (segment 39) lands aside
+    const inFlight = env.server.calls[calls + 1]; // segment 40, a real swap, now in flight
+    expect(inFlight.url).toBe(segUrl('480p', 40));
     const old = env.front();
     expect(old.upgradeActive()).toBe(true);
     const activeAtRelease = [];
@@ -1415,12 +1417,18 @@ describe('a pass while the bank winds down towards its release', () => {
     request(env, 190);
 
     expect(activeAtRelease).toEqual([false]);
-    expect(probe.aborted).toBe(true);
+    expect(inFlight.aborted).toBe(true);
     expect(old.upgradeActive()).toBe(false);
     expect(made.fronts).toHaveLength(2);
+    // The bytes arrive after the release: they must land nowhere. An aborted call has no reader left to end.
+    inFlight.respond(new Uint8Array(1040).fill(5));
+    await vi.advanceTimersByTimeAsync(200);
+    inFlight.end?.();
+    await flush();
     await advanceTo(Date.now() + seconds(300));
     expect(replaceHeld).not.toHaveBeenCalled();
     expect(env.handlers.onHeldUpgraded).not.toHaveBeenCalled();
+    expect(env.store().rungOf(40)).toBe('240p');
   });
 
   it('does not delay the release: the same request releases with and without the pass', async () => {
