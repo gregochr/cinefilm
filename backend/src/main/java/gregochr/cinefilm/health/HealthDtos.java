@@ -35,6 +35,10 @@ public final class HealthDtos {
      * predicted (gearing-plan.md, decision 8). Both are optional, with the figure rule above.
      * {@code heldUpgradePasses} and {@code heldUpgradedMs} count the held-film upgrade passes started and the film
      * milliseconds whose held copy a better one replaced. Both are optional, with the figure rule above.
+     * {@code shortBufferMs}, {@code releaseAheadMinS} and {@code depthReducedByHls} record the short player buffer
+     * (short-buffer-plan.md): the playback milliseconds with hls.js's depth lowered, the least film in whole seconds
+     * hls.js had ahead at any bank release while the option was on, and the hls.js buffer-full reductions met when
+     * raising the depth. All three are optional, with the figure rule above.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record HealthReport(Long seq, Long editionId, Long elapsedMs, String environment, String operator,
@@ -58,7 +62,10 @@ public final class HealthDtos {
                                @JsonInclude(JsonInclude.Include.NON_NULL) Long safetyDrops,
                                @JsonInclude(JsonInclude.Include.NON_NULL) Long forcedSafety,
                                @JsonInclude(JsonInclude.Include.NON_NULL) Long heldUpgradePasses,
-                               @JsonInclude(JsonInclude.Include.NON_NULL) Long heldUpgradedMs) {
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long heldUpgradedMs,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long shortBufferMs,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long releaseAheadMinS,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long depthReducedByHls) {
     }
 
     /**

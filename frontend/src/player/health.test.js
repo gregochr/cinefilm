@@ -83,6 +83,9 @@ describe('the report', () => {
       marksForgotten: 0,
       heldUpgradePasses: 0,
       heldUpgradedMs: 0,
+      shortBufferMs: 0,
+      releaseAheadMinS: null,
+      depthReducedByHls: 0,
       lookaheadMinutes: 0,
       lookaheadStretches: [],
       bankRungChanges: 0,
@@ -1756,6 +1759,100 @@ describe('the held-film upgrade counters', () => {
   });
 });
 
+describe('the short-buffer counters', () => {
+  it('rounds each call of the playback with the depth lowered and adds them', () => {
+    const m = make();
+    m.h.shortBufferPlayed(0.4);
+    m.h.shortBufferPlayed(0.4);
+    expect(m.report().shortBufferMs).toBe(0);
+    m.h.shortBufferPlayed(1000.5);
+    m.h.shortBufferPlayed(2000);
+    expect(m.report().shortBufferMs).toBe(3001);
+  });
+
+  it.each([[-1], [NaN], [Infinity], [undefined], [null], ['x']])(
+    'ignores %s playback with the depth lowered',
+    (ms) => {
+      const m = make();
+      const before = m.h.version();
+      m.h.shortBufferPlayed(ms);
+      expect(m.h.version()).toBe(before);
+      expect(m.report().shortBufferMs).toBe(0);
+    },
+  );
+
+  it('caps the playback with the depth lowered at the limit', () => {
+    const m = make();
+    m.h.shortBufferPlayed(1_500_000_000);
+    m.h.shortBufferPlayed(1_500_000_000);
+    expect(m.report().shortBufferMs).toBe(2000000000);
+  });
+
+  it('is a change of the report, so a changed counter is sent', () => {
+    const m = make();
+    const before = m.h.version();
+    m.h.shortBufferPlayed(500);
+    expect(m.h.version()).toBeGreaterThan(before);
+  });
+
+  it('keeps no film-ahead figure until a release meets one', () => {
+    expect(make().report().releaseAheadMinS).toBeNull();
+  });
+
+  it('keeps the least film ahead of the releases, in whole seconds', () => {
+    const m = make();
+    m.h.releaseAhead(130);
+    expect(m.report().releaseAheadMinS).toBe(130);
+    m.h.releaseAhead(95.4);
+    expect(m.report().releaseAheadMinS).toBe(95);
+    m.h.releaseAhead(200);
+    expect(m.report().releaseAheadMinS).toBe(95);
+  });
+
+  it('keeps a release with no film ahead as 0, not as none', () => {
+    const m = make();
+    m.h.releaseAhead(0);
+    expect(m.report().releaseAheadMinS).toBe(0);
+  });
+
+  it('changes the report only when a release is a new least', () => {
+    const m = make();
+    m.h.releaseAhead(100);
+    const kept = m.h.version();
+    m.h.releaseAhead(100.4);
+    m.h.releaseAhead(150);
+    expect(m.h.version()).toBe(kept);
+    m.h.releaseAhead(60);
+    expect(m.h.version()).toBeGreaterThan(kept);
+  });
+
+  it.each([[-1], [NaN], [Infinity], [undefined], [null], ['x']])(
+    'ignores %s film ahead at a release',
+    (s) => {
+      const m = make();
+      const before = m.h.version();
+      m.h.releaseAhead(s);
+      expect(m.h.version()).toBe(before);
+      expect(m.report().releaseAheadMinS).toBeNull();
+    },
+  );
+
+  it('caps the film ahead at a release at the limit', () => {
+    const m = make();
+    m.h.releaseAhead(3_000_000_000);
+    expect(m.report().releaseAheadMinS).toBe(2000000000);
+  });
+
+  it('counts the reductions hls.js made when the depth was raised', () => {
+    const m = make();
+    const before = m.h.version();
+    m.h.depthReducedByHls();
+    m.h.depthReducedByHls();
+    expect(m.report().depthReducedByHls).toBe(2);
+    expect(m.h.version()).toBeGreaterThan(before);
+  });
+});
+
 describe('the look-ahead and the bank’s record', () => {
   // The only keys a report and a stretch may have: nothing positional (SECURITY.md rule 7).
   const REPORT_KEYS = [
@@ -1773,6 +1870,9 @@ describe('the look-ahead and the bank’s record', () => {
     'fellBack',
     'heldUpgradePasses',
     'heldUpgradedMs',
+    'shortBufferMs',
+    'releaseAheadMinS',
+    'depthReducedByHls',
     'kbpsHigh',
     'kbpsLow',
     'kbpsMedian',

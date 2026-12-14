@@ -611,6 +611,9 @@ describe('the object it returns', () => {
       api.marksForgotten(1);
       api.heldUpgradeStarted();
       api.heldUpgraded(1000);
+      api.shortBufferPlayed(1000);
+      api.releaseAhead(100);
+      api.depthReducedByHls();
       api.lookaheadHeld(true, () => ({ needS: 1, aheadS: 1, rung: '480p' }));
       api.bankRungChanged();
       api.bankBypassed();
@@ -632,6 +635,7 @@ describe('the object it returns', () => {
       'beat',
       'canPlay',
       'curve',
+      'depthReducedByHls',
       'end',
       'ended',
       'engine',
@@ -654,10 +658,12 @@ describe('the object it returns', () => {
       'rebank',
       'reconnecting',
       'recovered',
+      'releaseAhead',
       'rung',
       'seek',
       'seeked',
       'seeking',
+      'shortBufferPlayed',
       'sourceChanged',
       'throughput',
       'waiting',
@@ -908,6 +914,22 @@ describe('the held-film upgrade counters', () => {
     result.current.heldUpgraded(90000);
     result.current.playing();
     expect(bodies(fetchMock)[0]).toMatchObject({ heldUpgradePasses: 1, heldUpgradedMs: 90000 });
+  });
+});
+
+describe('the short-buffer counters', () => {
+  it('reach the counter: the short buffer’s record is in the report that is sent', async () => {
+    const fetchMock = stubFetch();
+    const { result } = mount();
+    result.current.shortBufferPlayed(60000);
+    result.current.releaseAhead(95);
+    result.current.depthReducedByHls();
+    result.current.playing();
+    expect(bodies(fetchMock)[0]).toMatchObject({
+      shortBufferMs: 60000,
+      releaseAheadMinS: 95,
+      depthReducedByHls: 1,
+    });
   });
 });
 
