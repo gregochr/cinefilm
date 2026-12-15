@@ -76,6 +76,9 @@ export function linkFromTrace(trace, start, minutes) {
   return link;
 }
 
+// A link figure as printed: a trace's mean over a minute is not a whole number, and is kept whole for the allowance.
+const shown = (rate) => (Number.isFinite(rate) ? Math.round(rate) : rate);
+
 /** The film buffered ahead, in whole seconds, at the sample nearest to `ms` (the earlier one when two are as near). */
 export function aheadAt(samples, ms) {
   let best = samples[0];
@@ -482,7 +485,7 @@ function soundLines(s, viewings) {
     + `${lag.behind.toFixed(1)} s in all, ${lag.behindWithFilm.toFixed(1)} s of it with over 10 s in hand`);
   lines.push(`  delivered ${(delivery.delivered / 1e6).toFixed(0)} MB of the ${(delivery.allowed / 1e6).toFixed(0)} MB the `
     + `trace allowed; minutes delivered well above the trace: ${delivery.over}`);
-  const thin = delivery.thin.map((t) => `${t.minute}:${t.rate}/${t.got}`).join('  ');
+  const thin = delivery.thin.map((t) => `${t.minute}:${shown(t.rate)}/${t.got}`).join('  ');
   lines.push(`  thin minutes (trace under 700 kbit/s), minute:trace/delivered: ${thin}`);
   return lines;
 }
@@ -491,7 +494,7 @@ function idleLines(gaps, start) {
   const lines = ['', '== 2. Gaps of over 30 s with no segment being fetched =='];
   for (const g of gaps) {
     lines.push(`  ${pad(secs(g.gap), 4)} s, minutes ${g.first + start}-${g.last + start}: fetched ${g.before} before and `
-      + `${g.after} after, ahead ${g.aheadBefore} s -> ${g.aheadAfter} s, link ${g.rates.join(', ')}`);
+      + `${g.after} after, ahead ${g.aheadBefore} s -> ${g.aheadAfter} s, link ${g.rates.map(shown).join(', ')}`);
   }
   lines.push(`  in all: ${secs(sumOf(gaps, (g) => g.gap))} s`);
   return lines;

@@ -1562,6 +1562,34 @@ describe('a per-second trace: the minute\'s allowance is its integral', () => {
     assert.equal(lastSample.over, 1);
   });
 
+  test('the thin-minutes and idle-gap lines print a fractional mean rounded, the allowance keeping it', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'replay-shown-'));
+    const odd = { stepMs: 1000, rates: [...new Array(30).fill(100), ...new Array(30).fill(201)] }; // 150.5 over the minute
+    const samples = [at(5000, { t: 5, ahead: 30, kbps: 100 }), at(60500, { t: 60, ahead: 30, kbps: 201 })];
+    const report = { stallCount: 0, stallMs: 0, longestStallMs: 0, watchedMs: 60000, stepsDown: 0, stepsUp: 0, timeouts: 0, rungMs: {}, minutes: [] };
+    const requests = [
+      { kind: 'segment', rung: '480p', ms: 1000, doneMs: 500, aborted: false },
+      { kind: 'segment', rung: '480p', ms: 50_000, doneMs: 500, aborted: false },
+    ];
+    const heading = 'Replay of record minutes 0 to 0 (+00:00:00 to +00:01:00), fragments trace, fragments from outside the checkout, media padding';
+    mkdirSync(join(tmp, 'odd'));
+    const files = {
+      'requests.json': JSON.stringify(requests), 'delivered.json': '[0]', 'samples.json': JSON.stringify(samples),
+      'health.json': JSON.stringify({ viewings: 1, final: { report } }), 'summary.txt': `${heading}\nrest\n`,
+      'trace.json': JSON.stringify(odd),
+    };
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(tmp, 'odd', file), text);
+    try {
+      const lines = analyseRun('odd', tmp);
+      assert.ok(lines.includes('  thin minutes (trace under 700 kbit/s), minute:trace/delivered: 0:151/0'), lines.join('\n'));
+      assert.ok(lines.some((l) => l.endsWith(', link 151')), lines.join('\n'));
+      assert.equal(lines.join('\n').includes('150.5'), false);
+      assert.equal(linkFromTrace(odd, 0, 1).get(0), 150.5); // the allowance keeps the fraction
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   test('analyseRun reads trace.json: the minute is not flagged; without it (a minute trace) the same run is, as it always was', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'replay-trace-'));
     const samples = [at(5000, { t: 5, ahead: 30, kbps: 2000 }), at(55000, { t: 55, ahead: 30, kbps: 200 }), at(60500, { t: 60, ahead: 30, kbps: 200 })];
