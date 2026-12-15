@@ -44,7 +44,7 @@
 //   --fragments a viewer run's segments.json: pace the link second by second from what each fragment of that run
 //               carried (fragments.mjs), in place of --trace and --record. --start and --minutes then count minutes of
 //               that run; the trace ends at a gap of over 120 s with no fragment and no sample. Outside any checkout, and
-//               needs --out-dir. Alongside curve.jsonl the run writes holds.jsonl, the floor hold's trace (holds.mjs)
+//               needs --out-dir. Alongside curve.jsonl the run writes holds.jsonl, the floor hold's trace (holds.mjs), and trace.json, the per-second trace itself
 //   --short-buffer  run the app with the player's short buffer on (short-buffer-plan.md): built apart, into
 //               scripts/replay/dist-short, with the option's default turned on in memory (short-buffer.mjs); the summary
 //               says so, and analyse.mjs shows the record's three figures and the depth
@@ -920,7 +920,7 @@ async function stopAsked(stop) {
   return stop.stopped;
 }
 
-function writeResults({ outDir, picked, standIn, run, summary }) {
+function writeResults({ outDir, picked, standIn, run, summary, trace }) {
   mkdirSync(outDir, { recursive: true });
   const health = { sent: picked?.readable ?? 0, viewings: picked?.viewings ?? 0, final: picked?.final ?? null, upgrades: upgradeSeries(standIn.healthReports) };
   writeFileSync(join(outDir, 'health.json'), JSON.stringify(health, null, 1));
@@ -930,6 +930,8 @@ function writeResults({ outDir, picked, standIn, run, summary }) {
   writeFileSync(join(outDir, 'summary.txt'), summary);
   writeCurve(outDir, run.curve);
   writeHolds(outDir, run.holds);
+  // A per-second trace is kept with the results: the link's allowance in a minute is its integral, not one figure (analyse.mjs).
+  if (!Array.isArray(trace)) writeFileSync(join(outDir, 'trace.json'), JSON.stringify(trace));
 }
 
 // Runs one replay and, if the driver looked at the film at least once, writes its results. Returns the exit code
@@ -1000,7 +1002,7 @@ async function main(argv, stop, held) {
         map: { tracks: map.tracks, points: map.points, stretches: map.stretches },
       },
     });
-    writeResults({ outDir, picked, standIn, run, summary });
+    writeResults({ outDir, picked, standIn, run, summary, trace });
   });
   // Before a failure's line, so a long run's table is not lost (if making it threw there is none).
   if (summary) {

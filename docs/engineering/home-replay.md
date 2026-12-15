@@ -311,6 +311,9 @@ segment with `startMs`, `ttfbMs`, `totalMs`, `bytes`, `status`, `failed`, `cance
   where the trace stopped.
 - The stand-in's link reads the per-second figure. A per-minute trace is read exactly as before. The summary's table
   prints each minute's mean of the seconds, offsets from the run's start, and compares with no record.
+- The run keeps the per-second trace itself as `trace.json` (`{ stepMs, rates }`) beside its other results. `analyse.mjs`
+  reads it: a minute's allowance in the delivery line is the integral of that minute's seconds (30 s at 2,000 kbit/s then
+  30 s at 200 kbit/s allows 8.25 MB), not the last sampled rate. A run with a per-minute trace has no such file and is read as before.
 - A run follows a journey: the log is never in the repository (it is public), `--out-dir` is needed and the results are
   written outside a checkout, as for `--record`.
 

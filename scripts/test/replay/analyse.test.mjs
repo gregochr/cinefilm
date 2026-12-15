@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 import {
-  aheadAt, analyseRun, deliveryAgainstTrace, describe as describeRun, filmEvents, idleGaps, linkByMinute, notPlaying,
+  aheadAt, analyseRun, deliveryAgainstTrace, linkFromTrace, describe as describeRun, filmEvents, idleGaps, linkByMinute, notPlaying,
   playheadLag, RUNS_DIR, rungsAndBytes, runDir, safetyLines, safetyListing, samplingGaps, screenAgainstLink, soundness,
   spellFigures, spellsLeftOut, startOf, stepsDownFrom480, holdLines, withFilmInHand, heldUpgradeFigures, restartsByReason, depthOverTime, shortBufferFigures, shortBufferLines,
 } from '../../replay/analyse.mjs';
@@ -1538,5 +1538,53 @@ describe('analyseRun and the hold trace', () => {
   test('a run made before the trace has no holds.jsonl and no such lines', () => {
     const lines = analyseRun(writeRun({}), tmp);
     assert.equal(lines.some((line) => line.includes('steps down from 480p')), false);
+  });
+});
+
+describe('a per-second trace: the minute\'s allowance is its integral', () => {
+  // 30 s at 2,000 kbit/s then 30 s at 200 kbit/s: 1,100 kbit/s over the minute, 8,250,000 bytes.
+  const half = { stepMs: 1000, rates: [...new Array(30).fill(2000), ...new Array(30).fill(200)] };
+
+  test('linkFromTrace is the mean of the steps in each replay minute, from the start minute, the last figure held past the end', () => {
+    assert.deepEqual([...linkFromTrace(half, 0, 3)], [[0, 1100], [1, 200], [2, 200]]);
+    assert.deepEqual([...linkFromTrace(half, 1, 1)], [[0, 200]]);
+    assert.equal(linkFromTrace({ stepMs: 1000, rates: [1, 2] }, 0, 1).get(0), (1 + 2 + 58 * 2) / 60);
+    assert.equal(linkFromTrace({ stepMs: 5000, rates: [600, 1200, ...new Array(10).fill(0)] }, 0, 1).get(0), 150);
+  });
+
+  test('the delivery against it allows 8,250,000 bytes, not the last sample\'s 1,500,000', () => {
+    const link = linkFromTrace(half, 0, 1);
+    const delivered = deliveryAgainstTrace([8_000_000], link, 0, 1);
+    assert.equal(delivered.allowed, 8_250_000);
+    assert.equal(delivered.over, 0);
+    const lastSample = deliveryAgainstTrace([8_000_000], linkByMinute([at(5000, { kbps: 2000 }), at(55000, { kbps: 200 })]), 0, 1);
+    assert.equal(lastSample.allowed, 1_500_000);
+    assert.equal(lastSample.over, 1);
+  });
+
+  test('analyseRun reads trace.json: the minute is not flagged; without it (a minute trace) the same run is, as it always was', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'replay-trace-'));
+    const samples = [at(5000, { t: 5, ahead: 30, kbps: 2000 }), at(55000, { t: 55, ahead: 30, kbps: 200 }), at(60500, { t: 60, ahead: 30, kbps: 200 })];
+    const report = { stallCount: 0, stallMs: 0, longestStallMs: 0, watchedMs: 60000, stepsDown: 0, stepsUp: 0, timeouts: 0, rungMs: {}, minutes: [] };
+    const heading = 'Replay of record minutes 0 to 0 (+00:00:00 to +00:01:00), fragments trace, fragments from outside the checkout, media padding';
+    const write = (name, more) => {
+      mkdirSync(join(tmp, name));
+      const files = {
+        'requests.json': '[]', 'delivered.json': '[8000000]', 'samples.json': JSON.stringify(samples),
+        'health.json': JSON.stringify({ viewings: 1, final: { report } }), 'summary.txt': `${heading}\nrest\n`, ...more,
+      };
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(tmp, name, file), text);
+      return analyseRun(name, tmp);
+    };
+    try {
+      const flagged = (lines) => lines.find((l) => l.startsWith('  delivered '));
+      assert.match(flagged(write('with', { 'trace.json': JSON.stringify(half) })), /minutes delivered well above the trace: 0$/);
+      assert.match(flagged(write('without', {})), /minutes delivered well above the trace: 1$/);
+      for (const bad of ['not json', '{}', JSON.stringify({ stepMs: 7000, rates: [1] }), JSON.stringify({ stepMs: 1000, rates: [] }), JSON.stringify({ stepMs: 1000, rates: [-1] })]) {
+        assert.match(flagged(write(`bad-${bad.length}`, { 'trace.json': bad })), /minutes delivered well above the trace: 1$/, bad);
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

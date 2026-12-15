@@ -59,6 +59,23 @@ export function linkByMinute(samples) {
   return link;
 }
 
+/**
+ * The link's kbit/s for each replay minute 0 to `minutes - 1` from a stepped trace `{ stepMs, rates }` (`link.mjs`) as the
+ * run met it (it began at record minute `start`): the mean of the steps in that minute, that is its integral over 60 s,
+ * not rounded; the trace's last figure past its end, as the link holds it.
+ */
+export function linkFromTrace(trace, start, minutes) {
+  const per = 60000 / trace.stepMs;
+  const last = trace.rates.length - 1;
+  const link = new Map();
+  for (let m = 0; m < minutes; m += 1) {
+    let sum = 0;
+    for (let i = 0; i < per; i += 1) sum += trace.rates[Math.min((start + m) * per + i, last)];
+    link.set(m, sum / per);
+  }
+  return link;
+}
+
 /** The film buffered ahead, in whole seconds, at the sample nearest to `ms` (the earlier one when two are as near). */
 export function aheadAt(samples, ms) {
   let best = samples[0];
@@ -138,7 +155,7 @@ export function deliveryAgainstTrace(perMinute, link, start, minutesRun) {
 }
 
 /** The whole of section 1. */
-export function soundness({ samples, delivered, start }) {
+export function soundness({ samples, delivered, start, link = linkByMinute(samples) }) {
   // The minutes the run completed: a place after them (the last report) is not compared with the trace.
   const minutesRun = Math.floor(samples[samples.length - 1].ms / 60000);
   const paused = notPlaying(samples);
@@ -147,7 +164,7 @@ export function soundness({ samples, delivered, start }) {
     notPlaying: paused,
     withFilm: withFilmInHand(paused),
     lag: playheadLag(samples),
-    delivery: deliveryAgainstTrace(delivered, linkByMinute(samples), start, minutesRun),
+    delivery: deliveryAgainstTrace(delivered, link, start, minutesRun),
   };
 }
 
@@ -540,12 +557,15 @@ function screenLines({ screen, fetched, report, before, restarts, upgrade }) {
  * totals are not those of that record, so they are left out and the output says so).
  */
 export function describe({
-  name, heading, samples, requests, delivered, report, record, start, viewings = 1, upgrades = [], steps = [], holds = null,
+  name, heading, samples, requests, delivered, report, record, start, viewings = 1, upgrades = [], steps = [], holds = null, trace = null,
 }) {
-  const link = linkByMinute(samples);
+  // A per-second trace (--fragments) varies inside a minute: the minute's allowance is its integral, not the last sample's.
+  const link = trace === null
+    ? linkByMinute(samples)
+    : linkFromTrace(trace, start, Math.floor(samples[samples.length - 1].ms / 60000) + 1);
   return [
     `${name}: ${heading}`,
-    ...soundLines(soundness({ samples, delivered, start }), viewings),
+    ...soundLines(soundness({ samples, delivered, start, link }), viewings),
     ...idleLines(idleGaps(requests, samples, link), start),
     ...spellLines(record === null ? null : [
       ...spellFigures({ report, samples, record, start, viewings }),
@@ -756,6 +776,18 @@ export function readJson(dir, file) {
   }
 }
 
+// The run's per-second trace (`trace.json`, written for a --fragments run), null when it has none or it is not one.
+function readTrace(dir) {
+  try {
+    const trace = JSON.parse(readFileSync(join(dir, 'trace.json'), 'utf8'));
+    const ok = Number.isInteger(trace?.stepMs) && trace.stepMs > 0 && 60000 % trace.stepMs === 0
+      && Array.isArray(trace.rates) && trace.rates.length > 0 && trace.rates.every(isTime);
+    return ok ? trace : null;
+  } catch {
+    return null;
+  }
+}
+
 // The run's hold events, null when it has no holds.jsonl (a run made before the trace).
 function readHoldTrace(dir) {
   try {
@@ -832,7 +864,7 @@ export function analyseRun(name, root) {
   const start = startOf(summary);
   const steps = readCurve(dir);
   const lines = describe({
-    name, heading, samples, requests, delivered, report, start: start ?? 0, viewings, steps, holds: readHoldTrace(dir),
+    name, heading, samples, requests, delivered, report, start: start ?? 0, viewings, steps, holds: readHoldTrace(dir), trace: readTrace(dir),
     upgrades: Array.isArray(health.upgrades) ? health.upgrades.filter(isObject) : [],
     record: OTHER_RECORD.test(heading) ? null : loadRecord(),
   });
