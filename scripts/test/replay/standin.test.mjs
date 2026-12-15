@@ -1734,6 +1734,19 @@ describe('the replay clock', () => {
     assert.ok(state.clockMs >= 0);
   });
 
+  test('a stepped trace is read by its own step: the first second at the first figure', async () => {
+    const standIn = await start({ trace: { stepMs: 1000, rates: [111, 222, 333] }, startMinute: 0 });
+    standIn.startClock();
+    assert.equal(standIn.kbps(), 111);
+    assert.equal((await stateOf(standIn)).kbps, 111);
+  });
+
+  test('a stepped trace begins at the start minute\'s own second', async () => {
+    const standIn = await start({ trace: { stepMs: 1000, rates: new Array(60).fill(5).concat([777, 888]) }, startMinute: 1 });
+    standIn.startClock();
+    assert.equal(standIn.kbps(), 777);
+  });
+
   test('past the end of the trace it keeps the last figure, and a start past it too', async () => {
     const standIn = await start({ trace: [100, 200, 300], startMinute: 7 });
     standIn.startClock();

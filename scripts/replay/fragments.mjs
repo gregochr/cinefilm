@@ -1,0 +1,105 @@
+// A link paced second by second from a viewer run's own segment log (`segments.json`, written by `viewer.mjs` through
+// `segments.mjs`): `--fragments` of drive.mjs (docs/engineering/buffer-led-rung-plan.md, step 0).
+//
+// A record's minute figure hides a single slow fragment: one 700 KB fragment that took 25 s among neighbours that took
+// 2 s is one low second in sixty. Here each successful fragment's bytes are spread evenly over its own load window
+// (from its start to its end, the wait for the first byte counted as the link being slow); a second where several
+// overlap sums them; a second where none was loading (the player had a full buffer) takes the figure of the nearest
+// loaded second before it, or after it at the very start. The run's clock starts at the first fragment's start.
+//
+// A gap of more than 120 s with no fragment loading and no viewer sample (a laptop asleep) ends the trace there.
+//
+// Pure arithmetic over made-up or real data; it reads no clock, and the file is read by `readFragments` only. A real
+// log is never in the repository (it is public): the driver needs `--out-dir` for it as for `--record`.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+/** A gap this long with nothing loading and no sample ends the trace. */
+export const GAP_S = 120;
+// A day of seconds: more is a damaged file, and would make an absurdly long array.
+const MAX_SECONDS = 86400;
+
+const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// A fragment that arrived: finished with a 2xx answer, bytes and a time to its end.
+const arrived = (s) => isObject(s) && s.failed !== true && s.canceled !== true && s.unfinished !== true
+  && isNumber(s.startMs) && s.startMs >= 0 && isNumber(s.totalMs) && s.totalMs > 0 && isNumber(s.bytes) && s.bytes > 0
+  && isNumber(s.status) && s.status >= 200 && s.status < 300;
+
+// Where the first gap of more than `gapMs` begins (the end of everything before it, in ms from the origin), or null.
+// Every entry with a start counts as loading from its start for its total time (a failed one too), a sample as a point.
+function firstGap(segments, samples, origin, gapMs) {
+  const spans = segments.filter((s) => isObject(s) && isNumber(s.startMs))
+    .map((s) => [s.startMs - origin, s.startMs - origin + (isNumber(s.totalMs) && s.totalMs > 0 ? s.totalMs : 0)]);
+  for (const at of samples) spans.push([at - origin, at - origin]);
+  const live = spans.filter(([, end]) => end >= 0).sort((a, b) => a[0] - b[0]);
+  let reach = 0;
+  for (const [start, end] of live) {
+    if (start - reach > gapMs) return reach;
+    reach = Math.max(reach, end);
+  }
+  return null;
+}
+
+/**
+ * The per-second trace of `segments` (the list of `segments.json`) as `{ trace: { stepMs: 1000, rates }, fragments,
+ * stoppedAtS }`: `rates` the kbit/s of each second of the run, `fragments` how many were used and `stoppedAtS` the
+ * second a gap of more than `gapS` ended it, or null. `samples` are the viewer's sample times (ms since 1970), which
+ * keep a quiet stretch from counting as a gap. Throws when no fragment arrived or the run would be over a day long.
+ */
+export function fragmentTrace(segments, samples = [], { gapS = GAP_S } = {}) {
+  const used = segments.filter(arrived).sort((a, b) => a.startMs - b.startMs);
+  if (used.length === 0) throw new Error('no fragment in the file arrived: nothing to pace the link by');
+  const origin = used[0].startMs;
+  const stop = firstGap(segments, samples.filter(isNumber), origin, gapS * 1000);
+  const windows = used.map((s) => ({ from: s.startMs - origin, to: s.startMs - origin + s.totalMs, bytes: s.bytes }))
+    .filter((w) => stop === null || w.from < stop);
+  const end = Math.max(...windows.map((w) => w.to));
+  const seconds = Math.ceil(end / 1000);
+  if (seconds > MAX_SECONDS) throw new Error('the fragments span more than a day: the file is damaged');
+  const kbit = new Array(seconds).fill(0);
+  const loaded = new Array(seconds).fill(false);
+  for (const { from, to, bytes } of windows) {
+    for (let i = Math.floor(from / 1000); i < Math.min(seconds, Math.ceil(to / 1000)); i += 1) {
+      const overlap = Math.min(to, (i + 1) * 1000) - Math.max(from, i * 1000);
+      if (overlap <= 0) continue;
+      kbit[i] += ((bytes * 8) / 1000) * (overlap / (to - from));
+      loaded[i] = true;
+    }
+  }
+  const rates = kbit.map(Math.round);
+  const first = loaded.indexOf(true);
+  for (let i = 0; i < seconds; i += 1) {
+    if (!loaded[i]) rates[i] = i < first ? rates[first] : rates[i - 1];
+  }
+  return { trace: { stepMs: 1000, rates }, fragments: windows.length, stoppedAtS: stop === null ? null : Math.floor(stop / 1000) };
+}
+
+function readJson(path, what) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    throw new Error(`${what} cannot be read as JSON`);
+  }
+}
+
+/**
+ * Reads a viewer run's `segments.json` at `path` (and the run's `samples.json` beside it, when there is one) and gives
+ * `{ trace, notes }`: the per-second trace and what to tell on stdout (where a gap ended it, a missing `samples.json`).
+ * Throws, saying nothing of the file's content, when it has no list of segments or no fragment arrived.
+ */
+export function readFragments(path) {
+  const data = readJson(path, '--fragments');
+  if (!isObject(data) || !Array.isArray(data.segments)) throw new Error('--fragments must be a viewer run\'s segments.json: a list under "segments"');
+  const beside = join(dirname(path), 'samples.json');
+  const samples = existsSync(beside) ? readJson(beside, 'the samples.json beside --fragments') : null;
+  const times = Array.isArray(samples) ? samples.map((s) => s?.at) : [];
+  const { trace, fragments, stoppedAtS } = fragmentTrace(data.segments, times);
+  const notes = [`the link follows ${fragments} fragments over ${trace.rates.length} s`];
+  if (stoppedAtS !== null) {
+    notes.push(`the trace stops at run second ${stoppedAtS}: a gap of more than ${GAP_S} s with no fragment and no sample (a sleep)`);
+  }
+  if (!Array.isArray(samples)) notes.push(`no samples.json beside it: a gap is read from the fragments alone`);
+  return { trace, notes };
+}

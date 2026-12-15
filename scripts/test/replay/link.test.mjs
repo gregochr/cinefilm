@@ -1,7 +1,7 @@
 // scripts/replay/link.mjs: the shared allowance, driven with made-up milliseconds and no clock.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { createByteCounter, createLink, minuteAt, rateAt } from '../../replay/link.mjs';
+import { createByteCounter, createLink, minuteAt, minuteRate, rateAt, rateAtMs } from '../../replay/link.mjs';
 
 // A job of `size` bytes that records every send.
 function job(size) {
@@ -252,6 +252,46 @@ describe('rateAt', () => {
     assert.equal(rateAt([100, undefined, 300], 1), 0);
     assert.equal(rateAt([], 0), 0);
     assert.equal(rateAt(trace, -1), 0);
+  });
+});
+
+describe('rateAtMs and minuteRate', () => {
+  const minutes = [100, 200, 300];
+  const seconds = { stepMs: 1000, rates: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130] };
+
+  test('a minute trace is read as rateAt reads it from the start minute and the time since', () => {
+    for (const [start, ms] of [[0, 0], [0, 59_999], [0, 60_000], [1, 0], [1, 60_000], [2, 600_000], [0, 119_999]]) {
+      assert.equal(rateAtMs(minutes, start, ms), rateAt(minutes, minuteAt(start, ms)), `${start} ${ms}`);
+    }
+    assert.equal(rateAtMs([100, undefined, 300], 1, 0), 0);
+  });
+
+  test('a stepped trace changes at each step: 999 ms is the first figure, 1,000 ms the second', () => {
+    assert.equal(rateAtMs(seconds, 0, 0), 10);
+    assert.equal(rateAtMs(seconds, 0, 999), 10);
+    assert.equal(rateAtMs(seconds, 0, 1000), 20);
+    assert.equal(rateAtMs(seconds, 0, 12_999), 130);
+  });
+
+  test('a stepped trace starts the run\'s minutes where the start minute says, and holds its last figure past the end', () => {
+    const long = { stepMs: 1000, rates: Array.from({ length: 180 }, (_, i) => i) };
+    assert.equal(rateAtMs(long, 1, 0), 60);
+    assert.equal(rateAtMs(long, 1, 5000), 65);
+    assert.equal(rateAtMs(long, 1, 59_999), 119);
+    assert.equal(rateAtMs(long, 1, 60_000), 120);
+    assert.equal(rateAtMs(long, 0, 10_000_000), 179);
+    assert.equal(rateAtMs({ stepMs: 1000, rates: [] }, 0, 0), 0);
+    assert.equal(rateAtMs(long, -1, 0), 0);
+  });
+
+  test('a minute\'s figure for a table is a minute trace\'s own, or a stepped trace\'s mean over that minute', () => {
+    assert.equal(minuteRate(minutes, 1), 200);
+    assert.equal(minuteRate(minutes, 9), 300);
+    const long = { stepMs: 1000, rates: [...new Array(60).fill(100), ...new Array(30).fill(10).map((v, i) => (i % 2 ? 11 : 10))] };
+    assert.equal(minuteRate(long, 0), 100);
+    assert.equal(minuteRate(long, 1), 11); // 15 x 10 and 15 x 11, rounded
+    assert.equal(minuteRate(long, 5), 11); // past the end: the last figure
+    assert.equal(minuteRate({ stepMs: 1000, rates: [] }, 0), 0);
   });
 });
 
