@@ -184,7 +184,7 @@ class LinkMapApiTest extends ApiTestBase {
         PlaybackHealth viewing = JourneyTestData.playback(playbackId);
         viewing.setEditionId(editionId);
         viewing.setSummary("{\"seekCount\":0,\"endPositionMs\":3000000,"
-            + "\"minutes\":[[1,0,3,60000,0,30,3],[2,0,3,60000,0,30,3]]}");
+            + "\"minutes\":[[1,0,3,60000,0,30,3],[2,0,3,60000,0,0,3]]}");
         links.saveAndFlush(JourneyTestData.link(id, playbacks.saveAndFlush(viewing).getId()));
         return id;
     }

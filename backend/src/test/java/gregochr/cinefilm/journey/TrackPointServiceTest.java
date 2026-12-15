@@ -32,7 +32,7 @@ class TrackPointServiceTest {
     private static final long JOURNEY = 1L;
     private static final Instant T0 = TestData.NOW;
     private static final long RUNTIME = 6_000_000L;
-    private static final List<Long> GOOD_MINUTE = row(0, 900, 60_000, 0, 30);
+    private static final List<Long> GOOD_MINUTE = row(0, 900, 60_000, 0, 100);
     /** A playing minute with no fragment; with nothing else said it is bad. */
     private static final List<Long> NO_FRAGMENT = row(1, 0, 60_000, 0, 30);
 
@@ -242,6 +242,15 @@ class TrackPointServiceTest {
 
         assertThat(inMinuteOne(10, atEnd, RUNTIME)).isEqualTo(PointState.GOOD);
         assertThat(inMinuteOne(null, atEnd, RUNTIME)).isEqualTo(PointState.UNKNOWN);
+    }
+
+    @Test
+    void aHeldNoFragmentMinuteFallsToTheCheck() {
+        HealthReport held = report(0L, 3_000_000L, List.of(row(0, 900, 60_000, 0, 482), row(1, 0, 60_000, 0, 480)));
+
+        assertThat(inMinuteOne(10, held, RUNTIME)).isEqualTo(PointState.GOOD);
+        assertThat(inMinuteOne(1_001, held, RUNTIME)).isEqualTo(PointState.BAD);
+        assertThat(inMinuteOne(null, held, RUNTIME)).isEqualTo(PointState.UNKNOWN);
     }
 
     @Test
