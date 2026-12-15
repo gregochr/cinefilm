@@ -1,0 +1,3 @@
+### Docs — the drift check's first run and parity are recorded
+
+The drift check plan records the first run on the real server. Parity passed: the server's speech maps of Bridge of Spies and Conclave equal the kit's. The `report` run measured 148 downloads and flagged 8, all as playing 4% slow. That includes the four files heard drifting before the build. The four new flags (The Second Best Exotic Marigold Hotel, The Martian, Captain Phillips, Patriots Day) are listed to be heard before `auto`. Patriots Day is marked to be heard first, because it is already retimed and its flag would take it to 8%. Nothing changes in the server or the player.
