@@ -35,6 +35,7 @@ import { champagneBase, champagneCeiling } from './champagne.js';
 import { UNBOUNDED_S, clipStretches, restBuffered } from './filmEnd.js';
 import { createLinkWindow } from './linkWindow.js';
 import { createFloorHold } from './floorHold.js';
+import { holdCause, holdEvent } from './holdTrace.js';
 import { rungForLevel } from './ladder.js';
 import { MAX_RETRY_DELAY_MS, RECONNECT_MS } from './reconnect.js';
 import { createGearDriver } from './gearDriver.js';
@@ -179,6 +180,8 @@ export function hlsConfig(startSeconds) {
  * that was under way and only while the record is still open: one under way when the playback ends is neither
  * done nor undone, so started may exceed done + undone by one), onMarksForgotten(n) (n hls.js fragment-error marks forgotten in one sweep),
  * the optional onCurve(step) (every 5 s, for the replay's chart: numbers only; curveStep.js has the shape),
+ * the optional onHold(event) (for the replay's trace of the floor hold, numbers and words only: whenever a tier's armed or
+ * engaged state changes, and at a re-bank's start, undo and end; holdTrace.js has the shape),
  * the optional onGear({ safetyDrops, forcedSafety, rateKbps }) (under the gear only, on the playhead and every fragment
  * event: the safety-net entries and forced ones since the last call, and r* in kbit/s or null with no plan; for the health
  * record),
@@ -626,6 +629,43 @@ export function startHlsJs({
     });
   };
 
+  // The hold's trace for the replay rig (`onHold`, holdTrace.js): each tier's state as last told, and the last
+  // evaluation's reading. Nothing here is read by a rule.
+  const holdSeen = {
+    '360p': { armed: false, engaged: false },
+    '480p': { armed: false, engaged: false },
+  };
+  let holdReading = null;
+  const tellHold = (tier, state, { rebank = null, cause = null } = {}) =>
+    handlers.onHold?.(
+      holdEvent({
+        at: Math.round(clock() - startedAt),
+        tier,
+        state,
+        reading: holdReading,
+        troubled,
+        gateCap,
+        applied,
+        fetched,
+        rebank,
+        cause,
+      }),
+    );
+  // Tells when a tier's armed or engaged state has changed since it was last told; `reset` says a reset did it.
+  const noteHold = (tier, next, { aheadS, reset = false }) => {
+    if (!handlers.onHold) return;
+    const seen = holdSeen[tier];
+    if (seen.armed === next.armed && seen.engaged === next.engaged) return;
+    holdSeen[tier] = next;
+    tellHold(tier, next, { cause: reset ? 'reset' : holdCause(seen, next, { aheadS, troubled }) });
+  };
+  // A re-bank's step, told on the tier of its own level (a level with no tier of its own keeps the 360p tier's rule).
+  const tellRebank = (rebank, cause = null) => {
+    if (!handlers.onHold) return;
+    const tier = rebankLevel === hold480Level ? '480p' : '360p';
+    tellHold(tier, holdSeen[tier], { rebank, cause });
+  };
+
   // Ends a re-bank: the floor comes off. Two ways, by whether the link is to blame (dip-plan.md, Phase 3).
   // `undoRebank` is for a cause, and starts the ten minutes of cool-down, but only when a re-bank is under way: a
   // cause with none running has nothing to cool down from (trouble and stalls are spaced by the quiet time on
@@ -636,25 +676,30 @@ export function startHlsJs({
   //     after a fatal network error or `online` (restart).
   //   no cause (`clearRebank`): a seek (onSeeking); a new network (currentSamples); the film bank turning on
   //     (undoIfRebanking); destroy.
-  const clearRebank = () => {
+  const clearRebank = (cause = 'cleared') => {
     // Only a re-bank under way is counted: most callers run whether or not there is one.
-    if (rebankFloor > 0) handlers.onRebank?.('undone');
+    if (rebankFloor > 0) {
+      handlers.onRebank?.('undone');
+      tellRebank('undo', cause);
+    }
     rebankFloor = 0;
     rebankLevel = null;
     writeFloor();
   };
-  const undoRebank = () => {
+  const undoRebank = (cause = 'cause') => {
     if (rebankFloor > 0) lastUndoAt = now();
-    clearRebank();
+    clearRebank(cause);
   };
   const undoIfRebanking = () => {
-    if (rebankFloor > 0) clearRebank();
+    if (rebankFloor > 0) clearRebank('bank-on');
   };
 
   // Both tiers let go at once, as fragment trouble, a new network and the bank turning on do.
   const resetHolds = () => {
     hold.reset();
     hold480.reset();
+    noteHold('360p', { armed: false, engaged: false }, { aheadS: null, reset: true });
+    noteHold('480p', { armed: false, engaged: false }, { aheadS: null, reset: true });
     // Stryker disable next-line BooleanLiteral: read again only after the next reevaluateHold has set it (every caller but bankOn goes on to applyCap; bankOn's bank suspends the tiers until the release evaluates)
     ok360 = false;
     // Stryker disable next-line BooleanLiteral: read again only after the next reevaluateHold has set it (every caller but bankOn goes on to applyCap; bankOn's bank suspends the tiers until the release evaluates)
@@ -666,7 +711,7 @@ export function startHlsJs({
   // The samples, emptied first when the network has changed since they were taken.
   const currentSamples = () => {
     if (samplesNetwork !== networkGeneration()) {
-      clearRebank();
+      clearRebank('network');
       samples = [];
       headroom = [];
       retriedRun = 0;
@@ -723,6 +768,9 @@ export function startHlsJs({
     ok480 = armed480 && reached(hold480Level);
     engaged360 = ok360 && !troubled;
     const engaged480 = ok480 && !troubled;
+    holdReading = { ...reading, rate360: bitrate / 1000, rate480: bitrate480 / 1000 };
+    noteHold('360p', { armed: armed360, engaged: engaged360 }, reading);
+    noteHold('480p', { armed: armed480, engaged: engaged480 }, reading);
     holdFloor = engaged480 ? bitrate480 : engaged360 ? bitrate : 0;
     // A re-bank needs its own level's tier: undone when that tier lets go (`troubled` undoes on its own). The 360p
     // level and a level with no tier of its own keep the 360p tier's rule: the hold let go, the bank is no longer
@@ -730,7 +778,7 @@ export function startHlsJs({
     if (rebankFloor > 0) {
       let lost = wasEngaged360 && !engaged360;
       if (rebankLevel === hold480Level) lost = !ok480;
-      if (lost) undoRebank();
+      if (lost) undoRebank('tier-lost');
     }
     writeFloor();
   };
@@ -756,9 +804,10 @@ export function startHlsJs({
     const aheadS = restDone ? Infinity : bankedAhead(video);
     if (rebankFloor > 0) {
       if (aheadS < REBANK_UNDO_BELOW_S) {
-        undoRebank();
+        undoRebank('bank-low');
       } else if (flushed && aheadS >= REBANK_DONE_AT_S) {
         handlers.onRebank?.('done');
+        tellRebank('done');
         rebankFloor = 0;
         rebankLevel = null; // no cool-down: the next rung can come after the quiet time
         lastRebankAt = now();
@@ -807,6 +856,7 @@ export function startHlsJs({
     handlers.onRebank?.('started');
     rebankFloor = hls.levels[decision.level].bitrate;
     rebankLevel = decision.level;
+    tellRebank('start');
     flushed = false;
     lastRebankAt = now(); // every attempt is spaced by the quiet time: no flush, clear, refill loop
     flushFrom = decision.from;
@@ -873,7 +923,7 @@ export function startHlsJs({
     // With no gate (a pinned quality, or before the manifest) there is nothing for the cap to follow: `applyCap`
     // leaves it alone. A re-bank holds `minAutoBitrate` at its rung, so hls.js would keep fetching it: undo it under
     // a lower ceiling (`rebankLevel` is null with none under way, and no cap is under 0).
-    if (curveCap() < rebankLevel) undoRebank();
+    if (curveCap() < rebankLevel) undoRebank('curve-cap');
     // The gate restarts only when a cap that was holding it down is lifted (train-lookahead-plan.md, decision 10).
     if (curveCap() > before && before < gateCap && !bank && fetched !== null)
       cap(gate.start(Math.min(gateCap, fetched + 1)));
@@ -972,7 +1022,7 @@ export function startHlsJs({
     driver?.onFragEnded();
     driver?.onRestart();
     dropPending(); // `stopLoad` throws away a fragment loaded but not appended
-    undoRebank();
+    undoRebank('restart');
     // What was earned before the break is earned again: the rates are forgotten and the cap falls at once.
     // Stryker disable next-line ArrayDeclaration: champagneBase takes a string for a level with no height above 480p and answers 0, as it does for an empty list
     ceiling = champagneBase(hls.levels ?? []);
@@ -1012,7 +1062,7 @@ export function startHlsJs({
     gate.trouble();
     marks.trouble();
     lastTroubleAt = now();
-    undoRebank();
+    undoRebank('stall');
     reevaluateHold();
     driver?.step(); // no timeupdate comes while the video waits: the gear's step does
   };
@@ -1031,7 +1081,7 @@ export function startHlsJs({
     heldCap = undefined; // a seek starts the cap afresh: the curve's ceiling applies as it is
     lastFallAt = null;
     rememberPlayhead();
-    clearRebank();
+    clearRebank('seek');
     bankSeek();
     if (bank) holdBankLevelAtPlayhead();
     else applyCap();
@@ -1265,7 +1315,7 @@ export function startHlsJs({
       gate.trouble();
       marks.trouble();
       lastTroubleAt = now();
-      undoRebank();
+      undoRebank('trouble');
       if (auto && fetched !== null && fetched < curveCap() && !restIsBuffered())
         gateCap = gate.switched(fetched);
       // Stryker disable next-line BooleanLiteral: the samples and the headroom are emptied here and only a loaded fragment, which clears `troubled`, fills them again, so nothing that reads it can tell
@@ -2269,7 +2319,7 @@ export function startHlsJs({
       clearTimeout(timer);
       timer = null;
       stopHoldTimer();
-      clearRebank();
+      clearRebank('destroy');
       window.removeEventListener('online', onOnline);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('playing', onPlaying);

@@ -536,6 +536,29 @@ describe('what the running engine reports', () => {
     expect(binding).toHaveBeenCalledExactlyOnceWith(JSON.stringify(step));
   });
 
+  it('hands each hold event to the page’s hold binding, on the chart’s clock, and only when it has one', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const hold = vi.fn();
+    try {
+      await running();
+      const event = { at: 700, tier: '480p', armed: true, engaged: false, rebank: null };
+      expect(() => handlersOf().onHold(event)).not.toThrow(); // no binding: nothing happens
+      globalThis.__cinefilmHold = hold;
+      handlersOf().onHold(event);
+    } finally {
+      delete globalThis.__cinefilmHold;
+      now.mockRestore();
+    }
+    expect(hold).toHaveBeenCalledOnce();
+    expect(JSON.parse(hold.mock.calls[0][0])).toEqual({
+      at: 700,
+      tier: '480p',
+      armed: true,
+      engaged: false,
+      rebank: null,
+    });
+  });
+
   it('keeps the chart’s time rising across a rebuilt engine: its steps carry on from the first engine’s origin', async () => {
     const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const binding = vi.fn();

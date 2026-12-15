@@ -5,7 +5,7 @@ import { REACH_TIMEOUT_MS, createSession } from './createSession.js';
 import { measureThroughput } from './probe.js';
 import { leaveNativeFullscreen } from './fullscreen.js';
 import { createWaiter, reachable } from './retry.js';
-import { reportCurve } from './curveBinding.js';
+import { reportCurve, reportHold } from './curveBinding.js';
 import { createGearMemory } from './gearMemory.js';
 import { startStream } from './streamSource.js';
 import {
@@ -403,6 +403,9 @@ export function useStream({
           onBankRungChange: () => latest.current.health.bankRungChanged(),
           onBankBypass: () => latest.current.health.bankBypassed(),
           onGear: (figures) => latest.current.health.gear(figures),
+          onHold(event) {
+            reportHold({ ...event, at: event.at + curveOffsetMs });
+          },
           onCurve(step) {
             reportCurve({ ...step, atMs: step.atMs + curveOffsetMs });
             // The record keeps the ceiling as a rung; the engine names it (a level index moves with hls.js's levels).
