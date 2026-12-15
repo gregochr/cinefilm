@@ -221,7 +221,21 @@ function readFeed(feed, sample, reader) {
   // Stryker disable next-line BooleanLiteral: trainUnit is a text row, and good() returns for a text row before it reads `fromFeed`
   reader.put(sample, 'trainUnit', 'trainUnit', section(feed.system).system_name, true);
   const position = section(feed.position);
-  for (const [key, source] of POSITION) reader.put(sample, key, key, position[source], true);
+  // The feed's "no value" (the exact text -1) is no value: not put on the sample, not counted. A round with no GPS fix
+  // gives it for every position field. `mode` decides nothing: real rounds with a good position say 0 and 1.
+  for (const [key, source] of POSITION) {
+    if (position[source] !== '-1') reader.put(sample, key, key, position[source], true);
+  }
+  // Latitude and longitude are a pair: one alone is no place, so it is dropped and counted under its own key.
+  for (const [key, other] of [
+    ['latitude', 'longitude'],
+    ['longitude', 'latitude'],
+  ]) {
+    if (key in sample && !(other in sample)) {
+      delete sample[key];
+      reader.count(key);
+    }
+  }
   const connectivity = section(feed.connectivity);
   reader.put(sample, 'online', 'online', connectivity.online, true);
   const users = section(feed.users);
