@@ -3,11 +3,13 @@
 //
 // A record's minute figure hides a single slow fragment: one 700 KB fragment that took 25 s among neighbours that took
 // 2 s is one low second in sixty. Here each successful fragment's bytes are spread evenly over its own load window
-// (from its start to its end, the wait for the first byte counted as the link being slow); a second where several
-// overlap sums them; a second where none was loading (the player had a full buffer) takes the figure of the nearest
-// loaded second before it, or after it at the very start. The run's clock starts at the first fragment's start.
+// (from its start to its end, the wait for the first byte counted as the link being slow). A second's figure is the
+// link's rate while it was loading: the bytes delivered in that second over the part of it during which any fragment
+// was loading (the union of the fragments' spans, so overlapping fragments add their bytes but not their time), in
+// kbit/s and never below 1. A second where none was loading (the player had a full buffer) takes the summed rate of the
+// fragments in flight when the last one before it ended. The run's clock starts at the first fragment's start.
 //
-// A gap of more than 120 s with no fragment loading and no viewer sample (a laptop asleep) ends the trace there.
+// A gap of more than 120 s with no fragment loading and no viewer sample (a laptop asleep) ends the trace there: the trace runs to that point, idle seconds filled as above.
 //
 // Pure arithmetic over made-up or real data; it reads no clock, and the file is read by `readFragments` only. A real
 // log is never in the repository (it is public): the driver needs `--out-dir` for it as for `--record`.
