@@ -594,6 +594,10 @@ describe('the ranges', () => {
       // the feed's text -1 is its "no value" in a position field: refused, but not counted
       const isNoValue = path[1] === 'position' && lo - step === -1;
       expect(below).toEqual({ got: undefined, counted: isNoValue ? undefined : 1 });
+      if (isNoValue) {
+        // a genuine below-range value, one step further down
+        expect(run(name, path, lo - 2 * step)).toEqual({ got: undefined, counted: 1 });
+      }
       const above = run(name, path, hi + step);
       expect(above).toEqual({ got: undefined, counted: 1 });
     },
