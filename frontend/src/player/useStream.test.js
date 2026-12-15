@@ -559,6 +559,26 @@ describe('what the running engine reports', () => {
     });
   });
 
+  it('keeps the hold trace on the first engine’s clock across a rebuilt engine: the offset is added to each event', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const hold = vi.fn();
+    globalThis.__cinefilmHold = hold;
+    try {
+      const { hook } = await running();
+      handlersOf(0).onHold({ at: 700, tier: '480p' });
+      now.mockReturnValue(61_000); // the session expired a minute later: a new engine, counting from its own start
+      act(() => handlersOf(0).onSessionLost());
+      await vi.waitFor(() => expect(startStream).toHaveBeenCalledTimes(2));
+      expect(hook.health.recovered).toHaveBeenCalledTimes(1);
+      handlersOf(1).onHold({ at: 0, tier: '480p' });
+      handlersOf(1).onHold({ at: 1200, tier: '360p' });
+    } finally {
+      delete globalThis.__cinefilmHold;
+      now.mockRestore();
+    }
+    expect(hold.mock.calls.map(([text]) => JSON.parse(text).at)).toEqual([700, 60_000, 61_200]);
+  });
+
   it('keeps the chart’s time rising across a rebuilt engine: its steps carry on from the first engine’s origin', async () => {
     const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const binding = vi.fn();

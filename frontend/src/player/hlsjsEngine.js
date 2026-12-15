@@ -636,21 +636,27 @@ export function startHlsJs({
     '480p': { armed: false, engaged: false },
   };
   let holdReading = null;
-  const tellHold = (tier, state, { rebank = null, cause = null } = {}) =>
-    handlers.onHold?.(
-      holdEvent({
-        at: Math.round(clock() - startedAt),
-        tier,
-        state,
-        reading: holdReading,
-        troubled,
-        gateCap,
-        applied,
-        fetched,
-        rebank,
-        cause,
-      }),
-    );
+  // The one place `onHold` is called: a listener that throws breaks nothing here.
+  const tellHold = (tier, state, { rebank = null, cause = null } = {}) => {
+    try {
+      handlers.onHold?.(
+        holdEvent({
+          at: Math.round(clock() - startedAt),
+          tier,
+          state,
+          reading: holdReading,
+          troubled,
+          gateCap,
+          applied,
+          fetched,
+          rebank,
+          cause,
+        }),
+      );
+    } catch {
+      // The rig's business: nothing here may break playback.
+    }
+  };
   // Tells when a tier's armed or engaged state has changed since it was last told; `reset` says a reset did it.
   const noteHold = (tier, next, { aheadS, reset = false }) => {
     if (!handlers.onHold) return;
@@ -676,7 +682,7 @@ export function startHlsJs({
   //     after a fatal network error or `online` (restart).
   //   no cause (`clearRebank`): a seek (onSeeking); a new network (currentSamples); the film bank turning on
   //     (undoIfRebanking); destroy.
-  const clearRebank = (cause = 'cleared') => {
+  const clearRebank = (cause) => {
     // Only a re-bank under way is counted: most callers run whether or not there is one.
     if (rebankFloor > 0) {
       handlers.onRebank?.('undone');
@@ -686,7 +692,7 @@ export function startHlsJs({
     rebankLevel = null;
     writeFloor();
   };
-  const undoRebank = (cause = 'cause') => {
+  const undoRebank = (cause) => {
     if (rebankFloor > 0) lastUndoAt = now();
     clearRebank(cause);
   };
@@ -768,7 +774,8 @@ export function startHlsJs({
     ok480 = armed480 && reached(hold480Level);
     engaged360 = ok360 && !troubled;
     const engaged480 = ok480 && !troubled;
-    holdReading = { ...reading, rate360: bitrate / 1000, rate480: bitrate480 / 1000 };
+    if (handlers.onHold)
+      holdReading = { ...reading, rate360: bitrate / 1000, rate480: bitrate480 / 1000 };
     noteHold('360p', { armed: armed360, engaged: engaged360 }, reading);
     noteHold('480p', { armed: armed480, engaged: engaged480 }, reading);
     holdFloor = engaged480 ? bitrate480 : engaged360 ? bitrate : 0;

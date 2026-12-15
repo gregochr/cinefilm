@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeHls } from '../test/fakeHls.js';
-import { startHlsJs } from './hlsjsEngine.js';
+import { RECONNECT_MS, startHlsJs } from './hlsjsEngine.js';
 import { HEALTHY_MS } from './stepGate.js';
 
 // The engine's optional `onHold` (holdTrace.js) on a fake hls.js: told whenever a tier's armed or engaged state
@@ -135,8 +135,8 @@ describe('the hold’s state changes', () => {
         releaseKbps: 20_000,
         rateKbps: 816,
         troubled: false,
-        gateCap: expect.any(Number),
-        applied: expect.any(Number),
+        gateCap: 2,
+        applied: 2,
         fetched: 2,
         rebank: null,
         cause: 'armed',
@@ -306,5 +306,83 @@ describe('a re-bank’s steps', () => {
     env.onHold.mockClear();
     env.video.dispatchEvent(new Event('seeking'));
     expect(calls(env).filter((event) => event.rebank)).toEqual([]);
+  });
+});
+
+describe('every way a re-bank is undone is told with its own cause', () => {
+  const stretch = { start: 5000, end: 5100, need: 300, duration: 100, begun: false };
+  const curveFalls = (env) => {
+    chooseCurve.mockReturnValue({ ceiling: '240p', needed: false, frontNeed: 0, curve: [] });
+    env.advance(5000);
+    env.tick();
+  };
+  const ways = {
+    'a seek': ['seek', (env) => env.video.dispatchEvent(new Event('seeking'))],
+    'the bank running low': [
+      'bank-low',
+      (env) => {
+        env.setAhead(269);
+        env.tick();
+      },
+    ],
+    'a stall': ['stall', (env) => env.video.dispatchEvent(new Event('waiting'))],
+    'fragment trouble': [
+      'trouble',
+      (env) => env.hls.error({ fatal: false, type: 'networkError', details: 'fragLoadTimeOut' }),
+    ],
+    'a restart': [
+      'restart',
+      (env) => {
+        env.hls.error({ fatal: true, type: 'networkError', details: 'levelLoadError' });
+        env.advance(RECONNECT_MS);
+        vi.advanceTimersByTime(RECONNECT_MS);
+      },
+    ],
+    'a new network': [
+      'network',
+      (env) => {
+        window.dispatchEvent(new Event('offline'));
+        env.tick();
+      },
+    ],
+    'the film bank turning on': [
+      'bank-on',
+      (env) => env.engine.bankOn({ levelAt: () => 2, frontLevel: () => 2 }),
+    ],
+    'the engine being destroyed': ['destroy', (env) => env.engine.destroy()],
+    'the curve’s ceiling falling under the re-bank’s rung': ['curve-cap', curveFalls],
+  };
+
+  it.each(Object.entries(ways))('%s', (_name, [cause, undo]) => {
+    const env = world();
+    env.engine.bankStretches([stretch]);
+    ready(env);
+    env.tick();
+    expect(calls(env).filter((e) => e.rebank === 'start')).toHaveLength(1);
+    env.onHold.mockClear();
+    undo(env);
+    const undone = calls(env).filter((e) => e.rebank === 'undo');
+    expect(undone.map((e) => [e.tier, e.cause])).toEqual([['480p', cause]]);
+  });
+});
+
+describe('a listener that throws', () => {
+  it('breaks nothing: the seek still undoes the re-bank and takes the floor back to the hold’s', () => {
+    const env = world();
+    ready(env);
+    const holdFloor = env.hls.config.minAutoBitrate;
+    env.tick();
+    expect(env.handlers.onRebank).toHaveBeenLastCalledWith('started');
+    env.onHold.mockImplementation(() => {
+      throw new Error('the page is gone');
+    });
+    expect(() => env.video.dispatchEvent(new Event('seeking'))).not.toThrow();
+    expect(env.onHold).toHaveBeenCalled();
+    expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
+    expect(env.hls.config.minAutoBitrate).toBe(holdFloor);
+    // The re-bank is cleared: a further seek has nothing to undo, so nothing more is told.
+    env.onHold.mockClear();
+    env.video.dispatchEvent(new Event('seeking'));
+    expect(env.onHold).not.toHaveBeenCalled();
   });
 });
