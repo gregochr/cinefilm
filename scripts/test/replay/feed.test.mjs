@@ -23,7 +23,7 @@ const POINT = { latitude: 0.5, longitude: -30.5, courseDeg: 90, t: 0 };
 const MAP = {
   tracks: [{
     points: [POINT, { latitude: 0.5, longitude: -30, courseDeg: null, t: 600 }],
-    stretches: [{ from: 100, to: 200, need: 120 }],
+    stretches: [{ from: 100, to: 200, need: 120, durationS: 48 }],
   }],
 };
 
@@ -349,7 +349,7 @@ describe('parseMap', () => {
     for (const bad of [
       { tracks: [null] }, { tracks: [{ points: [POINT], stretches: [] }] },
       point({ latitude: 91 }), point({ longitude: 'x' }), point({ t: -1 }), point({ courseDeg: undefined }),
-      stretch({ from: -1 }), stretch({ to: 0 }), stretch({ need: 0 }), stretch({ need: 'x' }),
+      stretch({ durationS: 0 }), stretch({ durationS: undefined }), stretch({ duration: 240 }), stretch({ from: -1 }), stretch({ to: 0 }), stretch({ need: 0 }), stretch({ need: 'x' }),
     ]) {
       assert.throws(() => parseMap(bad), { message }, JSON.stringify(bad));
     }
@@ -446,6 +446,7 @@ describe('the map\'s shape against the server\'s records', () => {
     const stretch = components('Stretch');
     assert.deepEqual(stretch, [
       { type: 'long', name: 'from' }, { type: 'long', name: 'to' }, { type: 'double', name: 'need' },
+      { type: 'double', name: 'durationS' },
     ]);
     // What the stand-in answers has exactly these names, a number for each primitive and a number or null for a Double.
     const kindOf = (type) => (type === 'Double' ? 'number or null' : 'number');

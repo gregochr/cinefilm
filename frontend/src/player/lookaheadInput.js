@@ -68,8 +68,8 @@ export function createLookaheadInput() {
 
     /**
      * Every stretch not yet passed on the matched tracks, one entry per (track, stretch), for the buffer curve:
-     * `start` and `end` in seconds from `nowMs` (start 0 once begun), `need`, the stretch's full `duration`, and
-     * `begun`. Sorted by start, no window, no merging. Null when there is no answer or the rule has lapsed.
+     * `start` and `end` in seconds from `nowMs` (start 0 once begun), `need`, the stretch's `duration` (its
+     * crossing: the track span, capped at the server's `durationS`), and `begun`. Sorted by start, no window, no merging. Null when there is no answer or the rule has lapsed.
      */
     stretches(nowMs) {
       if (answeredMs === null || nowMs - answeredMs > LAPSE_MS) return null;

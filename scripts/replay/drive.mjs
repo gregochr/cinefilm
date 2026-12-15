@@ -26,8 +26,9 @@
 //               decides it is away; the summary says what it decided)
 //   --positions a JSON file of timed fixes the train's feed answers from, by the record's clock (needs --away); the
 //               file stays where it is and only counts are kept (feed.mjs)
-//   --map       a JSON file: the link map GET /api/journeys/link-map answers (needs --away); without it the answer is
-//               a map with no journeys
+//   --map       a JSON file: the link map GET /api/journeys/link-map answers (needs --away), each stretch
+//               { from, to, need, durationS } (durationS, optional, is the crossing a moving train takes); without it the
+//               answer is a map with no journeys
 //   --session-expiry  with --encoder: after this many minutes (1 to 60) with no request a session is rebuilt, as the
 //               real server's is after ten (SessionManager): the next segment request restarts the encoder, and the
 //               summary counts them                                                          default off
