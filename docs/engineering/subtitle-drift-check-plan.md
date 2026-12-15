@@ -309,6 +309,28 @@ at about 800):
 
 Then a release, the parity check and the `report` run, then the owner's ears on any new flag, then `auto`.
 
+**Released and run (v0.14.0, 2026-12-10; read-only queries the owner ran, 2026-12-15):**
+- **Maps:** every media file of an edition with an OpenSubtitles forced download is mapped (none left).
+- **Parity: passed.** The server's maps of the two kit films equal the kit's (`backend/src/test/resources/drift/`),
+  compared by count, the sums of `start_ms`, `end_ms`, `vad_p`, `p_en` and `no_speech_p`, the number of stretches
+  with `p_en`, and the last stretch field by field:
+
+  | Film | Stretches | Σ start | Σ end | Σ vad_p | With p_en | Σ p_en | Σ no_speech_p |
+  |---|---|---|---|---|---|---|---|
+  | Bridge of Spies | 1564 | 6274301464 | 6277465512 | 1257.593946 | 979 | 845.272522 | 58.644760 |
+  | Conclave | 1064 | 3212829744 | 3215114420 | 850.291366 | 725 | 452.038800 | 54.643546 |
+
+- **The `report` run** (11 to 14 Dec): 148 downloads measured, 8 flagged, every flag `SLOW_TO_FAST` with
+  `drift_k` 0.959 (plays 4% slow). The four OpenSubtitles files heard out in step 2 are all flagged in the heard
+  direction: Bridge of Spies (60), The Brutalist (166), Conclave (81), Krampus (117).
+- **New flags, to be heard before `auto`** (f(1) → f(k̂)):
+  - The Second Best Exotic Marigold Hotel (199): 0.000 → 0.664.
+  - The Martian (194): 0.000 → 0.425.
+  - Captain Phillips (220): 0.150 → 0.323.
+  - Patriots Day (212): 0.079 → 0.294, flagged **as played at 0.959**: it is already retimed for its frame rate
+    (`retime` AUTO), so the flag asks for 0.959 × 0.959 ≈ 0.920 in all. No single frame-rate step gives that, so
+    it is heard first. If it plays right as it is, the flag is heard wrong and the switch stays at `report`.
+
 ## Decisions taken in this plan
 
 1. **Three tries, as played.** The server's stated-rate retime is right for most files, so the measure looks only
