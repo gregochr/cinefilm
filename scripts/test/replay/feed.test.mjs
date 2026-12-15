@@ -349,7 +349,7 @@ describe('parseMap', () => {
     for (const bad of [
       { tracks: [null] }, { tracks: [{ points: [POINT], stretches: [] }] },
       point({ latitude: 91 }), point({ longitude: 'x' }), point({ t: -1 }), point({ courseDeg: undefined }),
-      stretch({ durationS: 0 }), stretch({ durationS: undefined, duration: 240 }), stretch({ from: -1 }), stretch({ to: 0 }), stretch({ need: 0 }), stretch({ need: 'x' }),
+      stretch({ durationS: 0 }), stretch({ durationS: undefined }), stretch({ duration: 240 }), stretch({ from: -1 }), stretch({ to: 0 }), stretch({ need: 0 }), stretch({ need: 'x' }),
     ]) {
       assert.throws(() => parseMap(bad), { message }, JSON.stringify(bad));
     }
