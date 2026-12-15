@@ -1,0 +1,3 @@
+### Docs — the drift check flags only files at their original speed (plan)
+
+The owner heard Patriots Day's drift flag as wrong: it would have moved the subtitles 28 s early. That keeps the switch at `report`. The plan's Amendment 1 narrows the check to downloads playing at their original speed, so a flag can never stack a second frame-rate step on a retime. It records this as the owner overriding the plan's stop, and plans the one PR (D4) that does it. The bar for `auto` is then the three new flags not yet heard, all heard right, with D4 released first. Nothing changes in the server or the player yet.
