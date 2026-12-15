@@ -281,7 +281,8 @@ What the server does with it, in one transaction:
   the count of samples, the first and last `sampled_at`, and the count of playback records linked.
 
 The page writes the feed's `-1` as `null` in `rssi`, `technology`, `operatorId` and `cellId`, and leaves out
-everything that has no name here.
+everything that has no name here. In the position the exact text `-1` is left off the sample, uncounted, and a
+latitude or longitude without the other is left off and counted.
 
 ## Pull requests, each under 1,500 changed lines
 
