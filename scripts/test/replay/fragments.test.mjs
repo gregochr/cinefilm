@@ -33,9 +33,31 @@ describe('fragmentTrace: one figure a second', () => {
     assert.deepEqual(trace.rates, [2000]);
   });
 
-  test('a window across a second boundary is split by the time on each side', () => {
+  test('a window across a second boundary is split by the time on each side, and a second is the rate over the time it was loading', () => {
+    // The second fragment (1,000 kbit over 1 s, from 0.5 s) puts 500 kbit in each second; the second second is loading for
+    // half of it only, so its rate is 500 kbit over 0.5 s, not 500 kbit/s.
     const { trace } = fragmentTrace([frag(0, 1000, 1000 * KBIT), frag(500, 1000, 1000 * KBIT)]);
-    assert.deepEqual(trace.rates, [1500, 500]);
+    assert.deepEqual(trace.rates, [1500, 1000]);
+  });
+
+  test('a fragment ending a sliver into a second gives that second its own rate, not a dilution of it', () => {
+    // 2,000.04 ms at 1,000 kbit/s: the third second holds 0.04 ms of it. Then 3 s with nothing loading, then a fragment.
+    const { trace } = fragmentTrace([frag(0, 2000.04, 2000.04 * KBIT), frag(5000, 1000, 400 * KBIT)]);
+    assert.deepEqual(trace.rates, [1000, 1000, 1000, 1000, 1000, 400]);
+  });
+
+  test('a loaded second never rounds to 0', () => {
+    const { trace } = fragmentTrace([frag(0, 2000, 10), frag(5000, 1000, 400 * KBIT)]); // 10 bytes in 2 s: 0.04 kbit/s
+    assert.deepEqual(trace.rates, [1, 1, 1, 1, 1, 400]);
+  });
+
+  test('idle seconds take the summed rate of everything in flight when the last fragment ended, not the last second\'s average', () => {
+    // A (0 to 2 s, 1,000 kbit/s) and B (0 to 2 s, 2,000 kbit/s) end together: the idle seconds are 3,000 kbit/s.
+    const together = fragmentTrace([frag(0, 2000, 2000 * KBIT), frag(0, 2000, 4000 * KBIT), frag(5000, 1000, 400 * KBIT)]);
+    assert.deepEqual(together.trace.rates, [3000, 3000, 3000, 3000, 3000, 400]);
+    // B ends first, at 1 s: A's rate at the end of the last to end (A, at 3 s) is its own, 1,000 kbit/s.
+    const apart = fragmentTrace([frag(0, 3000, 3000 * KBIT), frag(0, 1000, 2000 * KBIT), frag(6000, 1000, 400 * KBIT)]);
+    assert.deepEqual(apart.trace.rates, [3000, 1000, 1000, 1000, 1000, 1000, 400]);
   });
 
   test('fragments loading at once are summed in the seconds they share', () => {
@@ -44,12 +66,12 @@ describe('fragmentTrace: one figure a second', () => {
   });
 
   test('one slow fragment among fast ones shows as low seconds, which a minute\'s median would hide', () => {
-    const fast = [0, 1, 2, 3].map((i) => frag(i * 1000, 1000, 1500 * KBIT));
-    const slow = frag(4000, 20_000, 1000 * 20 * 0.2 * KBIT * 5); // 20 s for 100 kB x ... 200 kbit/s
+    // Four fragments of 187,500 bytes in 1 s each (1,500 kbit/s), then one of 700,000 bytes in 25 s: 5,600 kbit over 25 s
+    // is 224 kbit/s, for each of its 25 seconds.
+    const fast = [0, 1, 2, 3].map((i) => frag(i * 1000, 1000, 187_500));
+    const slow = frag(4000, 25_000, 700_000);
     const { trace } = fragmentTrace([...fast, slow]);
-    assert.deepEqual(trace.rates.slice(0, 4), [1500, 1500, 1500, 1500]);
-    assert.ok(trace.rates.slice(4).every((r) => r === 1000), 'twenty seconds at 1,000 kbit/s');
-    assert.equal(trace.rates.length, 24);
+    assert.deepEqual(trace.rates, [1500, 1500, 1500, 1500, ...new Array(25).fill(224)]);
   });
 
   test('seconds with nothing loading take the figure of the nearest loaded second before them', () => {
@@ -121,10 +143,18 @@ describe('fragmentTrace: a gap ends the trace', () => {
     assert.equal(out.stoppedAtS, null);
   });
 
-  test('says which second it stopped at: the end of what came before the gap', () => {
+  test('says which second it stopped at, and the trace runs to it: the end of what came before the gap', () => {
     const out = fragmentTrace([frag(0, 1500, 1500 * KBIT), frag(400_000, 1000, 100 * KBIT)]);
-    assert.equal(out.stoppedAtS, 1);
-    assert.deepEqual(out.trace.rates, [1000, 500]); // the half second the fragment still had in the second it ended in
+    assert.equal(out.stoppedAtS, 2);
+    assert.equal(out.trace.rates.length, out.stoppedAtS);
+    assert.deepEqual(out.trace.rates, [1000, 1000]); // the second's rate is its loaded half second's
+  });
+
+  test('a stop made by samples running out is reached by idle seconds at the last fragment\'s rate', () => {
+    const out = fragmentTrace([frag(0, 1000, 500 * KBIT), frag(400_000, 1000, 100 * KBIT)], [T0 + 100_000, T0 + 200_000]);
+    assert.equal(out.stoppedAtS, 200);
+    assert.equal(out.trace.rates.length, 200);
+    assert.ok(out.trace.rates.every((rate) => rate === 500));
   });
 });
 
@@ -149,7 +179,8 @@ describe('readFragments', () => {
     const dir = write('with', { segments: [frag(0, 1000, 500 * KBIT), frag(400_000, 1000, 500 * KBIT)] });
     writeFileSync(join(dir, 'samples.json'), JSON.stringify([{ at: T0 + 100_000 }, { at: T0 + 200_000 }, { at: null }, 7]));
     const { trace, notes } = readFragments(join(dir, 'segments.json'));
-    assert.equal(trace.rates.length, 1);
+    assert.equal(trace.rates.length, 200); // it runs to the second the note names
+    assert.equal(notes[0], 'the link follows 1 fragments over 200 s');
     assert.equal(notes.length, 2);
     assert.match(notes[1], /^the trace stops at run second 200: a gap of more than 120 s with no fragment and no sample/);
   });

@@ -156,7 +156,9 @@ function oneOf(given, name, fallback, allowed) {
 
 function traceOption(given) {
   if (given.has('fragments')) {
-    if (given.has('trace') || given.has('record')) throw new Error('--fragments paces the link itself: it takes no --trace and no --record');
+    if (['trace', 'record', 'positions', 'map'].some((name) => given.has(name))) {
+      throw new Error('--fragments paces the link itself: it takes no --trace, --record, --positions or --map');
+    }
     return 'fragments';
   }
   const text = given.get('trace') ?? 'sampled';

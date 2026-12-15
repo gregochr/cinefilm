@@ -1460,6 +1460,19 @@ describe('the steps down from 480p', () => {
     assert.equal(stepsDownFrom480({ requests, holds: [], samples: [] })[0].aheadS, null);
   });
 
+  test('takes the 480p tier\'s last event, a re-bank\'s too: a 360p event after it is passed over, and at one time the later written wins', () => {
+    const requests = [ask(1000, '480p'), ask(2000, '352p')];
+    const holds = [
+      holdAt(1500, { cause: 'first' }),
+      holdAt(1800, { cause: 'undo', rebank: 'undo' }),
+      holdAt(1800, { cause: 'same time, written later' }),
+      holdAt(1900, { tier: '360p', cause: 'not 480p' }),
+    ];
+    assert.equal(stepsDownFrom480({ requests, holds, samples })[0].hold.cause, 'same time, written later');
+    assert.equal(stepsDownFrom480({ requests, holds: [holds[1], holds[3]], samples })[0].hold.rebank, 'undo');
+    assert.equal(stepsDownFrom480({ requests, holds: [holdAt(1900, { tier: '360p' })], samples })[0].hold, null);
+  });
+
   test('holdLines gives the count, then each step with the film in hand and the hold event before it', () => {
     assert.deepEqual(holdLines([]), ['  steps down from 480p in the request log: 0']);
     const step = { ms: 61_000, minute: 1, aheadS: 431, from: '480p', to: '352p', hold: holdAt(60_500, { cause: 'rate' }) };

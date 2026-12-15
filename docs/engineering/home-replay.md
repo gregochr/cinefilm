@@ -56,7 +56,7 @@ be 22 or newer; nothing else is installed.
 | `--encoder` | `off` (the default), or how many times faster than real time the server's encoder runs, 1 to 200 (about 19 at 480p on the real one). Off, every segment is there at once. On, the server's one encoder playhead per session is modelled (below). |
 | `--encoder-start-ms` | With `--encoder`: the time from an encoder run's start (a new session or a restart) to its first segment, in ms, 0 to 60000. Default 0. The real server's value (ffmpeg's spawn and seek) has not been measured: a run of the journeys should try a few values. |
 | `--away`, `--positions`, `--map` | Give the player a train to look ahead from: see "A train for the look-ahead" below. |
-| `--fragments` | Pace the link by a viewer run's own segment log, second by second, in place of `--trace` and `--record` (both refused with it). Outside any checkout; needs `--out-dir`. See "Pacing by a viewer run's fragments". |
+| `--fragments` | Pace the link by a viewer run's own segment log, second by second, in place of `--trace` and `--record` (both refused with it, as are `--positions` and `--map`: they sit on a record's clock). Outside any checkout; needs `--out-dir`. See "Pacing by a viewer run's fragments". |
 | `--record` | Pace the link by this record file, outside any checkout, in place of the repository's own (12 November). Needs `--out-dir`. See "Riding a journey". |
 | `--ladder` | With `--record`, needed: which ladder the record's viewing played on, `2026-11-12` or `current`; refused without `--record`. See "Riding a journey". |
 | `--out-dir` | A folder, outside any checkout, to put the run's folder in (`<out-dir>/<name>`). **A run given `--positions`, `--map` or `--record` needs it** and is refused without it; `scripts/replay/out/` keeps position-free results only. See "Riding a journey". |
@@ -297,12 +297,15 @@ segment with `startMs`, `ttfbMs`, `totalMs`, `bytes`, `status`, `failed`, `cance
 
 - Each fragment that arrived (a 2xx answer, bytes, a time to its end; a failed, cancelled or unfinished one is not
   used) has its bytes spread evenly over its load window, from its start to its end (the wait for the first byte
-  counted as the link being slow). A second where several are loading is their sum, in kbit/s.
-- A second where none was loading (the player had a full buffer) takes the figure of the nearest loaded second
-  before it.
+  counted as the link being slow). A second's figure is the link's rate while it was loading: the bytes delivered in
+  that second over the part of it during which any fragment was loading (so a fragment that ends a few ms into a second
+  is not diluted by the rest of it), in kbit/s, never below 1.
+- A second where none was loading (the player had a full buffer) takes the summed rate of the fragments in flight when
+  the last one before it ended.
 - The run's clock starts at the first fragment's start. `--start` and `--minutes` count minutes of that run, and the run
   must end within the trace's whole minutes.
-- The trace ends at the first gap of more than 120 s with no fragment loading and no sample (a laptop asleep): the
+- The trace ends at the first gap of more than 120 s with no fragment loading and no sample (a laptop asleep), and runs
+  to that second (idle seconds filled as above): the
   samples are the run's own `samples.json`, read from beside `segments.json` when it is there (without it, a gap is read
   from the fragments alone, and so a full buffer that idles for two minutes ends the trace: stdout says so). Stdout says
   where the trace stopped.
@@ -323,7 +326,7 @@ why a tier changed (`armed`, `ahead`, `rate`, `trouble`, `level`, `reset`) or wh
 to `holds.jsonl`: an empty file means the hold never changed; a run made before the trace has none.
 
 `analyse.mjs` then lists each step down from 480p in the request log (a segment of a lower rung asked straight after one
-of 480p): its time, run minute, the film in hand at the nearest sample and the last hold event before it with its
+of 480p): its time, run minute, the film in hand at the nearest sample and the last 480p-tier hold event before it (the same time: the later one written) with its
 `releaseKbps`, and the count of them.
 
 ## The offline gear (`gear-offline.mjs`)

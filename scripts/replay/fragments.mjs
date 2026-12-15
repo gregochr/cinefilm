@@ -45,35 +45,63 @@ function firstGap(segments, samples, origin, gapMs) {
 /**
  * The per-second trace of `segments` (the list of `segments.json`) as `{ trace: { stepMs: 1000, rates }, fragments,
  * stoppedAtS }`: `rates` the kbit/s of each second of the run, `fragments` how many were used and `stoppedAtS` the
- * second a gap of more than `gapS` ended it, or null. `samples` are the viewer's sample times (ms since 1970), which
- * keep a quiet stretch from counting as a gap. Throws when no fragment arrived or the run would be over a day long.
+ * length of the trace when a gap of more than `gapS` ended it (it runs to that second), or null. A second's figure is the
+ * link's rate while it was loading: the bytes delivered in the second over the part of it during which any fragment was
+ * loading, never rounded down to 0. A second with nothing loading takes the summed rate of the fragments in flight when
+ * the last one before it ended. `samples` are the viewer's sample times (ms since 1970), which keep a quiet stretch from
+ * counting as a gap. Throws when no fragment arrived or the run would be over a day long.
  */
 export function fragmentTrace(segments, samples = [], { gapS = GAP_S } = {}) {
   const used = segments.filter(arrived).sort((a, b) => a.startMs - b.startMs);
   if (used.length === 0) throw new Error('no fragment in the file arrived: nothing to pace the link by');
   const origin = used[0].startMs;
   const stop = firstGap(segments, samples.filter(isNumber), origin, gapS * 1000);
-  const windows = used.map((s) => ({ from: s.startMs - origin, to: s.startMs - origin + s.totalMs, bytes: s.bytes }))
+  const windows = used
+    .map((s) => ({ from: s.startMs - origin, to: s.startMs - origin + s.totalMs, bytes: s.bytes, rate: (s.bytes * 8) / s.totalMs }))
     .filter((w) => stop === null || w.from < stop);
-  const end = Math.max(...windows.map((w) => w.to));
-  const seconds = Math.ceil(end / 1000);
+  const seconds = Math.ceil((stop ?? Math.max(...windows.map((w) => w.to))) / 1000);
   if (seconds > MAX_SECONDS) throw new Error('the fragments span more than a day: the file is damaged');
   const kbit = new Array(seconds).fill(0);
-  const loaded = new Array(seconds).fill(false);
   for (const { from, to, bytes } of windows) {
     for (let i = Math.floor(from / 1000); i < Math.min(seconds, Math.ceil(to / 1000)); i += 1) {
       const overlap = Math.min(to, (i + 1) * 1000) - Math.max(from, i * 1000);
-      if (overlap <= 0) continue;
-      kbit[i] += ((bytes * 8) / 1000) * (overlap / (to - from));
-      loaded[i] = true;
+      if (overlap > 0) kbit[i] += ((bytes * 8) / 1000) * (overlap / (to - from));
     }
   }
-  const rates = kbit.map(Math.round);
-  const first = loaded.indexOf(true);
-  for (let i = 0; i < seconds; i += 1) {
-    if (!loaded[i]) rates[i] = i < first ? rates[first] : rates[i - 1];
+  const busy = busyMs(windows, seconds);
+  const ends = windows.map((w) => w.to);
+  const rates = kbit.map((bits, i) => {
+    if (busy[i] > 0) return Math.max(1, Math.round(bits / (busy[i] / 1000)));
+    const last = Math.max(...ends.filter((t) => t <= i * 1000));
+    return Math.max(1, Math.round(rateBefore(windows, last)));
+  });
+  return { trace: { stepMs: 1000, rates }, fragments: windows.length, stoppedAtS: stop === null ? null : seconds };
+}
+
+// The summed rate (kbit/s) of the fragments in flight just before `t`: the link as the last of them saw it.
+function rateBefore(windows, t) {
+  return windows.filter((w) => w.from < t && w.to >= t).reduce((sum, w) => sum + w.rate, 0);
+}
+
+// The part of each second (ms) during which any window was loading: the union of their spans clipped to the second.
+function busyMs(windows, seconds) {
+  const spans = Array.from({ length: seconds }, () => []);
+  for (const { from, to } of windows) {
+    for (let i = Math.floor(from / 1000); i < Math.min(seconds, Math.ceil(to / 1000)); i += 1) {
+      const lo = Math.max(from, i * 1000);
+      const hi = Math.min(to, (i + 1) * 1000);
+      if (hi > lo) spans[i].push([lo, hi]);
+    }
   }
-  return { trace: { stepMs: 1000, rates }, fragments: windows.length, stoppedAtS: stop === null ? null : Math.floor(stop / 1000) };
+  return spans.map((list) => {
+    let total = 0;
+    let reach = -Infinity;
+    for (const [lo, hi] of list.sort((a, b) => a[0] - b[0])) {
+      total += Math.max(0, hi - Math.max(lo, reach));
+      reach = Math.max(reach, hi);
+    }
+    return total;
+  });
 }
 
 function readJson(path, what) {

@@ -286,9 +286,11 @@ describe('--fragments', () => {
   });
 
   test('paces the link itself: --trace and --record are refused with it, and the trace is named fragments', () => {
-    const message = '--fragments paces the link itself: it takes no --trace and no --record';
+    const message = '--fragments paces the link itself: it takes no --trace, --record, --positions or --map';
     assert.throws(() => options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--trace', 'flat:3000']), { message });
     assert.throws(() => options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--record', RECORD_FILE, '--ladder', 'current']), { message });
+    assert.throws(() => options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--away', '--positions', '/x/p.json']), { message });
+    assert.throws(() => options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--away', '--map', '/x/m.json']), { message });
     const given = options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--start', '1', '--minutes', '2']);
     assert.equal(given.trace, 'fragments');
     assert.equal(given.name, 'run-1-2-fragments');

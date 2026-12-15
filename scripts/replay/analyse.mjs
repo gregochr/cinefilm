@@ -573,7 +573,7 @@ function heightOf(id) {
 /**
  * Each time the stand-in was asked for a segment of a lower rung than the one before it, the one before being 480p: `{ ms,
  * minute, aheadS, from, to, hold }`, in the order asked. `ms` is the replay clock (the request log's), `minute` the
- * run minute, `aheadS` the film in hand at the sample nearest to it, and `hold` the last hold event stamped at or before
+ * run minute, `aheadS` the film in hand at the sample nearest to it, and `hold` the last 480p-tier hold event (a re-bank's too) stamped at or before
  * it (the hold trace's `rigMs` is on the same clock), or null when there is none. A request with no time or an unknown
  * rung is not counted, nor does it end the run of 480p.
  */
@@ -584,7 +584,7 @@ export function stepsDownFrom480({ requests, holds, samples }) {
   const steps = [];
   for (let i = 1; i < asked.length; i += 1) {
     if (asked[i - 1].rung !== '480p' || heightOf(asked[i].rung) >= 480) continue;
-    const before = stamped.filter((h) => h.rigMs <= asked[i].ms);
+    const before = stamped.filter((h) => h.tier === '480p' && h.rigMs <= asked[i].ms);
     steps.push({
       ms: asked[i].ms,
       minute: Math.floor(asked[i].ms / 60000),
