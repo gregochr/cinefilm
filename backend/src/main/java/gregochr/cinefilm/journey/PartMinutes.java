@@ -74,10 +74,14 @@ record PartMinutes(Instant startedAt, boolean seeked, Long endPositionMs, Long k
         return bankEnd >= knownRuntimeMs - FILM_END_MARGIN_MS ? PointState.UNKNOWN : PointState.BAD;
     }
 
-    /** True when this row and the row of the minute before (same part) carry the figure and it fell by under 30 s. */
+    /**
+     * True when this row and the row of the minute before (same part, itself a playing minute) carry the figure and
+     * it fell by under 30 s.
+     */
     private boolean bankFed(List<Long> row, long minute) {
         List<Long> before = rows.get(minute - 1);
-        if (before == null || row.size() < ROW_WITH_AHEAD || before.size() < ROW_WITH_AHEAD) {
+        if (before == null || row.size() < ROW_WITH_AHEAD || before.size() < ROW_WITH_AHEAD
+            || before.get(MOVED) < PLAYING_MS) {
             return false;
         }
         return before.get(AHEAD) - row.get(AHEAD) < BANK_FED_FALL_S;

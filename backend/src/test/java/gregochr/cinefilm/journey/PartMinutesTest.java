@@ -148,11 +148,13 @@ class PartMinutesTest {
     }
 
     @Test
-    void aFallOfTwentyNineSecondsIsUnknownAndThirtyIsTodaysRule() {
+    void aFallOfTwentyNineSecondsIsUnknownAndThirtyOrThirtyOneIsTodaysRule() {
         List<Long> before = row(2, 900, 60_000, 0, 500);
         List<Long> twentyNine = row(3, 0, 60_000, 0, 471);
         List<Long> thirty = row(3, 0, 60_000, 0, 470);
+        List<Long> thirtyOne = row(3, 0, 60_000, 0, 469);
 
+        assertThat(withPrevious(before, thirtyOne).verdict(thirtyOne)).isEqualTo(PointState.BAD);
         assertThat(withPrevious(before, twentyNine).verdict(twentyNine)).isEqualTo(PointState.UNKNOWN);
         assertThat(withPrevious(before, thirty).verdict(thirty)).isEqualTo(PointState.BAD);
     }
@@ -192,6 +194,24 @@ class PartMinutesTest {
         assertThat(plain(now).verdict(now)).isEqualTo(PointState.BAD);
         assertThat(withPrevious(oldBefore, now).verdict(now)).isEqualTo(PointState.BAD);
         assertThat(plain(first).verdict(first)).isEqualTo(PointState.BAD);
+    }
+
+    @Test
+    void aPreviousMinuteThatWasNotPlayingIsNotUsed() {
+        List<Long> drained = row(3, 0, 60_000, 0, 420);
+        List<Long> zeroAhead = row(3, 0, 60_000, 0, 0);
+
+        assertThat(withPrevious(row(2, 900, 5_000, 0, 300), drained).verdict(drained)).isEqualTo(PointState.BAD);
+        assertThat(withPrevious(row(2, 900, 0, 0, 0), drained).verdict(drained)).isEqualTo(PointState.BAD);
+        assertThat(withPrevious(row(2, 900, 5_000, 0, 0), zeroAhead).verdict(zeroAhead)).isEqualTo(PointState.BAD);
+    }
+
+    @Test
+    void aPreviousMinuteIsUsedFromFortyFiveSecondsMovedAndNotBelow() {
+        List<Long> held = row(3, 0, 60_000, 0, 480);
+
+        assertThat(withPrevious(row(2, 900, 44_999, 0, 482), held).verdict(held)).isEqualTo(PointState.BAD);
+        assertThat(withPrevious(row(2, 900, 45_000, 0, 482), held).verdict(held)).isEqualTo(PointState.UNKNOWN);
     }
 
     @Test

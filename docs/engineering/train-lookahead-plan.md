@@ -109,7 +109,7 @@ at 240p's (`outside-bank-plan.md`).
    logger's internet check for the point's state: good if it answered within
    1 s, bad if over 1 s. A round with a position but no check (`probe_ms` null: a timeout, an error answer, a
    check not finished, or checks turned off are all stored alike) is bad when other rounds of the same journey
-   carry checks, else unknown. A minute's own verdict (bad or good) stands; the check never overrides it. A dead spell still reads bad because the film ahead falls (no fragment, a fall of 30 s or more since the minute before); a minute the bank fed, with the film ahead held, is unknown and goes to the logger's check.
+   carry checks, else unknown. A minute's own verdict (bad or good) stands; the check never overrides it. A playing minute with no fragment in which the film ahead held (fell by under 30 s from the minute before, itself a playing minute) is unknown: the bank fed the player, whether the link was idle or dead, and the logger's check for that round decides; a dead spell the bank rode out is therefore bad only by the check, and unknown on a journey with no checks. A minute with no fragment whose film ahead fell by 30 s or more reads bad, as before.
 6. **Stretches** are runs of bad points along a track, allowing one good or unknown point inside, merged across
    tracks that overlap along the line (within 300 m) to their widest extent. Duration: the longest any track
    took through the whole merged extent (a track starting or ending inside it does not count); with no track

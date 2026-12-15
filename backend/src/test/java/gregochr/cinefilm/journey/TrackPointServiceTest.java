@@ -245,6 +245,15 @@ class TrackPointServiceTest {
     }
 
     @Test
+    void aHeldNoFragmentMinuteFallsToTheCheck() {
+        HealthReport held = report(0L, 3_000_000L, List.of(row(0, 900, 60_000, 0, 482), row(1, 0, 60_000, 0, 480)));
+
+        assertThat(inMinuteOne(10, held, RUNTIME)).isEqualTo(PointState.GOOD);
+        assertThat(inMinuteOne(1_001, held, RUNTIME)).isEqualTo(PointState.BAD);
+        assertThat(inMinuteOne(null, held, RUNTIME)).isEqualTo(PointState.UNKNOWN);
+    }
+
+    @Test
     void aNoFragmentMinuteJustShortOfTheFilmsEndIsBad() {
         HealthReport nearEnd = report(0L, RUNTIME - 60_001, List.of(GOOD_MINUTE, row(1, 0, 60_000, 0, 0)));
 

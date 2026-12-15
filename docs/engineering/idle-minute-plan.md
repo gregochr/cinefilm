@@ -11,25 +11,28 @@ Since the film bank, the player plays from memory when the bank is full. hls.js 
 bank, not the network, so no throughput sample is taken and the minute's median is 0, though the link was never
 tried. The film ahead stays where it was (about 480 s) instead of falling.
 
-- **14 Dec:** about 70 such minutes, with the film ahead held at 480 to 485 s through each of them.
-- **10 Dec and 7 Dec:** a few the same.
+- **The latest journey:** about 70 such minutes, with the film ahead held at 480 to 485 s through each of them.
+- **Two earlier journeys:** a few the same.
 
 Every one of them reads bad today, so the map grows false stretches wherever the bank was full, and the player
 then banks the floor rung for them. A minute with no fragment in which the film ahead fell by a minute's play
-(nothing came in) is still a dead link, as before.
+(nothing came in) still reads bad, as before. The row's "ahead" is the browser buffer, which the outside bank keeps
+full even while the link is dead, so a held minute cannot tell an idle link from a dead one: it is unknown and the
+logger's check for that round decides.
 
 ## Change (backend only)
 
 `PartMinutes.verdict`, the no-fragment case (median 0, played at least 45 s, no stall):
 
-- **Before the end-of-film rule,** compare the row's seconds ahead with the row for minute − 1 of the same part (only that minute: a gap counts as no previous row).
-  When both have the figure (rows of seven or more) and the film ahead **fell by less than 30 s**, the minute is
-  **unknown**: the film came from the bank, and the link was not measured.
+- **Before the end-of-film rule,** compare the row's seconds ahead with the row for minute − 1 of the same part (only
+  that minute: a gap counts as no previous row). When both have the figure (rows of seven or more), the minute before
+  was itself a playing minute (moved at least 45 s), and the film ahead **fell by less than 30 s**, the minute is
+  **unknown**: the bank fed the player, whether the link was idle or dead.
 - Unknown falls through to the logger's own check for that round (`TrackPointService.checkState`), as any
   unknown minute does.
 - Otherwise, the rule is as today:
   - a fall of 30 s or more;
-  - no previous row;
+  - no previous row, or a previous minute that was not a playing minute;
   - a row without the figure;
   - the first minute.
 
@@ -37,8 +40,8 @@ A stalled minute and a minute with a median above 0 are unchanged. Nothing is st
 worked out on every request, so every stored journey is read the new way at once. The API shape is unchanged.
 
 `train-lookahead-plan.md` decision 5's sentence "A dead spell the bank rode out still reads bad (no fragment)" is
-changed to say that a dead spell still reads bad because the film ahead falls. A minute the bank fed, with the film
-ahead held, is unknown and goes to the logger's check.
+changed as in that file: a dead spell the bank rode out is bad only by the logger's check, and unknown on a journey
+with no checks.
 
 ## Tests (`PartMinutesTest`, and `TrackPointServiceTest` if the fall-through is not already covered)
 
@@ -49,3 +52,4 @@ ahead held, is unknown and goes to the logger's check.
 - **Grew:** ahead grew → UNKNOWN.
 - **No previous row, or a five-figure row:** today's rule.
 - **Previous row of another part:** never used. Rows are per part, and a part's first minute has no previous.
+- **Previous minute not playing:** moved 44,999 ms → today's rule; 45,000 ms → used.
