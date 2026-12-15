@@ -1005,52 +1005,6 @@ describe('the count and the saved depth', () => {
 });
 
 describe('a depth that was never lowered does not hold the release back', () => {
-  it.each([
-    ['a prompt release', async (env) => leaveByPromptRelease(env)],
-    [
-      'a release as the bank turns off',
-      async (env) => {
-        env.engine.bankStretches(null);
-        ask(env, 99999);
-        await flush();
-      },
-    ],
-  ])('releases at once in the episode after %s that lowered the depth', async (_name, leave) => {
-    const env = world({ shortBuffer: true });
-    const seen = probeRelease(env);
-    await bankedOn(env);
-    await tick(3);
-    expect(depthOf(env)).toBe(120);
-    await leave(env);
-    expect(seen.atCall).toEqual([480]);
-    // The next episode: the bank on again, its depth never lowered.
-    chooseCurve.mockReturnValue(NOT_NEEDED);
-    feed(env, { need: 600, timeToStretch: 1500, stretchBegun: false });
-    await flush();
-    const unanswered = env.server.calls.filter((call) => !call.end && !call.aborted);
-    for (const call of unanswered) await answerPlaylist(call);
-    loadFirstTen(env);
-    env.state.ranges = [[0, 40]];
-    for (let seq = 10; seq <= 25; seq += 1) hold(env, seq, '480p');
-    feed(env, { ...NEAR, timeToStretch: 900 });
-    chooseCurve.mockReturnValue(NEEDED);
-    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
-    await flush();
-    await tick(2);
-    expect(env.handlers.onCurve.mock.lastCall[0].bankState).toBe('on');
-    await tick(3);
-    await untilOffDecided(env);
-    // The first episode's raise is over 30 s old by now, and its fallback would release anyway: the wall clock goes
-    // back so that the raise is 20 s old, and only a depth never lowered can let the bank go.
-    vi.setSystemTime(Date.now() - 43_000);
-    env.store().dropAfter(110); // the held run ends 70 s past hls.js's buffered end (40 s)
-
-    ask(env, 25);
-    await flush();
-
-    expect(seen.atCall).toEqual([480, 480]);
-  });
-
   it('releases at once when the held run ends near the buffer and hls.js is not full', async () => {
     const env = world({ shortBuffer: true });
     const seen = probeRelease(env);

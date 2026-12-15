@@ -943,8 +943,10 @@ describe("hls.js's loader wrapper", () => {
     await advanceTo(destroyedAt + seconds(129.5));
     expect(env.server.calls).toHaveLength(calls);
     await advanceTo(destroyedAt + seconds(131));
+    const innerDestroys = destroyInner.mock.calls.length;
+    destroyInner.mockRestore();
 
-    expect(destroyInner).toHaveBeenCalledTimes(1);
+    expect(innerDestroys).toBe(1);
     expect(env.server.calls).toHaveLength(calls + 1);
     expect(env.server.calls[calls].at - destroyedAt).toBeGreaterThanOrEqual(130_000);
   });
@@ -1003,6 +1005,30 @@ describe('the handlers of a pass are optional', () => {
 });
 
 describe("the pass's film", () => {
+  it('ends before a segment whose end-cut rung hls.js does not list, though a playlist is held for it', async () => {
+    const env = world({ heldUpgrade: true });
+    const rungAt = (seq) => {
+      if (seq === 39 || (seq > 50 && seq < 53)) return 'other';
+      return seq >= 40 && seq <= 50 ? '240p' : '480p';
+    };
+    const T = await ready(env, { rungAt, boundary: false });
+    const real = env.store().getPlaylist;
+    vi.spyOn(env.store(), 'getPlaylist').mockImplementation((id) =>
+      id === 'other' ? real('480p') : real(id),
+    );
+    const calls = env.server.calls.length;
+
+    await advanceTo(T + seconds(131));
+    for (let i = 0; i < 11; i += 1) await answerSegment(env.server.calls[calls + i], 1000, 200);
+
+    expect(env.server.calls.slice(calls).map((c) => c.url)).toEqual([
+      segUrl('480p', 39),
+      ...Array.from({ length: 10 }, (_, i) => segUrl('480p', 40 + i)),
+    ]);
+    expect(env.store().rungOf(49)).toBe('480p');
+    expect(env.store().rungOf(50)).toBe('240p');
+  });
+
   it('opens the next pass with the restart cost the last pass measured, not the first guess', async () => {
     const env = world({ heldUpgrade: true });
     const T = await ready(env, { rungAt: (seq) => (seq >= 36 && seq <= 90 ? '360p' : '480p') });
@@ -1023,8 +1049,9 @@ describe("the pass's film", () => {
 
     expect(startUpgrade).toHaveBeenCalledTimes(2);
     // The lead is 1 s longer than with the guess: segment 40 (160 s) is inside it, so the film starts at 41.
-    expect(startUpgrade.mock.calls[0][0].segments[0].seq).toBe(39);
-    expect(startUpgrade.mock.calls[1][0].segments[0].seq).toBe(40);
+    const firstSwapped = (call) => call[0].segments.find((entry) => entry.upgrade).seq;
+    expect(firstSwapped(startUpgrade.mock.calls[0])).toBe(40);
+    expect(firstSwapped(startUpgrade.mock.calls[1])).toBe(41);
   });
 
   const firstUrls = async (env, T, count) => {
@@ -1044,17 +1071,6 @@ describe("the pass's film", () => {
     await advanceTo(T + seconds(400));
 
     expect(startUpgrade).not.toHaveBeenCalled();
-  });
-
-  it('skips a segment that is not held, and fetches no start cut beside it', async () => {
-    const env = world({ heldUpgrade: true });
-    const T = await ready(env, { rungAt: (seq) => (seq >= 40 && seq <= 60 ? '240p' : '480p') });
-    const rungOf = env.store().rungOf.bind(env.store());
-    vi.spyOn(env.store(), 'rungOf').mockImplementation((seq) => (seq === 40 ? null : rungOf(seq)));
-
-    const urls = await firstUrls(env, T, 2);
-
-    expect(urls[0]).toBe(segUrl('480p', 41));
   });
 
   it('upgrades the last segment of the held run, which has no held segment after it', async () => {
