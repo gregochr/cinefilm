@@ -536,6 +536,49 @@ describe('what the running engine reports', () => {
     expect(binding).toHaveBeenCalledExactlyOnceWith(JSON.stringify(step));
   });
 
+  it('hands each hold event to the page’s hold binding, on the chart’s clock, and only when it has one', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const hold = vi.fn();
+    try {
+      await running();
+      const event = { at: 700, tier: '480p', armed: true, engaged: false, rebank: null };
+      expect(() => handlersOf().onHold(event)).not.toThrow(); // no binding: nothing happens
+      globalThis.__cinefilmHold = hold;
+      handlersOf().onHold(event);
+    } finally {
+      delete globalThis.__cinefilmHold;
+      now.mockRestore();
+    }
+    expect(hold).toHaveBeenCalledOnce();
+    expect(JSON.parse(hold.mock.calls[0][0])).toEqual({
+      at: 700,
+      tier: '480p',
+      armed: true,
+      engaged: false,
+      rebank: null,
+    });
+  });
+
+  it('keeps the hold trace on the first engine’s clock across a rebuilt engine: the offset is added to each event', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const hold = vi.fn();
+    globalThis.__cinefilmHold = hold;
+    try {
+      const { hook } = await running();
+      handlersOf(0).onHold({ at: 700, tier: '480p' });
+      now.mockReturnValue(61_000); // the session expired a minute later: a new engine, counting from its own start
+      act(() => handlersOf(0).onSessionLost());
+      await vi.waitFor(() => expect(startStream).toHaveBeenCalledTimes(2));
+      expect(hook.health.recovered).toHaveBeenCalledTimes(1);
+      handlersOf(1).onHold({ at: 0, tier: '480p' });
+      handlersOf(1).onHold({ at: 1200, tier: '360p' });
+    } finally {
+      delete globalThis.__cinefilmHold;
+      now.mockRestore();
+    }
+    expect(hold.mock.calls.map(([text]) => JSON.parse(text).at)).toEqual([700, 60_000, 61_200]);
+  });
+
   it('keeps the chart’s time rising across a rebuilt engine: its steps carry on from the first engine’s origin', async () => {
     const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const binding = vi.fn();
