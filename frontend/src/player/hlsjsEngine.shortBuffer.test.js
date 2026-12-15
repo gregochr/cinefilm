@@ -160,7 +160,7 @@ const feed = (env, input) =>
         ],
   );
 
-function world({ shortBuffer, duration = 2000, auto = true } = {}) {
+function world({ shortBuffer, duration = 2000, auto = true, without = [] } = {}) {
   const video = document.createElement('video');
   const state = { time: 0, ranges: [], paused: false };
   Object.defineProperty(video, 'currentTime', { get: () => state.time });
@@ -189,7 +189,9 @@ function world({ shortBuffer, duration = 2000, auto = true } = {}) {
       'onShortBufferPlayed',
       'onReleaseAhead',
       'onDepthReducedByHls',
-    ].map((n) => [n, vi.fn()]),
+    ]
+      .filter((n) => !without.includes(n))
+      .map((n) => [n, vi.fn()]),
   );
   const server = makeServer();
   const engine = startHlsJs({
@@ -909,5 +911,157 @@ describe('the record', () => {
     await tick(5);
 
     expect(env.handlers.onCurve.mock.lastCall[0].hlsDepthS).toBe(480);
+  });
+});
+
+describe('the record handlers are optional', () => {
+  it('runs a whole episode, a hls.js write, a release and a raise with none of the three handlers given', async () => {
+    const env = world({
+      shortBuffer: true,
+      without: ['onShortBufferPlayed', 'onDepthReducedByHls', 'onReleaseAhead'],
+    });
+    const seen = probeRelease(env);
+    await bankedOn(env);
+    await tick(3);
+    env.hls.config.maxMaxBufferLength = 388;
+    await tick(2); // counts the playback, meets hls.js's write
+
+    await leaveByPromptRelease(env);
+
+    expect(seen.atCall).toEqual([388]); // raised to the cap hls.js set before the bank let go
+    expect(depthOf(env)).toBe(388);
+  });
+
+  it('records the release of a bank that is turning off, with the film hls.js had ahead', async () => {
+    const env = world({ shortBuffer: true });
+    await bankedOn(env);
+    await tick(3);
+    env.engine.bankStretches(null);
+
+    ask(env, 99999); // film not held: the turning-off bank lets go
+    await flush();
+
+    expect(env.handlers.onReleaseAhead).toHaveBeenCalledTimes(1);
+    expect(env.handlers.onReleaseAhead).toHaveBeenCalledWith(35); // buffered to 40 s, playhead at 5 s
+  });
+});
+
+describe('the count and the saved depth', () => {
+  it('counts the second in which hls.js wrote a depth below the short one', async () => {
+    const env = world({ shortBuffer: true });
+    await bankedOn(env);
+    await tick(3);
+    env.handlers.onShortBufferPlayed.mockClear();
+
+    await tick(2);
+    env.hls.config.maxMaxBufferLength = 60; // below the short depth: nothing left above it
+    await tick();
+
+    const counted = env.handlers.onShortBufferPlayed.mock.calls.map(([ms]) => ms);
+    expect(counted).toEqual([1000, 1000, 1000]);
+  });
+
+  it.each([
+    ['not a finite number', Infinity],
+    ['zero', 0],
+  ])('raises to 480 when the depth found at the lowering was %s', async (_name, found) => {
+    const env = world({ shortBuffer: true });
+    env.hls.config.maxMaxBufferLength = found;
+    await bankedOn(env);
+    await tick(3);
+    expect(depthOf(env)).toBe(120);
+
+    env.engine.bankStretches(null);
+
+    expect(depthOf(env)).toBe(480);
+  });
+
+  it('counts from the moment the video plays again, not from the last tick, after a stall', async () => {
+    const env = world({ shortBuffer: true });
+    await bankedOn(env);
+    await tick(3);
+    env.video.dispatchEvent(new Event('waiting'));
+    await tick(5);
+    await vi.advanceTimersByTimeAsync(500);
+    env.video.dispatchEvent(new Event('playing'));
+    env.handlers.onShortBufferPlayed.mockClear();
+
+    await vi.advanceTimersByTimeAsync(500); // the next tick
+
+    expect(env.handlers.onShortBufferPlayed.mock.calls).toEqual([[500]]);
+  });
+
+  it('counts nothing when the video plays and the depth was never lowered', async () => {
+    const env = world({ shortBuffer: true });
+    await bankedOn(env, { heldTo: 100 });
+    await tick(3);
+    expect(depthOf(env)).toBe(480);
+
+    env.video.dispatchEvent(new Event('playing'));
+    await tick(3);
+
+    expect(env.handlers.onShortBufferPlayed).not.toHaveBeenCalled();
+  });
+});
+
+describe('a depth that was never lowered does not hold the release back', () => {
+  it.each([
+    ['a prompt release', async (env) => leaveByPromptRelease(env)],
+    [
+      'a release as the bank turns off',
+      async (env) => {
+        env.engine.bankStretches(null);
+        ask(env, 99999);
+        await flush();
+      },
+    ],
+  ])('releases at once in the episode after %s that lowered the depth', async (_name, leave) => {
+    const env = world({ shortBuffer: true });
+    const seen = probeRelease(env);
+    await bankedOn(env);
+    await tick(3);
+    expect(depthOf(env)).toBe(120);
+    await leave(env);
+    expect(seen.atCall).toEqual([480]);
+    // The next episode: the bank on again, its depth never lowered.
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+    feed(env, { need: 600, timeToStretch: 1500, stretchBegun: false });
+    await flush();
+    const unanswered = env.server.calls.filter((call) => !call.end && !call.aborted);
+    for (const call of unanswered) await answerPlaylist(call);
+    loadFirstTen(env);
+    env.state.ranges = [[0, 40]];
+    for (let seq = 10; seq <= 25; seq += 1) hold(env, seq, '480p');
+    feed(env, { ...NEAR, timeToStretch: 900 });
+    chooseCurve.mockReturnValue(NEEDED);
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    await flush();
+    await tick(2);
+    expect(env.handlers.onCurve.mock.lastCall[0].bankState).toBe('on');
+    await tick(3);
+    await untilOffDecided(env);
+    // The first episode's raise is over 30 s old by now, and its fallback would release anyway: the wall clock goes
+    // back so that the raise is 20 s old, and only a depth never lowered can let the bank go.
+    vi.setSystemTime(Date.now() - 43_000);
+    env.store().dropAfter(110); // the held run ends 70 s past hls.js's buffered end (40 s)
+
+    ask(env, 25);
+    await flush();
+
+    expect(seen.atCall).toEqual([480, 480]);
+  });
+
+  it('releases at once when the held run ends near the buffer and hls.js is not full', async () => {
+    const env = world({ shortBuffer: true });
+    const seen = probeRelease(env);
+    await bankedOn(env, { heldTo: 100 });
+    await tick(3);
+    await untilOffDecided(env);
+    env.store().dropAfter(110); // the held run ends 70 s past hls.js's buffered end (40 s)
+
+    ask(env, 25);
+    await flush();
+
+    expect(seen.atCall).toEqual([480]);
   });
 });
