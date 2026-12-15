@@ -673,15 +673,16 @@ export function startHlsJs({
   };
 
   // Ends a re-bank: the floor comes off. Two ways, by whether the link is to blame (dip-plan.md, Phase 3).
-  // `undoRebank` is for a cause, and starts the ten minutes of cool-down, but only when a re-bank is under way: a
-  // cause with none running has nothing to cool down from (trouble and stalls are spaced by the quiet time on
-  // `lastTroubleAt`). `clearRebank` is the same clean-up with no cool-down. Every caller:
-  //   cause (`undoRebank`): the bank under REBANK_UNDO_BELOW_S (rebankStep); a lost or failed fragment (the
-  //     fragment-trouble branch of the error handler); the curve's cap under the re-bank's level
-  //     (setCurveCeiling); a stall (onWaiting); the floor tier letting go (reevaluateHold's `lost`); a restart
-  //     after a fatal network error or `online` (restart).
-  //   no cause (`clearRebank`): a seek (onSeeking); a new network (currentSamples); the film bank turning on
-  //     (undoIfRebanking); destroy.
+  // `undoRebank` is for a fault, and starts the ten minutes of cool-down, but only when a re-bank is under way: a
+  // fault with none running has nothing to cool down from (trouble and stalls are spaced by the quiet time on
+  // `lastTroubleAt`). `clearRebank` is the same clean-up with no cool-down. Every caller names its `cause` for the
+  // hold's trace (`onHold`): the word the event carries when it ends a re-bank.
+  //   fault (`undoRebank`): `bank-low`, the bank under REBANK_UNDO_BELOW_S (rebankStep); `trouble`, a lost or failed
+  //     fragment (the fragment-trouble branch of the error handler); `curve-cap`, the curve's cap under the re-bank's
+  //     level (setCurveCeiling); `stall` (onWaiting); `tier-lost`, the floor tier letting go (reevaluateHold's `lost`);
+  //     `restart`, after a fatal network error or `online` (restart).
+  //   no fault (`clearRebank`): `seek` (onSeeking); `network`, a new network (currentSamples); `bank-on`, the film
+  //     bank turning on (undoIfRebanking); `destroy`.
   const clearRebank = (cause) => {
     // Only a re-bank under way is counted: most callers run whether or not there is one.
     if (rebankFloor > 0) {
