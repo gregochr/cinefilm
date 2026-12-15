@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { mergeStretches } from './bufferCurve.js';
 import { matchFix } from './trackMatch.js';
 import { LAPSE_MS, createLookaheadInput as createStretchLookahead } from './lookaheadInput.js';
 
@@ -438,6 +439,16 @@ describe('stretches', () => {
     const li = matched(near, 900);
     expect(li.stretches(sec(150))[0]).toEqual(entry(0, 50, 600, 100, true));
     expect(li.stretches(sec(250)).map((s) => s.need)).toEqual([900]);
+  });
+
+  it('lists a stretch as its capped crossing, and a begun one keeps its whole need', () => {
+    // A past train stood still for 2,640 s here; a moving one crosses it in 240 s. 500 s in, with 2,140 s of the
+    // track's span left: the whole 240 s crossing is ahead and the whole need is held.
+    const capped = [track([{ from: 1000, to: 3640, need: 360, durationS: 240 }])];
+    const li = matched(capped, 1500);
+    expect(li.stretches(T0)).toEqual([entry(0, 240, 360, 240, true)]);
+    expect(mergeStretches(li.stretches(T0))).toEqual([{ start: 0, end: 240, need: 360 }]);
+    expect(matched(capped, 500).stretches(T0)).toEqual([entry(500, 740, 360, 240)]);
   });
 
   describe('at the edges', () => {

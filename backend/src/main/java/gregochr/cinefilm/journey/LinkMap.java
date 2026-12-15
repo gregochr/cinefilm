@@ -17,7 +17,10 @@ public record LinkMap(List<Track> tracks) {
     public record Point(double latitude, double longitude, Double courseDeg, long t) {
     }
 
-    /** A bad stretch of the line, in a track's own seconds, and {@code need}: seconds of film to hold ahead for it. */
-    public record Stretch(long from, long to, double need) {
+    /**
+     * A bad stretch of the line, in a track's own seconds, and {@code need}: seconds of film to hold ahead for it.
+     * {@code durationS} is the crossing duration {@code need} is made from: how long a moving train takes to cross.
+     */
+    public record Stretch(long from, long to, double need, double durationS) {
     }
 }

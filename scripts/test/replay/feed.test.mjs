@@ -23,7 +23,7 @@ const POINT = { latitude: 0.5, longitude: -30.5, courseDeg: 90, t: 0 };
 const MAP = {
   tracks: [{
     points: [POINT, { latitude: 0.5, longitude: -30, courseDeg: null, t: 600 }],
-    stretches: [{ from: 100, to: 200, need: 120 }],
+    stretches: [{ from: 100, to: 200, need: 120, durationS: 48 }],
   }],
 };
 
@@ -446,6 +446,7 @@ describe('the map\'s shape against the server\'s records', () => {
     const stretch = components('Stretch');
     assert.deepEqual(stretch, [
       { type: 'long', name: 'from' }, { type: 'long', name: 'to' }, { type: 'double', name: 'need' },
+      { type: 'double', name: 'durationS' },
     ]);
     // What the stand-in answers has exactly these names, a number for each primitive and a number or null for a Double.
     const kindOf = (type) => (type === 'Double' ? 'number or null' : 'number');

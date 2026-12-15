@@ -116,7 +116,8 @@ at 240p's (`outside-bank-plan.md`).
    through the whole extent, its length at the slowest moving speed (5 m/s or more) any track was recorded at
    inside it; with no moving sample inside it, the stretch is left out of the map until a journey crosses it. **Need:** F =
    duration × 1.25 + 60 s of film ahead, held by the player's bank (`outside-bank-plan.md`), not the browser's
-   buffers.
+   buffers. The map carries that duration as `durationS`, and the window a stretch is dead for is the track span
+   capped at it (`stretch-crossing-plan.md`): a past train that stood still inside does not lengthen it.
 7. **The rule** (replaced by `outside-bank-plan.md`, except its lapse rule below, which that plan uses). When a
    stretch is within 20 minutes of travel (decision 4's time):
    Rungs above 480p are never candidates while the rule holds; their fragments still in the buffer count with

@@ -18,10 +18,12 @@ function readPoint(raw) {
 
 function readStretch(raw) {
   if (raw === null || typeof raw !== 'object') return null;
-  const { from, to, need } = raw;
+  const { from, to, need, durationS } = raw;
   if (!finite(from) || !finite(to) || !finite(need)) return null;
   if (from < 0 || to < from || need <= 0) return null;
-  return { from, to, need };
+  // The crossing a moving train takes: optional (an older server sends none), and a bad one is left out, never
+  // the stretch.
+  return finite(durationS) && durationS > 0 ? { from, to, need, durationS } : { from, to, need };
 }
 
 const readAll = (list, read) =>

@@ -64,7 +64,7 @@ class LinkMapServiceTest {
         LinkMap map = service.linkMap(null);
 
         // 20 s between the bad point's neighbours: 20 x 1.25 + 60.
-        assertThat(map.tracks().get(0).stretches()).containsExactly(new LinkMap.Stretch(10, 10, 85));
+        assertThat(map.tracks().get(0).stretches()).containsExactly(new LinkMap.Stretch(10, 10, 85, 20));
         assertThat(map.tracks().get(0).points()).containsExactly(new LinkMap.Point(0.5, -20.0, 90.0, 0),
             new LinkMap.Point(0.505, -20.0, 90.0, 10), new LinkMap.Point(0.51, -20.0, 90.0, 20));
         assertThat(map.tracks().get(1).stretches()).isEmpty();

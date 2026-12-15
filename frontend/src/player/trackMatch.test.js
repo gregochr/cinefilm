@@ -294,6 +294,92 @@ describe('stretches ahead', () => {
     expect(rev.map((a) => a.duration)).toEqual([20, 10]);
   });
 
+  describe('a stretch lasts its crossing', () => {
+    // The track is 100 s long at 10 m/s; one stretch at 10..90 s along, which a moving train crosses in 30 s.
+    const capped = (durationS) => straight([{ from: 10, to: 90, need: 500, durationS }]);
+    const ahead = (track, northM, courseDeg = 0) =>
+      stretchesAhead([track], match([track], fixAt(northM, { courseDeg })).match).map(rounded);
+
+    it('caps the window of a stretch not yet begun, forward and reversed', () => {
+      // 5 s along: 5 s to the start, then the 30 s crossing, not the 85 s to the track's end of it.
+      expect(ahead(capped(30), 50)[0]).toMatchObject({
+        duration: 30,
+        secondsTo: 5,
+        secondsToEnd: 35,
+        begun: false,
+      });
+      // 95 s along going down: the entry is 90 s along, 5 s away.
+      expect(ahead(capped(30), 950, 180)[0]).toMatchObject({
+        duration: 30,
+        secondsTo: 5,
+        secondsToEnd: 35,
+        begun: false,
+      });
+    });
+
+    it('caps a begun stretch at the crossing from now, forward and reversed', () => {
+      // 40 s along, inside the span with 50 s of it left: 30 s of crossing, not 50 and not 30 - 30 = 0.
+      expect(ahead(capped(30), 400)[0]).toMatchObject({
+        duration: 30,
+        secondsTo: 0,
+        secondsToEnd: 30,
+        begun: true,
+      });
+      expect(ahead(capped(30), 600, 180)[0]).toMatchObject({
+        duration: 30,
+        secondsTo: 0,
+        secondsToEnd: 30,
+        begun: true,
+      });
+    });
+
+    it('leaves the window alone when durationS is no shorter than the span', () => {
+      for (const durationS of [80, 500]) {
+        expect(ahead(capped(durationS), 50)[0]).toMatchObject({
+          duration: 80,
+          secondsToEnd: 85,
+        });
+        expect(ahead(capped(durationS), 400)[0]).toMatchObject({
+          duration: 80,
+          secondsToEnd: 50,
+        });
+        expect(ahead(capped(durationS), 950, 180)[0]).toMatchObject({
+          duration: 80,
+          secondsToEnd: 85,
+        });
+      }
+    });
+
+    it('leaves the window alone when the stretch has no durationS', () => {
+      expect(ahead(capped(undefined), 50)[0]).toMatchObject({ duration: 80, secondsToEnd: 85 });
+      expect(ahead(capped(undefined), 400)[0]).toMatchObject({ duration: 80, secondsToEnd: 50 });
+    });
+
+    // A past train stood still for most of a 2,639 s stretch; a moving one crosses it in 240 s.
+    const standstill = {
+      points: Array.from({ length: 55 }, (_, i) => point(i * 500, i * 50)),
+      stretches: [{ from: 0, to: 2639, need: 360, durationS: 240 }],
+    };
+
+    it('keeps the whole crossing ahead of a train 2,000 s into a standstill at the entry', () => {
+      expect(ahead(standstill, 20000)[0]).toMatchObject({
+        duration: 240,
+        secondsTo: 0,
+        secondsToEnd: 240,
+        begun: true,
+      });
+    });
+
+    it('keeps the whole crossing ahead of a reversed train at the end of the standstill', () => {
+      expect(ahead(standstill, 26000, 180)[0]).toMatchObject({
+        duration: 240,
+        secondsTo: 0,
+        secondsToEnd: 240,
+        begun: true,
+      });
+    });
+  });
+
   it('drops a stretch a reversed train has passed', () => {
     const track = straight(stretches);
     const m = match([track], fixAt(50, { courseDeg: 180 })).match; // 5 s along

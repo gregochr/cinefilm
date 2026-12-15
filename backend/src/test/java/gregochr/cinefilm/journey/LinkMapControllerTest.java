@@ -34,7 +34,7 @@ class LinkMapControllerTest {
     private static LinkMap map() {
         return new LinkMap(List.of(new LinkMap.Track(
             List.of(new LinkMap.Point(0.5, -20.0, 90.0, 0), new LinkMap.Point(0.51, -20.0, null, 30)),
-            List.of(new LinkMap.Stretch(10, 20, 72.5)))));
+            List.of(new LinkMap.Stretch(10, 20, 72.5, 10)))));
     }
 
     @Test
@@ -48,7 +48,7 @@ class LinkMapControllerTest {
             .andExpect(content().json("""
                 {"tracks":[{"points":[{"latitude":0.5,"longitude":-20.0,"courseDeg":90.0,"t":0},
                                       {"latitude":0.51,"longitude":-20.0,"courseDeg":null,"t":30}],
-                            "stretches":[{"from":10,"to":20,"need":72.5}]}]}
+                            "stretches":[{"from":10,"to":20,"need":72.5,"durationS":10.0}]}]}
                 """, true));
 
         verify(linkMaps).linkMap(null);

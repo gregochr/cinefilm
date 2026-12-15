@@ -121,7 +121,10 @@ export function matchFix(tracks, fix, last = null) {
  * Every stretch not yet passed on the tracks the match lies on, as
  * `{ track, stretch, need, duration, secondsTo, secondsToEnd, begun }`. Times are what the track itself took:
  * from the place to the stretch's start (0 when begun) and to its end, counting down the track for a train
- * going against it. `duration` is the stretch's own track time, `to - from`, the same in either direction. Sorted by `secondsTo`, then the larger need first.
+ * going against it. `duration` is the stretch's crossing: its track time `to - from`, capped at the stretch's
+ * `durationS` (how long a moving train takes to cross it) when the server sent one, the same in either direction;
+ * a past train that stood still inside the stretch does not make it last longer. `secondsToEnd` is capped the same
+ * way. Sorted by `secondsTo`, then the larger need first.
  *
  * @param {Track[]} tracks
  * @param {Match|null} match
@@ -134,13 +137,18 @@ export function stretchesAhead(tracks, match) {
       const toStart = place.reversed ? place.along - s.to : s.from - place.along;
       const toEnd = place.reversed ? place.along - s.from : s.to - place.along;
       if (toEnd < 0) return;
+      const span = s.to - s.from;
+      const cross = s.durationS ? Math.min(span, s.durationS) : span;
       out.push({
         track: place.track,
         stretch,
         need: s.need,
-        duration: s.to - s.from,
+        duration: cross,
         secondsTo: Math.max(0, toStart),
-        secondsToEnd: toEnd,
+        // The end is the crossing after the start, never `cross` less the track time already passed: a begun
+        // stretch is never shortened by it. A past train that stood still at the entry leaves `along` deep inside
+        // the span with the whole bad crossing still ahead.
+        secondsToEnd: Math.min(toEnd, Math.max(0, toStart) + cross),
         begun: toStart <= 0,
       });
     });

@@ -79,7 +79,7 @@ class LinkMapApiTest extends ApiTestBase {
                   {"points":[{"latitude":0.5,"longitude":-20.0,"courseDeg":null,"t":0},
                              {"latitude":0.505,"longitude":-20.0,"courseDeg":null,"t":30},
                              {"latitude":0.51,"longitude":-20.0,"courseDeg":null,"t":60}],
-                   "stretches":[{"from":30,"to":30,"need":135.0}]}]}
+                   "stretches":[{"from":30,"to":30,"need":135.0,"durationS":60.0}]}]}
                 """, true));
     }
 
@@ -142,6 +142,7 @@ class LinkMapApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.tracks.length()").value(4))
             .andExpect(jsonPath("$.tracks[0].stretches.length()").value(1))
             .andExpect(jsonPath("$.tracks[0].stretches[0].need").value(135.0))
+            .andExpect(jsonPath("$.tracks[0].stretches[0].durationS").value(60.0))
             .andExpect(jsonPath("$.tracks[1].stretches.length()").value(0))
             .andExpect(jsonPath("$.tracks[3].stretches[0].need").value(135.0));
         assertThat(trackPoints.pointsOfAll(List.of(watchedJourney, unwatched)))
