@@ -134,4 +134,71 @@ class PartMinutesTest {
 
         assertThat(plain(old).verdict(old)).isEqualTo(PointState.UNKNOWN);
     }
+
+    private static PartMinutes withPrevious(List<Long> before, List<Long> now) {
+        return part(false, 3_000_000L, RUNTIME, List.of(before, now));
+    }
+
+    @Test
+    void aNoFragmentMinuteWithTheFilmAheadHeldIsUnknown() {
+        List<Long> before = row(2, 900, 60_000, 0, 482);
+        List<Long> held = row(3, 0, 60_000, 0, 480);
+
+        assertThat(withPrevious(before, held).verdict(held)).isEqualTo(PointState.UNKNOWN);
+    }
+
+    @Test
+    void aFallOfTwentyNineSecondsIsUnknownAndThirtyIsTodaysRule() {
+        List<Long> before = row(2, 900, 60_000, 0, 500);
+        List<Long> twentyNine = row(3, 0, 60_000, 0, 471);
+        List<Long> thirty = row(3, 0, 60_000, 0, 470);
+
+        assertThat(withPrevious(before, twentyNine).verdict(twentyNine)).isEqualTo(PointState.UNKNOWN);
+        assertThat(withPrevious(before, thirty).verdict(thirty)).isEqualTo(PointState.BAD);
+    }
+
+    @Test
+    void aDrainedBankIsBadWellBeforeTheEndAndUnknownAtTheEnd() {
+        List<Long> before = row(2, 900, 60_000, 0, 461);
+        List<Long> drained = row(3, 0, 60_000, 0, 401);
+
+        assertThat(withPrevious(before, drained).verdict(drained)).isEqualTo(PointState.BAD);
+        assertThat(part(false, RUNTIME, RUNTIME, List.of(before, drained)).verdict(drained))
+            .isEqualTo(PointState.UNKNOWN);
+    }
+
+    @Test
+    void aFilmAheadThatGrewIsUnknown() {
+        List<Long> before = row(2, 900, 60_000, 0, 100);
+        List<Long> grew = row(3, 0, 60_000, 0, 200);
+
+        assertThat(withPrevious(before, grew).verdict(grew)).isEqualTo(PointState.UNKNOWN);
+    }
+
+    @Test
+    void onlyTheMinuteBeforeCountsAsThePreviousRow() {
+        List<Long> twoBack = row(1, 900, 60_000, 0, 480);
+        List<Long> now = row(3, 0, 60_000, 0, 480);
+
+        assertThat(part(false, 3_000_000L, RUNTIME, List.of(twoBack, now)).verdict(now)).isEqualTo(PointState.BAD);
+    }
+
+    @Test
+    void aMissingPreviousRowOrAnOldOneOrAFirstMinuteKeepsTodaysRule() {
+        List<Long> now = row(3, 0, 60_000, 0, 480);
+        List<Long> oldBefore = List.of(2L, 900L, 3L, 60_000L, 0L);
+        List<Long> first = row(0, 0, 60_000, 0, 480);
+
+        assertThat(plain(now).verdict(now)).isEqualTo(PointState.BAD);
+        assertThat(withPrevious(oldBefore, now).verdict(now)).isEqualTo(PointState.BAD);
+        assertThat(plain(first).verdict(first)).isEqualTo(PointState.BAD);
+    }
+
+    @Test
+    void anOldRowAfterAFullOneStillHasNoVerdictFromTheFallRule() {
+        List<Long> before = row(2, 900, 60_000, 0, 480);
+        List<Long> old = List.of(3L, 0L, 3L, 60_000L, 0L);
+
+        assertThat(withPrevious(before, old).verdict(old)).isEqualTo(PointState.UNKNOWN);
+    }
 }
