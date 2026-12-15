@@ -355,13 +355,14 @@ describe('stretches ahead', () => {
       expect(ahead(capped(undefined), 400)[0]).toMatchObject({ duration: 80, secondsToEnd: 50 });
     });
 
-    // A past train stood still for most of a 2,639 s stretch; a moving one crosses it in 240 s.
+    // A 2,639 s stretch whose crossing is 240 s (a past train stood still in it). Only the track times matter here:
+    // the fixture moves evenly, and the fixes sit at 2,000 s along (forward) and 639 s along (reversed).
     const standstill = {
       points: Array.from({ length: 55 }, (_, i) => point(i * 500, i * 50)),
       stretches: [{ from: 0, to: 2639, need: 360, durationS: 240 }],
     };
 
-    it('keeps the whole crossing ahead of a train 2,000 s into a standstill at the entry', () => {
+    it('keeps the whole crossing ahead of a forward train 2,000 s along a long stretch', () => {
       expect(ahead(standstill, 20000)[0]).toMatchObject({
         duration: 240,
         secondsTo: 0,
@@ -370,8 +371,8 @@ describe('stretches ahead', () => {
       });
     });
 
-    it('keeps the whole crossing ahead of a reversed train at the end of the standstill', () => {
-      expect(ahead(standstill, 26000, 180)[0]).toMatchObject({
+    it('keeps the whole crossing ahead of a reversed train 639 s along a long stretch', () => {
+      expect(ahead(standstill, 6390, 180)[0]).toMatchObject({
         duration: 240,
         secondsTo: 0,
         secondsToEnd: 240,

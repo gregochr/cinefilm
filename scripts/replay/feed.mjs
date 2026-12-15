@@ -160,12 +160,21 @@ export function fixNow(fixes, recordMs) {
 
 const count = (list, pick) => (Array.isArray(list) ? list.reduce((sum, item) => sum + pick(item), 0) : 0);
 const pointsOf = (track) => (Array.isArray(track?.points) ? track.points.length : 0);
+const STRETCH_KEYS = ['from', 'to', 'need', 'durationS'];
+// Stretches carrying a durationS key (the reader keeps a stretch whose durationS is bad, and leaves the field out) and
+// stretches with a key the reader does not know (a misnamed durationS): both would replay as an uncapped map.
+const durationsOf = (track) =>
+  Array.isArray(track?.stretches) ? track.stretches.filter((s) => s !== null && typeof s === 'object' && 'durationS' in s).length : 0;
+const strangeOf = (track) =>
+  Array.isArray(track?.stretches)
+    ? track.stretches.filter((s) => s !== null && typeof s === 'object' && Object.keys(s).some((k) => !STRETCH_KEYS.includes(k))).length
+    : 0;
 const stretchesOf = (track) => (Array.isArray(track?.stretches) ? track.stretches.length : 0);
 
 /**
  * A link-map answer (`{ tracks: [{ points, stretches }] }`) that the player reads whole, as `{ answer, tracks, points,
  * stretches }` (the answer as it is, and its counts). Throws when it is not an answer with a list of tracks, or when the player's reader (`readLinkMap`) would drop a
- * track, a point or a stretch of it: a map that loses something in being read is not the shape it reads.
+ * track, a point, a stretch or a stretch's `durationS` (or a stretch has a key it does not know): a map that loses something in being read is not the shape it reads.
  */
 export function parseMap(value) {
   if (!Array.isArray(value?.tracks)) throw new Error('the map is not an answer with a list of tracks');
@@ -173,7 +182,13 @@ export function parseMap(value) {
   const rawTracks = value.tracks;
   const points = count(rawTracks, pointsOf);
   const stretches = count(rawTracks, stretchesOf);
-  if (read.length !== rawTracks.length || count(read, pointsOf) !== points || count(read, stretchesOf) !== stretches) {
+  if (
+    read.length !== rawTracks.length ||
+    count(read, pointsOf) !== points ||
+    count(read, stretchesOf) !== stretches ||
+    count(read, durationsOf) !== count(rawTracks, durationsOf) ||
+    count(rawTracks, strangeOf) !== 0
+  ) {
     throw new Error('the map is not in the shape the player reads: something in it would be dropped');
   }
   return { answer: value, tracks: read.length, points, stretches };
