@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FakeHls } from '../test/fakeHls.js';
 import { CURVE_EVERY_MS, startHlsJs } from './hlsjsEngine.js';
 import { createGearMemory } from './gearMemory.js';
@@ -931,6 +931,7 @@ describe("hls.js's loader wrapper", () => {
   it('closes an open request when destroyed, destroys the inner loader once, and starts the idle clock from then', async () => {
     const env = world({ heldUpgrade: true });
     const destroyInner = vi.spyOn(InnerLoader.prototype, 'destroy');
+    onTestFinished(() => destroyInner.mockRestore());
     const T = await ready(env);
     await advanceTo(T + seconds(60));
     const loader = playlistLoader(env);
@@ -943,10 +944,8 @@ describe("hls.js's loader wrapper", () => {
     await advanceTo(destroyedAt + seconds(129.5));
     expect(env.server.calls).toHaveLength(calls);
     await advanceTo(destroyedAt + seconds(131));
-    const innerDestroys = destroyInner.mock.calls.length;
-    destroyInner.mockRestore();
 
-    expect(innerDestroys).toBe(1);
+    expect(destroyInner).toHaveBeenCalledTimes(1);
     expect(env.server.calls).toHaveLength(calls + 1);
     expect(env.server.calls[calls].at - destroyedAt).toBeGreaterThanOrEqual(130_000);
   });
