@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FakeHls } from '../test/fakeHls.js';
 import { CURVE_EVERY_MS, startHlsJs } from './hlsjsEngine.js';
+import { createGearMemory } from './gearMemory.js';
 import { BANK_LIMIT_BYTES } from './segmentBank.js';
 
 // The held-film upgrade (held-upgrade-plan.md, U2a-1) driven through the engine with the real front, store and
@@ -172,7 +173,7 @@ const feed = (env, input) =>
         ],
   );
 
-function world({ heldUpgrade } = {}) {
+function world({ heldUpgrade, globalFetch = false, gearMemory, without = [] } = {}) {
   const video = document.createElement('video');
   const state = { time: 0, ranges: [] };
   Object.defineProperty(video, 'currentTime', { get: () => state.time });
@@ -199,7 +200,9 @@ function world({ heldUpgrade } = {}) {
       'onCurve',
       'onHeldUpgradeStarted',
       'onHeldUpgraded',
-    ].map((n) => [n, vi.fn()]),
+    ]
+      .filter((n) => !without.includes(n))
+      .map((n) => [n, vi.fn()]),
   );
   const server = makeServer();
   const engine = startHlsJs({
@@ -209,9 +212,10 @@ function world({ heldUpgrade } = {}) {
     auto: true,
     startSeconds: 0,
     handlers,
-    fetch: server.fetch,
+    ...(globalFetch ? {} : { fetch: server.fetch }),
     clock: () => Date.now(),
     ...(heldUpgrade === undefined ? {} : { heldUpgrade }),
+    ...(gearMemory === undefined ? {} : { gearMemory }),
   });
   engines.push(engine);
   const hls = FakeHls.last;
@@ -300,6 +304,7 @@ async function ready(
     fetchTen = true,
     size = 10_000_000,
     bufferedEnd = 30,
+    bodyMs = 2500,
   } = {},
 ) {
   chooseCurve.mockReturnValue(NOT_NEEDED);
@@ -318,7 +323,7 @@ async function ready(
   await flush();
   if (fetchTen) {
     expect(env.server.calls.at(-1).url).toBe(segUrl('480p', 10));
-    await answerSegment(env.server.calls.at(-1), size, 2500);
+    await answerSegment(env.server.calls.at(-1), size, bodyMs);
   }
   return Date.now();
 }
@@ -495,6 +500,23 @@ describe('a pass does not start', () => {
     ],
     ['when the last ordinary fetch was too slow for the opening gate', { size: 1000 }],
     ['when no ordinary fetch has measured the link yet', { fetchTen: false }],
+    [
+      'when the best rung has no playlist held any more',
+      {},
+      (env) => {
+        const real = env.store().getPlaylist;
+        vi.spyOn(env.store(), 'getPlaylist').mockImplementation((id) =>
+          id === '480p' ? null : real(id),
+        );
+      },
+    ],
+    [
+      'when hls.js no longer lists the best rung',
+      {},
+      (env) => {
+        env.hls.levels = env.hls.levels.filter((level) => level.height !== 480);
+      },
+    ],
     ['when everything held is at the best rung already', { rungAt: () => '480p' }],
     [
       'when the film below the best rung is inside the guard from the buffered end',
@@ -879,6 +901,190 @@ describe("the idle clock reads hls.js's own requests", () => {
       expect(started).not.toBeNull();
     },
   );
+});
+
+describe("hls.js's loader wrapper", () => {
+  const playlistLoader = (env) => new env.hls.config.pLoader(env.hls.config);
+  const load = (loader, callbacks) =>
+    loader.load({ type: 'level', level: 3, url: playlistUrl('720p') }, {}, callbacks);
+
+  it('passes on an end for which hls.js gave no callback, without failing', async () => {
+    const env = world({ heldUpgrade: true });
+    await ready(env);
+    const loader = playlistLoader(env);
+    load(loader, { onSuccess: vi.fn() });
+    const { callbacks } = InnerLoader.last;
+
+    expect(() => callbacks.onTimeout({}, {}, null)).not.toThrow();
+    expect(() => callbacks.onAbort({}, {}, null)).not.toThrow();
+  });
+
+  it('aborts and destroys a loader that never loaded, without failing', async () => {
+    const env = world({ heldUpgrade: true });
+    await ready(env);
+    const loader = playlistLoader(env);
+
+    expect(() => loader.abort()).not.toThrow();
+    expect(() => loader.destroy()).not.toThrow();
+  });
+
+  it('closes an open request when destroyed, destroys the inner loader once, and starts the idle clock from then', async () => {
+    const env = world({ heldUpgrade: true });
+    const destroyInner = vi.spyOn(InnerLoader.prototype, 'destroy');
+    onTestFinished(() => destroyInner.mockRestore());
+    const T = await ready(env);
+    await advanceTo(T + seconds(60));
+    const loader = playlistLoader(env);
+    load(loader, { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn(), onAbort: vi.fn() });
+    await advanceTo(T + seconds(300)); // open the whole time: no pass beside it
+    const calls = env.server.calls.length;
+
+    loader.destroy();
+    const destroyedAt = Date.now();
+    await advanceTo(destroyedAt + seconds(129.5));
+    expect(env.server.calls).toHaveLength(calls);
+    await advanceTo(destroyedAt + seconds(131));
+
+    expect(destroyInner).toHaveBeenCalledTimes(1);
+    expect(env.server.calls).toHaveLength(calls + 1);
+    expect(env.server.calls[calls].at - destroyedAt).toBeGreaterThanOrEqual(130_000);
+  });
+});
+
+describe('the engine fetches for the front', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('through the global fetch when no fetch is given', async () => {
+    const env = world({ heldUpgrade: true, globalFetch: true });
+    vi.stubGlobal('fetch', env.server.fetch);
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+
+    feed(env, { need: 600, timeToStretch: 1500, stretchBegun: false });
+    await flush();
+
+    expect(env.server.calls.length).toBeGreaterThan(0);
+    expect(env.server.calls[0].url).toMatch(/\/index\.m3u8$/);
+  });
+
+  it('hands every attempt to the link supply when the option is off', async () => {
+    const gearMemory = createGearMemory({ now: () => Date.now(), generation: () => 0 });
+    const record = vi.spyOn(gearMemory.supply, 'record');
+    const env = world({ heldUpgrade: false, gearMemory });
+
+    await ready(env); // the front's fetch of segment 10
+
+    expect(record.mock.calls.map(([attempt]) => attempt.bytes)).toContain(10_000_000);
+  });
+});
+
+describe('the handlers of a pass are optional', () => {
+  it('lands the swaps and starts the pass with neither handler given', async () => {
+    const env = world({ heldUpgrade: true, without: ['onHeldUpgraded', 'onHeldUpgradeStarted'] });
+    const T = await ready(env);
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    await answerSegment(env.server.calls[calls], 777);
+    for (const [i, seq] of [40, 41, 42, 43].entries()) {
+      await answerSegment(env.server.calls[calls + 1 + i], 1000 + seq, 200);
+    }
+
+    expect([40, 41, 42, 43].map((seq) => env.store().rungOf(seq))).toEqual(Array(4).fill('480p'));
+  });
+
+  it('does not announce a pass the front refused', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env);
+    const startUpgrade = vi.spyOn(env.front(), 'startUpgrade').mockReturnValue(false);
+
+    await advanceTo(T + seconds(131));
+
+    expect(startUpgrade).toHaveBeenCalledTimes(1);
+    expect(env.handlers.onHeldUpgradeStarted).not.toHaveBeenCalled();
+  });
+});
+
+describe("the pass's film", () => {
+  it('ends before a segment whose end-cut rung hls.js does not list, though a playlist is held for it', async () => {
+    const env = world({ heldUpgrade: true });
+    const rungAt = (seq) => {
+      if (seq === 39 || (seq > 50 && seq < 53)) return 'other';
+      return seq >= 40 && seq <= 50 ? '240p' : '480p';
+    };
+    const T = await ready(env, { rungAt, boundary: false });
+    const real = env.store().getPlaylist;
+    vi.spyOn(env.store(), 'getPlaylist').mockImplementation((id) =>
+      id === 'other' ? real('480p') : real(id),
+    );
+    const calls = env.server.calls.length;
+
+    await advanceTo(T + seconds(131));
+    for (let i = 0; i < 11; i += 1) await answerSegment(env.server.calls[calls + i], 1000, 200);
+
+    expect(env.server.calls.slice(calls).map((c) => c.url)).toEqual([
+      segUrl('480p', 39),
+      ...Array.from({ length: 10 }, (_, i) => segUrl('480p', 40 + i)),
+    ]);
+    expect(env.store().rungOf(49)).toBe('480p');
+    expect(env.store().rungOf(50)).toBe('240p');
+  });
+
+  it('opens the next pass with the restart cost the last pass measured, not the first guess', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env, { rungAt: (seq) => (seq >= 36 && seq <= 90 ? '360p' : '480p') });
+    const startUpgrade = vi.spyOn(env.front(), 'startUpgrade');
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    // The first pass's first fetch waits 6 s for its first byte (a restart: the guess is 5 s), then the viewer stalls.
+    await vi.advanceTimersByTimeAsync(6000);
+    env.server.calls[calls].respond(new Uint8Array(1000).fill(5));
+    await vi.advanceTimersByTimeAsync(200);
+    env.server.calls[calls].end();
+    await flush();
+    env.video.dispatchEvent(new Event('waiting'));
+    env.video.dispatchEvent(new Event('playing'));
+    expect(startUpgrade).toHaveBeenCalledTimes(1);
+
+    await advanceTo(Date.now() + seconds(131));
+
+    expect(startUpgrade).toHaveBeenCalledTimes(2);
+    // The lead is 1 s longer than with the guess: segment 40 (160 s) is inside it, so the film starts at 41.
+    const firstSwapped = (call) => call[0].segments.find((entry) => entry.upgrade).seq;
+    expect(firstSwapped(startUpgrade.mock.calls[0])).toBe(40);
+    expect(firstSwapped(startUpgrade.mock.calls[1])).toBe(41);
+  });
+
+  const firstUrls = async (env, T, count) => {
+    const calls = env.server.calls.length;
+    await advanceTo(T + seconds(131));
+    for (let i = 0; i < count && env.server.calls[calls + i] !== undefined; i += 1) {
+      await answerSegment(env.server.calls[calls + i], 1000, 200);
+    }
+    return env.server.calls.slice(calls).map((c) => c.url);
+  };
+
+  it('starts no pass after a fetch that took no time: it says nothing of the link', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env, { bodyMs: 0 });
+    const startUpgrade = vi.spyOn(env.front(), 'startUpgrade');
+
+    await advanceTo(T + seconds(400));
+
+    expect(startUpgrade).not.toHaveBeenCalled();
+  });
+
+  it('upgrades the last segment of the held run, which has no held segment after it', async () => {
+    const env = world({ heldUpgrade: true });
+    const T = await ready(env, {
+      rungAt: (seq) => (seq >= 40 ? '360p' : '480p'),
+      answer: { ...NEEDED, frontNeed: 10 }, // the film ahead must still cover the need once the rest is dropped
+    });
+    env.store().dropAfter(180); // held to segment 44
+    env.store().putBoundary(44, '240p', new ArrayBuffer(10), { start: 0, first: 1, end: 2 }); // a copy at another rung beside it
+
+    await firstUrls(env, T, 6);
+
+    expect(env.store().rungOf(44)).toBe('480p');
+  });
 });
 
 describe('the memory test counts the cuts held aside', () => {
