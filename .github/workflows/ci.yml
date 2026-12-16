@@ -445,6 +445,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           CINEFILM_TAILNET_IPV4: 100.64.0.1
           CINEFILM_TAILNET_IPV6: fd7a:115c:a1e0::1
+          CINEFILM_INGRESS_SECRET: TestOnlyIngressSecretNotARealOne0123456789
         run: |
           set -euo pipefail
           touch deploy/.env
@@ -538,7 +539,11 @@ jobs:
             -e CINEFILM_TAILNET_IPV4=100.64.0.1 \
             -e CINEFILM_TAILNET_IPV6=fd7a:115c:a1e0::1 \
             -e CLOUDFLARE_API_TOKEN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
+            -e CINEFILM_INGRESS_SECRET=TestOnlyIngressSecretNotARealOne0123456789 \
             --entrypoint caddy cinefilm-caddy:ci validate --config /etc/caddy/Caddyfile
+          # Real requests: the image runs against a stub upstream (the tailnet site on tls internal at 127.0.0.2) and the
+          # recovery site, the funnel 403, the secret replacement and the log filters are checked by exit code.
+          bash scripts/check-caddy-proxy.sh cinefilm-caddy:ci
 
       - name: Documentation-only change — suite skipped
         if: needs.changes.outputs.docs_only == 'true'

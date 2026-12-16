@@ -32,6 +32,9 @@ services:
       - ./.env
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      # The proxy adds this secret as X-CineFilm-Trusted; a request without it is public (second-user-plan.md). Passed
+      # by name here as well as through env_file so a missing value stops compose, and the prod profile refuses < 32.
+      CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?set CINEFILM_INGRESS_SECRET in ~/cinefilm/.env (32 or more letters and numbers)}"
       CINEFILM_DB_URL: jdbc:postgresql://cinefilm-db:5432/cinefilm
       TZ: Europe/London
       # Heap pinned (not a percentage of mem_limit): the ffmpeg children live outside the heap. Intel Quick Sync.
@@ -46,7 +49,8 @@ services:
     init: true
     # 512 MB heap + one ffmpeg ladder; revisit from Admin > Transcoding if the host swaps.
     mem_limit: 2g
-    # Published on loopback only; cinefilm-proxy (below) is the way in, and `tailscale serve --https=8443` the fallback.
+    # Published on loopback only; cinefilm-proxy (below) is the way in, and its recovery site (127.0.0.1:8097, through
+    # `ssh -L`) the way in when the domain fails. Nothing else may be served or funnelled to 8090 (operations.md).
     ports:
       - "127.0.0.1:8090:8080"
     volumes:
@@ -82,7 +86,8 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # HTTPS for https://${CINEFILM_DOMAIN}, tailnet only (docs/engineering/operations.md, "Custom domain"). Caddy with the
+  # HTTPS for https://${CINEFILM_DOMAIN}, tailnet only, plus the loopback-only recovery site on 127.0.0.1:8097
+  # (docs/engineering/operations.md, "Custom domain" and "When the domain fails"). Caddy with the
   # Cloudflare DNS module (deploy/caddy/), certificates by DNS challenge, so it never needs port 80 (goldenhour's).
   # Host networking so it can bind the tailnet addresses and reach the app on 127.0.0.1:8090; the Caddyfile binds ONLY
   # those two addresses. It gets just the variables below, never the whole .env (database password, tokens).
@@ -95,6 +100,7 @@ services:
       CINEFILM_DOMAIN: ${CINEFILM_DOMAIN:-cinefilm.chrisjgregory.dev}
       CINEFILM_TAILNET_IPV4: "${CINEFILM_TAILNET_IPV4:?set CINEFILM_TAILNET_IPV4 in ~/cinefilm/.env (this host's 100.x tailnet address)}"
       CINEFILM_TAILNET_IPV6: "${CINEFILM_TAILNET_IPV6:?set CINEFILM_TAILNET_IPV6 in ~/cinefilm/.env (this host's fd7a tailnet address)}"
+      CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?set CINEFILM_INGRESS_SECRET in ~/cinefilm/.env (32 or more letters and numbers)}"
     volumes:
       # Certificates and the ACME account persist here, so a redeploy never re-issues (Let's Encrypt rate limits).
       - ${CINEFILM_DATA_DIR:-/home/gregochr/cinefilm-data}/caddy/data:/data

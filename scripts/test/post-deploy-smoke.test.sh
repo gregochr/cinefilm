@@ -12,10 +12,11 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/stub"
 cat > "$TMP/bin/curl" <<'STUB'
 #!/bin/bash
-out=""; url=""
+out=""; url=""; hdr=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) out="$2"; shift 2 ;;
+        -H) hdr="${2#@}"; shift 2 ;;
         -w|--max-time) shift 2 ;;
         -*) shift ;;
         *) url="$1"; shift ;;
@@ -24,6 +25,8 @@ done
 path="${url#http*://*/}"; slug="_${path//\//_}"
 case "$url" in https://proxy.test/*) slug="_proxy${slug}" ;; esac
 [ -f "$STUB/$slug.code" ] || { exit 7; }
+# What the request carried: the header file's contents, or nothing.
+if [ -n "$hdr" ]; then cat "$hdr" > "$STUB/$slug.header"; else rm -f "$STUB/$slug.header"; fi
 cat "$STUB/$slug.body" > "$out"
 printf '%s %s' "$(cat "$STUB/$slug.code")" "$(cat "$STUB/$slug.type")"
 STUB
@@ -68,14 +71,32 @@ out="$(run http://x)"; rc=$?
 assert_eq "no answer at all: exit 1" "1" "$rc"
 
 SHA=0123456789abcdef0123456789abcdef01234567
+SECRET=TestOnlyIngressSecretNotARealOne0123456789
 good; serve "_actuator_info" 200 application/json "{\"git\":{\"commit\":{\"id\":{\"full\":\"${SHA}\"}}}}"
-out="$(EXPECT_COMMIT=$SHA run http://x)"; rc=$?
+out="$(EXPECT_COMMIT=$SHA CINEFILM_INGRESS_SECRET=$SECRET run http://x)"; rc=$?
 assert_eq "running build matches the expected commit: exit 0" "0" "$rc"
+assert_eq "the info probe sends the proxy's secret" "X-CineFilm-Trusted: ${SECRET}" "$(cat "$TMP/stub/_actuator_info.header")"
+assert_not_contains "the secret is not printed" "$out" "$SECRET"
+assert_file_missing "no other probe sends it" "$TMP/stub/_api_home.header"
+assert_file_missing "health sends none" "$TMP/stub/_actuator_health.header"
 
 serve "_actuator_info" 200 application/json '{"git":{"commit":{"id":{"full":"ffffffffffffffffffffffffffffffffffffffff"}}}}'
-out="$(EXPECT_COMMIT=$SHA run http://x)"; rc=$?
+out="$(EXPECT_COMMIT=$SHA CINEFILM_INGRESS_SECRET=$SECRET run http://x)"; rc=$?
 assert_eq "running build is a different commit: exit 1" "1" "$rc"
 assert_contains "names the build probe" "$out" "running build"
+assert_not_contains "a failed probe does not print the secret" "$out" "$SECRET"
+
+serve "_actuator_info" 401 application/json '{"error":"Authentication required"}'
+out="$(EXPECT_COMMIT=$SHA CINEFILM_INGRESS_SECRET=$SECRET run http://x)"; rc=$?
+assert_eq "the app refuses the info probe (wrong secret): exit 1" "1" "$rc"
+
+out="$(EXPECT_COMMIT=$SHA run http://x)"; rc=$?
+assert_eq "EXPECT_COMMIT without the secret: exit 4" "4" "$rc"
+assert_contains "says the secret is required" "$out" "CINEFILM_INGRESS_SECRET is required"
+
+out="$(EXPECT_COMMIT=$SHA CINEFILM_INGRESS_SECRET='abc def' run http://x)"; rc=$?
+assert_eq "a malformed secret: exit 4" "4" "$rc"
+assert_not_contains "a malformed secret is not printed" "$out" "abc def"
 
 out="$(run http://x)"; rc=$?
 assert_eq "no EXPECT_COMMIT: the commit is not checked" "0" "$rc"

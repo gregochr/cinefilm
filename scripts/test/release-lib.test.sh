@@ -39,4 +39,15 @@ assert_eq "inconclusive never rolls back" "report-only" "$(rollback_decision 3 t
 assert_eq "misconfigured never rolls back" "report-only" "$(rollback_decision 4 true)"
 assert_eq "unknown exit never rolls back" "report-only" "$(rollback_decision 137 true)"
 
+
+# ingress_secret_is_wellformed: 32 to 200 letters and digits, nothing else.
+SEC32="abcdefghijklmnopqrstuvwxyz012345"
+for v in "$SEC32" "${SEC32}6" "$(printf 'A%.0s' $(seq 1 200))"; do
+    if ingress_secret_is_wellformed "$v"; then ok "ingress secret accepted (${#v} characters)"; else bad "ingress secret rejected (${#v} characters)"; fi
+done
+for v in "" "${SEC32:0:31}" "$(printf 'A%.0s' $(seq 1 201))" "${SEC32} " "${SEC32}"$'\n' "${SEC32:0:10}-${SEC32:11}" "${SEC32:0:10}_${SEC32:11}" \
+    "\"${SEC32}\"" "{${SEC32}}" "${SEC32:0:10} ${SEC32:11}" "${SEC32:0:10}#${SEC32:11}"; do
+    if ingress_secret_is_wellformed "$v"; then bad "ingress secret accepted: length ${#v}"; else ok "ingress secret rejected: length ${#v}"; fi
+done
+
 finish_tests

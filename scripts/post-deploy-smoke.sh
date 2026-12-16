@@ -11,11 +11,14 @@
 #   GET /                  200, HTML, the SPA shell (<div id="root">)
 #   GET /api/home          401 with a JSON body (signed out)
 #   GET <proxy>/ and /api/home   as the two lines above, over HTTPS with a verified certificate (only when SMOKE_PROXY_URL is set)
-#   GET /actuator/info     only when EXPECT_COMMIT is set: reports git.commit.id.full = <EXPECT_COMMIT> (the running build)
+#   GET /actuator/info     only when EXPECT_COMMIT is set: reports git.commit.id.full = <EXPECT_COMMIT> (the running build).
+#                          The app refuses it to any request without the proxy's secret, so the probe sends
+#                          X-CineFilm-Trusted from CINEFILM_INGRESS_SECRET (required then; never printed; handed to curl
+#                          from a private file so it is not in the process list)
 #
 # Exit codes: 0 passed, 1 the release is broken (an app probe failed), 3 inconclusive (only the proxy probes failed: the
 # app is fine, the way in is not, and rolling the image back would not fix a proxy, DNS or certificate problem),
-# 4 misconfigured (no curl, bad URL).
+# 4 misconfigured (no curl, bad URL, EXPECT_COMMIT without a well-formed CINEFILM_INGRESS_SECRET).
 # Each probe is tried up to SMOKE_ATTEMPTS times (default 3, SMOKE_RETRY_SLEEP seconds apart) so a slow first
 # response is not a failed release.
 
@@ -69,12 +72,27 @@ trap 'rm -rf "$TMP"' EXIT
 failures=0
 proxy_failures=0
 
-# probe NAME PATH EXPECTED_CODE BODY_NEEDLE [CONTENT_TYPE_NEEDLE]: returns 1 when it failed. PROBE_BASE overrides BASE_URL.
+# The secret the app wants on /actuator/info (second-user-plan.md, "Where the request came from"): only the running-build
+# probe needs it. Held in a private file, handed to curl as -H @file and never echoed, so it stays out of `ps` and the output.
+INGRESS_HEADER_FILE=""
+if [[ -n "${EXPECT_COMMIT:-}" ]]; then
+    case "${CINEFILM_INGRESS_SECRET:-}" in
+        '') echo "smoke: CINEFILM_INGRESS_SECRET is required with EXPECT_COMMIT (/actuator/info is refused without it)" >&2; exit 4 ;;
+        *[!A-Za-z0-9]*) echo "smoke: CINEFILM_INGRESS_SECRET is malformed (letters and digits only)" >&2; exit 4 ;;
+    esac
+    INGRESS_HEADER_FILE="$TMP/ingress.header"
+    (umask 077; printf 'X-CineFilm-Trusted: %s\n' "$CINEFILM_INGRESS_SECRET" > "$INGRESS_HEADER_FILE")
+fi
+
+# probe NAME PATH EXPECTED_CODE BODY_NEEDLE [CONTENT_TYPE_NEEDLE [HEADER_FILE]]: returns 1 when it failed. PROBE_BASE
+# overrides BASE_URL. HEADER_FILE is a file of request headers for curl (-H @file).
 probe() {
-    local name="$1" path="$2" want_code="$3" needle="$4" ctype_needle="${5:-}" base="${PROBE_BASE:-$BASE_URL}"
+    local name="$1" path="$2" want_code="$3" needle="$4" ctype_needle="${5:-}" header_file="${6:-}" base="${PROBE_BASE:-$BASE_URL}"
     local attempt=1 result code ctype
+    local -a header_args=()
+    [[ -n "$header_file" ]] && header_args=(-H "@${header_file}")
     while [[ "$attempt" -le "$ATTEMPTS" ]]; do
-        result="$(curl -sS --max-time 10 -o "$TMP/body" -w '%{http_code} %{content_type}' "${base}${path}" 2>/dev/null)" || result="000 "
+        result="$(curl -sS --max-time 10 -o "$TMP/body" -w '%{http_code} %{content_type}' ${header_args[@]+"${header_args[@]}"} "${base}${path}" 2>/dev/null)" || result="000 "
         code="${result%% *}"
         ctype="${result#* }"
         if [[ "$code" = "$want_code" ]] && grep -qF -- "$needle" "$TMP/body" \
@@ -94,7 +112,7 @@ probe "spa index" "/" 200 '<div id="root">' "text/html" || failures=$((failures 
 probe "auth boundary" "/api/home" 401 '"error"' "json" || failures=$((failures + 1))
 # The running build is the release: /actuator/info reports the commit the image was built from (git.properties baked from GIT_COMMIT_SHA).
 if [[ -n "${EXPECT_COMMIT:-}" ]]; then
-    probe "running build" "/actuator/info" 200 "\"full\":\"${EXPECT_COMMIT}\"" || failures=$((failures + 1))
+    probe "running build" "/actuator/info" 200 "\"full\":\"${EXPECT_COMMIT}\"" "" "$INGRESS_HEADER_FILE" || failures=$((failures + 1))
 fi
 
 # Through the Caddy proxy (tailnet only; the runner is on the tailnet). Proves DNS, the certificate and the proxy hop.

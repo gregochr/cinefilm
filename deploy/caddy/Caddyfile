@@ -1,6 +1,8 @@
-# CineFilm's way in: https://cinefilm.chrisjgregory.dev, reachable on the owner's tailnet only.
+# CineFilm's way in: https://cinefilm.chrisjgregory.dev, reachable on the owner's tailnet only, and the loopback-only
+# recovery site on 127.0.0.1:8097 (below).
 # Runs with network_mode: host (deploy/docker-compose.yml). Never listens on :80 (goldenhour owns it) and never on
-# 0.0.0.0 or the LAN: the site is bound to the two tailnet addresses and nothing else. Operations: docs/engineering/operations.md
+# 0.0.0.0 or the LAN: the site is bound to the two tailnet addresses and the recovery site to 127.0.0.1, nothing else.
+# Operations: docs/engineering/operations.md
 
 {
 	# No admin API at all (nothing to reach, nothing that could print the config).
@@ -23,14 +25,29 @@ https://{$CINEFILM_DOMAIN} {
 		resolvers 1.1.1.1 8.8.8.8
 	}
 
-	# No encode (video is already compressed) and no buffering: range requests and long responses pass straight through.
-	# The app sees X-Forwarded-Proto/-For/-Host from Caddy (Spring: server.forward-headers-strategy=native).
-	reverse_proxy 127.0.0.1:8090 {
-		flush_interval -1
+	# Funnel (Tailscale's public ingress) passes the client's own Host through (step 0.2 of second-user-plan.md), so the
+	# domain alone does not keep it out; what does is the marker every Funnel request carries. A request with it is
+	# refused here and never gets the secret.
+	@funnel header Tailscale-Funnel-Request *
+
+	handle @funnel {
+		respond "Forbidden" 403
 	}
 
-	# Access log to stderr (docker logs). Credentials never reach it: the session cookie and any Authorization header are
-	# stripped, and the Cloudflare token is read from the environment and is not part of any request.
+	handle {
+		# No encode (video is already compressed) and no buffering: range requests and long responses pass straight through.
+		# The app sees X-Forwarded-Proto/-For/-Host from Caddy (Spring: server.forward-headers-strategy=native).
+		# X-CineFilm-Trusted is the proof the request came through this proxy (the app treats a request without it as
+		# public); header_up replaces any copy the client sent.
+		reverse_proxy 127.0.0.1:8090 {
+			header_up X-CineFilm-Trusted {$CINEFILM_INGRESS_SECRET}
+			flush_interval -1
+		}
+	}
+
+	# Access log to stderr (docker logs). Credentials never reach it: the session cookie, any Authorization header and the
+	# trusted-ingress header (a client could send one; Go spells it X-Cinefilm-Trusted in a header map, so both spellings
+	# are listed) are stripped, and the Cloudflare token is read from the environment and is not part of any request.
 	log {
 		output stderr
 		format filter {
@@ -39,6 +56,61 @@ https://{$CINEFILM_DOMAIN} {
 				request>headers>Authorization delete
 				request>headers>Proxy-Authorization delete
 				request>headers>Cookie delete
+				request>headers>X-CineFilm-Trusted delete
+				request>headers>X-Cinefilm-Trusted delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+# The recovery way in, for when the domain fails (DNS down, the Cloudflare token revoked or expired): plain HTTP on the
+# loopback interface ONLY, no certificate. Nothing serves or funnels it; the owner reaches it with
+# `ssh -L <local port>:127.0.0.1:8097 dockermacmini` and a browser on http://localhost:<local port> (operations.md,
+# "When the domain fails"). It adds the secret, so it answers only a plain local browser: the Host is localhost or
+# 127.0.0.1 (any port) and no header says another proxy handled the request. Funnel always adds X-Forwarded-For,
+# X-Forwarded-Proto and Tailscale-Funnel-Request and passes a client's own Host through (step 0.2), so an HTTP Funnel
+# that names this port by mistake publishes nothing trusted. Caddy cannot match a header name by prefix, so the
+# Tailscale-* names are listed.
+http://:8097 {
+	bind 127.0.0.1
+
+	@local {
+		host localhost 127.0.0.1
+		not header X-Forwarded-For *
+		not header X-Forwarded-Proto *
+		not header X-Forwarded-Host *
+		not header Forwarded *
+		not header X-Real-Ip *
+		not header Tailscale-Funnel-Request *
+		not header Tailscale-User-Login *
+		not header Tailscale-User-Name *
+		not header Tailscale-User-Profile-Pic *
+		not header Tailscale-Headers-Info *
+		not header Tailscale-App-Capabilities *
+	}
+
+	handle @local {
+		reverse_proxy 127.0.0.1:8090 {
+			header_up X-CineFilm-Trusted {$CINEFILM_INGRESS_SECRET}
+			flush_interval -1
+		}
+	}
+
+	handle {
+		respond "Forbidden" 403
+	}
+
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers>Authorization delete
+				request>headers>Proxy-Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-CineFilm-Trusted delete
+				request>headers>X-Cinefilm-Trusted delete
 				resp_headers>Set-Cookie delete
 			}
 		}

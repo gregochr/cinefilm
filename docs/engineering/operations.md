@@ -12,12 +12,12 @@ avoids goldenhour's). Backups, backup verification and the daily health workflow
 | Image | `ghcr.io/gregochr/cinefilm:vX.Y.Z` (also `:latest`), one image: Spring Boot serves the SPA |
 | Speech map maker | In the app image at `/app/speechmap` (root-owned, read-only): a pinned standalone CPython 3.12 (python-build-standalone, SHA-256 checked; the base image's own python is newer) and a venv of hash-pinned wheels (`scripts/speechmap/requirements.lock`), the `tiny` model at a pinned Hugging Face revision (SHA-256 checked at build) and `speech_map.py`. The backend runs it as a child process (from D2b on); it needs no network at run time. A few hundred MiB larger image (CI prints the size) |
 | Proxy image | `ghcr.io/gregochr/cinefilm-caddy:vX.Y.Z` (same tag as the app): Caddy 2.11.8 + `caddy-dns/cloudflare` v0.2.4, built from `deploy/caddy/` |
-| Containers | `cinefilm-db` (postgres:17, no published port), `cinefilm` (`127.0.0.1:8090` to 8080; 8086 is used by vbgone on dockermacmini), `cinefilm-proxy` (Caddy, host network, binds only the two tailnet addresses on 443) |
+| Containers | `cinefilm-db` (postgres:17, no published port), `cinefilm` (`127.0.0.1:8090` to 8080; 8086 is used by vbgone on dockermacmini), `cinefilm-proxy` (Caddy, host network, binds only the two tailnet addresses on 443, and `127.0.0.1:8097`, the recovery site) |
 | Compose | `~/cinefilm/docker-compose.yml` (copied from `deploy/` by every deploy), project `cinefilm`, secrets in `~/cinefilm/.env` |
 | Data | `/home/gregochr/cinefilm-data/{postgres,logs,cache,artwork,caddy}` (`caddy` holds the proxy certificates; owned by uid 1001, except `postgres`, which Postgres owns); `cache` is the container's `/app/cache`, the application's default `CINEFILM_CACHE_DIR` (generated WebVTT subtitles, and resized artwork under `cache/art/`, at most 128 MiB), kept in step by `scripts/test/config-agreement.test.sh`; `artwork` is the container's `/app/artwork` (`CINEFILM_ARTWORK_DIR`, posters imported from Plex): **persistent data, not a cache, backed up with the database** (phase 9 must include it) |
 | Pre-release dumps | `/home/gregochr/cinefilm-backups/pre-release/` (10 newest kept) |
 | Media | workhorse share `Movies`, mounted read-only at `/mnt/workhorse-films`, seen in the container as `/media` |
-| Remote access | **https://cinefilm.chrisjgregory.dev** (Caddy `cinefilm-proxy`, tailnet only; "Custom domain" below). Fallback: `tailscale serve` on :8443 to `127.0.0.1:8090`, https://dockermacmini.tail0c74fa.ts.net:8443 |
+| Remote access | **https://cinefilm.chrisjgregory.dev** (Caddy `cinefilm-proxy`, tailnet only; "Custom domain" below). Fallback: `tailscale serve` on :8443 to `127.0.0.1:8090`, https://dockermacmini.tail0c74fa.ts.net:8443. Recovery way in: `ssh -L 18097:127.0.0.1:8097 dockermacmini`, then http://localhost:18097 ("When the domain fails" below) |
 | Runner | second GitHub runner `~/actions-runner-cinefilm`, label `cinefilm-prod`, service |
 | State files | `~/cinefilm/.deployed-version`, `~/cinefilm/.previous-version` (written by the deploy scripts) |
 
@@ -343,6 +343,47 @@ Tailscale off on the phone the site must **not** load (the address is not routab
 - **Boot order.** If `tailscale0` comes up after Docker, Caddy cannot bind, exits, and Docker restarts it until the
   address exists. If the proxy is not up after a reboot, check `tailscale status` first.
 - Port 80 is never bound: there is no HTTP redirect, so `http://cinefilm.chrisjgregory.dev` simply does not answer.
+
+### Trusted ingress: the secret (owner, one time, before the release that carries it)
+
+The proxy adds `X-CineFilm-Trusted: <secret>` to every request it forwards to the app (the tailnet site and the
+recovery site below, replacing any copy the client sent). The app starts checking it in the next release; until then
+it ignores the header. `CINEFILM_INGRESS_SECRET` (32 or more of `A-Z a-z 0-9`) goes in `~/cinefilm/.env`; compose hands
+it to both containers, and the proxy's entrypoint and `deploy.sh` (exit 4, before anything is pulled) refuse a missing
+or malformed one without printing it. **Before tagging the release that carries it**, on dockermacmini:
+
+```bash
+cd ~/cinefilm && touch .env && chmod 600 .env
+[ -z "$(tail -c1 .env)" ] || echo >> .env                    # the last line ends in a newline
+grep -q '^CINEFILM_INGRESS_SECRET=' .env || echo "CINEFILM_INGRESS_SECRET=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 48)" >> .env
+cut -d= -f1 .env | grep INGRESS                                # the key name only, never the value
+```
+
+**Rotating the secret:** edit the `CINEFILM_INGRESS_SECRET` line, then recreate both containers together so they carry
+the same value:
+
+```bash
+cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version)
+docker compose up -d cinefilm cinefilm-proxy
+```
+
+Never print it, paste it in a chat or commit it. Every access log deletes the header.
+
+### When the domain fails (the recovery way in)
+
+If DNS is down, the certificate cannot be renewed or the Cloudflare token was revoked or expired, the domain does not
+load. The proxy also serves a plain-HTTP **recovery site on `127.0.0.1:8097`** (loopback only, no certificate) that
+adds the secret for you. From the Mac:
+
+```bash
+ssh -L 18097:127.0.0.1:8097 dockermacmini        # leave it open, then browse http://localhost:18097
+```
+
+It answers only a plain browser: the `Host` must be `localhost` or `127.0.0.1` (any port) and the request must carry no
+`X-Forwarded-*`, `Forwarded` or `Tailscale-*` header, else 403. **Never `tailscale serve` or `tailscale funnel` port
+8097**: a TCP-mode Funnel passes a client's headers through untouched, and nothing may serve it at all. It does not
+help when Caddy itself is down (a malformed token or a failed tailnet bind stops the whole container): then read
+`docker logs cinefilm-proxy` over ssh and fix `.env`, as before.
 
 **Roll back to `tailscale serve` on 443 (and remove the proxy).** Stop the proxy first (it frees 443), then give the
 port back to `tailscale serve`:
