@@ -78,35 +78,12 @@ class DriftLineTest {
     }
 
     @Test
-    void aFlagThatUndoesTheStatedKIsCorrectedWhileTheOriginalCuesAreHeld() {
-        SubtitleSidecar row = flagged(FAST);
-        row.setTimedFps(23.976);
-        row.setDriftPlayedK(SLOW);
-
-        assertThat(DriftLine.of(row, 25.0, DriftMode.AUTO)).isEqualTo(new DriftDto("FAST", 4, true, null));
-    }
-
-    @Test
     void aCorrectedRowTheOwnerUndidIsUndoneNotCorrected() {
         SubtitleSidecar row = flagged(SLOW);
         row.setRetimedBy(SLOW);
         row.setDrift(DriftChoice.OFF);
 
         assertThat(line(row, DriftMode.AUTO)).isEqualTo(new DriftDto("SLOW", 4, false, "UNDONE"));
-    }
-
-    @Test
-    void aTargetOneRowIsNotCorrectedOnceItsRetimeIsTurnedOffOrItsRateIsUnknown() {
-        SubtitleSidecar row = flagged(FAST);
-        row.setTimedFps(23.976);
-        row.setDriftPlayedK(SLOW);
-        assertThat(DriftLine.of(row, 25.0, DriftMode.AUTO).corrected()).isTrue();
-
-        row.setRetime(RetimeChoice.OFF);
-        assertThat(DriftLine.of(row, 25.0, DriftMode.AUTO)).isNull();
-
-        row.setRetime(RetimeChoice.AUTO);
-        assertThat(DriftLine.of(row, null, DriftMode.AUTO)).isNull();
     }
 
     @Test
@@ -159,12 +136,26 @@ class DriftLineTest {
     }
 
     @Test
-    void anUndoneRowKeepsItsLineEvenWhenTheFlagNoLongerAppliesToWhatItPlays() {
+    void aFlagMeasuredOnARetimedRowHasNoLineEvenWhenTheOwnerUndidIt() {
         SubtitleSidecar row = flagged(SLOW);
-        row.setDrift(DriftChoice.OFF);
+        row.setTimedFps(23.976);
         row.setDriftPlayedK(SLOW);
+        assertThat(line(row, DriftMode.AUTO)).isNull();
 
-        assertThat(line(row, DriftMode.AUTO).reason()).isEqualTo("UNDONE");
+        row.setDrift(DriftChoice.OFF);
+        assertThat(line(row, DriftMode.AUTO)).isNull();
+        assertThat(line(row, DriftMode.REPORT)).isNull();
+    }
+
+    @Test
+    void patriotsDayFlaggedAsPlayedAtTheFrameRateStepHasNoLine() {
+        SubtitleSidecar row = flagged(SLOW);
+        row.setTimedFps(23.976);
+        row.setDriftPlayedK(SLOW);
+        row.setRetimedBy(SLOW);
+
+        assertThat(line(row, DriftMode.AUTO)).isNull();
+        assertThat(line(row, DriftMode.REPORT)).isNull();
     }
 
     @Test
@@ -181,12 +172,11 @@ class DriftLineTest {
     }
 
     @Test
-    void aFlagMeasuredAtAnotherKThanTheRowPlaysAtNowHasNoLine() {
+    void aFlagMeasuredAtOneOnARowThatNowPlaysAtAnotherKHasNoLine() {
         SubtitleSidecar row = flagged(SLOW);
-        row.setDriftPlayedK(SLOW);
+        row.setTimedFps(23.976);
 
         assertThat(line(row, DriftMode.AUTO)).isNull();
-        assertThat(DriftLine.of(row, null, DriftMode.AUTO)).isNull();
     }
 
     @Test

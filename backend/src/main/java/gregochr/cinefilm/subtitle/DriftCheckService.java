@@ -35,7 +35,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * a split edition is not measured) whose file has a current speech map. A result is kept per (cues hash of the
  * original, played k, offset, map id and size) and made again when any of them changes. The flag it sets
  * ({@code drift_k}, {@code drift_played_k}) is the measure's verdict, set or cleared with it; a download the owner
- * undid ({@link DriftChoice#OFF}) is never measured again.
+ * undid ({@link DriftChoice#OFF}) is never measured again. Only a download at its original speed (played k exactly 1)
+ * is measured: on one the stated-rate retime scaled, the flag, its played k and the result are cleared
+ * ({@code drift} is kept), and any other skip leaves the flag as it is.
  */
 @Service
 public class DriftCheckService {
@@ -106,7 +108,7 @@ public class DriftCheckService {
     private Outcome checkLocked(Long id) {
         SubtitleSidecar row = sidecars.findById(id).orElse(null);
         if (row == null || !row.isDownload() || row.getKind() != SubtitleKind.FORCED
-            || row.getDrift() == DriftChoice.OFF || row.getCueCount() < DriftMeasure.MIN_CUES) {
+            || row.getCueCount() < DriftMeasure.MIN_CUES) {
             return Outcome.SKIPPED;
         }
         // Null only when an edit deleted the edition the download was made for.
@@ -119,12 +121,18 @@ public class DriftCheckService {
         if (parts.size() != 1 || parts.get(0).getPresence() != Presence.PRESENT) {
             return Outcome.SKIPPED;
         }
-        Double played = DriftRule.playedK(row, rates.forEdition(edition.getId()));
-        if (played == null || !DriftRule.playsAt(row, played)) {
-            return Outcome.SKIPPED;
-        }
         Optional<SpeechMap> map = speechMaps.currentMap(parts.get(0).getId());
         if (map.isEmpty()) {
+            return Outcome.SKIPPED;
+        }
+        Double played = DriftRule.playedK(row, rates.forEdition(edition.getId()));
+        if (played == null) {
+            return Outcome.SKIPPED;
+        }
+        if (played != 1.0) {
+            return unflag(row);
+        }
+        if (row.getDrift() == DriftChoice.OFF || !DriftRule.playsAt(row, played)) {
             return Outcome.SKIPPED;
         }
         String original = row.getOriginalCuesText() != null ? row.getOriginalCuesText() : row.getCuesText();
@@ -141,6 +149,21 @@ public class DriftCheckService {
             results.save(result);
         }
         return flag(row, result, reused);
+    }
+
+    /**
+     * The row plays at a k other than 1 (the stated-rate retime scaled it): it is not measured, and a flag stored on it
+     * no longer counts. Only the flag and the result go; {@code drift} (the owner's Undo) is kept.
+     */
+    private Outcome unflag(SubtitleSidecar row) {
+        results.findBySidecarId(row.getId()).ifPresent(results::delete);
+        if (row.getDriftK() == null) {
+            return Outcome.SKIPPED;
+        }
+        row.setDriftK(null);
+        row.setDriftPlayedK(null);
+        sidecars.save(row);
+        return Outcome.CLEARED;
     }
 
     private static boolean isCurrent(DriftCheck result, String hash, double played, int offsetMs, SpeechMap map) {

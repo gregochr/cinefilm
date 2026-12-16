@@ -6,8 +6,6 @@ package gregochr.cinefilm.subtitle;
  */
 final class DriftRule {
 
-    private static final double SNAP = 1e-9;
-
     private DriftRule() {
     }
 
@@ -30,31 +28,23 @@ final class DriftRule {
     }
 
     /**
-     * The k a flag asks for: the played k it was measured at times its factor.
+     * The k a flag asks for: its {@code drift_k}, for a flag measured at an exactly original speed (played k 1).
      *
      * @param row the download
-     * @return the target k, or null when the row has no flag; exactly 1.0 when the product is 1 to rounding (a flag
-     *     that undoes the stated k: the file then plays as it was made)
+     * @return the target k, or null when the row has no flag or the flag was measured at a played k other than 1 (a
+     *     file the stated-rate retime scaled is not flagged; a flag stored on one no longer counts)
      */
     static Double target(SubtitleSidecar row) {
-        if (row.getDriftK() == null || row.getDriftPlayedK() == null) {
+        if (row.getDriftK() == null || row.getDriftPlayedK() == null || row.getDriftPlayedK() != 1.0) {
             return null;
         }
-        double target = row.getDriftPlayedK() * row.getDriftK();
-        return Math.abs(target - 1.0) < SNAP ? 1.0 : target;
+        return row.getDriftK();
     }
 
-    /**
-     * Whether the cues the row holds now are the flag's fix: they were scaled by exactly {@link #target}, or, when the
-     * target is exactly 1 (the flag undoes the stated k), they are the original cues, which a restore leaves with no
-     * {@code retimed_by}.
-     */
+    /** Whether the cues the row holds now are the flag's fix: they were scaled by exactly {@link #target}. */
     static boolean corrected(SubtitleSidecar row) {
         Double target = target(row);
-        if (target == null) {
-            return false;
-        }
-        return row.getRetimedBy() == null ? target == 1.0 : Double.compare(row.getRetimedBy(), target) == 0;
+        return target != null && row.getRetimedBy() != null && Double.compare(row.getRetimedBy(), target) == 0;
     }
 
     /** Whether the row plays at {@code k} now: its stored cues were scaled by it (or by nothing, for k = 1). */
