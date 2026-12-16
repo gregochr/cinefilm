@@ -1081,6 +1081,14 @@ def has(value):
     return value is not None and value != ""
 
 
+def is_no_fix(latitude):
+    """The feed sends a latitude of -1 (a string or a number) while the train's GPS has no fix."""
+    try:
+        return float(latitude) == -1
+    except (TypeError, ValueError, OverflowError):  # OverflowError: a JSON integer of hundreds of places
+        return False
+
+
 def printable(value, limit=PRINT_MAX):
     """Text that is safe to print: feed data is untrusted and a terminal obeys escape sequences."""
     return "".join(c if " " <= c <= "~" else "?" for c in str(value)[:limit])
@@ -1098,7 +1106,10 @@ def status_line(record, state):
         feed = record["feed"]
         position = feed.get("position")
         if isinstance(position, dict) and has(position.get("latitude")) and has(position.get("longitude")):
-            parts.append("at %s, %s" % (printable(position["latitude"]), printable(position["longitude"])))
+            if is_no_fix(position["latitude"]):
+                parts.append("no GPS fix")
+            else:
+                parts.append("at %s, %s" % (printable(position["latitude"]), printable(position["longitude"])))
         users = feed.get("users")
         if isinstance(users, dict) and has(users.get("online")):
             total = " of %s" % printable(users["total"]) if has(users.get("total")) else ""
