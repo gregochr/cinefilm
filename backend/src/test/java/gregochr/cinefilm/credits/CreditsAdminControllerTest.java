@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
@@ -37,6 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @WebMvcTest(CreditsAdminController.class)
 @Import(SecurityConfig.class)
+@TrustedIngress
 class CreditsAdminControllerTest {
 
     private static final CreditsRow ROW = new CreditsRow(11, 5, "Heat", 1995, "Original", 2, 6_000_000L,

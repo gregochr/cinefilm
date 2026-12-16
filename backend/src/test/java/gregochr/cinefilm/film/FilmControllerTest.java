@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.FilmDtos.Facets;
@@ -30,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(FilmController.class)
 @Import({SecurityConfig.class, JsonEtag.class})
+@TrustedIngress
 class FilmControllerTest {
 
     private static final String OTHER_TAG = "W/\"fedcba9876543210\"";

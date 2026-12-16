@@ -2,6 +2,8 @@ package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import gregochr.cinefilm.TestIngress;
+import gregochr.cinefilm.TrustedIngress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -15,6 +17,7 @@ import org.springframework.test.context.ActiveProfiles;
 /** Talks to a real server to check the session cookie attributes MockMvc cannot show. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+@TrustedIngress
 class SessionCookieTest {
 
     @LocalServerPort
@@ -25,6 +28,7 @@ class SessionCookieTest {
         HttpClient client = HttpClient.newHttpClient();
         HttpResponse<String> response = client.send(HttpRequest.newBuilder(URI.create(
                 "http://localhost:" + port + "/api/session"))
+            .header(TestIngress.HEADER, TestIngress.SECRET)
             .header("Content-Type", "application/json")
             .header("X-CineFilm", "1")
             .POST(HttpRequest.BodyPublishers.ofString("{\"password\":\"sesame\"}")).build(),
@@ -39,7 +43,8 @@ class SessionCookieTest {
 
         String sessionPair = cookie.substring(0, cookie.indexOf(';'));
         HttpResponse<String> home = client.send(HttpRequest.newBuilder(URI.create(
-                "http://localhost:" + port + "/api/home")).header("Cookie", sessionPair).build(),
+                "http://localhost:" + port + "/api/home"))
+            .header(TestIngress.HEADER, TestIngress.SECRET).header("Cookie", sessionPair).build(),
             HttpResponse.BodyHandlers.ofString());
         assertThat(home.statusCode()).isEqualTo(200);
     }
@@ -48,6 +53,7 @@ class SessionCookieTest {
     void signInBehindTheHttpsProxyGetsASecureCookie() throws Exception {
         HttpResponse<String> response = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(
                 "http://127.0.0.1:" + port + "/api/session"))
+            .header(TestIngress.HEADER, TestIngress.SECRET)
             .header("Content-Type", "application/json")
             .header("X-CineFilm", "1")
             .header("X-Forwarded-Proto", "https")
@@ -63,7 +69,8 @@ class SessionCookieTest {
     void unauthenticatedRequestOverHttpGets401NotARedirect() throws Exception {
         HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
         HttpResponse<String> response = client.send(HttpRequest.newBuilder(URI.create(
-            "http://localhost:" + port + "/api/home")).build(), HttpResponse.BodyHandlers.ofString());
+            "http://localhost:" + port + "/api/home"))
+            .header(TestIngress.HEADER, TestIngress.SECRET).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.headers().firstValue("Location")).isEmpty();
         assertThat(response.headers().firstValue("Content-Type").orElse("")).contains("application/json");

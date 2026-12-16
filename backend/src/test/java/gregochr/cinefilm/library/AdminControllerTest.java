@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
@@ -31,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(AdminController.class)
 @Import(SecurityConfig.class)
+@TrustedIngress
 class AdminControllerTest {
 
     private static final ScanStatusDto IDLE = new ScanStatusDto(false, "/media", null, null,

@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TestIngress;
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.library.ScanService;
 import gregochr.cinefilm.plex.PlexCreditsImportService;
 import gregochr.cinefilm.plex.PlexImportService;
@@ -35,6 +37,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@TrustedIngress
 class RouteSecurityDriftTest {
 
     /** The signed-in sweep calls POST /api/admin/scan: a real scan must not start from a security test. */
@@ -151,6 +154,18 @@ class RouteSecurityDriftTest {
             int status = mvc.perform(request(route).with(user("owner").roles("OWNER"))).andReturn()
                 .getResponse().getStatus();
             assertThat(status).as(route).isNotIn(401, 403);
+        }
+    }
+
+    @Test
+    void everyOtherApiRouteReturns401ToAnOwnerOnAPublicRequest() throws Exception {
+        List<String> protectedRoutes = apiRoutes().stream().filter(r -> !SESSION_ROUTES.contains(r)).toList();
+        assertThat(protectedRoutes).isNotEmpty();
+
+        for (String route : protectedRoutes) {
+            mvc.perform(request(route).with(user("owner").roles("OWNER")).header(TestIngress.HEADER, "wrong"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Authentication required"));
         }
     }
 

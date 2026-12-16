@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.collection.CollectionDtos.CollectionCard;
 import gregochr.cinefilm.collection.CollectionDtos.CollectionList;
@@ -30,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(CollectionController.class)
 @Import({SecurityConfig.class, JsonEtag.class})
+@TrustedIngress
 class CollectionControllerTest {
 
     @Autowired

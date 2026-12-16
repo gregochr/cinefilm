@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Profile;
  */
 @Configuration
 @Profile("test")
+@TrustedIngress
 public class TestClockConfig {
 
     /** The fixed clock every full-context test sees. */

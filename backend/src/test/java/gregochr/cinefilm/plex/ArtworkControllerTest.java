@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.film.FilmRepository;
 import java.io.IOException;
@@ -30,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 /** {@code GET /api/art/{name}}: strict names, the right headers, and the session. */
 @WebMvcTest(ArtworkController.class)
 @Import({SecurityConfig.class, ArtworkStore.class})
+@TrustedIngress
 class ArtworkControllerTest {
 
     private static Path dir;

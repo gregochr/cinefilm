@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 /** A GET carries no CSRF header requirement, so there is no missing-header case for this route. */
 @WebMvcTest(LinkMapController.class)
 @Import(SecurityConfig.class)
+@TrustedIngress
 class LinkMapControllerTest {
 
     private static final String URL = "/api/journeys/link-map";

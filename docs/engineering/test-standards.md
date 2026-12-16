@@ -45,6 +45,12 @@ local gate and read `dev-and-testing.md` for the build ladder.
 | **Whole-app guards** (`RouteSecurityDriftTest`, `ActuatorTest`, `SessionCookieTest`, `DevSeedTest`, `DevSeedSampleVideoTest`) | things only the full context can show: routes, security chain, cookie attributes, the seed | named for the guard | every build, locally |
 | **Integration** (`integration/` package, `IntegrationTestBase`, Postgres 17 Testcontainers) | Flyway migrations and queries on real PostgreSQL | `XxxIntegrationTest` | **CI only** (the Mac has no Docker) |
 
+**Trusted ingress in tests.** The application treats a request without `X-CineFilm-Trusted` as public (401 everywhere).
+Every class that builds MockMvc (`@WebMvcTest`, `@AutoConfigureMockMvc`, `ApiTestBase`, `IntegrationTestBase`) carries
+`@TrustedIngress`, which sets a fake secret and adds the header to every MockMvc request; a public-request test sets its
+own wrong value on the request (the default cannot be removed per request). A test on a real port adds
+`TestIngress.HEADER` / `TestIngress.SECRET` to each request it sends.
+
 Rule: **every service has a unit test class of its own**, and a behaviour is tested at the lowest level that can
 show it. An HTTP test is not a substitute for a service test (the service test is cheap, exact and kills mutants;
 the HTTP test proves the wiring). Keep the API tests, they are the contract the frontend and any future native

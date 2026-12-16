@@ -6,6 +6,9 @@ import gregochr.cinefilm.auth.SessionController.Status;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -66,5 +69,54 @@ class SessionControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isEqualTo(new Status(true));
+    }
+
+    private static MockHttpServletRequest requestMarked(String ingressHeader) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        if (ingressHeader != null) {
+            request.addHeader(IngressPolicy.HEADER, ingressHeader);
+        }
+        new IngressFilter(new IngressPolicy("TestOnlyIngressSecretNotARealOne0123456789", false, false))
+            .doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+        return request;
+    }
+
+    @Test
+    void signInThroughTheProxyWithTheRightPasswordWorks() throws Exception {
+        MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
+
+        ResponseEntity<Status> response = controller.signIn(new SessionController.Login("sesame"), request,
+            new MockHttpServletResponse());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isEqualTo(new Status(true));
+    }
+
+    @Test
+    void signInFromOutsideTheProxyIsRefusedEvenWithTheRightPassword() throws Exception {
+        MockHttpServletRequest request = requestMarked(null);
+
+        ResponseEntity<Status> response = controller.signIn(new SessionController.Login("sesame"), request,
+            new MockHttpServletResponse());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isEqualTo(new Status(false));
+        assertThat(request.getSession(false)).isNull();
+    }
+
+    @Test
+    void signInWithAWrongProxySecretIsRefused() throws Exception {
+        MockHttpServletRequest request = requestMarked("wrong");
+
+        assertThat(controller.signIn(new SessionController.Login("sesame"), request,
+            new MockHttpServletResponse()).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void signInOnARequestTheIngressFilterNeverSawIsRefused() {
+        ResponseEntity<Status> response = controller.signIn(new SessionController.Login("sesame"),
+            new MockHttpServletRequest(), new MockHttpServletResponse());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 }
