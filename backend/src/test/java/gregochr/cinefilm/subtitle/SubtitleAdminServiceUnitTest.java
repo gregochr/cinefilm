@@ -714,11 +714,12 @@ class SubtitleAdminServiceUnitTest {
         verifyNoInteractions(events);
     }
 
-    /** A forced download stated 23.976 on a 25 fps film (played k 0.959) that the drift check flagged FAST. */
+    /** A forced download stated 25 on a 25 fps film (played k 1) that the drift check flagged FAST. */
     private SubtitleSidecar flaggedDownload() {
         SubtitleSidecar download = statedDownload();
+        download.setTimedFps(25.0);
         download.setRetime(RetimeChoice.AUTO);
-        download.setDriftPlayedK(23.976 / 25);
+        download.setDriftPlayedK(1.0);
         download.setDriftK(1.06);
         return download;
     }
@@ -726,9 +727,9 @@ class SubtitleAdminServiceUnitTest {
     @Test
     void theListCarriesTheDriftLineOfAFlaggedDownloadAndNoneForAnUnflaggedOne() {
         SubtitleSidecar download = downloadRow();
-        download.setTimedFps(23.976);
+        download.setTimedFps(25.0);
         download.setRetime(RetimeChoice.AUTO);
-        download.setDriftPlayedK(23.976 / 25);
+        download.setDriftPlayedK(1.0);
         download.setDriftK(1.06);
         when(sidecars.findAllByKindOrderByPathAscIdAsc(SubtitleKind.FORCED)).thenReturn(List.of(download));
         when(filmRates.forEditions(Set.of(40L))).thenReturn(Map.of(40L, 25.0));
@@ -772,6 +773,28 @@ class SubtitleAdminServiceUnitTest {
         assertThat(second).isEqualTo(first);
         assertThat(first.drift().reason()).isEqualTo("UNDONE");
         verifyNoInteractions(events);
+    }
+
+    @Test
+    void aFlagMeasuredOnARetimedRowIsNoLineAndItsUndoIsRefusedUndoneOrNot() {
+        // Patriots Day: stated 23.976 on a 25 fps film (played k 0.959), flagged 0.959 at that played k.
+        SubtitleSidecar patriots = statedDownload();
+        patriots.setRetime(RetimeChoice.AUTO);
+        patriots.setDriftPlayedK(23.976 / 25);
+        patriots.setDriftK(23.976 / 25);
+        when(retimer.driftMode()).thenReturn(DriftMode.AUTO);
+
+        assertThat(service.list().get(0).drift()).isNull();
+        assertThatThrownBy(() -> service.driftUndo(8L)).isInstanceOf(BadRequestException.class)
+            .hasMessage("Only a forced subtitle from OpenSubtitles that the drift check flagged can be undone");
+
+        patriots.setDrift(DriftChoice.OFF);
+        assertThat(service.list().get(0).drift()).isNull();
+        assertThatThrownBy(() -> service.driftUndo(8L)).isInstanceOf(BadRequestException.class)
+            .hasMessage("Only a forced subtitle from OpenSubtitles that the drift check flagged can be undone");
+        verify(retimer, never()).applyDriftUndo(patriots, RetimeMode.ON);
+        verifyNoInteractions(events);
+        assertThat(patriots.getDrift()).isEqualTo(DriftChoice.OFF);
     }
 
     @Test

@@ -407,6 +407,14 @@ as decision 5 overrode G1. The rule is fitted to one heard failure.
   - the check not clearing a corrected row, nor one skipped for another reason;
   - an unretimed row flagged as before.
 
+*As built (D4):* `DriftRule.target` returns `drift_k` only when `drift_played_k` is exactly 1.0 and is null otherwise; the
+snap to 1, the `target == 1.0` side of `corrected` (now: `retimed_by` equals the target) and DriftLine's comment on
+it are gone, and the retime's `retimed && corrected` test lost its `retimed`. `DriftCheckService` now looks up the
+map before the played k, then clears `drift_k`, `drift_played_k` and the `drift_check` row of a row whose played k is
+non-null and not 1.0 (outcome `CLEARED` when a flag went, else `SKIPPED`), and only after that skips an undone row
+and one that does not play at its played k. The Undo skip moved below the new test, so an undone retimed row is
+cleared too and keeps `drift`; an undone row at played k 1 keeps its flag as before.
+
 **Order before `auto`.**
 1. The owner hears the three new flags (The Second Best Exotic Marigold Hotel, The Martian, Captain Phillips), as in
    step 2. Their played k is 1, so they are flagged the same under either rule, and the hearing can come before D4.
@@ -415,6 +423,8 @@ as decision 5 overrode G1. The rule is fitted to one heard failure.
    playing, but not the rewrite.
 3. If all three are heard right, the owner may set `auto`. One heard wrong keeps `report` and ends the automatic fix.
    Any new flag on a later run is heard before `auto` is set, as decision 8 says.
+
+**Heard (owner, 2026-12-16): all three right.** The Martian: the meeting is spoken at about 1:20:42; the file shows it at 1:24:09. The Second Best Exotic Marigold Hotel: the haggling is spoken at 58:36; the file shows it at 1:01:06. Captain Phillips: "My name is Nemo" is spoken at 1:20:42; the file shows it at 1:24:07. Each is the flag's 4% (0.959), so step 1 is done.
 
 ## Decisions taken in this plan
 

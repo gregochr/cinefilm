@@ -157,16 +157,16 @@ class DriftCheckIntegrationTest extends IntegrationTestBase {
     void theDriftColumnsOfADownloadRoundTripAndTheDatabaseRefusesAnyChoiceButOff() {
         MediaFile heat = savedFile("Heat");
         SubtitleSidecar row = download(heat);
-        row.setDriftK(25 / 23.976);
-        row.setDriftPlayedK(23.976 / 25);
+        row.setDriftK(23.976 / 25);
+        row.setDriftPlayedK(1.0);
         row.setDrift(DriftChoice.OFF);
         sidecars.saveAndFlush(row);
         entityManager.clear();
 
         SubtitleSidecar loaded = sidecars.findById(row.getId()).orElseThrow();
 
-        assertThat(loaded.getDriftK()).isEqualTo(25 / 23.976);
-        assertThat(loaded.getDriftPlayedK()).isEqualTo(23.976 / 25);
+        assertThat(loaded.getDriftK()).isEqualTo(23.976 / 25);
+        assertThat(loaded.getDriftPlayedK()).isEqualTo(1.0);
         assertThat(loaded.getDrift()).isEqualTo(DriftChoice.OFF);
         assertThatThrownBy(() -> entityManager.createNativeQuery("update subtitle_sidecar set drift = 'ON'")
             .executeUpdate()).hasMessageContaining("subtitle_sidecar_drift_check");
