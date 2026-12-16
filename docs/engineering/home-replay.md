@@ -56,6 +56,7 @@ be 22 or newer; nothing else is installed.
 | `--encoder` | `off` (the default), or how many times faster than real time the server's encoder runs, 1 to 200 (about 19 at 480p on the real one). Off, every segment is there at once. On, the server's one encoder playhead per session is modelled (below). |
 | `--encoder-start-ms` | With `--encoder`: the time from an encoder run's start (a new session or a restart) to its first segment, in ms, 0 to 60000. Default 0. The real server's value (ffmpeg's spawn and seek) has not been measured: a run of the journeys should try a few values. |
 | `--away`, `--positions`, `--map` | Give the player a train to look ahead from: see "A train for the look-ahead" below. |
+| `--fragments` | Pace the link by a viewer run's own segment log, second by second, in place of `--trace` and `--record` (both refused with it, as are `--positions` and `--map`: they sit on a record's clock). Outside any checkout; needs `--out-dir`. See "Pacing by a viewer run's fragments". |
 | `--record` | Pace the link by this record file, outside any checkout, in place of the repository's own (12 November). Needs `--out-dir`. See "Riding a journey". |
 | `--ladder` | With `--record`, needed: which ladder the record's viewing played on, `2026-11-12` or `current`; refused without `--record`. See "Riding a journey". |
 | `--out-dir` | A folder, outside any checkout, to put the run's folder in (`<out-dir>/<name>`). **A run given `--positions`, `--map` or `--record` needs it** and is refused without it; `scripts/replay/out/` keeps position-free results only. See "Riding a journey". |
@@ -283,6 +284,53 @@ the checkout: see "Riding a journey"):
 library, opens from `file://`, light and dark. The top panel is film ahead (solid) and R (dashed) in seconds with
 the stretches ahead shaded; below it, on the same time axis, the ceiling and the rung on screen as levels, the bank
 state as a labelled strip, and the link growth at the fetched rung, net (dotted line: 0, just keeping up). Hover for the values.
+
+## Pacing by a viewer run's fragments (`--fragments`, `fragments.mjs`)
+
+A minute's figure hides a single slow fragment: one 700 KB fragment that took 25 s among neighbours that took 2 s is
+one low second in sixty, and it is what lets go of the floor hold (`buffer-led-rung-plan.md`). `--fragments` paces the
+link by the segment log of a viewer run instead (`segments.json`, written by `viewer.mjs`: one entry for each media
+segment with `startMs`, `ttfbMs`, `totalMs`, `bytes`, `status`, `failed`, `canceled`):
+
+    node scripts/replay/drive.mjs --fragments ~/somewhere/runs/<run>/segments.json --out-dir ~/somewhere/replays \
+      --start 10 --minutes 20 --encoder 19 --name by-fragments
+
+- Each fragment that arrived (a 2xx answer, bytes, a time to its end; a failed, cancelled or unfinished one is not
+  used) has its bytes spread evenly over its load window, from its start to its end (the wait for the first byte
+  counted as the link being slow). A second's figure is the link's rate while it was loading: the bytes delivered in
+  that second over the part of it during which any fragment was loading (so a fragment that ends a few ms into a second
+  is not diluted by the rest of it), in kbit/s, never below 1.
+- A second where none was loading (the player had a full buffer) takes the summed rate of the fragments in flight when
+  the last one before it ended.
+- The run's clock starts at the first fragment's start. `--start` and `--minutes` count minutes of that run, and the run
+  must end within the trace's whole minutes.
+- The trace ends at the first gap of more than 120 s with no fragment loading and no sample (a laptop asleep), and runs
+  to that second (idle seconds filled as above): the
+  samples are the run's own `samples.json`, read from beside `segments.json` when it is there (without it, a gap is read
+  from the fragments alone, and so a full buffer that idles for two minutes ends the trace: stdout says so). Stdout says
+  where the trace stopped.
+- The stand-in's link reads the per-second figure. A per-minute trace is read exactly as before. The summary's table
+  prints each minute's mean of the seconds, offsets from the run's start, and compares with no record.
+- The run keeps the per-second trace itself as `trace.json` (`{ stepMs, rates }`) beside its other results. `analyse.mjs`
+  reads it: a minute's allowance in the delivery line is the integral of that minute's seconds (30 s at 2,000 kbit/s then
+  30 s at 200 kbit/s allows 8.25 MB), not the last sampled rate. A run with a per-minute trace has no such file and is read as before.
+- A run follows a journey: the log is never in the repository (it is public), `--out-dir` is needed and the results are
+  written outside a checkout, as for `--record`.
+
+## The hold's trace (`holds.jsonl`)
+
+The player's engine has an optional `onHold` callback (`frontend/src/player/holdTrace.js`), called whenever a floor
+hold tier (`360p` or `480p`) changes its armed or engaged state, and at a re-bank's start, undo and end. It carries
+`{ at, tier, armed, engaged, aheadS, armKbps, releaseKbps, rateKbps, troubled, gateCap, applied, fetched, rebank,
+cause }`: numbers and words only, what `reevaluateHold` and the re-bank already work out, read by no rule. `cause` says
+why a tier changed (`armed`, `ahead`, `rate`, `trouble`, `level`, `reset`) or why a re-bank was undone (`tier-lost`,
+`bank-low`, `curve-cap`, `stall`, `trouble`, `restart`, `seek`, `network`, `bank-on`, `destroy`). The driver binds
+`__cinefilmHold` on the page like the curve's binding, stamps each event `rigMs` (the stand-in's clock) and writes them
+to `holds.jsonl`: an empty file means the hold never changed; a run made before the trace has none.
+
+`analyse.mjs` then lists each step down from 480p in the request log (a segment of a lower rung asked straight after one
+of 480p): its time, run minute, the film in hand at the nearest sample and the last 480p-tier hold event before it (the same time: the later one written) with its
+`releaseKbps`, and the count of them.
 
 ## The offline gear (`gear-offline.mjs`)
 

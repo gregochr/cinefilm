@@ -267,3 +267,84 @@ describe('--record and the original rung', () => {
     assert.deepEqual(traceFor({ trace: 'sampled', start: 0, minutes: 3 }, record), [800, 5469, 2000]);
   });
 });
+
+describe('--fragments', () => {
+  const FRAGMENTS = join(tmp, 'a-run', 'segments.json');
+  const RATES = { stepMs: 1000, rates: new Array(300).fill(1500) }; // five whole minutes
+
+  test('is a path outside any checkout, made absolute, and needs --out-dir', () => {
+    assert.equal(options(['--fragments', FRAGMENTS, '--out-dir', OUT]).fragments, FRAGMENTS);
+    assert.equal(options([]).fragments, null);
+    assert.throws(() => options(['--fragments', FRAGMENTS]), {
+      message: '--fragments needs --out-dir: what follows a journey is written outside the checkout only',
+    });
+    const inside = join(CHECKOUT, 'scripts', 'replay', 'segments.json');
+    assert.throws(() => options(['--fragments', inside, '--out-dir', OUT]), {
+      message: '--fragments must be outside the checkout: what follows a journey is never kept in a repository',
+    });
+    assert.throws(() => options(['--fragments', '', '--out-dir', OUT]), { message: '--fragments must be a path' });
+  });
+
+  test('paces the link itself: --trace and --record are refused with it, and the trace is named fragments', () => {
+    const message = '--fragments paces the link itself: it takes no --trace, --record, --positions or --map';
+    assert.throws(() => options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--trace', 'flat:3000']), { message });
+    assert.throws(() => options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--record', RECORD_FILE, '--ladder', 'current']), { message });
+    assert.throws(() => options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--away', '--positions', '/x/p.json']), { message });
+    assert.throws(() => options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--away', '--map', '/x/m.json']), { message });
+    const given = options(['--fragments', FRAGMENTS, '--out-dir', OUT, '--start', '1', '--minutes', '2']);
+    assert.equal(given.trace, 'fragments');
+    assert.equal(given.name, 'run-1-2-fragments');
+    assert.equal(given.ladder, '2026-11-12');
+  });
+
+  test('follows a journey: its results are never written in a checkout', () => {
+    const given = options(['--fragments', FRAGMENTS, '--out-dir', OUT]);
+    assert.equal(followsJourney(given), true);
+    assert.equal(followsJourney({ ...given, fragments: null }), false);
+    assert.equal(resultsDir({ ...given, name: 'smoke' }), join(OUT, 'smoke'));
+    assert.throws(() => resultsDir({ ...given, outDir: null }), {
+      message: 'the results of a run that follows a journey are never written inside a checkout',
+    });
+  });
+
+  test('traceFor gives the per-second trace itself, and --start and --minutes count its whole run minutes', () => {
+    const run = (...more) => options(['--fragments', FRAGMENTS, '--out-dir', OUT, ...more]);
+    assert.equal(traceFor(run('--minutes', '1'), loadRecord(), RATES), RATES);
+    assert.equal(traceFor(run('--start', '0', '--minutes', '5'), loadRecord(), RATES), RATES); // ends exactly at its end
+    assert.throws(() => traceFor(run('--start', '1', '--minutes', '5'), loadRecord(), RATES), {
+      message: '--start plus --minutes must be 5 or less: the fragments run 5 whole minutes',
+    });
+    assert.throws(() => traceFor(run('--start', '5'), loadRecord(), RATES), {
+      message: '--start must be from 0 to 4: the fragments run 5 whole minutes',
+    });
+    const short = { stepMs: 1000, rates: new Array(59).fill(1) };
+    assert.throws(() => traceFor(run('--minutes', '1'), loadRecord(), short), { message: '--start must be from 0 to 0: the fragments run 0 whole minutes' });
+  });
+
+  describe('the summary', () => {
+    const OPT = {
+      start: 0, minutes: 2, trace: 'fragments', fill: 'media', wire: 1.08, encoder: null, record: null, fragments: FRAGMENTS,
+    };
+    const REPORT = {
+      seq: 1, stallCount: 0, stallMs: 0, watchedMs: 115000, longestStallMs: 0, startupMs: 4000, stepsDown: 0, stepsUp: 0,
+      timeouts: 0, netErrors: 0, reconnectCount: 0, recoveries: 0, fellBack: false, engine: 'hlsjs', environment: 'unknown',
+      rungMs: { '480p': 115000 }, minutes: [[0, 500, 5, 55000, 0, 20, 4], [1, 800, 4, 60000, 0, 40, 4]],
+    };
+    const stepped = { stepMs: 1000, rates: [...new Array(60).fill(600), ...new Array(60).fill(1000)] };
+    const lines = summarise({
+      opt: OPT, record: { startedAt: new Date(0).toISOString(), report: { minutes: [] } }, trace: stepped,
+      final: { report: REPORT }, samples: [], requests: [], pageErrors: [],
+    }).split('\n');
+    const all = lines.join('\n');
+
+    test('names the fragments, prints offsets and the minute\'s mean figure, and compares with no record', () => {
+      assert.equal(lines[0], 'Replay of record minutes 0 to 1 (+00:00:00 to +00:02:00), fragments trace, fragments from outside the checkout, '
+        + 'media padding, segments at 1.08 of their rung\'s average bitrate');
+      assert.ok(lines[2].endsWith('| no record: stalled played'));
+      assert.ok(lines[3].startsWith('   0   +00:00:00   600'));
+      assert.ok(lines[4].startsWith('   1   +00:01:00  1000'));
+      assert.ok(lines.includes('stalled in the replay: 0 s; no record to compare'));
+      for (const forbidden of ['12 Nov', '2031', 'the record:']) assert.equal(all.includes(forbidden), false, forbidden);
+    });
+  });
+});

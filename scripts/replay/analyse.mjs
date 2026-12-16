@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSteps, writeChart } from './curve.mjs';
+import { HOLDS_FILE, readHolds } from './holds.mjs';
 import { isRunName, printable } from './text.mjs';
 import { SPELLS, loadRecord, rowsByMinute } from './trace.mjs';
 
@@ -57,6 +58,26 @@ export function linkByMinute(samples) {
   for (const s of samples) link.set(Math.floor(s.ms / 60000), s.kbps);
   return link;
 }
+
+/**
+ * The link's kbit/s for each replay minute 0 to `minutes - 1` from a stepped trace `{ stepMs, rates }` (`link.mjs`) as the
+ * run met it (it began at record minute `start`): the mean of the steps in that minute, that is its integral over 60 s,
+ * not rounded; the trace's last figure past its end, as the link holds it.
+ */
+export function linkFromTrace(trace, start, minutes) {
+  const per = 60000 / trace.stepMs;
+  const last = trace.rates.length - 1;
+  const link = new Map();
+  for (let m = 0; m < minutes; m += 1) {
+    let sum = 0;
+    for (let i = 0; i < per; i += 1) sum += trace.rates[Math.min((start + m) * per + i, last)];
+    link.set(m, sum / per);
+  }
+  return link;
+}
+
+// A link figure as printed: a trace's mean over a minute is not a whole number, and is kept whole for the allowance.
+const shown = (rate) => (Number.isFinite(rate) ? Math.round(rate) : rate);
 
 /** The film buffered ahead, in whole seconds, at the sample nearest to `ms` (the earlier one when two are as near). */
 export function aheadAt(samples, ms) {
@@ -137,7 +158,7 @@ export function deliveryAgainstTrace(perMinute, link, start, minutesRun) {
 }
 
 /** The whole of section 1. */
-export function soundness({ samples, delivered, start }) {
+export function soundness({ samples, delivered, start, link = linkByMinute(samples) }) {
   // The minutes the run completed: a place after them (the last report) is not compared with the trace.
   const minutesRun = Math.floor(samples[samples.length - 1].ms / 60000);
   const paused = notPlaying(samples);
@@ -146,7 +167,7 @@ export function soundness({ samples, delivered, start }) {
     notPlaying: paused,
     withFilm: withFilmInHand(paused),
     lag: playheadLag(samples),
-    delivery: deliveryAgainstTrace(delivered, linkByMinute(samples), start, minutesRun),
+    delivery: deliveryAgainstTrace(delivered, link, start, minutesRun),
   };
 }
 
@@ -464,7 +485,7 @@ function soundLines(s, viewings) {
     + `${lag.behind.toFixed(1)} s in all, ${lag.behindWithFilm.toFixed(1)} s of it with over 10 s in hand`);
   lines.push(`  delivered ${(delivery.delivered / 1e6).toFixed(0)} MB of the ${(delivery.allowed / 1e6).toFixed(0)} MB the `
     + `trace allowed; minutes delivered well above the trace: ${delivery.over}`);
-  const thin = delivery.thin.map((t) => `${t.minute}:${t.rate}/${t.got}`).join('  ');
+  const thin = delivery.thin.map((t) => `${t.minute}:${shown(t.rate)}/${t.got}`).join('  ');
   lines.push(`  thin minutes (trace under 700 kbit/s), minute:trace/delivered: ${thin}`);
   return lines;
 }
@@ -473,7 +494,7 @@ function idleLines(gaps, start) {
   const lines = ['', '== 2. Gaps of over 30 s with no segment being fetched =='];
   for (const g of gaps) {
     lines.push(`  ${pad(secs(g.gap), 4)} s, minutes ${g.first + start}-${g.last + start}: fetched ${g.before} before and `
-      + `${g.after} after, ahead ${g.aheadBefore} s -> ${g.aheadAfter} s, link ${g.rates.join(', ')}`);
+      + `${g.after} after, ahead ${g.aheadBefore} s -> ${g.aheadAfter} s, link ${g.rates.map(shown).join(', ')}`);
   }
   lines.push(`  in all: ${secs(sumOf(gaps, (g) => g.gap))} s`);
   return lines;
@@ -538,11 +559,16 @@ function screenLines({ screen, fetched, report, before, restarts, upgrade }) {
  * default. `record` is the 12 November record, or null for a run that followed another one (its spells and its
  * totals are not those of that record, so they are left out and the output says so).
  */
-export function describe({ name, heading, samples, requests, delivered, report, record, start, viewings = 1, upgrades = [], steps = [] }) {
-  const link = linkByMinute(samples);
+export function describe({
+  name, heading, samples, requests, delivered, report, record, start, viewings = 1, upgrades = [], steps = [], holds = null, trace = null,
+}) {
+  // A per-second trace (--fragments) varies inside a minute: the minute's allowance is its integral, not the last sample's.
+  const link = trace === null
+    ? linkByMinute(samples)
+    : linkFromTrace(trace, start, Math.floor(samples[samples.length - 1].ms / 60000) + 1);
   return [
     `${name}: ${heading}`,
-    ...soundLines(soundness({ samples, delivered, start }), viewings),
+    ...soundLines(soundness({ samples, delivered, start, link }), viewings),
     ...idleLines(idleGaps(requests, samples, link), start),
     ...spellLines(record === null ? null : [
       ...spellFigures({ report, samples, record, start, viewings }),
@@ -553,7 +579,61 @@ export function describe({ name, heading, samples, requests, delivered, report, 
       restarts: restartsByReason(requests), upgrade: heldUpgradeFigures({ report, upgrades }),
     }),
     ...shortBufferLines(shortBufferFigures({ report, steps })),
+    ...(holds === null ? [] : holdLines(stepsDownFrom480({ requests, holds, samples }))),
   ];
+}
+
+// ---- 4b. the floor hold: each step down from 480p -----------------------------------------------------------------
+
+// A rung id's height, 'original' above them all; null for an id that is not one.
+function heightOf(id) {
+  if (id === 'original') return Infinity;
+  const found = /^(\d+)p$/.exec(String(id));
+  return found ? Number(found[1]) : null;
+}
+
+
+/**
+ * Each time the stand-in was asked for a segment of a lower rung than the one before it, the one before being 480p: `{ ms,
+ * minute, aheadS, from, to, hold }`, in the order asked. `ms` is the replay clock (the request log's), `minute` the
+ * run minute, `aheadS` the film in hand at the sample nearest to it, and `hold` the last 480p-tier hold event (a re-bank's too) stamped at or before
+ * it (the hold trace's `rigMs` is on the same clock), or null when there is none. A request with no time or an unknown
+ * rung is not counted, nor does it end the run of 480p.
+ */
+export function stepsDownFrom480({ requests, holds, samples }) {
+  const asked = requests.filter((r) => r.kind === 'segment' && isTime(r.ms) && heightOf(r.rung) !== null)
+    .sort((a, b) => a.ms - b.ms);
+  const stamped = holds.filter((h) => isTime(h.rigMs)).sort((a, b) => a.rigMs - b.rigMs);
+  const steps = [];
+  for (let i = 1; i < asked.length; i += 1) {
+    if (asked[i - 1].rung !== '480p' || heightOf(asked[i].rung) >= 480) continue;
+    const before = stamped.filter((h) => h.tier === '480p' && h.rigMs <= asked[i].ms);
+    steps.push({
+      ms: asked[i].ms,
+      minute: Math.floor(asked[i].ms / 60000),
+      aheadS: samples.length > 0 ? aheadAt(samples, asked[i].ms) : null,
+      from: asked[i - 1].rung,
+      to: asked[i].rung,
+      hold: before.length > 0 ? before[before.length - 1] : null,
+    });
+  }
+  return steps;
+}
+
+const kbps = (value) => (value === null || value === undefined ? 'none' : `${Math.round(value)}`);
+
+/** The lines for the steps down from 480p: the count, then each with the hold event just before it. */
+export function holdLines(steps) {
+  const lines = [`  steps down from 480p in the request log: ${steps.length}`];
+  for (const step of steps) {
+    const h = step.hold;
+    const before = h === null
+      ? 'no hold event before it'
+      : `the hold before it: ${h.tier} ${h.rebank ? `re-bank ${h.rebank}` : h.engaged ? 'engaged' : h.armed ? 'armed' : 'let go'}`
+        + `${h.cause ? ` (${h.cause})` : ''} at ${clock(h.rigMs)}, release ${kbps(h.releaseKbps)} kbit/s, ${kbps(h.aheadS)} s in hand`;
+    lines.push(`    at ${clock(step.ms)} (run minute ${step.minute}), ${step.aheadS === null ? 'no' : step.aheadS} s in hand, ${step.from} -> ${step.to}; ${before}`);
+  }
+  return lines;
 }
 
 // ---- 5. the gear's safety net and its low-h spells ----------------------------------------------------------------
@@ -699,6 +779,27 @@ export function readJson(dir, file) {
   }
 }
 
+// The run's per-second trace (`trace.json`, written for a --fragments run), null when it has none or it is not one.
+function readTrace(dir) {
+  try {
+    const trace = JSON.parse(readFileSync(join(dir, 'trace.json'), 'utf8'));
+    const ok = Number.isInteger(trace?.stepMs) && trace.stepMs > 0 && 60000 % trace.stepMs === 0
+      && Array.isArray(trace.rates) && trace.rates.length > 0 && trace.rates.every(isTime);
+    return ok ? trace : null;
+  } catch {
+    return null;
+  }
+}
+
+// The run's hold events, null when it has no holds.jsonl (a run made before the trace).
+function readHoldTrace(dir) {
+  try {
+    return readHolds(readFileSync(join(dir, HOLDS_FILE), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 // The run's curve steps, none when it has no curve.jsonl.
 export function readCurve(dir) {
   try {
@@ -724,7 +825,7 @@ function readSummary(dir) {
 }
 
 // The summary's first line says when the run followed a record from outside the checkout (drive.mjs, `headerLine`).
-const OTHER_RECORD = /, record from outside the checkout,/;
+const OTHER_RECORD = /, (?:record|fragments) from outside the checkout,/;
 const NO_SUMMARY = 'WARNING: no summary line in this run: it is read as starting at record minute 0';
 
 /** The folder of the run called `name` under `root` (by default `RUNS_DIR`, where the driver writes it). */
@@ -766,7 +867,7 @@ export function analyseRun(name, root) {
   const start = startOf(summary);
   const steps = readCurve(dir);
   const lines = describe({
-    name, heading, samples, requests, delivered, report, start: start ?? 0, viewings, steps,
+    name, heading, samples, requests, delivered, report, start: start ?? 0, viewings, steps, holds: readHoldTrace(dir), trace: readTrace(dir),
     upgrades: Array.isArray(health.upgrades) ? health.upgrades.filter(isObject) : [],
     record: OTHER_RECORD.test(heading) ? null : loadRecord(),
   });

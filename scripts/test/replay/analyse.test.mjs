@@ -8,10 +8,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 import {
-  aheadAt, analyseRun, deliveryAgainstTrace, describe as describeRun, filmEvents, idleGaps, linkByMinute, notPlaying,
+  aheadAt, analyseRun, deliveryAgainstTrace, linkFromTrace, describe as describeRun, filmEvents, idleGaps, linkByMinute, notPlaying,
   playheadLag, RUNS_DIR, rungsAndBytes, runDir, safetyLines, safetyListing, samplingGaps, screenAgainstLink, soundness,
-  spellFigures, spellsLeftOut, startOf, withFilmInHand, heldUpgradeFigures, restartsByReason, depthOverTime, shortBufferFigures, shortBufferLines,
+  spellFigures, spellsLeftOut, startOf, stepsDownFrom480, holdLines, withFilmInHand, heldUpgradeFigures, restartsByReason, depthOverTime, shortBufferFigures, shortBufferLines,
 } from '../../replay/analyse.mjs';
+import { writeTrace } from '../../replay/fragments.mjs';
 import { loadRecord } from '../../replay/trace.mjs';
 
 // A sample taken `ms` into the replay.
@@ -1412,5 +1413,230 @@ describe('entries from the counter', () => {
     const [entry] = safetyListing({ steps: bare });
 
     assert.deepEqual([entry.kind, entry.atMs, entry.count, entry.forced], ['entry', 50000, 1, false]);
+  });
+});
+
+describe('the steps down from 480p', () => {
+  const ask = (ms, rung) => ({ kind: 'segment', rung, ms });
+  const holdAt = (rigMs, more = {}) => ({
+    at: rigMs, rigMs, tier: '480p', armed: false, engaged: false, troubled: false, aheadS: 431, armKbps: 2200, releaseKbps: 90.5,
+    rateKbps: 1328, gateCap: 4, applied: 3, fetched: 2, rebank: null, cause: 'rate', ...more,
+  });
+  const samples = [at(0, { ahead: 440 }), at(60_000, { ahead: 431 }), at(120_000, { ahead: 300 })];
+
+  test('is each request of a lower rung straight after one of 480p, with the film in hand and the hold event before it', () => {
+    const requests = [ask(1000, '480p'), ask(2000, '480p'), ask(61_000, '352p'), ask(62_000, '352p')];
+    const found = stepsDownFrom480({ requests, holds: [holdAt(5000), holdAt(60_500, { cause: 'ahead' })], samples });
+    assert.equal(found.length, 1);
+    assert.deepEqual({ ...found[0], hold: undefined }, {
+      ms: 61_000, minute: 1, aheadS: 431, from: '480p', to: '352p', hold: undefined,
+    });
+    assert.equal(found[0].hold.cause, 'ahead');
+  });
+
+  test('counts each step down, the climbs between them and an unsorted log notwithstanding', () => {
+    const requests = [ask(70_000, '360p'), ask(1000, '480p'), ask(2000, '352p'), ask(3000, '480p'), ask(4000, '360p'), ask(30_000, '480p')];
+    const found = stepsDownFrom480({ requests, holds: [], samples });
+    assert.deepEqual(found.map((f) => [f.ms, f.from, f.to]), [[2000, '480p', '352p'], [4000, '480p', '360p'], [70_000, '480p', '360p']]);
+  });
+
+  test('is not a step from 720p to 480p, from 480p to 480p or up to 720p or the original, nor from any other rung', () => {
+    const requests = [ask(1, '720p'), ask(2, '480p'), ask(3, '480p'), ask(4, '720p'), ask(5, '360p'), ask(6, 'original'), ask(7, '480p'), ask(8, 'original')];
+    assert.deepEqual(stepsDownFrom480({ requests, holds: [], samples }), []);
+  });
+
+  test('ignores what is not a timed segment of a known rung, and does not let it end a run of 480p', () => {
+    const requests = [
+      ask(1000, '480p'), { kind: 'playlist', rung: '352p', ms: 1500 }, ask(null, '352p'), ask(1800, 'huge'), ask(2000, '352p'),
+    ];
+    const found = stepsDownFrom480({ requests, holds: [], samples });
+    assert.deepEqual(found.map((f) => [f.ms, f.to, f.hold]), [[2000, '352p', null]]);
+  });
+
+  test('takes the last hold event stamped at or before the request, none stamped, or none before it, or no sample', () => {
+    const requests = [ask(1000, '480p'), ask(2000, '352p')];
+    const unstamped = { ...holdAt(0), rigMs: undefined };
+    assert.equal(stepsDownFrom480({ requests, holds: [holdAt(2000, { cause: 'a' }), holdAt(2001, { cause: 'b' })], samples })[0].hold.cause, 'a');
+    assert.equal(stepsDownFrom480({ requests, holds: [unstamped, holdAt(2001)], samples })[0].hold, null);
+    assert.equal(stepsDownFrom480({ requests, holds: [], samples: [] })[0].aheadS, null);
+  });
+
+  test('takes the 480p tier\'s last event, a re-bank\'s too: a 360p event after it is passed over, and at one time the later written wins', () => {
+    const requests = [ask(1000, '480p'), ask(2000, '352p')];
+    const holds = [
+      holdAt(1500, { cause: 'first' }),
+      holdAt(1800, { cause: 'undo', rebank: 'undo' }),
+      holdAt(1800, { cause: 'same time, written later' }),
+      holdAt(1900, { tier: '360p', cause: 'not 480p' }),
+    ];
+    assert.equal(stepsDownFrom480({ requests, holds, samples })[0].hold.cause, 'same time, written later');
+    assert.equal(stepsDownFrom480({ requests, holds: [holds[1], holds[3]], samples })[0].hold.rebank, 'undo');
+    assert.equal(stepsDownFrom480({ requests, holds: [holdAt(1900, { tier: '360p' })], samples })[0].hold, null);
+  });
+
+  test('holdLines gives the count, then each step with the film in hand and the hold event before it', () => {
+    assert.deepEqual(holdLines([]), ['  steps down from 480p in the request log: 0']);
+    const step = { ms: 61_000, minute: 1, aheadS: 431, from: '480p', to: '352p', hold: holdAt(60_500, { cause: 'rate' }) };
+    assert.deepEqual(holdLines([step, { ...step, ms: 90_000, hold: null, aheadS: null }]), [
+      '  steps down from 480p in the request log: 2',
+      '    at 1:01 (run minute 1), 431 s in hand, 480p -> 352p; the hold before it: 480p let go (rate) at 1:00, release 91 kbit/s, 431 s in hand',
+      '    at 1:30 (run minute 1), no s in hand, 480p -> 352p; no hold event before it',
+    ]);
+  });
+
+  test('says what state the event before was: engaged, armed, a re-bank step, or no cause', () => {
+    const line = (more) => holdLines([{ ms: 1000, minute: 0, aheadS: 5, from: '480p', to: '360p', hold: holdAt(500, more) }])[1];
+    assert.ok(line({ engaged: true, armed: true, cause: null, releaseKbps: null }).includes('480p engaged at 0:00, release none kbit/s'));
+    assert.ok(line({ armed: true, cause: 'level' }).includes('480p armed (level) at 0:00'));
+    assert.ok(line({ rebank: 'undo', cause: 'tier-lost' }).includes('480p re-bank undo (tier-lost) at 0:00'));
+  });
+});
+
+describe('analyseRun and the hold trace', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'replay-holds-'));
+  after(() => rmSync(tmp, { recursive: true, force: true }));
+  const samples = [5, 10, 15, 20, 60].map((s) => at(s * 1000, { t: s, ahead: 400, kbps: 300 }));
+  const requests = [
+    { kind: 'segment', rung: '480p', ms: 1000, firstByteMs: 10, doneMs: 500, sent: 1000, aborted: false },
+    { kind: 'segment', rung: '352p', ms: 20_000, firstByteMs: 10, doneMs: 500, sent: 1000, aborted: false },
+  ];
+  const report = {
+    stallCount: 0, stallMs: 0, longestStallMs: 0, watchedMs: 20000, stepsDown: 0, stepsUp: 0, timeouts: 0, rungMs: { '480p': 20000 }, minutes: [],
+  };
+  const HEADING = 'Replay of record minutes 0 to 0 (+00:00:00 to +00:01:00), fragments trace, fragments from outside the checkout, media padding';
+  let counter = 0;
+  function writeRun(more) {
+    counter += 1;
+    const name = `holds-${counter}`;
+    mkdirSync(join(tmp, name));
+    const files = {
+      'requests.json': JSON.stringify(requests), 'delivered.json': JSON.stringify([1000]), 'samples.json': JSON.stringify(samples),
+      'health.json': JSON.stringify({ viewings: 1, final: { report } }), 'summary.txt': `${HEADING}\nrest\n`, ...more,
+    };
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(tmp, name, file), text);
+    return name;
+  }
+  const held = {
+    at: 19_000, rigMs: 19_500, tier: '480p', armed: false, engaged: false, troubled: false, aheadS: 400, armKbps: 900,
+    releaseKbps: 120, rateKbps: 1328, gateCap: 4, applied: 3, fetched: 2, rebank: null, cause: 'rate',
+  };
+
+  test('a run with a holds.jsonl reports the steps down, each with the hold event before it; a fragments run has no 12 Nov spells', () => {
+    const name = writeRun({ 'holds.jsonl': `${JSON.stringify(held)}\n` });
+    const lines = analyseRun(name, tmp);
+    const at4 = lines.indexOf('  steps down from 480p in the request log: 1');
+    assert.ok(at4 > 0);
+    assert.equal(lines[at4 + 1], '    at 0:20 (run minute 0), 400 s in hand, 480p -> 352p; the hold before it: 480p let go (rate) at 0:19, release 120 kbit/s, 400 s in hand');
+    assert.ok(lines.includes('  not compared: the six spells are the 12 November record\'s, and this run follows another record'));
+  });
+
+  test('an empty holds.jsonl still counts the steps: no hold event before them', () => {
+    const lines = analyseRun(writeRun({ 'holds.jsonl': '' }), tmp);
+    const at4 = lines.indexOf('  steps down from 480p in the request log: 1');
+    assert.ok(lines[at4 + 1].endsWith('; no hold event before it'));
+  });
+
+  test('a run made before the trace has no holds.jsonl and no such lines', () => {
+    const lines = analyseRun(writeRun({}), tmp);
+    assert.equal(lines.some((line) => line.includes('steps down from 480p')), false);
+  });
+});
+
+describe('a per-second trace: the minute\'s allowance is its integral', () => {
+  // 30 s at 2,000 kbit/s then 30 s at 200 kbit/s: 1,100 kbit/s over the minute, 8,250,000 bytes.
+  const half = { stepMs: 1000, rates: [...new Array(30).fill(2000), ...new Array(30).fill(200)] };
+
+  test('linkFromTrace is the mean of the steps in each replay minute, from the start minute, the last figure held past the end', () => {
+    assert.deepEqual([...linkFromTrace(half, 0, 3)], [[0, 1100], [1, 200], [2, 200]]);
+    assert.deepEqual([...linkFromTrace(half, 1, 1)], [[0, 200]]);
+    assert.equal(linkFromTrace({ stepMs: 1000, rates: [1, 2] }, 0, 1).get(0), (1 + 2 + 58 * 2) / 60);
+    assert.equal(linkFromTrace({ stepMs: 5000, rates: [600, 1200, ...new Array(10).fill(0)] }, 0, 1).get(0), 150);
+  });
+
+  test('the delivery against it allows 8,250,000 bytes, not the last sample\'s 1,500,000', () => {
+    const link = linkFromTrace(half, 0, 1);
+    const delivered = deliveryAgainstTrace([8_000_000], link, 0, 1);
+    assert.equal(delivered.allowed, 8_250_000);
+    assert.equal(delivered.over, 0);
+    const lastSample = deliveryAgainstTrace([8_000_000], linkByMinute([at(5000, { kbps: 2000 }), at(55000, { kbps: 200 })]), 0, 1);
+    assert.equal(lastSample.allowed, 1_500_000);
+    assert.equal(lastSample.over, 1);
+  });
+
+  test('the thin-minutes and idle-gap lines print a fractional mean rounded, the allowance keeping it', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'replay-shown-'));
+    const odd = { stepMs: 1000, rates: [...new Array(30).fill(100), ...new Array(30).fill(201)] }; // 150.5 over the minute
+    const samples = [at(5000, { t: 5, ahead: 30, kbps: 100 }), at(60500, { t: 60, ahead: 30, kbps: 201 })];
+    const report = { stallCount: 0, stallMs: 0, longestStallMs: 0, watchedMs: 60000, stepsDown: 0, stepsUp: 0, timeouts: 0, rungMs: {}, minutes: [] };
+    const requests = [
+      { kind: 'segment', rung: '480p', ms: 1000, doneMs: 500, aborted: false },
+      { kind: 'segment', rung: '480p', ms: 50_000, doneMs: 500, aborted: false },
+    ];
+    const heading = 'Replay of record minutes 0 to 0 (+00:00:00 to +00:01:00), fragments trace, fragments from outside the checkout, media padding';
+    mkdirSync(join(tmp, 'odd'));
+    const files = {
+      'requests.json': JSON.stringify(requests), 'delivered.json': '[0]', 'samples.json': JSON.stringify(samples),
+      'health.json': JSON.stringify({ viewings: 1, final: { report } }), 'summary.txt': `${heading}\nrest\n`,
+      'trace.json': JSON.stringify(odd),
+    };
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(tmp, 'odd', file), text);
+    try {
+      const lines = analyseRun('odd', tmp);
+      assert.ok(lines.includes('  thin minutes (trace under 700 kbit/s), minute:trace/delivered: 0:151/0'), lines.join('\n'));
+      assert.ok(lines.some((l) => l.endsWith(', link 151')), lines.join('\n'));
+      assert.equal(lines.join('\n').includes('150.5'), false);
+      assert.equal(linkFromTrace(odd, 0, 1).get(0), 150.5); // the allowance keeps the fraction
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('a fragments run then a per-minute run in the same folder: the old trace.json is gone and the new run is read per minute', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'replay-stale-'));
+    const dir = join(tmp, 'same');
+    mkdirSync(dir);
+    const samples = [at(5000, { t: 5, ahead: 30, kbps: 2000 }), at(55000, { t: 55, ahead: 30, kbps: 200 }), at(60500, { t: 60, ahead: 30, kbps: 200 })];
+    const report = { stallCount: 0, stallMs: 0, longestStallMs: 0, watchedMs: 60000, stepsDown: 0, stepsUp: 0, timeouts: 0, rungMs: {}, minutes: [] };
+    const files = {
+      'requests.json': '[]', 'delivered.json': '[8000000]', 'samples.json': JSON.stringify(samples),
+      'health.json': JSON.stringify({ viewings: 1, final: { report } }),
+      'summary.txt': 'Replay of record minutes 0 to 0 (+00:00:00 to +00:01:00), fragments trace, fragments from outside the checkout, media padding\nrest\n',
+    };
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+    const above = () => analyseRun('same', tmp).find((l) => l.startsWith('  delivered ')).split(': ').pop();
+    try {
+      writeTrace(dir, { stepMs: 1000, rates: [...new Array(30).fill(2000), ...new Array(30).fill(200)] });
+      assert.equal(above(), '0'); // read against the first run's seconds
+      writeTrace(dir, [200]); // the next run, of the same name, is per minute
+      assert.equal(above(), '1'); // read per minute again, not against the old rates
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('analyseRun reads trace.json: the minute is not flagged; without it (a minute trace) the same run is, as it always was', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'replay-trace-'));
+    const samples = [at(5000, { t: 5, ahead: 30, kbps: 2000 }), at(55000, { t: 55, ahead: 30, kbps: 200 }), at(60500, { t: 60, ahead: 30, kbps: 200 })];
+    const report = { stallCount: 0, stallMs: 0, longestStallMs: 0, watchedMs: 60000, stepsDown: 0, stepsUp: 0, timeouts: 0, rungMs: {}, minutes: [] };
+    const heading = 'Replay of record minutes 0 to 0 (+00:00:00 to +00:01:00), fragments trace, fragments from outside the checkout, media padding';
+    const write = (name, more) => {
+      mkdirSync(join(tmp, name));
+      const files = {
+        'requests.json': '[]', 'delivered.json': '[8000000]', 'samples.json': JSON.stringify(samples),
+        'health.json': JSON.stringify({ viewings: 1, final: { report } }), 'summary.txt': `${heading}\nrest\n`, ...more,
+      };
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(tmp, name, file), text);
+      return analyseRun(name, tmp);
+    };
+    try {
+      const flagged = (lines) => lines.find((l) => l.startsWith('  delivered '));
+      assert.match(flagged(write('with', { 'trace.json': JSON.stringify(half) })), /minutes delivered well above the trace: 0$/);
+      assert.match(flagged(write('without', {})), /minutes delivered well above the trace: 1$/);
+      for (const bad of ['not json', '{}', JSON.stringify({ stepMs: 7000, rates: [1] }), JSON.stringify({ stepMs: 1000, rates: [] }), JSON.stringify({ stepMs: 1000, rates: [-1] })]) {
+        assert.match(flagged(write(`bad-${bad.length}`, { 'trace.json': bad })), /minutes delivered well above the trace: 1$/, bad);
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
