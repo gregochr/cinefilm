@@ -50,7 +50,8 @@ services:
     # 512 MB heap + one ffmpeg ladder; revisit from Admin > Transcoding if the host swaps.
     mem_limit: 2g
     # Published on loopback only; cinefilm-proxy (below) is the way in, and its recovery site (127.0.0.1:8097, through
-    # `ssh -L`) the way in when the domain fails. Nothing else may be served or funnelled to 8090 (operations.md).
+    # `ssh -L`) the way in when the domain fails. Nothing else may be served or funnelled to 8090 (operations.md)
+    # (the `tailscale serve` :8443 fallback stays until the next release retires it).
     ports:
       - "127.0.0.1:8090:8080"
     volumes:
