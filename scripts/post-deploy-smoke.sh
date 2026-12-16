@@ -12,7 +12,7 @@
 #   GET /api/home          401 with a JSON body (signed out)
 #   GET <proxy>/ and /api/home   as the two lines above, over HTTPS with a verified certificate (only when SMOKE_PROXY_URL is set)
 #   GET /actuator/info     only when EXPECT_COMMIT is set: reports git.commit.id.full = <EXPECT_COMMIT> (the running build).
-#                          From the release that checks the proxy's secret the app refuses it without one, so the probe sends
+#                          The app refuses it to any request without the proxy's secret, so the probe sends
 #                          X-CineFilm-Trusted from CINEFILM_INGRESS_SECRET (required then; never printed; handed to curl
 #                          from a private file so it is not in the process list)
 #

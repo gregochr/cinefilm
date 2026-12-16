@@ -138,7 +138,8 @@ Anything else gets a test. Lowering anything needs the owner.
 **Time.** Production code reads the time only through the injected `java.time.Clock` (`ClockConfig`; zone from
 `cinefilm.time-zone`, `Europe/London`). Tests run on `TestData.CLOCK`; see `test-standards.md`.
 
-**Actuator.** Only `/actuator/health` and `/actuator/info` are exposed, and both answer a signed-out caller.
+**Actuator.** Only `/actuator/health` and `/actuator/info` are exposed, and `/actuator/health` answers a signed-out caller. `/actuator/info` answers only a request that carries
+`X-CineFilm-Trusted` (or, in `dev`, a bare loopback request: the dev exception); any other request is refused.
 `/actuator/health/container` (database and ping, status only) is the probe for the Docker healthcheck and the deploy
 smoke. `/actuator/info` carries `git.commit.id.full` from `git.properties`, written at build time by
 `git-commit-id-maven-plugin` (the build never fails for lack of a `.git` directory, but the info is then empty).

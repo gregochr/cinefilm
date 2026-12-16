@@ -65,12 +65,16 @@ public class SessionController {
     }
 
     @DeleteMapping("/api/session")
-    Status signOut(HttpServletRequest request) {
+    ResponseEntity<Status> signOut(HttpServletRequest request) {
+        // A public request must not be able to end the owner's session (a replayed cookie, a forged request).
+        if (!IngressFilter.isTrusted(request)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new Status(false));
+        }
         HttpSession session = request.getSession(false);
         if (session != null) {
             session.invalidate();
         }
         SecurityContextHolder.clearContext();
-        return new Status(false);
+        return ResponseEntity.ok(new Status(false));
     }
 }

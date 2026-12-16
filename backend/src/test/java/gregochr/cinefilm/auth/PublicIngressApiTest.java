@@ -1,6 +1,7 @@
 package gregochr.cinefilm.auth;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -41,6 +42,21 @@ class PublicIngressApiTest {
                 .contentType(JSON).content("{\"password\":\"sesame\"}"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.authenticated").value(false));
+    }
+
+    @Test
+    void aPublicSignOutCannotEndTheOwnersSession() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        mvc.perform(post("/api/session").session(session).header("X-CineFilm", "1").contentType(JSON)
+                .content("{\"password\":\"sesame\"}"))
+            .andExpect(status().isOk());
+
+        mvc.perform(delete("/api/session").session(session).header(TestIngress.HEADER, "wrong")
+                .header("X-CineFilm", "1"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.authenticated").value(false));
+
+        mvc.perform(get("/api/home").session(session)).andExpect(status().isOk());
     }
 
     @Test
