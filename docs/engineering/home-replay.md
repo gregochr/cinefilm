@@ -321,8 +321,8 @@ segment with `startMs`, `ttfbMs`, `totalMs`, `bytes`, `status`, `failed`, `cance
 
 The player's engine has an optional `onHold` callback (`frontend/src/player/holdTrace.js`), called whenever a floor
 hold tier (`360p` or `480p`) changes its armed or engaged state, and at a re-bank's start, undo and end. It carries
-`{ at, tier, armed, engaged, aheadS, armKbps, releaseKbps, rateKbps, troubled, gateCap, applied, fetched, rebank,
-cause }`: numbers and words only, what `reevaluateHold` and the re-bank already work out, read by no rule. `cause` says
+`{ at, tier, armed, engaged, aheadS, armKbps, releaseKbps, hungZeros, rateKbps, troubled, gateCap, applied, fetched,
+rebank, cause }` (`hungZeros`: the zero readings a hung fragment added to the release figure, a number or null): numbers and words only, what `reevaluateHold` and the re-bank already work out, read by no rule. `cause` says
 why a tier changed (`armed`, `ahead`, `rate`, `trouble`, `level`, `reset`) or why a re-bank was undone (`tier-lost`,
 `bank-low`, `curve-cap`, `stall`, `trouble`, `restart`, `seek`, `network`, `bank-on`, `destroy`). The driver binds
 `__cinefilmHold` on the page like the curve's binding, stamps each event `rigMs` (the stand-in's clock) and writes them

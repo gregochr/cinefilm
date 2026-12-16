@@ -170,8 +170,8 @@ read of the file. Direct play of the file remains only as a fallback.
   level, the buffer is spent before the floor, and it is judged by how long the bank would last at 360p
   (`floor-hold-by-time-plan.md`): Auto does not go below 360p once 240 s are in hand and the bank would last 900 s
   at the link's recent speed (the lower middle of the last 9 segment rates, timed from the request start), and
-  lets go below 180 s in hand, or when it would last under 600 s at the lowest of the last 3 segment rates and the
-  rate of the segment in flight after 4 s of transfer from its first byte (read every 2 s). `floorHold.js` raises hls.js's `minAutoBitrate`, provided
+  lets go below 180 s in hand, or when it would last under 600 s at the lower middle of the last 9 segment rates plus one zero
+  reading for each 3 times its film duration a segment in flight has hung (read every 2 s). `floorHold.js` raises hls.js's `minAutoBitrate`, provided
   hls.js is already fetching at 360p or above; a segment that times out or gets no answer, and a change of
   network, clear the rates and release it. **720p is the champagne rung** (`champagne.js`, `step-up-bank-plan.md`):
   480p is the highest rung whose full eight minutes fit the 100 MB budget, so Auto climbs above it only on

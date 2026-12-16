@@ -1,6 +1,6 @@
 # Buffer-led rung plan
 
-Status: draft for the owner, revised after one adversarial review. Nothing is built.
+Status: draft for the owner, revised after one adversarial review. Step 0 is built; decision 1 is built (`fix/hold-release-median`, the lower middle of the samples and a zero per hung span); decision 2 is not.
 
 ## The finding
 

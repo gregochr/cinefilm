@@ -11,7 +11,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'holds-test-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const event = (at, more = {}) => ({
-  at, tier: '480p', armed: true, engaged: true, aheadS: 431.3, armKbps: 2200, releaseKbps: 90.5, rateKbps: 1328,
+  at, tier: '480p', armed: true, engaged: true, aheadS: 431.3, armKbps: 2200, releaseKbps: 90.5, hungZeros: 1, rateKbps: 1328,
   troubled: false, gateCap: 4, applied: 3, fetched: 2, rebank: null, cause: null, ...more,
 });
 
@@ -33,6 +33,15 @@ describe('parseHold and parseCall', () => {
     const { gateCap: _g, ...without } = event(5);
     assert.equal(parseHold({ ...without, extra: 'x', position: 'y' }).gateCap, null);
     assert.deepEqual(Object.keys(parseHold({ ...event(5), extra: 1 })).sort(), Object.keys(event(5)).sort());
+  });
+
+  test('keeps the hung-fragment zeros, null when missing or null, and refuses a non-number', () => {
+    assert.equal(parseHold(event(5)).hungZeros, 1);
+    assert.equal(parseCall(JSON.stringify(event(5))).hungZeros, 1);
+    assert.equal(parseHold(event(5, { hungZeros: null })).hungZeros, null);
+    const { hungZeros: _h, ...without } = event(5);
+    assert.equal(parseHold(without).hungZeros, null);
+    assert.equal(parseHold(event(5, { hungZeros: '1' })), null);
   });
 
   test('takes the re-bank words and a short cause', () => {

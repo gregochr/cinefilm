@@ -1176,10 +1176,15 @@ describe('the floor hold and the re-bank share one floor', () => {
     expect(env.hls.config.minAutoBitrate).toBe(PEAK_480); // hls.js fetches 480p: the 480p tier holds it
   });
 
+  // Four slow fragments after the four fast ones: the lower middle of the samples (what the release reads) is slow.
+  const slowLink = (env) => {
+    for (let i = 0; i < 4; i += 1) env.hls.fragLoaded(stats(100));
+  };
+
   it('undoes the re-bank when the hold lets go, whatever else is true of the bank', () => {
     const env = holdAndRebank();
     env.tick();
-    env.hls.fragLoaded(stats(100)); // a slow fragment: the bank would not last 600 s at 360p
+    slowLink(env); // the bank would not last 600 s at 360p
     expect(env.hls.config.minAutoBitrate).toBe(0);
     expect(env.flushes).toHaveLength(1);
   });
@@ -1187,7 +1192,7 @@ describe('the floor hold and the re-bank share one floor', () => {
   it('starts the cool-down when the hold lets go during a re-bank', () => {
     const env = holdAndRebank();
     env.tick();
-    env.hls.fragLoaded(stats(100)); // the hold lets go: the re-bank is undone for cause
+    slowLink(env); // the hold lets go: the re-bank is undone for cause
     const undoneAt = env.now();
     recover(env);
     env.hls.fetchLevel(2);

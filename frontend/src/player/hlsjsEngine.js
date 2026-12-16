@@ -6,7 +6,7 @@
 // times out or gets no answer pulls it down to the level being fetched. While the buffer is deep (floorHold.js)
 // Auto may not go below 360p on a ladder with a 352p or 240p bottom rung: `minAutoBitrate` is raised to the 360p level,
 // but only once hls.js is fetching at 360p or above and not after fragment trouble (a floor, not a pull). The
-// hold reads the engine's own fragment rates, timed from `loading.start`, and the rate of the fragment in flight,
+// hold reads the engine's own fragment rates, timed from `loading.start`, and a zero reading for each span a fragment in flight hangs,
 // re-read every HOLD_CHECK_MS (floor-hold-by-time-plan.md). Above 480p Auto climbs only on headroom
 // (champagne.js, step-up-bank-plan.md): the cap is the lower of the step gate and that ceiling, worked out in
 // one place (`applyCap`) whatever the ladder. When the bank is full Auto may throw away a low patch (the film from the first fragment
@@ -65,22 +65,26 @@ import { REBANK_DONE_AT_S, REBANK_UNDO_BELOW_S, rebankDecision } from './rebank.
 import { createRungMarks } from './rungMarks.js';
 import { BANK_LIMIT_BYTES, KEEP_BEHIND_S, createSegmentBank } from './segmentBank.js';
 import { createStepGate } from './stepGate.js';
-import { addSample, fragmentKbps, lowerMiddle, networkGeneration } from './throughput.js';
+import {
+  MAX_SAMPLES,
+  addSample,
+  fragmentKbps,
+  lowerMiddle,
+  networkGeneration,
+} from './throughput.js';
 
 export { RECONNECT_MS };
 // Seconds of film the bank's front fetches beyond the curve's front need while it fetches at the highest banked
 // rung (bank-fill-margin-plan.md): a dip in the link just before a stretch then cannot drop the ceiling to the
 // lowest rung for want of film ahead.
 export const FILL_MARGIN_S = 150;
-// How often the rate of the fragment in flight is read for the floor hold, in ms.
+// How often a fragment in flight is checked for hanging, for the floor hold, in ms.
 export const HOLD_CHECK_MS = 2000;
-// A fragment in flight counts for the release only once it has been receiving this long, in ms, counted from
-// its first byte: a cold first byte can take seconds, and a fragment that stays silent is ended as trouble.
-export const IN_FLIGHT_MIN_AGE_MS = 4000;
 // Fragments in a row that needed a retry before the rates for the rungs above 480p are forgotten.
 export const RETRIED_CLEARS = 4;
-// How many of the newest fragment rates the release reads.
-const RELEASE_SAMPLES = 3;
+// A fragment in flight longer than this many times its own duration (seconds of film) counts as one zero reading
+// in the release's median, and one more for each further such span it hangs.
+export const HUNG_FACTOR = 3;
 // hls.js 1.7.4's `ErrorActionFlags.ResetMediaSource`: its error controller has already run `recoverMediaError` for
 // an error carrying it (a const enum there, so no run-time export).
 const RESET_MEDIA_SOURCE = 16;
@@ -459,8 +463,8 @@ export function startHlsJs({
   let headroom = []; // the newest first-byte fragment rates (kbit/s), retried fragments left out
   let retriedRun = 0; // fragments in a row that needed a retry
   let samplesNetwork = networkGeneration();
-  let inFlight = null; // the fragment hls.js is loading, whose rate so far the release reads
-  let holdTimer = null; // the one check of the in-flight rate, running while a fragment loads
+  let inFlight = null; // the fragment hls.js is loading, whose hang the release reads
+  let holdTimer = null; // the one check for a hung fragment, running while a fragment loads
   let bank = null; // while the film bank is on: { levelAt(seconds), frontLevel() } (hls.js level indices)
   let destroyed = false;
   const store = auto ? createSegmentBank() : null; // the film bank's segments and playlists
@@ -732,17 +736,22 @@ export function startHlsJs({
     return samples;
   };
 
-  // The rate of the fragment in flight since its first byte, null when none is loading, when no byte has come
-  // yet (noProgressLoader and hls.js's first-byte limit end a silent fragment as trouble) or when the transfer
-  // is younger than IN_FLIGHT_MIN_AGE_MS.
-  const inFlightKbps = () => {
+  // How many zero readings the fragment in flight adds to the release's median: one for each HUNG_FACTOR times its
+  // duration it has been loading (counted from its request), so a dead spell outweighs the fast samples before it.
+  // 0 when none is loading, or when its duration or start is not known.
+  const hungZeros = () => {
     const stats = inFlight?.stats;
-    const first = stats?.loading?.first;
-    if (!stats || stats.aborted || stats.loading.end > 0 || !(first > 0) || !(stats.loaded > 0)) {
-      return null;
-    }
-    const ms = clock() - first;
-    return ms >= IN_FLIGHT_MIN_AGE_MS ? (stats.loaded * 8) / ms : null;
+    if (!stats || stats.aborted || stats.loading.end > 0) return 0;
+    // hls.js starts `start` at 0 until the request is made, so a 0 means unknown: fall back to the first byte, and
+    // with neither stamp count nothing (counting from 0 would read the whole page's lifetime as one hang).
+    const { start, first } = stats.loading;
+    const started = start > 0 ? start : first;
+    if (!(started > 0)) return 0;
+    const spanMs = HUNG_FACTOR * inFlight.duration * 1000;
+    if (!(spanMs > 0)) return 0;
+    const zeros = Math.floor((clock() - started) / spanMs);
+    // No more than the samples kept: that many zeros already make the median zero.
+    return zeros > 0 ? Math.min(zeros, MAX_SAMPLES) : 0;
   };
 
   const stopHoldTimer = () => {
@@ -757,11 +766,15 @@ export function startHlsJs({
   const reevaluateHold = () => {
     if (bank || holdLevel === null) return;
     const recent = currentSamples();
-    const flying = inFlightKbps();
+    // The arming and the release read the same robust figure, the lower middle of the recent samples: one slow
+    // fragment among fast ones cannot let go of the floor, a slow link does. The release adds a zero for each
+    // span a fragment hangs (`hungZeros`), so a dead spell still lets go.
+    const zeros = hungZeros();
     const reading = {
       aheadS: ruleAheadS(),
       armKbps: lowerMiddle(recent),
-      releaseKbps: Math.min(...recent.slice(-RELEASE_SAMPLES), flying ?? Infinity),
+      releaseKbps: lowerMiddle([...recent, ...Array(zeros).fill(0)]),
+      hungZeros: zeros,
     };
     const bitrate = hls.levels[holdLevel]?.bitrate ?? 0; // bit/s, the variant's peak
     // With no 480p tier (`hold480Level` null) there is no such level: 0, and that tier is never armed.
@@ -1175,7 +1188,7 @@ export function startHlsJs({
   };
 
   // A fragment starts to load (in Auto): the hold and the ceiling are re-read every HOLD_CHECK_MS until it ends, the
-  // hold with the rate of the fragment so far. An init segment is a
+  // hold with the zero readings a hung fragment adds. An init segment is a
   // few bytes behind a round trip, so it says nothing about the link.
   hls.on(Events.FRAG_LOADING, (_event, data) => {
     // Stryker disable next-line OptionalChaining: hls.js 1.7.4 emits FRAG_LOADING with its fragment
