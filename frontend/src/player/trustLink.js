@@ -67,6 +67,13 @@ export function createTrust({ now }) {
         (failedAt === null || at - failedAt >= TRUST_S * 1000);
       return held;
     },
+    /** The count's own state, for a step that gives no answer to put back (`failed` is never undone). */
+    save() {
+      return { lastInside, lastLookAt, base, held };
+    },
+    restore(state) {
+      ({ lastInside, lastLookAt, base, held } = state);
+    },
     failed() {
       failedAt = now();
     },

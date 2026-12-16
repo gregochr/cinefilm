@@ -3035,6 +3035,20 @@ describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', ()
       expect(env.hls.autoLevelCapping).toBe(1);
     });
 
+    it('counts a null curve answer on the turn-on step for nothing: the raise comes on the next step that answers', async () => {
+      const env = await begin(15, { fetched: 0 });
+      chooseCurve.mockReturnValue({ ...NOT_NEEDED, ceiling: '480p' });
+      await tick(env, 20);
+      await tick(env, 25);
+      expect(env.hls.autoLevelCapping).toBe(0);
+      chooseCurve.mockReturnValueOnce(null); // the step where trust would turn on: no link reading
+      await tick(env, 30);
+      expect(env.hls.autoLevelCapping).toBe(0); // unchanged
+      await tick(env, 35);
+      expect(lastCall().trustBegun).toBe(true);
+      expect(env.hls.autoLevelCapping).toBe(2);
+    });
+
     it('raises it again when trust returns inside the stretch after a null look-ahead list', async () => {
       const env = await trustedAtLowGate();
       env.hls.fetchLevel(2);

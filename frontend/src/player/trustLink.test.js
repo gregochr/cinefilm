@@ -136,4 +136,14 @@ describe('trusting the link inside a stretch', () => {
       expect(look({ growth: 1, keptGrowth: null, insideS: 35 })).toBe(false);
     });
   });
+
+  it('puts back the state saved before a look, so a look that counted for nothing leaves no trace', () => {
+    const { clock, trust, look } = setup();
+    const before = trust.save();
+    expect(look({ insideS: 40 })).toBe(true);
+    trust.restore(before);
+    clock.ms += 5_000;
+    // as if the first look never happened: nothing to compare with, so no stop is found, and growth must be gained again
+    expect(look({ insideS: 40, growth: 0.4, keptGrowth: 3 })).toBe(false);
+  });
 });

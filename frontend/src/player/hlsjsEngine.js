@@ -1738,6 +1738,8 @@ export function startHlsJs({
     lastCurveAt = clock();
     let result = NO_STRETCH;
     let turnedOn = false; // trust turned on at this step
+    let nextTrusted = trusted; // saved only on a step that gives an answer: a null result counts for nothing
+    let trustBefore = null; // trust's own state before this step, put back on a null result
     let link = currentLink();
     const longLink = currentLongLink();
     // A starved or stale short window (a dip, or the bank's held answers) is replaced by the long figure, never by
@@ -1757,9 +1759,8 @@ export function startHlsJs({
         curve: [{ r: g.requiredS }],
       };
     } else if (stretches.length > 0) {
-      const wasTrusted = trusted;
-      trusted = trustNow(stretches);
-      turnedOn = trusted && !wasTrusted; // the edge: the gate is raised on this step or not in this spell
+      trustBefore = trust.save();
+      nextTrusted = trustNow(stretches);
       result = chooseCurve({
         stretches,
         filmAhead: filmAheadNow(),
@@ -1769,16 +1770,22 @@ export function startHlsJs({
         bankOn: phase === 'on',
         leadS: leadS(),
         lastCeiling: answer?.ceiling ?? null,
-        trustBegun: trusted,
+        trustBegun: nextTrusted,
       });
     } else {
       trust.reset();
-      trusted = false;
+      nextTrusted = false;
     }
     // The rest of the film is buffered: the film ahead is unbounded, so the curve asks for nothing and caps nothing
     // (and needs no link to say so).
     if (!gear && restIsBuffered()) result = NO_STRETCH;
-    if (result === null) return;
+    if (result === null) {
+      if (trustBefore !== null) trust.restore(trustBefore);
+      return;
+    }
+    // The edge: the gate is raised on the step where trust goes from false to true, or not in this spell.
+    turnedOn = nextTrusted && !trusted;
+    trusted = nextTrusted;
     answer = result;
     // The gear's need has its own hysteresis (12 quiet steps): not needed means off now.
     quietSteps = result.needed ? 0 : gear ? QUIET_STEPS : quietSteps + 1;
