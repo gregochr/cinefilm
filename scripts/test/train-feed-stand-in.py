@@ -5,7 +5,7 @@
 Loopback only: it binds 127.0.0.1 on a free port and writes that port to the file named on the command line.
 It is not a test file itself (its name does not end in .test.sh, so run-all.sh does not run it).
 
-    train-feed-stand-in.py PORT_FILE [--cert C --key K] [--die-after N] [--escape]
+    train-feed-stand-in.py PORT_FILE [--cert C --key K] [--die-after N] [--escape] [--lat LAT --lng LNG [--numbers]]
                            [--missing PART] [--html-part PART]
                            [--site normal|noscript|trickle|brokenscript|bigpage|ignoresrange|ignoresrange-nolength
                                    |otherorigin] [--other-port N] [--request-log FILE] [--connection-log FILE]
@@ -57,8 +57,13 @@ def feed(part):
         latitude = "%.6f" % (52.0 + t * 0.0005)
         if OPTIONS.escape:
             latitude = "\u001b[31m52.1"
+        longitude = "%.6f" % (-0.25 - t * 0.0001)
+        if OPTIONS.lat is not None:
+            latitude, longitude = OPTIONS.lat, OPTIONS.lng
+            if OPTIONS.numbers:
+                latitude, longitude = float(latitude), float(longitude)
         return {"version": "1.6", "time": str(int(time.time())), "age": "0",
-                "latitude": latitude, "longitude": "%.6f" % (-0.25 - t * 0.0001),
+                "latitude": latitude, "longitude": longitude,
                 "altitude": "23.4", "speed": "55.2", "cmg": "351.2", "satellites": "9", "mode": "3"}
     if part == "connectivity":
         return {"version": "1.6", "online": "1", "bundleid": "101", "bundleip": "10.101.0.1", "links": [
@@ -241,6 +246,9 @@ def main():
     parser.add_argument("--cert")
     parser.add_argument("--key")
     parser.add_argument("--die-after", type=int, default=None, help="stop answering after this many position requests")
+    parser.add_argument("--lat", help="answer this latitude (a string) instead of the moving one")
+    parser.add_argument("--lng", default="0", help="the longitude to answer with --lat")
+    parser.add_argument("--numbers", action="store_true", help="answer --lat and --lng as JSON numbers")
     parser.add_argument("--escape", action="store_true", help="put an escape sequence in the latitude")
     parser.add_argument("--missing", help="this part of the feed answers 404")
     parser.add_argument("--html-part", help="this part of the feed answers a web page")

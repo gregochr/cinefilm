@@ -503,6 +503,33 @@ assert_not_contains "no ESC byte is printed" "$OUT" $'\033'
 assert_contains "a question mark takes its place" "$OUT" "at ?[31m52.1, "
 assert_eq "the log keeps the raw value" '"\u001b[31m52.1"' "$(jv "$LOG" 'L[1]["feed"]["position"]["latitude"]')"
 
+echo "no GPS fix"
+for CASE in "str:-1:-1:--lat -1 --lng -1" "num:-1:-1:--lat -1 --lng -1 --numbers" "lat only:-1:5:--lat -1 --lng 5" \
+    "lat only num:-1:5:--lat -1 --lng 5 --numbers"; do
+    IFS=: read -r NAME _ _ ARGS <<<"$CASE"
+    # shellcheck disable=SC2086
+    serve "nofix${NAME// /}" $ARGS
+    run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --rounds 1
+    assert_eq "$NAME: exits 0" 0 "$RC"
+    assert_contains "$NAME: says no GPS fix" "$OUT" "no GPS fix"
+    assert_not_contains "$NAME: no position printed" "$OUT" "at -1"
+    case "$NAME" in
+        str) WANT='"-1"' ;;
+        num) WANT='-1.0' ;;
+        *) WANT= ;;
+    esac
+    if [ -n "$WANT" ]; then
+        assert_eq "$NAME: the log keeps the feed's -1 as received" "$WANT" "$(jv "$LOG" 'L[1]["feed"]["position"]["latitude"]')"
+    fi
+done
+serve nofixreal --lat 51.5 --lng -0.12
+run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --rounds 1
+assert_contains "a real position still prints" "$OUT" "at 51.5, -0.12"
+serve nofixlng --lat 51.5 --lng -1
+run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --rounds 1
+assert_contains "a longitude of -1 with a real latitude prints the position" "$OUT" "at 51.5, -1"
+assert_not_contains "and is not a lost fix" "$OUT" "no GPS fix"
+
 echo "speed sample"
 SITE="http://127.0.0.1:$P"
 run_logger --base "$BASE" --probe "$SITE/generate_204" --speed-site "$SITE" --interval 1 --rounds 2
