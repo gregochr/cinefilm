@@ -896,3 +896,127 @@ describe('before the first fix: the 10-minute window', () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a feed that answers without a fix', () => {
+  const NO_FIX = `cb(${JSON.stringify(
+    Object.fromEntries(
+      ['latitude', 'longitude', 'cmg', 'speed', 'age', 'time', 'mode'].map((k) => [k, '-1']),
+    ),
+  )});`;
+  // Answers each ask with `text` as it is made, until `count` asks have been made.
+  const answerUntil = async (asks, count, text) => {
+    while (asks.length < count) {
+      await answer(asks[asks.length - 1], text);
+      await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    }
+  };
+
+  it('keeps asking past 10 minutes, and a fix at 20 minutes loads the map and reaches the engine', async () => {
+    const { schedule, ask, asks, loadMap, engine } = build();
+    schedule.begin();
+    await settle();
+    await answerUntil(asks, 41, NO_FIX); // asks at 0 to 20:00
+    expect(ask).toHaveBeenCalledTimes(41);
+    expect(loadMap).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
+    await answer(asks[40], feedText());
+    expect(loadMap).toHaveBeenCalledTimes(1);
+    expect(inputsOf(engine).length).toBeGreaterThan(0);
+    expect(inputsOf(engine).at(-1)).not.toBeNull();
+  });
+
+  it('asks at 10:30 and 11:00', async () => {
+    const { schedule, ask, asks } = build();
+    schedule.begin();
+    await settle();
+    await answerUntil(asks, FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1, NO_FIX);
+    await answer(asks[asks.length - 1], NO_FIX); // the answer at 10:00
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    expect(ask).toHaveBeenCalledTimes(FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 2);
+    await answer(asks[asks.length - 1], NO_FIX);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    expect(ask).toHaveBeenCalledTimes(FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 3);
+  });
+
+  it.each([
+    ['unparsable text', () => 'not an answer'],
+    ['an object missing a key', () => 'cb({"latitude":"-1"});'],
+    ['an object with an oops value and keys missing', () => 'cb({"latitude":"oops"});'],
+  ])(
+    'is not the feed when it answers %s: the asks stop at 10:00 as for nulls',
+    async (_name, value) => {
+      const { schedule, ask, asks } = build();
+      schedule.begin();
+      await settle();
+      await answerUntil(asks, FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1, value());
+      await answer(asks[asks.length - 1], value());
+      await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 10);
+      expect(ask).toHaveBeenCalledTimes(FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
+    },
+  );
+
+  it('loads no map and hands the engine nothing, even after a rebuild attaches with the note and no fix', async () => {
+    const { schedule, asks, loadMap, engine } = build();
+    schedule.begin();
+    await answer(asks[0], NO_FIX);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS * 2);
+    const rebuilt = engineOf();
+    schedule.attach(rebuilt);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(loadMap).not.toHaveBeenCalled();
+    expect(engine.bankStretches).not.toHaveBeenCalled();
+    expect(rebuilt.bankStretches).not.toHaveBeenCalled();
+  });
+
+  it('resumes the asks after the window ran out on nulls, when a rebuild’s ask gets a no-fix answer', async () => {
+    const { schedule, ask, asks } = build();
+    schedule.begin();
+    const first = await drain(asks);
+    schedule.attach(engineOf());
+    expect(ask).toHaveBeenCalledTimes(first + 1);
+    await answer(asks[asks.length - 1], NO_FIX);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    expect(ask).toHaveBeenCalledTimes(first + 2);
+    await answerUntil(asks, first + 40, NO_FIX);
+    expect(ask).toHaveBeenCalledTimes(first + 40);
+  });
+
+  it('goes on for an hour of nulls after a no-fix answer, and a trigger gives a fresh window', async () => {
+    const { schedule, ask, asks } = build();
+    schedule.begin();
+    await answer(asks[0], NO_FIX);
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+    await answerUntil(asks, 121, null); // an hour
+    expect(ask).toHaveBeenCalledTimes(121);
+    schedule.trigger();
+    await answer(asks[asks.length - 1], null);
+    const before = ask.mock.calls.length;
+    expect((await drain(asks)) - before).toBe(FIRST_FIX_WINDOW_MS / ASK_EVERY_MS);
+  });
+
+  it('keeps the input to 300,000 ms after the last fix through no-fix answers every 30 s, then lapses it to null', async () => {
+    const { schedule, asks, engine } = build();
+    schedule.begin();
+    await answer(asks[0], feedText());
+    for (let i = 0; i < 9; i += 1) {
+      await vi.advanceTimersByTimeAsync(ASK_EVERY_MS);
+      await answer(asks[asks.length - 1], NO_FIX);
+    }
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS - 1000); // 299,000 ms after the fix
+    expect(inputsOf(engine).at(-1)).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1000); // 300,000 ms
+    expect(inputsOf(engine).at(-1)).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1000); // 301,000 ms: the next tick
+    expect(inputsOf(engine).at(-1)).toBeNull();
+  });
+
+  it('forgets the note on begin after stop: the new playback gets only its window', async () => {
+    const { schedule, ask, asks } = build();
+    schedule.begin();
+    await answer(asks[0], NO_FIX);
+    schedule.stop();
+    schedule.begin();
+    expect(await drain(asks)).toBe(1 + FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
+    expect(ask).toHaveBeenCalledTimes(1 + FIRST_FIX_WINDOW_MS / ASK_EVERY_MS + 1);
+  });
+});
