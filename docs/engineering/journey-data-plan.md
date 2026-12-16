@@ -62,8 +62,10 @@ below.
      `modem_index`, the feed's own index: 102 to 105 that day); no column depends on part of its key.
    - The speed limit, the cap level and the user class stay on the sample: the feed can change them during a
      journey. A modem's model does not change, so it is on `journey_modem`.
-   - **The feed's "no value".** Only where the feed uses the exact text `-1` for it (`rssi`, `technology`,
-     `operator_id`, `cell_id`) is it stored as null; a longitude of -1 is a place near York. Limits are stored as
+   - **The feed's "no value".** The feed's exact text `-1` is its "no value". In the four modem fields (`rssi`,
+     `technology`, `operator_id`, `cell_id`) it is stored as null. In the position it is left off the sample, and
+     not counted as left out, for every field: a round with no GPS fix gives it for all of them. A real place at -1
+     only arrives written another way, such as `-1.0`. Limits are stored as
      the feed gives them: 625000 on 2026-11-23, which is bytes a second, 5 Mbit/s (no minute of the film played
      beside it had a median speed above 4.53 Mbit/s, and its eight best all lie between 4.48 and 4.53); 0 is no
      limit.
@@ -281,7 +283,8 @@ What the server does with it, in one transaction:
   the count of samples, the first and last `sampled_at`, and the count of playback records linked.
 
 The page writes the feed's `-1` as `null` in `rssi`, `technology`, `operatorId` and `cellId`, and leaves out
-everything that has no name here.
+everything that has no name here. In the position the exact text `-1` is left off the sample, uncounted, and a
+latitude or longitude without the other is left off and counted.
 
 ## Pull requests, each under 1,500 changed lines
 

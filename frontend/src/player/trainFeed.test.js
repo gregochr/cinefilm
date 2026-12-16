@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAnswer, parseFix } from './trainFeed.js';
+import { isFeedAnswer, parseAnswer, parseFix } from './trainFeed.js';
 
 // Made-up values; nothing here is a real place.
 const GOOD = {
@@ -191,4 +191,41 @@ describe('parseFix', () => {
   it('does not judge age against any limit: that is the matcher’s', () => {
     expect(parseFix(jsonp({ ...GOOD, age: '999' })).ageS).toBe(999);
   });
+});
+
+describe('isFeedAnswer', () => {
+  const NO_FIX = Object.fromEntries(
+    ['latitude', 'longitude', 'cmg', 'speed', 'age', 'time', 'mode'].map((key) => [key, '-1']),
+  );
+
+  it('takes the answer with all seven keys at -1 as the feed’s, and parseFix still refuses it', () => {
+    expect(isFeedAnswer(jsonp(NO_FIX))).toBe(true);
+    expect(parseFix(jsonp(NO_FIX))).toBeNull();
+  });
+
+  it('takes a good answer as the feed’s, whatever the values', () => {
+    expect(isFeedAnswer(jsonp(GOOD))).toBe(true);
+    expect(isFeedAnswer(jsonp({ ...NO_FIX, latitude: 'oops' }))).toBe(true);
+  });
+
+  it.each([
+    ['one key alone', jsonp({ latitude: '-1' })],
+    ['an empty object', 'cb({});'],
+    ['null', 'cb(null);'],
+    ['the text "null"', 'null'],
+    ['an array', 'cb([]);'],
+    ['text that is not an answer', 'hello'],
+    ['not text', null],
+  ])('does not take %s as the feed’s', (_name, text) => {
+    expect(isFeedAnswer(text)).toBe(false);
+  });
+
+  it.each(['latitude', 'longitude', 'cmg', 'speed', 'age', 'time', 'mode'])(
+    'needs the %s key',
+    (key) => {
+      const copy = { ...NO_FIX };
+      delete copy[key];
+      expect(isFeedAnswer(jsonp(copy))).toBe(false);
+    },
+  );
 });

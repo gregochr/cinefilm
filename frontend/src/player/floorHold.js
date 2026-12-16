@@ -23,7 +23,7 @@ const known = (kbps) => (Number.isFinite(kbps) && kbps >= 0 ? kbps : null);
 /**
  * `update({ aheadS, armKbps, releaseKbps, rateKbps })` returns whether the hold is armed. `aheadS` is the
  * seconds buffered ahead, `armKbps` the link speed the arming reads (null when there are no samples),
- * `releaseKbps` the lowest recent speed the release reads (null when there is none), `rateKbps` the held
+ * `releaseKbps` the median recent speed the release reads (with a zero for each span a fragment hangs) (null when there is none), `rateKbps` the held
  * level's bitrate. It arms when `aheadS` is at least ARM_MIN_AHEAD_S and the bank would last ARM_LASTS_S at
  * `armKbps`; it releases when `aheadS` is under RELEASE_MIN_AHEAD_S or the bank would last under
  * RELEASE_LASTS_S at `releaseKbps` (the release wins when both hold); otherwise it is as it was. It starts

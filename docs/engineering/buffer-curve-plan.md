@@ -96,8 +96,9 @@ Both threshold fixes (`fix/bank-rung-at-f` and that branch) stay unpushed. This 
      member starting `start_i − start` seconds later needs that much more film at the merged start: it is played
      before the member's own stretch begins.
 
-   A begun stretch has start 0, and its need is `F − elapsed`, where elapsed is the stretch's track duration less
-   its seconds to the end. So inside a stretch, film ahead is still required for what is left of it.
+   A begun stretch has start 0, and its need is `F − elapsed`, where elapsed is the stretch's crossing duration (its track span, capped at the server's `durationS`) less
+   its seconds to the end; the track time a past train had already spent inside it never shortens it
+   (`stretch-crossing-plan.md`). So inside a stretch, film ahead is still required for what is left of it.
 
 3. **The required curve R(t),** worked backwards from the last merged stretch within the look-ahead's view:
    - at a stretch's start, `R(start) = max(need, R(end) + (end − start))`: its need, or enough to play through it

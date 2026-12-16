@@ -54,6 +54,7 @@ class LinkStretchesTest {
         assertThat(actual.from()).isEqualTo(from);
         assertThat(actual.to()).isEqualTo(to);
         assertThat(actual.need()).isCloseTo(need, within(TOLERANCE));
+        assertThat(actual.durationS()).isCloseTo((need - 60) / 1.25, within(TOLERANCE));
     }
 
     @Test
@@ -434,6 +435,7 @@ class LinkStretchesTest {
         assertThat(actual.from()).isEqualTo(from);
         assertThat(actual.to()).isEqualTo(to);
         assertThat(actual.need()).isCloseTo(need, within(1e-3));
+        assertThat(actual.durationS()).isCloseTo((need - 60) / 1.25, within(1e-3));
     }
 
     @Test
@@ -1706,6 +1708,36 @@ class LinkStretchesTest {
         assertStretch(map.get(0).stretches().get(0), 0, 40, 117.25);
         assertStretch(map.get(1).stretches().get(0), 10, 40, 117.25);
         assertStretch(map.get(2).stretches().get(0), 0, 0, 117.25);
+    }
+
+    /** A track that waits at the 500 m mark with a bad link for 1,790 s, one point every 10 s. */
+    private static List<TrackPoint> standing() {
+        List<TrackPoint> points = new ArrayList<>();
+        points.add(pt(0, 0, GOOD));
+        for (long t = 10; t <= 1800; t += 10) {
+            points.add(pt(500, t, BAD));
+        }
+        points.add(pt(0, 1810, GOOD));
+        return points;
+    }
+
+    @Test
+    void aTrackThatStoodStillInsideTheRunLeavesTheCrossingOfTheOneThatWentThrough() {
+        List<TrackPoint> through = line(GOOD, BAD, BAD, BAD, BAD, GOOD);
+        List<TrackPoint> stood = standing();
+
+        List<LinkMap.Track> map = build(through, stood);
+
+        // The track that went through took 50 s from the point before the run to the one after: 50 x 1.25 + 60. The
+        // other stood in the run, so its stretch is 1,000 s long in its own seconds, but the crossing is the 50.
+        LinkMap.Stretch stretch = map.get(0).stretches().get(0);
+        assertThat(stretch.durationS()).isCloseTo(50, within(TOLERANCE));
+        assertThat(stretch.need()).isCloseTo(122.5, within(TOLERANCE));
+        assertThat(map.get(1).stretches().get(0).durationS()).isCloseTo(50, within(TOLERANCE));
+        assertThat(map.get(1).stretches().get(0).need()).isCloseTo(122.5, within(TOLERANCE));
+        assertThat(map.get(1).stretches()).hasSize(1);
+        assertThat(map.get(1).stretches().get(0).from()).isEqualTo(10L);
+        assertThat(map.get(1).stretches().get(0).to()).isEqualTo(1800L);
     }
 
     private static TrackPoint geo(double latitude, double longitude, long t, PointState state) {

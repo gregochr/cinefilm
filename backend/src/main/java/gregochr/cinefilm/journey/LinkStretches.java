@@ -172,10 +172,11 @@ final class LinkStretches {
         tracks.forEach(t -> stretches.add(new ArrayList<>()));
         for (int c = 0; c < members.size(); c++) {
             List<Run> runs = runsOf(c);
-            Double need = need(c, runs);
-            if (need != null) {
+            Crossing crossing = crossing(c, runs);
+            if (crossing != null) {
                 for (Run run : runs) {
-                    stretches.get(run.track()).add(new LinkMap.Stretch(run.from(), run.to(), need));
+                    stretches.get(run.track()).add(new LinkMap.Stretch(run.from(), run.to(), crossing.need(),
+                        crossing.durationS()));
                 }
             }
         }
@@ -460,8 +461,12 @@ final class LinkStretches {
         return a.secondsFromStart() + fraction * (b.secondsFromStart() - a.secondsFromStart());
     }
 
-    /** The need of a merged stretch, or null when its duration cannot be known. */
-    private Double need(int c, List<Run> runs) {
+    /** A merged stretch's crossing duration and the need made from it. */
+    private record Crossing(double durationS, double need) {
+    }
+
+    /** The crossing of a merged stretch, or null when its duration cannot be known. */
+    private Crossing crossing(int c, List<Run> runs) {
         double duration = -1;
         // The longest span that went through is the answer: the longest first, and the first through ends it.
         for (Passage passage : passagesOf(runs).stream().sorted(Comparator.comparingLong(this::span).reversed())
@@ -478,7 +483,7 @@ final class LinkStretches {
             }
             duration = extentLength(c) / speed;
         }
-        return duration * GROWTH + MARGIN_S;
+        return new Crossing(duration, duration * GROWTH + MARGIN_S);
     }
 
     private long span(Passage passage) {

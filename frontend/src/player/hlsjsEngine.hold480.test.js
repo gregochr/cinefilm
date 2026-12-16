@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeHls } from '../test/fakeHls.js';
-import { HOLD_CHECK_MS, IN_FLIGHT_MIN_AGE_MS, startHlsJs } from './hlsjsEngine.js';
+import { HOLD_CHECK_MS, startHlsJs } from './hlsjsEngine.js';
 import { HEALTHY_MS } from './stepGate.js';
 
 // The 480p tier of the floor hold (docs/engineering/hold-480p-plan.md) on a fake hls.js: the tier's own arm and
@@ -247,22 +247,41 @@ describe('the 480p tier releases at the 480p level’s peak', () => {
     expect(env.floor()).toBe(0);
   });
 
-  it.each([
-    [332_000, PEAK_480], // 664 kbit/s over the 4 s since the first byte
-    [331_500, PEAK_360], // 663 kbit/s
-  ])(
-    'reads the fragment in flight at 480p’s peak: %i bytes leave the floor at %i',
-    (loaded, floor) => {
-      const env = world(held);
-      engage(env, { fetched: 2, ahead: 300 });
-      env.hls.fragLoading({
-        stats: { loaded, aborted: false, loading: { start: 0, first: 1_000, end: 0 } },
-      });
-      env.setClock(1_000 + IN_FLIGHT_MIN_AGE_MS);
-      vi.advanceTimersByTime(HOLD_CHECK_MS);
-      expect(env.floor()).toBe(floor);
-    },
-  );
+  it('lets both tiers go when a fragment hangs 3 times its duration, and not a millisecond sooner', () => {
+    const env = world(held);
+    engage(env, { fetched: 2, ahead: 300 });
+    env.hls.fragLoading({
+      duration: 4,
+      stats: { loaded: 0, aborted: false, loading: { start: 1_000, first: 0, end: 0 } },
+    });
+    env.setClock(12_999); // 3 x 4 s after its start, less 1 ms
+    vi.advanceTimersByTime(HOLD_CHECK_MS);
+    expect(env.floor()).toBe(PEAK_480);
+    env.setClock(13_000);
+    vi.advanceTimersByTime(HOLD_CHECK_MS);
+    expect(env.floor()).toBe(0);
+  });
+
+  it('keeps both tiers when the fragment in flight is slow but not hung', () => {
+    const env = world(held);
+    engage(env, { fetched: 2, ahead: 300 });
+    env.hls.fragLoading({
+      duration: 4,
+      stats: { loaded: 1_000, aborted: false, loading: { start: 0, first: 500, end: 0 } },
+    });
+    env.setClock(11_000); // 1 kbit/s over the 10.5 s so far: young for a 4 s fragment's 12 s
+    vi.advanceTimersByTime(HOLD_CHECK_MS);
+    expect(env.floor()).toBe(PEAK_480);
+  });
+
+  it('keeps the floor through one slow fragment among fast ones, 450 s in hand', () => {
+    const env = world(held);
+    engage(env, { fetched: 2, ahead: 450 });
+    env.hls.fragLoaded(stats(FAST));
+    env.hls.fragLoaded(stats(FAST));
+    env.hls.fragLoaded(stats(100)); // read as the newest and the lowest, it used to let both tiers go
+    expect(env.floor()).toBe(PEAK_480);
+  });
 
   it('keeps the 480p tier at 500 kbit/s, between 600 and 900 s: it would not arm there but stays', () => {
     const env = world(held);
@@ -407,8 +426,14 @@ describe('what resets both tiers', () => {
   });
 });
 
+// The link slows to `kbps`: four fragments at it, so the lower middle of the samples (the release reads the
+// median, not the newest) is `kbps` after the four fast ones `ready` leaves.
+const slowly = (env, kbps, count = 4) => {
+  for (let i = 0; i < count; i += 1) env.hls.fragLoaded(stats(kbps));
+};
+
 describe('a re-bank and its own level’s tier', () => {
-  const lose = (env) => env.hls.fragLoaded(stats(200)); // the 480p tier lets go (565 s), the 360p tier holds (636 s)
+  const lose = (env) => slowly(env, 200); // the 480p tier lets go (565 s), the 360p tier holds (636 s)
 
   it('starts to 480p with the 480p tier engaged, the 480p floor up at the flush', () => {
     const env = world(held);
@@ -477,7 +502,7 @@ describe('a re-bank and its own level’s tier', () => {
     const env = world(held);
     ready(env, 1);
     env.tick();
-    env.hls.fragLoaded(stats(266));
+    slowly(env, 266);
     expect(env.handlers.onRebank).not.toHaveBeenCalledWith('undone');
     expect(env.floor()).toBe(PEAK_480);
   });
@@ -486,7 +511,7 @@ describe('a re-bank and its own level’s tier', () => {
     const env = world(held);
     ready(env, 1);
     env.tick();
-    env.hls.fragLoaded(stats(265));
+    slowly(env, 265);
     expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
   });
 
@@ -512,7 +537,7 @@ describe('a re-bank and its own level’s tier', () => {
     const env = world(held);
     ready(env, 1);
     env.tick();
-    env.hls.fragLoaded(stats(100));
+    slowly(env, 100);
     expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
     expect(env.floor()).toBe(0);
   });
@@ -535,7 +560,7 @@ describe('a re-bank and its own level’s tier', () => {
       env.advance(HEALTHY_MS);
       env.hls.fragLoaded(stats(FAST));
       env.tick();
-      lose(env);
+      slowly(env, 200, 5); // five fast samples here: the slow ones must be the majority
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
       expect(env.floor()).toBe(PEAK_360);
     });
@@ -561,7 +586,7 @@ describe('a re-bank and its own level’s tier', () => {
 
     it('is undone when the 360p tier lets go', () => {
       const env = rebankTo360();
-      env.hls.fragLoaded(stats(100));
+      slowly(env, 100);
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
       expect(env.floor()).toBe(0);
     });
@@ -599,7 +624,7 @@ describe('a re-bank and its own level’s tier', () => {
       ready(env, 1, { ladder: copyLadder });
       env.tick();
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('started');
-      env.hls.fragLoaded(stats(100));
+      slowly(env, 100);
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('undone');
     });
 
@@ -607,7 +632,7 @@ describe('a re-bank and its own level’s tier', () => {
       const env = world(copyLadder);
       ready(env, 1, { ladder: copyLadder });
       env.tick();
-      env.hls.fragLoaded(stats(170));
+      slowly(env, 170);
       expect(env.handlers.onRebank).not.toHaveBeenCalledWith('undone');
     });
   });

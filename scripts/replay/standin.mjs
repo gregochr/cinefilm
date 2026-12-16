@@ -36,7 +36,7 @@ import https from 'node:https';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
-import { createByteCounter, createLink, minuteAt, rateAt } from './link.mjs';
+import { createByteCounter, createLink, minuteAt, rateAtMs } from './link.mjs';
 import { WIRE } from './trace.mjs';
 import { createPlayhead, WAIT_MAX_MS } from './playhead.mjs';
 import { answerText, fixNow } from './feed.mjs';
@@ -142,7 +142,7 @@ export function mediaPlaylist(segments, segmentMs) {
 
 const clockMs = (env) => (env.t0 === null ? null : Date.now() - env.t0);
 const minuteNow = (env) => (env.t0 === null ? null : minuteAt(env.startMinute, Date.now() - env.t0));
-const rateBps = (env) => (env.t0 === null ? OPEN_BPS : rateAt(env.trace, minuteNow(env)) * 1000);
+const rateBps = (env) => (env.t0 === null ? OPEN_BPS : rateAtMs(env.trace, env.startMinute, Date.now() - env.t0) * 1000);
 
 // One answer: `size` bytes of body (`chunk(offset, n)` gives them) that the link releases after the round trip.
 // It is the link's job: `left()` and `send(n)`.
@@ -911,7 +911,7 @@ function listen(server, port) {
 }
 
 /**
- * Starts the stand-in. `trace` is kbit/s for each record minute; the replay clock starts at `startMinute` when
+ * Starts the stand-in. `trace` is kbit/s for each record minute (or `{ stepMs, rates }`, see `rateAtMs`); the replay clock starts at `startMinute` when
  * `startClock()` is called (the driver calls it as it opens the player) and runs in real time. `wire` scales every
  * segment's size: 1 is the rung's average bitrate alone; the default, WIRE, adds the MPEG-TS wrapping that trace.mjs
  * assumes when it turns a stalled minute's film into kbit/s, so film and trace then weigh the same. `port: 0` takes

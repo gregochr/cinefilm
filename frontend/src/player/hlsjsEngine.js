@@ -6,7 +6,7 @@
 // times out or gets no answer pulls it down to the level being fetched. While the buffer is deep (floorHold.js)
 // Auto may not go below 360p on a ladder with a 352p or 240p bottom rung: `minAutoBitrate` is raised to the 360p level,
 // but only once hls.js is fetching at 360p or above and not after fragment trouble (a floor, not a pull). The
-// hold reads the engine's own fragment rates, timed from `loading.start`, and the rate of the fragment in flight,
+// hold reads the engine's own fragment rates, timed from `loading.start`, and a zero reading for each span a fragment in flight hangs,
 // re-read every HOLD_CHECK_MS (floor-hold-by-time-plan.md). Above 480p Auto climbs only on headroom
 // (champagne.js, step-up-bank-plan.md): the cap is the lower of the step gate and that ceiling, worked out in
 // one place (`applyCap`) whatever the ladder. When the bank is full Auto may throw away a low patch (the film from the first fragment
@@ -29,12 +29,13 @@ import { FRONT_MAX_HEIGHT, createBankFront, parsePlaylist } from './bankFront.js
 import { createBankLoaders } from './bankLoader.js';
 import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
 import { shortWanted, loweredDepth, releaseFull } from './bankDepth.js';
-import { bankedAhead } from './buffered.js';
+import { HOLE_S, bankedAhead } from './buffered.js';
 import { chooseCurve, growth, limitFall, mergeStretches, rungSafe } from './bufferCurve.js';
 import { champagneBase, champagneCeiling } from './champagne.js';
 import { UNBOUNDED_S, clipStretches, restBuffered } from './filmEnd.js';
 import { createLinkWindow } from './linkWindow.js';
 import { createFloorHold } from './floorHold.js';
+import { holdCause, holdEvent } from './holdTrace.js';
 import { rungForLevel } from './ladder.js';
 import { MAX_RETRY_DELAY_MS, RECONNECT_MS } from './reconnect.js';
 import { createGearDriver } from './gearDriver.js';
@@ -60,26 +61,30 @@ import {
 import { measurePass } from './heldUpgradePass.js';
 import { STRETCH_AFTER_S } from './linkSupply.js';
 import { createNoProgressLoader } from './noProgressLoader.js';
-import { REBANK_DONE_AT_S, REBANK_UNDO_BELOW_S, rebankDecision } from './rebank.js';
+import { REBANK_UNDO_BELOW_S, rebankDecision } from './rebank.js';
 import { createRungMarks } from './rungMarks.js';
 import { BANK_LIMIT_BYTES, KEEP_BEHIND_S, createSegmentBank } from './segmentBank.js';
 import { createStepGate } from './stepGate.js';
-import { addSample, fragmentKbps, lowerMiddle, networkGeneration } from './throughput.js';
+import {
+  MAX_SAMPLES,
+  addSample,
+  fragmentKbps,
+  lowerMiddle,
+  networkGeneration,
+} from './throughput.js';
 
 export { RECONNECT_MS };
 // Seconds of film the bank's front fetches beyond the curve's front need while it fetches at the highest banked
 // rung (bank-fill-margin-plan.md): a dip in the link just before a stretch then cannot drop the ceiling to the
 // lowest rung for want of film ahead.
 export const FILL_MARGIN_S = 150;
-// How often the rate of the fragment in flight is read for the floor hold, in ms.
+// How often a fragment in flight is checked for hanging, for the floor hold, in ms.
 export const HOLD_CHECK_MS = 2000;
-// A fragment in flight counts for the release only once it has been receiving this long, in ms, counted from
-// its first byte: a cold first byte can take seconds, and a fragment that stays silent is ended as trouble.
-export const IN_FLIGHT_MIN_AGE_MS = 4000;
 // Fragments in a row that needed a retry before the rates for the rungs above 480p are forgotten.
 export const RETRIED_CLEARS = 4;
-// How many of the newest fragment rates the release reads.
-const RELEASE_SAMPLES = 3;
+// A fragment in flight longer than this many times its own duration (seconds of film) counts as one zero reading
+// in the release's median, and one more for each further such span it hangs.
+export const HUNG_FACTOR = 3;
 // hls.js 1.7.4's `ErrorActionFlags.ResetMediaSource`: its error controller has already run `recoverMediaError` for
 // an error carrying it (a const enum there, so no run-time export).
 const RESET_MEDIA_SOURCE = 16;
@@ -179,6 +184,8 @@ export function hlsConfig(startSeconds) {
  * that was under way and only while the record is still open: one under way when the playback ends is neither
  * done nor undone, so started may exceed done + undone by one), onMarksForgotten(n) (n hls.js fragment-error marks forgotten in one sweep),
  * the optional onCurve(step) (every 5 s, for the replay's chart: numbers only; curveStep.js has the shape),
+ * the optional onHold(event) (for the replay's trace of the floor hold, numbers and words only: whenever a tier's armed or
+ * engaged state changes, and at a re-bank's start, undo and end; holdTrace.js has the shape),
  * the optional onGear({ safetyDrops, forcedSafety, rateKbps }) (under the gear only, on the playhead and every fragment
  * event: the safety-net entries and forced ones since the last call, and r* in kbit/s or null with no plan; for the health
  * record),
@@ -441,6 +448,7 @@ export function startHlsJs({
   let rebankLevel = null; // the level that re-bank fetches at
   // Stryker disable next-line BooleanLiteral: set false when a re-bank starts, the only time it is read
   let flushed = false; // BUFFER_FLUSHED has come for the re-bank's own flush
+  let flushEnd = null; // where the buffer ended as the flush was asked for: done when the refetch has covered it
   let flushFrom = null; // where that flush starts: hls.js's own flushes (back buffer) are not it
   // Stryker disable next-line ArrayDeclaration: an entry with no start or end is kept by FRAG_BUFFERED's filter but dropped by `pruneBanked`, which runs before every reader of the list (`rebankDecision`).
   let banked = []; // the fragments in the buffer, { start, end, level }, from FRAG_BUFFERED
@@ -456,8 +464,8 @@ export function startHlsJs({
   let headroom = []; // the newest first-byte fragment rates (kbit/s), retried fragments left out
   let retriedRun = 0; // fragments in a row that needed a retry
   let samplesNetwork = networkGeneration();
-  let inFlight = null; // the fragment hls.js is loading, whose rate so far the release reads
-  let holdTimer = null; // the one check of the in-flight rate, running while a fragment loads
+  let inFlight = null; // the fragment hls.js is loading, whose hang the release reads
+  let holdTimer = null; // the one check for a hung fragment, running while a fragment loads
   let bank = null; // while the film bank is on: { levelAt(seconds), frontLevel() } (hls.js level indices)
   let destroyed = false;
   const store = auto ? createSegmentBank() : null; // the film bank's segments and playlists
@@ -626,35 +634,84 @@ export function startHlsJs({
     });
   };
 
+  // The hold's trace for the replay rig (`onHold`, holdTrace.js): each tier's state as last told, and the last
+  // evaluation's reading. Nothing here is read by a rule.
+  const holdSeen = {
+    '360p': { armed: false, engaged: false },
+    '480p': { armed: false, engaged: false },
+  };
+  let holdReading = null;
+  // The one place `onHold` is called: a listener that throws breaks nothing here.
+  const tellHold = (tier, state, { rebank = null, cause = null } = {}) => {
+    try {
+      handlers.onHold?.(
+        holdEvent({
+          at: Math.round(clock() - startedAt),
+          tier,
+          state,
+          reading: holdReading,
+          troubled,
+          gateCap,
+          applied,
+          fetched,
+          rebank,
+          cause,
+        }),
+      );
+    } catch {
+      // The rig's business: nothing here may break playback.
+    }
+  };
+  // Tells when a tier's armed or engaged state has changed since it was last told; `reset` says a reset did it.
+  const noteHold = (tier, next, { aheadS, reset = false }) => {
+    if (!handlers.onHold) return;
+    const seen = holdSeen[tier];
+    if (seen.armed === next.armed && seen.engaged === next.engaged) return;
+    holdSeen[tier] = next;
+    tellHold(tier, next, { cause: reset ? 'reset' : holdCause(seen, next, { aheadS, troubled }) });
+  };
+  // A re-bank's step, told on the tier of its own level (a level with no tier of its own keeps the 360p tier's rule).
+  const tellRebank = (rebank, cause = null) => {
+    if (!handlers.onHold) return;
+    const tier = rebankLevel === hold480Level ? '480p' : '360p';
+    tellHold(tier, holdSeen[tier], { rebank, cause });
+  };
+
   // Ends a re-bank: the floor comes off. Two ways, by whether the link is to blame (dip-plan.md, Phase 3).
-  // `undoRebank` is for a cause, and starts the ten minutes of cool-down, but only when a re-bank is under way: a
-  // cause with none running has nothing to cool down from (trouble and stalls are spaced by the quiet time on
-  // `lastTroubleAt`). `clearRebank` is the same clean-up with no cool-down. Every caller:
-  //   cause (`undoRebank`): the bank under REBANK_UNDO_BELOW_S (rebankStep); a lost or failed fragment (the
-  //     fragment-trouble branch of the error handler); the curve's cap under the re-bank's level
-  //     (setCurveCeiling); a stall (onWaiting); the floor tier letting go (reevaluateHold's `lost`); a restart
-  //     after a fatal network error or `online` (restart).
-  //   no cause (`clearRebank`): a seek (onSeeking); a new network (currentSamples); the film bank turning on
-  //     (undoIfRebanking); destroy.
-  const clearRebank = () => {
+  // `undoRebank` is for a fault, and starts the ten minutes of cool-down, but only when a re-bank is under way: a
+  // fault with none running has nothing to cool down from (trouble and stalls are spaced by the quiet time on
+  // `lastTroubleAt`). `clearRebank` is the same clean-up with no cool-down. Every caller names its `cause` for the
+  // hold's trace (`onHold`): the word the event carries when it ends a re-bank.
+  //   fault (`undoRebank`): `bank-low`, the bank under REBANK_UNDO_BELOW_S (rebankStep); `trouble`, a lost or failed
+  //     fragment (the fragment-trouble branch of the error handler); `curve-cap`, the curve's cap under the re-bank's
+  //     level (setCurveCeiling); `stall` (onWaiting); `tier-lost`, the floor tier letting go (reevaluateHold's `lost`);
+  //     `restart`, after a fatal network error or `online` (restart).
+  //   no fault (`clearRebank`): `seek` (onSeeking); `network`, a new network (currentSamples); `bank-on`, the film
+  //     bank turning on (undoIfRebanking); `destroy`.
+  const clearRebank = (cause) => {
     // Only a re-bank under way is counted: most callers run whether or not there is one.
-    if (rebankFloor > 0) handlers.onRebank?.('undone');
+    if (rebankFloor > 0) {
+      handlers.onRebank?.('undone');
+      tellRebank('undo', cause);
+    }
     rebankFloor = 0;
     rebankLevel = null;
     writeFloor();
   };
-  const undoRebank = () => {
+  const undoRebank = (cause) => {
     if (rebankFloor > 0) lastUndoAt = now();
-    clearRebank();
+    clearRebank(cause);
   };
   const undoIfRebanking = () => {
-    if (rebankFloor > 0) clearRebank();
+    if (rebankFloor > 0) clearRebank('bank-on');
   };
 
   // Both tiers let go at once, as fragment trouble, a new network and the bank turning on do.
   const resetHolds = () => {
     hold.reset();
     hold480.reset();
+    noteHold('360p', { armed: false, engaged: false }, { aheadS: null, reset: true });
+    noteHold('480p', { armed: false, engaged: false }, { aheadS: null, reset: true });
     // Stryker disable next-line BooleanLiteral: read again only after the next reevaluateHold has set it (every caller but bankOn goes on to applyCap; bankOn's bank suspends the tiers until the release evaluates)
     ok360 = false;
     // Stryker disable next-line BooleanLiteral: read again only after the next reevaluateHold has set it (every caller but bankOn goes on to applyCap; bankOn's bank suspends the tiers until the release evaluates)
@@ -666,7 +723,7 @@ export function startHlsJs({
   // The samples, emptied first when the network has changed since they were taken.
   const currentSamples = () => {
     if (samplesNetwork !== networkGeneration()) {
-      clearRebank();
+      clearRebank('network');
       samples = [];
       headroom = [];
       retriedRun = 0;
@@ -680,17 +737,22 @@ export function startHlsJs({
     return samples;
   };
 
-  // The rate of the fragment in flight since its first byte, null when none is loading, when no byte has come
-  // yet (noProgressLoader and hls.js's first-byte limit end a silent fragment as trouble) or when the transfer
-  // is younger than IN_FLIGHT_MIN_AGE_MS.
-  const inFlightKbps = () => {
+  // How many zero readings the fragment in flight adds to the release's median: one for each HUNG_FACTOR times its
+  // duration it has been loading (counted from its request), so a dead spell outweighs the fast samples before it.
+  // 0 when none is loading, or when its duration or start is not known.
+  const hungZeros = () => {
     const stats = inFlight?.stats;
-    const first = stats?.loading?.first;
-    if (!stats || stats.aborted || stats.loading.end > 0 || !(first > 0) || !(stats.loaded > 0)) {
-      return null;
-    }
-    const ms = clock() - first;
-    return ms >= IN_FLIGHT_MIN_AGE_MS ? (stats.loaded * 8) / ms : null;
+    if (!stats || stats.aborted || stats.loading.end > 0) return 0;
+    // hls.js starts `start` at 0 until the request is made, so a 0 means unknown: fall back to the first byte, and
+    // with neither stamp count nothing (counting from 0 would read the whole page's lifetime as one hang).
+    const { start, first } = stats.loading;
+    const started = start > 0 ? start : first;
+    if (!(started > 0)) return 0;
+    const spanMs = HUNG_FACTOR * inFlight.duration * 1000;
+    if (!(spanMs > 0)) return 0;
+    const zeros = Math.floor((clock() - started) / spanMs);
+    // No more than the samples kept: that many zeros already make the median zero.
+    return zeros > 0 ? Math.min(zeros, MAX_SAMPLES) : 0;
   };
 
   const stopHoldTimer = () => {
@@ -705,11 +767,15 @@ export function startHlsJs({
   const reevaluateHold = () => {
     if (bank || holdLevel === null) return;
     const recent = currentSamples();
-    const flying = inFlightKbps();
+    // The arming and the release read the same robust figure, the lower middle of the recent samples: one slow
+    // fragment among fast ones cannot let go of the floor, a slow link does. The release adds a zero for each
+    // span a fragment hangs (`hungZeros`), so a dead spell still lets go.
+    const zeros = hungZeros();
     const reading = {
       aheadS: ruleAheadS(),
       armKbps: lowerMiddle(recent),
-      releaseKbps: Math.min(...recent.slice(-RELEASE_SAMPLES), flying ?? Infinity),
+      releaseKbps: lowerMiddle([...recent, ...Array(zeros).fill(0)]),
+      hungZeros: zeros,
     };
     const bitrate = hls.levels[holdLevel]?.bitrate ?? 0; // bit/s, the variant's peak
     // With no 480p tier (`hold480Level` null) there is no such level: 0, and that tier is never armed.
@@ -723,6 +789,10 @@ export function startHlsJs({
     ok480 = armed480 && reached(hold480Level);
     engaged360 = ok360 && !troubled;
     const engaged480 = ok480 && !troubled;
+    if (handlers.onHold)
+      holdReading = { ...reading, rate360: bitrate / 1000, rate480: bitrate480 / 1000 };
+    noteHold('360p', { armed: armed360, engaged: engaged360 }, reading);
+    noteHold('480p', { armed: armed480, engaged: engaged480 }, reading);
     holdFloor = engaged480 ? bitrate480 : engaged360 ? bitrate : 0;
     // A re-bank needs its own level's tier: undone when that tier lets go (`troubled` undoes on its own). The 360p
     // level and a level with no tier of its own keep the 360p tier's rule: the hold let go, the bank is no longer
@@ -730,7 +800,7 @@ export function startHlsJs({
     if (rebankFloor > 0) {
       let lost = wasEngaged360 && !engaged360;
       if (rebankLevel === hold480Level) lost = !ok480;
-      if (lost) undoRebank();
+      if (lost) undoRebank('tier-lost');
     }
     writeFloor();
   };
@@ -747,7 +817,7 @@ export function startHlsJs({
     });
   };
 
-  // Re-bank, once per tick: undo it when the bank runs low, call it done when the bank is back, and otherwise ask
+  // Re-bank, once per tick: undo it when the bank runs low, call it done when the buffer reaches the end it had at the flush, and otherwise ask
   // `rebankDecision`. The floor is raised BEFORE the flush, so hls.js refetches at the new rung and not the old.
   // Auto only; a pinned quality never re-banks.
   const rebankStep = () => {
@@ -756,9 +826,10 @@ export function startHlsJs({
     const aheadS = restDone ? Infinity : bankedAhead(video);
     if (rebankFloor > 0) {
       if (aheadS < REBANK_UNDO_BELOW_S) {
-        undoRebank();
-      } else if (flushed && aheadS >= REBANK_DONE_AT_S) {
+        undoRebank('bank-low');
+      } else if (flushed && video.currentTime + aheadS >= flushEnd - HOLE_S) {
         handlers.onRebank?.('done');
+        tellRebank('done');
         rebankFloor = 0;
         rebankLevel = null; // no cool-down: the next rung can come after the quiet time
         lastRebankAt = now();
@@ -807,9 +878,11 @@ export function startHlsJs({
     handlers.onRebank?.('started');
     rebankFloor = hls.levels[decision.level].bitrate;
     rebankLevel = decision.level;
+    tellRebank('start');
     flushed = false;
     lastRebankAt = now(); // every attempt is spaced by the quiet time: no flush, clear, refill loop
     flushFrom = decision.from;
+    flushEnd = video.currentTime + aheadS;
     writeFloor();
     hls.trigger(Events.BUFFER_FLUSHING, {
       startOffset: decision.from,
@@ -873,7 +946,7 @@ export function startHlsJs({
     // With no gate (a pinned quality, or before the manifest) there is nothing for the cap to follow: `applyCap`
     // leaves it alone. A re-bank holds `minAutoBitrate` at its rung, so hls.js would keep fetching it: undo it under
     // a lower ceiling (`rebankLevel` is null with none under way, and no cap is under 0).
-    if (curveCap() < rebankLevel) undoRebank();
+    if (curveCap() < rebankLevel) undoRebank('curve-cap');
     // The gate restarts only when a cap that was holding it down is lifted (train-lookahead-plan.md, decision 10).
     if (curveCap() > before && before < gateCap && !bank && fetched !== null)
       cap(gate.start(Math.min(gateCap, fetched + 1)));
@@ -972,7 +1045,7 @@ export function startHlsJs({
     driver?.onFragEnded();
     driver?.onRestart();
     dropPending(); // `stopLoad` throws away a fragment loaded but not appended
-    undoRebank();
+    undoRebank('restart');
     // What was earned before the break is earned again: the rates are forgotten and the cap falls at once.
     // Stryker disable next-line ArrayDeclaration: champagneBase takes a string for a level with no height above 480p and answers 0, as it does for an empty list
     ceiling = champagneBase(hls.levels ?? []);
@@ -1012,7 +1085,7 @@ export function startHlsJs({
     gate.trouble();
     marks.trouble();
     lastTroubleAt = now();
-    undoRebank();
+    undoRebank('stall');
     reevaluateHold();
     driver?.step(); // no timeupdate comes while the video waits: the gear's step does
   };
@@ -1031,7 +1104,7 @@ export function startHlsJs({
     heldCap = undefined; // a seek starts the cap afresh: the curve's ceiling applies as it is
     lastFallAt = null;
     rememberPlayhead();
-    clearRebank();
+    clearRebank('seek');
     bankSeek();
     if (bank) holdBankLevelAtPlayhead();
     else applyCap();
@@ -1117,7 +1190,7 @@ export function startHlsJs({
   };
 
   // A fragment starts to load (in Auto): the hold and the ceiling are re-read every HOLD_CHECK_MS until it ends, the
-  // hold with the rate of the fragment so far. An init segment is a
+  // hold with the zero readings a hung fragment adds. An init segment is a
   // few bytes behind a round trip, so it says nothing about the link.
   hls.on(Events.FRAG_LOADING, (_event, data) => {
     // Stryker disable next-line OptionalChaining: hls.js 1.7.4 emits FRAG_LOADING with its fragment
@@ -1265,7 +1338,7 @@ export function startHlsJs({
       gate.trouble();
       marks.trouble();
       lastTroubleAt = now();
-      undoRebank();
+      undoRebank('trouble');
       if (auto && fetched !== null && fetched < curveCap() && !restIsBuffered())
         gateCap = gate.switched(fetched);
       // Stryker disable next-line BooleanLiteral: the samples and the headroom are emptied here and only a loaded fragment, which clears `troubled`, fills them again, so nothing that reads it can tell
@@ -2269,7 +2342,7 @@ export function startHlsJs({
       clearTimeout(timer);
       timer = null;
       stopHoldTimer();
-      clearRebank();
+      clearRebank('destroy');
       window.removeEventListener('online', onOnline);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('playing', onPlaying);

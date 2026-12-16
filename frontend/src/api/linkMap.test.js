@@ -13,7 +13,7 @@ const pt = (t, over = {}) => ({
 });
 const track = (over = {}) => ({
   points: [pt(0), pt(10), pt(20)],
-  stretches: [{ from: 5, to: 15, need: 300 }],
+  stretches: [{ from: 5, to: 15, need: 300, durationS: 8 }],
   ...over,
 });
 const answer = (tracks) => ({ tracks });
@@ -160,9 +160,29 @@ describe('readLinkMap', () => {
     ['null', null],
     ['a number', 3],
   ])('drops a stretch with %s', (_name, bad) => {
-    const good = { from: 5, to: 15, need: 300 };
+    const good = { from: 5, to: 15, need: 300, durationS: 8 };
     const [read] = readLinkMap(answer([track({ stretches: [bad, good] })]));
     expect(read.stretches).toEqual([good]);
+  });
+
+  it('keeps a valid durationS on a stretch', () => {
+    const stretch = { from: 5, to: 15, need: 300, durationS: 8.5 };
+    expect(readLinkMap(answer([track({ stretches: [stretch] })]))[0].stretches).toEqual([stretch]);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['0', 0],
+    ['negative', -3],
+    ['NaN', NaN],
+    ['Infinity', Infinity],
+    ['a string', '8'],
+  ])('keeps the stretch and leaves out a durationS that is %s', (_name, durationS) => {
+    const raw = { from: 5, to: 15, need: 300, durationS };
+    const [read] = readLinkMap(answer([track({ stretches: [raw] })]));
+    expect(read.stretches).toEqual([{ from: 5, to: 15, need: 300 }]);
+    expect('durationS' in read.stretches[0]).toBe(false);
   });
 
   it('keeps a stretch whose from and to are equal, and a track with no stretches or a bad list', () => {

@@ -50,6 +50,30 @@ export function rateAt(trace, minute) {
 }
 
 /**
+ * A trace is a list of kbit/s, one a minute, or `{ stepMs, rates }`: one figure each `stepMs` (a per-second trace
+ * built from a viewer run's fragments, `fragments.mjs`). The figure `elapsedMs` into a replay that began at record
+ * minute `startMinute`: a minute trace is read as `rateAt` reads it; either one holds its last figure past its end and
+ * gives 0 for a step with none.
+ */
+export function rateAtMs(trace, startMinute, elapsedMs) {
+  if (Array.isArray(trace)) return rateAt(trace, minuteAt(startMinute, elapsedMs));
+  const step = Math.floor((startMinute * 60000 + elapsedMs) / trace.stepMs);
+  return trace.rates[Math.min(step, trace.rates.length - 1)] ?? 0;
+}
+
+/**
+ * The trace's kbit/s for record minute `minute`, for the summary's table: a minute trace's own figure, a stepped
+ * trace's mean over the minute (rounded; the last figure past its end, 0 with no figure at all).
+ */
+export function minuteRate(trace, minute) {
+  if (Array.isArray(trace)) return rateAt(trace, minute);
+  const per = 60000 / trace.stepMs;
+  const inMinute = trace.rates.slice(minute * per, (minute + 1) * per);
+  if (inMinute.length === 0) return trace.rates[trace.rates.length - 1] ?? 0;
+  return Math.round(inMinute.reduce((sum, rate) => sum + rate, 0) / inMinute.length);
+}
+
+/**
  * A link whose rate in bits a second is `rate()`, asked at every advance. Returns `add(job)`, `remove(job)`,
  * `whenAlive(callback)` (which returns a function that cancels it), `advance(ms)` and `size()`.
  */

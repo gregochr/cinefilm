@@ -79,7 +79,9 @@ at 240p's (`outside-bank-plan.md`).
 1. **The detector is the train's feed.** Asked once when playback starts and on a network change, only away from
    home; every 30 s only after an answer. Before the first fix, a failed ask is retried every 30 s for 10 minutes
    from the first ask after playback starts or the network changes, then stops until the next trigger (owner, 2026-11-30). No answer:
-   nothing changes. No mode, no profile, no browser prompt.
+   nothing changes. No mode, no profile, no browser prompt. Amended 2026-12-16: a feed that answers without a GPS fix
+   (all seven keys present, each "-1") means a train, so the asking goes on every 30 s past the 10 minutes until the
+   next trigger (`no-fix-plan.md`, decision 3).
 2. **The map is learned from the imported journeys, on the server,** and carries only what matching needs: per
    track, points (latitude, longitude, course, seconds from the track's start) and its stretches (from and to, as
    seconds along the track, and the need). No journey ids, dates, times or train ids. No real place in the
@@ -109,14 +111,15 @@ at 240p's (`outside-bank-plan.md`).
    logger's internet check for the point's state: good if it answered within
    1 s, bad if over 1 s. A round with a position but no check (`probe_ms` null: a timeout, an error answer, a
    check not finished, or checks turned off are all stored alike) is bad when other rounds of the same journey
-   carry checks, else unknown. A minute's own verdict (bad or good) stands; the check never overrides it. A dead spell the bank rode out still reads bad (no fragment).
+   carry checks, else unknown. A minute's own verdict (bad or good) stands; the check never overrides it. A playing minute with no fragment in which the film ahead held (fell by under 30 s from the minute before, itself a playing minute) is unknown: the bank fed the player, whether the link was idle or dead, and the logger's check for that round decides; a dead spell the bank rode out is therefore bad only by the check, and unknown on a journey with no checks. A minute with no fragment whose film ahead fell by 30 s or more reads bad, as before.
 6. **Stretches** are runs of bad points along a track, allowing one good or unknown point inside, merged across
    tracks that overlap along the line (within 300 m) to their widest extent. Duration: the longest any track
    took through the whole merged extent (a track starting or ending inside it does not count); with no track
    through the whole extent, its length at the slowest moving speed (5 m/s or more) any track was recorded at
    inside it; with no moving sample inside it, the stretch is left out of the map until a journey crosses it. **Need:** F =
    duration × 1.25 + 60 s of film ahead, held by the player's bank (`outside-bank-plan.md`), not the browser's
-   buffers.
+   buffers. The map carries that duration as `durationS`, and the window a stretch is dead for is the track span
+   capped at it (`stretch-crossing-plan.md`): a past train that stood still inside does not lengthen it.
 7. **The rule** (replaced by `outside-bank-plan.md`, except its lapse rule below, which that plan uses). When a
    stretch is within 20 minutes of travel (decision 4's time):
    Rungs above 480p are never candidates while the rule holds; their fragments still in the buffer count with

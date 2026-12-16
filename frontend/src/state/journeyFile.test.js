@@ -277,7 +277,9 @@ describe('never throwing', () => {
 });
 
 describe('kinds', () => {
-  const lat = (value) => read(roundWith(['feed', 'position', 'latitude'], value));
+  // a good longitude beside it: latitude and longitude only stay as a pair
+  const lat = (value) =>
+    read(roundLine(1, { feed: { position: { latitude: value, longitude: '1' } } }));
   const sample = (result) => result.request.samples[0];
 
   it.each([
@@ -309,8 +311,9 @@ describe('kinds', () => {
   });
 
   it('counts a bad number but not a missing or null one', () => {
-    expect(leftOut(lat('12abc'))).toEqual({ latitude: 1 });
-    expect(leftOut(lat(null))).toEqual({});
+    // the longitude beside it is counted too: it is no place without its latitude
+    expect(leftOut(lat('12abc'))).toEqual({ latitude: 1, longitude: 1 });
+    expect(leftOut(lat(null))).toEqual({ longitude: 1 });
     expect(leftOut(read(roundLine(1)))).toEqual({});
   });
 
@@ -399,14 +402,130 @@ describe("the feed's no value", () => {
     expect(leftOut(result)).toEqual({ rssi: 1, technology: 1, operatorId: 1 });
   });
 
-  it('keeps a longitude of -1 as a place', () => {
-    const result = read(roundWith(['feed', 'position', 'longitude'], '-1'));
-    expect(result.request.samples[0].longitude).toBe(-1);
+  it('keeps a longitude of -1.0 as a place, with a latitude', () => {
+    const result = read(
+      roundLine(1, { feed: { position: { latitude: '53.5', longitude: '-1.0' } } }),
+    );
+    expect(result.request.samples[0]).toMatchObject({ latitude: 53.5, longitude: -1 });
+    expect(leftOut(result)).toEqual({});
   });
 
   it('does not treat -1 as no value in the other modem fields', () => {
     expect(modemOf({ device_state: '-1' }).deviceState).toBe('-1');
     expect(modemOf({ index: '-1' })).toBeUndefined();
+  });
+});
+
+describe('a round with no GPS fix', () => {
+  const NO_FIX = {
+    version: '1.10',
+    time: '-1',
+    age: '-1',
+    latitude: '-1',
+    longitude: '-1',
+    altitude: '-1',
+    speed: '-1',
+    cmg: '-1',
+    satellites: '-1',
+    mode: '-1',
+  };
+  const GOOD = {
+    time: '1790000000',
+    age: '3',
+    latitude: '53.5',
+    longitude: '-1.5',
+    altitude: '40.0',
+    speed: '20.5',
+    cmg: '90.0',
+    satellites: '9',
+    mode: '3',
+  };
+  const KEYS = [
+    'feedAt',
+    'fixMode',
+    'fixAgeS',
+    'latitude',
+    'longitude',
+    'altitudeM',
+    'speedMps',
+    'courseDeg',
+    'satellites',
+  ];
+  const withPosition = (position) => read(roundLine(1, { feed: { position } }));
+
+  it('has no position on the sample and counts nothing left out', () => {
+    const result = withPosition(NO_FIX);
+    expect(result.ok).toBe(true);
+    for (const key of KEYS) expect(result.request.samples[0]).not.toHaveProperty(key);
+    expect(leftOut(result)).toEqual({});
+  });
+
+  it('reads a good round as before', () => {
+    const result = withPosition(GOOD);
+    expect(result.request.samples[0]).toMatchObject({
+      feedAt: 1790000000,
+      fixMode: 3,
+      fixAgeS: 3,
+      latitude: 53.5,
+      longitude: -1.5,
+      altitudeM: 40,
+      speedMps: 20.5,
+      courseDeg: 90,
+      satellites: 9,
+    });
+    expect(leftOut(result)).toEqual({});
+  });
+
+  it.each([
+    ['time', 'feedAt'],
+    ['mode', 'fixMode'],
+    ['age', 'fixAgeS'],
+    ['altitude', 'altitudeM'],
+    ['speed', 'speedMps'],
+    ['cmg', 'courseDeg'],
+    ['satellites', 'satellites'],
+  ])('leaves out %s when it is -1, without counting it', (source, key) => {
+    const result = withPosition({ ...GOOD, [source]: '-1' });
+    expect(result.request.samples[0]).not.toHaveProperty(key);
+    expect(result.request.samples[0]).toMatchObject({ latitude: 53.5, longitude: -1.5 });
+    expect(leftOut(result)).toEqual({});
+  });
+
+  it('drops a longitude whose latitude is -1, counting it once', () => {
+    const result = withPosition({ ...GOOD, latitude: '-1' });
+    expect(result.request.samples[0]).not.toHaveProperty('latitude');
+    expect(result.request.samples[0]).not.toHaveProperty('longitude');
+    expect(leftOut(result)).toEqual({ longitude: 1 });
+  });
+
+  it('drops a latitude whose longitude is -1, counting it once', () => {
+    const result = withPosition({ ...GOOD, longitude: '-1' });
+    expect(result.request.samples[0]).not.toHaveProperty('latitude');
+    expect(result.request.samples[0]).not.toHaveProperty('longitude');
+    expect(leftOut(result)).toEqual({ latitude: 1 });
+  });
+
+  it('counts an out-of-range latitude and drops the longitude it leaves alone', () => {
+    const result = withPosition({ ...GOOD, latitude: '91' });
+    expect(result.request.samples[0]).not.toHaveProperty('latitude');
+    expect(result.request.samples[0]).not.toHaveProperty('longitude');
+    expect(leftOut(result)).toEqual({ latitude: 1, longitude: 1 });
+  });
+
+  it('does not take the number -1 as the marker', () => {
+    const result = withPosition({ ...GOOD, latitude: -1, speed: -1 });
+    // numbers are not feed text: both are counted, and the longitude is left alone
+    expect(result.request.samples[0]).not.toHaveProperty('latitude');
+    expect(result.request.samples[0]).not.toHaveProperty('longitude');
+    expect(result.request.samples[0]).not.toHaveProperty('speedMps');
+    expect(leftOut(result)).toEqual({ latitude: 1, longitude: 1, speedMps: 1 });
+  });
+
+  it('does not take -1.0 as the marker: latitude -1.0 is a place', () => {
+    const result = withPosition({ ...GOOD, latitude: '-1.0', speed: '-1.0' });
+    expect(result.request.samples[0]).toMatchObject({ latitude: -1, longitude: -1.5 });
+    expect(result.request.samples[0]).not.toHaveProperty('speedMps');
+    expect(leftOut(result)).toEqual({ speedMps: 1 });
   });
 });
 
@@ -450,7 +569,15 @@ const CONTRACT = [
 describe('the ranges', () => {
   const value = (path, n) => (path[0] === 'feed' ? String(n) : n);
   const run = (name, path, n) => {
-    const result = read(roundWith(path, value(path, n)));
+    // the other of the pair beside latitude and longitude, which only stay as a pair
+    const partner = { latitude: 'longitude', longitude: 'latitude' }[name];
+    const result = read(
+      partner
+        ? roundLine(1, {
+            feed: { position: { [partner]: '1', [path[2]]: value(path, n) } },
+          })
+        : roundWith(path, value(path, n)),
+    );
     return { got: result.request.samples[0][name], counted: leftOut(result)[name] };
   };
 
@@ -464,7 +591,13 @@ describe('the ranges', () => {
       expect(run(name, path, lowest).got).toBe(lowest);
       expect(run(name, path, highest).got).toBe(highest);
       const below = run(name, path, name === 'wifiRate' ? 0 : lo - step);
-      expect(below).toEqual({ got: undefined, counted: 1 });
+      // the feed's text -1 is its "no value" in a position field: refused, but not counted
+      const isNoValue = path[1] === 'position' && lo - step === -1;
+      expect(below).toEqual({ got: undefined, counted: isNoValue ? undefined : 1 });
+      if (isNoValue) {
+        // a genuine below-range value, one step further down
+        expect(run(name, path, lo - 2 * step)).toEqual({ got: undefined, counted: 1 });
+      }
       const above = run(name, path, hi + step);
       expect(above).toEqual({ got: undefined, counted: 1 });
     },
