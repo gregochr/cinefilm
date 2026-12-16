@@ -2950,6 +2950,20 @@ describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', ()
     expect(lastCall().trustBegun).toBe(true);
   });
 
+  it('reads the larger time inside whichever place it has in the list', async () => {
+    const two = (a, b) => [
+      { start: 0, end: 100 - a, need: 300, duration: 100, begun: true },
+      { start: 0, end: 100 - b, need: 300, duration: 100, begun: true },
+    ];
+    const env = await begin(0);
+    await tick(env, 0, { list: two(20, 12) });
+    await tick(env, 0, { list: two(25, 17) });
+    await tick(env, 0, { list: two(29.9, 22) }); // the larger, first, is 29.9
+    expect(lastCall().trustBegun).toBe(false);
+    await tick(env, 0, { list: two(35, 27) }); // the smaller, last, is 27
+    expect(lastCall().trustBegun).toBe(true);
+  });
+
   it('keeps a stopped train untrusted through a backward correction of the same member until 30 s of movement', async () => {
     const env = await begin(25);
     await tick(env, 30);
