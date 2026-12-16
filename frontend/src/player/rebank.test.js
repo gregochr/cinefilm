@@ -32,9 +32,9 @@ const frags = (level, offset = 0) =>
   }));
 
 // Fragments at `level` with the ones `isLow` picks at `low`. A grid at `offset` puts a start 0.1 s short of a boundary.
-// The film after the last low fragment is cut to `after` seconds (a re-bank refuses more than 60 s of film at T
+// The film after the last low fragment is cut to `after` seconds (a re-bank refuses more than 30 s of film at T
 // after the patch: the tests of that rule ask for it).
-const patched = (level, isLow, low = 0, offset = 0, after = 50) => {
+const patched = (level, isLow, low = 0, offset = 0, after = 30) => {
   const all = frags(level, offset).map((f) => (isLow(f.start) ? { ...f, level: low } : f));
   const lastLow = Math.max(...all.filter((f) => isLow(f.start)).map((f) => f.end));
   return all.filter((f) => f.start < lastLow + after);
@@ -60,7 +60,7 @@ describe('rebankDecision', () => {
     expect(REBANK_MIN_AHEAD_S).toBe(470);
     expect(REBANK_KEEP_S).toBe(300);
     expect(REBANK_UNDO_BELOW_S).toBe(270);
-    expect(REBANK_REFUSE_GOOD_S).toBe(60);
+    expect(REBANK_REFUSE_GOOD_S).toBe(30);
     expect(REBANK_QUIET_MS).toBe(120_000);
     expect(REBANK_COOLDOWN_MS).toBe(600_000);
     expect(REBANK_HEADROOM).toBe(3);
@@ -128,23 +128,23 @@ describe('rebankDecision', () => {
         .map((f) =>
           f.start === 360 ? { ...f, level: 1 } : f.start === 370 ? { ...f, level: 0 } : f,
         )
-        .filter((f) => f.start < 420);
+        .filter((f) => f.start < 410);
       expect(decide({ banked: lowAfter, ...high })).toEqual({ level: 2, from: 360 });
       const lowBefore = frags(2)
         .map((f) =>
           f.start === 360 ? { ...f, level: 0 } : f.start === 370 ? { ...f, level: 1 } : f,
         )
-        .filter((f) => f.start < 420);
+        .filter((f) => f.start < 410);
       expect(decide({ banked: lowBefore, ...high })).toEqual({ level: 2, from: 360 });
     });
 
     it('says no when a fragment after the start is above T', () => {
-      // 50 s of film at T, then one fragment above it: refused for that fragment, not for the film at T.
-      const banked = patched(1, (s) => s >= 300 && s < 320, 0, 0, 60).map((f) =>
-        f.start === 370 ? { ...f, level: 2 } : f,
+      // 20 s of film at T, then one fragment above it: refused for that fragment, not for the film at T.
+      const banked = patched(1, (s) => s >= 300 && s < 320, 0, 0, 30).map((f) =>
+        f.start === 340 ? { ...f, level: 2 } : f,
       );
       expect(decide({ banked })).toBeNull();
-      expect(decide({ banked: banked.filter((f) => f.start !== 370) })).toEqual({
+      expect(decide({ banked: banked.filter((f) => f.start !== 340) })).toEqual({
         level: 1,
         from: 300,
       });
@@ -202,25 +202,26 @@ describe('rebankDecision', () => {
     // A 240p patch of two fragments from 300 s, then `goodS` seconds of 360p film (T) in ten-second fragments.
     const withGood = (goodS) => patched(1, (s) => s >= 300 && s < 320, 0, 0, goodS);
 
-    it('names the limit: a minute', () => {
-      expect(REBANK_REFUSE_GOOD_S).toBe(60);
+    it('names the limit: half a minute', () => {
+      expect(REBANK_REFUSE_GOOD_S).toBe(30);
     });
 
     it.each([
-      [50, { level: 1, from: 300 }],
-      [60, { level: 1, from: 300 }],
-      [70, null],
-    ])('allows up to 60 s of it and refuses more: %f s after the patch', (goodS, expected) => {
+      [20, { level: 1, from: 300 }],
+      [30, { level: 1, from: 300 }],
+      [40, null],
+      [60, null], // about what each re-bank threw away on a real run: 56 s
+    ])('allows up to 30 s of it and refuses more: %f s after the patch', (goodS, expected) => {
       expect(decide({ banked: withGood(goodS) })).toEqual(expected);
     });
 
-    it('counts a fragment just over the line: 60.1 s is refused', () => {
-      const banked = withGood(60).map((f) => (f.start === 370 ? { ...f, end: 380.1 } : f));
+    it('counts a fragment just over the line: 30.1 s is refused', () => {
+      const banked = withGood(30).map((f) => (f.start === 340 ? { ...f, end: 350.1 } : f));
       expect(decide({ banked })).toBeNull();
     });
 
     it('counts film at T only after the patch starts, not the 100 s of it in front of the patch', () => {
-      const banked = patched(1, (s) => s >= 400 && s < 420, 0, 0, 60);
+      const banked = patched(1, (s) => s >= 400 && s < 420, 0, 0, 30);
       expect(decide({ banked })).toEqual({ level: 1, from: 400 });
     });
 
