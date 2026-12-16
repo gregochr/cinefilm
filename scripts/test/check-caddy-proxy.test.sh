@@ -38,6 +38,8 @@ assert_eq "the stub says unmatched for none" "unmatched" "$(curl -s http://127.0
 assert_eq "the stub says unmatched for an empty one" "unmatched" "$(curl -s -H 'X-CineFilm-Trusted;' http://127.0.0.1:18091/)"
 assert_not_contains "the stub never echoes the secret" "$(curl -si -H 'X-CineFilm-Trusted: SomeFakeSecretForTheStubTest0123456789' http://127.0.0.1:18091/)" "SomeFake"
 
+assert_eq "/slow starts a 200 response and keeps dripping" "200" "$(curl -s --max-time 1 -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/slow)"
+
 # --- failure paths -----------------------------------------------------------------------------------------------------------
 OUT="$(bash "$CHECK" 2>&1)"; RC=$?
 assert_eq "no image: exit 4" "4" "$RC"

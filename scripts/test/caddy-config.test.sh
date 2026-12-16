@@ -98,13 +98,14 @@ for site in "$TAILNET" "$RECOVERY"; do
     assert_file_has "the ${name} log still deletes the cookie" "$site" 'request>headers>Cookie delete'
 done
 assert_eq "every site has an access log (two sites, two logs)" "2" "$(grep -c '^\s*log {' "$CODE")"
-assert_eq "every access log deletes the trusted header" "2" "$(grep -c 'request>headers>X-CineFilm-Trusted delete' "$CODE")"
+assert_eq "every access log and the default logger delete the trusted header" "3" "$(grep -c 'request>headers>X-CineFilm-Trusted delete' "$CODE")"
+assert_eq "...in both spellings" "3" "$(grep -c 'request>headers>X-Cinefilm-Trusted delete' "$CODE")"
+assert_file_has "the default logger is configured globally (it logs the upstream request on an aborted stream)" "$CODE" "log default {"
 assert_eq "the Caddyfile has exactly two sites" "2" "$(grep -cE '^https?://.* \{$' "$CODE")"
 
 # Compose passes the secret by name, guarded, to the proxy and the app (not the whole .env to the proxy).
 assert_file_has "the proxy's secret is guarded" "$PROXY" 'CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?'
 assert_file_has "the app's secret is guarded" "$APP" 'CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?'
-assert_file_has "the app runs the prod profile that refuses to start without it" "$APP" 'SPRING_PROFILES_ACTIVE: prod'
 has_not "no 8443 fallback is left in the compose file" "$COMPOSE" 'serve --https=8443'
 
 # Pins: exact versions, no floating tags.

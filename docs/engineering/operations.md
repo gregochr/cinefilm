@@ -350,9 +350,11 @@ The proxy adds `X-CineFilm-Trusted: <secret>` to every request it forwards to th
 recovery site below, replacing any copy the client sent). The app starts checking it in the next release; until then
 it ignores the header. `CINEFILM_INGRESS_SECRET` (32 or more of `A-Z a-z 0-9`) goes in `~/cinefilm/.env`; compose hands
 it to both containers, and the proxy's entrypoint and `deploy.sh` (exit 4, before anything is pulled) refuse a missing
-or malformed one without printing it. **Before tagging the release that carries it**, on dockermacmini:
+or malformed one without printing it. **Before tagging the release that carries it**, on dockermacmini, first check
+that nothing already listens on 8097 (a taken port stops the whole proxy, tailnet site included):
 
 ```bash
+ss -ltnH 'sport = :8097'                                       # must print nothing
 cd ~/cinefilm && touch .env && chmod 600 .env
 [ -z "$(tail -c1 .env)" ] || echo >> .env                    # the last line ends in a newline
 grep -q '^CINEFILM_INGRESS_SECRET=' .env || echo "CINEFILM_INGRESS_SECRET=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 48)" >> .env
@@ -380,8 +382,9 @@ ssh -L 18097:127.0.0.1:8097 dockermacmini        # leave it open, then browse ht
 ```
 
 It answers only a plain browser: the `Host` must be `localhost` or `127.0.0.1` (any port) and the request must carry no
-`X-Forwarded-*`, `Forwarded` or `Tailscale-*` header, else 403. **Never `tailscale serve` or `tailscale funnel` port
-8097**: a TCP-mode Funnel passes a client's headers through untouched, and nothing may serve it at all. It does not
+`X-Forwarded-*`, `Forwarded` or `Tailscale-*` header, else 403. **Never `tailscale serve` or `tailscale funnel` the proxy's
+tailnet 443 or 8097, in any mode** (including `--tcp` and `--tls-terminated-tcp`): a TCP-mode Funnel passes a client's
+headers through untouched and adds no marker header, and nothing may serve either at all. It does not
 help when Caddy itself is down (a malformed token or a failed tailnet bind stops the whole container): then read
 `docker logs cinefilm-proxy` over ssh and fix `.env`, as before.
 

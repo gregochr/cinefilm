@@ -10,7 +10,8 @@
 # and every forwarding or Tailscale-* header (an empty X-Forwarded-For included) is 403, a client's own X-CineFilm-Trusted
 # is replaced. The tailnet site: a request carrying Tailscale-Funnel-Request is 403 even with Host set to the domain, a
 # plain one reaches the app with the secret, a client's own header is replaced. The access logs never show a client's
-# X-CineFilm-Trusted value. Exit 0 when every check holds, 1 on the first mismatch (never printing a secret), 4 on misuse.
+# X-CineFilm-Trusted value, nor the secret, even after a client drops a stream mid-body (Caddy's own WARN, default logger).
+# Exit 0 when every check holds, 1 on the first mismatch (never printing a secret), 4 on misuse.
 
 set -uo pipefail
 
@@ -63,6 +64,12 @@ fi
 
 CI_SECRET="$SECRET" python3 "$HERE/caddy-proxy-stub.py" 8090 &
 STUB_PID=$!
+stub_ready=no
+for _ in $(seq 1 50); do
+    if [[ "$(curl -s --max-time 2 http://127.0.0.1:8090/)" == unmatched ]]; then stub_ready=yes; break; fi
+    sleep 0.1
+done
+[[ "$stub_ready" == yes ]] || { echo "check-caddy-proxy: the stub upstream never answered" >&2; exit 1; }
 
 docker run -d --name "$NAME" --network host \
     -e CINEFILM_DOMAIN="$DOMAIN" -e CINEFILM_TAILNET_IPV4=127.0.0.2 -e CINEFILM_TAILNET_IPV6=127.0.0.3 \
@@ -98,12 +105,19 @@ expect "tailnet: a plain request reaches the app with the secret" 200 matched "$
 expect "tailnet: a client's wrong secret is replaced" 200 matched "${RESOLVE[@]}" -H 'X-CineFilm-Trusted: leakcheck-value' "$T"
 expect "tailnet: Funnel's marker is refused with Host set to the domain" 403 "" "${RESOLVE[@]}" -H "Host: ${DOMAIN}" -H 'Tailscale-Funnel-Request: ?1' "$T"
 
-# The access logs never carry a client's X-CineFilm-Trusted value.
+# A client that gives up mid-stream makes the proxy log "aborting with incomplete response" with the upstream request
+# (after header_up, so it holds the secret) in Caddy's own default logger, which the site log filters do not cover.
+curl -sS -k --max-time 1 -o /dev/null "${R}slow" 2>/dev/null
+curl -sS -k --max-time 1 -o /dev/null "${RESOLVE[@]}" "${T}slow" 2>/dev/null
+sleep 2
+
+# The logs never carry a client's X-CineFilm-Trusted value.
 sleep 1
 docker logs "$NAME" > "$TMP/logs" 2>&1
 if grep -q 'leakcheck-value' "$TMP/logs"; then fail "the access log shows a client's X-CineFilm-Trusted value"; else pass "the access log never shows X-CineFilm-Trusted"; fi
 if grep -q "$SECRET" "$TMP/logs"; then fail "the access log shows the secret"; else pass "the access log never shows the secret"; fi
 if ! grep -q '"request"' "$TMP/logs"; then fail "no access log lines were found (the log check proved nothing)"; fi
+if ! grep -q 'aborting with incomplete response' "$TMP/logs"; then fail "no aborted-stream line was logged (the secret-in-WARN check proved nothing)"; else pass "an aborted stream was logged (and without the secret)"; fi
 
 if [[ "$failures" -gt 0 ]]; then echo "check-caddy-proxy: ${failures} check(s) failed" >&2; exit 1; fi
 echo "check-caddy-proxy: all checks passed"

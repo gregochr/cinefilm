@@ -32,8 +32,8 @@ services:
       - ./.env
     environment:
       SPRING_PROFILES_ACTIVE: prod
-      # The proxy adds this secret as X-CineFilm-Trusted; a request without it is public (second-user-plan.md). Passed
-      # by name here as well as through env_file so a missing value stops compose, and the prod profile refuses < 32.
+      # The proxy adds this secret as X-CineFilm-Trusted; the app starts checking it in the next release
+      # (second-user-plan.md). Passed by name here as well as through env_file so a missing value stops compose.
       CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?set CINEFILM_INGRESS_SECRET in ~/cinefilm/.env (32 or more letters and numbers)}"
       CINEFILM_DB_URL: jdbc:postgresql://cinefilm-db:5432/cinefilm
       TZ: Europe/London
