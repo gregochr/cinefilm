@@ -1,6 +1,6 @@
 # Buffer-led rung plan
 
-Status: draft for the owner, revised after one adversarial review. Step 0 is built; decision 1 is built (`fix/hold-release-median`, the lower middle of the samples and a zero per hung span); decision 2 is not.
+Status: draft for the owner, revised after one adversarial review. Step 0 is built; decision 1 is built (`fix/hold-release-median`, the lower middle of the samples and a zero per hung span); decision 2 is built (`fix/rebank-done-and-refusal`: refusal over 60 s of film at T after the patch; done when the buffer's end has reached the flushed range's end).
 
 ## The finding
 

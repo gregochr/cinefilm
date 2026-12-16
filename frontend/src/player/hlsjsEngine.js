@@ -29,7 +29,7 @@ import { FRONT_MAX_HEIGHT, createBankFront, parsePlaylist } from './bankFront.js
 import { createBankLoaders } from './bankLoader.js';
 import { BANK_RUNG_TEXT, createBankRequests } from './bankRequests.js';
 import { shortWanted, loweredDepth, releaseFull } from './bankDepth.js';
-import { bankedAhead } from './buffered.js';
+import { HOLE_S, bankedAhead } from './buffered.js';
 import { chooseCurve, growth, limitFall, mergeStretches, rungSafe } from './bufferCurve.js';
 import { champagneBase, champagneCeiling } from './champagne.js';
 import { UNBOUNDED_S, clipStretches, restBuffered } from './filmEnd.js';
@@ -61,7 +61,7 @@ import {
 import { measurePass } from './heldUpgradePass.js';
 import { STRETCH_AFTER_S } from './linkSupply.js';
 import { createNoProgressLoader } from './noProgressLoader.js';
-import { REBANK_DONE_AT_S, REBANK_UNDO_BELOW_S, rebankDecision } from './rebank.js';
+import { REBANK_UNDO_BELOW_S, rebankDecision } from './rebank.js';
 import { createRungMarks } from './rungMarks.js';
 import { BANK_LIMIT_BYTES, KEEP_BEHIND_S, createSegmentBank } from './segmentBank.js';
 import { createStepGate } from './stepGate.js';
@@ -448,6 +448,7 @@ export function startHlsJs({
   let rebankLevel = null; // the level that re-bank fetches at
   // Stryker disable next-line BooleanLiteral: set false when a re-bank starts, the only time it is read
   let flushed = false; // BUFFER_FLUSHED has come for the re-bank's own flush
+  let flushEnd = null; // where the buffer ended as the flush was asked for: done when the refetch has covered it
   let flushFrom = null; // where that flush starts: hls.js's own flushes (back buffer) are not it
   // Stryker disable next-line ArrayDeclaration: an entry with no start or end is kept by FRAG_BUFFERED's filter but dropped by `pruneBanked`, which runs before every reader of the list (`rebankDecision`).
   let banked = []; // the fragments in the buffer, { start, end, level }, from FRAG_BUFFERED
@@ -816,7 +817,7 @@ export function startHlsJs({
     });
   };
 
-  // Re-bank, once per tick: undo it when the bank runs low, call it done when the bank is back, and otherwise ask
+  // Re-bank, once per tick: undo it when the bank runs low, call it done when the buffer reaches the end it had at the flush, and otherwise ask
   // `rebankDecision`. The floor is raised BEFORE the flush, so hls.js refetches at the new rung and not the old.
   // Auto only; a pinned quality never re-banks.
   const rebankStep = () => {
@@ -826,7 +827,7 @@ export function startHlsJs({
     if (rebankFloor > 0) {
       if (aheadS < REBANK_UNDO_BELOW_S) {
         undoRebank('bank-low');
-      } else if (flushed && aheadS >= REBANK_DONE_AT_S) {
+      } else if (flushed && video.currentTime + aheadS >= flushEnd - HOLE_S) {
         handlers.onRebank?.('done');
         tellRebank('done');
         rebankFloor = 0;
@@ -881,6 +882,7 @@ export function startHlsJs({
     flushed = false;
     lastRebankAt = now(); // every attempt is spaced by the quiet time: no flush, clear, refill loop
     flushFrom = decision.from;
+    flushEnd = video.currentTime + aheadS;
     writeFloor();
     hls.trigger(Events.BUFFER_FLUSHING, {
       startOffset: decision.from,

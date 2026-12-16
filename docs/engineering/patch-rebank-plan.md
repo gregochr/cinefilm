@@ -59,8 +59,8 @@ above and stay. A bank with no such fragment: null.
 
 **To what:** T = the level hls.js is fetching now (`fetched`). It must be at or below both the cap Auto is under
 (`applied`) and `champagneBase` (480p); otherwise null (refused, never clamped: a clamped T below `fetched` would
-let hls.js refill above the floor, and above 480p its own buffer target, about 256 s at 720p, never lets the bank
-back to `REBANK_DONE_AT_S`, so the floor would stay on). Every banked fragment from `from` onward is at T or below,
+let hls.js refill above the floor, and above 480p its own buffer target, about 256 s at 720p, never lets the buffer
+back to the end it had at the flush, so the floor would stay on). Every banked fragment from `from` onward is at T or below,
 otherwise null (better film after the patch is never thrown away). T is above the patch's level by definition.
 
 **Owner answer (2026-12-04): straight to T.** The owner had asked on 2026-11-23 for steps of one rung. One rung
@@ -75,8 +75,11 @@ throws nothing better away, and shows no step on screen at all.
 - `levels[T]` exists (kept from today's `!levels[next]` guard: the engine reads `hls.levels[decision.level]`);
 - no undo in the last `REBANK_COOLDOWN_MS` (10 min); no trouble, step down or re-bank in the last
   `REBANK_QUIET_MS` (120 s);
-- **new:** `from` − playhead under `REBANK_DONE_AT_S` (460 s). A cut further out would read as done on the next
-  tick, before anything was fetched again, and the floor would come off before the refill;
+- **changed (buffer-led-rung-plan.md, decision 2):** no more than `REBANK_REFUSE_GOOD_S` (60 s) of film at T
+  follows the patch (every banked fragment at T from `from` onward, summed); more would be thrown away and fetched
+  again at the same rung, bytes spent twice on a link that counts them. The earlier condition on `from` − playhead
+  (under 460 s) went with the old "done" rule it protected, and `from` must lie inside the unbroken run ahead of
+  the playhead (`from` < playhead + `aheadS`), so a patch in a later buffered range is refused;
 - the floor hold's tier at T, where T has one, is engaged: `tierEngaged(T)` (added by #403 for `next`; else the
   re-bank would be undone at once);
 - the buffer curve keeps T from the film that stays: `curveSafe(T, REBANK_KEEP_S)`;
@@ -124,7 +127,8 @@ what each replaced. The gain is a few minutes of better picture per journey at m
   `applied` passes;
 - T at `champagneBase` passes, one above fails;
 - `fetched` past the end of `levels` returns null;
-- `from` − playhead at 459.9 s passes, at 460 s returns null;
+- 60 s of film at T after the patch passes, just over (60.1 s) returns null; film lower than T after it does not
+  count;
 - the headroom at exactly 3 × T's peak passes, just under fails, read against T's peak;
 - `curveSafe` is called with T and 300, and its false blocks;
 - straight to T: a 240p patch followed by 480p to the end, `fetched` 480p, starts with `level` 480p (not 360p);
@@ -167,3 +171,10 @@ the owner decides.
 Lower margins (keep, undo, headroom): only if the owner trades stall risk for picture. The ten-minute cool-down
 after an undo (26 Nov's lost re-bank) is a separate question: one run in two lost it, so
 it needs more than two runs to judge. A middle-of-the-bank patch (rejected by the spike). Anything above 480p.
+
+## Done and refusal (buffer-led-rung-plan.md, decision 2)
+
+A re-bank is **done** once the buffer's end has reached the end it had as the flush was asked for (within half a
+second, `HOLE_S`), i.e. the refetch has replaced what was thrown away; it is no longer done merely because the bank
+is deep again (`REBANK_DONE_AT_S` is gone). It is **refused** when more than 60 s of film at T follows the patch.
+Undo causes are unchanged.

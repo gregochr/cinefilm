@@ -183,7 +183,7 @@ read of the file. Direct play of the file remains only as a fallback.
   **Re-banking** (`rebank.js`, `step-up-bank-plan.md` PR B): when the bank is full (470 s) at one rung below what
   the link could carry (3 times the next rung's peak, never above 480p) and nothing is loading, Auto raises
   `minAutoBitrate` to the next rung and flushes the buffer from the first fragment 300 s ahead, so that film is
-  fetched again a rung up. The floor comes off when the bank is back to 460 s, or at once, with 10 minutes' cool-down,
+  fetched again a rung up. The floor comes off when the buffer reaches the end it had at the flush, or at once, with 10 minutes' cool-down,
   on a bank under 270 s, fragment trouble, the hold letting go, a seek, a restart, a stall or a new network. One
   function writes the floor: the larger of the hold's and the re-bank's. Auto only.
   iPhone's

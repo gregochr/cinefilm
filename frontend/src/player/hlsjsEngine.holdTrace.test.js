@@ -312,7 +312,7 @@ describe('a re-bank’s steps', () => {
     env.setAhead(300);
     env.hls.bufferFlushed(OWN_FLUSH);
     env.onHold.mockClear();
-    env.setAhead(460);
+    env.setAhead(480);
     env.tick();
     expect(calls(env)).toEqual([
       expect.objectContaining({
