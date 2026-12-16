@@ -4,7 +4,6 @@ import {
   BUFFER_BUDGET_BYTES,
   CURVE_EVERY_MS,
   HOLD_CHECK_MS,
-  IN_FLIGHT_MIN_AGE_MS,
   MAX_BUFFER_AHEAD_S,
   MIN_BUFFER_AHEAD_S,
   RECONNECT_MS,
@@ -1220,9 +1219,14 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
       return { ...started, setClock: (ms) => (clockMs = ms) };
     }
-    // A fragment that began loading at `start`, `loaded` bytes in, its first byte at `first` (0: none yet).
-    const loadingFrag = (start = 0, loaded = 0, first = loaded > 0 ? start + 1 : 0) => ({
-      stats: { loaded, aborted: false, loading: { start, first, end: 0 } },
+    // A fragment of `duration` s of film that began loading at `start` ms, `loaded` bytes in.
+    const loadingFrag = (start = 0, duration = 10, loaded = 0) => ({
+      duration,
+      stats: {
+        loaded,
+        aborted: false,
+        loading: { start, first: loaded > 0 ? start + 1 : 0, end: 0 },
+      },
     });
 
     it('lets stale fast samples hold the floor only while 180 s are in hand', () => {
@@ -1235,110 +1239,138 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
       expect(hls.config.minAutoBitrate).toBe(0);
     });
 
-    it('releases within one timer tick when the fragment in flight trickles after its first byte', () => {
-      const { hls, setClock } = armed();
-      const frag = loadingFrag(0, 20_000, 1_000); // first byte at 1 s
-      hls.fragLoading(frag);
-      setClock(1_000 + IN_FLIGHT_MIN_AGE_MS); // 20,000 bytes in 4 s: 40 kbit/s, 300 s last about 316 s
+    it('releases within one timer tick once a fragment has hung for 3 times its duration', () => {
+      const { hls, setClock } = armed(); // one fast sample: one zero is the lowest of two
+      hls.fragLoading(loadingFrag(0, 10)); // 10 s of film: 30 s
+      setClock(29_999);
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+      setClock(30_000);
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(0);
     });
 
-    it('keeps the floor while the fragment in flight is fast', () => {
+    it('counts the hang from the fragment’s start, with bytes arriving or not', () => {
       const { hls, setClock } = armed();
-      hls.fragLoading(loadingFrag(0, 2_000_000, 1_000)); // 4,000 kbit/s over 4 s
-      setClock(1_000 + IN_FLIGHT_MIN_AGE_MS);
+      hls.fragLoading(loadingFrag(5_000, 10, 20_000)); // a trickle from 5 s
+      setClock(34_999);
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+      setClock(35_000);
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(0);
+    });
+
+    it('adds a further zero for each further 3 times the duration: three fast samples need three', () => {
+      const { hls, setClock } = armed();
+      hls.fragLoaded(stats);
+      hls.fragLoaded(stats); // three fast samples (10,000 kbit/s)
+      hls.fragLoading(loadingFrag(0, 10));
+      setClock(60_000); // two zeros among three fast: the lower middle is still fast
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+      setClock(89_999);
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+      setClock(90_000); // three zeros: the lower middle is zero
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(0);
+    });
+
+    it('needs nine zeros against nine fast samples, and no more than nine count', () => {
+      const { hls, setClock } = armed();
+      for (let i = 0; i < 8; i += 1) hls.fragLoaded(stats); // nine fast samples
+      hls.fragLoading(loadingFrag(0, 10));
+      setClock(269_999); // eight zeros: the lower middle of seventeen is still fast
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+      setClock(270_000); // nine zeros: the lower middle of eighteen is zero
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(0);
+      setClock(10_000_000); // far more hung spans than samples kept: still zero, not an enormous list
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(0);
+    });
+
+    it('keeps the floor while the fragment in flight is younger than 3 times its duration, silent or not', () => {
+      const { hls, setClock } = armed();
+      hls.fragLoading(loadingFrag(0, 10, 20_000));
+      setClock(20_000);
       vi.advanceTimersByTime(HOLD_CHECK_MS * 3);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
     });
 
-    it('does not release on a fragment with no first byte at 10 s (noProgressLoader covers silence)', () => {
+    it.each([
+      ['no duration', undefined],
+      ['a zero duration', 0],
+    ])('reads no zeros from a fragment with %s', (_name, duration) => {
       const { hls, setClock } = armed();
-      hls.fragLoading(loadingFrag(0, 0));
-      setClock(10_000);
+      hls.fragLoading({ ...loadingFrag(0, 10), duration });
+      setClock(600_000);
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
     });
 
-    it('counts the transfer from 4000 ms after the first byte, not at 3900 ms', () => {
+    it('does not read a fragment that was aborted or has ended', () => {
       const { hls, setClock } = armed();
-      hls.fragLoading(loadingFrag(0, 20_000, 5_000)); // first byte at 5 s, a trickle
-      setClock(5_000 + 3_900);
-      vi.advanceTimersByTime(2_000);
-      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
-      setClock(5_000 + 4_000);
-      vi.advanceTimersByTime(2_000);
-      expect(hls.config.minAutoBitrate).toBe(0);
-    });
-
-    it('does not read a fragment that has bytes but no first-byte stamp', () => {
-      const { hls, setClock } = armed();
-      hls.fragLoading(loadingFrag(0, 20_000, 0)); // a trickle whose first byte was never stamped
-      setClock(10_000);
-      vi.advanceTimersByTime(HOLD_CHECK_MS);
-      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
-    });
-
-    it('does not read a fragment that has a first-byte stamp but no bytes', () => {
-      const { hls, setClock } = armed();
-      hls.fragLoading(loadingFrag(0, 0, 1_000));
-      setClock(10_000);
-      vi.advanceTimersByTime(HOLD_CHECK_MS);
-      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
-    });
-
-    it('does not read the rate of a fragment that was aborted or has ended', () => {
-      const { hls, setClock } = armed();
-      // A trickle that would release the hold if it were read: 20,000 bytes in 4 s from the first byte.
-      const aborted = loadingFrag(0, 20_000, 1_000);
+      const aborted = loadingFrag(0, 10);
       aborted.stats.aborted = true;
       hls.fragLoading(aborted);
-      setClock(5_000);
+      setClock(60_000);
       vi.advanceTimersByTime(2_000);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
-      const ended = loadingFrag(0, 20_000, 1_000);
+      const ended = loadingFrag(0, 10);
       ended.stats.loading.end = 4_500; // the failed attempt of a retry
       hls.fragLoading(ended);
       vi.advanceTimersByTime(2_000);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
     });
 
-    it('pins the check interval at 2 s and the minimum age at 4 s', () => {
+    it('pins the check interval at 2 s', () => {
       expect(HOLD_CHECK_MS).toBe(2000);
-      expect(IN_FLIGHT_MIN_AGE_MS).toBe(4000);
     });
 
     it('does not release before the 2 s tick, and does at it', () => {
       const { hls, setClock } = armed();
-      hls.fragLoading(loadingFrag(0, 20_000, 1_000)); // a trickle, 4 s old at the clock below
-      setClock(5_000);
+      hls.fragLoading(loadingFrag(0, 10));
+      setClock(30_000);
       vi.advanceTimersByTime(1_999);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
       vi.advanceTimersByTime(1);
       expect(hls.config.minAutoBitrate).toBe(0);
     });
 
-    it('reads the newest three samples for the release: a slow one third-newest releases', () => {
-      const { hls } = armed();
-      const slow = { loaded: 12_500, loading: { start: 0, first: 1, end: 1000 } }; // 100 kbit/s
-      hls.fragLoaded(slow);
-      hls.fragLoaded(stats);
-      hls.fragLoaded(stats); // the slow one is third-newest
+    it('takes the zeros out again when the fragment ends: its own sample is read', () => {
+      const { hls, setClock } = armed();
+      hls.fragLoading(loadingFrag(0, 10));
+      setClock(30_000);
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(0);
-    });
-
-    it('does not read a slow sample that is fourth-newest', () => {
-      const { hls } = armed();
-      const slow = { loaded: 12_500, loading: { start: 0, first: 1, end: 1000 } };
-      hls.fragLoaded(slow);
-      hls.fragLoaded(stats);
-      hls.fragLoaded(stats);
-      expect(hls.config.minAutoBitrate).toBe(0);
-      hls.fragLoaded(stats); // three fast samples after it: the slow one is fourth-newest
+      hls.fragLoaded(stats); // the hung fragment arrives: two fast samples, no zero left
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
     });
 
-    it('releases on the lowest of the last three samples', () => {
+    it('does not let one slow sample among fast ones release: the lower middle of the samples is read', () => {
+      const { hls } = armed();
+      const slow = { loaded: 12_500, loading: { start: 0, first: 1, end: 1000 } }; // 100 kbit/s
+      hls.fragLoaded(stats);
+      hls.fragLoaded(stats);
+      hls.fragLoaded(slow); // one in four
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+      hls.fragLoaded(slow); // two in five: the lower middle is still fast
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+    });
+
+    it('releases when most of the recent samples are slow', () => {
+      const { hls } = armed();
+      const slow = { loaded: 12_500, loading: { start: 0, first: 1, end: 1000 } };
+      hls.fragLoaded(stats);
+      hls.fragLoaded(stats);
+      for (let i = 0; i < 3; i += 1) hls.fragLoaded(slow); // 3 of 6: the lower middle is slow
+      expect(hls.config.minAutoBitrate).toBe(0);
+    });
+
+    it('releases on the lower middle of two samples, the slower one', () => {
       const { hls } = armed();
       // 12,500 bytes over 1,000 ms is 100 kbit/s: 300 s in hand last about 342 s at 360p.
       hls.fragLoaded({ loaded: 12_500, loading: { start: 0, first: 1, end: 1000 } });

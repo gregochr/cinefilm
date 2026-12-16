@@ -41,14 +41,19 @@ times out and `troubled` drops the hold. So the hold must always let go with **m
   time to first byte counts; `fragmentKbps` times from `loading.first` and overstates a high-latency link). The
   list is cleared when `troubled` is set and when the network generation changes, as `useStream.js` treats its
   samples.
-- **In flight:** while a fragment loads, its rate since its first byte (`loaded × 8 / (now − loading.first)`) counts
-  for release once the transfer has run at least 4 s (`IN_FLIGHT_MIN_AGE_MS`), re-checked every 2 s on a timer, not
-  only on hls.js events. The wait for the first byte never counts (a cold first byte can take seconds on the train);
-  a silent fragment is ended as trouble by the first-byte limit and `noProgressLoader` (12 s), which releases the
-  hold. The in-flight check only catches a trickle. Before 4 s only the last-3 minimum and the 180 s line apply.
+- **In flight** (changed by decision 1 of `buffer-led-rung-plan.md`; the rate-so-far read described in the first
+  version of this plan and `IN_FLIGHT_MIN_AGE_MS` are gone): a fragment still loading after 3 times its own duration
+  (`frag.duration`, seconds of film, counted from its request) adds one zero reading to the release's median, and
+  one more for each further 3 times its duration it hangs (at most as many as samples are kept, 9). The zeros are
+  only for the release reading; they are not stored, and when the fragment completes its real sample is added as
+  usual. They are re-checked every 2 s on a timer, not only on hls.js events, so a dead spell still lets go. A
+  silent fragment is also ended as trouble by the first-byte limit and `noProgressLoader` (12 s), which releases
+  the hold.
 - **Arm** when `aheadS ≥ 240` **and** `lastsS(lowerMiddle of the 9) ≥ 900`.
-- **Release** when any of: `aheadS < 180` (120 s for one stuck fragment, plus a minute); `lastsS(min of the last 3
-  samples and the in-flight rate) < 600`; fragment trouble (as now). 180 s, not today's 240 s, because 240 s is
+- **Release** when any of: `aheadS < 180` (120 s for one stuck fragment, plus a minute); `lastsS(lower middle of the
+  samples, plus a zero for each span a fragment hangs) < 600` (the median the arming reads, so one slow fragment
+  among fast ones no longer lets go: decision 1 of `buffer-led-rung-plan.md`; it was the minimum of the last three
+  samples and the in-flight rate); fragment trouble (as now). 180 s, not today's 240 s, because 240 s is
   what released the hold at minute 40 on 23 Nov.
 - Everything else stays: only a ladder with a 240p bottom is held, only once hls.js fetches at 360p or above, the
   floor set through `minAutoBitrate`.

@@ -133,6 +133,7 @@ describe('the hold’s state changes', () => {
         aheadS: 480,
         armKbps: 20_000,
         releaseKbps: 20_000,
+        hungZeros: 0,
         rateKbps: 816,
         troubled: false,
         gateCap: 2,
@@ -176,6 +177,29 @@ describe('the hold’s state changes', () => {
       releaseKbps: 407,
     });
     expect(second).toMatchObject({ tier: '480p', armed: false, engaged: false, cause: 'rate' });
+  });
+
+  it('tells a release by a hung fragment as rate, with the zero readings it added', () => {
+    const env = world();
+    engage(env, { ahead: 300 });
+    env.onHold.mockClear();
+    env.hls.fragLoading({
+      duration: 10,
+      stats: { loaded: 0, aborted: false, loading: { start: 0, first: 0, end: 0 } },
+    });
+    env.advance(30_000);
+    vi.advanceTimersByTime(2000);
+    expect(
+      calls(env).map(({ tier, cause, releaseKbps, hungZeros }) => [
+        tier,
+        cause,
+        releaseKbps,
+        hungZeros,
+      ]),
+    ).toEqual([
+      ['360p', 'rate', 0, 1],
+      ['480p', 'rate', 0, 1],
+    ]);
   });
 
   it('tells a release under 180 s in hand as ahead', () => {
@@ -250,7 +274,7 @@ describe('a re-bank’s steps', () => {
     ready(env);
     env.tick();
     env.onHold.mockClear();
-    env.hls.fragLoaded(stats(200)); // the 480p tier lets go
+    for (let i = 0; i < 4; i += 1) env.hls.fragLoaded(stats(200)); // the median goes slow: the 480p tier lets go
     const events = calls(env);
     expect(events.map(({ tier, rebank, cause }) => [tier, rebank, cause])).toEqual([
       ['480p', null, 'rate'],
