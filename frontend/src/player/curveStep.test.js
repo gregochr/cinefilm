@@ -129,3 +129,22 @@ describe('the short buffer’s depth', () => {
     expect(parseStep(step(1, { hlsDepthS: bad }))).toBeNull();
   });
 });
+
+describe('trust in the link', () => {
+  test('is kept when sent', () => {
+    expect(parseStep(step(1, { trusted: true }))).toEqual(step(1, { trusted: true }));
+    expect(parseStep(step(1, { trusted: false }))).toEqual(step(1, { trusted: false }));
+  });
+
+  test('a step without it is kept without it', () => {
+    expect(parseStep(step(1))).not.toHaveProperty('trusted');
+  });
+
+  test.each([
+    ['a number', 1],
+    ['text', 'true'],
+    ['null', null],
+  ])('a flag that is %s makes it no step', (_name, bad) => {
+    expect(parseStep(step(1, { trusted: bad }))).toBeNull();
+  });
+});

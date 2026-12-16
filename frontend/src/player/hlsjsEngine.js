@@ -34,6 +34,7 @@ import { chooseCurve, growth, limitFall, mergeStretches, rungSafe } from './buff
 import { champagneBase, champagneCeiling } from './champagne.js';
 import { UNBOUNDED_S, clipStretches, restBuffered } from './filmEnd.js';
 import { createLinkWindow } from './linkWindow.js';
+import { TRUST_S, createTrust } from './trustLink.js';
 import { createFloorHold } from './floorHold.js';
 import { holdCause, holdEvent } from './holdTrace.js';
 import { rungForLevel } from './ladder.js';
@@ -288,6 +289,13 @@ export function startHlsJs({
   // by the bank front's (with the bank on). Only the gear reads it. It is the playback's, not the engine's: the
   // in-flight reading is this engine's.
   const supply = gearMemory.supply;
+  // Trust in the link inside a mapped stretch (trust-the-link-plan.md): the engine's, so it survives a seek and the
+  // curve's episode closes. A failed or no-progress attempt, of hls.js's loader or the front's, takes it away.
+  const trust = createTrust({ now });
+  let trusted = false; // the last curve step's answer
+  const noteAttempt = (report) => {
+    if (report.cause === 'timeout' || report.cause === 'failure') trust.failed();
+  };
   // When any request last went to the session, the front's, a pass's or hls.js's own (clock ms): a pass may start only
   // after UPGRADE_IDLE_S of none, so the server's run has stopped. Watched only with the option on.
   let lastRequestAt = clock();
@@ -305,9 +313,13 @@ export function startHlsJs({
   const recordAttempt = heldUpgrade
     ? (report) => {
         touchRequest();
+        noteAttempt(report);
         supply.record(report);
       }
-    : (report) => supply.record(report);
+    : (report) => {
+        noteAttempt(report);
+        supply.record(report);
+      };
   // hls.js's own loaders, with the option on: a request that reaches the server counts as open until it ends, and its
   // end stamps the idle clock (a pass never starts beside one, and waits 130 s from its end). Requests the bank
   // answers never reach the inner loader, so they leave the clock alone.
@@ -355,7 +367,7 @@ export function startHlsJs({
   ];
   const attempts = createAttemptLoader(createNoProgressLoader(Hls.DefaultConfig.loader), {
     now: clock,
-    onAttempt: supply.record,
+    onAttempt: recordAttempt,
     generation: networkGeneration,
   });
   const innerF = watchLoader(attempts.Loader);
@@ -1700,6 +1712,20 @@ export function startHlsJs({
       : null;
   };
 
+  // Whether the link is trusted now (trust-the-link-plan.md, decision 1). The time inside is the most any begun member
+  // has played of its stretch, from the map; the growth is the highest banked rung's, over the fetches made inside a
+  // stretch at that rung or above in the last TRUST_S, and null when there are none.
+  const trustNow = (stretches) => {
+    const begun = stretches.filter((s) => s.start <= 0);
+    const top = curveRungs().findLast((r) => r.bankS !== null);
+    const measured = top && linkWindow.measureInStretch(top.id, top.rate, top.rate, TRUST_S);
+    return trust.update({
+      insideS: begun.length === 0 ? null : Math.max(...begun.map((s) => s.duration - s.end)),
+      growth: measured ? growth(measured, top) : null,
+      lastFetchAt: linkWindow.lastAt(),
+    });
+  };
+
   // One step of the curve (decisions 1 and 6): the stretches, the film ahead, the link at the rung hls.js fetches.
   // An unusable link answers null: the last answer stands and the step counts for nothing.
   const curveStep = () => {
@@ -1724,6 +1750,7 @@ export function startHlsJs({
         curve: [{ r: g.requiredS }],
       };
     } else if (stretches.length > 0) {
+      trusted = trustNow(stretches);
       result = chooseCurve({
         stretches,
         filmAhead: filmAheadNow(),
@@ -1733,7 +1760,11 @@ export function startHlsJs({
         bankOn: phase === 'on',
         leadS: leadS(),
         lastCeiling: answer?.ceiling ?? null,
+        trustBegun: trusted,
       });
+    } else {
+      trust.reset();
+      trusted = false;
     }
     // The rest of the film is buffered: the film ahead is unbounded, so the curve asks for nothing and caps nothing
     // (and needs no link to say so).
@@ -1780,6 +1811,7 @@ export function startHlsJs({
       bankState: BANK_STATE_OF[phase],
       ...(shortOption && { hlsDepthS: hls.config.maxMaxBufferLength }),
       growth: link === null ? null : growth(link, { rate: hls.levels[fetched].bitrate / 1000 }),
+      trusted,
       stretches: mergeStretches(stretchList ?? []).map(({ start, end }) => ({
         startS: start,
         endS: end,
@@ -2278,6 +2310,10 @@ export function startHlsJs({
     bankStretches(list) {
       if (!destroyed && store !== null) recordStretches(list);
       stretchList = list;
+      if (list === null) {
+        trust.reset(); // the look-ahead lapsed
+        trusted = false;
+      }
       noteKnownStretches(list);
       bankStep();
     },

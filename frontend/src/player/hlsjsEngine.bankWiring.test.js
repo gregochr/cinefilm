@@ -2747,6 +2747,7 @@ describe('onCurve: the replay chart’s step (curveStep.js)', () => {
       rung: 2,
       bankState: 'armed',
       growth: null,
+      trusted: false,
       stretches: [{ startS: 30, endS: 130 }],
     });
     env.engine.bankStretches(STRETCH); // the same step: no second call before 5 s
@@ -2780,6 +2781,7 @@ describe('onCurve: the replay chart’s step (curveStep.js)', () => {
       rung: 1,
       bankState: 'armed',
       growth: 1,
+      trusted: false,
       stretches: [{ startS: 30, endS: 130 }],
     });
     readerAccepts(env);
@@ -2852,5 +2854,130 @@ describe('the record of the stretch list (onLookaheadHeld)', () => {
     env.engine.bankStretches(null);
     env.engine.bankStretches([]);
     expect(env.seen).toEqual([]);
+  });
+});
+
+describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', () => {
+  // A begun member of 100 s: its time inside is duration - end. The look-ahead's list is fed 1 ms before each 5 s step.
+  const begunAt = (insideS) => [
+    { start: 0, end: 100 - insideS, need: 300, duration: 100, begun: true },
+  ];
+  const lastCall = () => chooseCurve.mock.lastCall[0];
+  // A fetch in a stretch at 480p (rate 1328): d 1 per 4 s of film is a growth of 3.
+  const fetched = (over = {}) =>
+    made.links[0].add({ rung: '480p', rate: 1328, film: 4, w: 0, d: 1, inStretch: true, ...over });
+  const tick = async (env, insideS, { fetch = true, list = begunAt(insideS) } = {}) => {
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS - 1);
+    if (fetch) fetched();
+    env.engine.bankStretches(list);
+    await vi.advanceTimersByTimeAsync(1);
+  };
+  // The list arrives and the first step follows on the engine's own 1 s timer, so the steps after it are 5 s apart on 1 s marks.
+  const begin = async (insideS) => {
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+    const env = world();
+    env.engine.bankStretches(begunAt(insideS));
+    await vi.advanceTimersByTimeAsync(1000);
+    return env;
+  };
+  // Three steps, the last with 30 s inside.
+  const trustedWorld = async () => {
+    const env = await begin(20);
+    await tick(env, 25);
+    await tick(env, 30);
+    return env;
+  };
+
+  it('hands the curve trustBegun true and puts trusted on the step once the stretch is 30 s old and the link carries 480p', async () => {
+    const env = await trustedWorld();
+    expect(lastCall().trustBegun).toBe(true);
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    env.setTime(1); // a step is emitted on the video's own time update
+    expect(env.handlers.onCurve.mock.lastCall[0].trusted).toBe(true);
+    readerAccepts(env);
+  });
+
+  it('is not trusted before 30 s inside, counted from the map', async () => {
+    const env = await begin(19.9);
+    await tick(env, 24.9);
+    await tick(env, 29.9);
+    expect(lastCall().trustBegun).toBe(false);
+    await tick(env, 34.9);
+    expect(lastCall().trustBegun).toBe(true);
+  });
+
+  it('measures growth on in-stretch entries at 480p or above only: a 360p entry and a gap entry are ignored', async () => {
+    const env = await begin(25);
+    await tick(env, 30, { fetch: false });
+    fetched({ rung: '360p', rate: 816 }); // a fast fetch below 480p: no 480p measure
+    fetched({ inStretch: false }); // at 480p, but in a gap
+    await tick(env, 35, { fetch: false });
+    expect(lastCall().trustBegun).toBe(false);
+    await tick(env, 40); // the one that counts
+    expect(lastCall().trustBegun).toBe(true);
+  });
+
+  it('is not trusted when the in-stretch growth is under 0.5', async () => {
+    const env = await begin(25);
+    await tick(env, 30, { fetch: false });
+    fetched({ d: 3 }); // 1 / 0.75 - 1 = 0.33
+    await tick(env, 35, { fetch: false });
+    expect(lastCall().trustBegun).toBe(false);
+  });
+
+  it('is not trusted when no fetch completed in the last 10 s', async () => {
+    const env = await trustedWorld();
+    await tick(env, 35, { fetch: false }); // 5.001 s since the last fetch
+    expect(lastCall().trustBegun).toBe(true);
+    await tick(env, 40, { fetch: false }); // 10.001 s (the exact 10 s is in trustLink.test.js)
+    expect(lastCall().trustBegun).toBe(false);
+  });
+
+  it('is cleared by a failed attempt of hls.js’s loader and comes back 30 s later', async () => {
+    const env = await trustedWorld();
+    const asked = request(env, 0);
+    InnerLoader.last.callbacks.onError(
+      { code: 500, text: 'x' },
+      asked.loader.context,
+      null,
+      InnerLoader.last.stats,
+    );
+    await tick(env, 35);
+    expect(lastCall().trustBegun).toBe(false);
+    for (const insideS of [40, 45, 50, 55]) await tick(env, insideS);
+    expect(lastCall().trustBegun).toBe(false); // 25 s on
+    await tick(env, 60);
+    expect(lastCall().trustBegun).toBe(true);
+  });
+
+  it('is not cleared by a seek, and not by the episode closing', async () => {
+    const env = await trustedWorld();
+    env.seekTo(500);
+    await tick(env, 35);
+    expect(lastCall().trustBegun).toBe(true);
+    env.engine.bankStretches([]); // no stretch left closes the episode
+    await tick(env, 40);
+    await tick(env, 45);
+    expect(lastCall().trustBegun).toBe(true);
+  });
+
+  it('is cleared when the look-ahead lapses', async () => {
+    const env = await trustedWorld();
+    await tick(env, 35, { list: null });
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    env.setTime(1); // the next step is emitted on the video's own time update
+    expect(env.handlers.onCurve.mock.lastCall[0]).toMatchObject({
+      bankState: 'off',
+      trusted: false,
+    });
+  });
+
+  it('is not trusted when no stretch has begun', async () => {
+    const env = await begin(0);
+    const ahead = (start) => [{ start, end: start + 100, need: 300, duration: 100, begun: false }];
+    await tick(env, 0, { list: ahead(20) });
+    await tick(env, 0, { list: ahead(15) });
+    await tick(env, 0, { list: ahead(10) });
+    expect(lastCall().trustBegun).toBe(false);
   });
 });

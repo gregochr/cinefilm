@@ -14,6 +14,7 @@
 //              on a poor link and 0 when it just keeps up), or null when the link window is unusable
 //   stretches  the merged stretches ahead, in seconds from now
 // With the short-buffer option on (short-buffer-plan.md) the step also carries, optional and kept only when sent:
+//   trusted     whether the link was trusted at this step (trust-the-link-plan.md): the ceiling's test left out the begun stretches
 //   hlsDepthS   hls.js's forward depth in force (its `maxMaxBufferLength`), in seconds
 // Each stretch's absolute time is atMs / 1000 + startS.
 //
@@ -76,6 +77,10 @@ export function parseStep(value) {
   if (value.hlsDepthS !== undefined) {
     if (!finite(value.hlsDepthS)) return null;
     gear.hlsDepthS = value.hlsDepthS;
+  }
+  if (value.trusted !== undefined) {
+    if (typeof value.trusted !== 'boolean') return null;
+    gear.trusted = value.trusted;
   }
   if (value.safety !== undefined) {
     if (typeof value.safety !== 'boolean') return null;

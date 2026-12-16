@@ -905,3 +905,101 @@ describe('limitFall (dip-plan.md, the amendment to 2b)', () => {
     expect(fall({ next: '999p', lastFallAt: 5 })).toEqual({ ceiling: '999p', fellAt: 5 });
   });
 });
+
+describe('trustBegun (trust-the-link-plan.md, decision 2)', () => {
+  // 240p, 480p banked (g 3 and 1 on LINK), 720p not (g 0).
+  const begun = stretch(0, 100, 200); // inside it for 0 s: its need is 200, R falls from 200 over the minute
+  const later = stretch(90, 200, 200); // not yet begun, and it overlaps the begun one's end
+
+  it('leaves a begun member out of the ceiling’s safety test: 100 ahead is unsafe on the full list, 480p on the rest', () => {
+    // Full list: dead for the whole minute, 100 - 60 = 40 against R(60) = 140: no rung is safe, so 240p and the bank.
+    const base = { stretches: [begun], filmAhead: 100 };
+    expect(run(base)).toMatchObject({ ceiling: '240p', needed: true, frontNeed: 200 });
+    expect(run({ ...base, trustBegun: false })).toMatchObject({ ceiling: '240p', needed: true });
+    // Trusted: nothing is left to test against, so the highest banked rung, 480p (never 720p).
+    expect(run({ ...base, trustBegun: true })).toMatchObject({
+      ceiling: '480p',
+      needed: true,
+      frontNeed: 200,
+    });
+  });
+
+  it('keeps a not-begun member that is merged with a begun one: it still counts', () => {
+    // [90, 200] alone has R(60) = 200 - 30 * 3 = 110 on the lowest rung; 480p reaches 40 + 60 = 100 by then: unsafe.
+    // 240p reaches 220: safe. So the ceiling is 240p although the begun member is left out.
+    expect(run({ stretches: [begun, later], filmAhead: 40, trustBegun: true }).ceiling).toBe(
+      '240p',
+    );
+    // With 50 ahead 480p reaches 110 and is safe.
+    expect(run({ stretches: [begun, later], filmAhead: 50, trustBegun: true }).ceiling).toBe(
+      '480p',
+    );
+  });
+
+  it('clamps the ceiling to the banked rungs while trusted, where the full list would allow 720p', () => {
+    // The begun member needs 100 (a short one); 720p (g 0) holds 500 ahead against it, and the bank is not needed.
+    const short = { stretches: [stretch(0, 50, 100)], filmAhead: 500 };
+    expect(run(short).ceiling).toBe('720p');
+    expect(run({ ...short, trustBegun: true }).ceiling).toBe('480p');
+  });
+
+  it('leaves needed, frontNeed and the curve as they are, so the bank does not cycle when trust flaps', () => {
+    for (const filmAhead of [20, 100, 400]) {
+      const input = { stretches: [begun, later], filmAhead, bankOn: true };
+      const plain = run(input);
+      const trusted = run({ ...input, trustBegun: true });
+      expect(trusted.needed).toBe(plain.needed);
+      expect(trusted.frontNeed).toBe(plain.frontNeed);
+      expect(trusted.curve).toEqual(plain.curve);
+    }
+  });
+
+  it('is false unless asked', () => {
+    expect(run({ stretches: [begun], filmAhead: 100 })).toEqual(
+      run({ stretches: [begun], filmAhead: 100, trustBegun: false }),
+    );
+  });
+
+  describe('the 26 Nov start (two begun members, 66 s ahead)', () => {
+    // Rates are made up to reproduce main's 352p (the real ladder's differ): 352p 450, 360p 500, 480p 1000, 720p 2000 and
+    // the original 4000 kbit/s. The needs and durations of the three later stretches (270, 451 and 750 s ahead) are made
+    // up too. A short link of w 0.057 and d 0.3 at 1000 kbit/s gives 480p a growth of 1 / 0.357 - 1 = 1.8.
+    const LADDER = [
+      { id: '352p', rate: 450, depthS: 480, bankS: 1800 },
+      { id: '360p', rate: 500, depthS: 480, bankS: 1800 },
+      { id: '480p', rate: 1000, depthS: 480, bankS: 1800 },
+      { id: '720p', rate: 2000, depthS: 256, bankS: null },
+      { id: 'original', rate: 4000, depthS: 120, bankS: null },
+    ];
+    const SHORT_LINK = { w: 0.057, d: 0.3, rate: 1000 };
+    const stretches = [
+      stretch(0, 181.24, 397.5, 210),
+      stretch(0, 161.78, 397.5, 180),
+      stretch(270, 330, 200, 60),
+      stretch(451, 511, 200, 60),
+      stretch(750, 810, 200, 60),
+    ];
+    const start = (trustBegun) =>
+      chooseCurve({
+        stretches,
+        filmAhead: 66,
+        link: SHORT_LINK,
+        rungs: LADDER,
+        bankOn: false,
+        leadS: 0,
+        trustBegun,
+      });
+
+    it('has a 480p growth of about 1.8 on that link', () => {
+      expect(growth(SHORT_LINK, LADDER[2])).toBeCloseTo(1.801, 3);
+    });
+
+    it('caps at 352p on main (not trusted)', () => {
+      expect(start(false)).toMatchObject({ ceiling: '352p', needed: true, frontNeed: 379.28 });
+    });
+
+    it('gives 480p when trusted, the need and the bank as before', () => {
+      expect(start(true)).toMatchObject({ ceiling: '480p', needed: true, frontNeed: 379.28 });
+    });
+  });
+});
