@@ -148,6 +148,25 @@ class DriftLineTest {
     }
 
     @Test
+    void anUndoneRowKeepsItsLineWhileItsFlagWasMeasuredAtOneEvenIfItNowPlaysAtAnotherK() {
+        SubtitleSidecar row = flagged(SLOW);
+        row.setDrift(DriftChoice.OFF);
+        row.setTimedFps(23.976);
+
+        assertThat(line(row, DriftMode.AUTO)).isEqualTo(new DriftDto("SLOW", 4, false, "UNDONE"));
+    }
+
+    @Test
+    void anUndoneRowWhoseRetimeIsUndecidedAndPlayedKIsUnknownKeepsItsLine() {
+        SubtitleSidecar row = flagged(SLOW);
+        row.setDrift(DriftChoice.OFF);
+        row.setRetime(null);
+        row.setTimedFps(23.976);
+
+        assertThat(line(row, DriftMode.AUTO)).isEqualTo(new DriftDto("SLOW", 4, false, "UNDONE"));
+    }
+
+    @Test
     void patriotsDayFlaggedAsPlayedAtTheFrameRateStepHasNoLine() {
         SubtitleSidecar row = flagged(SLOW);
         row.setTimedFps(23.976);
