@@ -505,7 +505,7 @@ assert_eq "the log keeps the raw value" '"\u001b[31m52.1"' "$(jv "$LOG" 'L[1]["f
 
 echo "no GPS fix"
 for CASE in "str:-1:-1:--lat -1 --lng -1" "num:-1:-1:--lat -1 --lng -1 --numbers" "lat only:-1:5:--lat -1 --lng 5" \
-    "lat only num:-1:5:--lat -1 --lng 5 --numbers"; do
+    "lat only num:-1:5:--lat -1.0 --lng 5 --numbers"; do
     IFS=: read -r NAME _ _ ARGS <<<"$CASE"
     # shellcheck disable=SC2086
     serve "nofix${NAME// /}" $ARGS
@@ -516,6 +516,7 @@ for CASE in "str:-1:-1:--lat -1 --lng -1" "num:-1:-1:--lat -1 --lng -1 --numbers
     case "$NAME" in
         str) WANT='"-1"' ;;
         num) WANT='-1' ;;
+        "lat only num") WANT='-1.0' ;;
         *) WANT= ;;
     esac
     if [ -n "$WANT" ]; then
