@@ -56,20 +56,34 @@ export function retimeTool(item) {
   return null;
 }
 
+/** How far behind (or ahead) the subtitles are by the end, in words, or '' when the running time is not known. */
+function driftBy(percent, runtimeMs) {
+  if (!Number.isFinite(runtimeMs) || runtimeMs <= 0 || !Number.isFinite(percent)) {
+    return driftCheck.by.none;
+  }
+  const minutes = Math.round((runtimeMs * percent) / 6_000_000);
+  if (minutes < 1) return driftCheck.by.under;
+  if (minutes === 1) return driftCheck.by.one;
+  return driftCheck.by.many(minutes);
+}
+
 /**
- * The drift check's one line for a forced download, or null when the server sent none (not flagged): "Drift check:
- * plays 4% slow, corrected", or "... not corrected: <reason>". Nothing is worked out here but the words.
+ * The drift check's one line for a forced download, or null when the server sent none (not flagged): "Subtitles drifted
+ * late (about 3 minutes by the end); CineFilm has fixed their timing.", or "Subtitles drift late (...); <reason>.".
+ * The minutes are the film's running time (`runtimeMs`, null when unknown) times the drift's percent.
  */
-export function driftLine(item) {
+export function driftLine(item, runtimeMs = null) {
   const drift = item.drift;
   if (!drift) return null;
-  const direction = driftCheck.direction[drift.direction] ?? drift.direction;
-  if (drift.corrected) return driftCheck.line(drift.percent, direction, driftCheck.corrected);
-  const reason = driftCheck.reasons[drift.reason];
+  const words = driftCheck.direction[drift.direction];
+  const by = driftBy(drift.percent, runtimeMs);
+  if (drift.corrected) {
+    return driftCheck.line(words?.corrected ?? `drifted ${drift.direction}`, by, driftCheck.fixed);
+  }
   return driftCheck.line(
-    drift.percent,
-    direction,
-    reason ? `${driftCheck.notCorrected}: ${reason}` : driftCheck.notCorrected,
+    words?.open ?? `drift ${drift.direction}`,
+    by,
+    driftCheck.reasons[drift.reason] ?? driftCheck.notFixed,
   );
 }
 

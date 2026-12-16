@@ -47,6 +47,37 @@ function serve(mutate = () => {}) {
 const fixButton = () => screen.findByRole('button', { name: 'Fix subtitles…' });
 
 describe('Film detail: Subtitles → Fix…', () => {
+  it('counts a flagged download’s minutes from its own edition’s running time, not the picked one’s', async () => {
+    // Edition 11 (picked) runs 117 min: 4% is 4.7 -> 5. Edition 12 runs 140 min: 4% is 5.6 -> 6.
+    const original = structuredClone(download);
+    Object.assign(download, {
+      editionId: 12,
+      drift: { direction: 'SLOW', percent: 4, corrected: true, reason: null },
+    });
+    try {
+      serve((film) => {
+        film.editions[0].runtimeMs = 117 * 60_000;
+        film.editions.push({
+          ...structuredClone(film.editions[0]),
+          id: 12,
+          runtimeMs: 140 * 60_000,
+        });
+      });
+      renderApp('/films/1');
+      await userEvent.click(await fixButton());
+
+      const dialog = await screen.findByRole('dialog', { name: 'Heat (1995)' });
+      expect(
+        await within(dialog).findByText(
+          'Subtitles drifted late (about 6 minutes by the end); CineFilm has fixed their timing.',
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      for (const key of Object.keys(download)) delete download[key];
+      Object.assign(download, original);
+    }
+  });
+
   it('has a quiet "Fix…" entry beside the Subtitles field of a film that has subtitles', async () => {
     serve();
     renderApp('/films/1');

@@ -141,7 +141,7 @@ describe('adminCopy buttons', () => {
   it('gives every entry a known source', () => {
     for (const entry of Object.values(buttons)) {
       expect(entry.source).toMatch(
-        /^(07|AR[1-7]|README|plan|planner|planner, 4a|owner 2026-11-17|owner 2026-12-10)$/,
+        /^(07|AR[1-7]|README|plan|planner|planner, 4a|owner 2026-11-17|owner 2026-12-10|owner 2026-12-16)$/,
       );
     }
   });
@@ -525,23 +525,26 @@ describe('"Leave unmatched" (planner copy, on no board)', () => {
 });
 
 describe('the drift check copy (D3b)', () => {
-  it('words the line for a corrected and an uncorrected flag', () => {
-    expect(driftCheck.line(4, driftCheck.direction.SLOW, driftCheck.corrected)).toBe(
-      'Drift check: plays 4% slow, corrected',
-    );
-    expect(driftCheck.line(4, driftCheck.direction.FAST, driftCheck.notCorrected)).toBe(
-      'Drift check: plays 4% fast, not corrected',
-    );
+  it('words the line from a direction, a stretch of time and an ending', () => {
+    expect(
+      driftCheck.line(driftCheck.direction.SLOW.corrected, driftCheck.by.many(3), driftCheck.fixed),
+    ).toBe('Subtitles drifted late (about 3 minutes by the end); CineFilm has fixed their timing.');
+    expect(
+      driftCheck.line(driftCheck.direction.FAST.open, driftCheck.by.none, driftCheck.notFixed),
+    ).toBe('Subtitles drift early; not fixed.');
+    expect(driftCheck.by.under).toBe(' (less than a minute by the end)');
+    expect(driftCheck.by.one).toBe(' (about 1 minute by the end)');
   });
 
-  it('has a reason for each of the server’s six codes, the plan’s words for the owner’s timing', () => {
+  it('has a reason for each of the server’s six codes, in the owner’s words', () => {
+    expect(driftCheck.source).toBe('owner 2026-12-16');
     expect(driftCheck.reasons).toEqual({
-      REPORT_ONLY: 'report only',
-      RETIME_OFF: 'retime off',
-      FITS_AS_IS: 'fits as it is',
-      YOUR_TIMING: 'your timing',
-      UNDONE: 'you undid it',
-      PENDING: 'corrected at the next retime',
+      REPORT_ONLY: 'not fixed yet, as the drift check only reports',
+      PENDING: 'not fixed yet: it will be at the next daily retime',
+      RETIME_OFF: 'not fixed: you turned retiming off for this file',
+      FITS_AS_IS: 'not fixed: you said it fits as it is',
+      YOUR_TIMING: 'not fixed: you set this file’s timing yourself',
+      UNDONE: 'not fixed: you undid the fix',
     });
   });
 
