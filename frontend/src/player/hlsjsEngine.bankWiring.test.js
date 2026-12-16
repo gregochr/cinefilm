@@ -2935,6 +2935,35 @@ describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', ()
     expect(chooseCurve.mock.calls[0][0].trustBegun).toBe(true);
   });
 
+  it('reads the begun member with the larger time inside: trust comes at 30 s by the larger one, not before', async () => {
+    const two = (a, b) => [
+      { start: 0, end: 100 - a, need: 300, duration: 100, begun: true },
+      { start: 0, end: 100 - b, need: 300, duration: 100, begun: true },
+    ];
+    const env = await begin(0);
+    await tick(env, 0, { list: two(12, 20) });
+    await tick(env, 0, { list: two(17, 25) });
+    expect(lastCall().trustBegun).toBe(false);
+    await tick(env, 0, { list: two(22, 29.9) }); // the larger is 29.9
+    expect(lastCall().trustBegun).toBe(false);
+    await tick(env, 0, { list: two(27, 35) }); // the smaller is 27
+    expect(lastCall().trustBegun).toBe(true);
+  });
+
+  it('keeps a stopped train untrusted through a backward correction of the same member until 30 s of movement', async () => {
+    const env = await begin(25);
+    await tick(env, 30);
+    expect(lastCall().trustBegun).toBe(true);
+    await tick(env, 30); // the list frozen: the train stopped
+    expect(lastCall().trustBegun).toBe(false);
+    await tick(env, 29.8); // the fresh match is 0.2 s behind
+    expect(lastCall().trustBegun).toBe(false);
+    await tick(env, 59.7); // 29.9 s of movement
+    expect(lastCall().trustBegun).toBe(false);
+    await tick(env, 60.4);
+    expect(lastCall().trustBegun).toBe(true);
+  });
+
   it('is not trusted when the in-stretch growth is under 0.5', async () => {
     const env = await begin(25);
     await tick(env, 30, { fetch: false });

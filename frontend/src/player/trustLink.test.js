@@ -77,38 +77,40 @@ describe('trusting the link inside a stretch', () => {
     expect(look({ insideS: 70.4 })).toBe(true);
   });
 
-  it('counts another stretch (a different duration) from the map again, even one behind where it was', () => {
+  it('counts from the map again after a fall as large as the whole count, and the clamp at 0 never goes negative', () => {
     const { clock, look } = setup();
-    expect(look({ insideS: 50, durationS: 100 })).toBe(true);
+    expect(look({ insideS: 50 })).toBe(true);
     clock.ms += 5_000;
-    expect(look({ insideS: 20, durationS: 90 })).toBe(false);
+    expect(look({ insideS: 20 })).toBe(false); // a fall of 30 from base 0: base stays 0, not -30
     clock.ms += 5_000;
-    expect(look({ insideS: 31, durationS: 90 })).toBe(true);
+    expect(look({ insideS: 29 })).toBe(false);
+    clock.ms += 5_000;
+    expect(look({ insideS: 30 })).toBe(true);
   });
 
   it('keeps the stopped count through a small correction backwards of the same member', () => {
     const { clock, look } = setup();
-    expect(look({ insideS: 40, durationS: 100 })).toBe(true);
+    expect(look({ insideS: 40 })).toBe(true);
     clock.ms += 5_000;
-    expect(look({ insideS: 40, durationS: 100 })).toBe(false); // stopped at 40
+    expect(look({ insideS: 40 })).toBe(false); // stopped at 40
     clock.ms += 5_000;
-    expect(look({ insideS: 39.8, durationS: 100 })).toBe(false); // the fresh match is 0.2 s behind: not trusted
+    expect(look({ insideS: 39.8 })).toBe(false); // the fresh match is 0.2 s behind: not trusted
     clock.ms += 5_000;
-    expect(look({ insideS: 69.7, durationS: 100 })).toBe(false); // 29.9 s of movement since 39.8
+    expect(look({ insideS: 69.7 })).toBe(false); // 29.9 s of movement since 39.8
     clock.ms += 5_000;
-    expect(look({ insideS: 70.4, durationS: 100 })).toBe(true); // over 30 s
+    expect(look({ insideS: 70.4 })).toBe(true); // over 30 s
   });
 
   it('moves the stopped count down with a larger fall, never below 0', () => {
     const { clock, look } = setup();
-    expect(look({ insideS: 40, durationS: 100 })).toBe(true);
+    expect(look({ insideS: 40 })).toBe(true);
     clock.ms += 5_000;
-    expect(look({ insideS: 40, durationS: 100 })).toBe(false); // base 40
+    expect(look({ insideS: 40 })).toBe(false); // base 40
     clock.ms += 5_000;
-    expect(look({ insideS: 10, durationS: 100 })).toBe(false); // base 10: 0 s of movement
+    expect(look({ insideS: 10 })).toBe(false); // base 10: 0 s of movement
     clock.ms += 5_000;
-    expect(look({ insideS: 39.9, durationS: 100 })).toBe(false);
+    expect(look({ insideS: 39.9 })).toBe(false);
     clock.ms += 5_000;
-    expect(look({ insideS: 40.6, durationS: 100 })).toBe(true);
+    expect(look({ insideS: 40.6 })).toBe(true);
   });
 });
