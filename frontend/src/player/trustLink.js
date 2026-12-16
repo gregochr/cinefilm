@@ -14,7 +14,7 @@ const FROZEN_S = 0.5;
 /**
  * `now()` is a clock in milliseconds. Returns `{ update, failed, reset }`.
  *
- * `update({ insideS, growth, lastFetchAt })` is the one decision, called at each curve step: `insideS` the most, over
+ * `update({ insideS, durationS, growth, lastFetchAt })` (`durationS` the duration of the member `insideS` is from) is the one decision, called at each curve step: `insideS` the most, over
  * the begun members, of what they have played of their stretch (`duration - end`), `null` for no begun member (trust
  * is cleared); `growth` the net growth at 480p measured over the in-stretch fetches at 480p or above in the last
  * TRUST_S, `null` for none (never a fallback figure); `lastFetchAt` the clock time (ms) a fetch last completed, or
@@ -28,28 +28,33 @@ const FROZEN_S = 0.5;
 export function createTrust({ now }) {
   let failedAt = null;
   let lastInside = null;
+  let lastDuration = null;
   let lastLookAt = null;
   let base = 0;
 
   const reset = () => {
     lastInside = null;
+    lastDuration = null;
     lastLookAt = null;
     base = 0;
   };
 
   return {
-    update({ insideS, growth, lastFetchAt }) {
+    update({ insideS, durationS, growth, lastFetchAt }) {
       const at = now();
       if (insideS === null || insideS === undefined) {
         reset();
         return false;
       }
       if (lastInside !== null) {
-        if (insideS < lastInside)
-          base = 0; // another stretch, counted from the map again
-        else if (at > lastLookAt && insideS - lastInside < FROZEN_S) base = insideS; // stopped: restart
+        if (insideS < lastInside) {
+          // A fall is a correction of the estimate: the stopped count keeps its place (base moves down with it), unless
+          // the member is another stretch (a different duration): then it counts from the map again.
+          base = durationS === lastDuration ? Math.max(0, base - (lastInside - insideS)) : 0;
+        } else if (at > lastLookAt && insideS - lastInside < FROZEN_S) base = insideS; // stopped: restart
       }
       lastInside = insideS;
+      lastDuration = durationS;
       lastLookAt = at;
       return (
         insideS - base >= TRUST_S &&

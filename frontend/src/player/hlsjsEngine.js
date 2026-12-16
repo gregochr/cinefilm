@@ -1713,14 +1713,19 @@ export function startHlsJs({
   };
 
   // Whether the link is trusted now (trust-the-link-plan.md, decision 1). The time inside is the most any begun member
-  // has played of its stretch, from the map; the growth is the highest banked rung's, over the fetches made inside a
-  // stretch at that rung or above in the last TRUST_S, and null when there are none.
+  // has played of its stretch, from the map; the growth is the highest banked rung's, over the fetches made at that rung or above in
+  // the last TRUST_S, whatever their stretch tag, and null when there are none.
   const trustNow = (stretches) => {
     const begun = stretches.filter((s) => s.start <= 0);
     const top = curveRungs().findLast((r) => r.bankS !== null);
-    const measured = top && linkWindow.measureInStretch(top.id, top.rate, top.rate, TRUST_S);
+    const measured = top && linkWindow.measureRecent(top.id, top.rate, top.rate, TRUST_S);
+    const member = begun.reduce(
+      (a, s) => (a === null || s.duration - s.end > a.duration - a.end ? s : a),
+      null,
+    );
     return trust.update({
-      insideS: begun.length === 0 ? null : Math.max(...begun.map((s) => s.duration - s.end)),
+      insideS: member === null ? null : member.duration - member.end,
+      durationS: member?.duration ?? null,
       growth: measured ? growth(measured, top) : null,
       lastFetchAt: linkWindow.lastAt(),
     });

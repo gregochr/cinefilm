@@ -2906,15 +2906,33 @@ describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', ()
     expect(lastCall().trustBegun).toBe(true);
   });
 
-  it('measures growth on in-stretch entries at 480p or above only: a 360p entry and a gap entry are ignored', async () => {
+  it('measures growth on entries at 480p or above only, whatever their stretch tag: a 360p entry is ignored', async () => {
     const env = await begin(25);
     await tick(env, 30, { fetch: false });
     fetched({ rung: '360p', rate: 816 }); // a fast fetch below 480p: no 480p measure
-    fetched({ inStretch: false }); // at 480p, but in a gap
     await tick(env, 35, { fetch: false });
     expect(lastCall().trustBegun).toBe(false);
-    await tick(env, 40); // the one that counts
+    fetched({ inStretch: false }); // at 480p, tagged as a gap: still counts
+    await tick(env, 40, { fetch: false });
     expect(lastCall().trustBegun).toBe(true);
+  });
+
+  it('trusts on the first step after a list that arrives with the train already 35 s inside, from a 480p fetch made before it', async () => {
+    chooseCurve.mockReturnValue(NOT_NEEDED);
+    const env = world();
+    await armed(env, { held: 0 });
+    loadThroughInner(env, 3, 2); // 480p, fetched through the engine's own loader: no list yet, so tagged as a gap
+    expect(made.links[0].add.mock.calls.map((c) => [c[0].rung, c[0].inStretch])).toEqual([
+      ['480p', false],
+      ['480p', false],
+      ['480p', false],
+    ]);
+    chooseCurve.mockClear();
+    await vi.advanceTimersByTimeAsync(2000);
+    env.engine.bankStretches(begunAt(35));
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS);
+    expect(chooseCurve).toHaveBeenCalled();
+    expect(chooseCurve.mock.calls[0][0].trustBegun).toBe(true);
   });
 
   it('is not trusted when the in-stretch growth is under 0.5', async () => {

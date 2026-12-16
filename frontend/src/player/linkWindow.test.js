@@ -259,51 +259,39 @@ describe('the link window', () => {
     });
   });
 
-  describe('the measure over fetches made in a stretch (trust-the-link-plan.md)', () => {
+  describe('the measure over the recent fetches at a rate or above (trust-the-link-plan.md)', () => {
     // Wall time of each entry is 4: w 1 and d 3 per 4 s of film at 1000 kbit/s.
-    const inside = (over = {}) => entry({ inStretch: true, ...over });
-
-    it('is null with nothing, with a bad rate, and when only gap fetches were made', () => {
+    it('is null with nothing, and with a bad rate', () => {
       const { link } = setup();
-      expect(link.measureInStretch('r360', 1000, 1000, 30)).toBeNull();
+      expect(link.measureRecent('r360', 1000, 1000, 30)).toBeNull();
       link.add(entry());
-      expect(link.measureInStretch('r360', 1000, 1000, 30)).toBeNull();
-      link.add(inside());
-      expect(link.measureInStretch('r360', 0, 1000, 30)).toBeNull();
+      expect(link.measureRecent('r360', 0, 1000, 30)).toBeNull();
     });
 
-    it('reads only the in-stretch entries: w 0.25 and d 0.75 per film second, with no minimum of wall time', () => {
+    it('reads entries whatever their inStretch tag: w 0.25 and d 0.75 per film second, with no minimum of wall time', () => {
       const { link } = setup();
-      link.add(entry({ w: 10, d: 30 })); // a gap fetch: left out
-      link.add(inside());
-      expect(link.measureInStretch('r360', 1000, 1000, 30)).toEqual({
-        w: 0.25,
-        d: 0.75,
-        rate: 1000,
-      });
+      link.add(entry({ inStretch: true }));
+      link.add(entry());
+      expect(link.measureRecent('r360', 1000, 1000, 30)).toEqual({ w: 0.25, d: 0.75, rate: 1000 });
     });
 
     it('leaves out the entries fetched below the least rate, and scales the rest to the rung asked', () => {
       const { link } = setup();
-      link.add(inside({ rung: 'r240', rate: 500, w: 0, d: 8 })); // below 1000: left out
-      link.add(inside({ rung: 'r720', rate: 2000, w: 1, d: 6 }));
+      link.add(entry({ rung: 'r240', rate: 500, w: 0, d: 8 })); // below 1000: left out
+      link.add(entry({ rung: 'r720', rate: 2000, w: 1, d: 6 }));
       // d 6 at 2000 kbit/s is 3 at 1000; 4 s of film.
-      expect(link.measureInStretch('r480', 1000, 1000, 30)).toEqual({
-        w: 0.25,
-        d: 0.75,
-        rate: 1000,
-      });
+      expect(link.measureRecent('r480', 1000, 1000, 30)).toEqual({ w: 0.25, d: 0.75, rate: 1000 });
     });
 
     it('keeps an entry added exactly windowS ago and drops one 1 ms older', () => {
       const { clock, link } = setup();
-      link.add(inside({ w: 0, d: 8 })); // d 2 per film second
+      link.add(entry({ w: 0, d: 8 })); // d 2 per film second
       clock.ms += 20_000;
-      link.add(inside({ w: 0, d: 4 })); // d 1
+      link.add(entry({ w: 0, d: 4 })); // d 1
       clock.ms += 10_000; // the first is 30 s old, the second 10
-      expect(link.measureInStretch('r360', 1000, 1000, 30).d).toBe(1.5);
+      expect(link.measureRecent('r360', 1000, 1000, 30).d).toBe(1.5);
       clock.ms += 1;
-      expect(link.measureInStretch('r360', 1000, 1000, 30).d).toBe(1);
+      expect(link.measureRecent('r360', 1000, 1000, 30).d).toBe(1);
     });
 
     it('says when the newest entry was added', () => {
@@ -311,7 +299,7 @@ describe('the link window', () => {
       expect(link.lastAt()).toBeNull();
       link.add(entry());
       clock.ms += 5_000;
-      link.add(inside());
+      link.add(entry());
       expect(link.lastAt()).toBe(1_005_000);
     });
   });

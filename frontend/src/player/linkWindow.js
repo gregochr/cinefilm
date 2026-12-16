@@ -53,7 +53,6 @@ export function createLinkWindow({ now = () => Date.now() } = {}) {
         w: Math.min(Math.max(w, 0), MAX_WAIT_S),
         d: Math.max(d, 0),
         at: now(),
-        inStretch: inStretch === true,
       };
       entries.push(made);
       if (inStretch !== true) gap.push(made);
@@ -79,15 +78,19 @@ export function createLinkWindow({ now = () => Date.now() } = {}) {
     },
 
     /**
-     * `{ w, d, rate }` per film second, scaled to `rung` at `rate` kbit/s, over only the entries fetched in a stretch
-     * (`inStretch`) at `minRate` kbit/s or above that were added in the last `windowS` seconds (trust-the-link-plan.md,
-     * decision 1); null when none is left. No minimum of measured time and no fallback: what a trusting caller reads.
+     * `{ w, d, rate }` per film second, scaled to `rung` at `rate` kbit/s, over only the entries fetched at `minRate`
+     * kbit/s or above that were added in the last `windowS` seconds, whatever their `inStretch` tag (trust-the-link-plan.md,
+     * decision 1: the tag is set only once the look-ahead list has arrived); null when none is left. No minimum of
+     * measured time and no fallback: what a trusting caller reads.
      */
-    measureInStretch(rung, rate, minRate, windowS) {
+    measureRecent(rung, rate, minRate, windowS) {
       if (!positive(rate)) return null;
       const since = now() - windowS * 1000;
-      const held = entries.filter((e) => e.inStretch && e.rate >= minRate && e.at >= since);
-      return totals(held, rung, rate);
+      return totals(
+        entries.filter((e) => e.rate >= minRate && e.at >= since),
+        rung,
+        rate,
+      );
     },
 
     /** The clock time (ms) the newest entry was added, or null when there is none. */

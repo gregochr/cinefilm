@@ -21,9 +21,10 @@ out, the later stretches (270, 451 and 750 s ahead) do not force 352p: 480p is s
    - at least one stretch member has begun (start at or under 0);
    - the train has been inside a begun member for at least `TRUST_S` (30 s), counted from the map (the member's
      duration less its end), not from when the list was first seen;
-   - the fetches completed at 480p or above while inside it over the last `TRUST_S` (the link window's `inStretch`
-     entries) give 480p a growth of at least `G_TRUST` (0.5), measured on those entries only, never a fallback
-     figure; none such means no trust;
+   - the fetches completed at 480p or above over the last `TRUST_S` give 480p a growth of at least `G_TRUST` (0.5),
+     measured on those entries only, never a fallback figure; none such means no trust. They are read whatever their
+     `inStretch` tag: the condition above already puts the last `TRUST_S` inside the stretch by the map, and the tag
+     is set only once the list has arrived, which on a start is after the fetches that count;
    - a fetch completed within the last 10 s, and no fetch attempt has failed or been cut for no progress since.
    It is cleared when no member is begun, when the look-ahead lapses, or when any of these stops holding; it survives
    seeks and the curve's episode closes (the train does not move with a seek). A stopped train's frozen stretch
