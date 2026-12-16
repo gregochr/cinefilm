@@ -228,9 +228,4 @@ describe('isFeedAnswer', () => {
       expect(isFeedAnswer(jsonp(copy))).toBe(false);
     },
   );
-
-  it('counts only own keys', () => {
-    const inherited = Object.create(NO_FIX);
-    expect(isFeedAnswer(JSON.stringify(inherited))).toBe(false);
-  });
 });

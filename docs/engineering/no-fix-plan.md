@@ -53,8 +53,8 @@ nothing, harmlessly.
 
 ## The change (one pull request)
 
-- `trainFeed.js`: the seven keys declared once, used by `parseFix` and by a new pure `isFeedAnswer(text)` beside
-  `parseAnswer` (own keys, `Object.hasOwn`).
+- `trainFeed.js`: the seven keys declared once, for a new pure `isFeedAnswer(text)` beside `parseAnswer` (own keys,
+  `Object.hasOwn`); `parseFix` unchanged.
 - `lookaheadSchedule.js`: in `onAnswer`, when `parseFix` refuses an answer that `isFeedAnswer` accepts, note it;
   the retry condition becomes "a fix, or the note, or still inside the window". Only that condition reads the note:
   `startTick`, `attach`'s push and the map load keep keying on a fix (`loadMapOnce` reads the last fix, so a map
