@@ -78,7 +78,7 @@ export { RECONNECT_MS };
 // rung (bank-fill-margin-plan.md): a dip in the link just before a stretch then cannot drop the ceiling to the
 // lowest rung for want of film ahead.
 export const FILL_MARGIN_S = 150;
-// How often the rate of the fragment in flight is read for the floor hold, in ms.
+// How often a fragment in flight is checked for hanging, for the floor hold, in ms.
 export const HOLD_CHECK_MS = 2000;
 // Fragments in a row that needed a retry before the rates for the rungs above 480p are forgotten.
 export const RETRIED_CLEARS = 4;
@@ -464,7 +464,7 @@ export function startHlsJs({
   let retriedRun = 0; // fragments in a row that needed a retry
   let samplesNetwork = networkGeneration();
   let inFlight = null; // the fragment hls.js is loading, whose hang the release reads
-  let holdTimer = null; // the one check of the in-flight rate, running while a fragment loads
+  let holdTimer = null; // the one check for a hung fragment, running while a fragment loads
   let bank = null; // while the film bank is on: { levelAt(seconds), frontLevel() } (hls.js level indices)
   let destroyed = false;
   const store = auto ? createSegmentBank() : null; // the film bank's segments and playlists
@@ -742,9 +742,11 @@ export function startHlsJs({
   const hungZeros = () => {
     const stats = inFlight?.stats;
     if (!stats || stats.aborted || stats.loading.end > 0) return 0;
-    const started = Number.isFinite(stats.loading.start)
-      ? stats.loading.start
-      : stats.loading.first;
+    // hls.js starts `start` at 0 until the request is made, so a 0 means unknown: fall back to the first byte, and
+    // with neither stamp count nothing (counting from 0 would read the whole page's lifetime as one hang).
+    const { start, first } = stats.loading;
+    const started = start > 0 ? start : first;
+    if (!(started > 0)) return 0;
     const spanMs = HUNG_FACTOR * inFlight.duration * 1000;
     if (!(spanMs > 0)) return 0;
     const zeros = Math.floor((clock() - started) / spanMs);
@@ -1186,7 +1188,7 @@ export function startHlsJs({
   };
 
   // A fragment starts to load (in Auto): the hold and the ceiling are re-read every HOLD_CHECK_MS until it ends, the
-  // hold with the rate of the fragment so far. An init segment is a
+  // hold with the zero readings a hung fragment adds. An init segment is a
   // few bytes behind a round trip, so it says nothing about the link.
   hls.on(Events.FRAG_LOADING, (_event, data) => {
     // Stryker disable next-line OptionalChaining: hls.js 1.7.4 emits FRAG_LOADING with its fragment

@@ -1241,11 +1241,11 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
 
     it('releases within one timer tick once a fragment has hung for 3 times its duration', () => {
       const { hls, setClock } = armed(); // one fast sample: one zero is the lowest of two
-      hls.fragLoading(loadingFrag(0, 10)); // 10 s of film: 30 s
-      setClock(29_999);
+      hls.fragLoading(loadingFrag(1_000, 10)); // 10 s of film: 30 s
+      setClock(30_999);
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
-      setClock(30_000);
+      setClock(31_000);
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(0);
     });
@@ -1265,14 +1265,14 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
       const { hls, setClock } = armed();
       hls.fragLoaded(stats);
       hls.fragLoaded(stats); // three fast samples (10,000 kbit/s)
-      hls.fragLoading(loadingFrag(0, 10));
-      setClock(60_000); // two zeros among three fast: the lower middle is still fast
+      hls.fragLoading(loadingFrag(1_000, 10));
+      setClock(61_000); // two zeros among three fast: the lower middle is still fast
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
-      setClock(89_999);
+      setClock(90_999);
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
-      setClock(90_000); // three zeros: the lower middle is zero
+      setClock(91_000); // three zeros: the lower middle is zero
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(0);
     });
@@ -1280,16 +1280,33 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
     it('needs nine zeros against nine fast samples, and no more than nine count', () => {
       const { hls, setClock } = armed();
       for (let i = 0; i < 8; i += 1) hls.fragLoaded(stats); // nine fast samples
-      hls.fragLoading(loadingFrag(0, 10));
-      setClock(269_999); // eight zeros: the lower middle of seventeen is still fast
+      hls.fragLoading(loadingFrag(1_000, 10));
+      setClock(270_999); // eight zeros: the lower middle of seventeen is still fast
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
-      setClock(270_000); // nine zeros: the lower middle of eighteen is zero
+      setClock(271_000); // nine zeros: the lower middle of eighteen is zero
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(0);
       setClock(10_000_000); // far more hung spans than samples kept: still zero, not an enormous list
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(0);
+    });
+
+    it.each([
+      ['a zero start stamp and a first byte at 5 s', 5_000, 5_000],
+      ['neither stamp', 0, 0],
+    ])('counts from the first byte when the start is not stamped: %s', (_name, first, from) => {
+      const { hls, setClock } = armed();
+      const frag = loadingFrag(0, 10, 20_000);
+      frag.stats.loading.first = first;
+      hls.fragLoading(frag);
+      setClock(from + 29_999);
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      expect(hls.config.minAutoBitrate).toBe(PEAK_360);
+      setClock(from + 30_000);
+      vi.advanceTimersByTime(HOLD_CHECK_MS);
+      // with no stamp at all nothing is counted, however long it hangs
+      expect(hls.config.minAutoBitrate).toBe(first > 0 ? 0 : PEAK_360);
     });
 
     it('keeps the floor while the fragment in flight is younger than 3 times its duration, silent or not', () => {
@@ -1305,7 +1322,7 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
       ['a zero duration', 0],
     ])('reads no zeros from a fragment with %s', (_name, duration) => {
       const { hls, setClock } = armed();
-      hls.fragLoading({ ...loadingFrag(0, 10), duration });
+      hls.fragLoading({ ...loadingFrag(1_000, 10), duration });
       setClock(600_000);
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
@@ -1313,13 +1330,13 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
 
     it('does not read a fragment that was aborted or has ended', () => {
       const { hls, setClock } = armed();
-      const aborted = loadingFrag(0, 10);
+      const aborted = loadingFrag(1_000, 10);
       aborted.stats.aborted = true;
       hls.fragLoading(aborted);
-      setClock(60_000);
+      setClock(61_000);
       vi.advanceTimersByTime(2_000);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
-      const ended = loadingFrag(0, 10);
+      const ended = loadingFrag(1_000, 10);
       ended.stats.loading.end = 4_500; // the failed attempt of a retry
       hls.fragLoading(ended);
       vi.advanceTimersByTime(2_000);
@@ -1332,8 +1349,8 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
 
     it('does not release before the 2 s tick, and does at it', () => {
       const { hls, setClock } = armed();
-      hls.fragLoading(loadingFrag(0, 10));
-      setClock(30_000);
+      hls.fragLoading(loadingFrag(1_000, 10));
+      setClock(31_000);
       vi.advanceTimersByTime(1_999);
       expect(hls.config.minAutoBitrate).toBe(PEAK_360);
       vi.advanceTimersByTime(1);
@@ -1342,8 +1359,8 @@ describe('the floor hold: a deep buffer keeps Auto at 360p or above', () => {
 
     it('takes the zeros out again when the fragment ends: its own sample is read', () => {
       const { hls, setClock } = armed();
-      hls.fragLoading(loadingFrag(0, 10));
-      setClock(30_000);
+      hls.fragLoading(loadingFrag(1_000, 10));
+      setClock(31_000);
       vi.advanceTimersByTime(HOLD_CHECK_MS);
       expect(hls.config.minAutoBitrate).toBe(0);
       hls.fragLoaded(stats); // the hung fragment arrives: two fast samples, no zero left

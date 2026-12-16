@@ -69,12 +69,12 @@ the minute's median (one at 300 kbit/s with 227 s in hand gives about 360 s and 
 
 - `frontend/src/player/floorHold.js`: the pure rule, `update({ aheadS, armKbps, releaseKbps, rateKbps })` with the
   constants exported (`ARM_LASTS_S` 900, `RELEASE_LASTS_S` 600, `ARM_MIN_AHEAD_S` 240, `RELEASE_MIN_AHEAD_S` 180).
-- `frontend/src/player/hlsjsEngine.js`: the sample list, the in-flight rate and its 2 s timer (cleared on destroy),
+- `frontend/src/player/hlsjsEngine.js`: the sample list, the hung-fragment zeros and their 2 s timer (cleared on destroy),
   the inputs to `update`.
 - `floorHold.test.js`: each boundary; no samples; `kbps` equal to the rate; NaN inputs; a made-up sequence shaped
   like minutes 32–48 that stays armed; stale fast samples at `aheadS` 181 and 179.
 - `hlsjsEngine.test.js`: the floor raised and dropped through `minAutoBitrate`; no new samples while `aheadS` drains
-  from 300 s (released by the in-flight rate or by 180 s); a trickling 360p fragment in flight releases within one
+  from 300 s (released by the median or by 180 s); a 360p fragment hung for 3 times its duration releases within one
   timer tick; samples cleared on trouble and on a new network generation; the timer stopped on destroy. All at
   816k. The existing hold tests updated, not deleted.
 - `docs/engineering/transcoding-plan.md` line ~171: the rule's words.

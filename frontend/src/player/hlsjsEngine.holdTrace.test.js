@@ -185,9 +185,9 @@ describe('the hold’s state changes', () => {
     env.onHold.mockClear();
     env.hls.fragLoading({
       duration: 10,
-      stats: { loaded: 0, aborted: false, loading: { start: 0, first: 0, end: 0 } },
+      stats: { loaded: 0, aborted: false, loading: { start: 1_000, first: 0, end: 0 } },
     });
-    env.advance(30_000);
+    env.advance(31_000);
     vi.advanceTimersByTime(2000);
     expect(
       calls(env).map(({ tier, cause, releaseKbps, hungZeros }) => [
