@@ -14,7 +14,7 @@ export const MAX_EVENTS = 100000;
 
 const TIERS = ['360p', '480p'];
 const REBANKS = ['start', 'undo', 'done'];
-const NUMBERS = ['aheadS', 'armKbps', 'releaseKbps', 'rateKbps', 'gateCap', 'applied', 'fetched'];
+const NUMBERS = ['aheadS', 'armKbps', 'releaseKbps', 'hungZeros', 'rateKbps', 'gateCap', 'applied', 'fetched'];
 const MAX_CAUSE = 40;
 const isNumberOrNull = (value) => value === null || (typeof value === 'number' && Number.isFinite(value));
 
