@@ -12,6 +12,7 @@ import {
   playheadLag, RUNS_DIR, rungsAndBytes, runDir, safetyLines, safetyListing, samplingGaps, screenAgainstLink, soundness,
   spellFigures, spellsLeftOut, startOf, stepsDownFrom480, holdLines, withFilmInHand, heldUpgradeFigures, restartsByReason, depthOverTime, shortBufferFigures, shortBufferLines,
 } from '../../replay/analyse.mjs';
+import { writeTrace } from '../../replay/fragments.mjs';
 import { loadRecord } from '../../replay/trace.mjs';
 
 // A sample taken `ms` into the replay.
@@ -1585,6 +1586,29 @@ describe('a per-second trace: the minute\'s allowance is its integral', () => {
       assert.ok(lines.some((l) => l.endsWith(', link 151')), lines.join('\n'));
       assert.equal(lines.join('\n').includes('150.5'), false);
       assert.equal(linkFromTrace(odd, 0, 1).get(0), 150.5); // the allowance keeps the fraction
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('a fragments run then a per-minute run in the same folder: the old trace.json is gone and the new run is read per minute', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'replay-stale-'));
+    const dir = join(tmp, 'same');
+    mkdirSync(dir);
+    const samples = [at(5000, { t: 5, ahead: 30, kbps: 2000 }), at(55000, { t: 55, ahead: 30, kbps: 200 }), at(60500, { t: 60, ahead: 30, kbps: 200 })];
+    const report = { stallCount: 0, stallMs: 0, longestStallMs: 0, watchedMs: 60000, stepsDown: 0, stepsUp: 0, timeouts: 0, rungMs: {}, minutes: [] };
+    const files = {
+      'requests.json': '[]', 'delivered.json': '[8000000]', 'samples.json': JSON.stringify(samples),
+      'health.json': JSON.stringify({ viewings: 1, final: { report } }),
+      'summary.txt': 'Replay of record minutes 0 to 0 (+00:00:00 to +00:01:00), fragments trace, fragments from outside the checkout, media padding\nrest\n',
+    };
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+    const above = () => analyseRun('same', tmp).find((l) => l.startsWith('  delivered ')).split(': ').pop();
+    try {
+      writeTrace(dir, { stepMs: 1000, rates: [...new Array(30).fill(2000), ...new Array(30).fill(200)] });
+      assert.equal(above(), '0'); // read against the first run's seconds
+      writeTrace(dir, [200]); // the next run, of the same name, is per minute
+      assert.equal(above(), '1'); // read per minute again, not against the old rates
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

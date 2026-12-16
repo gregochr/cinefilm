@@ -69,7 +69,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { accessSync, mkdirSync, writeFileSync } from 'node:fs';
 import { collectCurve, writeCurve } from './curve.mjs';
-import { readFragments } from './fragments.mjs';
+import { readFragments, writeTrace } from './fragments.mjs';
 import { collectHolds, writeHolds } from './holds.mjs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -931,7 +931,7 @@ function writeResults({ outDir, picked, standIn, run, summary, trace }) {
   writeCurve(outDir, run.curve);
   writeHolds(outDir, run.holds);
   // A per-second trace is kept with the results: the link's allowance in a minute is its integral, not one figure (analyse.mjs).
-  if (!Array.isArray(trace)) writeFileSync(join(outDir, 'trace.json'), JSON.stringify(trace));
+  writeTrace(outDir, trace);
 }
 
 // Runs one replay and, if the driver looked at the film at least once, writes its results. Returns the exit code

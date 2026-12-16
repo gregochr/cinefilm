@@ -13,7 +13,7 @@
 //
 // Pure arithmetic over made-up or real data; it reads no clock, and the file is read by `readFragments` only. A real
 // log is never in the repository (it is public): the driver needs `--out-dir` for it as for `--record`.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /** A gap this long with nothing loading and no sample ends the trace. */
@@ -132,4 +132,16 @@ export function readFragments(path) {
   }
   if (!Array.isArray(samples)) notes.push(`no samples.json beside it: a gap is read from the fragments alone`);
   return { trace, notes };
+}
+
+/** The run's trace file, written beside its other results. */
+export const TRACE_FILE = 'trace.json';
+
+/**
+ * Keeps a per-second trace (`{ stepMs, rates }`) in `dir` as `trace.json`; for a per-minute trace (a list) it removes the
+ * file an earlier run of the same name left, so that `analyse.mjs` never reads the new run against the old run's rates.
+ */
+export function writeTrace(dir, trace) {
+  if (Array.isArray(trace)) rmSync(join(dir, TRACE_FILE), { force: true });
+  else writeFileSync(join(dir, TRACE_FILE), JSON.stringify(trace));
 }

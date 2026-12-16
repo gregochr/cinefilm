@@ -1,10 +1,10 @@
 // scripts/replay/fragments.mjs: the per-second trace of a viewer run's segment log, every figure made up.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { GAP_S, fragmentTrace, readFragments } from '../../replay/fragments.mjs';
+import { GAP_S, TRACE_FILE, fragmentTrace, readFragments, writeTrace } from '../../replay/fragments.mjs';
 
 const tmp = mkdtempSync(join(tmpdir(), 'fragments-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -202,5 +202,18 @@ describe('readFragments', () => {
     const dir = write('badsamples', { segments: [frag(0, 1000, 500 * KBIT)] });
     writeFileSync(join(dir, 'samples.json'), 'SECRET{');
     assert.throws(() => readFragments(join(dir, 'segments.json')), { message: 'the samples.json beside --fragments cannot be read as JSON' });
+  });
+});
+
+describe('writeTrace', () => {
+  const stepped = { stepMs: 1000, rates: [100, 200] };
+
+  test('keeps a per-second trace as trace.json, and a per-minute run of the same folder removes it', () => {
+    const dir = mkdtempSync(join(tmp, 'trace-'));
+    writeTrace(dir, stepped);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, TRACE_FILE), 'utf8')), stepped);
+    writeTrace(dir, [600, 700]);
+    assert.equal(existsSync(join(dir, TRACE_FILE)), false);
+    writeTrace(dir, [600, 700]); // nothing there: no error
   });
 });
