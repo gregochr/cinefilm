@@ -17,7 +17,7 @@ export const REBANK_KEEP_S = 300;
 /** A re-bank in progress is undone when the bank falls under this many seconds. */
 export const REBANK_UNDO_BELOW_S = 270;
 /** A re-bank is refused when more than this many seconds of film at T follow the patch: it would be thrown away. */
-export const REBANK_REFUSE_GOOD_S = 60;
+export const REBANK_REFUSE_GOOD_S = 30;
 /** No re-bank within this long (ms) of trouble, a step down or the last re-bank. */
 export const REBANK_QUIET_MS = 120000;
 /** No re-bank within this long (ms) of an undo. */
@@ -93,7 +93,7 @@ export function rebankDecision({
   if (!(from < playhead + aheadS)) return null;
   // Better film after the patch is never thrown away.
   if (banked.some((f) => f.end > from && f.level > t)) return null;
-  // Nor is more than a minute of film already at T: the flush would fetch it again at the same rung.
+  // Nor is more than 30 s of film already at T: the flush would fetch it again at the same rung.
   let goodS = 0;
   for (const f of banked) if (f.start >= from && f.level === t) goodS += f.end - f.start;
   if (goodS > REBANK_REFUSE_GOOD_S) return null;

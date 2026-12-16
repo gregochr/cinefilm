@@ -75,7 +75,7 @@ throws nothing better away, and shows no step on screen at all.
 - `levels[T]` exists (kept from today's `!levels[next]` guard: the engine reads `hls.levels[decision.level]`);
 - no undo in the last `REBANK_COOLDOWN_MS` (10 min); no trouble, step down or re-bank in the last
   `REBANK_QUIET_MS` (120 s);
-- **changed (buffer-led-rung-plan.md, decision 2):** no more than `REBANK_REFUSE_GOOD_S` (60 s) of film at T
+- **changed (buffer-led-rung-plan.md, decision 2):** no more than `REBANK_REFUSE_GOOD_S` (30 s, was 60 s) of film at T
   follows the patch (every banked fragment at T from `from` onward, summed); more would be thrown away and fetched
   again at the same rung, bytes spent twice on a link that counts them. The earlier condition on `from` − playhead
   (under 460 s) went with the old "done" rule it protected, and `from` must lie inside the unbroken run ahead of
@@ -127,7 +127,7 @@ what each replaced. The gain is a few minutes of better picture per journey at m
   `applied` passes;
 - T at `champagneBase` passes, one above fails;
 - `fetched` past the end of `levels` returns null;
-- 60 s of film at T after the patch passes, just over (60.1 s) returns null; film lower than T after it does not
+- 30 s of film at T after the patch passes, just over (30.1 s) returns null; film lower than T after it does not
   count;
 - the headroom at exactly 3 × T's peak passes, just under fails, read against T's peak;
 - `curveSafe` is called with T and 300, and its false blocks;
@@ -176,5 +176,5 @@ it needs more than two runs to judge. A middle-of-the-bank patch (rejected by th
 
 A re-bank is **done** once the buffer's end has reached the end it had as the flush was asked for (within half a
 second, `HOLE_S`), i.e. the refetch has replaced what was thrown away; it is no longer done merely because the bank
-is deep again (`REBANK_DONE_AT_S` is gone). It is **refused** when more than 60 s of film at T follows the patch.
+is deep again (`REBANK_DONE_AT_S` is gone). It is **refused** when more than 30 s of film at T follows the patch.
 Undo causes are unchanged.

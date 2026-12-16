@@ -1,6 +1,6 @@
 # Buffer-led rung plan
 
-Status: draft for the owner, revised after one adversarial review. Step 0 is built; decision 1 is built (`fix/hold-release-median`, the lower middle of the samples and a zero per hung span); decision 2 is built (`fix/rebank-done-and-refusal`: refusal over 60 s of film at T after the patch; done when the buffer's end has reached the flushed range's end).
+Status: draft for the owner, revised after one adversarial review. Step 0 is built; decision 1 is built (`fix/hold-release-median`, the lower middle of the samples and a zero per hung span); decision 2 is built (`fix/rebank-done-and-refusal`: refusal over 30 s of film at T after the patch, lowered from 60 s to 30 s by the owner after the replay, because each re-bank threw away about 56 s already at the target; done when the buffer's end has reached the flushed range's end).
 
 ## The finding
 
@@ -43,7 +43,7 @@ them was active.
      run's step downs would not happen. No pull and no change to the step gate are needed for that.
 2. **A re-bank is undone only by the same buffer rule** (decision 1's release), not by one fragment. It is done once
    the buffer's end has passed the old flushed end, not once it is merely full again. It never throws away film
-   already at its target rung after the patch: it is refused when more than a minute of film at the target follows
+   already at its target rung after the patch: it is refused when more than 30 s of film at the target follows (the owner lowered this from 60 s after the replay)
    the patch.
 3. **A pull back up to 480p is not in this plan.** Today the hold only keeps a floor, and climbing back is the step
    gate's minute per rung, a settled rule. If the proof after decisions 1 and 2 still shows minutes below 480p
