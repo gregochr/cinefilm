@@ -341,6 +341,7 @@ export default function FilmDetail() {
             id: film.id,
             title: film.title,
             year: film.year,
+            runtimeMs: edition.runtimeMs,
             forcedNotNeeded: film.editions.some((e) => e.forcedNotNeeded === true),
           }}
           opener={fixing.opener}

@@ -249,31 +249,61 @@ describe('driftLine', () => {
     reason: null,
     ...over,
   });
+  const MIN = 60_000;
+  const THREE_HOURS = 180 * MIN; // 4% of it is 7.2 minutes
+  const line = (over, runtimeMs = 84 * MIN * 25) =>
+    driftLine(row({ drift: drift(over) }), runtimeMs);
 
-  it('says a corrected flag in the plan’s words, slow or fast', () => {
-    expect(driftLine(row({ drift: drift() }))).toBe('Drift check: plays 4% slow, corrected');
-    expect(driftLine(row({ drift: drift({ direction: 'FAST', percent: 5 }) }))).toBe(
-      'Drift check: plays 5% fast, corrected',
+  it('says a corrected flag in the owner’s words, late or early', () => {
+    expect(line({})).toBe(
+      'Subtitles drifted late (about 84 minutes by the end); CineFilm has fixed their timing.',
+    );
+    expect(line({ direction: 'FAST' }, 100 * MIN)).toBe(
+      'Subtitles drifted early (about 4 minutes by the end); CineFilm has fixed their timing.',
     );
   });
 
   it.each([
-    ['REPORT_ONLY', 'report only'],
-    ['RETIME_OFF', 'retime off'],
-    ['FITS_AS_IS', 'fits as it is'],
-    ['YOUR_TIMING', 'your timing'],
-    ['UNDONE', 'you undid it'],
-    ['PENDING', 'corrected at the next retime'],
-  ])('gives the reason for %s', (reason, words) => {
-    expect(driftLine(row({ drift: drift({ corrected: false, reason }) }))).toBe(
-      `Drift check: plays 4% slow, not corrected: ${words}`,
+    ['REPORT_ONLY', 'not fixed yet, as the drift check only reports'],
+    ['PENDING', 'not fixed yet: it will be at the next daily retime'],
+    ['RETIME_OFF', 'not fixed: you turned retiming off for this file'],
+    ['FITS_AS_IS', 'not fixed: you said it fits as it is'],
+    ['YOUR_TIMING', 'not fixed: you set this file’s timing yourself'],
+    ['UNDONE', 'not fixed: you undid the fix'],
+  ])('gives the reason for %s, late and early', (reason, words) => {
+    expect(line({ corrected: false, reason }, 100 * MIN)).toBe(
+      `Subtitles drift late (about 4 minutes by the end); ${words}.`,
+    );
+    expect(line({ corrected: false, reason, direction: 'FAST' }, 100 * MIN)).toBe(
+      `Subtitles drift early (about 4 minutes by the end); ${words}.`,
     );
   });
 
-  it('says "not corrected" with no reason for a code it does not know', () => {
-    expect(driftLine(row({ drift: drift({ corrected: false, reason: 'NEW_ONE' }) }))).toBe(
-      'Drift check: plays 4% slow, not corrected',
+  it('says "not fixed" with no reason for a code it does not know', () => {
+    expect(line({ corrected: false, reason: 'NEW_ONE' }, 100 * MIN)).toBe(
+      'Subtitles drift late (about 4 minutes by the end); not fixed.',
     );
+  });
+
+  it('rounds the minutes to the nearest whole one, a half going up', () => {
+    // 50 min x 5% = 2.5 -> 3; 49 min x 5% = 2.45 -> 2
+    expect(line({ percent: 5 }, 50 * MIN)).toContain('(about 3 minutes by the end)');
+    expect(line({ percent: 5 }, 49 * MIN)).toContain('(about 2 minutes by the end)');
+    expect(line({}, THREE_HOURS)).toContain('(about 7 minutes by the end)');
+  });
+
+  it('says "less than a minute" under one, and "about 1 minute" at exactly one', () => {
+    expect(line({ percent: 1 }, 49 * MIN)).toContain('(less than a minute by the end)');
+    expect(line({ percent: 1 }, 50 * MIN)).toContain('(about 1 minute by the end)');
+    expect(line({ percent: 1 }, 149 * MIN)).toContain('(about 1 minute by the end)');
+  });
+
+  it('drops the parenthesis when the running time is not known', () => {
+    const expected = 'Subtitles drifted late; CineFilm has fixed their timing.';
+    expect(driftLine(row({ drift: drift() }))).toBe(expected);
+    expect(driftLine(row({ drift: drift() }), null)).toBe(expected);
+    expect(driftLine(row({ drift: drift() }), 0)).toBe(expected);
+    expect(line({ percent: null }, 100 * MIN)).toBe(expected);
   });
 
   it('gives no line for a row the server did not flag', () => {
@@ -282,8 +312,11 @@ describe('driftLine', () => {
   });
 
   it('keeps a direction it does not know as it came', () => {
-    expect(driftLine(row({ drift: drift({ direction: 'SIDEWAYS' }) }))).toBe(
-      'Drift check: plays 4% SIDEWAYS, corrected',
+    expect(line({ direction: 'SIDEWAYS' }, 100 * MIN)).toBe(
+      'Subtitles drifted SIDEWAYS (about 4 minutes by the end); CineFilm has fixed their timing.',
+    );
+    expect(line({ direction: 'SIDEWAYS', corrected: false, reason: 'UNDONE' }, 100 * MIN)).toBe(
+      'Subtitles drift SIDEWAYS (about 4 minutes by the end); not fixed: you undid the fix.',
     );
   });
 });

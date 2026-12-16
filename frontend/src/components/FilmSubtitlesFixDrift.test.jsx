@@ -11,7 +11,8 @@ afterEach(() => {
 });
 
 const base = fixtures.adminSubtitles[5];
-const film = { id: 6, title: 'Blade Runner', year: 1982 };
+// 120 minutes: a 4% drift is 4.8, so about 5 minutes by the end.
+const film = { id: 6, title: 'Blade Runner', year: 1982, runtimeMs: 7_200_000 };
 const NAME = 'Blade.Runner.1982.1080p';
 
 const flagged = (drift) => ({
@@ -52,7 +53,7 @@ function serve(rows, onUndo = () => null) {
   return requests;
 }
 
-function Host() {
+function Host({ film: shown = film }) {
   const [opener, setOpener] = useState(null);
   return (
     <MemoryRouter>
@@ -60,7 +61,7 @@ function Host() {
         Open the fixer
       </button>
       {opener ? (
-        <FilmSubtitlesFix film={film} opener={opener.el} onClose={() => setOpener(null)} />
+        <FilmSubtitlesFix film={shown} opener={opener.el} onClose={() => setOpener(null)} />
       ) : null}
     </MemoryRouter>
   );
@@ -79,7 +80,11 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     serve([corrected()]);
     const dialog = await open();
 
-    expect(within(dialog).getByText('Drift check: plays 4% slow, corrected')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        'Subtitles drifted late (about 5 minutes by the end); CineFilm has fixed their timing.',
+      ),
+    ).toBeInTheDocument();
     const undo = within(dialog).getByRole('button', { name: `Undo: drift check, ${NAME}` });
     expect(undo).toHaveAccessibleDescription(
       'Turns the drift check off for this file: it won’t be corrected now or later.',
@@ -91,7 +96,20 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     const dialog = await open();
 
     expect(
-      within(dialog).getByText('Drift check: plays 4% fast, not corrected: report only'),
+      within(dialog).getByText(
+        'Subtitles drift early (about 5 minutes by the end); not fixed yet, as the drift check only reports.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('leaves out the minutes when the film’s running time is not known', async () => {
+    serve([corrected()]);
+    render(<Host film={{ id: 6, title: 'Blade Runner', year: 1982 }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open the fixer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Blade Runner (1982)' });
+
+    expect(
+      await within(dialog).findByText('Subtitles drifted late; CineFilm has fixed their timing.'),
     ).toBeInTheDocument();
   });
 
@@ -102,16 +120,18 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     ]);
     const dialog = await open();
 
-    expect(within(dialog).queryByText(/Drift check/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Subtitles drift/)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /drift check/i })).not.toBeInTheDocument();
   });
 
-  it('keeps the line, as "you undid it", and offers no second Undo once undone', async () => {
+  it('keeps the line, as "you undid the fix", and offers no second Undo once undone', async () => {
     serve([undone()]);
     const dialog = await open();
 
     expect(
-      within(dialog).getByText('Drift check: plays 4% slow, not corrected: you undid it'),
+      within(dialog).getByText(
+        'Subtitles drift late (about 5 minutes by the end); not fixed: you undid the fix.',
+      ),
     ).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
   });
@@ -125,14 +145,16 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     );
 
     expect(
-      await within(dialog).findByText('Drift check: plays 4% slow, not corrected: you undid it'),
+      await within(dialog).findByText(
+        'Subtitles drift late (about 5 minutes by the end); not fixed: you undid the fix.',
+      ),
     ).toBeInTheDocument();
     expect(requests).toEqual([6]);
     expect(within(dialog).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
     expect(within(dialog).getByText('The drift check is off for this file.')).toBeInTheDocument();
   });
 
-  it('undoes an uncorrected (report only) line: the notice, and the line then reads "you undid it"', async () => {
+  it('undoes an uncorrected (report only) line: the notice, and the line then reads "you undid the fix"', async () => {
     const requests = serve([reportOnly()], () =>
       flagged({ direction: 'FAST', percent: 4, corrected: false, reason: 'UNDONE' }),
     );
@@ -141,7 +163,9 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: /^Undo: drift check/ }));
 
     expect(
-      await within(dialog).findByText('Drift check: plays 4% fast, not corrected: you undid it'),
+      await within(dialog).findByText(
+        'Subtitles drift early (about 5 minutes by the end); not fixed: you undid the fix.',
+      ),
     ).toBeInTheDocument();
     expect(requests).toEqual([6]);
     expect(within(dialog).getByText('The drift check is off for this file.')).toBeInTheDocument();
@@ -157,7 +181,11 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Subtitles are being changed',
     );
-    expect(within(dialog).getByText('Drift check: plays 4% slow, corrected')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        'Subtitles drifted late (about 5 minutes by the end); CineFilm has fixed their timing.',
+      ),
+    ).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: /^Undo: drift check/ })).toBeInTheDocument();
   });
 
@@ -177,7 +205,7 @@ describe('FilmSubtitlesFix: the drift check line', () => {
     await userEvent.click(second);
     finish();
 
-    expect(await within(dialog).findByText(/you undid it/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/you undid the fix/)).toBeInTheDocument();
     expect(requests).toEqual([6]);
   });
 });

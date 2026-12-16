@@ -36,14 +36,14 @@ import { useDialog } from './useDialog.js';
  * tool is `aria-disabled`, not `disabled`: a real `disabled` drops the pressed button's focus to the page, and a failed
  * action would leave the viewer nowhere. The button stays focusable and a press does nothing.
  */
-function FixFile({ item, busy, problem, actions, onRemoved, onDone }) {
+function FixFile({ item, runtimeMs, busy, problem, actions, onRemoved, onDone }) {
   const [previewing, setPreviewing] = useState(false);
   const cuesId = useId();
   const tools = fileTools(item);
   const origin = originLine(item);
   const name = displayName(item);
   const served = servedLine(item);
-  const drift = driftLine(item);
+  const drift = driftLine(item, runtimeMs);
   return (
     <li className="admin__item">
       <div className="admin__item-head">
@@ -233,7 +233,7 @@ function ForcedChoice({ film, notNeeded, subtitles, onDone }) {
 }
 
 /** The list of the film's files, or why there is none. */
-function Files({ subtitles, files, onRemoved, onDone }) {
+function Files({ subtitles, files, runtimeMs, onRemoved, onDone }) {
   const { items, loading, error, reload } = subtitles;
   if (loading && !items) {
     return (
@@ -254,6 +254,7 @@ function Files({ subtitles, files, onRemoved, onDone }) {
             <FixFile
               key={item.id}
               item={item}
+              runtimeMs={runtimeMs}
               busy={subtitles.busy !== null}
               problem={subtitles.problem?.id === item.id ? subtitles.problem.text : null}
               actions={subtitles}
@@ -366,6 +367,7 @@ export default function FilmSubtitlesFix({ film, opener, onClose, onChanged }) {
             <Files
               subtitles={subtitles}
               files={files}
+              runtimeMs={film.runtimeMs}
               onRemoved={() => say(REMOVED_NOTICE)}
               onDone={say}
             />
