@@ -97,3 +97,28 @@ describe('arrived()', () => {
     expect(gate.start(1)).toBe(1);
   });
 });
+
+describe('raising the cap at once (trust-the-link-plan.md, decision 5)', () => {
+  it('lifts the cap to the level and restarts the healthy clock', () => {
+    const { gate, advance } = gateAt(0);
+    advance(HEALTHY_MS - 1);
+    expect(gate.raiseTo(2)).toBe(2);
+    advance(HEALTHY_MS - 1); // the clock restarted at the raise
+    expect(gate.tick(3)).toBe(2);
+    advance(1);
+    expect(gate.tick(3)).toBe(3);
+  });
+
+  it('never lowers the cap and leaves the clock alone for a level at or under it', () => {
+    const { gate, advance } = gateAt(2);
+    advance(HEALTHY_MS - 1);
+    expect(gate.raiseTo(1)).toBe(2);
+    expect(gate.raiseTo(2)).toBe(2);
+    advance(1);
+    expect(gate.tick(3)).toBe(3);
+  });
+
+  it('does nothing before the gate has started', () => {
+    expect(gateAt().gate.raiseTo(2)).toBeNull();
+  });
+});

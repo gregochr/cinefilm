@@ -38,6 +38,17 @@ out, the later stretches (270, 451 and 750 s ahead) do not force 352p: 480p is s
    and inside a stretch its `stretchInS` is 0).
 4. The curve's trace gains `trusted` (`emitCurve`, and `parseStep` in `curveStep.js`).
 
+5. **Amendment after the first proof run (2026-12-16).** On the replayed start, trust came at 39 s and lifted the
+   ceiling to 480p, but the step gate (`stepGate.js`: Auto climbs one level per 60 s without trouble) had followed
+   the curve's fall to 352p and let hls.js climb only to 360p; with no 480p fetch in its window, trust lapsed at
+   69 s and the start showed 480p for 80 s, as on main. So:
+   - **Keeping trust** reads the fetches at any rung of the last `TRUST_S`, each judged at its own rung (growth of
+     the rung fetched at least `G_TRUST`); getting it still needs fetches at 480p or above. The 10 s fetch rule and
+     the failed-attempt rule are unchanged.
+   - **When trust lifts the ceiling, the step gate's cap is raised to the ceiling's level at once** (one call, when
+     trust turns on, and while it holds if the gate is below it); a fall the gate then sees from trouble works as
+     today. Nothing changes for the gate when not trusted.
+
 The accepted risk (the owner's choice): a stretch that turns dead after trust finds less in hand than the curve would
 have banked. On the replayed start: about 120 s in hand at that point against about 150 s of stretch left, a stall of
 about 30 s if it died then, where main had 284 s. The proof measures it.

@@ -949,6 +949,9 @@ export function startHlsJs({
     applyCap();
   };
 
+  // The step gate's cap goes up to `level` at once (trust-the-link-plan.md, decision 5); the gate never lowers it here.
+  const raiseGate = (level) => cap(gate.raiseTo(level));
+
   // The curve's ceiling (a level index, or null) is written and the cap follows. A fall is obeyed at once (it is
   // only set at a step); a lift starts the gate again one level above what hls.js fetches. While the bank is on the
   // cap is not in play: the release starts the gate itself.
@@ -1719,9 +1722,12 @@ export function startHlsJs({
     const begun = stretches.filter((s) => s.start <= 0);
     const top = curveRungs().findLast((r) => r.bankS !== null);
     const measured = top && linkWindow.measureRecent(top.id, top.rate, top.rate, TRUST_S);
+    const kept = linkWindow.measureByRung(TRUST_S);
     return trust.update({
       insideS: begun.length === 0 ? null : Math.max(...begun.map((s) => s.duration - s.end)),
       growth: measured ? growth(measured, top) : null,
+      // Keeping trust: every rung fetched in the window judged at its own rung, the least growth (null for none).
+      keptGrowth: kept.length === 0 ? null : Math.min(...kept.map((m) => growth(m, m))),
       lastFetchAt: linkWindow.lastAt(),
     });
   };
@@ -1792,6 +1798,9 @@ export function startHlsJs({
     heldCap = cap;
     const index = cap === null ? -1 : bankLevelOfRung(cap);
     setCurveCeiling(index < 0 ? null : index);
+    // Trust lifts the ceiling: the step gate (one level up per 60 s) may not hold hls.js under it (trust-the-link-plan.md,
+    // decision 5). `applyCap` still takes the least of the gate, the champagne ceiling and the curve's.
+    if (trusted && index >= 0 && gateCap !== null && !bank) raiseGate(index);
   };
 
   // The chart's step (curveStep.js): numbers only, every CURVE_EVERY_MS, whatever the bank does.

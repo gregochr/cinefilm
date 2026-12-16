@@ -113,4 +113,27 @@ describe('trusting the link inside a stretch', () => {
     clock.ms += 5_000;
     expect(look({ insideS: 40.6 })).toBe(true);
   });
+
+  describe('keeping trust (decision 5)', () => {
+    it('is gained only on the growth at 480p or above, whatever the kept figure says', () => {
+      const { look } = setup();
+      expect(look({ growth: null, keptGrowth: 3 })).toBe(false);
+      expect(look({ growth: 0.49, keptGrowth: 3, insideS: 31 })).toBe(false);
+      expect(look({ growth: 0.5, keptGrowth: 0, insideS: 32 })).toBe(true); // gained on growth; kept is not asked yet
+    });
+
+    it('is then kept on the least growth over every rung fetched: 0.5 keeps it, 0.49 clears it', () => {
+      const { look } = setup();
+      expect(look({ growth: 1 })).toBe(true);
+      expect(look({ growth: null, keptGrowth: 0.5, insideS: 35 })).toBe(true);
+      expect(look({ growth: 3, keptGrowth: 0.49, insideS: 40 })).toBe(false);
+      expect(look({ growth: 3, keptGrowth: 3, insideS: 45 })).toBe(true); // gained again on the 480p growth
+    });
+
+    it('is not kept with no fetch measured in the window', () => {
+      const { look } = setup();
+      expect(look({ growth: 1 })).toBe(true);
+      expect(look({ growth: 1, keptGrowth: null, insideS: 35 })).toBe(false);
+    });
+  });
 });

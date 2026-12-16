@@ -294,6 +294,24 @@ describe('the link window', () => {
       expect(link.measureRecent('r360', 1000, 1000, 30).d).toBe(1);
     });
 
+    it('measures each rung of the last windowS seconds at its own rung, whatever the tag', () => {
+      const { clock, link } = setup();
+      link.add(entry({ rung: 'r240', rate: 500, w: 0, d: 4 })); // too old below
+      clock.ms += 31_000;
+      link.add(entry({ rung: 'r360', rate: 1000, w: 1, d: 3, inStretch: true }));
+      link.add(entry({ rung: 'r480', rate: 2000, w: 0, d: 2 }));
+      link.add(entry({ rung: 'r360', rate: 1000, w: 1, d: 1 }));
+      expect(link.measureByRung(30)).toEqual([
+        { rung: 'r360', rate: 1000, w: 0.25, d: 0.5 },
+        { rung: 'r480', rate: 2000, w: 0, d: 0.5 },
+      ]);
+    });
+
+    it('measures no rung when nothing is in the window', () => {
+      const { link } = setup();
+      expect(link.measureByRung(30)).toEqual([]);
+    });
+
     it('says when the newest entry was added', () => {
       const { clock, link } = setup();
       expect(link.lastAt()).toBeNull();

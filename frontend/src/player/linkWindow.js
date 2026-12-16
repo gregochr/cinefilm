@@ -93,6 +93,19 @@ export function createLinkWindow({ now = () => Date.now() } = {}) {
       );
     },
 
+    /**
+     * `[{ rung, rate, w, d }]`, one per rung fetched in the last `windowS` seconds (any rung, whatever the stretch tag),
+     * each measured at its own rung: `w` and `d` per film second of that rung's entries, `rate` its kbit/s. Empty when
+     * none (trust-the-link-plan.md, decision 5).
+     */
+    measureByRung(windowS) {
+      const since = now() - windowS * 1000;
+      const rungs = new Map();
+      for (const e of entries)
+        if (e.at >= since) rungs.set(e.rung, [...(rungs.get(e.rung) ?? []), e]);
+      return [...rungs].map(([rung, held]) => ({ rung, ...totals(held, rung, held[0].rate) }));
+    },
+
     /** The clock time (ms) the newest entry was added, or null when there is none. */
     lastAt() {
       return entries.at(-1)?.at ?? null;

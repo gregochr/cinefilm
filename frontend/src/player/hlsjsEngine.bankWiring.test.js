@@ -2873,9 +2873,9 @@ describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', ()
     await vi.advanceTimersByTimeAsync(1);
   };
   // The list arrives and the first step follows on the engine's own 1 s timer, so the steps after it are 5 s apart on 1 s marks.
-  const begin = async (insideS) => {
+  const begin = async (insideS, options = {}) => {
     chooseCurve.mockReturnValue(NOT_NEEDED);
-    const env = world();
+    const env = world(options);
     env.engine.bankStretches(begunAt(insideS));
     await vi.advanceTimersByTimeAsync(1000);
     return env;
@@ -2976,6 +2976,44 @@ describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', ()
     expect(lastCall().trustBegun).toBe(false);
     await tick(env, 60.4);
     expect(lastCall().trustBegun).toBe(true);
+  });
+
+  it('raises the step gate to the ceiling’s level when trust turns on, and not before (the replayed start: gate at 352p)', async () => {
+    const env = await begin(15, { fetched: 0 }); // the gate starts at the lowest level, 240p here
+    chooseCurve.mockReturnValue({ ...NOT_NEEDED, ceiling: '480p' });
+    await tick(env, 20);
+    await tick(env, 25);
+    expect(lastCall().trustBegun).toBe(false);
+    expect(env.hls.autoLevelCapping).toBe(0); // the gate holds hls.js down: untrusted, nothing changes for it
+    await tick(env, 30);
+    expect(lastCall().trustBegun).toBe(true);
+    expect(env.hls.autoLevelCapping).toBe(2); // the 480p level, on that step: hls.js may pick 480p
+  });
+
+  it('keeps trust on fetches at a lower rung once gained, each judged at its own rung, and does not gain it on them', async () => {
+    const env = await begin(15);
+    for (const insideS of [20, 25, 30]) await tick(env, insideS, { fetch: false }); // 360p fetches only
+    fetched({ rung: '360p', rate: 816 });
+    await tick(env, 35, { fetch: false });
+    expect(lastCall().trustBegun).toBe(false); // never gained on 360p alone
+    await tick(env, 40); // a 480p fetch (growth 3) gains it
+    expect(lastCall().trustBegun).toBe(true);
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS - 1);
+    fetched({ rung: '360p', rate: 816 }); // good at its own rung; the 480p fetch is 4.999 s old
+    env.engine.bankStretches(begunAt(45));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lastCall().trustBegun).toBe(true);
+  });
+
+  it('clears trust when a fetch at a lower rung grows under 0.5 at its own rung (0.49)', async () => {
+    const env = await begin(25);
+    await tick(env, 30);
+    expect(lastCall().trustBegun).toBe(true);
+    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS - 1);
+    fetched({ rung: '360p', rate: 816, d: 2.69 }); // 1 / (2.69 / 4) - 1 = 0.487
+    env.engine.bankStretches(begunAt(35));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lastCall().trustBegun).toBe(false);
   });
 
   it('is not trusted when the in-stretch growth is under 0.5', async () => {
