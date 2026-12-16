@@ -720,7 +720,7 @@ describe('re-banking one rung up', () => {
       env.tick(); // the re-bank to 480p starts
       env.setAhead(300);
       env.hls.bufferFlushed(OWN_FLUSH);
-      env.setAhead(460);
+      env.setAhead(480); // the refetch has covered the old end
       env.tick();
       expect(env.handlers.onRebank).toHaveBeenLastCalledWith('done');
       curveStep(env, '240p'); // the ceiling falls below the rung that was re-banked: nothing is under way to undo
@@ -939,16 +939,16 @@ describe('a patch re-banked at the level hls.js is back on', () => {
 });
 
 describe('when the re-bank is done', () => {
-  it('takes the floor off once the bank is back to 460 s after the flush, with no cool-down', () => {
+  it('takes the floor off once the buffer is back to where it ended at the flush, with no cool-down', () => {
     const env = world(plain);
     ready(env, 0);
-    env.tick();
+    env.tick(); // the buffer ends at 480 s as the flush is asked for
     env.setAhead(300); // the flushed bank
     env.hls.bufferFlushed(OWN_FLUSH);
-    env.setAhead(459);
+    env.setAhead(479.4); // 0.6 s short of the old end
     env.tick();
     expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
-    env.setAhead(460);
+    env.setAhead(479.5); // within a fragment's rounding of it
     env.tick();
     expect(env.hls.config.minAutoBitrate).toBe(0);
     // A new decision waits only for the quiet time: 120 s after the re-bank was done.
@@ -968,6 +968,97 @@ describe('when the re-bank is done', () => {
     env.tick();
     expect(env.flushes).toHaveLength(2);
     expect(env.flushes[1].floor).toBe(1_500_000);
+  });
+
+  // Film at 360p (T) from 300 s to `end`, over what `ready` banked at 240p. Each banked fragment makes the engine
+  // decide, so the bank is held under 470 s while this runs.
+  const filmAtT = (env, end) => {
+    env.setAhead(460);
+    for (let s = 300; s < end; s += 10) {
+      env.hls.fragBuffered({ sn: s / 10, start: s, duration: 10, level: 1, type: 'main' });
+    }
+  };
+
+  it('refuses a patch in a later buffered range: nothing is flushed, no floor', () => {
+    const env = world(plain);
+    ready(env, 0);
+    filmAtT(env, 480);
+    env.setRanges([
+      [0, 480],
+      [481, 530],
+    ]); // the run ahead ends at 480 s: each fragment buffered after this decides, with the patch beyond the gap
+    for (const s of [481, 491, 501]) {
+      const sn = 48 + (s - 481) / 10;
+      env.hls.fragBuffered({ sn, start: s, duration: 10, level: 0, type: 'main' });
+    }
+    env.tick();
+    expect(env.flushes).toHaveLength(0);
+    expect(env.hls.config.minAutoBitrate).toBe(0);
+    expect(env.handlers.onRebank).not.toHaveBeenCalled();
+  });
+
+  it('re-banks a patch 470 s ahead inside the unbroken run, and is done only when the refetch passes the old end', () => {
+    const env = world(plain);
+    ready(env, 0);
+    filmAtT(env, 470);
+    env.setAhead(480);
+    // The fragment 470 to 480 s, at 240p, is the patch (the engine decides as it is buffered).
+    env.hls.fragBuffered({ sn: 47, start: 470, duration: 10, level: 0, type: 'main' });
+    expect(env.flushes).toHaveLength(1);
+    expect(env.flushes[0].data).toEqual({ startOffset: 470, endOffset: Infinity, type: null });
+    env.hls.bufferFlushed({ start: 470, end: Infinity });
+    env.setAhead(470); // flushed: the buffer ends at 470 s
+    env.tick();
+    expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
+    env.setAhead(479.4); // refetching, still short of 480 s
+    env.tick();
+    expect(env.handlers.onRebank).not.toHaveBeenCalledWith('done');
+    env.setAhead(480);
+    env.tick();
+    expect(env.hls.config.minAutoBitrate).toBe(0);
+    expect(env.handlers.onRebank).toHaveBeenLastCalledWith('done');
+  });
+
+  it('with the buffer held at 470 s ahead, is done exactly when the playhead brings its end to the old end less 0.5 s', () => {
+    const env = world(plain);
+    ready(env, 0);
+    env.tick(); // the old end is 480 s
+    env.hls.bufferFlushed(OWN_FLUSH);
+    env.setAhead(470); // the target rung's cap: the buffer never grows past 470 s ahead
+    env.tick();
+    expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
+    env.setTime(9.4); // the buffer ends at 479.4 s
+    env.tick();
+    expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
+    env.setTime(9.5); // 479.5 s: the old end less the 0.5 s tolerance
+    env.tick();
+    expect(env.hls.config.minAutoBitrate).toBe(0);
+    expect(env.handlers.onRebank).toHaveBeenLastCalledWith('done');
+  });
+
+  it('is not done by a bank that is full again (460 s) while the buffer ends short of the old end', () => {
+    const env = world(plain);
+    ready(env, 0);
+    env.tick(); // the buffer ended at 480 s when the flush was asked for
+    env.hls.bufferFlushed(OWN_FLUSH);
+    env.setAhead(470); // the old rule's bar (460 s) is passed: the buffer ends at 470 s, 10 s short of 480
+    env.tick();
+    expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
+    expect(env.handlers.onRebank).not.toHaveBeenCalledWith('done');
+  });
+
+  it('measures the old end on the film, not the playhead: it is done when the end passes it, whatever the playhead did', () => {
+    const env = world(plain);
+    ready(env, 0);
+    env.tick();
+    env.hls.bufferFlushed(OWN_FLUSH);
+    env.setTime(20); // the film played on while the refetch ran
+    env.setAhead(459); // the buffer ends at 479 s
+    env.tick();
+    expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
+    env.setAhead(461); // and now at 481 s, past the old end
+    env.tick();
+    expect(env.hls.config.minAutoBitrate).toBe(0);
   });
 
   it('is not done while the flush has not happened: the old bank still reads full', () => {
@@ -997,7 +1088,7 @@ describe('when the re-bank is done', () => {
       env.tick();
       expect(env.hls.config.minAutoBitrate).toBe(1_000_000);
       env.hls.bufferFlushed(OWN_FLUSH);
-      env.setAhead(460);
+      env.setAhead(480);
       env.tick();
       expect(env.hls.config.minAutoBitrate).toBe(0);
     },
@@ -1010,7 +1101,7 @@ describe('the flush the re-bank asked for, as it finishes', () => {
     ready(env, 0);
     env.tick();
     env.hls.bufferFlushed({ start, end: Infinity });
-    env.setAhead(460);
+    env.setAhead(480);
     env.tick();
     expect(env.hls.config.minAutoBitrate).toBe(0);
   });
@@ -1231,16 +1322,16 @@ describe('counting what the re-bank did (onRebank)', () => {
     expect(kinds(env)).toEqual([]);
   });
 
-  it('counts done once, when the bank is back to 460 s, and never undone after it', () => {
+  it('counts done once, when the buffer is back to its old end, and never undone after it', () => {
     const env = world(plain);
     ready(env, 0);
     env.tick();
     env.setAhead(300);
     env.hls.bufferFlushed(OWN_FLUSH);
-    env.setAhead(459);
+    env.setAhead(479.4);
     env.tick();
     expect(kinds(env)).toEqual(['started']);
-    env.setAhead(460);
+    env.setAhead(480);
     env.tick();
     env.tick();
     expect(kinds(env)).toEqual(['started', 'done']);
@@ -1294,7 +1385,7 @@ describe('counting what the re-bank did (onRebank)', () => {
     expect(() => env.tick()).not.toThrow();
     env.setAhead(300);
     env.hls.bufferFlushed(OWN_FLUSH);
-    env.setAhead(460);
+    env.setAhead(480);
     expect(() => env.tick()).not.toThrow();
     expect(env.hls.config.minAutoBitrate).toBe(0); // done: the floor is off
   });
