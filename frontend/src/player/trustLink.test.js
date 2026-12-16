@@ -137,13 +137,36 @@ describe('trusting the link inside a stretch', () => {
     });
   });
 
-  it('puts back the state saved before a look, so a look that counted for nothing leaves no trace', () => {
-    const { clock, trust, look } = setup();
-    const before = trust.save();
-    expect(look({ insideS: 40 })).toBe(true);
-    trust.restore(before);
-    clock.ms += 5_000;
-    // as if the first look never happened: nothing to compare with, so no stop is found, and growth must be gained again
-    expect(look({ insideS: 40, growth: 0.4, keptGrowth: 3 })).toBe(false);
+  describe('a look that counted for nothing (save and restore)', () => {
+    const restoredLook = (trust, look, over) => {
+      const saved = trust.save();
+      look(over);
+      trust.restore(saved);
+    };
+
+    it('leaves trust as it was: the next look is decided by growth, not by the kept figure of a look that did not count', () => {
+      const { clock, trust, look } = setup();
+      const saved = trust.save();
+      expect(look({ insideS: 40 })).toBe(true);
+      trust.restore(saved);
+      clock.ms += 5_000;
+      // Without the restore trust is held and the kept figure 3 keeps it; restored, it must be gained on growth 0.4
+      expect(look({ insideS: 45, growth: 0.4, keptGrowth: 3 })).toBe(false);
+    });
+
+    it('keeps seeing a stop on restored looks: no trust until 30 s past it', () => {
+      const { clock, trust, look } = setup();
+      expect(look({ insideS: 40 })).toBe(true);
+      clock.ms += 5_000;
+      restoredLook(trust, look, { insideS: 40.2 }); // stopped
+      clock.ms += 5_000;
+      restoredLook(trust, look, { insideS: 40.3 });
+      clock.ms += 5_000;
+      expect(look({ insideS: 45 })).toBe(false);
+      clock.ms += 5_000;
+      expect(look({ insideS: 70.2 })).toBe(false); // 29.9 s since the stop at 40.3
+      clock.ms += 5_000;
+      expect(look({ insideS: 71 })).toBe(true);
+    });
   });
 });

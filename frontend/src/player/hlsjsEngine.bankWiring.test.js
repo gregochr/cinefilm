@@ -3049,6 +3049,24 @@ describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', ()
       expect(env.hls.autoLevelCapping).toBe(2);
     });
 
+    it('does not carry trust through null steps: an answer after them, with only lower rungs fetched in the window, is untrusted and the gate stays down', async () => {
+      const env = await begin(15, { fetched: 0 });
+      chooseCurve.mockReturnValue({ ...NOT_NEEDED, ceiling: '480p' });
+      await tick(env, 20);
+      await tick(env, 25);
+      chooseCurve.mockReturnValue(null);
+      await tick(env, 30); // the 480p growth qualifies here, but the step gives no answer
+      for (const insideS of [35, 40, 45, 50, 55, 60]) {
+        fetched({ rung: '360p', rate: 816 });
+        await tick(env, insideS, { fetch: false });
+      }
+      chooseCurve.mockReturnValue({ ...NOT_NEEDED, ceiling: '480p' });
+      fetched({ rung: '360p', rate: 816 });
+      await tick(env, 65, { fetch: false }); // the 480p fetch of the null step is 35 s old
+      expect(lastCall().trustBegun).toBe(false);
+      expect(env.hls.autoLevelCapping).toBe(0);
+    });
+
     it('raises it again when trust returns inside the stretch after a null look-ahead list', async () => {
       const env = await trustedAtLowGate();
       env.hls.fetchLevel(2);

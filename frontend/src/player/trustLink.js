@@ -67,12 +67,15 @@ export function createTrust({ now }) {
         (failedAt === null || at - failedAt >= TRUST_S * 1000);
       return held;
     },
-    /** The count's own state, for a step that gives no answer to put back (`failed` is never undone). */
+    /**
+     * What a look decided (`held`), for a step that gives no answer to put back. The stop bookkeeping is not part of it:
+     * a stop seen on a step with no answer is still a stop. `failed` is never undone either.
+     */
     save() {
-      return { lastInside, lastLookAt, base, held };
+      return held;
     },
-    restore(state) {
-      ({ lastInside, lastLookAt, base, held } = state);
+    restore(saved) {
+      held = saved;
     },
     failed() {
       failedAt = now();
