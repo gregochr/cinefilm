@@ -51,8 +51,8 @@ https://{$CINEFILM_DOMAIN} {
 	handle {
 		# No encode (video is already compressed) and no buffering: range requests and long responses pass straight through.
 		# The app sees X-Forwarded-Proto/-For/-Host from Caddy (Spring: server.forward-headers-strategy=native).
-		# X-CineFilm-Trusted is the proof the request came through this proxy (the app starts checking it in the next
-		# release); header_up replaces any copy the client sent.
+		# X-CineFilm-Trusted is the proof the request came through this proxy (the app treats a request without it as
+		# public); header_up replaces any copy the client sent.
 		reverse_proxy 127.0.0.1:8090 {
 			header_up X-CineFilm-Trusted {$CINEFILM_INGRESS_SECRET}
 			flush_interval -1

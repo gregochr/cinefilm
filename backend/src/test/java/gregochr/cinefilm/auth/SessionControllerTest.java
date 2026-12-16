@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -110,6 +111,30 @@ class SessionControllerTest {
 
         assertThat(controller.signIn(new SessionController.Login("sesame"), request,
             new MockHttpServletResponse()).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void signOutFromOutsideTheProxyIsRefusedAndLeavesTheSessionAlone() throws Exception {
+        MockHttpServletRequest request = requestMarked(null);
+        MockHttpSession session = (MockHttpSession) request.getSession(true);
+
+        ResponseEntity<Status> response = controller.signOut(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isEqualTo(new Status(false));
+        assertThat(session.isInvalid()).isFalse();
+    }
+
+    @Test
+    void signOutThroughTheProxyEndsTheSession() throws Exception {
+        MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
+        MockHttpSession session = (MockHttpSession) request.getSession(true);
+
+        ResponseEntity<Status> response = controller.signOut(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isEqualTo(new Status(false));
+        assertThat(session.isInvalid()).isTrue();
     }
 
     @Test

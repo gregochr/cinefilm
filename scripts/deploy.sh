@@ -57,7 +57,7 @@ if ! token_is_wellformed "$cf_token"; then
 fi
 unset cf_token
 # The trusted-ingress secret (the proxy adds it, the app compares it: second-user-plan.md): the same discipline, since
-# Caddy substitutes it into the Caddyfile, so a stray character would be Caddyfile syntax. The smoke sends it on
+# Caddy substitutes it into the Caddyfile and the app refuses to start below 32 characters. The smoke sends it on
 # /actuator/info, so it is exported (never printed).
 ingress_secret="$(sed -n 's/^CINEFILM_INGRESS_SECRET=//p' "${DEPLOY_HOME}/.env" | tail -n 1)"
 if ! ingress_secret_is_wellformed "$ingress_secret"; then

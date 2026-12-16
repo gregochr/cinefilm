@@ -71,6 +71,21 @@ class SessionControllerMvcTest {
     }
 
     @Test
+    void aTrustedSignOutIs200() throws Exception {
+        mvc.perform(delete("/api/session").header("X-CineFilm", "1").with(user("owner")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.authenticated").value(false));
+    }
+
+    @Test
+    void aPublicSignOutIs401() throws Exception {
+        mvc.perform(delete("/api/session").header("X-CineFilm", "1").header(TestIngress.HEADER, "wrong")
+                .with(user("owner")))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.authenticated").value(false));
+    }
+
+    @Test
     void theRightPasswordSignsIn() throws Exception {
         when(passwords.matches("sesame")).thenReturn(true);
 
