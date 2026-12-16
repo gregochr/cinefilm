@@ -293,6 +293,7 @@ export function startHlsJs({
   // curve's episode closes. A failed or no-progress attempt, of hls.js's loader or the front's, takes it away.
   const trust = createTrust({ now });
   let trusted = false; // the last curve step's answer
+  let gateRaised = false; // the step gate was raised for this spell of trust: it is raised once, as trust turns on
   const noteAttempt = (report) => {
     if (report.cause === 'timeout' || report.cause === 'failure') trust.failed();
   };
@@ -1757,6 +1758,7 @@ export function startHlsJs({
       };
     } else if (stretches.length > 0) {
       trusted = trustNow(stretches);
+      if (!trusted) gateRaised = false;
       result = chooseCurve({
         stretches,
         filmAhead: filmAheadNow(),
@@ -1771,6 +1773,7 @@ export function startHlsJs({
     } else {
       trust.reset();
       trusted = false;
+      gateRaised = false;
     }
     // The rest of the film is buffered: the film ahead is unbounded, so the curve asks for nothing and caps nothing
     // (and needs no link to say so).
@@ -1799,8 +1802,11 @@ export function startHlsJs({
     const index = cap === null ? -1 : bankLevelOfRung(cap);
     setCurveCeiling(index < 0 ? null : index);
     // Trust lifts the ceiling: the step gate (one level up per 60 s) may not hold hls.js under it (trust-the-link-plan.md,
-    // decision 5). `applyCap` still takes the least of the gate, the champagne ceiling and the curve's.
-    if (trusted && index >= 0 && gateCap !== null && !bank) raiseGate(index);
+    // decision 5), once as trust turns on (a later step down or stall is the gate's own). `applyCap` still takes the least of the gate, the champagne ceiling and the curve's.
+    if (trusted && !gateRaised && index >= 0 && gateCap !== null && !bank) {
+      gateRaised = true;
+      raiseGate(index);
+    }
   };
 
   // The chart's step (curveStep.js): numbers only, every CURVE_EVERY_MS, whatever the bank does.
@@ -2322,6 +2328,7 @@ export function startHlsJs({
       if (list === null) {
         trust.reset(); // the look-ahead lapsed
         trusted = false;
+        gateRaised = false;
       }
       noteKnownStretches(list);
       bankStep();

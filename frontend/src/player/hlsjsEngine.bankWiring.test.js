@@ -2990,19 +2990,64 @@ describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', ()
     expect(env.hls.autoLevelCapping).toBe(2); // the 480p level, on that step: hls.js may pick 480p
   });
 
-  it('keeps trust on fetches at a lower rung once gained, each judged at its own rung, and does not gain it on them', async () => {
-    const env = await begin(15);
-    for (const insideS of [20, 25, 30]) await tick(env, insideS, { fetch: false }); // 360p fetches only
+  it('keeps trust on 360p fetches alone once gained, more than 30 s after the last 480p fetch', async () => {
+    const env = await begin(25);
+    await tick(env, 30); // 480p fetches gain it
+    expect(lastCall().trustBegun).toBe(true);
+    for (let insideS = 35; insideS <= 70; insideS += 5) {
+      await tick(env, insideS, { fetch: false });
+      fetched({ rung: '360p', rate: 816 }); // good at its own rung (growth 3)
+    }
+    await tick(env, 75, { fetch: false });
     fetched({ rung: '360p', rate: 816 });
-    await tick(env, 35, { fetch: false });
-    expect(lastCall().trustBegun).toBe(false); // never gained on 360p alone
-    await tick(env, 40); // a 480p fetch (growth 3) gains it
+    // 36 s after the last 480p fetch, which has left the window: only 360p fetches are in it
     expect(lastCall().trustBegun).toBe(true);
-    await vi.advanceTimersByTimeAsync(CURVE_EVERY_MS - 1);
-    fetched({ rung: '360p', rate: 816 }); // good at its own rung; the 480p fetch is 4.999 s old
-    env.engine.bankStretches(begunAt(45));
-    await vi.advanceTimersByTimeAsync(1);
-    expect(lastCall().trustBegun).toBe(true);
+  });
+
+  it('does not gain trust on 360p fetches alone, over the same steps', async () => {
+    const env = await begin(25);
+    for (let insideS = 30; insideS <= 75; insideS += 5) {
+      fetched({ rung: '360p', rate: 816 });
+      await tick(env, insideS, { fetch: false });
+      expect(lastCall().trustBegun).toBe(false);
+    }
+  });
+
+  describe('the step gate (decision 5)', () => {
+    const trustedAtLowGate = async () => {
+      const env = await begin(15, { fetched: 0 });
+      chooseCurve.mockReturnValue({ ...NOT_NEEDED, ceiling: '480p' });
+      await tick(env, 20);
+      await tick(env, 25);
+      await tick(env, 30);
+      expect(env.hls.autoLevelCapping).toBe(2);
+      return env;
+    };
+
+    it('raises it once: a step down by hls.js to 360p is not undone on the next steps while trust holds', async () => {
+      const env = await trustedAtLowGate();
+      env.hls.fetchLevel(2);
+      env.hls.fetchLevel(1); // hls.js steps down: the gate follows to 360p
+      expect(env.hls.autoLevelCapping).toBe(1);
+      await tick(env, 35);
+      await tick(env, 40);
+      expect(lastCall().trustBegun).toBe(true);
+      expect(env.hls.autoLevelCapping).toBe(1);
+    });
+
+    it('raises it again when trust lapses and turns on afresh', async () => {
+      const env = await trustedAtLowGate();
+      env.hls.fetchLevel(2);
+      env.hls.fetchLevel(1);
+      await tick(env, 35, { fetch: false }); // 5 s since the last fetch: still trusted
+      await tick(env, 40, { fetch: false }); // 10 s: lapses
+      await tick(env, 45, { fetch: false });
+      expect(lastCall().trustBegun).toBe(false);
+      expect(env.hls.autoLevelCapping).toBe(1);
+      await tick(env, 50); // a fresh 480p fetch: gained again
+      expect(lastCall().trustBegun).toBe(true);
+      expect(env.hls.autoLevelCapping).toBe(2);
+    });
   });
 
   it('clears trust when a fetch at a lower rung grows under 0.5 at its own rung (0.49)', async () => {

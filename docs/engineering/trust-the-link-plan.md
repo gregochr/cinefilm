@@ -45,9 +45,9 @@ out, the later stretches (270, 451 and 750 s ahead) do not force 352p: 480p is s
    - **Keeping trust** reads the fetches at any rung of the last `TRUST_S`, each judged at its own rung (growth of
      the rung fetched at least `G_TRUST`); getting it still needs fetches at 480p or above. The 10 s fetch rule and
      the failed-attempt rule are unchanged.
-   - **When trust lifts the ceiling, the step gate's cap is raised to the ceiling's level at once** (one call, when
-     trust turns on, and while it holds if the gate is below it); a fall the gate then sees from trouble works as
-     today. Nothing changes for the gate when not trusted.
+   - **When trust lifts the ceiling, the step gate's cap is raised to the ceiling's level at once**, once, on the step
+     where trust turns on; a fall the gate then sees (hls.js stepping down, a stall) works as today, and the gate is
+     not raised again until trust has lapsed and turned on afresh. Nothing changes for the gate when not trusted.
 
 The accepted risk (the owner's choice): a stretch that turns dead after trust finds less in hand than the curve would
 have banked. On the replayed start: about 120 s in hand at that point against about 150 s of stretch left, a stall of
