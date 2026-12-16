@@ -233,7 +233,7 @@ function ForcedChoice({ film, notNeeded, subtitles, onDone }) {
 }
 
 /** The list of the film's files, or why there is none. */
-function Files({ subtitles, files, runtimeMs, onRemoved, onDone }) {
+function Files({ subtitles, files, runtimes, onRemoved, onDone }) {
   const { items, loading, error, reload } = subtitles;
   if (loading && !items) {
     return (
@@ -254,7 +254,7 @@ function Files({ subtitles, files, runtimeMs, onRemoved, onDone }) {
             <FixFile
               key={item.id}
               item={item}
-              runtimeMs={runtimeMs}
+              runtimeMs={runtimes?.[item.editionId]}
               busy={subtitles.busy !== null}
               problem={subtitles.problem?.id === item.id ? subtitles.problem.text : null}
               actions={subtitles}
@@ -367,7 +367,7 @@ export default function FilmSubtitlesFix({ film, opener, onClose, onChanged }) {
             <Files
               subtitles={subtitles}
               files={files}
-              runtimeMs={film.runtimeMs}
+              runtimes={film.runtimes}
               onRemoved={() => say(REMOVED_NOTICE)}
               onDone={say}
             />

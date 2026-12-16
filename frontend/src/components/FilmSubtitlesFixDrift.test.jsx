@@ -12,12 +12,13 @@ afterEach(() => {
 
 const base = fixtures.adminSubtitles[5];
 // 120 minutes: a 4% drift is 4.8, so about 5 minutes by the end.
-const film = { id: 6, title: 'Blade Runner', year: 1982, runtimeMs: 7_200_000 };
+const film = { id: 6, title: 'Blade Runner', year: 1982, runtimes: { 61: 7_200_000 } };
 const NAME = 'Blade.Runner.1982.1080p';
 
 const flagged = (drift) => ({
   ...base,
   id: 6,
+  editionId: 61,
   origin: 'OPENSUBTITLES',
   release: NAME,
   served: true,
@@ -99,6 +100,15 @@ describe('FilmSubtitlesFix: the drift check line', () => {
       within(dialog).getByText(
         'Subtitles drift early (about 5 minutes by the end); not fixed yet, as the drift check only reports.',
       ),
+    ).toBeInTheDocument();
+  });
+
+  it('leaves out the minutes when the file’s edition has no running time', async () => {
+    serve([{ ...corrected(), editionId: 99 }]);
+    const dialog = await open();
+
+    expect(
+      await within(dialog).findByText('Subtitles drifted late; CineFilm has fixed their timing.'),
     ).toBeInTheDocument();
   });
 
