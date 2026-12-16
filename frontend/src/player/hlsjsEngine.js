@@ -293,7 +293,6 @@ export function startHlsJs({
   // curve's episode closes. A failed or no-progress attempt, of hls.js's loader or the front's, takes it away.
   const trust = createTrust({ now });
   let trusted = false; // the last curve step's answer
-  let gateRaised = false; // the step gate was raised for this spell of trust: it is raised once, as trust turns on
   const noteAttempt = (report) => {
     if (report.cause === 'timeout' || report.cause === 'failure') trust.failed();
   };
@@ -1738,6 +1737,7 @@ export function startHlsJs({
   const curveStep = () => {
     lastCurveAt = clock();
     let result = NO_STRETCH;
+    let turnedOn = false; // trust turned on at this step
     let link = currentLink();
     const longLink = currentLongLink();
     // A starved or stale short window (a dip, or the bank's held answers) is replaced by the long figure, never by
@@ -1757,8 +1757,9 @@ export function startHlsJs({
         curve: [{ r: g.requiredS }],
       };
     } else if (stretches.length > 0) {
+      const wasTrusted = trusted;
       trusted = trustNow(stretches);
-      if (!trusted) gateRaised = false;
+      turnedOn = trusted && !wasTrusted; // the edge: the gate is raised on this step or not in this spell
       result = chooseCurve({
         stretches,
         filmAhead: filmAheadNow(),
@@ -1773,7 +1774,6 @@ export function startHlsJs({
     } else {
       trust.reset();
       trusted = false;
-      gateRaised = false;
     }
     // The rest of the film is buffered: the film ahead is unbounded, so the curve asks for nothing and caps nothing
     // (and needs no link to say so).
@@ -1801,12 +1801,12 @@ export function startHlsJs({
     heldCap = cap;
     const index = cap === null ? -1 : bankLevelOfRung(cap);
     setCurveCeiling(index < 0 ? null : index);
-    // Trust lifts the ceiling: the step gate (one level up per 60 s) may not hold hls.js under it (trust-the-link-plan.md,
-    // decision 5), once as trust turns on (a later step down or stall is the gate's own). `applyCap` still takes the least of the gate, the champagne ceiling and the curve's.
-    if (trusted && !gateRaised && index >= 0 && gateCap !== null && !bank) {
-      gateRaised = true;
-      raiseGate(index);
-    }
+    // Trust lifts the ceiling: on the step where it turns on the step gate (one level up per 60 s) is raised to the
+    // ceiling (480p or below) at once (trust-the-link-plan.md, decision 5). With the gate not in play on that step (the
+    // bank on, a pinned quality) or no ceiling level there is no raise in this spell, and never a later one; a later step
+    // down or stall is the gate's own. `applyCap` still takes the least of the gate, the champagne ceiling and the curve's.
+    const target = result.ceiling === null ? -1 : Math.min(index, bankLevelOfRung(result.ceiling));
+    if (turnedOn && target >= 0 && gateCap !== null && !bank) raiseGate(target);
   };
 
   // The chart's step (curveStep.js): numbers only, every CURVE_EVERY_MS, whatever the bank does.
@@ -2216,6 +2216,10 @@ export function startHlsJs({
   const stepBank = () => {
     if (destroyed || store === null) return;
     const ahead = stretchList !== null && stretchList.length > 0;
+    if (!ahead) {
+      trust.reset(); // no stretch left, or the look-ahead has lapsed: trust is over, and the next spell raises the gate again
+      trusted = false;
+    }
     if (
       !ahead &&
       // Stryker disable next-line ConditionalExpression: setCurveCeiling(null) with no ceiling set only runs applyCap, which the next event runs anyway
@@ -2325,11 +2329,6 @@ export function startHlsJs({
     bankStretches(list) {
       if (!destroyed && store !== null) recordStretches(list);
       stretchList = list;
-      if (list === null) {
-        trust.reset(); // the look-ahead lapsed
-        trusted = false;
-        gateRaised = false;
-      }
       noteKnownStretches(list);
       bankStep();
     },

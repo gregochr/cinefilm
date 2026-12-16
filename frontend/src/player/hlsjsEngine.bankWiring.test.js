@@ -3035,6 +3035,47 @@ describe('trust in the link inside a begun stretch (trust-the-link-plan.md)', ()
       expect(env.hls.autoLevelCapping).toBe(1);
     });
 
+    it('raises it again when trust returns inside the stretch after a null look-ahead list', async () => {
+      const env = await trustedAtLowGate();
+      env.hls.fetchLevel(2);
+      env.hls.fetchLevel(1); // the gate follows hls.js down to 360p
+      await tick(env, 35, { list: null });
+      await tick(env, 40, { list: begunAt(40) }); // the list is back: the first look after the lapse is untrusted
+      await tick(env, 45);
+      await tick(env, 50);
+      expect(lastCall().trustBegun).toBe(true);
+      expect(env.hls.autoLevelCapping).toBe(2);
+    });
+
+    it('raises it again when trust returns after a step with no stretch', async () => {
+      const env = await trustedAtLowGate();
+      env.hls.fetchLevel(2);
+      env.hls.fetchLevel(1);
+      await tick(env, 35, { list: [] });
+      expect(env.hls.autoLevelCapping).toBe(1);
+      await tick(env, 40);
+      await tick(env, 45);
+      await tick(env, 50);
+      expect(lastCall().trustBegun).toBe(true);
+      expect(env.hls.autoLevelCapping).toBe(2);
+    });
+
+    it('does not raise it when trust turns on with the bank on, nor later in that spell after the bank goes off', async () => {
+      const env = await begin(15, { fetched: 0 });
+      chooseCurve.mockReturnValue({ ...NOT_NEEDED, ceiling: '480p' });
+      env.engine.bankOn({ levelAt: () => null, frontLevel: () => 0 });
+      await tick(env, 20);
+      await tick(env, 25);
+      await tick(env, 30);
+      expect(lastCall().trustBegun).toBe(true);
+      env.engine.bankRelease(0); // the gate starts again at the level the bank fetched
+      expect(env.hls.autoLevelCapping).toBe(0);
+      await tick(env, 35);
+      await tick(env, 40);
+      expect(lastCall().trustBegun).toBe(true);
+      expect(env.hls.autoLevelCapping).toBe(0);
+    });
+
     it('raises it again when trust lapses and turns on afresh', async () => {
       const env = await trustedAtLowGate();
       env.hls.fetchLevel(2);

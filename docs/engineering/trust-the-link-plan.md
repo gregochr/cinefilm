@@ -46,7 +46,9 @@ out, the later stretches (270, 451 and 750 s ahead) do not force 352p: 480p is s
      the rung fetched at least `G_TRUST`); getting it still needs fetches at 480p or above. The 10 s fetch rule and
      the failed-attempt rule are unchanged.
    - **When trust lifts the ceiling, the step gate's cap is raised to the ceiling's level at once**, once, on the step
-     where trust turns on; a fall the gate then sees (hls.js stepping down, a stall) works as today, and the gate is
+     where trust turns on (the edge from untrusted to trusted, kept from the previous step; if the gate is not in play
+     on that step, as with the bank on or a pinned quality, or the ceiling is not a level, there is no raise in that
+     spell), and only up to that step's ceiling (480p or below); a fall the gate then sees (hls.js stepping down, a stall) works as today, and the gate is
      not raised again until trust has lapsed and turned on afresh. Nothing changes for the gate when not trusted.
 
 The accepted risk (the owner's choice): a stretch that turns dead after trust finds less in hand than the curve would
