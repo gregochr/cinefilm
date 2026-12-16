@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
+@TrustedIngress
 public abstract class ApiTestBase {
 
     @Autowired

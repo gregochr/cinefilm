@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.FieldError;
@@ -37,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(EditEditionsController.class)
 @Import(SecurityConfig.class)
+@TrustedIngress
 class EditEditionsControllerTest {
 
     private static final String BODY = "{\"editions\":[{\"id\":5,\"name\":\"Extended Edition\",\"default\":true,"

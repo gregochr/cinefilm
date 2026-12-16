@@ -17,14 +17,14 @@ avoids goldenhour's). Backups, backup verification and the daily health workflow
 | Data | `/home/gregochr/cinefilm-data/{postgres,logs,cache,artwork,caddy}` (`caddy` holds the proxy certificates; owned by uid 1001, except `postgres`, which Postgres owns); `cache` is the container's `/app/cache`, the application's default `CINEFILM_CACHE_DIR` (generated WebVTT subtitles, and resized artwork under `cache/art/`, at most 128 MiB), kept in step by `scripts/test/config-agreement.test.sh`; `artwork` is the container's `/app/artwork` (`CINEFILM_ARTWORK_DIR`, posters imported from Plex): **persistent data, not a cache, backed up with the database** (phase 9 must include it) |
 | Pre-release dumps | `/home/gregochr/cinefilm-backups/pre-release/` (10 newest kept) |
 | Media | workhorse share `Movies`, mounted read-only at `/mnt/workhorse-films`, seen in the container as `/media` |
-| Remote access | **https://cinefilm.chrisjgregory.dev** (Caddy `cinefilm-proxy`, tailnet only; "Custom domain" below). Fallback: `tailscale serve` on :8443 to `127.0.0.1:8090`, https://dockermacmini.tail0c74fa.ts.net:8443. Recovery way in: `ssh -L 18097:127.0.0.1:8097 dockermacmini`, then http://localhost:18097 ("When the domain fails" below) |
+| Remote access | **https://cinefilm.chrisjgregory.dev** (Caddy `cinefilm-proxy`, tailnet only; "Custom domain" below). When the domain fails: the recovery site, `ssh -L 18097:127.0.0.1:8097 dockermacmini` then http://localhost:18097 ("When the domain fails" below). The old `tailscale serve` on :8443 is retired |
 | Runner | second GitHub runner `~/actions-runner-cinefilm`, label `cinefilm-prod`, service |
 | State files | `~/cinefilm/.deployed-version`, `~/cinefilm/.previous-version` (written by the deploy scripts) |
 
 RAM is 15 GiB and the root disk is 98 G with only about 5.8 G free (94% used). Host ports in use: 22 53 80 5050 5432
 5433 8081-8087 9000 (8086 is vbgone's frontend, hence CineFilm on 8090). Port 80 belongs to goldenhour: nothing of CineFilm's ever binds it
-(Caddy has no redirect listener and uses the DNS challenge). 443 on the tailnet addresses is Caddy's; `tailscale serve`
-moves to 8443 (Custom domain). RAM is not a constraint: the container is capped at `mem_limit: 2g` with the heap pinned
+(Caddy has no redirect listener and uses the DNS challenge). 443 on the tailnet addresses is Caddy's; `tailscale serve` was moved to 8443 once and is now retired
+(Custom domain, "Trusted ingress"). RAM is not a constraint: the container is capped at `mem_limit: 2g` with the heap pinned
 at `-Xmx512m` in `deploy/docker-compose.yml` (ffmpeg children live outside the heap). Disk is: see the
 warning in the host setup below.
 
@@ -223,21 +223,13 @@ If `ls` shows anything that is not a film, **stop**: `sudo umount /mnt/workhorse
 (steps 3 to 5). Nothing in CineFilm's scripts writes under `/mnt/workhorse-films`; the deploy only does a read-only `ls` and
 a `mountpoint` check, and warns (never fails) when it is not mounted.
 
-### 7. Tailscale HTTPS (the fallback URL; the main one is "Custom domain" below)
+### 7. Tailscale HTTPS (retired)
 
-Enable MagicDNS and HTTPS certificates in the Tailscale admin console (DNS page) if they are not already on. Then,
-according to `tailscale serve status` from step 1:
-
-```bash
-# The fallback on 8443 (443 belongs to the Caddy proxy, see "Custom domain"):
-sudo tailscale serve --bg --https=8443 http://127.0.0.1:8090
-
-tailscale serve status        # shows the URL
-```
-
-The URL is `https://dockermacmini.tail0c74fa.ts.net:8443`. (Before the custom domain existed, `--https=443` was used
-and the URL had no port; "Custom domain" step 5 moves it.) Open it on the Mac and the iPhone (both on the tailnet).
-Never use `tailscale funnel` and never open a router port: CineFilm is tailnet-only (`SECURITY.md` rule 6).
+Enable MagicDNS and HTTPS certificates in the Tailscale admin console (DNS page) if they are not already on; the
+custom domain needs both. **Do not run `tailscale serve` for CineFilm any more:** a `tailscale serve` to
+`127.0.0.1:8090` reaches the app without Caddy, so the app counts every such request as public (no sign-in; trusted
+ingress, "Trusted ingress" below). The way in is "Custom domain" below; when it fails, "When the domain fails".
+Never use `tailscale funnel` for CineFilm yet and never open a router port (`SECURITY.md` rule 6).
 
 ## Custom domain: https://cinefilm.chrisjgregory.dev (owner, one time)
 
@@ -294,16 +286,15 @@ value, edit the file by hand; the snippet leaves existing keys alone.
 sudo mkdir -p /home/gregochr/cinefilm-data/caddy/data /home/gregochr/cinefilm-data/caddy/config
 ```
 
-**5. Move `tailscale serve` off 443** (Caddy needs 443 on the tailnet addresses). Add the 8443 fallback first, then
-turn the old 443 config off, then check:
+**5. Move `tailscale serve` off 443** (Caddy needs 443 on the tailnet addresses). Turn the old 443 config off, then check
+(an 8443 fallback used to be added here; it is retired, see "Trusted ingress"):
 
 ```bash
-sudo tailscale serve --bg --https=8443 http://127.0.0.1:8090   # the fallback: https://dockermacmini.tail0c74fa.ts.net:8443
 sudo tailscale serve --https=443 off                          # the old config: https://dockermacmini.tail0c74fa.ts.net
-tailscale serve status                                        # only :8443 is listed
+tailscale serve status                                        # nothing for CineFilm is listed
 ```
 
-Check the fallback URL answers from the Mac before going on. Never `tailscale funnel`.
+Never `tailscale funnel`.
 
 **6. Release** (`scripts/release.sh`, below). The deploy pulls both images, starts `cinefilm-proxy`, and the smoke
 also probes `https://cinefilm.chrisjgregory.dev/` and `/api/home` through it (up to about two minutes, because the
@@ -346,11 +337,13 @@ Tailscale off on the phone the site must **not** load (the address is not routab
 
 ### Trusted ingress: the secret (owner, one time, before the release that carries it)
 
-The proxy adds `X-CineFilm-Trusted: <secret>` to every request it forwards to the app (the tailnet site and the
-recovery site below, replacing any copy the client sent). The app starts checking it in the next release; until then
-it ignores the header. `CINEFILM_INGRESS_SECRET` (32 or more of `A-Z a-z 0-9`) goes in `~/cinefilm/.env`; compose hands
-it to both containers, and the proxy's entrypoint and `deploy.sh` (exit 4, before anything is pulled) refuse a missing
-or malformed one without printing it. **Before tagging the release that carries it**, on dockermacmini, first check
+The proxy adds `X-CineFilm-Trusted: <secret>` to every request it forwards to the app, and the app treats a request
+without it as **public**: nobody can sign in, an existing session is dead, `/actuator/info` is refused (only
+`/actuator/health` answers). So the app is only usable through the proxy (the tailnet site or the recovery site
+below). `CINEFILM_INGRESS_SECRET` (32 or more of `A-Z a-z 0-9`) goes in `~/cinefilm/.env`; compose hands it to both
+containers, the proxy's entrypoint and `deploy.sh` (exit 4, before anything is pulled) refuse a missing or malformed
+one without printing it, and the app refuses to start in `prod` below 32 characters. **Before tagging the release that
+carries it**, on dockermacmini, first check
 that nothing already listens on 8097 (a taken port stops the whole proxy, tailnet site included):
 
 ```bash
@@ -361,8 +354,20 @@ grep -q '^CINEFILM_INGRESS_SECRET=' .env || echo "CINEFILM_INGRESS_SECRET=$(LC_A
 cut -d= -f1 .env | grep INGRESS                                # the key name only, never the value
 ```
 
+Then, **once that release is deployed** (the 8443 fallback reaches the app without Caddy, so the app now counts it as
+public; it is retired):
+
+```bash
+sudo tailscale serve --https=8443 off
+tailscale serve status                                         # nothing for CineFilm is listed
+```
+
+Check: `curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8090/actuator/info` prints `401` (the loopback port
+is public to the app by design), `curl -sS http://127.0.0.1:8090/actuator/health` is `UP`, and the site on the
+domain still signs in.
+
 **Rotating the secret:** edit the `CINEFILM_INGRESS_SECRET` line, then recreate both containers together so they carry
-the same value:
+the same value (requests are public, so 401, between the two restarts):
 
 ```bash
 cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version)
@@ -383,10 +388,11 @@ ssh -L 18097:127.0.0.1:8097 dockermacmini        # leave it open, then browse ht
 
 It answers only a plain browser: the `Host` must be `localhost` or `127.0.0.1` (any port) and the request must carry no
 `X-Forwarded-*`, `Forwarded` or `Tailscale-*` header, else 403. **Never `tailscale serve` or `tailscale funnel` the proxy's
-tailnet 443 or 8097, in any mode** (including `--tcp` and `--tls-terminated-tcp`): a TCP-mode Funnel passes a client's
-headers through untouched and adds no marker header, and nothing may serve either at all. It does not
-help when Caddy itself is down (a malformed token or a failed tailnet bind stops the whole container): then read
-`docker logs cinefilm-proxy` over ssh and fix `.env`, as before.
+tailnet 443, 8097 or 8090, in any mode** (including `--tcp` and `--tls-terminated-tcp`): a TCP-mode Funnel passes a client's
+headers through untouched and adds no marker header, and nothing may serve them at all. It does not help when Caddy
+itself is down (a malformed token or a failed tailnet bind stops the whole container): then read `docker logs cinefilm-proxy`
+over ssh and fix `.env`, as before. On the host itself the same site answers `curl http://127.0.0.1:8097/...`, which is what the
+signed-in curl runbooks below use (port 8090 is public to the app, so a sign-in there is refused).
 
 **Roll back to `tailscale serve` on 443 (and remove the proxy).** Stop the proxy first (it frees 443), then give the
 port back to `tailscale serve`:
@@ -395,9 +401,11 @@ port back to `tailscale serve`:
 cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version)
 docker compose stop cinefilm-proxy && docker compose rm -f cinefilm-proxy
 sudo tailscale serve --bg --https=443 http://127.0.0.1:8090
-sudo tailscale serve --https=8443 off                         # optional: drop the fallback
 tailscale serve status                                         # https://dockermacmini.tail0c74fa.ts.net on 443 again
 ```
+
+**This is no longer a working rollback** since trusted ingress (U1a-0): the app counts a `tailscale serve` request as
+public and refuses to sign anyone in. To go back before that release, roll the app image back ("Roll back" below).
 
 The proxy comes back at the next deploy unless the compose file is changed (revert the PR that added it);
 `scripts/deploy.sh` also requires the three `.env` keys until then. The Cloudflare records and token can be deleted in
@@ -426,7 +434,7 @@ CI (reused, includes `Docker — image builds`), build and push to GHCR, then on
 1. guards (a database must exist at `$CINEFILM_DATA_DIR/postgres`, default `/home/gregochr/cinefilm-data`, once something was deployed before);
 2. `pg_dump` (starting `cinefilm-db` first if it is stopped on an existing deployment; skipped only on a genuine first deploy) of the live database into `cinefilm-backups/pre-release/<version>-<timestamp>.dump` (a failed dump stops the deploy);
 3. pull the app and proxy images, `docker compose up -d`, wait for the app container to be healthy;
-4. smoke on `http://127.0.0.1:8090`: `/actuator/health` 200 UP, `/` serves the SPA, `/api/home` is 401 JSON, `/actuator/info` reports the tagged commit; then `/` and `/api/home` again through `https://cinefilm.chrisjgregory.dev` (exit 3, never a rollback, if only those fail);
+4. smoke on `http://127.0.0.1:8090`: `/actuator/health` 200 UP, `/` serves the SPA, `/api/home` is 401 JSON, `/actuator/info` reports the tagged commit (sent with `X-CineFilm-Trusted`, from `CINEFILM_INGRESS_SECRET`, which `deploy.sh` reads from `.env` and never prints: the app refuses `/actuator/info` to any request without it); then `/` and `/api/home` again through `https://cinefilm.chrisjgregory.dev` (exit 3, never a rollback, if only those fail);
 5. smoke failed and `SMOKE_ENFORCE=true`: automatic image-only rollback (below). Otherwise the job just fails and says so.
 
 Changelog promotion (`changelog.d/` into `CHANGELOG.md`) is not automated yet.
@@ -532,7 +540,7 @@ curl -sI https://cinefilm.chrisjgregory.dev/ | head -1
 
 The browse URL is https://cinefilm.chrisjgregory.dev. A tab still open on the old
 `https://dockermacmini.tail0c74fa.ts.net/` (port 443) now reaches Caddy under a name it does not serve, so every API
-call fails and pages show "The projector jammed": reopen it on the domain (or the fallback on `:8443`).
+call fails and pages show "The projector jammed": reopen it on the domain (or the recovery way in, "When the domain fails").
 
 ## Credits classifier: the 10-film dataset trial (on dockermacmini)
 
@@ -566,15 +574,15 @@ read-only checks.
    it starts by removing any old cookie jar:
 
    ```bash
-   ( umask 077; rm -f ~/cf-jar; IFS= read -rsp 'CineFilm password (input hidden): ' CF_PW; echo; if [ -n "$CF_PW" ]; then printf '%s' "$CF_PW" | jq -cRs '{password: .}' | curl -sS -c ~/cf-jar -H 'Content-Type: application/json' -H 'X-CineFilm: 1' --data-binary @- http://127.0.0.1:8090/api/session; echo; else echo 'Nothing sent: run it again.'; fi )
+   ( umask 077; rm -f ~/cf-jar; IFS= read -rsp 'CineFilm password (input hidden): ' CF_PW; echo; if [ -n "$CF_PW" ]; then printf '%s' "$CF_PW" | jq -cRs '{password: .}' | curl -sS -c ~/cf-jar -H 'Content-Type: application/json' -H 'X-CineFilm: 1' --data-binary @- http://127.0.0.1:8097/api/session; echo; else echo 'Nothing sent: run it again.'; fi )
    ```
 
    It prints `{"authenticated":true}` when signed in, `{"authenticated":false}` on a wrong password.
 3. **Check it is on, then start it (owner).** The status must say `"enabled":true` and `refresherDue` 0 first:
 
    ```bash
-   curl -sS -b ~/cf-jar http://127.0.0.1:8090/api/admin/credits/dataset
-   curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X POST http://127.0.0.1:8090/api/admin/credits/dataset/start
+   curl -sS -b ~/cf-jar http://127.0.0.1:8097/api/admin/credits/dataset
+   curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X POST http://127.0.0.1:8097/api/admin/credits/dataset/start
    ```
 4. **Watch it, and stop it when about 10 development films are `complete` (owner).** The job yields to playback and to
    the credits refresher, so it may sit in `WAITING`. **It reads films in media-file-id order, whatever their split, so
@@ -585,14 +593,14 @@ read-only checks.
    or the row count of `films.csv`, and stop when that gives about 10.
 
    ```bash
-   curl -sS -b ~/cf-jar http://127.0.0.1:8090/api/admin/credits/dataset      # state, complete, failed, freeBytes
-   curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X POST http://127.0.0.1:8090/api/admin/credits/dataset/stop   # also removes the `running` marker
+   curl -sS -b ~/cf-jar http://127.0.0.1:8097/api/admin/credits/dataset      # state, complete, failed, freeBytes
+   curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X POST http://127.0.0.1:8097/api/admin/credits/dataset/stop   # also removes the `running` marker
    ```
 
    **Sign out when you finish, early stops included** (this ends the session, then removes the cookie jar):
 
    ```bash
-   curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X DELETE http://127.0.0.1:8090/api/session; rm -f ~/cf-jar
+   curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X DELETE http://127.0.0.1:8097/api/session; rm -f ~/cf-jar
    ```
 
    **Without a login (the planner),** count the finished films, and read the log for progress and waits:
@@ -715,8 +723,8 @@ force. It needs the owner's signed-in session, so **the owner runs it**: sign in
 classifier: the 10-film dataset trial", step 2 (the password is typed only at the hidden prompt), then:
 
 ```bash
-curl -sS -b ~/cf-jar http://127.0.0.1:8090/api/admin/credits/auto-candidates > ~/auto-candidates.json
-curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X DELETE http://127.0.0.1:8090/api/session; rm -f ~/cf-jar   # sign out
+curl -sS -b ~/cf-jar http://127.0.0.1:8097/api/admin/credits/auto-candidates > ~/auto-candidates.json
+curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X DELETE http://127.0.0.1:8097/api/session; rm -f ~/cf-jar   # sign out
 ```
 
 It answers 409 `{"error":"No deny list"}` until a pass has read a readable deny file (the log line above). A `GET`

@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.person.PersonDtos.PersonPage;
@@ -26,6 +27,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(PersonController.class)
 @Import({SecurityConfig.class, JsonEtag.class})
+@TrustedIngress
 class PersonControllerTest {
 
     @Autowired

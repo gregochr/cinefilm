@@ -49,7 +49,8 @@ public class SessionController {
     @PostMapping("/api/session")
     ResponseEntity<Status> signIn(@RequestBody Login body, HttpServletRequest request,
                                   HttpServletResponse response) {
-        if (!passwords.matches(body.password())) {
+        // There are no other users yet: from outside the owner's proxy nobody can sign in.
+        if (!IngressFilter.isTrusted(request) || !passwords.matches(body.password())) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new Status(false));
         }
         if (request.getSession(false) != null) {

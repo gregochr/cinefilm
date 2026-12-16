@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.christmas.ChristmasDtos.ChristmasView;
 import gregochr.cinefilm.christmas.ChristmasDtos.FilmState;
@@ -33,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(ChristmasController.class)
 @Import(SecurityConfig.class)
+@TrustedIngress
 class ChristmasControllerTest {
 
     private static final ChristmasView VIEW = new ChristmasView(

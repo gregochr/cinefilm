@@ -6,6 +6,8 @@ import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.film;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import gregochr.cinefilm.TestIngress;
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmRepository;
 import java.io.ByteArrayInputStream;
@@ -31,6 +33,7 @@ import org.springframework.test.context.ActiveProfiles;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+@TrustedIngress
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class BrowseCachingTest {
 
@@ -55,6 +58,7 @@ class BrowseCachingTest {
             films.save(film);
         }
         HttpResponse<String> signIn = client.send(HttpRequest.newBuilder(url("/api/session"))
+            .header(TestIngress.HEADER, TestIngress.SECRET)
             .header("Content-Type", "application/json")
             .header("X-CineFilm", "1")
             .POST(HttpRequest.BodyPublishers.ofString("{\"password\":\"sesame\"}")).build(),
@@ -75,6 +79,7 @@ class BrowseCachingTest {
 
     private HttpResponse<byte[]> getFilms(String ifNoneMatch) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(url("/api/films"))
+            .header(TestIngress.HEADER, TestIngress.SECRET)
             .header("Cookie", session)
             .header("Accept-Encoding", "gzip");
         if (ifNoneMatch != null) {
@@ -119,6 +124,7 @@ class BrowseCachingTest {
     void theSameDataGivesTheSameEtagWhetherOrNotTheClientAcceptsGzip() throws Exception {
         String compressed = getFilms(null).headers().firstValue("ETag").orElseThrow();
         HttpResponse<byte[]> plain = client.send(HttpRequest.newBuilder(url("/api/films"))
+            .header(TestIngress.HEADER, TestIngress.SECRET)
             .header("Cookie", session).build(), HttpResponse.BodyHandlers.ofByteArray());
 
         assertThat(plain.headers().firstValue("Content-Encoding")).isEmpty();

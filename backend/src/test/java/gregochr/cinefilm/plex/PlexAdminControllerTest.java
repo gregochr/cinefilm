@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
@@ -28,6 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(PlexAdminController.class)
 @Import(SecurityConfig.class)
+@TrustedIngress
 class PlexAdminControllerTest {
 
     private static final PlexImportReport REPORT = new PlexImportReport(10, 9, 1, 2, 9, 8, 7, 3, 4, 5, 6, 7, 8, 9,
