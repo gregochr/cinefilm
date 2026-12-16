@@ -61,7 +61,8 @@ def feed(part):
         if OPTIONS.lat is not None:
             latitude, longitude = OPTIONS.lat, OPTIONS.lng
             if OPTIONS.numbers:
-                latitude, longitude = float(latitude), float(longitude)
+                latitude = int(latitude) if latitude.lstrip("-").isdecimal() else float(latitude)
+                longitude = float(longitude)
         return {"version": "1.6", "time": str(int(time.time())), "age": "0",
                 "latitude": latitude, "longitude": longitude,
                 "altitude": "23.4", "speed": "55.2", "cmg": "351.2", "satellites": "9", "mode": "3"}

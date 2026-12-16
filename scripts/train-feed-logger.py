@@ -1085,7 +1085,7 @@ def is_no_fix(latitude):
     """The feed sends a latitude of -1 (a string or a number) while the train's GPS has no fix."""
     try:
         return float(latitude) == -1
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: a JSON integer of hundreds of places
         return False
 
 

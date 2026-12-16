@@ -515,20 +515,26 @@ for CASE in "str:-1:-1:--lat -1 --lng -1" "num:-1:-1:--lat -1 --lng -1 --numbers
     assert_not_contains "$NAME: no position printed" "$OUT" "at -1"
     case "$NAME" in
         str) WANT='"-1"' ;;
-        num) WANT='-1.0' ;;
+        num) WANT='-1' ;;
         *) WANT= ;;
     esac
     if [ -n "$WANT" ]; then
         assert_eq "$NAME: the log keeps the feed's -1 as received" "$WANT" "$(jv "$LOG" 'L[1]["feed"]["position"]["latitude"]')"
     fi
 done
-serve nofixreal --lat 51.5 --lng -0.12
+serve nofixreal --lat 10.5 --lng 20.25
 run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --rounds 1
-assert_contains "a real position still prints" "$OUT" "at 51.5, -0.12"
-serve nofixlng --lat 51.5 --lng -1
+assert_contains "a real position still prints" "$OUT" "at 10.5, 20.25"
+serve nofixlng --lat 10.5 --lng -1
 run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --rounds 1
-assert_contains "a longitude of -1 with a real latitude prints the position" "$OUT" "at 51.5, -1"
+assert_contains "a longitude of -1 with a real latitude prints the position" "$OUT" "at 10.5, -1"
 assert_not_contains "and is not a lost fix" "$OUT" "no GPS fix"
+HUGE=$(python3 -c 'print("9" * 400)')
+serve nofixhuge --lat "$HUGE" --lng 5 --numbers
+run_logger --base "http://127.0.0.1:$PORT/api/jsonp/" --probe off --rounds 1
+assert_eq "a huge integer latitude: exits 0" 0 "$RC"
+assert_not_contains "a huge integer latitude: not a lost fix" "$OUT" "no GPS fix"
+assert_contains "a huge integer latitude: the round prints its status, truncated" "$OUT" "at 99999999"
 
 echo "speed sample"
 SITE="http://127.0.0.1:$P"
