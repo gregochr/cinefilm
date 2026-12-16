@@ -46,6 +46,28 @@ Wi-Fi** (0.1), then with the echo server in its place (0.2):
 
 The planner writes the results into this file before U1a-0 starts.
 
+### Step 0 results (2026-12-16)
+
+Done by the owner with the planner's echo server (one Python file that served the 200 MB file and echoed every other
+request's headers), the probes from the laptop on the phone's 4G hotspot with Tailscale quit.
+
+- **Policy.** The tailnet policy already grants `funnel` to `autogroup:member` (Tailscale's default entry); MagicDNS
+  and HTTPS certificates are on. Nothing was changed.
+- **0.1 Speed: passed.** 6.7 Mbit/s sustained over the 200 MB file (one run, strong 4G signal); home broadband upload
+  21 Mbit/s (fast.com). Enough for 720p with room; the top 1080p rungs will not always fit, and the player's
+  automatic rung choice covers that. Funnel stays the way in.
+- **0.2 Headers.** The local server sees `127.0.0.1` as the client (tailscaled is the peer). Funnel adds, on every
+  request: `Tailscale-Funnel-Request: ?1`, `X-Forwarded-For: <the client's public address>`, `X-Forwarded-Host`,
+  `X-Forwarded-Proto: https` (and `Accept-Encoding: gzip`). A client-sent `X-Forwarded-For: 1.2.3.4` was **replaced**,
+  not kept or appended to: Funnel's `X-Forwarded-For` holds an address the client cannot forge. The `Host` is the
+  client's own: `-H 'Host: localhost'` arrived as `Host: localhost` and `X-Forwarded-Host: localhost`, so neither may
+  be trusted for anything.
+- **0.3** Funnel off and the test files removed afterwards.
+
+What that settles in the sections below: the tailnet site refuses any request carrying `Tailscale-Funnel-Request`;
+the recovery site stays (Funnel always adds headers it refuses); the client address is verified, so the backoff
+counts per name and address; and the public Caddy site sets `Host` and `X-Forwarded-Host` itself (U6).
+
 ## Where the request came from (fails closed)
 
 - The tailnet Caddy site (`{$CINEFILM_DOMAIN}` only, bound to the tailnet addresses) adds `X-CineFilm-Trusted:
@@ -60,9 +82,11 @@ The planner writes the results into this file before U1a-0 starts.
   to the app) then publishes only what a viewer may reach. To keep that true for the rest of the app: `/actuator/info`
   (full commit, `management.info.git.mode=full`) is refused on public requests (`post-deploy-smoke.sh` sends the
   header); `/actuator/health` stays open (the container's health check calls it without the header, and it shows no
-  details). The tailnet site matches only the custom domain (a `caddy-config` test), so Funnel, which arrives with the
-  `….ts.net` name, never gets the secret; if step 0.2 finds a Funnel marker header, the tailnet site also refuses
-  requests that carry it.
+  details). The tailnet site matches only the custom domain, but that alone does not keep Funnel out: step 0.2 showed
+  Funnel passes the client's own `Host` through, so a Funnel client can send the custom domain. What keeps a
+  misdirected Funnel from getting the secret is that the tailnet site refuses (403) any request carrying
+  `Tailscale-Funnel-Request`, the marker step 0.2 found on every Funnel request; a `caddy-config` test sends
+  `Host: {$CINEFILM_DOMAIN}` with `Tailscale-Funnel-Request: ?1` and expects 403.
 - **The `tailscale serve` fallback on 8443 is retired in U1a-0**, the PR that makes the app fail closed (it reaches
   the app without Caddy, so from then on it is public to the app), and the owner runs `sudo tailscale serve
   --https=8443 off` once it is deployed. **In its place, a recovery way in that publishes nothing:** a third Caddy
@@ -71,8 +95,9 @@ The planner writes the results into this file before U1a-0 starts.
   `X-Forwarded-For`, `X-Forwarded-Proto`, `Forwarded` or `Tailscale-*` header (Funnel's proxy adds forwarding headers;
   a browser through `ssh -L` sends none), else 403, whatever step 0.2 finds, so an HTTP Funnel command that names its
   port by mistake publishes nothing trusted (a TCP-mode Funnel would pass the client's headers through untouched,
-  which is one more reason `operations.md` says never to serve or funnel it) (step 0.2 must show Funnel adds at least
-  one of those headers; if it adds none, the recovery site is dropped and the owner relies on ssh alone); a
+  which is one more reason `operations.md` says never to serve or funnel it) (step 0.2 showed Funnel adds
+  `X-Forwarded-For`, `X-Forwarded-Proto` and `Tailscale-Funnel-Request` to every request, and passes a client's own
+  `Host: localhost` through, so the header refusal, not the `Host` check, is what keeps Funnel out); a
   `caddy-config` test covers each case. It works when DNS fails or the Cloudflare token is revoked or expired, but not
   when Caddy itself is down (a malformed token or a failed tailnet bind stops the whole container): then the owner
   fixes it over ssh from the logs, as today, with no browser way in meanwhile (accepted). Nothing serves or funnels
@@ -130,7 +155,7 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   `ON DELETE CASCADE`). Journeys link only the
   owner's records.
 - **V46 (U5a) `sign_in_event`**: `user_id` (nullable for unknown names, `ON DELETE CASCADE`), time, outcome, client
-  address (unverified until step 0.2), user agent; kept 90 days. Deleting a viewer removes all their rows by cascade.
+  address (Funnel's `X-Forwarded-For`, which step 0.2 showed the client cannot forge), user agent; kept 90 days. Deleting a viewer removes all their rows by cascade.
 - `server_setting`, the library, subtitles, credits and everything in Admin stay shared, as they are.
 
 ## Behaviour
@@ -158,8 +183,15 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   minute) and is refused with 429 before any hashing while it waits; a correct password after the wait clears the
   count. Globally: the cap applies only to unknown names, and at most 4 bcrypt checks run at once (the rest get 429).
   Unknown names get the same answer and timing. A restart clears the counts. **Accepted risk:** someone who knows the
-  friend's name can hold it at the one-minute wait by trying once a minute, so the friend may wait up to a minute. If
-  step 0.2 shows a client address that cannot be forged, the count becomes per name and address.
+  friend's name can hold it at the one-minute wait by trying once a minute, so the friend may wait up to a minute.
+  Step 0.2 showed a client address that cannot be forged, so on public requests the backoff above is counted per
+  name and address (`request.getRemoteAddr()` as Tomcat's remote-IP handling resolves it behind the public site, never
+  a hand-parsed `X-Forwarded-For`). Because addresses are cheap to rotate, a second count per name across all
+  addresses stays: after 20 failures in an hour on one name, every try on that name waits as above whatever its
+  address. That ceiling is the only way the one-minute hold comes back, so the accepted risk above narrows to someone
+  willing to spend 20 failures an hour; it is not removed (a shared mobile address can also put a stranger on the
+  friend's own address). Both counts live in the same bounded map; the global cap on unknown names and the
+  4-at-once bcrypt limit are unchanged.
 - **What a viewer may call (deny by default).** An allowlist in `SecurityConfig`, built into the existing
   `RouteSecurityDriftTest` so every mapped endpoint must be owner-only or on it. It includes `GET` on the catalogue
   (films, people, collections, search, `search-index`, home, artwork, stills, subtitle files), `GET
@@ -213,7 +245,10 @@ client address).
 
 A second site in the same Caddy container, bound to `127.0.0.1` on a new port, plain HTTP (Funnel ends TLS):
 `trusted_proxies 127.0.0.1/32`; deletes any incoming `X-CineFilm-Trusted`; sets `X-Forwarded-Proto: https` so the
-cookie stays `Secure`; forwards everything except `/actuator*` (404), so the front end's own routes (`/films/12`,
+cookie stays `Secure`; sets `Host` and `X-Forwarded-Host` to the fixed `….ts.net` name (step 0.2: Funnel passes
+the client's own `Host` through), and the app never builds a link or makes a decision from either; keeps Funnel's
+`X-Forwarded-For` (Caddy appends `127.0.0.1`), with a `caddy-config` test that it reaches the app, since without it
+every public request would show `127.0.0.1` and the per-address backoff would collapse into one count; forwards everything except `/actuator*` (404), so the front end's own routes (`/films/12`,
 `/library` …, served by `SpaFallbackConfig`) still load; the same access-log filter as the tailnet site; the noindex
 and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --https=10000 http://127.0.0.1:<port>`.
 `operations.md` says never to point Funnel at anything else.
