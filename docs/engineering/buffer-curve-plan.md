@@ -440,6 +440,14 @@ projection of the next minute (decision 4) keeps the short figure. With no long 
 answers are unchanged. The engine uses the long figure in place of an unusable short one, whatever the bank state,
 never the dip's frozen last measure; with both unusable the last answer stands, in every bank state.
 
+## Amendment 4: trusting a good link inside a begun stretch (trust-the-link-plan.md)
+
+**Decision 4, amended.** When the engine trusts the link (a begun stretch 30 s old by the map, the fetches made in a
+stretch at 480p or above growing at 0.5 or more, a fetch within 10 s, no failed attempt in 30 s), `chooseCurve` leaves
+the begun members out before merging, for the ceiling's safety test only, and the ceiling stops at 480p. `needed`, the
+bank's rung, `frontNeed`, the curve and the re-bank's safety keep the full list. The whole rule is in
+`trust-the-link-plan.md`.
+
 ## Not in this plan
 
 - A link-speed timeline from the map (it holds bad and good, not rates).

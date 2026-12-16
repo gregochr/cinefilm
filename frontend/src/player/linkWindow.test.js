@@ -258,4 +258,67 @@ describe('the link window', () => {
       });
     });
   });
+
+  describe('the measure over the recent fetches at a rate or above (trust-the-link-plan.md)', () => {
+    // Wall time of each entry is 4: w 1 and d 3 per 4 s of film at 1000 kbit/s.
+    it('is null with nothing, and with a bad rate', () => {
+      const { link } = setup();
+      expect(link.measureRecent('r360', 1000, 1000, 30)).toBeNull();
+      link.add(entry());
+      expect(link.measureRecent('r360', 0, 1000, 30)).toBeNull();
+    });
+
+    it('reads entries whatever their inStretch tag: w 0.25 and d 0.75 per film second, with no minimum of wall time', () => {
+      const { link } = setup();
+      link.add(entry({ inStretch: true }));
+      link.add(entry());
+      expect(link.measureRecent('r360', 1000, 1000, 30)).toEqual({ w: 0.25, d: 0.75, rate: 1000 });
+    });
+
+    it('leaves out the entries fetched below the least rate, and scales the rest to the rung asked', () => {
+      const { link } = setup();
+      link.add(entry({ rung: 'r240', rate: 500, w: 0, d: 8 })); // below 1000: left out
+      link.add(entry({ rung: 'r720', rate: 2000, w: 1, d: 6 }));
+      // d 6 at 2000 kbit/s is 3 at 1000; 4 s of film.
+      expect(link.measureRecent('r480', 1000, 1000, 30)).toEqual({ w: 0.25, d: 0.75, rate: 1000 });
+    });
+
+    it('keeps an entry added exactly windowS ago and drops one 1 ms older', () => {
+      const { clock, link } = setup();
+      link.add(entry({ w: 0, d: 8 })); // d 2 per film second
+      clock.ms += 20_000;
+      link.add(entry({ w: 0, d: 4 })); // d 1
+      clock.ms += 10_000; // the first is 30 s old, the second 10
+      expect(link.measureRecent('r360', 1000, 1000, 30).d).toBe(1.5);
+      clock.ms += 1;
+      expect(link.measureRecent('r360', 1000, 1000, 30).d).toBe(1);
+    });
+
+    it('measures each rung of the last windowS seconds at its own rung, whatever the tag', () => {
+      const { clock, link } = setup();
+      link.add(entry({ rung: 'r240', rate: 500, w: 0, d: 4 })); // too old below
+      clock.ms += 31_000;
+      link.add(entry({ rung: 'r360', rate: 1000, w: 1, d: 3, inStretch: true }));
+      link.add(entry({ rung: 'r480', rate: 2000, w: 0, d: 2 }));
+      link.add(entry({ rung: 'r360', rate: 1000, w: 1, d: 1 }));
+      expect(link.measureByRung(30)).toEqual([
+        { rung: 'r360', rate: 1000, w: 0.25, d: 0.5 },
+        { rung: 'r480', rate: 2000, w: 0, d: 0.5 },
+      ]);
+    });
+
+    it('measures no rung when nothing is in the window', () => {
+      const { link } = setup();
+      expect(link.measureByRung(30)).toEqual([]);
+    });
+
+    it('says when the newest entry was added', () => {
+      const { clock, link } = setup();
+      expect(link.lastAt()).toBeNull();
+      link.add(entry());
+      clock.ms += 5_000;
+      link.add(entry());
+      expect(link.lastAt()).toBe(1_005_000);
+    });
+  });
 });

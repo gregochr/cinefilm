@@ -198,7 +198,9 @@ export function rungSafe({
  * answer), else `{ ceiling, needed, frontNeed, curve }`: `ceiling` the highest rung safe against R, the lowest
  * rung's curve (`null` for no cap); `needed` whether the bank is needed: R_b rises above b's depth within L + H, or
  * b is unsafe against R_b (b the highest banked rung with growth >= G_BANK_MIN, else the lowest banked);
- * `frontNeed` R_b at the next stretch's start; `curve` R, always.
+ * `frontNeed` R_b at the next stretch's start; `curve` R, always. `trustBegun` (trust-the-link-plan.md, decision 2; default
+ * false): the ceiling's safety test leaves out the members that have begun (`start <= 0`) and no rung above the banked
+ * ones is chosen; `needed`, `frontNeed` and `curve` are as without it.
  */
 export function chooseCurve({
   stretches,
@@ -209,6 +211,7 @@ export function chooseCurve({
   bankOn,
   leadS,
   lastCeiling = null,
+  trustBegun = false,
 }) {
   if (!link) return null;
   if (!stretches || stretches.length === 0) {
@@ -216,8 +219,8 @@ export function chooseCurve({
   }
   const { merged, curveOf } = model(stretches, longLink ?? link);
   const lowest = curveOf(rungs[0]);
-  const safeOn = (req, rung, limit, margin = 0) =>
-    projectionSafe({ req, merged, filmAhead, link, rung, limit, margin });
+  const safeOn = (req, rung, limit, margin = 0, over = merged) =>
+    projectionSafe({ req, merged: over, filmAhead, link, rung, limit, margin });
   const banked = rungs.filter((r) => r.bankS !== null);
   const b = banked.findLast((r) => growth(link, r) >= G_BANK_MIN) ?? banked[0] ?? rungs[0];
   const bCurve = curveOf(b);
@@ -226,15 +229,27 @@ export function chooseCurve({
     maxRequired(bCurve.req, leadS + H_S) > b.depthS ||
     (merged[0].start <= leadS + H_S && !safeOn(bCurve.req, b, b.bankS));
   const bankCounts = bankOn || leadS <= H_S;
+  // trust-the-link-plan.md, decision 2: while the link is trusted the begun members are left out BEFORE merging, for
+  // the ceiling's safety test only, and the ceiling stops at the banked rungs (480p). `needed`, b, `frontNeed` and the
+  // curve returned above keep the full list.
+  const trusted = trustBegun
+    ? model(
+        stretches.filter((s) => s.start > 0),
+        longLink ?? link,
+      )
+    : null;
+  const ceilingReq = trusted ? trusted.curveOf(rungs[0]).req : lowest.req;
+  const ceilingMerged = trusted ? trusted.merged : merged;
   const lastIndex = rungs.findIndex((r) => r.id === lastCeiling);
   const index = rungs.findLastIndex(
     (rung, i) =>
-      (rung.bankS !== null || !needed) &&
+      (rung.bankS !== null || !(needed || trustBegun)) &&
       safeOn(
-        lowest.req,
+        ceilingReq,
         rung,
         limitOf(rung, bankCounts),
         lastIndex >= 0 && i > lastIndex ? MARGIN_S : 0,
+        ceilingMerged,
       ),
   );
   const chosen = rungs[index]; // -1 when none is safe: undefined

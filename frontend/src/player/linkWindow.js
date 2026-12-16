@@ -76,14 +76,44 @@ export function createLinkWindow({ now = () => Date.now() } = {}) {
     measureLong(rung, rate) {
       return measureOver(gap, rung, rate, LONG_WINDOW_S, LONG_STALE_S);
     },
+
+    /**
+     * `{ w, d, rate }` per film second, scaled to `rung` at `rate` kbit/s, over only the entries fetched at `minRate`
+     * kbit/s or above that were added in the last `windowS` seconds, whatever their `inStretch` tag (trust-the-link-plan.md,
+     * decision 1: the tag is set only once the look-ahead list has arrived); null when none is left. No minimum of
+     * measured time and no fallback: what a trusting caller reads.
+     */
+    measureRecent(rung, rate, minRate, windowS) {
+      if (!positive(rate)) return null;
+      const since = now() - windowS * 1000;
+      return totals(
+        entries.filter((e) => e.rate >= minRate && e.at >= since),
+        rung,
+        rate,
+      );
+    },
+
+    /**
+     * `[{ rung, rate, w, d }]`, one per rung fetched in the last `windowS` seconds (any rung, whatever the stretch tag),
+     * each measured at its own rung: `w` and `d` per film second of that rung's entries, `rate` its kbit/s. Empty when
+     * none (trust-the-link-plan.md, decision 5).
+     */
+    measureByRung(windowS) {
+      const since = now() - windowS * 1000;
+      const rungs = new Map();
+      for (const e of entries)
+        if (e.at >= since) rungs.set(e.rung, [...(rungs.get(e.rung) ?? []), e]);
+      return [...rungs].map(([rung, held]) => ({ rung, ...totals(held, rung, held[0].rate) }));
+    },
+
+    /** The clock time (ms) the newest entry was added, or null when there is none. */
+    lastAt() {
+      return entries.at(-1)?.at ?? null;
+    },
   };
 
-  function measureOver(list, rung, rate, windowS, staleS) {
-    if (!positive(rate) || list.length === 0) return null;
-    // Stale when nothing at all, of either kind, has been fetched for `staleS`: a long stretch keeps the gap figure.
-    if ((now() - entries.at(-1).at) / 1000 >= staleS) return null;
-    const { held, wall } = newest(list, windowS);
-    if (wall < MIN_MEASURED_S) return null;
+  function totals(held, rung, rate) {
+    if (held.length === 0) return null;
     let film = 0;
     let w = 0;
     let d = 0;
@@ -92,6 +122,15 @@ export function createLinkWindow({ now = () => Date.now() } = {}) {
       w += e.w;
       d += e.rung === rung ? e.d : (e.d * rate) / e.rate;
     }
-    return { w: w / film, d: d / film, rate, measuredWallS: wall };
+    return { w: w / film, d: d / film, rate };
+  }
+
+  function measureOver(list, rung, rate, windowS, staleS) {
+    if (!positive(rate) || list.length === 0) return null;
+    // Stale when nothing at all, of either kind, has been fetched for `staleS`: a long stretch keeps the gap figure.
+    if ((now() - entries.at(-1).at) / 1000 >= staleS) return null;
+    const { held, wall } = newest(list, windowS);
+    if (wall < MIN_MEASURED_S) return null;
+    return { ...totals(held, rung, rate), measuredWallS: wall };
   }
 }
