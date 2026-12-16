@@ -10,6 +10,10 @@ const MAX_TEXT = 100_000;
 const TIME_LOW = 1_577_836_800;
 const TIME_HIGH = 4_102_444_800;
 
+// The seven keys of the position answer: a fix needs each to hold a value in range; the feed's answer to a train
+// with no fix has each present, written "-1".
+const ANSWER_KEYS = ['latitude', 'longitude', 'cmg', 'speed', 'age', 'time', 'mode'];
+
 const WRAPPED = /^[\w$.]*\s*\(([\s\S]*)\)\s*;?$/;
 const WHOLE = /^-?\d{1,15}$/;
 const DECIMAL = /^-?\d{1,15}(\.\d{1,15})?$/;
@@ -50,6 +54,12 @@ export function parseAnswer(text) {
   } catch {
     return null;
   }
+}
+
+/** True when the text is the feed's own position answer, whatever its values (a no-fix answer included). */
+export function isFeedAnswer(text) {
+  const data = parseAnswer(text);
+  return data !== null && ANSWER_KEYS.every((key) => Object.hasOwn(data, key));
 }
 
 /** A number written as text (or a finite number) inside [lo, hi]; undefined when it is anything else. */

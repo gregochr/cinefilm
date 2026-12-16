@@ -79,7 +79,9 @@ at 240p's (`outside-bank-plan.md`).
 1. **The detector is the train's feed.** Asked once when playback starts and on a network change, only away from
    home; every 30 s only after an answer. Before the first fix, a failed ask is retried every 30 s for 10 minutes
    from the first ask after playback starts or the network changes, then stops until the next trigger (owner, 2026-11-30). No answer:
-   nothing changes. No mode, no profile, no browser prompt.
+   nothing changes. No mode, no profile, no browser prompt. Amended 2026-12-16: a feed that answers without a GPS fix
+   (all seven keys present, each "-1") means a train, so the asking goes on every 30 s past the 10 minutes until the
+   next trigger (`no-fix-plan.md`, decision 3).
 2. **The map is learned from the imported journeys, on the server,** and carries only what matching needs: per
    track, points (latitude, longitude, course, seconds from the track's start) and its stretches (from and to, as
    seconds along the track, and the need). No journey ids, dates, times or train ids. No real place in the

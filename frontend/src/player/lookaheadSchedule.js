@@ -12,14 +12,17 @@
 // (`begin` or a `trigger`, even one with no engine yet; owner, 2026-11-30): on a train
 // `online` and `offline` may never fire, so one timeout must not end it for good; a retry is made only while the
 // next ask would still fall inside the 10 minutes (an ask at exactly 10:00 is the last), so away from a train
-// (a hotel) it stops, until the next trigger. An attach after a rebuild asks once and does not restart the window. One ask at a time: a trigger while one is in flight
+// (a hotel) it stops, until the next trigger. A feed that answers but has no GPS fix (its answer has all seven keys
+// of the position answer, each "-1") means a train: after one, the 30 s asking goes on past the window, until the
+// next `begin` or `trigger` (no-fix plan, decision 3). The note is read only by that retry condition: no fix, no
+// map load, no input. An attach after a rebuild asks once and does not restart the window. One ask at a time: a trigger while one is in flight
 // aborts it (its answer is from the old network) and asks again only once it has settled. The map is loaded
 // once, lazily, when a fix first parses; a failed load is tried again only on a trigger or an attach.
 //
 // Nothing about the position is logged, stored or sent: it lives in the closures below, in memory.
 import { createLookaheadInput } from './lookaheadInput.js';
 import { matchFix } from './trackMatch.js';
-import { parseFix } from './trainFeed.js';
+import { isFeedAnswer, parseFix } from './trainFeed.js';
 
 /** After an answer, the next ask follows this many ms later. */
 export const ASK_EVERY_MS = 30_000;
@@ -71,6 +74,7 @@ export function createLookaheadSchedule({
   let controller = null; // the ask in flight, null when none
   let askAgain = false; // a trigger came while an ask was in flight: ask again once it has settled
   let hasFix = false; // a fix has parsed in this playback: the 30 s cycle then goes on whatever an answer is
+  let feedAnswered = false; // the feed answered without a fix since `begin` or the last `trigger`: only the retry reads it
   let windowStartMs = 0; // when the retry window before the first fix opened: at the first ask after `begin` or a `trigger`
   let windowPending = false; // `begin` or a `trigger` came and no ask has opened the window since
   let cycleTimer = null;
@@ -122,9 +126,11 @@ export function createLookaheadSchedule({
   const onAnswer = (text) => {
     const fix = typeof text === 'string' ? parseFix(text) : null;
     if (fix === null) {
-      // After a fix the cycle goes on, the input as it was. Before one it retries only while the next ask still falls
-      // inside the window (<=: an ask exactly at the 10 minutes is made, the one after it is not).
-      if (hasFix || now() - windowStartMs + ASK_EVERY_MS <= FIRST_FIX_WINDOW_MS) {
+      if (isFeedAnswer(text)) feedAnswered = true; // a non-string is no answer
+      // After a fix, or an answer from the feed without one, the cycle goes on, the input as it was. Otherwise it
+      // retries only while the next ask still falls inside the window (<=: an ask exactly at the 10 minutes is made,
+      // the one after it is not).
+      if (hasFix || feedAnswered || now() - windowStartMs + ASK_EVERY_MS <= FIRST_FIX_WINDOW_MS) {
         cycleTimer = timers.setTimeout(askNow, ASK_EVERY_MS);
       }
       return;
@@ -188,6 +194,7 @@ export function createLookaheadSchedule({
       last = null;
       lastFix = null;
       hasFix = false;
+      feedAnswered = false;
       mapTried = false;
       windowPending = true;
       if (engine !== null) askNow();
@@ -196,6 +203,7 @@ export function createLookaheadSchedule({
     /** The network changed: asks again, now (an ask in flight is from the old network: it is dropped). */
     trigger() {
       if (!running) return;
+      feedAnswered = false;
       windowPending = true; // with no engine yet, the window opens at the ask the attach makes
       if (engine === null) return;
       mapTried = false;
