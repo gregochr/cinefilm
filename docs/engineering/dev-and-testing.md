@@ -474,7 +474,9 @@ that failed leaves its stderr in `~/line-check/out/log/ID.json.err`. K-check (b)
 `results.jsonl` aside before running again**, or finished ids keep results made by the old code.
 
 **Do not release or redeploy during the run.** If the container is recreated anyway, start `run.sh` again: it stages
-the scripts and the model into `/tmp/line-check/` every time (the model only when its size differs).
+the scripts and the model into `/app/cache/line-check/` every time (the model only when its size differs). That folder is on the host's cache
+volume (the app user can write it, as with the floor-speed kit's) and the kit leaves it after a run, about 480 MB:
+remove it when the proof is over with `docker exec cinefilm rm -rf /app/cache/line-check`.
 
 **Paste back:** after `kcheck`, its output (the two PASS or FAIL lines and the ten stretches); after `213 136`, the
 `summary` and the wall seconds; at the end, `~/line-check/out/results.jsonl` (the per-line detail is in it; it holds

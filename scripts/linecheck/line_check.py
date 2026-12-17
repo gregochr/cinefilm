@@ -284,7 +284,7 @@ def kcheck_stretches(kit, stretches):
 
 
 MEDIA_ROOT = "/media/"
-WORK_ROOT = "/tmp/line-check/"
+WORK_ROOT = "/app/cache/line-check/"
 
 
 def under(path, root):

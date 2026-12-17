@@ -143,9 +143,9 @@ class Paths(unittest.TestCase):
 
     def test_main_refuses_paths_outside_before_touching_anything(self):
         base = ["--model-dir", "/nonexistent"]
-        self.assertEqual(lc.main(["--media", "/etc/passwd", "--srt", "/tmp/line-check/a.srt"] + base), 2)
+        self.assertEqual(lc.main(["--media", "/etc/passwd", "--srt", "/app/cache/line-check/a.srt"] + base), 2)
         self.assertEqual(lc.main(["--media", "/media/a.mkv", "--srt", "/etc/passwd"] + base), 2)
-        self.assertEqual(lc.main(["--media", "/media/a.mkv", "--kcheck-stretches", "/tmp/line-check/../x"] + base), 2)
+        self.assertEqual(lc.main(["--media", "/media/a.mkv", "--kcheck-stretches", "/app/cache/line-check/../x"] + base), 2)
 
 
 class TimeLine(unittest.TestCase):

@@ -124,7 +124,7 @@ speed doesn't change whether the measure is right.
 
 **The kit** follows the floor-speed kit (`dev-and-testing.md`): owner-run on the server, read-only, outside the
 repository (`~/line-check/`), in the `cinefilm` container's existing speech-map venv (CPython 3.12, faster-whisper
-1.2.1 already installed; `docker exec` runs as the app user, and `/tmp` is writable).
+1.2.1 already installed; `docker exec` runs as the app user, and `/app/cache` is writable).
 
 - **K0, one small PR (aim the brief at 400 lines):**
   - `scripts/linecheck/line_check.py`: the measure above as a function of one media file and one SRT text, writing one
@@ -132,7 +132,7 @@ repository (`~/line-check/`), in the `cinefilm` container's existing speech-map 
     transcript, the words matched).
   - `scripts/linecheck/run.sh`: exports each download's served cues (offset applied), its media path resolved to the
     container's library path, and its id with a read-only `\copy`; fetches the pinned `small` model into
-    `~/line-check/models/` with its SHA-256 checked; copies the model and script into the container's `/tmp`; runs at
+    `~/line-check/models/` with its SHA-256 checked; copies the model and script into the container's `/app/cache/line-check/`; runs at
     `nice -n 19`; refuses to start while an ffmpeg runs in the container (`docker top cinefilm`), and between files
     waits while one does; marks a file `tainted` if one appeared during it. The app's own speech-map and drift jobs keep
     running (they pause for playback themselves); the contention is accepted.
