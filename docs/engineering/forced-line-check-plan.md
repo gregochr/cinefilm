@@ -48,7 +48,8 @@ shifted by the row's `offset_ms`, as the server applies it when serving.
    SHA-256 checked, as `tiny` is in the image today. One encoder pass per clip, reused for language detection and
    generation (the pattern of `speech_map.py`'s `Language.analyse`).
 4. **Language.** Detected on the cue's own clip, widened only over neighbouring cues of the same file (each starting
-   within 1 s of the last), up to 3 s in all; never into audio that no cue of the file covers, which in a right file is
+   within 1 s of the last), up to 3 s in all, as the cues' own clips joined end to end (the cap is on the summed length
+   of the clips); never into audio that no cue of the file covers, which in a right file is
    usually English dialogue (the failure that sank the map rule). Whisper leans towards English on very short clips;
    the 0.8 floor in step 7 is the guard.
 5. **Transcript.** Generated on the cue's own clip (no padding), in the detected language, never with English forced,

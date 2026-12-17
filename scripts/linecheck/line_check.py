@@ -60,13 +60,14 @@ LABEL = re.compile(r"^\s*[A-Z][A-Z0-9'.\-]*(?:\s+[A-Z][A-Z0-9'.\-]*)?\s*:\s*")
 
 def normalise(text):
     """The cue's words, in order: 'The measure' step 6."""
+    text = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", re.sub(r"<[^>]*>", "", text))
     lines = []
-    for line in re.sub(r"<[^>]*>", "", text).split("\n"):
-        line = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", line)
+    for line in text.split("\n"):
+        line = re.sub(r"^[\s\-\u2010-\u2015]+", "", line)
         line = LABEL.sub("", line)
-        lines.append(re.sub(r"^[\s\-‐-―]+", "", line))
-    t = " ".join(lines).lower().replace("’", "'").replace("‘", "'")
-    t = t.replace("♪", " ").replace("♫", " ")
+        lines.append(re.sub(r"^[\s\-\u2010-\u2015]+", "", line))
+    t = " ".join(lines).lower().replace("\u2019", "'").replace("\u2018", "'")
+    t = t.replace("\u266a", " ").replace("\u266b", " ")
     t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)
     t = re.sub(r"\d+", lambda m: " " + number_words(int(m.group())) + " ", t)
     t = re.sub(r"[^a-z0-9' ]", " ", t)
@@ -97,24 +98,26 @@ def heard_as_english(lang, p, words, transcript_words):
 
 
 def language_window(cues, i):
-    """(start_ms, end_ms) of the audio the language is detected on: cue i, widened only over the file's neighbouring
-    cues, each starting within 1 s of the window's edge, up to 3 s in all."""
-    lo, hi = cues[i]["start_ms"], cues[i]["end_ms"]
+    """(first, last) cue indexes joined for the language: cue i, widened only over the file's neighbouring cues. A
+    neighbour joins when it starts no more than 1 s after the last joined cue's end (forward), or ends no more than
+    1 s before the first joined cue's start (back), and the summed length of the joined clips stays within 3 s. The
+    audio is those cues' own clips end to end, so no audio between cues is ever included."""
     a = b = i
+    total = cues[i]["end_ms"] - cues[i]["start_ms"]
     grew = True
     while grew:
         grew = False
-        if b + 1 < len(cues) and cues[b + 1]["start_ms"] - hi <= WINDOW_GAP_MS \
-                and max(hi, cues[b + 1]["end_ms"]) - lo <= WINDOW_MAX_MS:
-            b += 1
-            hi = max(hi, cues[b]["end_ms"])
-            grew = True
-        if a > 0 and lo - cues[a - 1]["end_ms"] <= WINDOW_GAP_MS \
-                and hi - min(lo, cues[a - 1]["start_ms"]) <= WINDOW_MAX_MS:
-            a -= 1
-            lo = min(lo, cues[a]["start_ms"])
-            grew = True
-    return lo, hi
+        if b + 1 < len(cues):
+            n = cues[b + 1]
+            d = n["end_ms"] - n["start_ms"]
+            if n["start_ms"] - cues[b]["end_ms"] <= WINDOW_GAP_MS and total + d <= WINDOW_MAX_MS:
+                b, total, grew = b + 1, total + d, True
+        if a > 0:
+            p = cues[a - 1]
+            d = p["end_ms"] - p["start_ms"]
+            if cues[a]["start_ms"] - p["end_ms"] <= WINDOW_GAP_MS and total + d <= WINDOW_MAX_MS:
+                a, total, grew = a - 1, total + d, True
+    return a, b
 
 
 def score_and_refusal(heard, eligible):
@@ -169,7 +172,7 @@ class Kit:
     def audio(self, start_ms, end_ms):
         """Mono 16 kHz float32 of [start, end): seeks to the window and decodes only it, never the whole film."""
         np, s = self.np, self.stream
-        self.c.seek(int(max(0, start_ms) / 1000 / float(s.time_base)), stream=s, backward=True, any_frame=False)
+        self.c.seek(int(max(0, start_ms) * 1000), backward=True, any_frame=False)  # AV_TIME_BASE us: the video cues index
         rs = self.av.AudioResampler(format="s16", layout="mono", rate=SR)
         buf, t0 = bytearray(), None
         for f in self.c.decode(s):
@@ -198,12 +201,17 @@ class Kit:
         r = self.model.model.generate(enc, [prompt], beam_size=5, max_length=448, suppress_blank=True)
         return tok.decode([t for t in r[0].sequences_ids[0] if t < self.eot]).strip()
 
-    def clip(self, start_ms, end_ms, wstart, wend):
-        """(lang, p, transcript) of a cue: language from its widened window, transcript from its own clip."""
-        enc = self.encode(self.audio(start_ms, end_ms))
-        wenc = enc if (wstart, wend) == (start_ms, end_ms) else self.encode(self.audio(wstart, wend))
-        lang, p = self.language(wenc)
-        return lang, p, self.transcribe(enc, lang)
+    def join(self, parts):
+        return self.np.concatenate(parts)
+
+
+def clip(kit, own, joined):
+    """(lang, p, transcript) of a cue: the language from the joined cues' clips, the transcript from its own clip.
+    own: (start_ms, end_ms); joined: [(start_ms, end_ms)] including the cue itself."""
+    enc = kit.encode(kit.audio(*own))
+    wenc = enc if joined == [own] else kit.encode(kit.join([kit.audio(s, e) for s, e in joined]))
+    lang, p = kit.language(wenc)
+    return lang, p, kit.transcribe(enc, lang)
 
 
 def check_file(kit, cues, file_id=None):
@@ -215,17 +223,24 @@ def check_file(kit, cues, file_id=None):
                "eligible": is_eligible(words, c["start_ms"], c["end_ms"]), "lang": None, "lang_p": None,
                "window_ms": None, "transcript": None, "matched": [], "heard": False}
         if row["eligible"]:
-            w0, w1 = language_window(cues, i)
-            lang, p, tr = kit.clip(c["start_ms"], c["end_ms"], w0, w1)
-            hit, heard = heard_as_english(lang, p, words, normalise(tr))
-            row.update(lang=lang, lang_p=p, window_ms=[w0, w1], transcript=tr, matched=hit, heard=heard)
-            print("%d/%d %s %.2f heard=%s" % (i + 1, len(cues), lang, p, heard), file=sys.stderr)
+            try:
+                a, b = language_window(cues, i)
+                joined = [(x["start_ms"], x["end_ms"]) for x in cues[a:b + 1]]
+                lang, p, tr = clip(kit, (c["start_ms"], c["end_ms"]), joined)
+                hit, heard = heard_as_english(lang, p, words, normalise(tr))
+                row.update(lang=lang, lang_p=p, window_ms=[list(j) for j in joined], transcript=tr, matched=hit,
+                           heard=heard)
+                print("%d/%d %s %.2f heard=%s" % (i + 1, len(cues), lang, p, heard), file=sys.stderr)
+            except Exception as e:
+                row.update(eligible=False, error=str(e) or repr(e))
+                print("%d/%d error: %r" % (i + 1, len(cues), e), file=sys.stderr)
         out.append(row)
     eligible = sum(r["eligible"] for r in out)
     heard = sum(r["heard"] for r in out)
     score, refused = score_and_refusal(heard, eligible)
     return {"id": file_id, "eligible": eligible, "heard": heard, "score": score, "refused": refused,
-            "cpu_seconds": time.process_time() - t_cpu, "wall_seconds": time.time() - t_wall, "lines": out}
+            "errors": sum("error" in r for r in out), "cpu_seconds": time.process_time() - t_cpu,
+            "wall_seconds": time.time() - t_wall, "lines": out}
 
 
 def kcheck_stretches(kit, stretches):

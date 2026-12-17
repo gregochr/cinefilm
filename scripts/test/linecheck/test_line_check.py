@@ -18,9 +18,14 @@ class Normalise(unittest.TestCase):
         self.assertEqual(lc.normalise("- Hello\n- Who is it?"), ["hello", "who", "is", "it"])
         self.assertEqual(lc.normalise("—Wait for me"), ["wait", "for", "me"])
 
+    def test_bracket_spanning_two_lines(self):
+        self.assertEqual(lc.normalise("Hello [door\nslams] there friend"), ["hello", "there", "friend"])
+
     def test_speaker_label(self):
         self.assertEqual(lc.normalise("GUS-GUS: Hello, friends"), ["hello", "friends"])
         self.assertEqual(lc.normalise("MR SMITH: Sit down"), ["sit", "down"])
+        self.assertEqual(lc.normalise("- GUS-GUS: Hello there"), ["hello", "there"])
+        self.assertEqual(lc.normalise("-GUS-GUS: - Hello there"), ["hello", "there"])
         self.assertEqual(lc.normalise("Note: not a label"), ["note", "not", "a", "label"])
 
     def test_apostrophes_inside_words_only(self):
@@ -37,11 +42,21 @@ class Normalise(unittest.TestCase):
         self.assertEqual(lc.number_words(40), "forty")
 
 
+FROZEN = [
+    "a", "about", "after", "all", "also", "an", "and", "any", "as", "at", "back", "be", "because", "but", "by",
+    "can", "come", "could", "day", "do", "even", "first", "for", "from", "get", "give", "go", "good", "have", "he",
+    "her", "him", "his", "how", "i", "if", "in", "into", "it", "its", "just", "know", "like", "look", "make", "me",
+    "most", "my", "new", "no", "not", "now", "of", "on", "one", "only", "or", "other", "our", "out", "over",
+    "people", "say", "see", "she", "so", "some", "take", "than", "that", "the", "their", "them", "then", "there",
+    "these", "they", "think", "this", "time", "to", "two", "up", "us", "use", "want", "way", "we", "well", "what",
+    "when", "which", "who", "will", "with", "work", "would", "year", "you", "your",
+]
+
+
 class StopWords(unittest.TestCase):
     def test_frozen_list_of_100(self):
-        self.assertEqual(len(lc.STOP_WORDS), 100)
-        self.assertIn("the", lc.STOP_WORDS)
-        self.assertNotIn("rubbish", lc.STOP_WORDS)
+        self.assertEqual(sorted(lc.STOP_WORDS), FROZEN)
+        self.assertEqual(len(FROZEN), 100)
 
 
 class Match(unittest.TestCase):
@@ -76,18 +91,24 @@ class Eligibility(unittest.TestCase):
 
 
 class Window(unittest.TestCase):
-    def test_widens_over_close_neighbours_up_to_3s(self):
+    def test_joins_close_neighbours_up_to_3s_of_clips(self):
         cues = [cue(0, 1000), cue(1500, 2500), cue(2900, 3600), cue(3700, 5000)]
-        self.assertEqual(lc.language_window(cues, 1), (1500, 3600))  # forward first; back to 0 would make 3.6 s
-        self.assertEqual(lc.language_window(cues, 0), (0, 2500))  # cue 2 would make 3.6 s
+        self.assertEqual(lc.language_window(cues, 1), (0, 2))  # 1.0 + 1.0 + 0.7 s; the 1.3 s one would make 4 s
+        self.assertEqual(lc.language_window(cues, 0), (0, 2))
+
+    def test_sum_of_clips_not_span(self):
+        # span 0..3300 is over 3 s, but the clips sum to 2.6 s: all three join
+        cues = [cue(0, 1000), cue(1900, 2600), cue(2700, 3300)]
+        self.assertEqual(lc.language_window(cues, 1), (0, 2))
 
     def test_never_across_a_gap_over_1s(self):
         cues = [cue(0, 1000), cue(2100, 3000)]
-        self.assertEqual(lc.language_window(cues, 0), (0, 1000))
-        self.assertEqual(lc.language_window(cues, 1), (2100, 3000))
+        self.assertEqual(lc.language_window(cues, 0), (0, 0))
+        self.assertEqual(lc.language_window(cues, 1), (1, 1))
+        self.assertEqual(lc.language_window([cue(0, 1000), cue(2000, 3000)], 0), (0, 1))  # exactly 1 s joins
 
     def test_long_cue_stays_as_it_is(self):
-        self.assertEqual(lc.language_window([cue(0, 5000), cue(5200, 6000)], 0), (0, 5000))
+        self.assertEqual(lc.language_window([cue(0, 5000), cue(5200, 6000)], 0), (0, 0))
 
 
 class Score(unittest.TestCase):
@@ -132,6 +153,72 @@ class Marigold(unittest.TestCase):
         self.assertEqual(len(flags), 16)
         self.assertEqual(sum(flags), 13)
         self.assertEqual([i for i, f in enumerate(flags) if not f], [1, 2, 4])
+
+
+class StubKit:
+    """Records every call; languages and transcripts come from tables keyed by the audio's (start, end)."""
+
+    def __init__(self, langs, transcripts, bad=()):
+        self.calls, self.langs, self.transcripts, self.bad = [], langs, transcripts, bad
+
+    def audio(self, s, e):
+        self.calls.append(("audio", s, e))
+        if (s, e) in self.bad:
+            raise RuntimeError("seek failed")
+        return [(s, e)]
+
+    def join(self, parts):
+        self.calls.append(("join", sum(parts, [])))
+        return sum(parts, [])
+
+    def encode(self, a):
+        self.calls.append(("encode", a))
+        return ("enc", tuple(a))
+
+    def language(self, enc):
+        self.calls.append(("language", enc))
+        return self.langs[enc[1][0]] if len(enc[1]) == 1 else self.langs["joined"]
+
+    def transcribe(self, enc, lang):
+        self.calls.append(("transcribe", enc, lang))
+        return self.transcripts[enc[1][0]]
+
+
+class CheckFile(unittest.TestCase):
+    CUES = [cue(0, 1500, "Hello there my friend"), cue(1800, 2400, "No"), cue(10000, 12000, "Nothing to see here")]
+
+    def test_window_encoding_for_language_own_clip_for_transcript(self):
+        kit = StubKit({"joined": ("en", 0.95), (10000, 12000): ("en", 0.9)},
+                      {(0, 1500): "hello there my friend", (10000, 12000): "nothing to see here"})
+        r = lc.check_file(kit, self.CUES, "7")
+        first = [x for x in kit.calls if x[0] != "audio"][:4]
+        self.assertEqual(first[0], ("encode", [(0, 1500)]))
+        self.assertEqual(first[1][0], "join")  # cue 0 joins cue 1 (300 ms gap, 2.1 s of clips)
+        self.assertEqual(first[1][1], [(0, 1500), (1800, 2400)])
+        self.assertEqual(first[3], ("language", ("enc", ((0, 1500), (1800, 2400)))))
+        tr = [x for x in kit.calls if x[0] == "transcribe"][0]
+        self.assertEqual(tr, ("transcribe", ("enc", ((0, 1500),)), "en"))
+        self.assertEqual((r["id"], r["eligible"], r["heard"], r["errors"]), ("7", 2, 2, 0))
+        self.assertEqual(r["lines"][0]["window_ms"], [[0, 1500], [1800, 2400]])
+        self.assertEqual(r["lines"][2]["window_ms"], [[10000, 12000]])
+        self.assertTrue(r["lines"][0]["heard"])
+
+    def test_ineligible_lines_are_not_scored_or_decoded(self):
+        kit = StubKit({"joined": ("en", 0.95), (10000, 12000): ("en", 0.9)},
+                      {(0, 1500): "hello there my friend", (10000, 12000): "nothing to see here"})
+        r = lc.check_file(kit, self.CUES)
+        self.assertFalse(r["lines"][1]["eligible"])
+        self.assertIsNone(r["lines"][1]["lang"])
+        self.assertEqual([x for x in kit.calls if x[0] == "encode" and x[1] == [(1800, 2400)]], [])
+
+    def test_a_bad_clip_is_recorded_and_the_file_carries_on(self):
+        kit = StubKit({"joined": ("en", 0.95), (10000, 12000): ("hi", 0.9)},
+                      {(0, 1500): "x", (10000, 12000): "y"}, bad=((0, 1500),))
+        r = lc.check_file(kit, self.CUES)
+        bad = r["lines"][0]
+        self.assertEqual((bad["eligible"], bad["heard"], bad["lang"], bad["error"]), (False, False, None, "seek failed"))
+        self.assertEqual((r["eligible"], r["heard"], r["errors"]), (1, 0, 1))
+        self.assertEqual(r["lines"][2]["lang"], "hi")
 
 
 if __name__ == "__main__":

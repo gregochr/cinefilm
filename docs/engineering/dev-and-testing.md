@@ -437,26 +437,46 @@ Nothing may encode while it runs: `run.sh` refuses to start while `docker top ci
 files while one runs, and marks a file `"tainted": true` if one appeared during it. The app's own speech-map and drift
 jobs keep running; the contention is accepted.
 
-From a checkout of `main` on the server (`git pull` first), in `tmux`:
+The server has no checkout. From the Mac, in the repository on the merged `main`, copy the two scripts beside
+where the kit keeps its files (`run.sh` finds `line_check.py` beside itself, and the container already holds
+`/app/speechmap/speech_map.py`, whose `choose_stream` the checker imports; `run.sh` stops if either is missing):
 
 ```bash
-bash scripts/linecheck/run.sh kcheck        # K-check (a) and (b): both must say PASS before anything else
-bash scripts/linecheck/run.sh 213 136       # G0: Peter Pan and Robin Hood, timed one at a time
-bash scripts/linecheck/run.sh 144 160 187 210 202 80 94 83 155 220 141 123 203 183 169 216 42 140 177   # the labelled list
-bash scripts/linecheck/run.sh all           # every present forced download of a single-file edition
-bash scripts/linecheck/run.sh summary       # id, eligible, heard, score, refused, tainted, wall seconds
+ssh <server> mkdir -p line-check && scp scripts/linecheck/run.sh scripts/linecheck/line_check.py <server>:line-check/
+```
+
+Then on the server, in `tmux`:
+
+```bash
+bash ~/line-check/run.sh kcheck             # K-check (a) and (b): both must say PASS before anything else
+bash ~/line-check/run.sh 213 136            # G0: Peter Pan and Robin Hood, timed one at a time
+```
+
+**After G0, stop here and send the summary.** If either scores under 0.4, run nothing more. Otherwise:
+
+```bash
+bash ~/line-check/run.sh 144 160 187 210 202 80 94 83 155 220 141 123 203 183 169 216 42 140 177   # the labelled list
+bash ~/line-check/run.sh all                # every present forced download of a single-file edition
+bash ~/line-check/run.sh summary            # id, eligible, heard, score, refused, errors, tainted, wall seconds
 ```
 
 A path is the library root's `/media` plus the file's stored path. Ids are subtitle sidecar ids. `run.sh ID...` runs
-only those ids; an id that is not a present single-file forced download is skipped with a line saying so.
+only those ids; an id that is not a present single-file forced download is skipped with a line saying so. A clip that
+cannot be decoded or heard is recorded on its line as an `error` and counted in `errors`; it is left out of the
+eligible lines.
 
 **Stop and resume.** `Ctrl-C` stops the file in progress (it also ends the python inside the container) and nothing is
 recorded for it. Run the same command again: a finished id is in `~/line-check/out/results.jsonl` and is skipped. A file
-that failed leaves its stderr in `~/line-check/out/log/ID.json.err`.
+that failed leaves its stderr in `~/line-check/out/log/ID.json.err`. K-check (b) writes `out/kcheck-b.json`, never
+`results.jsonl`, and runs afresh every time. **After any change to the kit (a new `line_check.py`), move
+`results.jsonl` aside before running again**, or finished ids keep results made by the old code.
+
+**Do not release or redeploy during the run.** If the container is recreated anyway, start `run.sh` again: it stages
+the scripts and the model into `/tmp/line-check/` every time (the model only when its size differs).
 
 **Paste back:** after `kcheck`, its output (the two PASS or FAIL lines and the ten stretches); after `213 136`, the
 `summary` and the wall seconds; at the end, `~/line-check/out/results.jsonl` (the per-line detail is in it; it holds
-subtitle text and film paths are not in it) and the `summary`.
+subtitle text but no film paths) and the `summary`.
 
 ## Review before every push (Codex runs only on the PR)
 

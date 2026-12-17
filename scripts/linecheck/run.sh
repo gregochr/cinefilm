@@ -18,6 +18,7 @@ DB_CONTAINER="${CINEFILM_DB_CONTAINER:-cinefilm-db}"
 WORK=/tmp/line-check
 PY=/app/speechmap/venv/bin/python
 REV=536b0662742c02347bc0e980a01041f333bce120
+MODEL_BYTES=483546902
 RESULTS="$LC/out/results.jsonl"
 CHILD=0
 
@@ -62,16 +63,21 @@ EOF
 
 # The scripts every time (they may have changed); the model once.
 stage_container() {
+    local size
+    [ -f "$HERE/line_check.py" ] || die "line_check.py must sit beside run.sh ($HERE)"
+    docker exec "$CONTAINER" test -f /app/speechmap/speech_map.py || die "no /app/speechmap/speech_map.py in $CONTAINER (line_check.py imports choose_stream from it)"
     docker exec "$CONTAINER" mkdir -p "$WORK/models" "$WORK/srt" || die "cannot make $WORK in $CONTAINER"
     docker cp "$HERE/line_check.py" "$CONTAINER:$WORK/line_check.py" || die "cannot copy line_check.py"
-    docker exec "$CONTAINER" test -f "$WORK/models/small/model.bin" ||
+    size="$(docker exec "$CONTAINER" stat -c %s "$WORK/models/small/model.bin" 2>/dev/null)"
+    if [ "$size" != "$MODEL_BYTES" ]; then
         docker cp "$LC/models/small" "$CONTAINER:$WORK/models/" || die "cannot copy the model"
+    fi
 }
 
 # list.tsv: id, offset_ms, path (relative to the library root, which the container sees as /media).
 export_list() {
     psql_ro <<'SQL' > "$LC/in/list.tsv" || die "the export failed"
-\copy (SELECT s.id, s.offset_ms, m.path FROM subtitle_sidecar s JOIN media_file m ON m.id = s.media_file_id WHERE s.kind = 'FORCED' AND s.origin = 'OPENSUBTITLES' AND s.presence = 'PRESENT' AND m.kind = 'ORIGINAL' AND m.presence = 'PRESENT' AND (SELECT count(*) FROM media_file o WHERE o.edition_id = m.edition_id AND o.kind = 'ORIGINAL' AND o.presence = 'PRESENT') = 1 ORDER BY s.id) TO STDOUT
+\copy (SELECT s.id, s.offset_ms, m.path FROM subtitle_sidecar s JOIN media_file m ON m.id = s.media_file_id WHERE s.kind = 'FORCED' AND s.origin = 'OPENSUBTITLES' AND s.presence = 'PRESENT' AND m.kind = 'ORIGINAL' AND m.presence = 'PRESENT' AND (SELECT count(*) FROM media_file o WHERE o.edition_id = m.edition_id AND o.kind = 'ORIGINAL') = 1 ORDER BY s.id) TO STDOUT
 SQL
     wc -l "$LC/in/list.tsv" >&2
 }
@@ -107,19 +113,28 @@ run_py() {
 
 done_already() { [ -f "$RESULTS" ] && grep -q "^{\"id\": \"$1\"," "$RESULTS"; }
 
-run_one() {
-    local id="$1" line
+# check_id ID OUTFILE: the line check of one sidecar into OUTFILE (always run; no resume logic). Sets TAINTED.
+check_id() {
+    local id="$1"
     [[ "$id" =~ ^[0-9]+$ ]] || die "not a sidecar id: $id"
-    if done_already "$id"; then echo "$id: done already" >&2; return 0; fi
-    lookup "$id" || { echo "$id: not in the export (not a present single-file forced download): skipped" >&2; return 0; }
+    lookup "$id" || { echo "$id: not in the export (not a present forced download of a single-file edition)" >&2; return 2; }
     psql_ro -At -c "SELECT cues_text FROM subtitle_sidecar WHERE id = $id" < /dev/null > "$LC/in/srt/$id.srt" || die "export of $id failed"
     docker cp "$LC/in/srt/$id.srt" "$CONTAINER:$WORK/srt/$id.srt" || die "cannot copy the cues of $id"
     echo "$id: running ($MEDIA)" >&2
-    if ! run_py "$LC/out/log/$id.json" --media "$MEDIA" --model-dir "$WORK/models/small" \
+    if ! run_py "$2" --media "$MEDIA" --model-dir "$WORK/models/small" \
         --srt "$WORK/srt/$id.srt" --offset-ms "$OFFSET" --id "$id"; then
-        echo "$id: FAILED, see $LC/out/log/$id.json.err" >&2
+        echo "$id: FAILED, see $2.err" >&2
         return 1
     fi
+}
+
+run_one() {
+    local id="$1" line rc
+    if done_already "$id"; then echo "$id: done already" >&2; return 0; fi
+    check_id "$id" "$LC/out/log/$id.json"
+    rc=$?
+    [ "$rc" -eq 2 ] && { echo "$id: skipped" >&2; return 0; }
+    [ "$rc" -eq 0 ] || return 1
     line="$(cat "$LC/out/log/$id.json")"
     printf '%s, "tainted": %s}\n' "${line%\}}" "$TAINTED" >> "$RESULTS"
     echo "$id: done (tainted: $TAINTED)" >&2
@@ -131,10 +146,10 @@ summary() {
     [ -f "$RESULTS" ] || die "no results yet"
     pyin '
 import json, sys
-print("id\teligible\theard\tscore\trefused\ttainted\twall_s")
+print("id\teligible\theard\tscore\trefused\terrors\ttainted\twall_s")
 for l in sys.stdin:
     r = json.loads(l)
-    print("%s\t%d\t%d\t%.3f\t%s\t%s\t%.0f" % (r["id"], r["eligible"], r["heard"], r["score"], r["refused"], r["tainted"], r["wall_seconds"]))
+    print("%s\t%d\t%d\t%.3f\t%s\t%d\t%s\t%.0f" % (r["id"], r["eligible"], r["heard"], r["score"], r["refused"], r.get("errors", 0), r["tainted"], r["wall_seconds"]))
 ' < "$RESULTS"
 }
 
@@ -159,16 +174,16 @@ for x in s:
     print(x["start_ms"], x["end_ms"], x["lang"], round(x["p"], 3))
 print("K-check (a): %d of %d detected as en with p >= 0.8 (need 9 of 10): %s" % (ok, len(s), "PASS" if len(s) == 10 and ok >= 9 else "FAIL"))
 ' < "$LC/out/kcheck-a.json"
-    echo "K-check (b): sidecar 199" >&2
-    run_one 199 || die "K-check (b) failed"
-    grep "^{\"id\": \"199\"," "$RESULTS" | pyin '
+    echo "K-check (b): sidecar 199 (its own file, never results.jsonl)" >&2
+    check_id 199 "$LC/out/kcheck-b.json" || die "K-check (b) failed"
+    pyin '
 import json, sys
 r = json.loads(sys.stdin.readline())
 lines = [x for x in r["lines"] if x["eligible"]]
 non = sum(1 for x in lines if x["lang"] != "en")
 share = non / len(lines) if lines else 0
-print("K-check (b): %d eligible lines (need 13), %d detected as not en = %.0f%% (need 80%%): %s" % (len(lines), non, share * 100, "PASS" if len(lines) == 13 and share >= 0.8 else "FAIL"))
-'
+print("K-check (b): %d eligible lines (need 13), %d detected as not en = %.0f%% (need 80%%), %d errors: %s" % (len(lines), non, share * 100, r.get("errors", 0), "PASS" if len(lines) == 13 and share >= 0.8 and not r.get("errors") else "FAIL"))
+' < "$LC/out/kcheck-b.json"
 }
 
 main() {
