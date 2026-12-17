@@ -29,7 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code <media_file_id>.json} in a directory of its own, {@code <out>/explain-<yyyyMMdd'T'HHmmss'Z'>/} (made with
  * {@code createDirectory}, so a run never overwrites an earlier one). It reads only the export file and the media
  * files and writes only that directory: no database, no network, never a Spring bean. A file that cannot be read is
- * written as an error (the media root replaced by {@code <media>}) and the run goes on.
+ * written as an error (it names no media file) and the run goes on.
  */
 final class CreditsExplainJob {
 

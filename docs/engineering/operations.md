@@ -752,11 +752,11 @@ docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint 
   credits-like sample, the run's first sample before and after leading cards are dropped, span, text time, outcome);
   and the refinement (every dense frame's measures, the first text frame, each motion window tried with its crawl and
   cards measures, the chosen start and the leading-black step). A file that cannot be read gets
-  `{"media_file_id":..,"error":"<type>: <message>"}` (the media root shown as `<media>`) and the run goes on.
+  `{"media_file_id":..,"error":"<type>: <message>"}` and the run goes on.
 - **It prints** `[i/n] <id> <verdict> <seconds> s` per file and `done, N explained, F failed`. Exit 0 when it ran;
   1 on a bad flag (with a usage line), an unreadable export, an id the export lacks or a run directory that exists.
-- **The output is library data** (measures only, no title; an error line never names a path, though a reader
-  error's text can name a file relative to `<media>`): copy it to the Mac and keep it out of the repository.
+- **The output is library data** (measures only, no title; an error line never names a media file; at most it
+  names the tool's own temporary frame directory): copy it to the Mac and keep it out of the repository.
 
 ### The sheet tool's command
 
