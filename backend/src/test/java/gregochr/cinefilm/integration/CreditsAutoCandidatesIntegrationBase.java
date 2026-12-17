@@ -41,13 +41,16 @@ import org.springframework.test.context.DynamicPropertySource;
  * The candidates list against the apply pass on PostgreSQL: one fixture, and every candidate not flagged
  * {@code owner} is exactly an edition the pass sets to {@code AUTO}, with the marker the pass sets. The fixture holds
  * a visible and a hidden crawl, a card, an owner edition (a candidate, flagged), an edition with a usable Plex row
- * (no candidate; the pass sets {@code PLEX}), and a test-side edition (denied). The two concrete classes run it with
+ * (no candidate; the pass sets {@code PLEX}), an edition whose unit key the deny file lists (denied), and a
+ * test-side edition (a candidate: the hash side holds nothing). The two concrete classes run it with
  * cards on and off (each has its own database).
  */
 abstract class CreditsAutoCandidatesIntegrationBase extends IntegrationTestBase {
 
     private static final String FINGERPRINT = "4000000000:" + NOW.toEpochMilli();
-    private static final String DENY_FILE = "# cinefilm-deny 2026-11-13 1\nfile 987654321\n";
+    private static final long LISTED_TMDB = tmdbOn(Side.DEV, 1000);
+    private static final String DENY_FILE =
+        "# cinefilm-deny 2026-11-13 1\nfile 987654321\nunit tmdb:" + LISTED_TMDB + "\n";
 
     /** Switches AUTO on with a readable deny file, shared by both classes. */
     @DynamicPropertySource
@@ -127,8 +130,10 @@ abstract class CreditsAutoCandidatesIntegrationBase extends IntegrationTestBase 
         row.setStartMs(4_000_000);
         row.setImportedAt(NOW);
         markers.saveAndFlush(row);
-        Edition denied = seeded("Cand Denied", tmdbOn(Side.TEST, 1), false, null, null);
+        Edition denied = seeded("Cand Denied", LISTED_TMDB, false, null, null);
         crawlFor(denied);
+        Edition testSide = seeded("Cand Test Side", tmdbOn(Side.TEST, 1), false, null, null);
+        crawlFor(testSide);
 
         applier.runPass();
         List<AutoCandidate> found = candidates.candidates();
@@ -141,8 +146,8 @@ abstract class CreditsAutoCandidatesIntegrationBase extends IntegrationTestBase 
             .collect(Collectors.toMap(AutoCandidate::editionId, AutoCandidate::markerMs));
         assertThat(notOwner).isEqualTo(autoMarkers);
         Set<Long> expected = cardsOn()
-            ? Set.of(visible.getId(), hidden.getId(), card.getId())
-            : Set.of(visible.getId(), hidden.getId());
+            ? Set.of(visible.getId(), hidden.getId(), card.getId(), testSide.getId())
+            : Set.of(visible.getId(), hidden.getId(), testSide.getId());
         assertThat(notOwner.keySet()).isEqualTo(expected);
         assertThat(found).filteredOn(AutoCandidate::owner).extracting(AutoCandidate::editionId)
             .containsExactly(owner.getId());

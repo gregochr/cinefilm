@@ -377,7 +377,7 @@ class CreditsApplyTest {
         assertThat(CreditsApply.apply(ONE_PART, FILE, null, null, null, null)).isEqualTo(NONE);
     }
 
-    // ---- the five deny rules, each beside its not-denied twin ----
+    // ---- the deny rules (rule 2, the test split's hash side, is retired), each beside its not-denied twin ----
 
     @Test
     void aListThatNamesNoPartOfTheEditionDeniesNothing() {
@@ -392,7 +392,7 @@ class CreditsApplyTest {
     }
 
     @Test
-    void aFilmWhoseUnitKeyHashesToTestGetsAutoWhenNothingIsListed() {
+    void ruleTwoIsRetiredSoAFilmWhoseUnitKeyHashesToTestGetsAutoWhenNothingIsListed() {
         UnitInputs testFilm = new UnitInputs(null, null, 75L, "Film", 2000);
 
         assertThat(auto(inputs(true, true, EMPTY_LIST, testFilm, found(5_000_000, CRAWL)))).isEqualTo(AUTO_5_020);
@@ -407,12 +407,12 @@ class CreditsApplyTest {
     }
 
     @Test
-    void ruleTwoAListedUnitKey() {
+    void ruleThreeAListedUnitKey() {
         assertThat(autoWithList(new DenyList(Set.of(), Set.of("tmdb:333371"), Set.of(), Set.of()))).isEqualTo(NONE);
     }
 
     @Test
-    void ruleThreeAListedFileOfAnyPartEvenInAnotherEdition() {
+    void ruleFourAListedFileOfAnyPartEvenInAnotherEdition() {
         DenyList lastPart = new DenyList(Set.of(), Set.of(), Set.of(2L), Set.of());
         DenyList firstPart = new DenyList(Set.of(), Set.of(), Set.of(1L), Set.of());
 
@@ -424,7 +424,7 @@ class CreditsApplyTest {
     }
 
     @Test
-    void ruleFourAListedEditionAlsoAfterAMergeMovedItToAnotherFilm() {
+    void ruleFiveAListedEditionAlsoAfterAMergeMovedItToAnotherFilm() {
         DenyList list = new DenyList(Set.of(), Set.of(), Set.of(), Set.of(EDITION));
 
         assertThat(auto(new AutoInputs(true, true, list, EDITION, 55L, DEV_FILM, Map.of(), found(5_000_000, CRAWL))))
@@ -434,7 +434,7 @@ class CreditsApplyTest {
     }
 
     @Test
-    void ruleFiveAListedFilmWhoseUnitKeyIsTodayTheEditionsFilmsUnitKey() {
+    void ruleSixAListedFilmWhoseUnitKeyIsTodayTheEditionsFilmsUnitKey() {
         DenyList list = new DenyList(Set.of(99L), Set.of(), Set.of(), Set.of());
 
         assertThat(auto(new AutoInputs(true, true, list, EDITION, FILM, DEV_FILM, Map.of(99L, "tmdb:333371"),
@@ -448,12 +448,12 @@ class CreditsApplyTest {
     }
 
     @Test
-    void ruleFiveFollowsASplitConflictFilmListedByItsReferenceSide() {
+    void ruleSixFollowsASplitConflictFilmListedByItsReferenceSide() {
         // film 99 is listed as a film (its reference side is test) although its unit is a SPLIT_CONFLICT one; a film
         // that has since joined that unit (same current key) is denied, a film in another unit is not
         DenyList list = new DenyList(Set.of(99L), Set.of(), Set.of(), Set.of());
         UnitInputs joined = new UnitInputs(263L, 7L, 333371L, "Film", 2000);
-        // ctmdb:263 hashes to development, so only rule 5 can deny the joined film
+        // ctmdb:263 hashes to development, so only rule 6 can deny the joined film
         Map<Long, String> current = Map.of(99L, "ctmdb:263");
 
         assertThat(auto(new AutoInputs(true, true, list, EDITION, FILM, joined, current, found(5_000_000, CRAWL))))
