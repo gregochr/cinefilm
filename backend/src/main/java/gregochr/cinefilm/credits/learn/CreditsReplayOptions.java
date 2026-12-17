@@ -1,0 +1,40 @@
+package gregochr.cinefilm.credits.learn;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The command line of the replay tool.
+ *
+ * @param bank the directory of {@code <media_file_id>.bank.gz} files (a run directory of the bank tool, copied)
+ * @param truth the CSV of {@code media_file_id,first_credit_ms}; an empty {@code first_credit_ms} means no credits
+ * @param out the output directory; each run makes a directory of its own inside it
+ * @param only the media file ids to replay, or empty for every banked film with a truth row
+ * @param explain whether to also write the explain tool's JSON for each film
+ */
+record CreditsReplayOptions(Path bank, Path truth, Path out, List<Long> only, boolean explain) {
+
+    /** What the tool prints after a bad command line. */
+    static final String USAGE = "usage: CreditsReplayMain --bank <dir> --truth <csv> --out <dir> [--only <id,id,...>]"
+        + " [--explain]";
+
+    private static final List<String> FLAGS = List.of("bank", "truth", "out", "only");
+    private static final List<String> SWITCHES = List.of("explain");
+    private static final List<String> REQUIRED = List.of("bank", "truth", "out");
+
+    /**
+     * Parses {@code --flag value} pairs and {@code --explain}.
+     *
+     * @param args the arguments
+     * @return the options
+     * @throws IllegalArgumentException with a one-line message when a flag is missing, repeated, unknown or has no
+     *     value, or an id is not a number
+     */
+    static CreditsReplayOptions parse(String[] args) {
+        Map<String, String> flags = Flags.parse(args, FLAGS, SWITCHES, REQUIRED);
+        return new CreditsReplayOptions(Path.of(flags.get("bank")), Path.of(flags.get("truth")),
+            Path.of(flags.get("out")), flags.containsKey("only") ? Flags.ids(flags.get("only")) : List.of(),
+            flags.containsKey("explain"));
+    }
+}
