@@ -713,6 +713,51 @@ file and the edition it belongs to), `v2_start_file_ms` (version 2's start), `pl
 `v2_early_by_ms` (Plex's minus version 2's, always above 15,000). No test-side id may be in the list; the query
 produces rows only for the ids it is given.
 
+### Credits explain tool
+
+A microscope for the detector: `credits.learn.CreditsExplainMain` runs the detector's own steps (the code path of
+`CreditsDetectionService.detect`, with no cue starts) on chosen files and writes every measurement they make, so the
+rules can be tuned from real films. It changes nothing: no database, no network, nothing under `/media` is written.
+It needs an export file of JSON lines, one per file, with at least `media_file_id`, `path` (the stored
+`media_file.path`, relative to the media root) and `duration_ms`; other fields are ignored. Make it on the host from
+the live database, with the **production** duration (`MediaFile.timelineDurationMs()`, which is what the detection pass
+hands the detector: the video stream's duration when it is above 0, otherwise the container's):
+
+```bash
+docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -At -c "SELECT json_build_object('media_file_id', m.id, 'path', m.path, 'duration_ms', coalesce(nullif(m.video_duration_ms,0), m.duration_ms)) FROM media_file m WHERE m.id IN (101,102,103)" > ~/explain-files.jsonl
+```
+
+Make the output directory once (the image runs as uid 1001):
+
+```bash
+sudo mkdir -p ~/cinefilm-data/cache/credits-explain-out && sudo chown 1001:1001 ~/cinefilm-data/cache/credits-explain-out
+```
+
+```bash
+export CINEFILM_VERSION=$(cat ~/cinefilm/.deployed-version)
+docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint nice \
+  -v /mnt/workhorse-films:/media:ro -v ~/explain-files.jsonl:/in/explain-files.jsonl:ro \
+  -v ~/cinefilm-data/cache/credits-explain-out:/out \
+  ghcr.io/gregochr/cinefilm:${CINEFILM_VERSION} -n 19 java -Xmx512m \
+  -Dloader.main=gregochr.cinefilm.credits.learn.CreditsExplainMain \
+  -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher \
+  --export /in/explain-files.jsonl --only 101,102,103 --out /out
+```
+
+- **`--only`** (required) is the media file ids to explain, comma separated; every id must be in the export.
+  `--media` defaults to `/media`.
+- **It writes** one directory of its own, `/out/explain-<UTC time>/`, never reusing one, with `<media_file_id>.json`
+  per file: the verdict, offset and reasons; the active area and peak; every coarse sample (offset, class, dark
+  and bright share, text-like and the sub-measures it was decided from); the finder's candidate (the last
+  credits-like sample, the run's first sample before and after leading cards are dropped, span, text time, outcome);
+  and the refinement (every dense frame's measures, the first text frame, each motion window tried with its crawl and
+  cards measures, the chosen start and the leading-black step). A file that cannot be read gets
+  `{"media_file_id":..,"error":"<type>: <message>"}` and the run goes on.
+- **It prints** `[i/n] <id> <verdict> <seconds> s` per file and `done, N explained, F failed`. Exit 0 when it ran;
+  1 on a bad flag (with a usage line), an unreadable export, an id the export lacks or a run directory that exists.
+- **The output is library data** (measures only, no title; an error line never names a media file; at most it
+  names the tool's own temporary frame directory): copy it to the Mac and keep it out of the repository.
+
 ### The sheet tool's command
 
 G1's contact sheets, one per candidate: `credits.learn.CreditsAutoCheckMain` is a plain class run as a throwaway
