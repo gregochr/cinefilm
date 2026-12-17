@@ -503,11 +503,23 @@ class FrameFeaturesTest {
 
         assertThat(explained.textLimit()).isEqualTo(235);
         assertThat(explained.brightPixels()).isEqualTo(576);
-        assertThat(explained.textPixels()).isPositive().isLessThanOrEqualTo(576);
-        assertThat(explained.bandTextPixels()).isLessThanOrEqualTo(explained.textPixels());
+        assertThat(explained.textPixels()).isEqualTo(576);
+        // The line at row 70 is inside the bottom band (from row 63), but one line in four is not subtitles.
+        assertThat(explained.bandTextPixels()).isEqualTo(144);
         assertThat(explained.textRows()).isEqualTo(16);
         assertThat(explained.sharpRuns()).isEqualTo(16 * 12);
         assertThat(explained.subtitles()).isFalse();
+        assertThat(explained.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+    }
+
+    @Test
+    void dimTextOnADarkFrameTakesItsTextLimitFromTheFramesOwnPercentile() {
+        GreyFrame frame = SyntheticFrames.lines(0, 150, 12, 10, 30, 50, 70);
+
+        FrameFeatures.Explained explained = FrameFeatures.explain(frame, WHOLE, 235);
+
+        assertThat(explained.textLimit()).isEqualTo(150);
+        assertThat(explained.brightPixels()).isEqualTo(576);
         assertThat(explained.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 

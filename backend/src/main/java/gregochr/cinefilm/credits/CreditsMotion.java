@@ -1,6 +1,7 @@
 package gregochr.cinefilm.credits;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -279,6 +280,8 @@ public final class CreditsMotion {
             }
         }
         List<CardPair> pairs = new ArrayList<>();
+        long[] bright = new long[frames.size()];
+        Arrays.fill(bright, -1);
         int changes = 0;
         int firstChange = -1;
         int previousText = -1;
@@ -294,8 +297,8 @@ public final class CreditsMotion {
                 if (previousText >= 0) {
                     long changedCount = changedPixels(frames.get(previousText), frames.get(i), area, limit);
                     boolean changed = changedCount / pixels >= CreditsTuning.CARD_CHANGE_MIN_SHARE;
-                    long brightMax = Math.max(brightPixels(frames.get(previousText), area, limit),
-                        brightPixels(frames.get(i), area, limit));
+                    long brightMax = Math.max(brightOf(bright, frames, previousText, area, limit),
+                        brightOf(bright, frames, i, area, limit));
                     boolean counted = false;
                     if (changed) {
                         if (!lastChanged) {
@@ -323,6 +326,14 @@ public final class CreditsMotion {
         boolean cards = changes >= CreditsTuning.CARD_MIN_CHANGES
             && still >= (frames.size() - 1) * CreditsTuning.CARD_MIN_STILL_SHARE;
         return new Cards(still, changes, firstChange, pairs, cards ? firstChange : -1);
+    }
+
+    /** The frame's bright pixel count, scanned the first time it is asked for and kept in the cache. */
+    private static long brightOf(long[] cache, List<GreyFrame> frames, int index, ActiveArea area, double limit) {
+        if (cache[index] < 0) {
+            cache[index] = brightPixels(frames.get(index), area, limit);
+        }
+        return cache[index];
     }
 
     /** Pixels above the limit: the text a card change has to replace. */

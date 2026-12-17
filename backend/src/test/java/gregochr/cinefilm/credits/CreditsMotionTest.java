@@ -465,9 +465,9 @@ class CreditsMotionTest {
         CreditsMotion.Crawl crawl = explain(SyntheticFrames.unsteadyCrawl(60, 2, 8)).crawl();
 
         assertThat(crawl.startIndex()).isEqualTo(-1);
-        assertThat(crawl.movingTextPairs()).isPositive();
-        assertThat(crawl.steadyPairs()).isLessThan((long) (crawl.movingTextPairs() * CreditsTuning.CRAWL_STEADY_SHARE)
-            + 1);
+        assertThat(crawl.medianShift()).isEqualTo(2);
+        assertThat(crawl.movingTextPairs()).isEqualTo(59);
+        assertThat(crawl.steadyPairs()).isEqualTo(30);
     }
 
     @Test
@@ -489,6 +489,8 @@ class CreditsMotionTest {
         assertThat(change.changed()).isTrue();
         assertThat((double) change.changedPixels())
             .isGreaterThan(CreditsTuning.CARD_CHANGE_TEXT_SHARE * change.brightMax());
+        assertThat(change.brightMax()).isEqualTo(576);
+        assertThat(cards.textPairs().getFirst().brightMax()).isEqualTo(480);
         assertThat(cards.textPairs().getFirst().changed()).isFalse();
         assertThat(cards.textPairs().getFirst().changedPixels()).isZero();
         assertThat(explained.motion()).isEqualTo(new CreditsMotion.Motion(Kind.CARDS, 20));
