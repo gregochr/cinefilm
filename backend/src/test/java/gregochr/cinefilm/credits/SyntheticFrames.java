@@ -9,7 +9,7 @@ import java.util.Random;
  * a starfield, a letterboxed night scene and plain pictures. Text is rows of 3-pixel-wide blocks 5 pixels apart, four
  * rows tall.
  */
-final class SyntheticFrames {
+public final class SyntheticFrames {
 
     static final int W = 160;
     static final int H = 90;
@@ -68,12 +68,12 @@ final class SyntheticFrames {
         return new Canvas(W, H, luma).frame();
     }
 
-    static GreyFrame black() {
+    public static GreyFrame black() {
         return fill(0);
     }
 
     /** A mid-tone picture: the film itself. */
-    static GreyFrame picture() {
+    public static GreyFrame picture() {
         return fill(128);
     }
 
@@ -124,7 +124,7 @@ final class SyntheticFrames {
     }
 
     /** One frame of a crawl: lines rise {@code shift} pixels a frame; every line has its own width. */
-    static GreyFrame crawl(int index, int shift) {
+    public static GreyFrame crawl(int index, int shift) {
         Canvas canvas = new Canvas(W, H, 0);
         for (int k = 0; k < 400; k++) {
             int top = 12 * k + 8 - index * shift;
