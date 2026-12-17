@@ -31,6 +31,17 @@ class GreyFrameTest {
     }
 
     @Test
+    void handsOutACopyOfThePixelsRowByRow() {
+        GreyFrame frame = new GreyFrame(2, 2, new byte[] {1, 2, (byte) 200, 4});
+
+        byte[] copy = frame.toBytes();
+        copy[0] = 99;
+
+        assertThat(frame.toBytes()).containsExactly(1, 2, (byte) 200, 4);
+        assertThat(frame.luma(0, 0)).isEqualTo(1);
+    }
+
+    @Test
     void acceptsTheLargestAndSmallestSizes() {
         assertThat(new GreyFrame(1, 1, new byte[1]).luma(0, 0)).isEqualTo(0);
         assertThat(new GreyFrame(4096, 1, new byte[4096]).width()).isEqualTo(4096);

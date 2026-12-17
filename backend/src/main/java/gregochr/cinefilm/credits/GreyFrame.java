@@ -46,6 +46,11 @@ public final class GreyFrame {
         return height;
     }
 
+    /** A copy of the pixels, row by row, one unsigned luma byte each. */
+    public byte[] toBytes() {
+        return pixels.clone();
+    }
+
     /**
      * The luma of one pixel.
      *
