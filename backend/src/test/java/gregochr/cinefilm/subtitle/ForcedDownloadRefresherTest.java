@@ -351,6 +351,23 @@ class ForcedDownloadRefresherTest {
     }
 
     @Test
+    void aSongLyricsFileIsNotMadeTheDownloadAndTheNextCandidateIsTried() {
+        DueDownload due = due(Kind.MISSING, 1, 10, 5011, 5012);
+        when(service.due()).thenReturn(List.of(due));
+        when(budget.take(DAY, LIMIT)).thenReturn(true);
+        when(api.download(5011)).thenReturn(downloaded(
+            List.of(new SubtitleCue(10_000, 12_000, "\u266A Somebody once told me \u266A"))));
+        when(api.download(5012)).thenReturn(downloaded(CUES));
+        storingReferences();
+        when(service.add(eq(due), any(OpenSubtitlesReference.class), eq(NOW))).thenReturn(AddOutcome.ADDED);
+
+        startAndRun();
+
+        assertThat(messages()).contains("Edition 10: OpenSubtitles file 5011 skipped, it is song lyrics");
+        verify(service).add(eq(due), argThat(r -> r.getOsFileId() == 5012), eq(NOW));
+    }
+
+    @Test
     void aFullSubtitlesFileIsNotMadeTheDownloadAndTheNextCandidateIsTried() {
         DueDownload due = due(Kind.MISSING, 1, 10, 5011, 5012);
         when(service.due()).thenReturn(List.of(due));

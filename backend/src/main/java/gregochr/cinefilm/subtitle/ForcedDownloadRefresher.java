@@ -285,7 +285,8 @@ public class ForcedDownloadRefresher {
             if (!DownloadPlan.promotable(reference, kind, due.facts())) {
                 LOG.info("Edition {}: OpenSubtitles file {} skipped, {}", due.editionId(), candidate.fileId(),
                     !reference.isUsable() ? "it could not be read"
-                        : kind == SubtitleKind.FULL ? "it is not full subtitles" : "it is full subtitles");
+                        : kind == SubtitleKind.FULL ? "it is not full subtitles"
+                        : DownloadPlan.isLyrics(reference) ? "it is song lyrics" : "it is full subtitles");
                 continue;
             }
             AddOutcome outcome = service.add(due, reference, clock.instant());

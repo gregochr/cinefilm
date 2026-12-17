@@ -111,6 +111,34 @@ class DownloadPlanTest {
         assertThat(DownloadPlan.promotable(reference(5001, List.of()), SubtitleKind.FORCED, Facts.NONE)).isFalse();
     }
 
+    private static OpenSubtitlesReference lyricsReference() {
+        OpenSubtitlesReference reference = reference(5001, spaced(4, 1_000));
+        reference.setCuesText("1\n00:00:01,000 --> 00:00:02,000\n\u266A All star \u266A\n\n"
+            + "2\n00:00:03,000 --> 00:00:04,000\nHello\n\n");
+        return reference;
+    }
+
+    @Test
+    void aForcedLyricsReferenceIsNotPromotableUnlessTheOwnerPickedItAndAFullOneIsNotJudgedByLyrics() {
+        OpenSubtitlesReference lyrics = lyricsReference();
+
+        assertThat(DownloadPlan.promotable(lyrics, SubtitleKind.FORCED, Facts.NONE)).isFalse();
+        assertThat(DownloadPlan.promotableWhenChosen(lyrics, SubtitleKind.FORCED, Facts.NONE)).isTrue();
+        assertThat(DownloadPlan.isLyrics(lyrics)).isTrue();
+        assertThat(DownloadPlan.isLyrics(reference(5002, spaced(2, 1_000)))).isFalse();
+        assertThat(DownloadPlan.promotable(reference(5003, spaced(300, 1_000)), SubtitleKind.FULL, Facts.NONE))
+            .isTrue();
+    }
+
+    @Test
+    void aStoredLyricsReferenceIsNotFetchedAgain() {
+        OpenSubtitlesReference lyrics = lyricsReference();
+
+        assertThat(DownloadPlan.toFetch(List.of(result(5001), result(5002)), Set.of(), Set.of(),
+            stored(lyrics), SubtitleKind.FORCED, Facts.NONE)).extracting(OpenSubtitlesResult::fileId)
+            .containsExactly(5002L);
+    }
+
     /** Promotion with a film rate that must not be asked for: nothing in these cases is retimed. */
     private static Optional<OpenSubtitlesReference> promote(List<OpenSubtitlesResult> ranked, Long keptFileId,
                                                             Map<Long, OpenSubtitlesReference> stored,

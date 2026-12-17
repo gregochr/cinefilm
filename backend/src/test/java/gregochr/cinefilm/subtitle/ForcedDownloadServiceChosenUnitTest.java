@@ -282,6 +282,18 @@ class ForcedDownloadServiceChosenUnitTest {
     }
 
     @Test
+    void aSongLyricsFileTheOwnerPicksIsStillAddedAndPinned() {
+        editionLoads();
+        used(SubtitleKind.FORCED, 0, 0);
+        OpenSubtitlesReference lyrics = reference(5011, 1);
+        lyrics.setCuesText("1\n00:00:10,000 --> 00:00:12,000\n\u266A All star \u266A\n\n");
+
+        assertThat(service.addChosen(1L, 40L, SubtitleKind.FORCED, lyrics, null, NOW)).isEqualTo(ChosenOutcome.ADDED);
+
+        assertThat(savedRows()).extracting(SubtitleSidecar::isOwnerChosen).containsExactly(true);
+    }
+
+    @Test
     void aChosenFilesReferenceRateWinsOverTheRateThePickedResultStates() {
         editionLoads();
         used(SubtitleKind.FORCED, 0, 0);

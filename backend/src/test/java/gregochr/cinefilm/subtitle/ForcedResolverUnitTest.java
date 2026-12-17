@@ -231,6 +231,53 @@ class ForcedResolverUnitTest {
         }
     }
 
+    private static final String LYRICS = "1\n00:00:10,000 --> 00:00:12,000\n\u266A All star \u266A\n\n"
+        + "2\n00:00:20,000 --> 00:00:22,000\n\u266A Somebody once told me \u266A\n\n";
+
+    @Test
+    void aLyricsDownloadDoesNotPlayAndTheNextDownloadDoes() {
+        SubtitleSidecar lyrics = row(6, true);
+        lyrics.setCuesText(LYRICS);
+        lyrics.setCueCount(2);
+        SubtitleSidecar next = row(7, true);
+        when(sidecars.findByMediaFileIdInAndKind(List.of(10L), SubtitleKind.FORCED))
+            .thenReturn(List.of(lyrics, next));
+
+        Resolution resolution = resolve();
+
+        assertThat(resolution.decision().step()).isEqualTo(Step.UNCHECKED_DOWNLOAD);
+        assertThat(resolution.decision().downloadId()).isEqualTo(7L);
+        assertThat(resolution.reasons()).containsEntry(6L, "Not used: it is song lyrics, not forced subtitles");
+    }
+
+    @Test
+    void aLyricsDownloadTheOwnerPickedStillPlays() {
+        SubtitleSidecar lyrics = row(6, true);
+        lyrics.setCuesText(LYRICS);
+        lyrics.setCueCount(2);
+        lyrics.setOwnerChosenAt(NOW);
+        when(sidecars.findByMediaFileIdInAndKind(List.of(10L), SubtitleKind.FORCED)).thenReturn(List.of(lyrics));
+
+        Resolution resolution = resolve();
+
+        assertThat(resolution.decision().step()).isEqualTo(Step.PROVEN_DOWNLOAD);
+        assertThat(resolution.decision().downloadId()).isEqualTo(6L);
+        assertThat(resolution.reasons()).containsEntry(6L, "Plays: you picked it");
+    }
+
+    @Test
+    void anOwnerFileOfLyricsIsNotTouched() {
+        SubtitleSidecar owner = row(5, false);
+        owner.setCuesText(LYRICS);
+        owner.setCueCount(2);
+        when(sidecars.findByMediaFileIdInAndKind(List.of(10L), SubtitleKind.FORCED)).thenReturn(List.of(owner));
+
+        Resolution resolution = resolve();
+
+        assertThat(resolution.decision().step()).isEqualTo(Step.UNCHECKED_FILE);
+        assertThat(resolution.reasons()).containsEntry(5L, "Plays: nothing says it is wrong, but it is not proven yet");
+    }
+
     @Test
     void aForcedTrackOnlyInALaterPartIsNotPlayableSoItDoesNotCount() {
         MediaFile second = file(edition, "Taken-2.m4v");
