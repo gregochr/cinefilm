@@ -60,7 +60,7 @@ public class CreditsAutoReader {
     }
 
     /**
-     * The current unit key of every film the list names (rule 6), by film id. Empty, with no statement, when step 3
+     * The current unit key of every film the list names (rule 5), by film id. Empty, with no statement, when step 3
      * cannot apply or the list names no film.
      */
     public Map<Long, String> listedUnitKeys(DenyList list) {

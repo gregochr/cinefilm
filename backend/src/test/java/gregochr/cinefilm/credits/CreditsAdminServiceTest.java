@@ -587,12 +587,12 @@ class CreditsAdminServiceTest {
     }
 
     @Test
-    void clearingLandsOnTheFallbackForAnEditionTheHashPutsOnTheTestSide() {
+    void clearingGivesAutoToAnEditionTheHashPutsOnTheTestSide() {
         Edition edition = autoCase(tmdbOn(Side.TEST, 1));
         when(denyReader.read()).thenReturn(Optional.of(denyFile("file 999")));
         keeper.refresh();
 
-        assertCleared(edition, service().clear(7));
+        assertAuto(edition, service().clear(7));
     }
 
     @Test

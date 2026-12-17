@@ -2,7 +2,6 @@ package gregochr.cinefilm.credits;
 
 import gregochr.cinefilm.credits.CreditsDenyFile.DenyList;
 import gregochr.cinefilm.credits.learn.CreditsSplit;
-import gregochr.cinefilm.credits.learn.Side;
 import gregochr.cinefilm.film.CreditsMarkerSource;
 import gregochr.cinefilm.film.EditionTimeline;
 import java.util.List;
@@ -116,7 +115,7 @@ public final class CreditsApply {
      * @param filmId the edition's film
      * @param film the film's unit key inputs
      * @param listedFilmUnitKeys the current unit key of every film the deny list names as a {@code film}, by film id
-     *     (for rule 6)
+     *     (for rule 5)
      * @param detection the last part's detection row; null when there is none
      */
     public record AutoInputs(boolean enabled, boolean cards, DenyList denyList, long editionId, long filmId,
@@ -146,14 +145,12 @@ public final class CreditsApply {
     }
 
     /**
-     * Whether any of the six deny rules holds for an edition: its film is listed; its unit key hashes to test; its
-     * unit key is listed; one of its files is listed; the edition is listed; or a listed film has today the same
-     * unit key.
+     * Whether any of the five deny rules holds for an edition: its film is listed; its unit key is listed; one of
+     * its files is listed; the edition is listed; or a listed film has today the same unit key.
      */
     static boolean denied(DenyList list, long editionId, long filmId, String unitKey, List<Part> parts,
                           Map<Long, String> listedFilmUnitKeys) {
         return list.films().contains(filmId)
-            || CreditsSplit.hashSide(unitKey) == Side.TEST
             || list.units().contains(unitKey)
             || parts.stream().anyMatch(p -> list.files().contains(p.mediaFileId()))
             || list.editions().contains(editionId)
