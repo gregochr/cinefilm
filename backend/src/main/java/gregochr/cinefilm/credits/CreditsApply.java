@@ -72,6 +72,15 @@ public final class CreditsApply {
 
     /** The version of the analysis whose results may become {@code AUTO} markers. */
     public static final int AUTO_ANALYSIS_VERSION = 2;
+    /**
+     * The version of the analysis the code runs now, which is {@link CreditsTuning#ANALYSIS_VERSION}.
+     *
+     * @return the version stamped on every new result
+     */
+    public static int analysisVersion() {
+        return CreditsTuning.ANALYSIS_VERSION;
+    }
+
     /** How far after the detected start an {@code AUTO} marker lies, milliseconds. */
     static final long AUTO_MARGIN_MS = 20_000;
 

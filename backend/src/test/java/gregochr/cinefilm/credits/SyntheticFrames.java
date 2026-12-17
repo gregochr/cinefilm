@@ -93,7 +93,7 @@ public final class SyntheticFrames {
     }
 
     /** A static card of white text on black; each variant 0 to 4 has its lines in different places. */
-    static GreyFrame card(int variant) {
+    public static GreyFrame card(int variant) {
         return new Canvas(W, H, 0)
             .line(4 + 6 * variant, 10 + 2 * variant, TEXT)
             .line(32 + 4 * variant, 10 + 2 * variant, TEXT)

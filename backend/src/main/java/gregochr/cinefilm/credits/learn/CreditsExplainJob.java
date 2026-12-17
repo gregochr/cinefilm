@@ -92,7 +92,7 @@ final class CreditsExplainJob {
         }
     }
 
-    private static Map<String, Object> document(long id, CreditsAnalysis.Seen seen) {
+    static Map<String, Object> document(long id, CreditsAnalysis.Seen seen) {
         Map<String, Object> doc = new LinkedHashMap<>();
         CreditsResult result = seen.result();
         doc.put("media_file_id", id);
