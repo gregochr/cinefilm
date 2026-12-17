@@ -210,10 +210,7 @@ class Kit:
         pcm = np.frombuffer(bytes(buf), dtype=np.int16).astype(np.float32) / 32768.0
         skip = int(max(0.0, start_ms / 1000 - (t0 or 0.0)) * SR)
         want = (end_ms - start_ms) * SR // 1000
-        clip = pcm[skip:skip + want]
-        if len(clip) == 0 or len(clip) < want // 2:
-            raise RuntimeError("decoded %d of %d samples for %d-%d ms" % (len(clip), want, start_ms, end_ms))
-        return clip
+        return checked_clip(pcm[skip:skip + want], want, start_ms, end_ms)
 
     def encode(self, a):
         feats = self.model.feature_extractor(a)
@@ -231,6 +228,13 @@ class Kit:
 
     def join(self, parts):
         return self.np.concatenate(parts)
+
+
+def checked_clip(clip, want, start_ms, end_ms):
+    """The decoded clip, or an error when it is empty or shorter than half of the `want` samples requested."""
+    if len(clip) == 0 or len(clip) < want // 2:
+        raise RuntimeError("decoded %d of %d samples for %d-%d ms" % (len(clip), want, start_ms, end_ms))
+    return clip
 
 
 def clip(kit, own, joined):

@@ -262,12 +262,21 @@ class CheckFile(unittest.TestCase):
         self.assertEqual((r["eligible"], r["heard"], r["errors"]), (1, 0, 1))
         self.assertEqual(r["lines"][2]["lang"], "hi")
 
-    def test_empty_decoded_clip_is_an_error_line(self):
-        class Empty(StubKit):
+    def test_checked_clip_guard(self):
+        full = [0.0] * 24000
+        self.assertIs(lc.checked_clip(full, 24000, 0, 1500), full)
+        half = full[:12000]
+        self.assertIs(lc.checked_clip(half, 24000, 0, 1500), half)  # exactly half is kept
+        for short in ([], full[:11999]):
+            with self.assertRaisesRegex(RuntimeError, "decoded %d of 24000 samples for 0-1500 ms" % len(short)):
+                lc.checked_clip(short, 24000, 0, 1500)
+
+    def test_a_short_clip_becomes_an_error_line(self):
+        class Short(StubKit):
             def audio(self, s, e):
-                raise RuntimeError("decoded 0 of 24000 samples for %d-%d ms" % (s, e))
-        r = lc.check_file(Empty({}, {}), [cue(0, 1500, "Hello there my friend")])
-        self.assertIn("decoded 0 of", r["lines"][0]["error"])
+                return lc.checked_clip([], 24000, s, e)
+        r = lc.check_file(Short({}, {}), [cue(0, 1500, "Hello there my friend")])
+        self.assertIn("decoded 0 of 24000", r["lines"][0]["error"])
         self.assertEqual((r["eligible"], r["errors"]), (0, 1))
 
     def test_every_clip_failing_is_unscored(self):
