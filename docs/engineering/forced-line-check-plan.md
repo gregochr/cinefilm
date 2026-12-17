@@ -173,11 +173,10 @@ repository (`~/line-check/`), in the `cinefilm` container's existing speech-map 
   today.
 - Multi-file editions, full subtitles, and files beside the film.
 
-## Open questions for the owner
+## Owner's answers (2026-12-17)
 
-1. **Model:** `small` (recommended: about 480 MB, one to three days for the library once) or `medium` (better on
-   singing, about three times slower and larger).
-2. **Report first, then `auto`** after the list is read (recommended), as the drift check did.
-3. **Hard-to-follow English.** A forced file that mostly subtitles accented or unclear English (rather than a foreign
-   language) will be refused under `auto`. The proof lists such lines for Captain Phillips and The Good Lie; the owner
-   sees any such file in the `report` list before `auto`.
+1. **Model:** `small`.
+2. **Report first, then `auto`**, after the list is read.
+3. **Hard-to-follow English:** yes, a forced file that mostly subtitles hard-to-follow English is refused under `auto`.
+   The proof lists such lines for Captain Phillips and The Good Lie; the owner sees any such file in the `report` list
+   before `auto`.

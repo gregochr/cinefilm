@@ -424,6 +424,40 @@ switch); it changes nothing in the library or the database.
 `scripts/test/floor-speed.test.sh` runs `run.sh` under the Mac's bash 3.2 against a stubbed `docker`, `df` and clock,
 and reads its `times/` with `read.mjs`; `scripts/test/floor-speed-read.test.sh` covers the reader.
 
+## The line-check kit (owner-run)
+
+The proof of `forced-line-check-plan.md`: does each line of a forced download sound like English? Owner-run on the
+server, read-only (nothing in the library or the database changes), outside the repository: everything it reads or
+writes is in `~/line-check/` (`models/`, `in/`, `out/`), because it holds film paths and subtitle text. It runs
+`scripts/linecheck/line_check.py` in the `cinefilm` container's speech-map venv at `nice -n 19`, on the pinned
+`Systran/faster-whisper-small` (revision `536b0662`, each file's SHA-256 checked), which `run.sh` fetches the first
+time. Needs the release that holds the speech-map venv (it does today).
+
+Nothing may encode while it runs: `run.sh` refuses to start while `docker top cinefilm` shows an ffmpeg, waits between
+files while one runs, and marks a file `"tainted": true` if one appeared during it. The app's own speech-map and drift
+jobs keep running; the contention is accepted.
+
+From a checkout of `main` on the server (`git pull` first), in `tmux`:
+
+```bash
+bash scripts/linecheck/run.sh kcheck        # K-check (a) and (b): both must say PASS before anything else
+bash scripts/linecheck/run.sh 213 136       # G0: Peter Pan and Robin Hood, timed one at a time
+bash scripts/linecheck/run.sh 144 160 187 210 202 80 94 83 155 220 141 123 203 183 169 216 42 140 177   # the labelled list
+bash scripts/linecheck/run.sh all           # every present forced download of a single-file edition
+bash scripts/linecheck/run.sh summary       # id, eligible, heard, score, refused, tainted, wall seconds
+```
+
+A path is the library root's `/media` plus the file's stored path. Ids are subtitle sidecar ids. `run.sh ID...` runs
+only those ids; an id that is not a present single-file forced download is skipped with a line saying so.
+
+**Stop and resume.** `Ctrl-C` stops the file in progress (it also ends the python inside the container) and nothing is
+recorded for it. Run the same command again: a finished id is in `~/line-check/out/results.jsonl` and is skipped. A file
+that failed leaves its stderr in `~/line-check/out/log/ID.json.err`.
+
+**Paste back:** after `kcheck`, its output (the two PASS or FAIL lines and the ten stretches); after `213 136`, the
+`summary` and the wall seconds; at the end, `~/line-check/out/results.jsonl` (the per-line detail is in it; it holds
+subtitle text and film paths are not in it) and the `summary`.
+
 ## Review before every push (Codex runs only on the PR)
 
 Codex's review quota is small and shared by local and PR runs; it ran out twice on 2026-11-12/13. So Codex reviews
