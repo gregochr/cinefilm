@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.credits.CreditsApply;
 import gregochr.cinefilm.credits.CreditsVerdict;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -229,6 +230,28 @@ class CreditsReplayJobTest {
             .containsEntry("outcome", "MISSED").containsEntry("delta", "").containsEntry("kind", "");
         assertThat(row(8)).containsEntry("verdict", "UNSURE").containsEntry("outcome", "NONE_OK")
             .containsEntry("delta", "");
+    }
+
+    @Test
+    void aCrawlTheEditionGuardRefusesScoresAsNotFoundWithAGatedReason() throws IOException {
+        long early = 300_000;
+        ReplayFixtures.write(bank.resolve("7.bank.gz"), ReplayFixtures.Ending.CRAWL, early - 10_000, early, early);
+        truth("7," + early);
+
+        run(false);
+
+        assertThat(row(7)).containsEntry("verdict", "FOUND").containsEntry("kind", "CRAWL")
+            .containsEntry("outcome", "MISSED").containsEntry("delta", "");
+        assertThat(row(7).get("reason")).startsWith("gated: ");
+    }
+
+    @Test
+    void theSummaryWarnsOnlyWhenTheAnalysisVersionIsNotTheAutoVersion() {
+        assertThat(CreditsApply.analysisVersion()).isEqualTo(CreditsApply.AUTO_ANALYSIS_VERSION);
+        assertThat(CreditsReplayJob.versionNote(2, 2)).isEmpty();
+        assertThat(CreditsReplayJob.versionNote(3, 2)).isEqualTo("\nwarning: the analysis is at version 3 but"
+            + " automatic markers come from version 2, so the product would apply none until the AUTO version is"
+            + " raised to match; scored as if it were");
     }
 
     @Test

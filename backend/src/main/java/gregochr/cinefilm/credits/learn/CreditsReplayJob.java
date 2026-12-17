@@ -113,8 +113,22 @@ final class CreditsReplayJob {
             .count() : 0;
         String cueLine = cues == null ? "cue starts: none given, so the dialogue check is off"
             : "cue starts: " + withCues + " of " + rows.size() + " films";
-        out.print(summary(rows, noBank, cueLine + "\ngate: crawl" + (options.cards() ? " and cards" : " only")));
+        out.print(summary(rows, noBank, cueLine + "\ngate: crawl" + (options.cards() ? " and cards" : " only")
+            + versionNote(CreditsApply.analysisVersion(), CreditsApply.AUTO_ANALYSIS_VERSION)));
         return runDir;
+    }
+
+    /**
+     * The summary line for an analysis version the product would not mark automatically.
+     *
+     * @param analysisVersion the version this code analyses at
+     * @param autoVersion the version whose results become automatic markers
+     * @return empty when they match, otherwise a line (after a line feed) saying no automatic markers would be applied
+     */
+    static String versionNote(int analysisVersion, int autoVersion) {
+        return analysisVersion == autoVersion ? "" : "\nwarning: the analysis is at version " + analysisVersion
+            + " but automatic markers come from version " + autoVersion + ", so the product would apply none"
+            + " until the AUTO version is raised to match; scored as if it were";
     }
 
     private static List<Long> chosen(List<Long> only, Map<Long, Long> truth, Map<Long, Path> banks) {

@@ -716,7 +716,8 @@ produces rows only for the ids it is given.
 ### Credits replay
 
 `credits.learn.CreditsReplayMain` runs the real analysis (`CreditsAnalysis.run`, the code path of
-`CreditsDetectionService.detect`, with no cue starts) on **banked** frames (see "Credits frame bank" below) and scores
+`CreditsDetectionService.detect`; cue starts come from `--cues` when given and are off otherwise) on **banked**
+frames (see "Credits frame bank" below) and scores
 the verdicts against labels, so a rule change can be measured on a few hundred films in seconds. It runs **on the
 Mac** from the built jar: no Docker, no database, no network, no ffmpeg, no film files. Build the jar from the repository root, copy the bank directory off the server, and make the truth file, a CSV with the
 header `media_file_id,first_credit_ms` (`first_credit_ms` is where the credits really start, to the nearest 20 seconds;

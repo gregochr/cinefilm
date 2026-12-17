@@ -32,11 +32,11 @@ final class ReplayFixtures {
     private ReplayFixtures() {
     }
 
-    private static GreyFrame at(long ms, Ending ending) {
-        if (ms < CREDITS_AT || ending == Ending.NONE) {
+    private static GreyFrame at(long ms, Ending ending, long creditsAt) {
+        if (ms < creditsAt || ending == Ending.NONE) {
             return SyntheticFrames.picture();
         }
-        int n = (int) ((ms - CREDITS_AT) / 500);
+        int n = (int) ((ms - creditsAt) / 500);
         return switch (ending) {
             case CRAWL -> SyntheticFrames.crawl(n, 3);
             case STILL -> SyntheticFrames.crawl(0, 3);
@@ -52,17 +52,28 @@ final class ReplayFixtures {
      * @param denseFromMs where the dense run starts
      */
     static void write(Path file, Ending ending, long denseFromMs) throws IOException {
+        write(file, ending, denseFromMs, CREDITS_AT);
+    }
+
+    /** As {@link #write(Path, Ending, long)} with the ending starting at {@code creditsAt}. */
+    static void write(Path file, Ending ending, long denseFromMs, long creditsAt) throws IOException {
+        write(file, ending, denseFromMs, creditsAt, WINDOW);
+    }
+
+    /** As above with the coarse window starting at {@code windowMs}. */
+    static void write(Path file, Ending ending, long denseFromMs, long creditsAt, long windowMs)
+        throws IOException {
         List<GreyFrame> active = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
             active.add(SyntheticFrames.picture());
         }
         List<TimedFrame> coarse = new ArrayList<>();
-        for (long ms = WINDOW; ms < FILM - 1_000; ms += 5_000) {
-            coarse.add(new TimedFrame(ms, at(ms, ending)));
+        for (long ms = windowMs; ms < FILM - 1_000; ms += 5_000) {
+            coarse.add(new TimedFrame(ms, at(ms, ending, creditsAt)));
         }
         try (CreditsBankWriter writer = CreditsBankWriter.create(file, FILM, denseFromMs, active, coarse)) {
             for (long ms = denseFromMs; ms < FILM; ms += 500) {
-                writer.addDense(new DenseFrame(ms, at(ms, ending)));
+                writer.addDense(new DenseFrame(ms, at(ms, ending, creditsAt)));
             }
         }
     }
