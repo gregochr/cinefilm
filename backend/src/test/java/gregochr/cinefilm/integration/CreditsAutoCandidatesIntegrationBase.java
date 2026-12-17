@@ -50,7 +50,7 @@ abstract class CreditsAutoCandidatesIntegrationBase extends IntegrationTestBase 
     private static final String FINGERPRINT = "4000000000:" + NOW.toEpochMilli();
     private static final long LISTED_TMDB = tmdbOn(Side.DEV, 1000);
     private static final String DENY_FILE =
-        "# cinefilm-deny 2026-11-13 1\nfile 987654321\nunit tmdb:" + LISTED_TMDB + "\n";
+        "# cinefilm-deny 2026-11-13 2\nfile 987654321\nunit tmdb:" + LISTED_TMDB + "\n";
 
     /** Switches AUTO on with a readable deny file, shared by both classes. */
     @DynamicPropertySource
