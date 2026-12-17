@@ -132,8 +132,22 @@ def _ms(h, m, s, f):
     return ((int(h) * 60 + int(m)) * 60 + int(s)) * 1000 + int(f.ljust(3, "0"))
 
 
+MIN_DISPLAY_MS = 1000
+
+
+def shift_cue(start, end, offset_ms):
+    """VttWriter.shift for one cue: (start, end) as served, or None when it is dropped. A cue over before 0 is dropped
+    (end < 0, or end == 0 with a duration), a start before 0 becomes 0, and a cue left with no duration lasts 1 s."""
+    e = end + offset_ms
+    if e < 0 or (e == 0 and end > start):
+        return None
+    st = max(0, start + offset_ms)
+    return st, (st + MIN_DISPLAY_MS if e <= st else e)
+
+
 def parse_srt(text, offset_ms=0):
-    """[{start_ms, end_ms, text}] sorted by start; text lines joined with a newline. offset_ms shifts every time."""
+    """[{start_ms, end_ms, text}] as served, sorted by start; text lines joined with a newline. offset_ms is applied as
+    the server applies it (shift_cue)."""
     cues = []
     for block in re.split(r"\n\s*\n", text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")):
         lines = block.strip().split("\n")
@@ -141,8 +155,9 @@ def parse_srt(text, offset_ms=0):
             m = TIME.search(ln)
             if m:
                 g = m.groups()
-                cues.append({"start_ms": _ms(*g[:4]) + offset_ms, "end_ms": _ms(*g[4:]) + offset_ms,
-                             "text": "\n".join(lines[k + 1:]).strip()})
+                served = shift_cue(_ms(*g[:4]), _ms(*g[4:]), offset_ms)
+                if served:
+                    cues.append({"start_ms": served[0], "end_ms": served[1], "text": "\n".join(lines[k + 1:]).strip()})
                 break
     return sorted(cues, key=lambda c: c["start_ms"])
 
@@ -185,7 +200,11 @@ class Kit:
                 buf.extend(r.to_ndarray().tobytes())
         pcm = np.frombuffer(bytes(buf), dtype=np.int16).astype(np.float32) / 32768.0
         skip = int(max(0.0, start_ms / 1000 - (t0 or 0.0)) * SR)
-        return pcm[skip:skip + (end_ms - start_ms) * SR // 1000]
+        want = (end_ms - start_ms) * SR // 1000
+        clip = pcm[skip:skip + want]
+        if len(clip) == 0 or len(clip) < want // 2:
+            raise RuntimeError("decoded %d of %d samples for %d-%d ms" % (len(clip), want, start_ms, end_ms))
+        return clip
 
     def encode(self, a):
         feats = self.model.feature_extractor(a)

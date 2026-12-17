@@ -133,6 +133,23 @@ class Srt(unittest.TestCase):
         self.assertEqual([x["start_ms"] for x in c], [500, 4500])
 
 
+class Served(unittest.TestCase):
+    def srt(self, a, b):
+        return "1\n%s --> %s\nHello there my friend\n" % (a, b)
+
+    def test_cue_clamped_at_zero_becomes_ineligible(self):
+        c = lc.parse_srt(self.srt("00:00:01,000", "00:00:02,200"), -2000)
+        self.assertEqual((c[0]["start_ms"], c[0]["end_ms"]), (0, 200))
+        self.assertFalse(lc.is_eligible(lc.normalise(c[0]["text"]), c[0]["start_ms"], c[0]["end_ms"]))
+
+    def test_cue_over_before_zero_is_dropped(self):
+        self.assertEqual(lc.parse_srt(self.srt("00:00:01,000", "00:00:02,000"), -2500), [])
+        self.assertEqual(lc.parse_srt(self.srt("00:00:01,000", "00:00:02,000"), -2000), [])  # ends at 0: dropped
+        self.assertEqual(lc.shift_cue(500, 500, -500), (0, 1000))  # no duration, ends at 0: shown for 1 s
+        self.assertEqual(lc.shift_cue(3000, 3000, 0), (3000, 4000))
+        self.assertIsNone(lc.shift_cue(0, 100, -101))
+
+
 MARIGOLD = [
     (1859108, 1860944, "Where's our new guest?"), (1861361, 1862403, "Which one?"), (1862487, 1863780, "The American"),
     (1864280, 1866366, "I didn't see him at breakfast"), (3666414, 3667957, "My friend..."),
@@ -219,6 +236,14 @@ class CheckFile(unittest.TestCase):
         self.assertEqual((bad["eligible"], bad["heard"], bad["lang"], bad["error"]), (False, False, None, "seek failed"))
         self.assertEqual((r["eligible"], r["heard"], r["errors"]), (1, 0, 1))
         self.assertEqual(r["lines"][2]["lang"], "hi")
+
+    def test_empty_decoded_clip_is_an_error_line(self):
+        class Empty(StubKit):
+            def audio(self, s, e):
+                raise RuntimeError("decoded 0 of 24000 samples for %d-%d ms" % (s, e))
+        r = lc.check_file(Empty({}, {}), [cue(0, 1500, "Hello there my friend")])
+        self.assertIn("decoded 0 of", r["lines"][0]["error"])
+        self.assertEqual((r["eligible"], r["errors"]), (0, 1))
 
     def test_every_clip_failing_is_unscored(self):
         kit = StubKit({}, {}, bad=((0, 1500), (10000, 12000)))
