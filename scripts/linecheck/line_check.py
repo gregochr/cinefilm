@@ -243,6 +243,10 @@ def check_file(kit, cues, file_id=None):
             "wall_seconds": time.time() - t_wall, "lines": out}
 
 
+def unscored(result):
+    return result.get("errors", 0) > 0 and result.get("eligible", 0) == 0
+
+
 def kcheck_stretches(kit, stretches):
     res = []
     for s in stretches:
@@ -272,6 +276,10 @@ def main(argv=None):
                 result = check_file(kit, parse_srt(f.read(), a.offset_ms), a.id)
     except Exception as e:
         print("line check failed: %r" % (e,), file=sys.stderr)
+        return 1
+    if unscored(result):  # every eligible clip failed: not a result, so the driver records nothing
+        json.dump(result, sys.stderr, ensure_ascii=False)
+        sys.stderr.write("\nline check failed: every eligible line errored\n")
         return 1
     json.dump(result, sys.stdout, ensure_ascii=False)
     sys.stdout.write("\n")

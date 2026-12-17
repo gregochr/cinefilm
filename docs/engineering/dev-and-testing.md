@@ -463,7 +463,9 @@ bash ~/line-check/run.sh summary            # id, eligible, heard, score, refuse
 A path is the library root's `/media` plus the file's stored path. Ids are subtitle sidecar ids. `run.sh ID...` runs
 only those ids; an id that is not a present single-file forced download is skipped with a line saying so. A clip that
 cannot be decoded or heard is recorded on its line as an `error` and counted in `errors`; it is left out of the
-eligible lines.
+eligible lines. A file whose eligible clips all failed is not recorded (the run says FAILED and its stderr is in
+`out/log/ID.json.err`). A file with `errors > 0` is unscored until the planner has read its errors, so send those lines
+too.
 
 **Stop and resume.** `Ctrl-C` stops the file in progress (it also ends the python inside the container) and nothing is
 recorded for it. Run the same command again: a finished id is in `~/line-check/out/results.jsonl` and is skipped. A file

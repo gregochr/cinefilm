@@ -220,6 +220,14 @@ class CheckFile(unittest.TestCase):
         self.assertEqual((r["eligible"], r["heard"], r["errors"]), (1, 0, 1))
         self.assertEqual(r["lines"][2]["lang"], "hi")
 
+    def test_every_clip_failing_is_unscored(self):
+        kit = StubKit({}, {}, bad=((0, 1500), (10000, 12000)))
+        r = lc.check_file(kit, self.CUES)
+        self.assertEqual((r["eligible"], r["errors"]), (0, 2))
+        self.assertTrue(lc.unscored(r))
+        self.assertFalse(lc.unscored({"eligible": 0, "errors": 0}))
+        self.assertFalse(lc.unscored({"eligible": 1, "errors": 1}))
+
 
 if __name__ == "__main__":
     unittest.main()
