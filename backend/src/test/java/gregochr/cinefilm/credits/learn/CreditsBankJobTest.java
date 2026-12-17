@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.credits.CreditsFrameReader;
 import gregochr.cinefilm.credits.CreditsFrameReader.Job;
+import gregochr.cinefilm.credits.DenseFrame;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -140,6 +141,21 @@ class CreditsBankJobTest {
 
         assertThat(CreditsBank.open(runDir.resolve("7.bank.gz")).denseFromMs()).isEqualTo(800_000);
         verify(job).denseRangeFrames(800_000, 200_000);
+    }
+
+    @Test
+    void aLastChunkWithNoPictureEndsTheDenseRunAndTheBankStillAnswersATailCandidate() throws IOException {
+        jobReads();
+        when(open("a.mkv")).thenReturn(job);
+        when(job.denseRangeFrames(670_000, 300_000)).thenReturn(BankFixtures.dense(670_000, 970_000));
+        when(job.denseRangeFrames(970_000, 30_000)).thenReturn(List.of());
+        export(line(7, "a.mkv", FILM, ",\"bank_from_ms\":670000"));
+
+        Path runDir = bankJob.run(options(7L), print());
+
+        assertThat(printed()).endsWith("done, 1 banked, 0 failed\n");
+        assertThat(CreditsBank.open(runDir.resolve("7.bank.gz")).denseFrames(900_000))
+            .extracting(DenseFrame::offsetMs).first().isEqualTo(890_000L);
     }
 
     @Test

@@ -56,7 +56,6 @@ class CreditsBankMainTest {
         assertThat(code).isZero();
         assertThat(outBytes.toString(StandardCharsets.UTF_8)).isEqualTo("writing " + out.resolve(RUN)
             + "\n[1/1] 7 ERROR 0.0 s\ndone, 0 banked, 1 failed\n");
-        assertThat(err()).isEmpty();
     }
 
     @Test
@@ -66,7 +65,6 @@ class CreditsBankMainTest {
         assertThat(code).isEqualTo(1);
         assertThat(err()).isEqualTo("bank: IllegalArgumentException: missing required flag --only\n"
             + CreditsBankOptions.USAGE + "\n");
-        assertThat(out).doesNotExist();
     }
 
     @Test

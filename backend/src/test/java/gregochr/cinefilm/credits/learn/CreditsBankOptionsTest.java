@@ -56,7 +56,7 @@ class CreditsBankOptionsTest {
             .contains("--network none").contains("--entrypoint nice")
             .contains("-v /mnt/workhorse-films:/media:ro")
             .contains("-v ~/bank-files.jsonl:/in/bank-files.jsonl:ro")
-            .contains("ghcr.io/gregochr/cinefilm:${CINEFILM_VERSION} -n 19 java ")
+            .contains("ghcr.io/gregochr/cinefilm:${CINEFILM_VERSION} -n 19 java -Xmx512m ")
             .contains("-cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher ");
         String[] tail = command.substring(command.indexOf("PropertiesLauncher") + "PropertiesLauncher".length())
             .trim().split("\\s+");

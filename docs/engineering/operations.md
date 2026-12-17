@@ -738,7 +738,7 @@ export CINEFILM_VERSION=$(cat ~/cinefilm/.deployed-version)
 docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint nice \
   -v /mnt/workhorse-films:/media:ro -v ~/bank-files.jsonl:/in/bank-files.jsonl:ro \
   -v ~/cinefilm-data/cache/credits-bank-out:/out \
-  ghcr.io/gregochr/cinefilm:${CINEFILM_VERSION} -n 19 java -Xmx768m \
+  ghcr.io/gregochr/cinefilm:${CINEFILM_VERSION} -n 19 java -Xmx512m \
   -Dloader.main=gregochr.cinefilm.credits.learn.CreditsBankMain \
   -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher \
   --export /in/bank-files.jsonl --only 101,102,103 --out /out
