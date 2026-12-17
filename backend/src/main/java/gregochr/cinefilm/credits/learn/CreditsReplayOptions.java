@@ -12,19 +12,22 @@ import java.util.Map;
  * @param out the output directory; each run makes a directory of its own inside it
  * @param only the media file ids to replay, or empty for every banked film with a truth row
  * @param explain whether to also write the explain tool's JSON for each film
+ * @param cues the JSON lines file of cue starts ({@code media_file_id}, {@code starts_text}), or null for none
+ * @param cards whether a card result counts as applied, as the product's switch does (a crawl always does)
  */
-record CreditsReplayOptions(Path bank, Path truth, Path out, List<Long> only, boolean explain) {
+record CreditsReplayOptions(Path bank, Path truth, Path out, List<Long> only, boolean explain, Path cues,
+                            boolean cards) {
 
     /** What the tool prints after a bad command line. */
     static final String USAGE = "usage: CreditsReplayMain --bank <dir> --truth <csv> --out <dir> [--only <id,id,...>]"
-        + " [--explain]";
+        + " [--cues <jsonl>] [--cards] [--explain]";
 
-    private static final List<String> FLAGS = List.of("bank", "truth", "out", "only");
-    private static final List<String> SWITCHES = List.of("explain");
+    private static final List<String> FLAGS = List.of("bank", "truth", "out", "only", "cues");
+    private static final List<String> SWITCHES = List.of("explain", "cards");
     private static final List<String> REQUIRED = List.of("bank", "truth", "out");
 
     /**
-     * Parses {@code --flag value} pairs and {@code --explain}.
+     * Parses {@code --flag value} pairs and the {@code --explain} and {@code --cards} switches.
      *
      * @param args the arguments
      * @return the options
@@ -35,6 +38,7 @@ record CreditsReplayOptions(Path bank, Path truth, Path out, List<Long> only, bo
         Map<String, String> flags = Flags.parse(args, FLAGS, SWITCHES, REQUIRED);
         return new CreditsReplayOptions(Path.of(flags.get("bank")), Path.of(flags.get("truth")),
             Path.of(flags.get("out")), flags.containsKey("only") ? Flags.ids(flags.get("only")) : List.of(),
-            flags.containsKey("explain"));
+            flags.containsKey("explain"), flags.containsKey("cues") ? Path.of(flags.get("cues")) : null,
+            flags.containsKey("cards"));
     }
 }

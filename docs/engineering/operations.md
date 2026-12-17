@@ -718,27 +718,43 @@ produces rows only for the ids it is given.
 `credits.learn.CreditsReplayMain` runs the real analysis (`CreditsAnalysis.run`, the code path of
 `CreditsDetectionService.detect`, with no cue starts) on **banked** frames (see "Credits frame bank" below) and scores
 the verdicts against labels, so a rule change can be measured on a few hundred films in seconds. It runs **on the
-Mac** from the built jar: no Docker, no database, no network, no ffmpeg, no film files. Build the jar (`cd backend &&
-./mvnw clean package -DskipTests`), copy the bank directory off the server, and make the truth file, a CSV with the
+Mac** from the built jar: no Docker, no database, no network, no ffmpeg, no film files. Build the jar from the repository root, copy the bank directory off the server, and make the truth file, a CSV with the
 header `media_file_id,first_credit_ms` (`first_credit_ms` is where the credits really start, to the nearest 20 seconds;
 **empty means the film has no credits**). Keep both outside the repository.
 
 ```bash
+(cd backend && ./mvnw clean package -DskipTests)
 java -Xmx1g -Dloader.main=gregochr.cinefilm.credits.learn.CreditsReplayMain \
   -cp backend/target/cinefilm-0.1.0-SNAPSHOT.jar org.springframework.boot.loader.launch.PropertiesLauncher \
-  --bank ~/credits-bank/bank-<UTC> --truth ~/credits-bank/truth.csv --out ~/credits-bank/out
+  --bank ~/credits-bank/bank-<UTC> --truth ~/credits-bank/truth.csv --out ~/credits-bank/out \
+  --cues ~/credits-bank/cues.jsonl
 ```
 
-- **`--only`** (optional) is the media file ids to replay, comma separated, in the order given; each needs a truth row
-  and a bank. Without it, every banked film with a truth row is replayed, in id order. **`--explain`** (optional) also
+**Cue starts.** The product hands the analysis the cue starts of the film's English subtitle track (read once and
+cached in the database, `embedded_cue_starts`); when dialogue runs on past the start it turns a `FOUND` into
+`UNSURE`. The bank tool has no database, so export them on the host and copy the file over (the rows are the ones
+the server holds now; the product uses a row only while the file's fingerprint still matches):
+
+```bash
+docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -At -c "SELECT json_build_object('media_file_id', e.media_file_id, 'starts_text', e.starts_text) FROM embedded_cue_starts e WHERE e.status = 'USABLE' AND e.media_file_id IN (101,102,103)" > ~/cues.jsonl
+```
+
+Without `--cues` the dialogue check is off and the summary says so.
+
+- **A found result is scored as the product would apply it:** a crawl always; a card result only with `--cards`
+  (the product's switch); and only when `CreditsApply`'s own step 3 accepts it (the marker is at least 60% into the
+  film and 60 s before its end). One that is refused scores as not found and its `reason` starts with `gated:`. The
+  deny list is not applied, and every film is treated as a single file.
+- **`--only`** (optional) is the media file ids to replay, comma separated, in the order given, none twice; each needs
+  a truth row and a bank. Without it, every banked film with a truth row is replayed, in id order. **`--explain`** (optional) also
   writes the explain tool's JSON per film, `<media_file_id>.json`.
 - **Each film** gets one outcome: `ON_TIME` (found, from 20 s before the truth to 30 s after it), `LATE` (found more than
   30 s after), `IN_STORY` (found more than 20 s before the truth, or found on a film with no credits), `MISSED` (not
   found, on a film that has credits), `NONE_OK` (not found, no credits), `NOT_BANKED` (the analysis asked for dense
   frames outside the bank's dense run, which starts 10 s before the coarse window unless the export said otherwise) and
   `ERROR` (the bank could not be read). A verdict of `UNSURE` counts as not found.
-- **It writes** `<out>/replay-<UTC time>/replay.csv` (`media_file_id,verdict,offset_ms,truth_ms,outcome,delta_ms,reason`;
-  `delta_ms` is the start minus the truth, for a found film with credits) and prints a line per film, then the count of
+- **It writes** `<out>/replay-<UTC time>/replay.csv` (`media_file_id,verdict,offset_ms,truth_ms,outcome,delta_ms,kind,reason`;
+  `delta_ms` is the start minus the truth, for a film scored as found and with credits; `kind` is `CRAWL` or `CARD`) and prints a line per film, then the count of
   each outcome and the ids found in the story. Exit 0 when it ran; 1 on a bad flag (with a usage line), an unreadable
   or malformed file, or a run directory that exists.
 - **Truth is yours:** keep the truth file and the output out of the repository, like the banks.

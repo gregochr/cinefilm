@@ -1,9 +1,13 @@
 package gregochr.cinefilm.credits.learn;
 
 import gregochr.cinefilm.credits.CreditsAnalysis;
+import gregochr.cinefilm.credits.CreditsApply;
+import gregochr.cinefilm.credits.CreditsDenyFile.DenyList;
+import gregochr.cinefilm.credits.CreditsFinder;
 import gregochr.cinefilm.credits.CreditsResult;
 import gregochr.cinefilm.credits.CreditsVerdict;
 import gregochr.cinefilm.credits.learn.CreditsBank.NotBanked;
+import gregochr.cinefilm.subtitle.CueStartsCodec;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.FileAlreadyExistsException;
@@ -18,6 +22,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -39,7 +44,7 @@ final class CreditsReplayJob {
     private static final Pattern BANK_FILE = Pattern.compile("(\\d+)\\.bank\\.gz");
     private static final List<String> TRUTH_HEADER = List.of("media_file_id", "first_credit_ms");
     private static final List<String> CSV_HEADER = List.of("media_file_id", "verdict", "offset_ms", "truth_ms",
-        "outcome", "delta_ms", "reason");
+        "outcome", "delta_ms", "kind", "reason");
 
     /**
      * One film's line of {@code replay.csv}.
@@ -49,14 +54,23 @@ final class CreditsReplayJob {
      * @param offsetMs where it put the credits, or null
      * @param truthMs where they really start, or null when the film has none
      * @param outcome the comparison
-     * @param reason the first reason the analysis gave, or why it did not finish
+     * @param reason the analysis's reasons, or why it did not finish; starts with {@code gated:} when the product
+     *     would not have applied a found result
+     * @param kind {@code CRAWL} or {@code CARD} from the opening of the first reason, or null
      */
-    record Row(long id, CreditsVerdict verdict, Long offsetMs, Long truthMs, ReplayOutcome outcome, String reason) {
+    record Row(long id, CreditsVerdict verdict, Long offsetMs, Long truthMs, ReplayOutcome outcome, String reason,
+               String kind) {
 
-        /** How far the start is from the truth, when both are known and the analysis found credits. */
+        /** How far the start is from the truth, for a film scored as found and with credits. */
         Long deltaMs() {
-            return verdict == CreditsVerdict.FOUND && truthMs != null ? offsetMs - truthMs : null;
+            boolean scored = outcome == ReplayOutcome.ON_TIME || outcome == ReplayOutcome.LATE
+                || outcome == ReplayOutcome.IN_STORY;
+            return scored && truthMs != null ? offsetMs - truthMs : null;
         }
+    }
+
+    /** One line of the cue starts file; other fields are ignored. */
+    record CueLine(Long mediaFileId, String startsText) {
     }
 
     private final Clock clock;
@@ -82,22 +96,32 @@ final class CreditsReplayJob {
             : chosen(options.only(), truth, banks);
         Path runDir = runDirectory(options.out());
         out.println("writing " + runDir);
+        Map<Long, List<Long>> cues = options.cues() == null ? null : readCues(options.cues());
         List<Row> rows = new ArrayList<>();
+        int withCues = 0;
         for (int i = 0; i < ids.size(); i++) {
             long id = ids.get(i);
-            Row row = replay(id, banks.get(id), truth.get(id), options.explain() ? runDir : null);
+            List<Long> filmCues = cues == null ? null : cues.get(id);
+            withCues += filmCues == null ? 0 : 1;
+            Row row = replay(id, banks.get(id), truth.get(id), filmCues, options.cards(),
+                options.explain() ? runDir : null);
             rows.add(row);
             out.println("[" + (i + 1) + "/" + ids.size() + "] " + id + " " + row.outcome());
         }
         writeCsv(runDir.resolve("replay.csv"), rows);
         int noBank = options.only().isEmpty() ? (int) truth.keySet().stream().filter(id -> !banks.containsKey(id))
             .count() : 0;
-        out.print(summary(rows, noBank));
+        String cueLine = cues == null ? "cue starts: none given, so the dialogue check is off"
+            : "cue starts: " + withCues + " of " + rows.size() + " films";
+        out.print(summary(rows, noBank, cueLine + "\ngate: crawl" + (options.cards() ? " and cards" : " only")));
         return runDir;
     }
 
     private static List<Long> chosen(List<Long> only, Map<Long, Long> truth, Map<Long, Path> banks) {
         for (Long id : only) {
+            if (only.indexOf(id) != only.lastIndexOf(id)) {
+                throw new IllegalArgumentException("media file id " + id + " is given twice in --only");
+            }
             if (!truth.containsKey(id)) {
                 throw new IllegalArgumentException("media file id " + id + " has no row in the truth file");
             }
@@ -108,25 +132,73 @@ final class CreditsReplayJob {
         return only;
     }
 
-    /** The analysis of one bank, classified; {@code explainDir} is where to write the explain JSON, or null. */
-    private Row replay(long id, Path file, Long truthMs, Path explainDir) throws IOException {
+    /**
+     * The analysis of one bank, scored as the product would use it: with the film's cue starts when it has them, and
+     * a found result the product's own {@code AUTO} step ({@link CreditsApply#candidate}) would refuse counts as not
+     * found. {@code explainDir} is where to write the explain JSON, or null.
+     */
+    private Row replay(long id, Path file, Long truthMs, List<Long> cues, boolean cards, Path explainDir)
+        throws IOException {
         try {
             CreditsBank bank = CreditsBank.open(file);
-            CreditsAnalysis.Seen seen = CreditsAnalysis.run(bank, bank.durationMs(), null);
+            CreditsAnalysis.Seen seen = CreditsAnalysis.run(bank, bank.durationMs(), cues);
             CreditsResult result = seen.result();
             if (explainDir != null) {
                 Files.write(explainDir.resolve(id + ".json"),
                     FilmExport.MAPPER.writeValueAsBytes(CreditsExplainJob.document(id, seen)));
             }
+            String reason = String.join("; ", result.reasons());
             Long found = result.verdict() == CreditsVerdict.FOUND ? result.offsetMs() : null;
+            if (found != null && !product(id, bank.durationMs(), result, cards)) {
+                found = null;
+                reason = "gated: " + reason;
+            }
+            String first = result.reasons().getFirst();
+            String kind = first.startsWith(CreditsFinder.CRAWL_OPENING) ? "CRAWL"
+                : first.startsWith(CreditsFinder.CARD_OPENING) ? "CARD" : null;
             return new Row(id, result.verdict(), result.offsetMs(), truthMs, ReplayOutcome.classify(found, truthMs),
-                String.join("; ", result.reasons()));
+                reason, kind);
         } catch (NotBanked e) {
-            return new Row(id, null, null, truthMs, ReplayOutcome.NOT_BANKED, e.getMessage());
+            return new Row(id, null, null, truthMs, ReplayOutcome.NOT_BANKED, e.getMessage(), null);
         } catch (IOException | RuntimeException e) {
             return new Row(id, null, null, truthMs, ReplayOutcome.ERROR,
-                e.getClass().getSimpleName() + ": " + e.getMessage());
+                e.getClass().getSimpleName() + ": " + e.getMessage(), null);
         }
+    }
+
+    /** Whether the product would put an {@code AUTO} marker at a found result: a one-part edition, no deny list. */
+    private static boolean product(long id, long durationMs, CreditsResult result, boolean cards) {
+        String fingerprint = "bank";
+        CreditsApply.AutoInputs auto = new CreditsApply.AutoInputs(true, cards,
+            new DenyList(Set.of(), Set.of(), Set.of(), Set.of()), 0, 0,
+            new CreditsApply.UnitInputs(null, null, 1L, "film", 2000), Map.of(),
+            new CreditsApply.Detection(CreditsApply.AUTO_ANALYSIS_VERSION, result.verdict(), result.offsetMs(),
+                fingerprint, String.join("\n", result.reasons())));
+        return CreditsApply.candidate(List.of(new CreditsApply.Part(id, durationMs)), fingerprint, null, auto)
+            != null;
+    }
+
+    /**
+     * The cue starts file: JSON lines of {@code media_file_id} and {@code starts_text} (the stored gap-encoded text).
+     *
+     * @param cues the file
+     * @return the cue starts of each film named
+     * @throws IOException when the file cannot be read
+     * @throws IllegalArgumentException when a line lacks a field
+     */
+    static Map<Long, List<Long>> readCues(Path cues) throws IOException {
+        Map<Long, List<Long>> byId = new LinkedHashMap<>();
+        List<String> text = Files.readAllLines(cues);
+        for (int i = 0; i < text.size(); i++) {
+            if (!text.get(i).isBlank()) {
+                CueLine line = FilmExport.MAPPER.readValue(text.get(i), CueLine.class);
+                if (line.mediaFileId() == null || line.startsText() == null) {
+                    throw new IllegalArgumentException("cues line " + (i + 1) + " needs media_file_id and starts_text");
+                }
+                byId.put(line.mediaFileId(), CueStartsCodec.decode(line.startsText()));
+            }
+        }
+        return byId;
     }
 
     /**
@@ -182,7 +254,7 @@ final class CreditsReplayJob {
         for (Row row : rows) {
             csv.append(CsvWriter.row(Arrays.asList(Long.toString(row.id()),
                 row.verdict() == null ? null : row.verdict().name(), text(row.offsetMs()), text(row.truthMs()),
-                row.outcome().name(), text(row.deltaMs()), row.reason())));
+                row.outcome().name(), text(row.deltaMs()), row.kind(), row.reason())));
         }
         Files.writeString(file, csv);
     }
@@ -197,9 +269,10 @@ final class CreditsReplayJob {
      *
      * @param rows every film's row
      * @param noBank how many truth rows had no bank, which are not replayed
+     * @param settings lines saying what the run used (cue starts, gate)
      * @return the lines, each ending in a line feed
      */
-    static String summary(List<Row> rows, int noBank) {
+    static String summary(List<Row> rows, int noBank, String settings) {
         Map<ReplayOutcome, Integer> counts = new EnumMap<>(ReplayOutcome.class);
         for (ReplayOutcome outcome : ReplayOutcome.values()) {
             counts.put(outcome, 0);
@@ -209,6 +282,7 @@ final class CreditsReplayJob {
         }
         StringBuilder text = new StringBuilder("replayed " + rows.size() + " films\n");
         counts.forEach((outcome, count) -> text.append(outcome).append(' ').append(count).append('\n'));
+        text.append(settings).append('\n');
         if (noBank > 0) {
             text.append("truth rows with no bank: ").append(noBank).append('\n');
         }

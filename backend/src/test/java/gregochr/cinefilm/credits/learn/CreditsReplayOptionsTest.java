@@ -15,13 +15,15 @@ class CreditsReplayOptionsTest {
     @Test
     void everyFlagIsRead() {
         CreditsReplayOptions options = CreditsReplayOptions.parse(new String[] {"--bank", "b", "--truth", "t.csv",
-            "--out", "o", "--only", "5, 7", "--explain"});
+            "--out", "o", "--only", "5, 7", "--explain", "--cues", "c.jsonl", "--cards"});
 
         assertThat(options.bank()).isEqualTo(Path.of("b"));
         assertThat(options.truth()).isEqualTo(Path.of("t.csv"));
         assertThat(options.out()).isEqualTo(Path.of("o"));
         assertThat(options.only()).containsExactly(5L, 7L);
         assertThat(options.explain()).isTrue();
+        assertThat(options.cues()).isEqualTo(Path.of("c.jsonl"));
+        assertThat(options.cards()).isTrue();
     }
 
     @Test
@@ -31,6 +33,8 @@ class CreditsReplayOptionsTest {
 
         assertThat(options.only()).isEmpty();
         assertThat(options.explain()).isFalse();
+        assertThat(options.cues()).isNull();
+        assertThat(options.cards()).isFalse();
     }
 
     private static void assertRefused(String message, String... args) {
@@ -72,12 +76,15 @@ class CreditsReplayOptionsTest {
         assertThat(options.bank()).isEqualTo(Path.of("~/credits-bank/bank-<UTC>"));
         assertThat(options.truth()).isEqualTo(Path.of("~/credits-bank/truth.csv"));
         assertThat(options.out()).isEqualTo(Path.of("~/credits-bank/out"));
+        assertThat(options.cues()).isEqualTo(Path.of("~/credits-bank/cues.jsonl"));
+        assertThat(section).contains("(cd backend && ./mvnw clean package -DskipTests)");
         assertThat(matcher.find()).isFalse();
         assertThat(Class.forName("gregochr.cinefilm.credits.learn.CreditsReplayMain")).isNotNull();
     }
 
     @Test
     void theUsageNamesEveryFlag() {
-        assertThat(CreditsReplayOptions.USAGE).contains("--bank", "--truth", "--out", "--only", "--explain");
+        assertThat(CreditsReplayOptions.USAGE).contains("--bank", "--truth", "--out", "--only", "--cues", "--cards",
+            "--explain");
     }
 }
