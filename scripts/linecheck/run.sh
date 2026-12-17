@@ -38,7 +38,7 @@ wait_idle() {
 stop_child() {
     # The python runs in the container: ending the docker client alone leaves it running. The bracket keeps the
     # pattern from matching this shell's own command line.
-    [ "$CHILD" -gt 0 ] && kill "$CHILD" 2>/dev/null
+    [[ "$CHILD" -gt 0 ]] && kill "$CHILD" 2>/dev/null
     docker exec "$CONTAINER" sh -c 'for p in /proc/[0-9]*; do grep -qa "line_chec[k].py" "$p/cmdline" 2>/dev/null && kill "${p#/proc/}"; done' 2>/dev/null
     exit 130
 }
@@ -48,7 +48,7 @@ fetch_model() {
     local dest="$LC/models/small" name sum
     mkdir -p "$dest" "$LC/in/srt" "$LC/out/log"
     while read -r name sum; do
-        if [ -f "$dest/$name" ] && echo "$sum  $dest/$name" | sha256sum -c - >/dev/null 2>&1; then continue; fi
+        if [[ -f "$dest/$name" ]] && echo "$sum  $dest/$name" | sha256sum -c - >/dev/null 2>&1; then continue; fi
         echo "fetching small/$name" >&2
         curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/$name" \
             "https://huggingface.co/Systran/faster-whisper-small/resolve/$REV/$name" || die "download of $name failed"
@@ -64,12 +64,12 @@ EOF
 # The scripts every time (they may have changed); the model once.
 stage_container() {
     local size
-    [ -f "$HERE/line_check.py" ] || die "line_check.py must sit beside run.sh ($HERE)"
+    [[ -f "$HERE/line_check.py" ]] || die "line_check.py must sit beside run.sh ($HERE)"
     docker exec "$CONTAINER" test -f /app/speechmap/speech_map.py || die "no /app/speechmap/speech_map.py in $CONTAINER (line_check.py imports choose_stream from it)"
     docker exec "$CONTAINER" mkdir -p "$WORK/models" "$WORK/srt" || die "cannot make $WORK in $CONTAINER"
     docker cp "$HERE/line_check.py" "$CONTAINER:$WORK/line_check.py" || die "cannot copy line_check.py"
     size="$(docker exec "$CONTAINER" stat -c %s "$WORK/models/small/model.bin" 2>/dev/null)"
-    if [ "$size" != "$MODEL_BYTES" ]; then
+    if [[ "$size" != "$MODEL_BYTES" ]]; then
         docker cp "$LC/models/small" "$CONTAINER:$WORK/models/" || die "cannot copy the model"
     fi
 }
@@ -87,7 +87,7 @@ lookup() {
     local id off path
     OFFSET="" MEDIA=""
     while IFS=$'\t' read -r id off path; do
-        if [ "$id" = "$1" ]; then OFFSET="$off"; MEDIA="/media/${path#/}"; return 0; fi
+        if [[ "$id" = "$1" ]]; then OFFSET="$off"; MEDIA="/media/${path#/}"; return 0; fi
     done < "$LC/in/list.tsv"
     return 1
 }
@@ -111,7 +111,7 @@ run_py() {
     return "$rc"
 }
 
-done_already() { [ -f "$RESULTS" ] && grep -q "^{\"id\": \"$1\"," "$RESULTS"; }
+done_already() { [[ -f "$RESULTS" ]] && grep -q "^{\"id\": \"$1\"," "$RESULTS"; }
 
 # check_id ID OUTFILE: the line check of one sidecar into OUTFILE (always run; no resume logic). Sets TAINTED.
 check_id() {
@@ -133,8 +133,8 @@ run_one() {
     if done_already "$id"; then echo "$id: done already" >&2; return 0; fi
     check_id "$id" "$LC/out/log/$id.json"
     rc=$?
-    [ "$rc" -eq 2 ] && { echo "$id: skipped" >&2; return 0; }
-    [ "$rc" -eq 0 ] || return 1
+    [[ "$rc" -eq 2 ]] && { echo "$id: skipped" >&2; return 0; }
+    [[ "$rc" -eq 0 ]] || return 1
     line="$(cat "$LC/out/log/$id.json")"
     printf '%s, "tainted": %s}\n' "${line%\}}" "$TAINTED" >> "$RESULTS"
     echo "$id: done (tainted: $TAINTED)" >&2
@@ -143,7 +143,7 @@ run_one() {
 pyin() { docker exec -i "$CONTAINER" "$PY" -B -c "$1"; }
 
 summary() {
-    [ -f "$RESULTS" ] || die "no results yet"
+    [[ -f "$RESULTS" ]] || die "no results yet"
     pyin '
 import json, sys
 print("id\teligible\theard\tscore\trefused\terrors\ttainted\twall_s")

@@ -133,6 +133,31 @@ class Srt(unittest.TestCase):
         self.assertEqual([x["start_ms"] for x in c], [500, 4500])
 
 
+class Paths(unittest.TestCase):
+    def test_under_accepts_only_absolute_paths_inside_the_root(self):
+        self.assertEqual(lc.under("/media/a/b.mkv", "/media/"), "/media/a/b.mkv")
+        self.assertIsNone(lc.under("/media/../etc/passwd", "/media/"))
+        self.assertIsNone(lc.under("media/a.mkv", "/media/"))
+        self.assertIsNone(lc.under("/etc/passwd", "/media/"))
+        self.assertIsNone(lc.under("/mediax/a.mkv", "/media/"))
+
+    def test_main_refuses_paths_outside_before_touching_anything(self):
+        base = ["--model-dir", "/nonexistent"]
+        self.assertEqual(lc.main(["--media", "/etc/passwd", "--srt", "/tmp/line-check/a.srt"] + base), 2)
+        self.assertEqual(lc.main(["--media", "/media/a.mkv", "--srt", "/etc/passwd"] + base), 2)
+        self.assertEqual(lc.main(["--media", "/media/a.mkv", "--kcheck-stretches", "/tmp/line-check/../x"] + base), 2)
+
+
+class TimeLine(unittest.TestCase):
+    def test_parse_times(self):
+        self.assertEqual(lc.parse_times("00:00:01,500 --> 00:00:03,000"), (("00", "00", "01", "500"), ("00", "00", "03", "000")))
+        self.assertIsNotNone(lc.parse_times("00:00:01.5-->00:00:03.0 X1:10"))
+        self.assertIsNone(lc.parse_times("00:00:01,500 -> 00:00:03,000"))
+        self.assertIsNone(lc.parse_times("--> 00:00:03,000"))
+        self.assertIsNone(lc.parse_times("12 --> 13"))
+        self.assertIsNone(lc.parse_times("1" * 50000 + " --> " + "2" * 50000))
+
+
 class Served(unittest.TestCase):
     def srt(self, a, b):
         return "1\n%s --> %s\nHello there my friend\n" % (a, b)

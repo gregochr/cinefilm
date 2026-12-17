@@ -125,7 +125,17 @@ def score_and_refusal(heard, eligible):
     return score, eligible >= REFUSE_MIN_LINES and score >= REFUSE_SCORE
 
 
-TIME = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})\s*-->\s*(\d+):(\d\d):(\d\d)[,.](\d{1,3})")
+STAMP = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})")
+
+
+def parse_times(line):
+    """((start groups), (end groups)) of a 'a --> b' line, or None. String operations, no backtracking regex: the
+    token before and the token after the arrow are each matched whole."""
+    left, arrow, right = line.partition("-->")
+    if not arrow or not left.split() or not right.split():
+        return None
+    a, b = STAMP.fullmatch(left.split()[-1]), STAMP.fullmatch(right.split()[0])
+    return (a.groups(), b.groups()) if a and b else None
 
 
 def _ms(h, m, s, f):
@@ -152,10 +162,9 @@ def parse_srt(text, offset_ms=0):
     for block in re.split(r"\n\s*\n", text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")):
         lines = block.strip().split("\n")
         for k, ln in enumerate(lines[:2]):
-            m = TIME.search(ln)
-            if m:
-                g = m.groups()
-                served = shift_cue(_ms(*g[:4]), _ms(*g[4:]), offset_ms)
+            times = parse_times(ln)
+            if times:
+                served = shift_cue(_ms(*times[0]), _ms(*times[1]), offset_ms)
                 if served:
                     cues.append({"start_ms": served[0], "end_ms": served[1], "text": "\n".join(lines[k + 1:]).strip()})
                 break
@@ -274,7 +283,19 @@ def kcheck_stretches(kit, stretches):
     return res
 
 
-def main(argv=None):
+MEDIA_ROOT = "/media/"
+WORK_ROOT = "/tmp/line-check/"
+
+
+def under(path, root):
+    """The real path of `path` when it is absolute and inside `root`, else None."""
+    if not os.path.isabs(path):
+        return None
+    real = os.path.realpath(path)
+    return real if real.startswith(root) else None
+
+
+def main(argv=None, media_root=MEDIA_ROOT, work_root=WORK_ROOT):
     ap = argparse.ArgumentParser(description="Line check of one forced subtitle file: one JSON line on stdout.")
     ap.add_argument("--media", required=True)
     ap.add_argument("--model-dir", required=True)
@@ -285,13 +306,19 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if not a.kcheck_stretches and not a.srt:
         ap.error("--srt is required without --kcheck-stretches")
+    media = under(a.media, media_root)
+    side = under(a.kcheck_stretches or a.srt, work_root)
+    if not media or not side:
+        print("line check refused: the media must be under %s and the SRT or stretches file under %s"
+              % (media_root, work_root), file=sys.stderr)
+        return 2
     try:
-        kit = Kit(a.media, a.model_dir)
+        kit = Kit(media, a.model_dir)
         if a.kcheck_stretches:
-            with open(a.kcheck_stretches, encoding="utf-8") as f:
+            with open(side, encoding="utf-8") as f:
                 result = {"stretches": kcheck_stretches(kit, json.load(f))}
         else:
-            with open(a.srt, encoding="utf-8-sig") as f:
+            with open(side, encoding="utf-8-sig") as f:
                 result = check_file(kit, parse_srt(f.read(), a.offset_ms), a.id)
     except Exception as e:
         print("line check failed: %r" % (e,), file=sys.stderr)
