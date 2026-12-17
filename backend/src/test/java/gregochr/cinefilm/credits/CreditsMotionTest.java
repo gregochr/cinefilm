@@ -392,4 +392,132 @@ class CreditsMotionTest {
     void noFramesIsNeither() {
         assertThat(detect(List.of())).isEqualTo(Kind.NONE);
     }
+
+    // ---- What the motion test saw ---------------------------------------------------------------------------
+
+    private static CreditsMotion.Explained explain(List<GreyFrame> frames) {
+        return CreditsMotion.explain(frames, WHOLE, PEAK);
+    }
+
+    @Test
+    void explainingGivesTheSameMotionAsAnalysingOnEveryKindOfFixture() {
+        List<List<GreyFrame>> fixtures = List.of(new DenseBuilder().crawl(60, 3).frames(),
+            new DenseBuilder().cards(5, 12).frames(), new DenseBuilder().add(SyntheticFrames.card(0), 60).frames(),
+            new DenseBuilder().add(SyntheticFrames.black(), 60).frames(),
+            new DenseBuilder().add(SyntheticFrames.picture(), 30).add(SyntheticFrames.title(), 30).frames(),
+            SyntheticFrames.unsteadyCrawl(60, 2, 8), new DenseBuilder().crawl(7, 3).frames(), List.of());
+
+        for (List<GreyFrame> fixture : fixtures) {
+            assertThat(explain(fixture).motion()).isEqualTo(CreditsMotion.analyse(fixture, WHOLE, PEAK));
+        }
+    }
+
+    @Test
+    void tooFewFramesShowNothingMeasured() {
+        CreditsMotion.Explained explained = explain(new DenseBuilder().crawl(7, 3).frames());
+
+        assertThat(explained.frameCount()).isEqualTo(7);
+        assertThat(explained.classes()).isEmpty();
+        assertThat(explained.mostlyText()).isFalse();
+        assertThat(explained.crawl()).isNull();
+        assertThat(explained.cards()).isNull();
+    }
+
+    @Test
+    void aPictureShowsTheClassesButNoCrawlOrCardsTest() {
+        CreditsMotion.Explained explained = explain(new DenseBuilder().add(SyntheticFrames.picture(), 20).frames());
+
+        assertThat(explained.classes()).hasSize(20).containsOnly(FrameClass.PICTURE);
+        assertThat(explained.textFrames()).isZero();
+        assertThat(explained.nonPictureFrames()).isZero();
+        assertThat(explained.mostlyText()).isFalse();
+        assertThat(explained.crawl()).isNull();
+        assertThat(explained.cards()).isNull();
+    }
+
+    @Test
+    void aCrawlShowsEveryPairsShiftAndErrors() {
+        CreditsMotion.Explained explained = explain(new DenseBuilder().crawl(10, 3).frames());
+
+        assertThat(explained.textFrames()).isEqualTo(10);
+        assertThat(explained.nonPictureFrames()).isEqualTo(10);
+        assertThat(explained.mostlyText()).isTrue();
+        CreditsMotion.Crawl crawl = explained.crawl();
+        assertThat(crawl.informativePairs()).isEqualTo(9);
+        assertThat(crawl.pairs()).hasSize(9);
+        assertThat(crawl.movingTextPairs()).isEqualTo(9);
+        assertThat(crawl.medianShift()).isEqualTo(3);
+        assertThat(crawl.steadyPairs()).isEqualTo(9);
+        assertThat(crawl.startIndex()).isZero();
+        CreditsMotion.CrawlPair first = crawl.pairs().getFirst();
+        assertThat(first.index()).isZero();
+        assertThat(first.bothText()).isTrue();
+        assertThat(first.shift()).isEqualTo(3);
+        assertThat(first.bestShift()).isEqualTo(3);
+        assertThat(first.bestError()).isLessThan(CreditsTuning.CRAWL_MATCH_MAX_ERROR);
+        assertThat(first.stillError()).isGreaterThan(first.bestError());
+        assertThat(explained.cards()).isNull();
+        assertThat(explained.motion()).isEqualTo(new CreditsMotion.Motion(Kind.CRAWL, 0));
+    }
+
+    @Test
+    void anUnsteadyCrawlShowsTheMedianAndHowFewPairsAreSteady() {
+        CreditsMotion.Crawl crawl = explain(SyntheticFrames.unsteadyCrawl(60, 2, 8)).crawl();
+
+        assertThat(crawl.startIndex()).isEqualTo(-1);
+        assertThat(crawl.medianShift()).isEqualTo(2);
+        assertThat(crawl.movingTextPairs()).isEqualTo(59);
+        assertThat(crawl.steadyPairs()).isEqualTo(30);
+    }
+
+    @Test
+    void cardsShowEachTextPairsChangedPixelsAndWhichStartedAnEvent() {
+        CreditsMotion.Explained explained = explain(new DenseBuilder().cards(3, 20).frames());
+
+        assertThat(explained.crawl().startIndex()).isEqualTo(-1);
+        CreditsMotion.Cards cards = explained.cards();
+        assertThat(cards.changes()).isEqualTo(2);
+        assertThat(cards.firstChangeIndex()).isEqualTo(20);
+        assertThat(cards.startIndex()).isEqualTo(20);
+        assertThat(cards.stillPairs()).isEqualTo(57);
+        assertThat(cards.textPairs()).hasSize(59);
+        assertThat(cards.textPairs().stream().filter(CreditsMotion.CardPair::counted).map(CreditsMotion.CardPair::to))
+            .containsExactly(20, 40);
+        CreditsMotion.CardPair change = cards.textPairs().get(19);
+        assertThat(change.from()).isEqualTo(19);
+        assertThat(change.to()).isEqualTo(20);
+        assertThat(change.changed()).isTrue();
+        assertThat((double) change.changedPixels())
+            .isGreaterThan(CreditsTuning.CARD_CHANGE_TEXT_SHARE * change.brightMax());
+        assertThat(change.brightMax()).isEqualTo(576);
+        assertThat(cards.textPairs().getFirst().brightMax()).isEqualTo(480);
+        assertThat(cards.textPairs().getFirst().changed()).isFalse();
+        assertThat(cards.textPairs().getFirst().changedPixels()).isZero();
+        assertThat(explained.motion()).isEqualTo(new CreditsMotion.Motion(Kind.CARDS, 20));
+    }
+
+    @Test
+    void aCrawlWhoseFirstPairJumpsFarFromTheSteadyShiftStartsAtTheFirstSteadyPair() {
+        List<GreyFrame> frames = new ArrayList<>();
+        int position = 0;
+        for (int i = 0; i < 40; i++) {
+            frames.add(SyntheticFrames.crawl(position, 1));
+            position += i == 0 ? 5 : 2;
+        }
+
+        CreditsMotion.Crawl crawl = explain(frames).crawl();
+
+        assertThat(crawl.pairs().getFirst().shift()).isEqualTo(5);
+        assertThat(crawl.medianShift()).isEqualTo(2);
+        assertThat(crawl.startIndex()).isEqualTo(1);
+    }
+
+    @Test
+    void oneChangeShowsTheEventButNoCardsStart() {
+        CreditsMotion.Cards cards = explain(new DenseBuilder().cards(2, 30).frames()).cards();
+
+        assertThat(cards.changes()).isEqualTo(1);
+        assertThat(cards.firstChangeIndex()).isEqualTo(30);
+        assertThat(cards.startIndex()).isEqualTo(-1);
+    }
 }
