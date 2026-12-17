@@ -105,6 +105,23 @@ public final class DownloadPlan {
      * play no part.
      */
     static boolean promotable(OpenSubtitlesReference reference, SubtitleKind kind, Facts facts) {
+        return sized(reference, kind, facts) && (kind == SubtitleKind.FULL || !isLyrics(reference));
+    }
+
+    /**
+     * As {@link #promotable(OpenSubtitlesReference, SubtitleKind, Facts)}, for a file the owner picked by hand: the
+     * owner's own choice wins, so a lyrics file is allowed (and then plays, as every pick does).
+     */
+    static boolean promotableWhenChosen(OpenSubtitlesReference reference, SubtitleKind kind, Facts facts) {
+        return sized(reference, kind, facts);
+    }
+
+    /** Whether a stored reference is song lyrics, not forced subtitles ({@link LyricsFile}). */
+    static boolean isLyrics(OpenSubtitlesReference reference) {
+        return LyricsFile.isLyrics(reference.getCuesText());
+    }
+
+    private static boolean sized(OpenSubtitlesReference reference, SubtitleKind kind, Facts facts) {
         if (!reference.isUsable()) {
             return false;
         }

@@ -124,6 +124,25 @@ class ForcedChoiceTest {
     }
 
     @Test
+    void aLyricsDownloadNeverPlaysSaysSoAndTheNextUncheckedDownloadIsChosen() {
+        Decision decision = decide(null, false, new DownloadSide(1L, FAILED, true), download(2, UNCHECKED));
+
+        assertThat(decision.step()).isEqualTo(Step.UNCHECKED_DOWNLOAD);
+        assertThat(decision.downloadId()).isEqualTo(2L);
+        assertThat(decision.downloadReasons().get(1L))
+            .isEqualTo("Not used: it is song lyrics, not forced subtitles");
+        assertThat(decision.downloadReasons().get(2L)).isEqualTo("Plays: nothing else is available; not checked yet");
+    }
+
+    @Test
+    void aLyricsDownloadAloneLeavesNothingPlayingAndNothingLive() {
+        Decision decision = decide(null, false, new DownloadSide(1L, FAILED, true));
+
+        assertThat(decision.step()).isEqualTo(Step.NONE);
+        assertThat(decision.hasLiveDownload()).isFalse();
+    }
+
+    @Test
     void aDownloadTheOwnerVerifiedIsProvenToo() {
         Decision decision = decide(null, false, download(7, VERIFIED));
 

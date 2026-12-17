@@ -24,7 +24,8 @@ import java.util.Map;
  *       (it is then full subtitles, which are worse than none: it is dropped);</li>
  *   <li>an unchecked download, when there is no owner file.</li>
  * </ol>
- * A download that failed never plays. An edition with nothing from this list shows no forced subtitle.
+ * A download that failed never plays, nor does one of song lyrics the owner has not picked or checked (the owner's
+ * own pick or check always wins). An edition with nothing from this list shows no forced subtitle.
  */
 public final class ForcedChoice {
 
@@ -33,6 +34,9 @@ public final class ForcedChoice {
 
     /** Why nothing plays when the owner marked the film as not needing forced subtitles (a file's and a download's). */
     public static final String NOT_NEEDED_REASON = "Not used: you marked this film as not needing forced subtitles";
+
+    /** Why a download of song lyrics does not play (owner 2026-12-17). */
+    public static final String LYRICS_REASON = "Not used: it is song lyrics, not forced subtitles";
 
     private ForcedChoice() {
     }
@@ -87,8 +91,15 @@ public final class ForcedChoice {
      *
      * @param id the download's row id
      * @param assessment where it stands
+     * @param lyrics true when it is song lyrics the owner has not picked or checked ({@link LyricsFile}): its
+     *     assessment is then failed, and the reason says why
      */
-    public record DownloadSide(Long id, Assessment assessment) {
+    public record DownloadSide(Long id, Assessment assessment, boolean lyrics) {
+
+        /** A download that is not song lyrics. */
+        public DownloadSide(Long id, Assessment assessment) {
+            this(id, assessment, false);
+        }
     }
 
     /**
@@ -227,7 +238,7 @@ public final class ForcedChoice {
     private static String downloadReason(DownloadSide d, Step step, Long playingId) {
         Trust trust = d.assessment().trust();
         if (trust == Trust.FAILED) {
-            return "Not used: it failed its checks";
+            return d.lyrics() ? LYRICS_REASON : "Not used: it failed its checks";
         }
         if (d.id().equals(playingId)) {
             return switch (step) {
