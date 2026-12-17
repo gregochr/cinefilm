@@ -48,7 +48,8 @@ shifted by the row's `offset_ms`, as the server applies it when serving.
    SHA-256 checked, as `tiny` is in the image today. One encoder pass per clip, reused for language detection and
    generation (the pattern of `speech_map.py`'s `Language.analyse`).
 4. **Language.** Detected on the cue's own clip, widened only over neighbouring cues of the same file (each starting
-   within 1 s of the last), up to 3 s in all; never into audio that no cue of the file covers, which in a right file is
+   within 1 s of the last), up to 3 s in all, as the cues' own clips joined end to end (the cap is on the summed length
+   of the clips); never into audio that no cue of the file covers, which in a right file is
    usually English dialogue (the failure that sank the map rule). Whisper leans towards English on very short clips;
    the 0.8 floor in step 7 is the guard.
 5. **Transcript.** Generated on the cue's own clip (no padding), in the detected language, never with English forced,
@@ -123,7 +124,7 @@ speed doesn't change whether the measure is right.
 
 **The kit** follows the floor-speed kit (`dev-and-testing.md`): owner-run on the server, read-only, outside the
 repository (`~/line-check/`), in the `cinefilm` container's existing speech-map venv (CPython 3.12, faster-whisper
-1.2.1 already installed; `docker exec` runs as the app user, and `/tmp` is writable).
+1.2.1 already installed; `docker exec` runs as the app user, and `/app/cache` is writable).
 
 - **K0, one small PR (aim the brief at 400 lines):**
   - `scripts/linecheck/line_check.py`: the measure above as a function of one media file and one SRT text, writing one
@@ -131,7 +132,7 @@ repository (`~/line-check/`), in the `cinefilm` container's existing speech-map 
     transcript, the words matched).
   - `scripts/linecheck/run.sh`: exports each download's served cues (offset applied), its media path resolved to the
     container's library path, and its id with a read-only `\copy`; fetches the pinned `small` model into
-    `~/line-check/models/` with its SHA-256 checked; copies the model and script into the container's `/tmp`; runs at
+    `~/line-check/models/` with its SHA-256 checked; copies the model and script into the container's `/app/cache/line-check/`; runs at
     `nice -n 19`; refuses to start while an ffmpeg runs in the container (`docker top cinefilm`), and between files
     waits while one does; marks a file `tainted` if one appeared during it. The app's own speech-map and drift jobs keep
     running (they pause for playback themselves); the contention is accepted.
@@ -173,11 +174,10 @@ repository (`~/line-check/`), in the `cinefilm` container's existing speech-map 
   today.
 - Multi-file editions, full subtitles, and files beside the film.
 
-## Open questions for the owner
+## Owner's answers (2026-12-17)
 
-1. **Model:** `small` (recommended: about 480 MB, one to three days for the library once) or `medium` (better on
-   singing, about three times slower and larger).
-2. **Report first, then `auto`** after the list is read (recommended), as the drift check did.
-3. **Hard-to-follow English.** A forced file that mostly subtitles accented or unclear English (rather than a foreign
-   language) will be refused under `auto`. The proof lists such lines for Captain Phillips and The Good Lie; the owner
-   sees any such file in the `report` list before `auto`.
+1. **Model:** `small`.
+2. **Report first, then `auto`**, after the list is read.
+3. **Hard-to-follow English:** yes, a forced file that mostly subtitles hard-to-follow English is refused under `auto`.
+   The proof lists such lines for Captain Phillips and The Good Lie; the owner sees any such file in the `report` list
+   before `auto`.

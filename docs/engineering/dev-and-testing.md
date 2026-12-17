@@ -424,6 +424,64 @@ switch); it changes nothing in the library or the database.
 `scripts/test/floor-speed.test.sh` runs `run.sh` under the Mac's bash 3.2 against a stubbed `docker`, `df` and clock,
 and reads its `times/` with `read.mjs`; `scripts/test/floor-speed-read.test.sh` covers the reader.
 
+## The line-check kit (owner-run)
+
+The proof of `forced-line-check-plan.md`: does each line of a forced download sound like English? Owner-run on the
+server, read-only (nothing in the library or the database changes), outside the repository: everything it reads or
+writes is in `~/line-check/` (`models/`, `in/`, `out/`), because it holds film paths and subtitle text. It runs
+`scripts/linecheck/line_check.py` in the `cinefilm` container's speech-map venv at `nice -n 19`, on the pinned
+`Systran/faster-whisper-small` (revision `536b0662`, each file's SHA-256 checked), which `run.sh` fetches the first
+time. Needs the release that holds the speech-map venv (it does today).
+
+Nothing may encode while it runs: `run.sh` refuses to start while `docker top cinefilm` shows an ffmpeg, waits between
+files while one runs, and marks a file `"tainted": true` if one appeared during it. The app's own speech-map and drift
+jobs keep running; the contention is accepted.
+
+The server has no checkout. From the Mac, in the repository on the merged `main`, copy the two scripts beside
+where the kit keeps its files (`run.sh` finds `line_check.py` beside itself, and the container already holds
+`/app/speechmap/speech_map.py`, whose `choose_stream` the checker imports; `run.sh` stops if either is missing):
+
+```bash
+ssh <server> mkdir -p line-check && scp scripts/linecheck/run.sh scripts/linecheck/line_check.py <server>:line-check/
+```
+
+Then on the server, in `tmux`:
+
+```bash
+bash ~/line-check/run.sh kcheck             # K-check (a) and (b): both must say PASS before anything else
+bash ~/line-check/run.sh 213 136            # G0: Peter Pan and Robin Hood, timed one at a time
+```
+
+**After G0, stop here and send the summary.** If either scores under 0.4, run nothing more. Otherwise:
+
+```bash
+bash ~/line-check/run.sh 144 160 187 210 202 80 94 83 155 220 141 123 203 183 169 216 42 140 177   # the labelled list
+bash ~/line-check/run.sh all                # every present forced download of a single-file edition
+bash ~/line-check/run.sh summary            # id, eligible, heard, score, refused, errors, tainted, wall seconds
+```
+
+A path is the library root's `/media` plus the file's stored path. Ids are subtitle sidecar ids. `run.sh ID...` runs
+only those ids; an id that is not a present single-file forced download is skipped with a line saying so. A clip that
+cannot be decoded or heard is recorded on its line as an `error` and counted in `errors`; it is left out of the
+eligible lines. A file whose eligible clips all failed is not recorded (the run says FAILED and its stderr is in
+`out/log/ID.json.err`). A file with `errors > 0` is unscored until the planner has read its errors, so send those lines
+too.
+
+**Stop and resume.** `Ctrl-C` stops the file in progress (it also ends the python inside the container) and nothing is
+recorded for it. Run the same command again: a finished id is in `~/line-check/out/results.jsonl` and is skipped. A file
+that failed leaves its stderr in `~/line-check/out/log/ID.json.err`. K-check (b) writes `out/kcheck-b.json`, never
+`results.jsonl`, and runs afresh every time. **After any change to the kit (a new `line_check.py`), move
+`results.jsonl` aside before running again**, or finished ids keep results made by the old code.
+
+**Do not release or redeploy during the run.** If the container is recreated anyway, start `run.sh` again: it stages
+the scripts and the model into `/app/cache/line-check/` every time (the model only when its size differs). That folder is on the host's cache
+volume (the app user can write it, as with the floor-speed kit's) and the kit leaves it after a run, about 480 MB:
+remove it when the proof is over with `docker exec cinefilm rm -rf /app/cache/line-check`.
+
+**Paste back:** after `kcheck`, its output (the two PASS or FAIL lines and the ten stretches); after `213 136`, the
+`summary` and the wall seconds; at the end, `~/line-check/out/results.jsonl` (the per-line detail is in it; it holds
+subtitle text but no film paths) and the `summary`.
+
 ## Review before every push (Codex runs only on the PR)
 
 Codex's review quota is small and shared by local and PR runs; it ran out twice on 2026-11-12/13. So Codex reviews
