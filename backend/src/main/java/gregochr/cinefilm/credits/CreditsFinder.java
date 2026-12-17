@@ -36,7 +36,34 @@ public final class CreditsFinder {
      * @return the candidate, or the {@code NOT_FOUND} result saying why not
      */
     public static CoarseOutcome findCandidate(List<CoarseSample> samples, long windowEndMs) {
+        return explainCandidate(samples, windowEndMs).outcome();
+    }
+
+    /**
+     * What step 1 saw. Indexes are into the samples sorted by offset, -1 where the step stopped before it got there.
+     *
+     * @param sampleCount the samples given
+     * @param lastCreditsLike the last sample that is black or text on dark
+     * @param runFirst the first sample of the run walking back from it, before leading cards are dropped
+     * @param first the first sample of the run after a leading card followed by picture is dropped
+     * @param spanMs the run's length
+     * @param textMs the text on dark in the run
+     * @param outcome what step 1 concluded
+     */
+    public record CandidateSeen(int sampleCount, int lastCreditsLike, int runFirst, int first, long spanMs,
+                                long textMs, CoarseOutcome outcome) {
+    }
+
+    /**
+     * Step 1 with what it saw. {@link #findCandidate} is this, less what it saw: one code path.
+     *
+     * @param samples the coarse samples, one every 5 seconds
+     * @param windowEndMs the end of the window (normally the end of the file)
+     * @return what the step saw and concluded
+     */
+    public static CandidateSeen explainCandidate(List<CoarseSample> samples, long windowEndMs) {
         List<CoarseSample> sorted = samples.stream().sorted(Comparator.comparingLong(CoarseSample::offsetMs)).toList();
+        int count = sorted.size();
         int last = -1;
         for (int i = sorted.size() - 1; i >= 0 && last < 0; i--) {
             if (isCreditsLike(sorted.get(i))) {
@@ -44,11 +71,13 @@ public final class CreditsFinder {
             }
         }
         if (last < 0) {
-            return rejected("The ending has no black screen and no text on a dark screen");
+            return new CandidateSeen(count, -1, -1, -1, 0, 0,
+                rejected("The ending has no black screen and no text on a dark screen"));
         }
         long trailingPicture = windowEndMs - (sorted.get(last).offsetMs() + CreditsTuning.SAMPLE_MS);
         if (trailingPicture > CreditsTuning.MAX_PICTURE_GAP_MS) {
-            return rejected("The last " + duration(trailingPicture) + " of the film is picture, not credits");
+            return new CandidateSeen(count, last, -1, -1, 0, 0,
+                rejected("The last " + duration(trailingPicture) + " of the film is picture, not credits"));
         }
         int first = last;
         for (int i = last - 1; i >= 0; i--) {
@@ -61,12 +90,14 @@ public final class CreditsFinder {
             }
             first = i;
         }
+        int runFirst = first;
         first = skipLeadingCards(sorted, first, last);
 
         long spanMs = sorted.get(last).offsetMs() + CreditsTuning.SAMPLE_MS - sorted.get(first).offsetMs();
         if (spanMs < CreditsTuning.MIN_RUN_MS) {
-            return rejected("Black or text on a dark screen lasts only " + duration(spanMs)
-                + ", and credits last at least a minute");
+            return new CandidateSeen(count, last, runFirst, first, spanMs, 0,
+                rejected("Black or text on a dark screen lasts only " + duration(spanMs)
+                    + ", and credits last at least a minute"));
         }
         long textMs = 0;
         for (int i = first; i <= last; i++) {
@@ -75,9 +106,12 @@ public final class CreditsFinder {
             }
         }
         if (textMs < CreditsTuning.MIN_TEXT_MS) {
-            return rejected("The ending is mostly black, with only " + duration(textMs) + " of text on a dark screen");
+            return new CandidateSeen(count, last, runFirst, first, spanMs, textMs,
+                rejected("The ending is mostly black, with only " + duration(textMs)
+                    + " of text on a dark screen"));
         }
-        return new CoarseOutcome.Candidate(sorted.get(first).offsetMs());
+        return new CandidateSeen(count, last, runFirst, first, spanMs, textMs,
+            new CoarseOutcome.Candidate(sorted.get(first).offsetMs()));
     }
 
     /**
@@ -96,10 +130,60 @@ public final class CreditsFinder {
      */
     public static CreditsResult refine(CoarseOutcome.Candidate candidate, List<DenseFrame> dense, ActiveArea area,
                                        int peak, List<Long> cueStartsMs) {
+        return explainRefine(candidate, dense, area, peak, cueStartsMs).result();
+    }
+
+    /**
+     * One window the motion test tried.
+     *
+     * @param startIndex the dense frame the window starts at
+     * @param startMs that frame's offset
+     * @param frameCount the frames in the window
+     * @param explained what the motion test saw
+     */
+    public record MotionWindow(int startIndex, long startMs, int frameCount, CreditsMotion.Explained explained) {
+    }
+
+    /**
+     * What step 2 saw. Indexes are into the dense frames sorted by offset, -1 where the step stopped before it got
+     * there.
+     *
+     * @param offsetsMs the offsets of the dense frames, sorted
+     * @param features each dense frame's measures
+     * @param from the first non-picture frame from 5 seconds before the candidate
+     * @param textAt the first text on dark frame from there
+     * @param windows the motion windows tried, in order; the last one found the motion when {@code motionAt} is set
+     * @param motionAt the dense frame where the motion begins
+     * @param blackAt the first frame of the black run right before the motion (the leading black step)
+     * @param startMs the start placed, or -1 when the step stopped before placing one
+     * @param lastDialogueMs the last cue of the conversation running on from the start, or -1 when not looked at
+     * @param result the verdict
+     */
+    public record RefineSeen(List<Long> offsetsMs, List<FrameFeatures.Explained> features, int from, int textAt,
+                             List<MotionWindow> windows, int motionAt, int blackAt, long startMs, long lastDialogueMs,
+                             CreditsResult result) {
+    }
+
+    /**
+     * Step 2 with what it saw. {@link #refine} is this, less what it saw: one code path.
+     *
+     * @param candidate the coarse step's candidate
+     * @param dense frames at two a second from 10 seconds before the candidate
+     * @param area the picture rectangle
+     * @param peak the window's peak luma
+     * @param cueStartsMs the cue start offsets of the English subtitle track, or null when unknown
+     * @return what the step saw and concluded
+     */
+    public static RefineSeen explainRefine(CoarseOutcome.Candidate candidate, List<DenseFrame> dense,
+                                           ActiveArea area, int peak, List<Long> cueStartsMs) {
         List<DenseFrame> frames = dense.stream().sorted(Comparator.comparingLong(DenseFrame::offsetMs)).toList();
+        List<Long> offsets = frames.stream().map(DenseFrame::offsetMs).toList();
+        List<FrameFeatures.Explained> features = new ArrayList<>(frames.size());
         List<FrameClass> classes = new ArrayList<>(frames.size());
         for (DenseFrame frame : frames) {
-            classes.add(FrameFeatures.measure(frame.frame(), area, peak).frameClass());
+            FrameFeatures.Explained explained = FrameFeatures.explain(frame.frame(), area, peak);
+            features.add(explained);
+            classes.add(explained.frameClass());
         }
         int from = firstIndex(frames, classes, candidate.startMs() - CreditsTuning.SAMPLE_MS);
         int textAt = -1;
@@ -109,9 +193,11 @@ public final class CreditsFinder {
             }
         }
         if (textAt < 0) {
-            return CreditsResult.unsure(candidate.startMs(),
-                "Looking closely at the start of the credits found no text on a dark screen");
+            return new RefineSeen(offsets, features, from, -1, List.of(), -1, -1, -1, -1,
+                CreditsResult.unsure(candidate.startMs(),
+                    "Looking closely at the start of the credits found no text on a dark screen"));
         }
+        List<MotionWindow> windows = new ArrayList<>();
         CreditsMotion.Motion motion = null;
         int motionAt = -1;
         for (int windowStart = textAt; windowStart < frames.size() && motion == null;
@@ -122,14 +208,17 @@ public final class CreditsFinder {
                 && frames.get(i).offsetMs() < windowMs + CreditsTuning.MOTION_WINDOW_MS; i++) {
                 window.add(frames.get(i).frame());
             }
-            CreditsMotion.Motion seen = CreditsMotion.analyse(window, area, peak);
+            CreditsMotion.Explained explained = CreditsMotion.explain(window, area, peak);
+            windows.add(new MotionWindow(windowStart, windowMs, window.size(), explained));
+            CreditsMotion.Motion seen = explained.motion();
             if (seen.kind() != CreditsMotion.Kind.NONE) {
                 motion = seen;
                 motionAt = windowStart + seen.startIndex();
             }
         }
         if (motion == null) {
-            return CreditsResult.unsure(candidate.startMs(), "Text on a dark screen, but it never moves");
+            return new RefineSeen(offsets, features, from, textAt, windows, -1, -1, -1, -1,
+                CreditsResult.unsure(candidate.startMs(), "Text on a dark screen, but it never moves"));
         }
 
         long motionMs = frames.get(motionAt).offsetMs();
@@ -142,13 +231,15 @@ public final class CreditsFinder {
 
         long lastDialogue = lastDialogueMs(startMs, cueStartsMs);
         if (lastDialogue - startMs > CreditsTuning.MAX_DIALOGUE_AFTER_START_MS) {
-            return CreditsResult.unsure(startMs, "Someone is still talking " + duration(lastDialogue - startMs)
-                + " after the credits seem to start");
+            return new RefineSeen(offsets, features, from, textAt, windows, motionAt, black, startMs, lastDialogue,
+                CreditsResult.unsure(startMs, "Someone is still talking " + duration(lastDialogue - startMs)
+                    + " after the credits seem to start"));
         }
         String what = motion.kind() == CreditsMotion.Kind.CRAWL
             ? CRAWL_OPENING + clock(startMs)
             : CARD_OPENING + clock(startMs);
-        return CreditsResult.found(startMs, what);
+        return new RefineSeen(offsets, features, from, textAt, windows, motionAt, black, startMs, lastDialogue,
+            CreditsResult.found(startMs, what));
     }
 
     private static boolean isCreditsLike(CoarseSample sample) {

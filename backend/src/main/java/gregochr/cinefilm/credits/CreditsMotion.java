@@ -30,6 +30,77 @@ public final class CreditsMotion {
     public record Motion(Kind kind, int startIndex) {
     }
 
+    /**
+     * One pair of consecutive frames the crawl test looked at (a pair with no bright pixel in either is skipped).
+     *
+     * @param index the first frame of the pair
+     * @param bothText whether both frames were text on dark
+     * @param shift the upward shift in pixels found, or 0 when none matched
+     * @param bestShift the shift with the smallest relative error, matched or not
+     * @param bestError that smallest relative error
+     * @param stillError the relative error with no shift
+     */
+    public record CrawlPair(int index, boolean bothText, int shift, int bestShift, double bestError,
+                            double stillError) {
+    }
+
+    /**
+     * What the crawl test saw.
+     *
+     * @param informativePairs the pairs with a bright pixel in either frame
+     * @param pairs those pairs
+     * @param movingTextPairs the text pairs with a shift found
+     * @param medianShift the median of their shifts (0 when none)
+     * @param steadyPairs how many of them are within one pixel of the median (0 when the test stopped early)
+     * @param startIndex the crawl's start, or -1
+     */
+    public record Crawl(int informativePairs, List<CrawlPair> pairs, int movingTextPairs, int medianShift,
+                        long steadyPairs, int startIndex) {
+    }
+
+    /**
+     * One pair of text frames the cards test compared (consecutive text frames, black cuts between them ignored).
+     *
+     * @param from the earlier frame
+     * @param to the later frame
+     * @param changedPixels the pixels that changed more than the change limit
+     * @param brightMax the larger of the two frames' bright pixel counts
+     * @param changed whether enough of the picture changed
+     * @param counted whether this pair started a card change event
+     */
+    public record CardPair(int from, int to, long changedPixels, long brightMax, boolean changed, boolean counted) {
+    }
+
+    /**
+     * What the cards test saw.
+     *
+     * @param stillPairs the consecutive pairs that hardly changed
+     * @param changes the card change events counted
+     * @param firstChangeIndex the frame of the first event, or -1
+     * @param textPairs the text pairs compared
+     * @param startIndex the cards' start, or -1 when it is not cards
+     */
+    public record Cards(int stillPairs, int changes, int firstChangeIndex, List<CardPair> textPairs,
+                        int startIndex) {
+    }
+
+    /**
+     * Everything {@link #analyse} computed. The crawl is null when the test never ran (too few frames, or not mostly
+     * text); the cards are null when the crawl was found or the test never ran.
+     *
+     * @param frameCount the frames given
+     * @param classes each frame's class (empty when there were too few frames)
+     * @param textFrames the frames that are text on dark
+     * @param nonPictureFrames the frames that are not picture
+     * @param mostlyText whether enough of them were
+     * @param crawl the crawl test, or null
+     * @param cards the cards test, or null
+     * @param motion the result
+     */
+    public record Explained(int frameCount, List<FrameClass> classes, long textFrames, long nonPictureFrames,
+                            boolean mostlyText, Crawl crawl, Cards cards, Motion motion) {
+    }
+
     private static final Motion NO_MOTION = new Motion(Kind.NONE, -1);
 
     private CreditsMotion() {
@@ -57,36 +128,44 @@ public final class CreditsMotion {
      * @return the kind of movement and the index where it begins
      */
     public static Motion analyse(List<GreyFrame> frames, ActiveArea area, int peak) {
+        return explain(frames, area, peak).motion();
+    }
+
+    /**
+     * {@link #analyse} with every measure it made. {@code analyse} is this, less the measures: one code path.
+     *
+     * @param frames consecutive frames, oldest first, all the same size
+     * @param area the picture rectangle to measure in
+     * @param peak the window's peak luma
+     * @return the measures and the motion
+     */
+    public static Explained explain(List<GreyFrame> frames, ActiveArea area, int peak) {
         if (frames.size() < CreditsTuning.MOTION_MIN_FRAMES) {
-            return NO_MOTION;
+            return new Explained(frames.size(), List.of(), 0, 0, false, null, null, NO_MOTION);
         }
         List<FrameClass> classes = new ArrayList<>(frames.size());
         for (GreyFrame frame : frames) {
             classes.add(FrameFeatures.measure(frame, area, peak).frameClass());
         }
-        if (!mostlyText(classes)) {
-            return NO_MOTION;
+        long text = classes.stream().filter(c -> c == FrameClass.TEXT_ON_DARK).count();
+        long nonPicture = classes.stream().filter(c -> c != FrameClass.PICTURE).count();
+        boolean mostlyText = nonPicture >= classes.size() * CreditsTuning.MOTION_MIN_NON_PICTURE_SHARE
+            && text >= classes.size() * CreditsTuning.MOTION_MIN_TEXT_SHARE;
+        if (!mostlyText) {
+            return new Explained(frames.size(), classes, text, nonPicture, false, null, null, NO_MOTION);
         }
         List<int[]> profiles = new ArrayList<>(frames.size());
         for (GreyFrame frame : frames) {
             profiles.add(rowProfile(frame, area, peak));
         }
-        int crawlStart = crawlStart(profiles, classes, area.height());
-        if (crawlStart >= 0) {
-            return new Motion(Kind.CRAWL, crawlStart);
+        Crawl crawl = crawl(profiles, classes, area.height());
+        if (crawl.startIndex() >= 0) {
+            return new Explained(frames.size(), classes, text, nonPicture, true, crawl, null,
+                new Motion(Kind.CRAWL, crawl.startIndex()));
         }
-        int cardsStart = cardsStart(frames, classes, area, peak);
-        if (cardsStart >= 0) {
-            return new Motion(Kind.CARDS, cardsStart);
-        }
-        return NO_MOTION;
-    }
-
-    private static boolean mostlyText(List<FrameClass> classes) {
-        long text = classes.stream().filter(c -> c == FrameClass.TEXT_ON_DARK).count();
-        long nonPicture = classes.stream().filter(c -> c != FrameClass.PICTURE).count();
-        return nonPicture >= classes.size() * CreditsTuning.MOTION_MIN_NON_PICTURE_SHARE
-            && text >= classes.size() * CreditsTuning.MOTION_MIN_TEXT_SHARE;
+        Cards cards = cards(frames, classes, area, peak);
+        Motion motion = cards.startIndex() >= 0 ? new Motion(Kind.CARDS, cards.startIndex()) : NO_MOTION;
+        return new Explained(frames.size(), classes, text, nonPicture, true, crawl, cards, motion);
     }
 
     /** Bright pixels per row inside the area (against the window's peak), smoothed over three rows. */
@@ -115,10 +194,10 @@ public final class CreditsMotion {
         return smoothed;
     }
 
-    /** The index of the first frame of the first steadily moving pair, or -1 when it is not a crawl. */
-    private static int crawlStart(List<int[]> profiles, List<FrameClass> classes, int height) {
+    /** The crawl test: the steady shift of the text pairs, and the first frame of the first pair that moves. */
+    private static Crawl crawl(List<int[]> profiles, List<FrameClass> classes, int height) {
         int maxShift = Math.max(1, (int) (height * CreditsTuning.CRAWL_MAX_SHIFT_SHARE));
-        int informative = 0;
+        List<CrawlPair> pairs = new ArrayList<>();
         List<Integer> shifts = new ArrayList<>();
         List<Integer> pairStarts = new ArrayList<>();
         for (int i = 1; i < profiles.size(); i++) {
@@ -127,33 +206,34 @@ public final class CreditsMotion {
             if (sum(before) + sum(after) == 0) {
                 continue;
             }
-            informative++;
-            int shift = matchingShift(before, after, maxShift);
-            boolean text = classes.get(i - 1) == FrameClass.TEXT_ON_DARK && classes.get(i) == FrameClass.TEXT_ON_DARK;
-            if (shift > 0 && text) {
-                shifts.add(shift);
+            CrawlPair pair = matchingShift(i - 1, before, after, maxShift,
+                classes.get(i - 1) == FrameClass.TEXT_ON_DARK && classes.get(i) == FrameClass.TEXT_ON_DARK);
+            pairs.add(pair);
+            if (pair.shift() > 0 && pair.bothText()) {
+                shifts.add(pair.shift());
                 pairStarts.add(i - 1);
             }
         }
+        int informative = pairs.size();
         if (shifts.isEmpty() || shifts.size() < informative * CreditsTuning.CRAWL_MIN_MOVING_SHARE) {
-            return -1;
+            return new Crawl(informative, pairs, shifts.size(), 0, 0, -1);
         }
         List<Integer> sorted = new ArrayList<>(shifts);
         Collections.sort(sorted);
         int median = sorted.get(sorted.size() / 2);
         long steady = shifts.stream().filter(s -> Math.abs(s - median) <= 1).count();
         if (steady < shifts.size() * CreditsTuning.CRAWL_STEADY_SHARE) {
-            return -1;
+            return new Crawl(informative, pairs, shifts.size(), median, steady, -1);
         }
         int first = 0;
         while (Math.abs(shifts.get(first) - median) > 1) {
             first++;
         }
-        return pairStarts.get(first);
+        return new Crawl(informative, pairs, shifts.size(), median, steady, pairStarts.get(first));
     }
 
-    /** The upward shift in pixels that turns {@code before} into {@code after}, or 0 when none does. */
-    private static int matchingShift(int[] before, int[] after, int maxShift) {
+    /** The upward shift in pixels that turns {@code before} into {@code after} (0 when none does), and the errors. */
+    private static CrawlPair matchingShift(int index, int[] before, int[] after, int maxShift, boolean bothText) {
         double still = relativeError(before, after, 0);
         int best = 0;
         double bestError = Double.MAX_VALUE;
@@ -166,7 +246,7 @@ public final class CreditsMotion {
         }
         boolean matches = bestError <= CreditsTuning.CRAWL_MATCH_MAX_ERROR
             && bestError < CreditsTuning.CRAWL_BETTER_THAN_STILL * still;
-        return matches ? best : 0;
+        return new CrawlPair(index, bothText, matches ? best : 0, best, bestError, still);
     }
 
     /** How badly {@code after[y]} differs from {@code before[y + shift]}, from 0 (identical) to 1. */
@@ -181,14 +261,14 @@ public final class CreditsMotion {
     }
 
     /**
-     * The index of the frame where the first card change lands, or -1 when it is not cards. A change counts only
+     * The cards test: the frame where the first card change lands (the start, when it is cards). A change counts only
      * between two text frames, with at most black cuts between them: going into or out of picture never does. Changes
      * on consecutive frames are one event (a fade or a crawl), not several cards. A pair changes when at least
      * {@code CARD_CHANGE_MIN_SHARE} of the picture changed; the run of consecutive changed pairs counts as a card
      * change only when one of its pairs changed more than half of the larger frame's bright pixels (above the same
      * limit): a window switching or a figure stepping changes a fraction of the text.
      */
-    private static int cardsStart(List<GreyFrame> frames, List<FrameClass> classes, ActiveArea area, int peak) {
+    private static Cards cards(List<GreyFrame> frames, List<FrameClass> classes, ActiveArea area, int peak) {
         double limit = CreditsTuning.CARD_CHANGE_DIFF_FRACTION * peak;
         double pixels = (double) area.width() * area.height();
         int still = 0;
@@ -198,6 +278,7 @@ public final class CreditsMotion {
                 still++;
             }
         }
+        List<CardPair> pairs = new ArrayList<>();
         int changes = 0;
         int firstChange = -1;
         int previousText = -1;
@@ -213,17 +294,19 @@ public final class CreditsMotion {
                 if (previousText >= 0) {
                     long changedCount = changedPixels(frames.get(previousText), frames.get(i), area, limit);
                     boolean changed = changedCount / pixels >= CreditsTuning.CARD_CHANGE_MIN_SHARE;
+                    long brightMax = Math.max(brightPixels(frames.get(previousText), area, limit),
+                        brightPixels(frames.get(i), area, limit));
+                    boolean counted = false;
                     if (changed) {
                         if (!lastChanged) {
                             runCounted = false;
                         }
                         // A run of consecutive changes is one event, however small some of its pairs are; it counts
                         // as a card change when any pair in it replaces more than half of the text.
-                        if (!runCounted && changedCount > CreditsTuning.CARD_CHANGE_TEXT_SHARE
-                            * Math.max(brightPixels(frames.get(previousText), area, limit),
-                            brightPixels(frames.get(i), area, limit))) {
+                        if (!runCounted && changedCount > CreditsTuning.CARD_CHANGE_TEXT_SHARE * brightMax) {
                             changes++;
                             runCounted = true;
+                            counted = true;
                             if (firstChange < 0) {
                                 firstChange = i;
                             }
@@ -231,6 +314,7 @@ public final class CreditsMotion {
                     } else {
                         runCounted = false;
                     }
+                    pairs.add(new CardPair(previousText, i, changedCount, brightMax, changed, counted));
                     lastChanged = changed;
                 }
                 previousText = i;
@@ -238,7 +322,7 @@ public final class CreditsMotion {
         }
         boolean cards = changes >= CreditsTuning.CARD_MIN_CHANGES
             && still >= (frames.size() - 1) * CreditsTuning.CARD_MIN_STILL_SHARE;
-        return cards ? firstChange : -1;
+        return new Cards(still, changes, firstChange, pairs, cards ? firstChange : -1);
     }
 
     /** Pixels above the limit: the text a card change has to replace. */

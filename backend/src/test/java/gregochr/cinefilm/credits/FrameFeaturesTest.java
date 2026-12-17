@@ -484,4 +484,41 @@ class FrameFeaturesTest {
     void textOnDarkNeedsTextLikeBrightPixels() {
         assertThat(new FrameFeatures(0.9, 0.05, false).frameClass()).isEqualTo(FrameClass.PICTURE);
     }
+
+    @Test
+    void explainingGivesTheSameFeaturesAsMeasuring() {
+        for (GreyFrame frame : List.of(SyntheticFrames.black(), SyntheticFrames.picture(), SyntheticFrames.card(0),
+            SyntheticFrames.oneLineCard(), SyntheticFrames.starfield())) {
+            assertThat(FrameFeatures.explain(frame, WHOLE, 235).features())
+                .isEqualTo(FrameFeatures.measure(frame, WHOLE, 235));
+        }
+    }
+
+    @Test
+    void textShowsTheSubMeasuresItWasDecidedFrom() {
+        // Four lines of 12 blocks, each block 3 wide and 4 tall: 576 bright pixels, every row of a block a text row.
+        GreyFrame frame = SyntheticFrames.lines(0, 235, 12, 10, 30, 50, 70);
+
+        FrameFeatures.Explained explained = FrameFeatures.explain(frame, WHOLE, 235);
+
+        assertThat(explained.textLimit()).isEqualTo(235);
+        assertThat(explained.brightPixels()).isEqualTo(576);
+        assertThat(explained.textPixels()).isPositive().isLessThanOrEqualTo(576);
+        assertThat(explained.bandTextPixels()).isLessThanOrEqualTo(explained.textPixels());
+        assertThat(explained.textRows()).isEqualTo(16);
+        assertThat(explained.sharpRuns()).isEqualTo(16 * 12);
+        assertThat(explained.subtitles()).isFalse();
+        assertThat(explained.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+    }
+
+    @Test
+    void textInTheBottomBandShowsAsSubtitles() {
+        GreyFrame frame = SyntheticFrames.lines(0, 235, 12, 76);
+
+        FrameFeatures.Explained explained = FrameFeatures.explain(frame, WHOLE, 235);
+
+        assertThat(explained.subtitles()).isTrue();
+        assertThat(explained.bandTextPixels()).isEqualTo(explained.textPixels());
+        assertThat(explained.frameClass()).isEqualTo(FrameClass.BLACK);
+    }
 }

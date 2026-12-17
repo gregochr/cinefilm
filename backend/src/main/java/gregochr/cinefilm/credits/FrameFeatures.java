@@ -21,6 +21,40 @@ public record FrameFeatures(double darkShare, double brightShare, boolean textLi
      * @return the features
      */
     public static FrameFeatures measure(GreyFrame frame, ActiveArea area, int peak) {
+        return explain(frame, area, peak).features();
+    }
+
+    /**
+     * The features and the sub-measures {@code textLike} was decided from.
+     *
+     * @param features what {@link #measure} returns
+     * @param textLimit the luma the bright and sharp limits were taken from (the window's peak, or the frame's own
+     *     percentile when it is mostly dark)
+     * @param brightPixels the pixels above the bright limit
+     * @param textPixels the bright pixels in thin, sharp runs of text rows, inside the central width
+     * @param bandTextPixels the part of {@code textPixels} in the bottom (subtitle) band
+     * @param textRows the rows with enough thin, sharp runs
+     * @param sharpRuns the thin runs with sharp edges, in every row
+     * @param subtitles whether the text was mostly in the subtitle band
+     */
+    public record Explained(FrameFeatures features, int textLimit, long brightPixels, long textPixels,
+                            long bandTextPixels, int textRows, int sharpRuns, boolean subtitles) {
+
+        /** The frame's class. */
+        public FrameClass frameClass() {
+            return features.frameClass();
+        }
+    }
+
+    /**
+     * Measures a frame and keeps the sub-measures. {@link #measure} is this, less the sub-measures: one code path.
+     *
+     * @param frame the frame
+     * @param area the picture rectangle to measure in
+     * @param peak the window's peak luma ({@link PeakLuma})
+     * @return the features and what they were decided from
+     */
+    public static Explained explain(GreyFrame frame, ActiveArea area, int peak) {
         double darkLimit = Math.max(CreditsTuning.DARK_MIN_LUMA, CreditsTuning.DARK_FRACTION * peak);
         int top = area.top();
         int bottom = area.top() + area.height();
@@ -53,6 +87,8 @@ public record FrameFeatures(double darkShare, double brightShare, boolean textLi
         long bright = 0;
         long text = 0;
         long bandText = 0;
+        int textRows = 0;
+        int sharpRuns = 0;
         for (int y = top; y < bottom; y++) {
             int rowRuns = 0;
             long rowText = 0;
@@ -72,10 +108,12 @@ public record FrameFeatures(double darkShare, double brightShare, boolean textLi
                     && frame.luma(start - 1, y) <= sharpLimit && frame.luma(x, y) <= sharpLimit;
                 if (thin && sharp) {
                     rowRuns++;
+                    sharpRuns++;
                     rowText += Math.max(0, Math.min(x, centralTo) - Math.max(start, centralFrom));
                 }
             }
             if (rowRuns >= CreditsTuning.MIN_RUNS_PER_TEXT_ROW) {
+                textRows++;
                 text += rowText;
                 if (y >= bandFrom) {
                     bandText += rowText;
@@ -84,7 +122,8 @@ public record FrameFeatures(double darkShare, double brightShare, boolean textLi
         }
         boolean subtitles = text > 0 && (double) bandText / text >= CreditsTuning.SUBTITLE_MIN_SHARE;
         boolean textLike = bright > 0 && text >= CreditsTuning.TEXT_LIKE_SHARE * bright && !subtitles;
-        return new FrameFeatures(darkShare, bright / pixels, textLike);
+        return new Explained(new FrameFeatures(darkShare, bright / pixels, textLike), textLimit, bright, text,
+            bandText, textRows, sharpRuns, subtitles);
     }
 
     /** The smallest luma at which the histogram reaches the frame's text-limit percentile (as {@link PeakLuma}). */

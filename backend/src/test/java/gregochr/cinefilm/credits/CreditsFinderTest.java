@@ -598,4 +598,120 @@ class CreditsFinderTest {
 
         assertThat(result.reasons()).containsExactly("Text on a dark screen moves up steadily from 2:05:09");
     }
+
+    // ---- What each step saw --------------------------------------------------------------------------------
+
+    private static CreditsFinder.CandidateSeen seenCoarse(String spec) {
+        List<CoarseSample> samples = coarse(spec);
+        return CreditsFinder.explainCandidate(samples, 5_000L * samples.size());
+    }
+
+    @Test
+    void aFoundCandidateShowsTheRunItWalkedBackOver() {
+        CreditsFinder.CandidateSeen seen = seenCoarse("P100 B1 T60");
+
+        assertThat(seen.sampleCount()).isEqualTo(161);
+        assertThat(seen.lastCreditsLike()).isEqualTo(160);
+        assertThat(seen.runFirst()).isEqualTo(100);
+        assertThat(seen.first()).isEqualTo(100);
+        assertThat(seen.spanMs()).isEqualTo(305_000);
+        assertThat(seen.textMs()).isEqualTo(300_000);
+        assertThat(seen.outcome()).isEqualTo(new Candidate(500_000));
+        assertThat(seen.outcome()).isEqualTo(coarseOutcome("P100 B1 T60"));
+    }
+
+    @Test
+    void theLeadingCardsDroppedShowAsTheDifferenceBetweenTheRunAndItsFirstSample() {
+        CreditsFinder.CandidateSeen seen = seenCoarse("P50 T1 P10 T40");
+
+        assertThat(seen.runFirst()).isEqualTo(50);
+        assertThat(seen.first()).isEqualTo(61);
+    }
+
+    @Test
+    void aRejectedCandidateShowsHowFarTheStepGot() {
+        CreditsFinder.CandidateSeen noRun = seenCoarse("P10");
+        CreditsFinder.CandidateSeen picture = seenCoarse("T10 P30");
+        CreditsFinder.CandidateSeen short1 = seenCoarse("P50 T5");
+        CreditsFinder.CandidateSeen black = seenCoarse("P10 B20 T3");
+
+        assertThat(noRun.lastCreditsLike()).isEqualTo(-1);
+        assertThat(noRun.outcome()).isEqualTo(coarseOutcome("P10"));
+        assertThat(picture.lastCreditsLike()).isEqualTo(9);
+        assertThat(picture.runFirst()).isEqualTo(-1);
+        assertThat(short1.spanMs()).isEqualTo(25_000);
+        assertThat(short1.textMs()).isZero();
+        assertThat(black.spanMs()).isEqualTo(115_000);
+        assertThat(black.textMs()).isEqualTo(15_000);
+        assertThat(black.outcome()).isEqualTo(coarseOutcome("P10 B20 T3"));
+    }
+
+    private static CreditsFinder.RefineSeen seenDense(DenseBuilder builder, List<Long> cues) {
+        return CreditsFinder.explainRefine(CANDIDATE, dense(builder), WHOLE, PEAK, cues);
+    }
+
+    @Test
+    void aFoundCrawlShowsItsFramesAndTheWindowThatFoundIt() {
+        CreditsFinder.RefineSeen seen = seenDense(filmThen().crawl(200, 3), null);
+
+        assertThat(seen.offsetsMs()).hasSize(240);
+        assertThat(seen.offsetsMs().get(40)).isEqualTo(START);
+        assertThat(seen.features()).hasSize(240);
+        assertThat(seen.features().get(0).frameClass()).isEqualTo(FrameClass.PICTURE);
+        assertThat(seen.features().get(40).frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(seen.from()).isEqualTo(40);
+        assertThat(seen.textAt()).isEqualTo(40);
+        assertThat(seen.windows()).hasSize(1);
+        CreditsFinder.MotionWindow window = seen.windows().getFirst();
+        assertThat(window.startIndex()).isEqualTo(40);
+        assertThat(window.startMs()).isEqualTo(START);
+        assertThat(window.frameCount()).isEqualTo(60);
+        assertThat(window.explained().motion()).isEqualTo(new CreditsMotion.Motion(CreditsMotion.Kind.CRAWL, 0));
+        assertThat(seen.motionAt()).isEqualTo(40);
+        assertThat(seen.blackAt()).isEqualTo(40);
+        assertThat(seen.startMs()).isEqualTo(START);
+        assertThat(seen.lastDialogueMs()).isEqualTo(START);
+        assertThat(seen.result()).isEqualTo(refine(filmThen().crawl(200, 3)));
+    }
+
+    @Test
+    void theLeadingBlackStepShowsWhereTheFadeBegan() {
+        CreditsFinder.RefineSeen seen = seenDense(filmThen().add(SyntheticFrames.black(), 20).crawl(200, 3), null);
+
+        assertThat(seen.motionAt()).isEqualTo(60);
+        assertThat(seen.blackAt()).isEqualTo(40);
+        assertThat(seen.startMs()).isEqualTo(START);
+    }
+
+    @Test
+    void everyWindowTriedIsShownWhenTheTextNeverMoves() {
+        CreditsFinder.RefineSeen seen = seenDense(filmThen().add(SyntheticFrames.card(0), 100), null);
+
+        assertThat(seen.windows().size()).isGreaterThan(1);
+        assertThat(seen.windows()).allSatisfy(w -> assertThat(w.explained().motion().kind())
+            .isEqualTo(CreditsMotion.Kind.NONE));
+        assertThat(seen.windows().get(1).startIndex() - seen.windows().get(0).startIndex())
+            .isEqualTo(CreditsTuning.MOTION_WINDOW_STEP_FRAMES);
+        assertThat(seen.motionAt()).isEqualTo(-1);
+        assertThat(seen.startMs()).isEqualTo(-1);
+        assertThat(seen.result().reasons()).containsExactly("Text on a dark screen, but it never moves");
+    }
+
+    @Test
+    void noTextOnADarkScreenShowsNoWindows() {
+        CreditsFinder.RefineSeen seen = seenDense(filmThen().add(SyntheticFrames.picture(), 100), null);
+
+        assertThat(seen.from()).isEqualTo(-1);
+        assertThat(seen.textAt()).isEqualTo(-1);
+        assertThat(seen.windows()).isEmpty();
+    }
+
+    @Test
+    void theLastDialogueIsShownWhenTheConversationRunsOn() {
+        CreditsFinder.RefineSeen seen = seenDense(filmThen().crawl(200, 3), List.of(START + 100_000));
+
+        assertThat(seen.lastDialogueMs()).isEqualTo(START + 100_000);
+        assertThat(seen.startMs()).isEqualTo(START);
+        assertThat(seen.result().verdict()).isEqualTo(CreditsVerdict.UNSURE);
+    }
 }
