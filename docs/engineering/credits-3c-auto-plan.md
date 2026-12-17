@@ -29,6 +29,10 @@ specifies 3c of `credits-phase3-plan.md`, whose "3c" section lists what this spe
 - **2026-11-22: the test split is retired.** Owner: "I want a media server that works...not an archive of training
   data", and Plex is to be treated as gone. The hold is lifted behind a soundtrack check on every `AUTO` marker:
   `credits-soundtrack-check-plan.md`, which supersedes this file's test-split deny rules once its S-3 is released.
+- **2026-12-17: the hold is lifted without a soundtrack check.** The check failed its measurement
+  (`credits-soundtrack-check-plan.md`, status). Owner: "Lift the hold". Deny rule 2 (an edition whose unit key hashes
+  to test) is removed from `CreditsApply.denied`; rules 1 and 3 to 6 stay. The deny file is replaced by one that
+  holds only G1's unclear editions (their `edition` and `file` entries), so the test split no longer holds anything.
 
 ## What changes for the owner
 
@@ -83,7 +87,8 @@ side out itself.
 
 - **An edition is denied** when any of these holds:
   1. its film is listed in the deny file;
-  2. the hash of its film's unit key gives test;
+  2. *(retired 2026-12-17, see the decisions: no edition is denied for its hash side any more)* the hash of its
+     film's unit key gives test;
   3. its film's unit key is listed;
   4. the `media_file_id` of any of its parts is listed;
   5. the edition itself is listed;
@@ -101,8 +106,8 @@ side out itself.
   - `film.release_year`.
 
   They go through `CreditsSplit.unitKey` and the hash. 3c-1a makes them public and pins, with a test, that the
-  product's unit key equals L1's for the same fixture rows. A pre-seeded film whose hash says test is denied too,
-  which only costs `AUTO`.
+  product's unit key equals L1's for the same fixture rows. Until 2026-12-17 a pre-seeded film whose hash said test
+  was denied too, which only cost `AUTO`; rule 2's retirement ended that.
 - **The deny file** is written by the planner from the manifest and L1's labels alone, before any version 2 result is
   read, and is kept off the repository (it is library data). It lists:
   - every film the newest manifest puts on test, with its unit key, **every one of its editions and every file of
