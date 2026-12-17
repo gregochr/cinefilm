@@ -274,6 +274,9 @@ class CreditsBankTest {
         assertThatThrownBy(() -> CreditsBankWriter.create(file, FILM, WINDOW, active, odd))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessage("every frame of a bank must be 4x3, got 2x2");
+        try (java.io.InputStream in = new java.util.zip.GZIPInputStream(Files.newInputStream(file))) {
+            assertThat(in.readAllBytes()).hasSizeGreaterThan(CreditsBank.MAGIC.length);
+        }
         List<TimedFrame> tall = List.of(new TimedFrame(WINDOW, new GreyFrame(4, 6, new byte[24])));
         assertThatThrownBy(() -> CreditsBankWriter.create(temp.resolve("tall.bank.gz"), FILM, WINDOW, active, tall))
             .isInstanceOf(IllegalArgumentException.class)

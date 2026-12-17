@@ -73,7 +73,7 @@ final class CreditsBankWriter implements Closeable {
             }
             return writer;
         } catch (IOException | RuntimeException e) {
-            out.close();
+            writer.close();
             throw e;
         }
     }
