@@ -1,6 +1,12 @@
 # Credits: the soundtrack check on automatic markers — plan
 
-Status: plan, 2026-11-22 (revised after two adversarial reviews).
+Status: **closed, not built** (2026-12-17). The measurement (S-M) ran on the whole library and **failed its gate**:
+holding false alarms to 5%, the check caught far fewer than 80% of starts moved two minutes early, because a film's
+last minutes are often as quiet as its credits. Nothing below S-M was built. The measurement also found version 2
+never more than two minutes early on the films it could compare, so the risk the check guarded against is rare.
+Owner, 2026-12-17: **lift the test split's hold without the check** ("Lift the hold"). Deny rule 2 (the hash side)
+is removed in code, and the deny file now holds only the editions 3c's G1 look left unclear. S-1a to S-3 are not
+planned. The rest of this file is the plan as written, kept for the record.
 
 ## Why
 

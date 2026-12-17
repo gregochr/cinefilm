@@ -602,7 +602,9 @@ file, the candidates list, the query results) stays on the server or the planner
 
 ### The deny file
 
-The planner writes it from the manifest and L1's labels (the plan's "The test split"). The owner puts it on the
+The planner writes it. Since 2026-12-17 (the test split's hold lifted, `credits-3c-auto-plan.md` decisions) it holds
+only the editions a stills look left unclear, by `edition` and `file` entries; before that it was written from the
+manifest and L1's labels (the plan's "The test split"). The owner puts it on the
 server and **recreates the container after every replacement** with `--force-recreate` (the file is read only by a
 pass, a start-up pass runs on every recreate, and a plain `up -d` does not recreate when only the file's contents
 changed).

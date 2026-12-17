@@ -29,6 +29,10 @@ specifies 3c of `credits-phase3-plan.md`, whose "3c" section lists what this spe
 - **2026-11-22: the test split is retired.** Owner: "I want a media server that works...not an archive of training
   data", and Plex is to be treated as gone. The hold is lifted behind a soundtrack check on every `AUTO` marker:
   `credits-soundtrack-check-plan.md`, which supersedes this file's test-split deny rules once its S-3 is released.
+- **2026-12-17: the hold is lifted without a soundtrack check.** The check failed its measurement
+  (`credits-soundtrack-check-plan.md`, status). Owner: "Lift the hold". Deny rule 2 (an edition whose unit key hashes
+  to test) is removed from `CreditsApply.denied`; rules 1 and 3 to 6 stay. The deny file is replaced by one that
+  holds only G1's unclear editions (their `edition` and `file` entries), so the test split no longer holds anything.
 
 ## What changes for the owner
 
