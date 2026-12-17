@@ -1,8 +1,6 @@
 package gregochr.cinefilm.credits.learn;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -34,38 +32,8 @@ record CreditsExplainOptions(Path export, Path out, Path media, List<Long> only)
      *     value, or an id is not a number
      */
     static CreditsExplainOptions parse(String[] args) {
-        Map<String, String> flags = new HashMap<>();
-        for (int i = 0; i < args.length; i++) {
-            String name = args[i];
-            String flag = name.startsWith("--") ? name.substring(2) : name;
-            if (flag.equals(name) || !FLAGS.contains(flag)) {
-                throw new IllegalArgumentException("unknown argument " + name);
-            }
-            if (i + 1 >= args.length) {
-                throw new IllegalArgumentException("flag " + name + " needs a value");
-            }
-            if (flags.put(flag, args[++i]) != null) {
-                throw new IllegalArgumentException("flag " + name + " given twice");
-            }
-        }
-        for (String name : REQUIRED) {
-            if (!flags.containsKey(name)) {
-                throw new IllegalArgumentException("missing required flag --" + name);
-            }
-        }
+        Map<String, String> flags = Flags.parse(args, FLAGS, List.of(), REQUIRED);
         return new CreditsExplainOptions(Path.of(flags.get("export")), Path.of(flags.get("out")),
-            Path.of(flags.getOrDefault("media", DEFAULT_MEDIA)), ids(flags.get("only")));
-    }
-
-    private static List<Long> ids(String text) {
-        List<Long> ids = new ArrayList<>();
-        for (String part : text.split(",", -1)) {
-            try {
-                ids.add(Long.parseLong(part.trim()));
-            } catch (NumberFormatException e) {
-                throw new IllegalArgumentException("--only needs media file ids separated by commas", e);
-            }
-        }
-        return ids;
+            Path.of(flags.getOrDefault("media", DEFAULT_MEDIA)), Flags.ids(flags.get("only")));
     }
 }

@@ -225,6 +225,57 @@ class CreditsFrameReaderTest {
     }
 
     @Test
+    void anExplicitDenseRangeIsTheSameDecodeAsTheCandidatesOwn() {
+        List<List<String>> commands = new ArrayList<>();
+        List<DenseFrame> byCandidate;
+        List<DenseFrame> byRange;
+        try (Job job = reader().open(FILM, 600_000, () -> { })) {
+            byCandidate = job.denseFrames(300_000);
+            commands.add(ffmpeg.commands.getLast());
+            byRange = job.denseRangeFrames(290_000, 300_000);
+            commands.add(ffmpeg.commands.getLast());
+        }
+
+        assertThat(commands.get(1).subList(0, commands.get(1).size() - 1))
+            .isEqualTo(commands.get(0).subList(0, commands.get(0).size() - 1));
+        assertThat(byRange).extracting(DenseFrame::offsetMs).isEqualTo(
+            byCandidate.stream().map(DenseFrame::offsetMs).toList());
+    }
+
+    @Test
+    void anExplicitDenseRangeStartsAndEndsAtTheEdgesOfTheFile() {
+        try (Job job = reader().open(FILM, 600_000, () -> { })) {
+            assertThat(job.denseRangeFrames(0, 1)).extracting(DenseFrame::offsetMs).containsExactly(0L);
+            assertThat(job.denseRangeFrames(599_999, 1)).extracting(DenseFrame::offsetMs).containsExactly(599_999L);
+            assertThat(job.denseRangeFrames(300_000, 300_000)).hasSize(600);
+        }
+    }
+
+    @Test
+    void anExplicitDenseRangeOutsideTheFileOrTooLongIsRefusedAndRunsNothing() {
+        try (Job job = reader().open(FILM, 600_000, () -> { })) {
+            assertThatThrownBy(() -> job.denseRangeFrames(-1, 1000)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> job.denseRangeFrames(600_000, 1)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> job.denseRangeFrames(0, 0)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> job.denseRangeFrames(0, 300_001)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> job.denseRangeFrames(599_999, 2)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("The dense range from 599999 ms for 2 ms is not inside the file or is longer than "
+                    + "300000 ms");
+        }
+
+        assertThat(ffmpeg.commands).isEmpty();
+    }
+
+    @Test
+    void anExplicitDenseRangeThatWroteNoFramesIsAReadFailure() {
+        ffmpeg.denseCount = 0;
+        try (Job job = reader().open(FILM, 600_000, () -> { })) {
+            assertThatThrownBy(() -> job.denseRangeFrames(10_000, 5_000)).isInstanceOf(ReadException.class)
+                .hasMessage("ffmpeg wrote no frames from 10.000");
+        }
+    }
+
+    @Test
     void theCheckpointRunsBeforeEveryFfmpegCall() {
         AtomicInteger checks = new AtomicInteger();
         try (Job job = reader().open(FILM, 600_000, () -> {

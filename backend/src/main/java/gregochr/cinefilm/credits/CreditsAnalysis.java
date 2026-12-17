@@ -34,13 +34,13 @@ public final class CreditsAnalysis {
      * Analyses one file through an open reader job: the active area from five frames, the coarse samples, the
      * candidate and, when there is one, the dense decode that places the start. The caller closes the job.
      *
-     * @param job the open frame reader job
+     * @param job the frame source (an open reader job, or a bank)
      * @param durationMs the file's length on its timeline
      * @param cueStartsMs the cue starts of the English track, or null when unknown
      * @return everything the steps saw
      * @throws CreditsFrameReader.ReadException when a frame cannot be read
      */
-    public static Seen run(CreditsFrameReader.Job job, long durationMs, List<Long> cueStartsMs) {
+    public static Seen run(CreditsFrames job, long durationMs, List<Long> cueStartsMs) {
         ActiveArea area = ActiveArea.of(job.activeAreaFrames());
         List<TimedFrame> coarse = job.coarseFrames();
         int peak = PeakLuma.of(coarse.stream().map(TimedFrame::frame).toList(), area);

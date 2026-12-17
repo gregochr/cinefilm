@@ -52,13 +52,13 @@ public class CreditsFrameReader {
     /** ...and at most this percent of the file. */
     static final int WINDOW_PERCENT = 40;
     /** The dense pass starts this long before the candidate. */
-    static final long DENSE_LEAD_MS = 10_000;
+    public static final long DENSE_LEAD_MS = 10_000;
     /** The dense pass covers this long, from {@link #DENSE_LEAD_MS} before the candidate. */
-    static final long DENSE_SPAN_MS = 300_000;
+    public static final long DENSE_SPAN_MS = 300_000;
     /** The dense pass takes this many frames a second. */
     public static final int DENSE_FPS = 2;
     /** One dense frame lasts this long. */
-    static final long DENSE_FRAME_MS = 1000 / DENSE_FPS;
+    public static final long DENSE_FRAME_MS = 1000 / DENSE_FPS;
     /** A seek never goes closer than this to the end of the file, where there may be no frame left to decode. */
     static final long END_MARGIN_MS = 1_000;
     /**
@@ -105,7 +105,7 @@ public class CreditsFrameReader {
     }
 
     /** Where the dense pass starts and how long it lasts, both clamped to the file. */
-    record DenseRange(long startMs, long lengthMs) {
+    public record DenseRange(long startMs, long lengthMs) {
     }
 
     private final CommandRunner runner;
@@ -156,7 +156,7 @@ public class CreditsFrameReader {
     }
 
     /** The dense pass: 5 minutes from 10 seconds before the candidate, clamped to the file at both ends. */
-    static DenseRange denseRange(long candidateMs, long durationMs) {
+    public static DenseRange denseRange(long candidateMs, long durationMs) {
         long start = Math.max(0, candidateMs - DENSE_LEAD_MS);
         long end = Math.min(durationMs, candidateMs - DENSE_LEAD_MS + DENSE_SPAN_MS);
         return new DenseRange(start, Math.max(0, end - start));
@@ -305,7 +305,7 @@ public class CreditsFrameReader {
     }
 
     /** The frames of one file. Not shared between threads. */
-    public final class Job implements AutoCloseable {
+    public final class Job implements CreditsFrames, AutoCloseable {
 
         private final Path source;
         private final long durationMs;
@@ -322,6 +322,7 @@ public class CreditsFrameReader {
         }
 
         /** The five frames the active area is measured on, taken between 30% and 60% of the file. */
+        @Override
         public List<GreyFrame> activeAreaFrames() {
             List<GreyFrame> frames = new ArrayList<>();
             for (long offset : activeOffsets(durationMs)) {
@@ -367,6 +368,7 @@ public class CreditsFrameReader {
          *
          * @throws ReadException when a read fails, or when no coarse frame could be read at all
          */
+        @Override
         public List<TimedFrame> coarseFrames() {
             List<TimedFrame> frames = new ArrayList<>();
             for (long offset : coarseOffsets(durationMs)) {
@@ -389,17 +391,40 @@ public class CreditsFrameReader {
          * Two frames a second for 5 minutes from 10 seconds before the candidate, clamped to the file. A frame's
          * offset is the seek time plus its index times 500 ms, never a count of decoded frames.
          */
+        @Override
         public List<DenseFrame> denseFrames(long candidateMs) {
-            DenseRange range = denseRange(candidateMs, durationMs);
+            return decodeDense(denseRange(candidateMs, durationMs), "around " + seekTime(candidateMs));
+        }
+
+        /**
+         * The same decode as {@link #denseFrames} for an explicit range: the frame bank decodes the tail of a file as
+         * consecutive ranges, each through the one code path the server uses.
+         *
+         * @param startMs where the decode starts, 0 up to but not including the file's length
+         * @param lengthMs how long it lasts, 1 to {@value #DENSE_SPAN_MS}, and not past the end of the file
+         * @return the frames, in order; never empty
+         * @throws IllegalArgumentException when the range is not inside the file or is longer than the dense span
+         * @throws ReadException when ffmpeg fails, times out or writes no frames
+         */
+        public List<DenseFrame> denseRangeFrames(long startMs, long lengthMs) {
+            if (startMs < 0 || startMs >= durationMs || lengthMs < 1 || lengthMs > DENSE_SPAN_MS
+                || lengthMs > durationMs - startMs) {
+                throw new IllegalArgumentException("The dense range from " + startMs + " ms for " + lengthMs
+                    + " ms is not inside the file or is longer than " + DENSE_SPAN_MS + " ms");
+            }
+            return decodeDense(new DenseRange(startMs, lengthMs), "from " + seekTime(startMs));
+        }
+
+        private List<DenseFrame> decodeDense(DenseRange range, String where) {
             checkpoint.run();
             run(denseCommand(niceness, ffmpeg, source, range, dir.resolve(DENSE_PATTERN)), DENSE_TIMEOUT,
-                "the frames around " + seekTime(candidateMs));
+                "the frames " + where);
             List<DenseFrame> frames = new ArrayList<>();
             for (Path file = dense(0); Files.exists(file); file = dense(frames.size())) {
                 frames.add(new DenseFrame(range.startMs() + frames.size() * DENSE_FRAME_MS, read(file)));
             }
             if (frames.isEmpty()) {
-                throw new ReadException("ffmpeg wrote no frames around " + seekTime(candidateMs));
+                throw new ReadException("ffmpeg wrote no frames " + where);
             }
             return frames;
         }

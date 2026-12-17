@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.ZoneOffset;
@@ -19,8 +18,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -35,13 +32,7 @@ final class CreditsExplainJob {
 
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("'explain-'yyyyMMdd'T'HHmmss'Z'")
         .withZone(ZoneOffset.UTC);
-    private static final JsonMapper MAPPER = JsonMapper.builder()
-        .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
-        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
-
-    /** One line of the export; other fields are ignored. */
-    private record Line(Long mediaFileId, String path, Long durationMs) {
-    }
+    private static final JsonMapper MAPPER = FilmExport.MAPPER;
 
     private final Clock clock;
     private final CreditsFrameReader reader;
@@ -62,7 +53,7 @@ final class CreditsExplainJob {
      *     exists
      */
     Path run(CreditsExplainOptions options, PrintStream out) throws IOException {
-        Map<Long, Line> export = readExport(options.export());
+        Map<Long, FilmExport.Line> export = FilmExport.read(options.export());
         for (Long id : options.only()) {
             if (!export.containsKey(id)) {
                 throw new IllegalArgumentException("media file id " + id + " is not in the export");
@@ -84,7 +75,7 @@ final class CreditsExplainJob {
             } catch (IOException | RuntimeException e) {
                 failed++;
                 Files.write(runDir.resolve(id + ".json"), MAPPER.writeValueAsBytes(
-                    Map.of("media_file_id", id, "error", error(e, options.media()))));
+                    Map.of("media_file_id", id, "error", FilmExport.hideMedia(e, options.media()))));
             }
             out.println("[" + (i + 1) + "/" + options.only().size() + "] " + id + " " + verdict + " "
                 + String.format(Locale.ROOT, "%.1f", (clock.millis() - started) / 1000.0) + " s");
@@ -93,42 +84,12 @@ final class CreditsExplainJob {
         return runDir;
     }
 
-    private static Map<Long, Line> readExport(Path export) throws IOException {
-        Map<Long, Line> lines = new LinkedHashMap<>();
-        List<String> text = Files.readAllLines(export);
-        for (int i = 0; i < text.size(); i++) {
-            if (text.get(i).isBlank()) {
-                continue;
-            }
-            Line line = MAPPER.readValue(text.get(i), Line.class);
-            if (line.mediaFileId() == null || line.path() == null || line.durationMs() == null) {
-                throw new IllegalArgumentException("export line " + (i + 1)
-                    + " needs media_file_id, path and duration_ms");
-            }
-            lines.put(line.mediaFileId(), line);
-        }
-        return lines;
-    }
-
     /** The detector's steps on one file, as the server runs them. */
-    private CreditsAnalysis.Seen analyse(Line line, Path media) throws IOException {
-        Path root = media.toAbsolutePath().normalize();
-        Path file = root.resolve(line.path()).normalize();
-        if (!file.startsWith(root)) {
-            throw new IllegalArgumentException("path leaves the media root");
-        }
-        if (!Files.isRegularFile(file)) {
-            throw new NoSuchFileException(null, null, "no such file under the media root");
-        }
+    private CreditsAnalysis.Seen analyse(FilmExport.Line line, Path media) throws IOException {
+        Path file = FilmExport.resolve(media, line);
         try (CreditsFrameReader.Job job = reader.open(file, line.durationMs(), () -> { })) {
             return CreditsAnalysis.run(job, line.durationMs(), null);
         }
-    }
-
-    private static String error(Exception e, Path media) {
-        String message = String.valueOf(e.getMessage())
-            .replace(media.toAbsolutePath().normalize().toString(), "<media>").replace(media.toString(), "<media>");
-        return e.getClass().getSimpleName() + ": " + message;
     }
 
     private static Map<String, Object> document(long id, CreditsAnalysis.Seen seen) {
