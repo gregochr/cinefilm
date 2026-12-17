@@ -24,7 +24,9 @@ class ReplayOutcomeTest {
     @Test
     void aStartFromTwentySecondsBeforeToThirtySecondsAfterTheTruthIsOnTime() {
         assertThat(ReplayOutcome.classify(80_000L, TRUTH)).isEqualTo(ReplayOutcome.ON_TIME);
+        assertThat(ReplayOutcome.classify(80_001L, TRUTH)).isEqualTo(ReplayOutcome.ON_TIME);
         assertThat(ReplayOutcome.classify(TRUTH, TRUTH)).isEqualTo(ReplayOutcome.ON_TIME);
+        assertThat(ReplayOutcome.classify(129_999L, TRUTH)).isEqualTo(ReplayOutcome.ON_TIME);
         assertThat(ReplayOutcome.classify(130_000L, TRUTH)).isEqualTo(ReplayOutcome.ON_TIME);
     }
 
@@ -49,6 +51,7 @@ class ReplayOutcomeTest {
     @Test
     void aTruthAtTheStartOfTheFileHasNoRoomBeforeIt() {
         assertThat(ReplayOutcome.classify(0L, 0L)).isEqualTo(ReplayOutcome.ON_TIME);
+        assertThat(ReplayOutcome.classify(29_999L, 0L)).isEqualTo(ReplayOutcome.ON_TIME);
         assertThat(ReplayOutcome.classify(30_000L, 0L)).isEqualTo(ReplayOutcome.ON_TIME);
         assertThat(ReplayOutcome.classify(30_001L, 0L)).isEqualTo(ReplayOutcome.LATE);
     }
