@@ -266,6 +266,39 @@ class ForcedResolverUnitTest {
     }
 
     @Test
+    void aLyricsDownloadTheOwnerCheckedStillPlays() {
+        SubtitleSidecar lyrics = row(6, true);
+        lyrics.setCuesText(LYRICS);
+        lyrics.setCueCount(2);
+        lyrics.setOwnerVerifiedAt(NOW);
+        lyrics.setVerifiedParts(SubtitleSidecar.partsKey(List.of(10L)));
+        when(sidecars.findByMediaFileIdInAndKind(List.of(10L), SubtitleKind.FORCED)).thenReturn(List.of(lyrics));
+
+        Resolution resolution = resolve();
+
+        assertThat(resolution.decision().step()).isEqualTo(Step.PROVEN_DOWNLOAD);
+        assertThat(resolution.decision().downloadId()).isEqualTo(6L);
+        assertThat(resolution.reasons()).containsEntry(6L, "Plays: you checked it");
+    }
+
+    @Test
+    void aLyricsDownloadAlignedToTheFilmsOwnTrackIsStillRefused() {
+        SubtitleSidecar lyrics = row(6, true);
+        lyrics.setCuesText(LYRICS);
+        lyrics.setCueCount(2);
+        when(sidecars.findByMediaFileIdInAndKind(List.of(10L), SubtitleKind.FORCED)).thenReturn(List.of(lyrics));
+        when(timing.current(Map.of(6L, edition), List.of(lyrics))).thenReturn(Map.of(6L,
+            new SubtitleDtos.AlignmentDto("ALIGNED", List.of(), 0, 1.0, 12, 12, false, NOW, "EMBEDDED", "Taken")));
+
+        Resolution resolution = resolve();
+
+        assertThat(resolution.decision().step()).isEqualTo(Step.NONE);
+        assertThat(resolution.decision().downloadId()).isNull();
+        assertThat(resolution.decision().hasLiveDownload()).isFalse();
+        assertThat(resolution.reasons()).containsEntry(6L, ForcedChoice.LYRICS_REASON);
+    }
+
+    @Test
     void anOwnerFileOfLyricsIsNotTouched() {
         SubtitleSidecar owner = row(5, false);
         owner.setCuesText(LYRICS);
