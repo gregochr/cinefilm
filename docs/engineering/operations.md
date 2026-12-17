@@ -713,6 +713,51 @@ file and the edition it belongs to), `v2_start_file_ms` (version 2's start), `pl
 `v2_early_by_ms` (Plex's minus version 2's, always above 15,000). No test-side id may be in the list; the query
 produces rows only for the ids it is given.
 
+### Credits frame bank
+
+Tuning a detection rule means running the real analysis on a few hundred labelled films, and decoding a film's frames
+on the server takes about two minutes. `credits.learn.CreditsBankMain` decodes them **once** into a bank per film;
+copy the banks to the Mac and replay the analysis on them in seconds. It is a throwaway container like the explain
+tool below (no database, no network, media read-only) and changes nothing. The export is the explain tool's (one JSON
+line per file: `media_file_id`, `path`, `duration_ms`, the **production** duration) plus an optional `bank_from_ms`,
+where the dense run starts when it should start later than the default (10 seconds before the coarse window, the
+earliest a candidate's range can start):
+
+```bash
+docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -At -c "SELECT json_build_object('media_file_id', m.id, 'path', m.path, 'duration_ms', coalesce(nullif(m.video_duration_ms,0), m.duration_ms)) FROM media_file m WHERE m.id IN (101,102,103)" > ~/bank-files.jsonl
+```
+
+Make the output directory once (the image runs as uid 1001):
+
+```bash
+sudo mkdir -p ~/cinefilm-data/cache/credits-bank-out && sudo chown 1001:1001 ~/cinefilm-data/cache/credits-bank-out
+```
+
+```bash
+export CINEFILM_VERSION=$(cat ~/cinefilm/.deployed-version)
+docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint nice \
+  -v /mnt/workhorse-films:/media:ro -v ~/bank-files.jsonl:/in/bank-files.jsonl:ro \
+  -v ~/cinefilm-data/cache/credits-bank-out:/out \
+  ghcr.io/gregochr/cinefilm:${CINEFILM_VERSION} -n 19 java -Xmx512m \
+  -Dloader.main=gregochr.cinefilm.credits.learn.CreditsBankMain \
+  -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher \
+  --export /in/bank-files.jsonl --only 101,102,103 --out /out
+```
+
+- **`--only`** (required) is the media file ids to bank, comma separated; every id must be in the export.
+  `--media` defaults to `/media`.
+- **It writes** one directory of its own, `/out/bank-<UTC time>/`, never reusing one, with `<media_file_id>.bank.gz`
+  per film: the five active-area frames, the coarse frames with their offsets, and dense frames at two a second from
+  the dense run's start to the end of the file, each with its offset. They are the frames the production reader
+  decodes (480 pixels wide, 8-bit grey), the dense ones from consecutive 5 minute decodes through the reader's own
+  dense code path, so a candidate's range is answered with the offsets production gives it. A film that cannot be
+  read gets `<media_file_id>.error.json` (`{"media_file_id":..,"error":"<type>: <message>"}`, no media file named)
+  and the run goes on.
+- **It prints** `[i/n] <id> <frames> <MB> <seconds> s` per film and `done, N banked, F failed`. Exit 0 when it ran;
+  1 on a bad flag (with a usage line), an unreadable export, an id the export lacks or a run directory that exists.
+- **The banks are library data** (frames of the films themselves): copy them to the Mac and keep them out of the
+  repository.
+
 ### Credits explain tool
 
 A microscope for the detector: `credits.learn.CreditsExplainMain` runs the detector's own steps (the code path of
