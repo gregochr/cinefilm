@@ -76,11 +76,17 @@ class CreditsExplainOptionsTest {
         assertThat(matcher.find()).isTrue();
         String command = matcher.group();
         assertThat(command).contains("-Dloader.main=gregochr.cinefilm.credits.learn.CreditsExplainMain")
-            .contains("--network none").contains("-v /mnt/workhorse-films:/media:ro")
+            .contains("--network none").contains("--entrypoint nice")
+            .contains("-v /mnt/workhorse-films:/media:ro")
+            .contains("-v ~/explain-files.jsonl:/in/explain-files.jsonl:ro")
             .contains("ghcr.io/gregochr/cinefilm:${CINEFILM_VERSION} -n 19 java ")
             .contains("-cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher ");
         String[] tail = command.substring(command.indexOf("PropertiesLauncher") + "PropertiesLauncher".length())
             .trim().split("\\s+");
+        Matcher outMount = Pattern.compile("-v (~/\\S+):/out( |$)").matcher(command);
+        assertThat(outMount.find()).isTrue();
+        assertThat(section).contains("chown 1001:1001 " + outMount.group(1))
+            .contains("mkdir -p " + outMount.group(1));
         CreditsExplainOptions options = CreditsExplainOptions.parse(tail);
         assertThat(options.export()).isEqualTo(Path.of("/in/explain-files.jsonl"));
         assertThat(options.out()).isEqualTo(Path.of("/out"));

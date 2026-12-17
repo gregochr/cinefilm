@@ -718,8 +718,16 @@ produces rows only for the ids it is given.
 A microscope for the detector: `credits.learn.CreditsExplainMain` runs the detector's own steps (the code path of
 `CreditsDetectionService.detect`, with no cue starts) on chosen files and writes every measurement they make, so the
 rules can be tuned from real films. It changes nothing: no database, no network, nothing under `/media` is written.
-It needs an export file of JSON lines, one per file, with at least `media_file_id`, `path` (relative to the media
-root) and `duration_ms`; other fields are ignored. Make the output directory once (the image runs as uid 1001):
+It needs an export file of JSON lines, one per file, with at least `media_file_id`, `path` (the stored
+`media_file.path`, relative to the media root) and `duration_ms`; other fields are ignored. Make it on the host from
+the live database, with the **production** duration (`MediaFile.timelineDurationMs()`, which is what the detection pass
+hands the detector: the video stream's duration when it is above 0, otherwise the container's):
+
+```bash
+docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -At -c "SELECT json_build_object('media_file_id', m.id, 'path', m.path, 'duration_ms', coalesce(nullif(m.video_duration_ms,0), m.duration_ms)) FROM media_file m WHERE m.id IN (101,102,103)" > ~/explain-files.jsonl
+```
+
+Make the output directory once (the image runs as uid 1001):
 
 ```bash
 sudo mkdir -p ~/cinefilm-data/cache/credits-explain-out && sudo chown 1001:1001 ~/cinefilm-data/cache/credits-explain-out
@@ -747,8 +755,8 @@ docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint 
   `{"media_file_id":..,"error":"<type>: <message>"}` (the media root shown as `<media>`) and the run goes on.
 - **It prints** `[i/n] <id> <verdict> <seconds> s` per file and `done, N explained, F failed`. Exit 0 when it ran;
   1 on a bad flag (with a usage line), an unreadable export, an id the export lacks or a run directory that exists.
-- **The output is library data** (measures only, no title and no path): copy it to the Mac and keep it out of the
-  repository.
+- **The output is library data** (measures only, no title; an error line never names a path, though a reader
+  error's text can name a file relative to `<media>`): copy it to the Mac and keep it out of the repository.
 
 ### The sheet tool's command
 

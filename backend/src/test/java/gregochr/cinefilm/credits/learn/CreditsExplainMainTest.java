@@ -136,7 +136,8 @@ class CreditsExplainMainTest {
         try (var runs = Files.list(out)) {
             Path runDir = runs.findFirst().orElseThrow();
             assertThat(runDir.getFileName().toString()).matches("explain-\\d{8}T\\d{6}Z");
-            assertThat(Files.readString(runDir.resolve("7.json"))).contains("\"error\":\"NoSuchFileException: <media>");
+            assertThat(Files.readString(runDir.resolve("7.json")))
+                .contains("\"error\":\"NoSuchFileException: no such file under the media root\"");
         }
     }
 

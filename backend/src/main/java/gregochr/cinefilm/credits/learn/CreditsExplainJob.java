@@ -114,8 +114,11 @@ final class CreditsExplainJob {
     private CreditsAnalysis.Seen analyse(Line line, Path media) throws IOException {
         Path root = media.toAbsolutePath().normalize();
         Path file = root.resolve(line.path()).normalize();
-        if (!file.startsWith(root) || !Files.isRegularFile(file)) {
-            throw new NoSuchFileException(file.toString());
+        if (!file.startsWith(root)) {
+            throw new IllegalArgumentException("path leaves the media root");
+        }
+        if (!Files.isRegularFile(file)) {
+            throw new NoSuchFileException(null, null, "no such file under the media root");
         }
         try (CreditsFrameReader.Job job = reader.open(file, line.durationMs(), () -> { })) {
             return CreditsAnalysis.run(job, line.durationMs(), null);

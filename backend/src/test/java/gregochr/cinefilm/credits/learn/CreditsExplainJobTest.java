@@ -178,14 +178,15 @@ class CreditsExplainJobTest {
     }
 
     @Test
-    void aMissingFileIsWrittenAsAnErrorWithTheMediaRootReplaced() throws IOException {
+    void aMissingFileIsWrittenAsAnErrorThatNamesNoPath() throws IOException {
         export(line(8, "gone.mkv", FILM_LENGTH));
 
         explainJob.run(options(8L), print());
 
         JsonNode doc = written("8.json");
         assertThat(doc.get("media_file_id").asLong()).isEqualTo(8);
-        assertThat(doc.get("error").asString()).isEqualTo("NoSuchFileException: <media>/gone.mkv");
+        assertThat(doc.get("error").asString())
+            .isEqualTo("NoSuchFileException: no such file under the media root");
         assertThat(doc.size()).isEqualTo(2);
     }
 
@@ -196,8 +197,8 @@ class CreditsExplainJobTest {
 
         explainJob.run(options(8L), print());
 
-        assertThat(written("8.json").get("error").asString()).startsWith("NoSuchFileException: ")
-            .doesNotContain(media.toString());
+        assertThat(written("8.json").get("error").asString())
+            .isEqualTo("IllegalArgumentException: path leaves the media root");
     }
 
     @Test
