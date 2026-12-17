@@ -267,6 +267,33 @@ class CreditsFrameReaderTest {
     }
 
     @Test
+    void framesLeftByAFailedDenseCallAreNotReturnedByTheNextOne() {
+        ffmpeg.corruptDenseIndex = 3;
+        try (Job job = reader().open(FILM, 600_000, () -> { })) {
+            assertThatThrownBy(() -> job.denseRangeFrames(0, 300_000)).isInstanceOf(ReadException.class);
+            ffmpeg.corruptDenseIndex = -1;
+
+            List<DenseFrame> frames = job.denseRangeFrames(300_000, 5_000);
+
+            assertThat(frames).extracting(DenseFrame::offsetMs).containsExactlyElementsOf(
+                LongStream.range(0, 10).map(i -> 300_000 + i * 500).boxed().toList());
+        }
+    }
+
+    @Test
+    void anExplicitDenseRangeThatWritesNothingInTheLastThirtySecondsIsEmptyButNotBefore() {
+        ffmpeg.denseCount = 0;
+        try (Job job = reader().open(FILM, 600_000, () -> { })) {
+            assertThat(job.denseRangeFrames(570_000, 1_000)).isEmpty();
+            assertThat(job.denseRangeFrames(599_999, 1)).isEmpty();
+            assertThatThrownBy(() -> job.denseRangeFrames(569_999, 1_000)).isInstanceOf(ReadException.class);
+            // The candidate's own decode is unchanged: no frames is a failure even at the end of the file.
+            assertThatThrownBy(() -> job.denseFrames(595_000)).isInstanceOf(ReadException.class)
+                .hasMessage("ffmpeg wrote no frames around 595.000");
+        }
+    }
+
+    @Test
     void anExplicitDenseRangeThatWroteNoFramesIsAReadFailure() {
         ffmpeg.denseCount = 0;
         try (Job job = reader().open(FILM, 600_000, () -> { })) {

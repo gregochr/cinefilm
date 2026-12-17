@@ -393,7 +393,7 @@ public class CreditsFrameReader {
          */
         @Override
         public List<DenseFrame> denseFrames(long candidateMs) {
-            return decodeDense(denseRange(candidateMs, durationMs), "around " + seekTime(candidateMs));
+            return decodeDense(denseRange(candidateMs, durationMs), "around " + seekTime(candidateMs), false);
         }
 
         /**
@@ -402,9 +402,10 @@ public class CreditsFrameReader {
          *
          * @param startMs where the decode starts, 0 up to but not including the file's length
          * @param lengthMs how long it lasts, 1 to {@value #DENSE_SPAN_MS}, and not past the end of the file
-         * @return the frames, in order; never empty
+         * @return the frames, in order; empty only when ffmpeg exits 0 and writes none for a range that starts within
+         *     the last {@link #TAIL_GRACE_MS} of the file (there may be no picture left to decode there)
          * @throws IllegalArgumentException when the range is not inside the file or is longer than the dense span
-         * @throws ReadException when ffmpeg fails, times out or writes no frames
+         * @throws ReadException when ffmpeg fails or times out, or writes no frames anywhere else
          */
         public List<DenseFrame> denseRangeFrames(long startMs, long lengthMs) {
             if (startMs < 0 || startMs >= durationMs || lengthMs < 1 || lengthMs > DENSE_SPAN_MS
@@ -412,18 +413,19 @@ public class CreditsFrameReader {
                 throw new IllegalArgumentException("The dense range from " + startMs + " ms for " + lengthMs
                     + " ms is not inside the file or is longer than " + DENSE_SPAN_MS + " ms");
             }
-            return decodeDense(new DenseRange(startMs, lengthMs), "from " + seekTime(startMs));
+            return decodeDense(new DenseRange(startMs, lengthMs), "from " + seekTime(startMs), true);
         }
 
-        private List<DenseFrame> decodeDense(DenseRange range, String where) {
+        private List<DenseFrame> decodeDense(DenseRange range, String where, boolean emptyTailIsEnd) {
             checkpoint.run();
+            deleteStale("d_*.pgm");
             run(denseCommand(niceness, ffmpeg, source, range, dir.resolve(DENSE_PATTERN)), DENSE_TIMEOUT,
                 "the frames " + where);
             List<DenseFrame> frames = new ArrayList<>();
             for (Path file = dense(0); Files.exists(file); file = dense(frames.size())) {
                 frames.add(new DenseFrame(range.startMs() + frames.size() * DENSE_FRAME_MS, read(file)));
             }
-            if (frames.isEmpty()) {
+            if (frames.isEmpty() && !(emptyTailIsEnd && range.startMs() >= durationMs - TAIL_GRACE_MS)) {
                 throw new ReadException("ffmpeg wrote no frames " + where);
             }
             return frames;
@@ -489,7 +491,7 @@ public class CreditsFrameReader {
             long end = Math.min(durationMs, sum);
             DenseRange range = new DenseRange(start, end - start);
             checkpoint.run();
-            deleteStaleDense();
+            deleteStale("r_*.ppm");
             run(denseCommand(niceness, ffmpeg, source, range, dir.resolve(RGB_DENSE_PATTERN), RGB_FORMAT),
                 DENSE_TIMEOUT, "the frames around " + seekTime(start));
             List<TimedRgb> frames = new ArrayList<>();
@@ -511,8 +513,9 @@ public class CreditsFrameReader {
             }
         }
 
-        private void deleteStaleDense() {
-            try (DirectoryStream<Path> stale = Files.newDirectoryStream(dir, "r_*.ppm")) {
+        /** Deletes the files an earlier call left in the job's directory, so a call returns only its own frames. */
+        private void deleteStale(String glob) {
+            try (DirectoryStream<Path> stale = Files.newDirectoryStream(dir, glob)) {
                 for (Path file : stale) {
                     Files.delete(file);
                 }
