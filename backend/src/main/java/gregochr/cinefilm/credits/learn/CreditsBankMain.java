@@ -44,16 +44,7 @@ public final class CreditsBankMain {
             new CreditsFrameReader(new ProcessCommandRunner(), "ffmpeg", 0, work.toString()));
     }
 
-    /**
-     * Runs the tool with a private work directory for the frame reader (owner only on POSIX), deleted at the end.
-     *
-     * @param args the command line
-     * @param out where the progress lines go
-     * @param err where the one-line failure message goes
-     * @param parent where the work directory is made
-     * @param jobFor makes the job, given the work directory
-     * @return as {@link #run}, or 1 when the work directory cannot be made
-     */
+    /** As {@link #run} with a private work directory for the frame reader, deleted at the end; 1 if it fails. */
     static int runInWorkDir(String[] args, PrintStream out, PrintStream err, Path parent,
                             Function<Path, CreditsBankJob> jobFor) {
         Path work;
