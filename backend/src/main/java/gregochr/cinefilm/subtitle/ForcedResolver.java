@@ -15,6 +15,8 @@ import gregochr.cinefilm.subtitle.ForcedChoice.FileSide;
 import gregochr.cinefilm.subtitle.SidecarPrecedence.Pick;
 import gregochr.cinefilm.subtitle.SidecarPrecedence.Slot;
 import gregochr.cinefilm.subtitle.SidecarTrust.Assessment;
+import gregochr.cinefilm.subtitle.SidecarTrust.Proof;
+import gregochr.cinefilm.subtitle.SidecarTrust.Trust;
 import gregochr.cinefilm.subtitle.SubtitleDtos.AlignmentDto;
 import gregochr.cinefilm.subtitle.SubtitleDtos.CheckDto;
 import java.util.ArrayList;
@@ -199,8 +201,14 @@ public class ForcedResolver {
             putIfPresent(alignments, d.getId(), alignmentBySidecar);
             Assessment assessment = SidecarTrust.assess(d.isOwnerChosen(), d.isVerifiedFor(partIds),
                 check == null ? null : check.verdict(), SidecarTrust.isAligned(alignment));
+            // Song lyrics never play unless the owner picked or checked them (computed from the stored cues).
+            boolean lyrics = assessment.proof() != Proof.CHOSEN && assessment.proof() != Proof.VERIFIED
+                && LyricsFile.isLyrics(d.getCuesText());
+            if (lyrics) {
+                assessment = new Assessment(Trust.FAILED, Proof.NONE);
+            }
             states.add(new DownloadState(d, assessment, check, alignment, version));
-            sides.add(new DownloadSide(d.getId(), assessment));
+            sides.add(new DownloadSide(d.getId(), assessment, lyrics));
         }
         boolean embedded = hasEmbeddedForced(edition);
         Decision decision = ForcedChoice.decide(new ForcedChoice.Input(fileSide, sides, embedded,
