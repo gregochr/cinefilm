@@ -1,0 +1,308 @@
+# Forced subtitles: every film right first time, and the library baselined — plan
+
+Status: plan, 2026-12-18, at the owner's request. Nothing is built. It **supersedes `forced-line-check-plan.md`**: that
+plan's measure (`small`, one model, at most three refusals) is replaced here; its kit K0 (#539, never run) is the
+starting point of this plan's kit, not run as it stands.
+
+## What the owner wants (2026-12-18)
+
+- A film may be watched once, so its forced English subtitles must be **right first time**: the cinema experience,
+  better than Plex.
+- Import time doesn't matter: an hour or two per film, niced, is fine. Use several models, belt and braces, and test
+  what we think will work, not a cheap subset.
+- Recheck **every** film, including those believed right. No new film is imported until the library is **baselined**.
+- Owner work stays small: questions answered once, kit commands run on the server, a short list of doubtful clips.
+
+## Each film ends with one verdict
+
+| Verdict | Means | Plays |
+|---|---|---|
+| **Good** | Foreign, signed or invented speech that the chosen file covers, on time | The chosen file |
+| **Not needed** | No such speech, and no candidate subtitles anything but English | Nothing |
+| **Couldn't confirm** | Anything else, with a reason and timestamps, on the owner list | Open question 4 |
+
+Never a silent guess. The owner's own choice (`owner_chosen_at`), verification (`owner_verified_at`) or need setting
+(`forced_need_source = OWNER`) always wins and is never rechecked over. Admin shows a film **Preparing** until its
+checks finish; until then it plays no forced file it didn't already play (a new import plays none).
+
+Reasons on the owner list (each with the times to listen at): "foreign speech, no file: burned in, or left
+unsubtitled?"; "best file misses foreign speech at …"; "every file's lines fall on English speech"; "models disagree at
+…"; "file's lines don't sit on speech: out of time?"; "sung foreign lyrics: subtitled in cinemas?"; "multi-file
+edition: not checked".
+
+## What failed before, and what this plan does instead
+
+- **The speech map's language per stretch** (`tiny`, p_en; `forced-line-check-plan.md` "Why"): a short foreign line
+  inside an English scene took the stretch's English verdict. Here language is judged on **short windows and on each
+  cue's own clip**, never on a whole stretch.
+- **Burned-in subtitles from frames** (`burned-in-subtitles-plan.md`: both measures failed). Not retried here. Burned-in
+  lines are **common**: 17 of the 46 films labelled there (37%) carry some or all of their foreign lines in the
+  picture, so in about a third of films with a forced file **this plan would play the lines twice**. The audio cannot
+  see it: such a file is a right file by every measure here. This is the plan's one known gap, put to the owner as open
+  question 5; the 17 labelled films are scored and reported apart, never counted as passes or fails. A film whose
+  foreign speech has no file at all goes to the owner list as "burned in?", never Not needed.
+- **Need from OpenSubtitles and the original language** (`forced-subtitles-plan.md` "Automatic need"): uploaders mark
+  lyric files forced, and some films have no forced file at all. Here need comes **from the film's own audio**;
+  OpenSubtitles and TMDB only supply candidates and context.
+- **A cost cap on candidates** ("at most three refusals"): dropped. Every candidate is scored.
+
+## Constraints (checked 2026-12-18)
+
+- **Host:** dockermacmini, an Intel Mac mini running Ubuntu (Quick Sync in the compose file), 15 GiB RAM, root disk
+  98 G with about 5.8 G free (`operations.md`). CPU core count: the spike records `nproc`.
+- **The app container** is capped at `mem_limit: 2g` with `-Xmx512m` (`deploy/docker-compose.yml`), shared with ffmpeg
+  transcodes. faster-whisper's published large-v3 is float16, about 3.1 GB on disk (int8 is applied at load), turbo
+  about 1.6 GB; either needs roughly 2–3 GB resident: it **cannot** run in that container. K0 assumed it could
+  (`docker exec cinefilm`); this plan does not.
+- **Disk:** the spike holds both Whisper models (about 4.7 GB) plus the checker image (1.5–2.5 GB if PyTorch is
+  needed): about 7 GB. K1 refuses to start with under **12 G** free (`df`); after the spike the unchosen model is
+  deleted.
+- **Cost history:** the `tiny` whole-film map costs about 12 CPU-minutes per film-hour, 25 minutes per film at worst
+  (`soundtrack-timing-plan.md`). A large model over the whole film would be tens of times that: the large models run
+  only on clips (below). Whisper encodes a padded 30 s window for every clip however short, so cost scales with the
+  **number of clips**, not their length.
+- **OpenSubtitles:** VIP account, 1,000 downloads a day (`DailyDownloadLimit`). Searches use no download.
+- **Single-file editions only**, as the drift check. Known multi-file: the three LOTR extended editions (`pt1`/`pt2`,
+  6 files); the kit's first export prints the exact count. They get the "multi-file edition" reason, not a verdict.
+
+## The checker
+
+**Where it runs (open question 1, recommended):** a separate container, `cinefilm-checker`, in the same compose project:
+its own image (`deploy/checker/Dockerfile`), the media mount read-only, `mem_limit: 4g`, `cpus` capped below the host's
+count, no published port, no database access. The app container keeps its 2 g cap. Models live in a host directory
+(`~/cinefilm-data/models`, mounted read-only), fetched once by pinned revision with each file's SHA-256 checked, so
+they are not repeated in image layers. The checker image has **its own version**, changed only when the checker
+changes, so an app release pulls nothing new for it. The proof kit runs the same image with `docker run --rm`.
+
+**Playback first.** The checker works one clip batch at a time (at most a minute of CPU each); the kit and the app's
+job check for playback (an ffmpeg in the app container, `PlaybackGuard`) **between batches** and wait while it runs,
+so a film's hour of checking never competes with a viewing for more than a minute.
+
+**Toolchain (owner's call: belt and braces):**
+
+1. **Silero VAD** (already used by the speech map): where the speech is.
+2. **Language ID A, cheap, whole film:** SpeechBrain's VoxLingua107 ECAPA (about 20 M parameters), run through
+   onnxruntime if its export to ONNX matches the PyTorch output on the K-check clips (spike); otherwise CPU-only
+   PyTorch, at an image-size cost the spike reports. It labels every speech window (2 s, hop 1 s).
+3. **Language ID B and transcript, expensive, on clips:** Whisper **large-v3 or large-v3-turbo** through faster-whisper,
+   int8, CPU. Turbo has the same encoder and a 4-layer decoder, so it saves decoding, not detection. **The spike picks
+   one on cost and memory alone**, on the K-check clips, before any design score is seen. Run on: every eligible cue
+   clip of every candidate, and every speech window A does not call English with p ≥ 0.9 (a wide net, frozen before
+   the design run, so tuning A's bars later never needs B run again).
+4. **Transcript match** (K0's normaliser, stop-words and word match, unchanged): an English transcript that matches
+   the cue's own words marks the line as subtitling English (dialogue or lyrics).
+5. **The ♪ rule** (v0.15.9) stays as it is, before everything: a mostly-♪ forced download never plays unless the owner
+   chose or verified it.
+
+**Agreement.** A window or line is **foreign** only when A and B both say not-English above their bars. A **line** is
+**English** when B says English above its bar **and** B's transcript matches the cue's own words (K0's match): the
+match is the second, independent evidence, so A's vote is not needed (A is weak on sung lyrics under music). A window
+is English when both models say so. Everything else is **doubtful**: never counted as foreign or English, always
+reported. Two independently trained models (VoxLingua107's YouTube speech, Whisper's web audio) are unlikely to fail
+the same way on the same clip; the design set measures how often they do.
+
+### Per film, in order
+
+1. **Map (cheap, whole film).** Decode the chosen audio stream (`choose_stream`) to 16 kHz mono, VAD, then A on every
+   speech window. Output: foreign, English and doubtful windows. Sung passages are left to B (below).
+2. **Confirm (expensive).** B on every window in A's wide net, merged into clips of at most 10 s; each window keeps
+   both models' results, and runs are merged offline. Output: **foreign runs** (both agree) and **doubtful runs**,
+   with their total seconds.
+3. **Candidates.** Every source, each fetched and parsed (in the proof, only candidates already stored: Proof, step 3):
+   - files beside the film (`subtitle_sidecar`, owner's);
+   - an embedded forced **text** track (none today; open question 3 covers future rips' picture tracks);
+   - **every** OpenSubtitles "foreign parts only" English result for the IMDb id, each downloaded once (stored as a
+     sidecar row of origin OPENSUBTITLES, as today) — 1,000 a day is ample for the backfill.
+4. **Timing.** Each candidate goes through the existing alignment and drift retime (`subtitle-drift-check-plan.md`);
+   the scores below use its **served** cues (retimed `cues_text` plus `offset_ms`). As a cross-check, the offset that
+   best lays the cues over foreign runs (±30 s, 100 ms steps) must agree with the served one within 1 s; else the
+   candidate is "out of time?".
+5. **Lines.** For each eligible cue (K0's rule: 3 or more words after normalising, 1.0 s or longer), B's language and
+   transcript on the cue's own clip, widened over neighbouring cues up to 3 s (K0's rule), and A's verdict on the same
+   clip. Each line: **foreign**, **English** (both English and the transcript matches, or the ♪ rule), **doubtful**, or
+   **silent** (no VAD speech under it).
+6. **Score each candidate.** English share (English lines / eligible), foreign share, silent share, and **coverage**:
+   the share of foreign-run seconds that lie under a cue, plus the list of uncovered foreign runs of 2 s or more.
+7. **Rank and decide.**
+   - A candidate is **refused** only when its English share is at or over bar E: it subtitles English. (A mostly
+     silent candidate, share at or over S, is **not** refused: it may be sign language or out of time; it is
+     "unplaced".)
+   - Of the rest, the best is the highest coverage; ties go to the existing precedence (owner file, embedded text track,
+     download).
+   - **Good** when the best candidate's coverage is at least C, its foreign share at least F, and no uncovered foreign
+     run is longer than U seconds.
+   - **Not needed** when foreign runs total under N seconds, doubtful runs total under D seconds, **and** every
+     candidate is refused or none exists. An unplaced candidate blocks Not needed ("sign language, or out of time?").
+   - Otherwise **Couldn't confirm**, with the reason and times: including a best candidate whose lines are mostly
+     doubtful ("lines on unclear or accented speech").
+
+E, S, C, F, U, N, D, the A and B bars and the run-merging rules are **set on the design set and then frozen**
+(Proof). The defaults the design run starts from: B bar 0.8 (K0's), A bar 0.8, E 0.4 (K0's), S 0.5, C 0.8, F 0.5,
+U 10 s, N 20 s, D 60 s. D is the bar most likely to fill the owner list (music, effects and shouting leave doubtful
+windows in English films); the ten English-only design films set it, and the design run reports each film's doubtful
+seconds.
+
+### The failure modes, and what catches each
+
+- **Short foreign line inside an English scene:** judged on its own clip and its own window, never a stretch.
+- **Accented or hard-to-follow English** (Captain Phillips' pirates, The Good Lie): where Whisper hears English and
+  transcribes the cue's words, the line is English, so a file that **mostly** subtitles such English is refused (owner,
+  2026-12-17, answer 3). Where it can't, the line is doubtful and a mostly doubtful file is Couldn't confirm, never
+  Good. A file that also covers real foreign runs is ranked on coverage. Both films are in the design set, labelled
+  by reading before the run (Good or Couldn't confirm are both passes for them; refusal without a better file is not).
+- **Singing:** language ID is weakest on song. An English lyric file is caught by the transcript match and the ♪ rule.
+  A foreign song (Encanto's "Dos Oruguitas") is foreign only when both models agree; if they disagree the film gets
+  "sung foreign lyrics: subtitled in cinemas?" rather than a guess. Encanto is in the design set.
+- **Background foreign speech the cinema left unsubtitled** (a radio, a crowd): it can make a film Couldn't confirm.
+  U and N are tuned on the design set to keep these off the list; the held-out gate counts the list's length.
+- **File out of time:** its lines fall on silence or English, so it is refused or flagged "out of time?", never Good.
+- **Burned-in lines:** see above; foreign speech with no file is never Not needed; doubled lines are open question 5.
+- **Invented language** (Klingon, Dothraki, alien): A and B call it something not English, or doubtful. A candidate
+  covering it is Good when both agree; doubtful runs go to the owner list. The design set has The Force Awakens.
+- **Sign language:** no speech under the lines, so the candidate is unplaced (step 7) and the film Couldn't confirm,
+  never Not needed.
+
+## Cost
+
+Measured by the spike, reported per film, and gated (G-cost below):
+
+- Map: VAD plus A over the whole film. A at about 20 M parameters on 2 s windows is expected at minutes per film.
+- Confirm and lines: about (eligible cues across all candidates + confirm runs) × one 30 s encoder pass each. For a
+  film with three candidates of 50 eligible lines and 40 runs, about 190 passes.
+- The budget (owner): **two hours of niced CPU per film** on the import path, peak resident memory under the checker's
+  cap. If large-v3 misses it and turbo passes, turbo is used; if neither does, the plan stops and asks the owner.
+- Backfill: about 1,100 films. The projection assumes B runs on **every** film (A's wide net will catch music and
+  shouting in most English films); the spike measures B's passes per film-hour on Shrek, an English-only film, for
+  that. Weeks of overnight runs are accepted; if the projection passes three months of nights, the owner is asked
+  before the design run.
+
+## Proof (before any build)
+
+**The kit, two PRs (aim 1,200 lines each), in `scripts/forcedcheck/`** (K0's export, cue normalising, word match and
+tests are reused; `scripts/linecheck/` is deleted afterwards in a deletion-only PR):
+
+- **K1a:** `deploy/checker/Dockerfile` with hash-pinned wheels; `run.sh` (read-only export, pinned model fetch with
+  SHA-256, the 12 G disk check, `docker run --rm` at `nice -n 19`, K0's ffmpeg-wait between clip batches and taint
+  rules); `forced_check.py` steps 1–2 (map with A, B on the wide net); plain-Python tests in `scripts/test/forcedcheck/`.
+- **K1b:** steps 3–6 (stored candidates as served, the offset cross-check, lines, scores), one JSON line per film (per
+  window, per run, per candidate, per line, with both models' raw outputs).
+
+Step 7 (bars) and run merging are applied by the planner offline from the JSON: tuning never reruns the models.
+The kit reads candidates **as stored**, with their served cues (alignment and retime already applied by the server);
+it downloads nothing. Today at most three downloads exist per edition (`DownloadPlan.MAX_DOWNLOADS`), so the proof
+ranks among stored candidates only; ranking over every OpenSubtitles result is first exercised by the `report` run.
+
+**Order, each step's failure stated:**
+
+1. **K-checks** (kit faults only; fixable only in decoding, seeking, stream choice, offsets, I/O):
+   - Shrek's ten English stretches (2–4 s, speech-map p_en ≥ 0.9): at least 9 English by **both** A and B.
+   - Marigold's Hindi file (sidecar 199, 13 eligible lines): at least 80% foreign by **both**.
+   - A second failure after a kit fix counts as the toolchain failing: the plan stops and is rethought.
+2. **Spike** (cost only): large-v3 versus turbo, A's ONNX against PyTorch, on the K-check clips and on two whole films
+   (Shrek and Marigold, already K-check films; the spike prints cost only, no score). Records CPU per pass, peak RSS, image and model
+   sizes. Picks B before any design score.
+3. **Design set** (all seen before; tune here, freely):
+   - Wrong files: Shrek 144, Tangled 160, The Jungle Book 187, WALL·E 210, The Sword in the Stone 202, Peter Pan 213,
+     Robin Hood 136, Cinderella 80 (mouse chatter). Their films are expected Not needed.
+   - Right files: Encanto 94, Creed III 83, The Force Awakens 155, Marigold 199, Captain Phillips 220, Schindler's List
+     141, Man on Fire 123, The Water Diviner 203, The Hobbit: The Desolation of Smaug 183, The Da Vinci Code 169, X-Men:
+     Apocalypse 216, Angels & Demons 42, Rush 140, The Good Lie 177. Expected Good.
+   - Ten English-only films with no candidate (TMDB spoken languages English only), seed 1: expected Not needed.
+   - All other stored candidates of these films are scored too, so ranking is designed on real competitors.
+   - Reported apart, never gated: the 17 burned-in films of `burned-in-subtitles-plan.md` (open question 5).
+   Tuning ends by writing the frozen bars and rules into this plan in a commit **before** the held-out set is drawn.
+4. **Held-out set** (drawn after the freeze, by seed 2, from films outside the design set and the burned-in 17; about
+   40 films): 15 with stored OpenSubtitles forced downloads, 10 with an owner's file, 15 English-only with no
+   candidate.
+   - **Wrong candidates, at least 10.** Before drawing, the planner reads the cue text of every stored forced download
+     outside the design set and lists the wrong ones (lyrics, English dialogue). ♪-marked lyric files count: the gates
+     score the audio measure with the ♪ rule switched off. The held-out set takes at least 5 of these by seed 2. If
+     fewer than 10 wrong candidates result, decoys make up the rest: another held-out film's right file (wrong film),
+     and a right file shifted by 60 s (out of time). Each decoy must not be chosen.
+   - **Labels before any score:** the planner reads every candidate's cue text and the film's published spoken
+     languages, and writes a label per film (Good with which file, Not needed, or "needs ears") and per candidate
+     (right or wrong) into `~/forced-check/labels-heldout.json`; its SHA-256 goes into this plan in a commit before the
+     run. "Needs ears" films go to the owner as at most **ten clips** with times, chosen from the labels, never from
+     scores. Past ten, a film is "unknown"; more than 3 unknowns fail the round (the hard cases can't be dropped).
+5. **Gates on the held-out set (all must pass):**
+   - **H1, no wrong file plays:** no candidate labelled wrong (decoys included) is the file that would **play** under
+     open question 4's recommended rule. Zero allowed.
+   - **H2, no needed film left bare:** no film labelled needing subtitles is Not needed. Zero allowed.
+   - **H3, right files found:** at least 80% of films labelled Good with a right file are Good with **that** file (or
+     another right one); the rest must be Couldn't confirm, never a wrong verdict.
+   - **H4, owner list short:** Couldn't confirm is at most 20% of the held-out films.
+   - **G-cost:** mean niced CPU per film within two hours; peak RSS under the checker's cap; the backfill projection
+     reported.
+   A failure means iterating: the failed held-out set joins the design set, the measure may change, and a **new**
+   held-out set is drawn with seed 3 (and so on) from films not yet used, labelled the same way. If the wrong
+   candidates outside used sets run below 5, decoys fill the stratum and this is stated. Each round is recorded here.
+
+**Labelling leakage rules.** The planner never reads a score of a held-out film before its label hash is committed. The
+owner's ear clips are chosen from the labels file, not from scores. Every bar is fixed in a commit before its gate run.
+
+## Build (after the held-out gates pass; each PR at most 1,500 changed lines, aimed at 1,200)
+
+- **B1, the checker service:** the K1 image as a compose service (`cinefilm-checker`, open question 1), a minimal
+  HTTP endpoint on the compose network taking one clip batch and returning its JSON, with cancel; models volume; the
+  checker's own version pinned in compose; `operations.md` updated.
+- **B2, storage:** tables `forced_check` (edition, verdict, reason, times, the check's key: media file id and size,
+  candidate set hash, model revisions, measure version, checked at) and `forced_check_candidate` (sidecar id, scores,
+  refused, rank); entities, repositories, the JSON parser.
+- **B3, the job:** after the speech-map job, the same queue rules (`PlaybackGuard`, timeout, back-off), oldest
+  unchecked film first, one clip batch at a time with `PlaybackGuard` checked between batches; fetches every forced OpenSubtitles candidate (the three-candidate cap removed); waits for each
+  candidate's alignment and retime to settle; reruns when the key changes. Film status Preparing until done.
+- **B4, the rule:** switch `cinefilm.subtitles.forced-check`: `off`, `report` (default: score and show, change
+  nothing), `auto` (the verdict decides what plays and the film's automatic need). Owner choices always win. A
+  refused candidate's Fix panel line: "Not used: its lines are English speech, not translations."
+- **B5, Admin:** the Preparing chip; the owner list (Couldn't confirm, reason, times to listen at, the existing
+  Needed / Not needed / Choose file controls); the baseline count ("1,094 of 1,108 settled").
+- **B6, conditional on open question 3:** forced picture tracks (PGS) on new rips: OCR to text and score as a
+  candidate. Not planned until the owner answers.
+
+**Owner list size, before `report`.** The design and held-out runs give the share of films that end Couldn't
+confirm; times about 1,100 films, that is the expected list. Over 50 films, the planner stops and rethinks with the
+owner before the library run.
+
+**Then:** `report` on the server over the whole library (overnight, weeks if need be); the planner reads every
+Couldn't confirm and every verdict that changes what plays today (Peter Pan, Robin Hood and Cinderella expected to stop
+playing their lyric or English files); the owner works the list; then `auto`; then the library is declared
+**baselined**: every single-file edition has a verdict under the current measure version or an owner decision, and
+the owner list is empty. New imports may start.
+
+## Open questions for the owner (with recommendations)
+
+1. **Memory for large-v3.** (a) A separate checker container with its own 4 g cap, the app's 2 g unchanged
+   (**recommended**: a model run can never starve playback's JVM or ffmpeg, and it can be stopped alone); or (b) raise
+   the app container to 5 g and run inside it.
+2. **Disk.** About 5.8 G free; the spike needs about 7 G (both Whisper models plus the checker image), about 5 G after
+   it. **Recommended:** before K1 runs, `docker image prune -a` and `docker builder prune` (never
+   `docker volume prune`), and report `df -h /`. K1 refuses to start under 12 G free.
+3. **How do you rip now?** If MakeMKV keeps the disc's subtitle tracks, a forced-flagged track is the cinema's own
+   lines: the best candidate and proof of need. **Recommended:** keep all English subtitle tracks, forced included;
+   B6 then OCRs the forced one.
+4. **Couldn't confirm: play anyway?** **Recommended:** play the best candidate only when it is not refused, not
+   unplaced, and at least F of its lines are on agreed foreign speech (so it is Couldn't confirm for coverage or for
+   doubtful speech elsewhere, not for its own lines); list it as "playing, unconfirmed". Otherwise play nothing until
+   the owner decides. A lyric file, mostly doubtful under music, therefore never plays. H1 tests exactly this rule.
+5. **Burned-in lines played twice.** About a third of films with a forced file have some lines in the picture (17 of
+   46 labelled); this plan can't see it, so those films play the lines twice. (a) Accept it for the baseline, as today;
+   or (b) also plan a third picture measure, different from the two that failed: OCR the lower band of each cue's
+   frame and match its words to the cue's, proven the same way before anything is built. **Recommended:** (a) now and
+   (b) as its own plan after the baseline: a doubled line is untidy, a missing line loses the scene.
+
+## What the owner does, in order
+
+1. Answer the five questions. Free the disk and report `df -h /`.
+2. Run the K1 kit's commands when asked: K-checks and spike (about an hour), the design set (a night or two), the
+   held-out set (a few nights). Each is one command in `tmux`.
+3. Listen to at most ten held-out clips, given as film and time.
+   A failed held-out round means another held-out run and up to ten more clips.
+4. After `report` on the whole library, work the owner list (expected size stated before the run; at most about 50
+   films, or the plan stops first).
+
+## Not in this plan
+
+- Detecting burned-in lines from the picture (failed twice; open question 5).
+- Multi-file editions (listed, not checked).
+- Full subtitles for foreign-language films, and trimming English lines out of a mostly right file.
+- The credits work (another session).
