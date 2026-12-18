@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -61,6 +62,8 @@ public record CreditsRules(
     double cardChangeMinShare, double cardStillMaxShare, double cardChangeTextShare, int cardMinChanges,
     double cardMinStillShare, long maxPictureGapMs, long minRunMs, long minTextMs) {
 
+    private static final Pattern WHOLE = Pattern.compile("\\d{1,18}");
+    private static final Pattern DECIMAL = Pattern.compile("\\d{1,18}(\\.\\d{1,18})?");
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     /** Version 2's values: what the product runs. */
@@ -127,8 +130,12 @@ public record CreditsRules(
         return field.replaceAll("([A-Z])", "_$1").toUpperCase(Locale.ROOT);
     }
 
-    /** The new value as the type of the old one: int, long or double. */
+    /** The new value as the type of the old one: int, long or double. Only plain non-negative decimals are accepted. */
     private static Object parse(String name, Object old, String value) {
+        boolean whole = !(old instanceof Double);
+        if (!(whole ? WHOLE : DECIMAL).matcher(value).matches()) {
+            throw refused(name, old, value);
+        }
         try {
             if (old instanceof Integer) {
                 return Integer.parseInt(value);
@@ -136,14 +143,14 @@ public record CreditsRules(
             if (old instanceof Long) {
                 return Long.parseLong(value);
             }
-            double number = Double.parseDouble(value);
-            if (!Double.isFinite(number)) {
-                throw new NumberFormatException("not finite");
-            }
-            return number;
+            return Double.parseDouble(value);
         } catch (NumberFormatException e) {
-            String kind = old instanceof Double ? "a number" : "a whole number";
-            throw new IllegalArgumentException("Tuning value " + name + " needs " + kind + ", not '" + value + "'");
+            throw refused(name, old, value);
         }
+    }
+
+    private static IllegalArgumentException refused(String name, Object old, String value) {
+        String kind = old instanceof Double ? "a number" : "a whole number";
+        return new IllegalArgumentException("Tuning value " + name + " needs " + kind + ", not '" + value + "'");
     }
 }

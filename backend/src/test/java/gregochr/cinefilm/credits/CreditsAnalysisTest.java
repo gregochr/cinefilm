@@ -19,6 +19,8 @@ class CreditsAnalysisTest {
     private static final long CREDITS_AT = 450_000;
     private static final long FILM_LENGTH = 600_000;
 
+    private static final int PEAK_UNDER_DEFAULTS = 235;
+
     private final Job job = mock(Job.class);
 
     private static List<GreyFrame> activeFrames() {
@@ -81,5 +83,20 @@ class CreditsAnalysisTest {
         verify(job).activeAreaFrames();
         verify(job).coarseFrames();
         verifyNoMoreInteractions(job);
+    }
+
+    @Test
+    void theGivenRulesReachThePeakAndTheSampleClasses() {
+        when(job.activeAreaFrames()).thenReturn(activeFrames());
+        when(job.coarseFrames()).thenReturn(coarseFrames(true));
+
+        CreditsAnalysis.Seen floor = CreditsAnalysis.run(job, FILM_LENGTH, null, DEFAULTS.with("PEAK_FLOOR", "255"));
+        CreditsAnalysis.Seen noText = CreditsAnalysis.run(job, FILM_LENGTH, null,
+            DEFAULTS.with("TEXT_DARK_SHARE", "1.01"));
+
+        assertThat(CreditsAnalysis.run(job, FILM_LENGTH, null, DEFAULTS).peak()).isEqualTo(PEAK_UNDER_DEFAULTS);
+        assertThat(floor.peak()).isEqualTo(255);
+        assertThat(noText.samples().get(47).frameClass()).isNotEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(noText.result().verdict()).isEqualTo(CreditsVerdict.NOT_FOUND);
     }
 }

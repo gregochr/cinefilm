@@ -719,4 +719,20 @@ class CreditsFinderTest {
         assertThat(seen.startMs()).isEqualTo(START);
         assertThat(seen.result().verdict()).isEqualTo(CreditsVerdict.UNSURE);
     }
+
+    @Test
+    void theGivenRulesReachTheRefinementsFramesAndMotionTests() {
+        CreditsFinder.RefineSeen defaults = seenDense(filmThen().crawl(200, 3), null);
+        CreditsFinder.RefineSeen noText = CreditsFinder.explainRefine(CANDIDATE, dense(filmThen().crawl(200, 3)),
+            WHOLE, PEAK, null, DEFAULTS.with("TEXT_DARK_SHARE", "1.01"));
+        CreditsFinder.RefineSeen noMotion = CreditsFinder.explainRefine(CANDIDATE, dense(filmThen().crawl(200, 3)),
+            WHOLE, PEAK, null, DEFAULTS.with("MOTION_MIN_FRAMES", "100000"));
+
+        assertThat(defaults.result().verdict()).isEqualTo(CreditsVerdict.FOUND);
+        assertThat(noText.textAt()).isEqualTo(-1);
+        assertThat(noText.result().reasons()).containsExactly(
+            "Looking closely at the start of the credits found no text on a dark screen");
+        assertThat(noMotion.textAt()).isEqualTo(40);
+        assertThat(noMotion.result().reasons()).containsExactly("Text on a dark screen, but it never moves");
+    }
 }

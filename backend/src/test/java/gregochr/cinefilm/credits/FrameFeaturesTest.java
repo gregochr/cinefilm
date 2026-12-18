@@ -539,4 +539,19 @@ class FrameFeaturesTest {
         assertThat(explained.bandTextPixels()).isEqualTo(explained.textPixels());
         assertThat(explained.frameClass(DEFAULTS)).isEqualTo(FrameClass.BLACK);
     }
+
+    @Test
+    void theGivenRulesDecideTheClassAndTheDarkShare() {
+        CreditsRules strict = DEFAULTS.with("TEXT_DARK_SHARE", "0.8");
+
+        assertThat(new FrameFeatures(0.75, 0.01, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(new FrameFeatures(0.75, 0.01, true).frameClass(strict)).isEqualTo(FrameClass.PICTURE);
+        assertThat(FrameFeatures.explain(SyntheticFrames.card(0), WHOLE, 235, DEFAULTS).frameClass(DEFAULTS))
+            .isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(FrameFeatures.explain(SyntheticFrames.card(0), WHOLE, 235, DEFAULTS)
+            .frameClass(DEFAULTS.with("TEXT_DARK_SHARE", "1.01"))).isEqualTo(FrameClass.PICTURE);
+        assertThat(FrameFeatures.measure(SyntheticFrames.fill(30), WHOLE, 230, DEFAULTS).darkShare()).isEqualTo(1.0);
+        assertThat(FrameFeatures.measure(SyntheticFrames.fill(30), WHOLE, 230, DEFAULTS.with("DARK_FRACTION", "0.05"))
+            .darkShare()).isZero();
+    }
 }

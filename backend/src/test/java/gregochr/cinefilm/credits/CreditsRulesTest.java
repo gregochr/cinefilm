@@ -89,6 +89,24 @@ class CreditsRulesTest {
     }
 
     @Test
+    void onlyPlainNonNegativeDecimalsAreAccepted() {
+        for (String bad : List.of("-1", "-0.5", " 5", "5 ", "0.5f", "0.5d", "0x10", "1e3", "+1", ".5", "5.", "")) {
+            assertThatThrownBy(() -> RULES.with("CRAWL_MATCH_MAX_ERROR", bad))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Tuning value CRAWL_MATCH_MAX_ERROR needs a number, not '" + bad + "'");
+        }
+        for (String bad : List.of("-1", " 5", "5 ", "5L", "0x10", "1e3", "+1", "99999999999999999999")) {
+            assertThatThrownBy(() -> RULES.with("MIN_RUN_MS", bad)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Tuning value MIN_RUN_MS needs a whole number, not '" + bad + "'");
+        }
+        assertThatThrownBy(() -> RULES.with("CARD_MIN_CHANGES", "3000000000"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Tuning value CARD_MIN_CHANGES needs a whole number, not '3000000000'");
+        assertThat(RULES.with("CRAWL_MATCH_MAX_ERROR", "0.25")).isEqualTo(RULES);
+        assertThat(RULES.with("MIN_RUN_MS", "60000")).isEqualTo(RULES);
+    }
+
+    @Test
     void describeListsEveryValueOnceInTheFixedOrder() {
         List<String> lines = List.of(RULES.describe().split("\n"));
 

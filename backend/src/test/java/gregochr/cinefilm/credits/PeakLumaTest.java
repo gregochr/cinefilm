@@ -83,4 +83,11 @@ class PeakLumaTest {
     void noFramesIsTheFloor() {
         assertThat(PeakLuma.of(List.of(), WHOLE, DEFAULTS)).isEqualTo(60);
     }
+
+    @Test
+    void theGivenFloorIsUsedNotTheDefault() {
+        assertThat(PeakLuma.of(List.of(SyntheticFrames.fill(40)), WHOLE, DEFAULTS)).isEqualTo(60);
+        assertThat(PeakLuma.of(List.of(SyntheticFrames.fill(40)), WHOLE, DEFAULTS.with("PEAK_FLOOR", "30")))
+            .isEqualTo(40);
+    }
 }

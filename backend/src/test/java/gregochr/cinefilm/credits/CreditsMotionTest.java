@@ -526,4 +526,23 @@ class CreditsMotionTest {
         assertThat(cards.firstChangeIndex()).isEqualTo(30);
         assertThat(cards.startIndex()).isEqualTo(-1);
     }
+
+    @Test
+    void theGivenRulesReachTheFrameClassesAndTheCrawlAndCardTests() {
+        List<GreyFrame> crawl = new DenseBuilder().crawl(60, 3).frames();
+        List<GreyFrame> cards = new DenseBuilder().cards(5, 12).frames();
+
+        assertThat(CreditsMotion.analyse(crawl, WHOLE, PEAK, DEFAULTS).kind()).isEqualTo(Kind.CRAWL);
+        assertThat(CreditsMotion.analyse(crawl, WHOLE, PEAK, DEFAULTS.with("MOTION_MIN_FRAMES", "61")).kind())
+            .isEqualTo(Kind.NONE);
+        assertThat(CreditsMotion.explain(crawl, WHOLE, PEAK, DEFAULTS.with("TEXT_DARK_SHARE", "1.01"))
+            .classes()).doesNotContain(FrameClass.TEXT_ON_DARK);
+        assertThat(CreditsMotion.analyse(crawl, WHOLE, PEAK, DEFAULTS.with("TEXT_DARK_SHARE", "1.01")).kind())
+            .isEqualTo(Kind.NONE);
+        assertThat(CreditsMotion.analyse(crawl, WHOLE, PEAK, DEFAULTS.with("CRAWL_STEADY_SHARE", "1.01")).kind())
+            .isEqualTo(Kind.NONE);
+        assertThat(CreditsMotion.analyse(cards, WHOLE, PEAK, DEFAULTS).kind()).isEqualTo(Kind.CARDS);
+        assertThat(CreditsMotion.analyse(cards, WHOLE, PEAK, DEFAULTS.with("CARD_MIN_CHANGES", "100")).kind())
+            .isEqualTo(Kind.NONE);
+    }
 }

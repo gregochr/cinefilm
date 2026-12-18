@@ -36,8 +36,8 @@ the Mac in seconds. The first replay of version 2 confirms the diagnosis across 
   immutable record with a `DEFAULTS` instance holding today's values. `FrameFeatures`, `CreditsMotion`,
   `CreditsFinder` and `CreditsAnalysis.run` take it as a parameter; the product passes `DEFAULTS`.
 - `CreditsReplayMain` gains `--set NAME=VALUE` (repeatable; unknown names, bad numbers and duplicates refused with
-  the usage line) and prints the values in force at the top of the summary and into `replay.csv`'s run directory
-  as `tuning.txt`. `CreditsExplainMain` gains the same flag.
+  the usage line) and prints in its summary the values that differ from the defaults (or "tuning: defaults"); `tuning.txt` in
+  the run directory holds every value in force. `CreditsExplainMain` gains the same flag.
 - Tests: every product caller passes `DEFAULTS` (a test pins the record's values equal to version 2's constants, one
   assertion per field); `--set` parsing and refusals; a replay of a synthetic bank under one changed value gives a
   different, exact outcome.

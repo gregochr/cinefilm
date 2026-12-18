@@ -797,9 +797,6 @@ docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint 
 
 - **`--only`** (required) is the media file ids to bank, comma separated; every id must be in the export.
   `--media` defaults to `/media`.
-- **`--set NAME=VALUE`** (optional, repeatable, each name once) explains the file under one tuning value changed from
-  the product's, as in "Credits replay" (the names are the constants of `CreditsRules`). It needs a released image
-  that holds it; an unknown name or a bad number exits 1 with the usage line.
 - **It writes** one directory of its own, `/out/bank-<UTC time>/`, never reusing one, with `<media_file_id>.bank.gz`
   per film: the five active-area frames, the coarse frames with their offsets, and dense frames at two a second from
   the dense run's start to the end of the file, each with its offset. They are the frames the production reader
@@ -845,6 +842,9 @@ docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint 
 
 - **`--only`** (required) is the media file ids to explain, comma separated; every id must be in the export.
   `--media` defaults to `/media`.
+- **`--set NAME=VALUE`** (optional, repeatable, each name once) explains the file under one tuning value changed from
+  the product's, as in "Credits replay" (the names are the constants of `CreditsRules`). It needs a released image
+  that holds it; an unknown name or a bad number exits 1 with the usage line.
 - **It writes** one directory of its own, `/out/explain-<UTC time>/`, never reusing one, with `<media_file_id>.json`
   per file: the verdict, offset and reasons; the active area and peak; every coarse sample (offset, class, dark
   and bright share, text-like and the sub-measures it was decided from); the finder's candidate (the last
