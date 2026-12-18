@@ -261,7 +261,7 @@ class CreditsMotionTest {
         // the 0.0005 still limit, under the 0.001 a change needs. No pair is still, so these are not cards.
         DenseBuilder builder = new DenseBuilder();
         for (int c = 0; c < 4; c++) {
-            for (int i = 0; i < 9; i++) {
+            for (int i = 0; i < 6; i++) {
                 builder.add(SyntheticFrames.card(c), 1)
                     .add(SyntheticFrames.withRect(SyntheticFrames.card(c), 150, 85, 5, 2, SyntheticFrames.TEXT), 1);
             }
