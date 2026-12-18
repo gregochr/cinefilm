@@ -77,7 +77,9 @@ edition: not checked".
 **Where it runs (open question 1, recommended):** a separate container, `cinefilm-checker`, in the same compose project:
 its own image (`deploy/checker/Dockerfile`), the media mount read-only, `mem_limit: 4g`, `cpus` capped below the host's
 count, no published port, no database access. The app container keeps its 2 g cap. Models live in a host directory
-(`~/cinefilm-data/models`, mounted read-only), fetched once by pinned revision with each file's SHA-256 checked, so
+(`~/cinefilm-data/models`, mounted read-only), pulled once from GHCR by digest with each file's SHA-256 checked (the
+package holds only public model weights and is made public, so the host needs no credentials; the host never fetches
+from Hugging Face except in the bench), so
 they are not repeated in image layers. The checker image has **its own version**, changed only when the checker
 changes, so an app release pulls nothing new for it. The proof kit runs the same image with `docker run --rm`.
 
@@ -204,8 +206,8 @@ Measured by the spike, reported per film, and gated (G-cost below):
 **The kit, two PRs (aim 1,200 lines each), in `scripts/forcedcheck/`** (K0's export, cue normalising, word match and
 tests are reused; `scripts/linecheck/` is deleted afterwards in a deletion-only PR):
 
-- **K1a:** `deploy/checker/Dockerfile` with hash-pinned wheels; `run.sh` (read-only export, pinned model fetch with
-  SHA-256, the disk check (need plus 5 G), `docker run --rm` at `nice -n 19`, K0's ffmpeg-wait between clip batches and taint
+- **K1a:** `deploy/checker/Dockerfile` with hash-pinned wheels; `run.sh` (read-only export, model pull from GHCR by digest with
+  SHA-256 checked, the disk check (need plus 5 G), `docker run --rm` at `nice -n 19`, K0's ffmpeg-wait between clip batches and taint
   rules); `forced_check.py` steps 1–2 (map with A, B on the wide net); plain-Python tests in `scripts/test/forcedcheck/`.
 - **K1b:** steps 3–6 (stored candidates as served, the offset cross-check, lines, scores), one JSON line per film (per
   window, per run, per candidate, per line, with both models' raw outputs).
@@ -221,8 +223,9 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    faster-whisper, SpeechBrain on CPU PyTorch, and the float16 models loaded as int8, one at a time): on one whole
    English film (Shrek), VAD and A over every speech window, giving the **measured** number of wide-net clips; then
    CPU seconds per B pass for large-v3 and turbo on 20 of those clips, at `nice -n 19` with the planned core cap;
-   peak RSS, and `nproc`. **Gate:** passes per film (measured wide-net clips, plus the cue clips of every candidate a typical film would get once B3a lifts the cap; the bench counts
-   OpenSubtitles search results, which use no download, for its film) × CPU per pass fits
+   peak RSS, and `nproc`. **Gate:** passes per film (measured wide-net clips, plus **cue clips**: the
+   mean eligible cues per stored forced file × the mean number of OpenSubtitles forced results per film that has any,
+   both read from the database by the planner with a read-only query; the bench needs no credentials) × CPU per pass fits
    two hours for some model and fallback (above), and the backfill fits three months; else the owner decides before
    any code is written.
 
@@ -270,8 +273,8 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    - **Not trusting A for the English-only films.** TMDB and A's wide net can miss the same short line. For the
      English-only held-out films, B runs on **every** speech window, and every run B alone calls foreign
      (1 − p(en) ≥ its bar) for R or more is a dispute clip, whatever the measure says. The planner first reads each
-     run's transcript and drops those plainly English or lyrics; if more than 15 remain, the excess is "unknown" and
-     counts toward the 3-unknown limit.
+     run's transcript and drops those plainly English or lyrics. Clips are allotted one per film first (its longest
+     run), up to 15 in all; a film whose run gets no clip is "unknown" and counts toward the 3-unknown limit.
 5. **Gates on the held-out set (all must pass):**
    - **H1, no wrong file plays:** no candidate labelled wrong (decoys included, and any stored full English file of a
      held-out film, from phase 5 or an embedded text track, added as a superset decoy) is the file that would **play** under
@@ -286,9 +289,10 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      as needing subtitles with no right file: burned in or never subtitled) are correct answers, not failures; their
      projected count is reported to the owner as its own number.
    - **G-cost:** mean niced CPU per film within two hours, **projected to every candidate**: each held-out film's
-     OpenSubtitles search results are counted (searches use no download), duplicates by a hash of their normalised
-     cues dropped, and its cue passes scaled from the stored ones; peak RSS under the checker's cap; the backfill
-     projection reported. B3a skips a duplicate upload by the same hash.
+     OpenSubtitles forced results are counted from its stored search results (no download; distinct file ids), and
+     its cue passes scaled from the stored files' (if the stored results are themselves capped, twice the cap is
+     used, and the `report` run measures the real figure); peak RSS under the checker's cap; the backfill
+     projection reported. B3a skips a downloaded file whose normalised cues hash the same as one already stored.
    A failure means iterating: the failed held-out set joins the design set, the measure may change, and a **new**
    held-out set is drawn with seed 3 (and so on) from films not yet used, labelled the same way. If the wrong
    candidates outside used sets run below 5, decoys fill the stratum and this is stated. Each round is recorded here.
@@ -343,7 +347,7 @@ the owner list is empty. New imports may start.
    lines: the best candidate and proof of need. **Recommended:** keep all English subtitle tracks, forced included;
    B6 then OCRs the forced one.
 4. **Couldn't confirm: play anyway?** **Recommended:** play the best candidate only when it is not refused, not
-   unplaced, and at least F of its lines are on agreed foreign speech (so it is Couldn't confirm for coverage or for
+   unplaced, its English-plus-misplaced share is under X, and at least F of its lines are on agreed foreign speech (so it is Couldn't confirm for coverage or for
    doubtful speech elsewhere, not for its own lines); list it as "playing, unconfirmed". Otherwise play nothing until
    the owner decides. A lyric file, mostly doubtful under music, therefore never plays. H1 tests exactly this rule.
 5. **Burned-in lines played twice.** About a third of films with a forced file have some lines in the picture (17 of
