@@ -19,7 +19,7 @@ starting point of this plan's kit, not run as it stands.
 |---|---|---|
 | **Good** | Foreign, signed or invented speech that the chosen file covers, on time | The chosen file |
 | **Not needed** | No such speech, and no candidate subtitles anything but English | Nothing |
-| **Couldn't confirm** | Anything else, with a reason and timestamps, on the owner list | Open question 4 |
+| **Couldn't confirm** | Anything else, with a reason and timestamps, on the owner list | Owner's answer 4 |
 
 Never a silent guess. The owner's own choice (`owner_chosen_at`), verification (`owner_verified_at`) or need setting
 (`forced_need_source = OWNER`) always wins and is never rechecked over. Admin shows a film **Preparing** until its
@@ -38,8 +38,8 @@ edition: not checked".
 - **Burned-in subtitles from frames** (`burned-in-subtitles-plan.md`: both measures failed). Not retried here. Burned-in
   lines are **common**: 17 of the 46 films labelled there (37%) carry some or all of their foreign lines in the
   picture, so in about a third of films with a forced file **this plan would play the lines twice**. The audio cannot
-  see it: such a file is a right file by every measure here. This is the plan's one known gap, put to the owner as open
-  question 5; the 17 labelled films are scored and reported apart, never counted as passes or fails. A film whose
+  see it: such a file is a right file by every measure here. This is the plan's one known gap, accepted by the owner for
+  the baseline (owner's answer 5); the 17 labelled films are scored and reported apart, never counted as passes or fails. A film whose
   foreign speech has no file at all goes to the owner list as "burned in?", never Not needed.
 - **Need from OpenSubtitles and the original language** (`forced-subtitles-plan.md` "Automatic need"): uploaders mark
   lyric files forced, and some films have no forced file at all. Here need comes **from the film's own audio**;
@@ -63,7 +63,7 @@ edition: not checked".
   (3.1 GB at most) in a stock Python image (about 1.2 GB): about 4.5 GB. The kit holds one int8 model (1.6 GB) plus
   the checker image (1.5–2.5 GB if PyTorch is needed): about 4 GB. Each refuses to start unless free space is its
   need plus 5 G for the host (about 10 G). If pruning can't free that, the
-  models directory goes on another disk the owner names (open question 2).
+  models directory goes on another disk the owner names (owner's answer 2).
 - **Cost history:** the `tiny` whole-film map costs about 12 CPU-minutes per film-hour, 25 minutes per film at worst
   (`soundtrack-timing-plan.md`). A large model over the whole film would be tens of times that: the large models run
   only on clips (below). Whisper encodes a padded 30 s window for every clip however short, so cost scales with the
@@ -74,7 +74,7 @@ edition: not checked".
 
 ## The checker
 
-**Where it runs (open question 1, recommended):** a separate container, `cinefilm-checker`, in the same compose project:
+**Where it runs (owner's answer 1):** a separate container, `cinefilm-checker`, in the same compose project:
 its own image (`deploy/checker/Dockerfile`), the media mount read-only, `mem_limit: 4g`, `cpus` capped below the host's
 count, no published port, no database access. The app container keeps its 2 g cap. Models live in a host directory
 (`~/cinefilm-data/models`, mounted read-only), pulled once from GHCR by digest with each file's SHA-256 checked (the
@@ -124,7 +124,8 @@ the same way on the same clip; the design set measures how often they do.
    with their total seconds.
 3. **Candidates.** Every source, each fetched and parsed (in the proof, only candidates already stored: Proof, step 3):
    - files beside the film (`subtitle_sidecar`, owner's);
-   - an embedded forced **text** track (none today; open question 3 covers future rips' picture tracks);
+   - an embedded forced **text** track (none today), and from B6 on a forced-size picture track, read by OCR (owner's
+     answer 3);
    - **every** OpenSubtitles "foreign parts only" English result for the IMDb id, each downloaded once (stored as a
      sidecar row of origin OPENSUBTITLES, as today) — 1,000 a day is ample for the backfill.
 4. **Timing.** Each candidate goes through the existing alignment and drift retime (`subtitle-drift-check-plan.md`);
@@ -177,7 +178,7 @@ seconds.
 - **File out of time, or for another film:** its lines fall on English speech they don't match (misplaced: refused
   over M) or on silence (unplaced: Couldn't confirm), never Good. Where foreign runs exist, the offset cross-check
   (step 4) also flags it.
-- **Burned-in lines:** see above; foreign speech with no file is never Not needed; doubled lines are open question 5.
+- **Burned-in lines:** see above; foreign speech with no file is never Not needed; doubled lines are accepted for now (owner's answer 5).
 - **Invented language** (Klingon, Dothraki, alien): A and B call it something not English, or doubtful. A candidate
   covering it is Good when both agree; doubtful runs go to the owner list. The design set has The Force Awakens.
 - **Sign language:** no speech under the lines, so the candidate is unplaced (step 7) and the film Couldn't confirm,
@@ -245,7 +246,7 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    - Ten English-only films with no candidate (TMDB spoken languages English only), seed 1: expected Not needed.
    - All other stored candidates of these films are scored too, so ranking is designed on real competitors.
    - Not here: the 17 burned-in films of `burned-in-subtitles-plan.md` are not run until the bars are frozen (they
-     are H2b's test films); their doubling is reported apart, never gated (open question 5).
+     are H2b's test films); their doubling is reported apart, never gated (owner's answer 5).
    Tuning ends by writing the frozen bars and rules into this plan in a commit **before** the held-out set is drawn.
 4. **Held-out set** (drawn after the freeze, by seed 2, from films outside the design set and the burned-in 17; about
    45 films): 15 with stored OpenSubtitles forced downloads, 10 with an owner's file, 15 English-only with no
@@ -280,7 +281,7 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
 5. **Gates on the held-out set (all must pass):**
    - **H1, no wrong file plays:** no candidate labelled wrong (decoys included, and any stored full English file of a
      held-out film, from `forced-subtitles-plan.md` phase 5 (full English subtitles) or an embedded text track, added as a superset decoy) is the file that would **play** under
-     open question 4's recommended rule. Zero allowed.
+     owner's answer 4's rule. Zero allowed.
    - **H2, no needed film left bare:** no film labelled needing subtitles is Not needed. Zero allowed.
    - **H2b, need found without a file:** no film in the withheld runs is Not needed. Zero allowed.
    - **H3, right files found:** at least 80% of films labelled Good with a right file are Good with **that** file (or
@@ -304,7 +305,7 @@ owner's ear clips are chosen from the labels file, not from scores. Every bar is
 
 ## Build (after the held-out gates pass; each PR at most 1,500 changed lines; estimates in brackets, kept near 800 because PRs come out 1.5–1.9× their estimate)
 
-- **B1, the checker service (about 800):** the K1 image as a compose service (`cinefilm-checker`, open question 1), a minimal
+- **B1, the checker service (about 800):** the K1 image as a compose service (`cinefilm-checker`, owner's answer 1), a minimal
   HTTP endpoint on the compose network taking one clip batch and returning its JSON, with cancel; models volume; the
   checker's own version pinned in compose; `operations.md` updated.
 - **B2, storage (about 800):** tables `forced_check` (edition, verdict, reason, times, the check's key: media file id and size,
@@ -324,8 +325,14 @@ owner's ear clips are chosen from the labels file, not from scores. Every bar is
 - **B5a, Admin status (about 600):** the Preparing chip and the baseline count ("1,094 of 1,108 settled").
 - **B5b, the owner list (about 700):** Couldn't confirm films, reason, times to listen at, the existing Needed / Not
   needed / Choose file controls.
-- **B6, conditional on open question 3:** forced picture tracks (PGS) on new rips: OCR to text and score as a
-  candidate. Not planned until the owner answers.
+- **B6, forced picture tracks by size (after B5; for new rips, not the backfill):** DVDFab's tracks carry no forced
+  flag, so an English picture track (`dvd_subtitle`, or `hdmv_pgs_subtitle` from a Blu-ray) is a forced candidate
+  when its packet count is forced-size: at least 1 and at most 500. The 2026-11-14 inventory found forced tracks at
+  6–82 packets, full tracks at 1,700–5,200 and empty placeholders at 0, so the bound sits in a wide gap; a track the
+  bound misjudges is still scored like any candidate, so a full track taken by mistake is refused as English. Such a
+  track is OCR'd to text in the checker (the OCR engine and its size counted against the disk) and scored and ranked
+  with the others; it ranks first only on its scores, not on its source. The backfill doesn't need B6: that inventory
+  found no film whose only forced lines were a picture track.
 
 **Owner list size, before `report`.** H4's two projections (false doubts, and true "no file" films) are the expected
 list, stated to the owner before the library run.
@@ -336,31 +343,28 @@ playing their lyric or English files); the owner works the list; then `auto`; th
 **baselined**: every single-file edition has a verdict under the current measure version or an owner decision, and
 the owner list is empty. New imports may start.
 
-## Open questions for the owner (with recommendations)
+## Owner's answers (2026-12-18)
 
-1. **Memory for large-v3.** (a) A separate checker container with its own 4 g cap, the app's 2 g unchanged
-   (**recommended**: a model run can never starve playback's JVM or ffmpeg, and it can be stopped alone); or (b) raise
-   the app container to 5 g and run inside it.
-2. **Disk.** About 5.8 G free; the bench needs about 4.5 G and the kit about 4 G, and 5 G must stay free for the
-   host. **Recommended:** before K1 runs, `docker image prune -a` and `docker builder prune` (never
-   `docker volume prune`), and report `df -h /`. the bench and the kit need about 10 G free; if pruning can't reach it, name another
-   disk for the models directory.
-3. **How do you rip now?** If MakeMKV keeps the disc's subtitle tracks, a forced-flagged track is the cinema's own
-   lines: the best candidate and proof of need. **Recommended:** keep all English subtitle tracks, forced included;
-   B6 then OCRs the forced one.
-4. **Couldn't confirm: play anyway?** **Recommended:** play the best candidate only when it is not refused, not
-   unplaced, its English-plus-misplaced share is under X, and at least F of its lines are on agreed foreign speech (so it is Couldn't confirm for coverage or for
-   doubtful speech elsewhere, not for its own lines); list it as "playing, unconfirmed". Otherwise play nothing until
-   the owner decides. A lyric file, mostly doubtful under music, therefore never plays. H1 tests exactly this rule.
-5. **Burned-in lines played twice.** About a third of films with a forced file have some lines in the picture (17 of
-   46 labelled); this plan can't see it, so those films play the lines twice. (a) Accept it for the baseline, as today;
-   or (b) also plan a third picture measure, different from the two that failed: OCR the lower band of each cue's
-   frame and match its words to the cue's, proven the same way before anything is built. **Recommended:** (a) now and
-   (b) as its own plan after the baseline: a doubled line is untidy, a missing line loses the scene.
+1. **Memory:** a separate checker container with its own 4 g cap; the app's 2 g is unchanged.
+2. **Disk:** prune as recommended (`docker image prune -a`, `docker builder prune`, never `docker volume prune`); the
+   owner reports `df -h /`. The bench and the kit need about 10 G free; if pruning can't reach it, the owner names
+   another disk for the models directory.
+3. **Ripping:** DVDFab, settled. It handles DVDs well, forced subtitles included, and struggles with Blu-rays. Its
+   tracks are pictures (`dvd_subtitle`) with **no forced flag** (inventory of 2026-11-14 in `forced-subtitles-plan.md`).
+   The owner keeps every English subtitle track. Blu-ray rips carry whatever tracks DVDFab keeps; otherwise
+   OpenSubtitles plus the checks. B6 therefore finds a forced track by its size.
+4. **Couldn't confirm:** the best candidate plays only when it is not refused, not unplaced, its English-plus-misplaced
+   share is under X, and at least F of its lines are on agreed foreign speech (so the film is Couldn't confirm for
+   coverage or for doubtful speech elsewhere, not for the file's own lines); it is listed as "playing, unconfirmed".
+   Otherwise nothing plays until the owner decides. A lyric file, mostly doubtful under music, never plays. H1 tests
+   exactly this rule.
+5. **Burned-in lines played twice:** (a) accepted for the baseline; (b) a third picture measure, different from the
+   two that failed (OCR the lower band of each cue's frame and match its words to the cue's), becomes its own plan
+   after the baseline.
 
 ## What the owner does, in order
 
-1. Answer the five questions. Free the disk and report `df -h /`.
+1. Free the disk and report `df -h /` (the five questions are answered).
 2. Run the bench (one command, under an hour), then the K1 kit's commands when asked: K-checks and spike (about an hour), the design set (a night or two), the
    held-out set (a few nights). Each is one command in `tmux`.
 3. Listen to the design set's label disputes (expected a handful), then at most 25 held-out clips per round, given
@@ -370,7 +374,7 @@ the owner list is empty. New imports may start.
 
 ## Not in this plan
 
-- Detecting burned-in lines from the picture (failed twice; open question 5).
+- Detecting burned-in lines from the picture (failed twice; its own plan after the baseline, owner's answer 5).
 - Multi-file editions (listed, not checked).
 - Full subtitles for foreign-language films, and trimming English lines out of a mostly right file.
 - The credits work (another session).
