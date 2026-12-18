@@ -1,5 +1,6 @@
 package gregochr.cinefilm.credits;
 
+import static gregochr.cinefilm.credits.CreditsRules.DEFAULTS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.credits.CoarseOutcome.Candidate;
@@ -38,7 +39,7 @@ class CreditsFinderTest {
 
     private static CoarseOutcome coarseOutcome(String spec) {
         List<CoarseSample> samples = coarse(spec);
-        return CreditsFinder.findCandidate(samples, 5_000L * samples.size());
+        return CreditsFinder.findCandidate(samples, 5_000L * samples.size(), DEFAULTS);
     }
 
     private static void assertCandidate(String spec, long startMs) {
@@ -146,15 +147,15 @@ class CreditsFinderTest {
         List<CoarseSample> samples = coarse("P20 T40");
         Collections.reverse(samples);
 
-        assertThat(CreditsFinder.findCandidate(samples, 300_000)).isEqualTo(new Candidate(100_000));
+        assertThat(CreditsFinder.findCandidate(samples, 300_000, DEFAULTS)).isEqualTo(new Candidate(100_000));
     }
 
     @Test
     void theWindowEndDecidesHowMuchPictureTrailsTheRun() {
         List<CoarseSample> samples = coarse("P20 T40");
 
-        assertThat(CreditsFinder.findCandidate(samples, 300_000 + 120_000)).isEqualTo(new Candidate(100_000));
-        assertThat(CreditsFinder.findCandidate(samples, 300_000 + 120_001))
+        assertThat(CreditsFinder.findCandidate(samples, 300_000 + 120_000, DEFAULTS)).isEqualTo(new Candidate(100_000));
+        assertThat(CreditsFinder.findCandidate(samples, 300_000 + 120_001, DEFAULTS))
             .isEqualTo(new Rejected(CreditsResult.notFound("The last 2 min of the film is picture, not credits")));
     }
 
@@ -169,7 +170,7 @@ class CreditsFinderTest {
     }
 
     private static CreditsResult refine(DenseBuilder builder) {
-        return CreditsFinder.refine(CANDIDATE, dense(builder), WHOLE, PEAK, null);
+        return CreditsFinder.refine(CANDIDATE, dense(builder), WHOLE, PEAK, null, DEFAULTS);
     }
 
     @Test
@@ -236,7 +237,8 @@ class CreditsFinderTest {
 
     @Test
     void aSingleOneLineTheEndCardUnderSixtySecondsIsStillNotFound() {
-        FrameClass card = FrameFeatures.measure(SyntheticFrames.oneLineCard(), WHOLE, PEAK).frameClass();
+        FrameClass card = FrameFeatures.measure(SyntheticFrames.oneLineCard(), WHOLE, PEAK, DEFAULTS)
+            .frameClass(DEFAULTS);
         assertThat(card).isEqualTo(FrameClass.TEXT_ON_DARK);
 
         assertNotFound("P50 T8", "Black or text on a dark screen lasts only 40 s, and credits last at least a minute");
@@ -320,11 +322,12 @@ class CreditsFinderTest {
     @Test
     void aColourTitleSequenceBeforeTheCrawlLeavesTheMarkerAtTheCrawl() {
         List<CoarseSample> samples = coarse("P30 T30");
-        CoarseOutcome outcome = CreditsFinder.findCandidate(samples, 300_000);
+        CoarseOutcome outcome = CreditsFinder.findCandidate(samples, 300_000, DEFAULTS);
         assertThat(outcome).isEqualTo(new Candidate(150_000));
 
         DenseBuilder builder = new DenseBuilder().add(SyntheticFrames.title(), 40).crawl(200, 3);
-        CreditsResult result = CreditsFinder.refine((Candidate) outcome, builder.build(130_000), WHOLE, PEAK, null);
+        CreditsResult result =
+            CreditsFinder.refine((Candidate) outcome, builder.build(130_000), WHOLE, PEAK, null, DEFAULTS);
 
         assertThat(result.verdict()).isEqualTo(CreditsVerdict.FOUND);
         assertThat(result.offsetMs()).isEqualTo(150_000);
@@ -367,7 +370,7 @@ class CreditsFinderTest {
 
     @Test
     void noDenseFramesIsUnsure() {
-        CreditsResult result = CreditsFinder.refine(CANDIDATE, List.of(), WHOLE, PEAK, null);
+        CreditsResult result = CreditsFinder.refine(CANDIDATE, List.of(), WHOLE, PEAK, null, DEFAULTS);
 
         assertThat(result.verdict()).isEqualTo(CreditsVerdict.UNSURE);
     }
@@ -377,7 +380,7 @@ class CreditsFinderTest {
         List<DenseFrame> frames = new ArrayList<>(dense(filmThen().crawl(200, 3)));
         Collections.reverse(frames);
 
-        CreditsResult result = CreditsFinder.refine(CANDIDATE, frames, WHOLE, PEAK, null);
+        CreditsResult result = CreditsFinder.refine(CANDIDATE, frames, WHOLE, PEAK, null, DEFAULTS);
 
         assertThat(result.offsetMs()).isEqualTo(START);
     }
@@ -434,7 +437,8 @@ class CreditsFinderTest {
             builder.add(SyntheticFrames.nightWithFourthWindow(i / 20 % 2 == 1), 1);
         }
 
-        CreditsResult result = CreditsFinder.refine(CANDIDATE, builder.build(START - 20_000), area, 230, null);
+        CreditsResult result =
+            CreditsFinder.refine(CANDIDATE, builder.build(START - 20_000), area, 230, null, DEFAULTS);
 
         assertThat(result.verdict()).isEqualTo(CreditsVerdict.UNSURE);
         assertThat(result.reasons()).containsExactly("Text on a dark screen, but it never moves");
@@ -448,7 +452,8 @@ class CreditsFinderTest {
             builder.add(SyntheticFrames.nightWithFigure(10 + 6 * (i / 20)), 1);
         }
 
-        CreditsResult result = CreditsFinder.refine(CANDIDATE, builder.build(START - 20_000), area, 230, null);
+        CreditsResult result =
+            CreditsFinder.refine(CANDIDATE, builder.build(START - 20_000), area, 230, null, DEFAULTS);
 
         assertThat(result.verdict()).isEqualTo(CreditsVerdict.UNSURE);
         assertThat(result.reasons()).containsExactly("Text on a dark screen, but it never moves");
@@ -497,7 +502,7 @@ class CreditsFinderTest {
         List<DenseFrame> night = new DenseBuilder().add(SyntheticFrames.letterboxedNightWithAWiderStreet(20), 200)
             .build(START - 20_000);
 
-        CreditsResult result = CreditsFinder.refine(CANDIDATE, night, area, 230, null);
+        CreditsResult result = CreditsFinder.refine(CANDIDATE, night, area, 230, null, DEFAULTS);
 
         assertThat(result.verdict()).isEqualTo(CreditsVerdict.UNSURE);
         assertThat(result.reasons())
@@ -511,7 +516,7 @@ class CreditsFinderTest {
         List<DenseFrame> night = new DenseBuilder().add(SyntheticFrames.letterboxedNight(20), 200)
             .build(START - 20_000);
 
-        CreditsResult result = CreditsFinder.refine(CANDIDATE, night, area, 230, null);
+        CreditsResult result = CreditsFinder.refine(CANDIDATE, night, area, 230, null, DEFAULTS);
 
         assertThat(result.verdict()).isEqualTo(CreditsVerdict.UNSURE);
         assertThat(result.reasons()).containsExactly("Text on a dark screen, but it never moves");
@@ -520,7 +525,7 @@ class CreditsFinderTest {
     // ---- Subtitles -----------------------------------------------------------------------------------------
 
     private static CreditsResult withCues(Long... cues) {
-        return CreditsFinder.refine(CANDIDATE, dense(filmThen().crawl(200, 3)), WHOLE, PEAK, List.of(cues));
+        return CreditsFinder.refine(CANDIDATE, dense(filmThen().crawl(200, 3)), WHOLE, PEAK, List.of(cues), DEFAULTS);
     }
 
     @Test
@@ -583,7 +588,7 @@ class CreditsFinderTest {
     void theStartIsReportedWithADialogueContradictionAfterAFade() {
         CreditsResult result = CreditsFinder.refine(CANDIDATE,
             dense(filmThen().add(SyntheticFrames.black(), 20).crawl(200, 3)), WHOLE, PEAK,
-            List.of(START + 100_000));
+            List.of(START + 100_000), DEFAULTS);
 
         assertThat(result.verdict()).isEqualTo(CreditsVerdict.UNSURE);
         assertThat(result.offsetMs()).isEqualTo(START);
@@ -594,7 +599,7 @@ class CreditsFinderTest {
         Candidate later = new Candidate(2 * 3_600_000L + 5 * 60_000L + 9_000L);
         List<DenseFrame> frames = filmThen().crawl(200, 3).build(later.startMs() - 20_000);
 
-        CreditsResult result = CreditsFinder.refine(later, frames, WHOLE, PEAK, null);
+        CreditsResult result = CreditsFinder.refine(later, frames, WHOLE, PEAK, null, DEFAULTS);
 
         assertThat(result.reasons()).containsExactly("Text on a dark screen moves up steadily from 2:05:09");
     }
@@ -603,7 +608,7 @@ class CreditsFinderTest {
 
     private static CreditsFinder.CandidateSeen seenCoarse(String spec) {
         List<CoarseSample> samples = coarse(spec);
-        return CreditsFinder.explainCandidate(samples, 5_000L * samples.size());
+        return CreditsFinder.explainCandidate(samples, 5_000L * samples.size(), DEFAULTS);
     }
 
     @Test
@@ -647,7 +652,7 @@ class CreditsFinderTest {
     }
 
     private static CreditsFinder.RefineSeen seenDense(DenseBuilder builder, List<Long> cues) {
-        return CreditsFinder.explainRefine(CANDIDATE, dense(builder), WHOLE, PEAK, cues);
+        return CreditsFinder.explainRefine(CANDIDATE, dense(builder), WHOLE, PEAK, cues, DEFAULTS);
     }
 
     @Test
@@ -657,8 +662,8 @@ class CreditsFinderTest {
         assertThat(seen.offsetsMs()).hasSize(240);
         assertThat(seen.offsetsMs().get(40)).isEqualTo(START);
         assertThat(seen.features()).hasSize(240);
-        assertThat(seen.features().get(0).frameClass()).isEqualTo(FrameClass.PICTURE);
-        assertThat(seen.features().get(40).frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(seen.features().get(0).frameClass(DEFAULTS)).isEqualTo(FrameClass.PICTURE);
+        assertThat(seen.features().get(40).frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
         assertThat(seen.from()).isEqualTo(40);
         assertThat(seen.textAt()).isEqualTo(40);
         assertThat(seen.windows()).hasSize(1);

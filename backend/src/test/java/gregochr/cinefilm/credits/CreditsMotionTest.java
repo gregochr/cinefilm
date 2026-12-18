@@ -1,5 +1,6 @@
 package gregochr.cinefilm.credits;
 
+import static gregochr.cinefilm.credits.CreditsRules.DEFAULTS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.credits.CreditsMotion.Kind;
@@ -14,7 +15,7 @@ class CreditsMotionTest {
     private static final int PEAK = 235;
 
     private static Kind detect(List<GreyFrame> frames) {
-        return CreditsMotion.detect(frames, WHOLE, PEAK);
+        return CreditsMotion.detect(frames, WHOLE, PEAK, DEFAULTS);
     }
 
     @Test
@@ -149,7 +150,7 @@ class CreditsMotionTest {
         DenseBuilder builder = new DenseBuilder().add(SyntheticFrames.card(0), 12).add(SyntheticFrames.black(), 2)
             .add(SyntheticFrames.card(1), 12).add(SyntheticFrames.black(), 2).add(SyntheticFrames.card(2), 12);
 
-        CreditsMotion.Motion motion = CreditsMotion.analyse(builder.frames(), WHOLE, PEAK);
+        CreditsMotion.Motion motion = CreditsMotion.analyse(builder.frames(), WHOLE, PEAK, DEFAULTS);
 
         assertThat(motion.kind()).isEqualTo(Kind.CARDS);
         assertThat(motion.startIndex()).isEqualTo(14);
@@ -164,15 +165,15 @@ class CreditsMotionTest {
             frames.add(SyntheticFrames.crawlFromBottom(i, 3));
         }
 
-        CreditsMotion.Motion motion = CreditsMotion.analyse(frames, WHOLE, PEAK);
+        CreditsMotion.Motion motion = CreditsMotion.analyse(frames, WHOLE, PEAK, DEFAULTS);
 
         // The first frames show only subtitle-like text in the bottom band, so they are not text and the crawl is
         // found later, not lost.
         assertThat(motion.kind()).isEqualTo(Kind.CRAWL);
         assertThat(motion.startIndex()).isEqualTo(13);
-        assertThat(FrameFeatures.measure(frames.getFirst(), WHOLE, PEAK).frameClass())
+        assertThat(FrameFeatures.measure(frames.getFirst(), WHOLE, PEAK, DEFAULTS).frameClass(DEFAULTS))
             .isNotEqualTo(FrameClass.TEXT_ON_DARK);
-        assertThat(FrameFeatures.measure(frames.get(motion.startIndex()), WHOLE, PEAK).frameClass())
+        assertThat(FrameFeatures.measure(frames.get(motion.startIndex()), WHOLE, PEAK, DEFAULTS).frameClass(DEFAULTS))
             .isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
@@ -236,9 +237,10 @@ class CreditsMotionTest {
             frames.add(SyntheticFrames.nightWithFourthWindow(i / 20 % 2 == 1));
         }
 
-        assertThat(FrameFeatures.measure(frames.getFirst(), NIGHT, 230).frameClass())
+        assertThat(FrameFeatures.measure(frames.getFirst(), NIGHT, 230, DEFAULTS).frameClass(DEFAULTS))
             .isEqualTo(FrameClass.TEXT_ON_DARK);
-        assertThat(CreditsMotion.analyse(frames, NIGHT, 230)).isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
+        assertThat(CreditsMotion.analyse(frames, NIGHT, 230, DEFAULTS))
+            .isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
     }
 
     @Test
@@ -248,7 +250,8 @@ class CreditsMotionTest {
             frames.add(SyntheticFrames.nightWithFigure(10 + 6 * (i / 20)));
         }
 
-        assertThat(CreditsMotion.analyse(frames, NIGHT, 230)).isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
+        assertThat(CreditsMotion.analyse(frames, NIGHT, 230, DEFAULTS))
+            .isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
     }
 
     @Test
@@ -286,7 +289,8 @@ class CreditsMotionTest {
             frames.add(new SyntheticFrames.Canvas(160, 90, 0).line(3 - i, 12, SyntheticFrames.TEXT).frame());
         }
 
-        assertThat(CreditsMotion.analyse(frames, WHOLE, PEAK)).isEqualTo(new CreditsMotion.Motion(Kind.CRAWL, 0));
+        assertThat(CreditsMotion.analyse(frames, WHOLE, PEAK, DEFAULTS))
+            .isEqualTo(new CreditsMotion.Motion(Kind.CRAWL, 0));
     }
 
     @Test
@@ -319,9 +323,11 @@ class CreditsMotionTest {
             builder.add(SyntheticFrames.dimTextWithLights(false), 8).add(SyntheticFrames.dimTextWithLights(true), 8);
         }
 
-        assertThat(FrameFeatures.measure(SyntheticFrames.dimTextWithLights(false), WHOLE, PEAK).frameClass())
+        assertThat(FrameFeatures.measure(SyntheticFrames.dimTextWithLights(false), WHOLE, PEAK, DEFAULTS)
+            .frameClass(DEFAULTS))
             .isEqualTo(FrameClass.TEXT_ON_DARK);
-        assertThat(FrameFeatures.measure(SyntheticFrames.dimTextWithLights(true), WHOLE, PEAK).frameClass())
+        assertThat(FrameFeatures.measure(SyntheticFrames.dimTextWithLights(true), WHOLE, PEAK, DEFAULTS)
+            .frameClass(DEFAULTS))
             .isEqualTo(FrameClass.TEXT_ON_DARK);
         assertThat(detect(builder.frames())).isEqualTo(Kind.NONE);
     }
@@ -335,7 +341,7 @@ class CreditsMotionTest {
             .add(SyntheticFrames.floors(false, false), 30).add(SyntheticFrames.floors(true, false), 1)
             .add(SyntheticFrames.floors(false, false), 30);
 
-        assertThat(CreditsMotion.analyse(builder.frames(), WHOLE, PEAK))
+        assertThat(CreditsMotion.analyse(builder.frames(), WHOLE, PEAK, DEFAULTS))
             .isEqualTo(new CreditsMotion.Motion(Kind.CARDS, 31));
     }
 
@@ -396,7 +402,7 @@ class CreditsMotionTest {
     // ---- What the motion test saw ---------------------------------------------------------------------------
 
     private static CreditsMotion.Explained explain(List<GreyFrame> frames) {
-        return CreditsMotion.explain(frames, WHOLE, PEAK);
+        return CreditsMotion.explain(frames, WHOLE, PEAK, DEFAULTS);
     }
 
     @Test
@@ -408,7 +414,7 @@ class CreditsMotionTest {
             SyntheticFrames.unsteadyCrawl(60, 2, 8), new DenseBuilder().crawl(7, 3).frames(), List.of());
 
         for (List<GreyFrame> fixture : fixtures) {
-            assertThat(explain(fixture).motion()).isEqualTo(CreditsMotion.analyse(fixture, WHOLE, PEAK));
+            assertThat(explain(fixture).motion()).isEqualTo(CreditsMotion.analyse(fixture, WHOLE, PEAK, DEFAULTS));
         }
     }
 
@@ -454,7 +460,7 @@ class CreditsMotionTest {
         assertThat(first.bothText()).isTrue();
         assertThat(first.shift()).isEqualTo(3);
         assertThat(first.bestShift()).isEqualTo(3);
-        assertThat(first.bestError()).isLessThan(CreditsTuning.CRAWL_MATCH_MAX_ERROR);
+        assertThat(first.bestError()).isLessThan(DEFAULTS.crawlMatchMaxError());
         assertThat(first.stillError()).isGreaterThan(first.bestError());
         assertThat(explained.cards()).isNull();
         assertThat(explained.motion()).isEqualTo(new CreditsMotion.Motion(Kind.CRAWL, 0));
@@ -488,7 +494,7 @@ class CreditsMotionTest {
         assertThat(change.to()).isEqualTo(20);
         assertThat(change.changed()).isTrue();
         assertThat((double) change.changedPixels())
-            .isGreaterThan(CreditsTuning.CARD_CHANGE_TEXT_SHARE * change.brightMax());
+            .isGreaterThan(DEFAULTS.cardChangeTextShare() * change.brightMax());
         assertThat(change.brightMax()).isEqualTo(576);
         assertThat(cards.textPairs().getFirst().brightMax()).isEqualTo(480);
         assertThat(cards.textPairs().getFirst().changed()).isFalse();

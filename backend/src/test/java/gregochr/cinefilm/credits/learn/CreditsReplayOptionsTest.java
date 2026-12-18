@@ -3,11 +3,13 @@ package gregochr.cinefilm.credits.learn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import gregochr.cinefilm.credits.CreditsRules;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class CreditsReplayOptionsTest {
@@ -35,6 +37,38 @@ class CreditsReplayOptionsTest {
         assertThat(options.explain()).isFalse();
         assertThat(options.cues()).isNull();
         assertThat(options.cards()).isFalse();
+    }
+
+    @Test
+    void setValuesAreAppliedToTheDefaultsInAnyPlaceOnTheLine() {
+        CreditsReplayOptions options = CreditsReplayOptions.parse(new String[] {"--set", "CRAWL_MATCH_MAX_ERROR=0.3",
+            "--bank", "b", "--truth", "t", "--out", "o", "--set", "MIN_RUN_MS=90000"});
+
+        assertThat(options.rules()).isEqualTo(CreditsRules.DEFAULTS.with("CRAWL_MATCH_MAX_ERROR", "0.3")
+            .with("MIN_RUN_MS", "90000"));
+        assertThat(options.bank()).isEqualTo(Path.of("b"));
+    }
+
+    @Test
+    void withNoSetTheRulesAreTheDefaults() {
+        assertThat(CreditsReplayOptions.parse(new String[] {"--bank", "b", "--truth", "t", "--out", "o"}).rules())
+            .isEqualTo(CreditsRules.DEFAULTS);
+    }
+
+    @Test
+    void aBadSetIsRefused() {
+        String[] base = {"--bank", "b", "--truth", "t", "--out", "o"};
+        assertRefused("--set MIN_RUN_MS given twice", with(base, "--set", "MIN_RUN_MS=1", "--set", "MIN_RUN_MS=2"));
+        assertRefused("Unknown tuning value NOPE", with(base, "--set", "NOPE=1"));
+        assertRefused("Tuning value MIN_RUN_MS needs a whole number, not 'x'", with(base, "--set", "MIN_RUN_MS=x"));
+        assertRefused("Tuning value MIN_RUN_MS needs a whole number, not '0.5'",
+            with(base, "--set", "MIN_RUN_MS=0.5"));
+        assertRefused("--set needs NAME=VALUE, not 'MIN_RUN_MS'", with(base, "--set", "MIN_RUN_MS"));
+        assertRefused("flag --set needs a value", with(base, "--set"));
+    }
+
+    private static String[] with(String[] base, String... more) {
+        return Stream.concat(Stream.of(base), Stream.of(more)).toArray(String[]::new);
     }
 
     private static void assertRefused(String message, String... args) {

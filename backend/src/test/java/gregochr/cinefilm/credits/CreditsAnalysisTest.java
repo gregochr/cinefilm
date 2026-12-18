@@ -1,5 +1,6 @@
 package gregochr.cinefilm.credits;
 
+import static gregochr.cinefilm.credits.CreditsRules.DEFAULTS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -52,14 +53,14 @@ class CreditsAnalysisTest {
         when(job.coarseFrames()).thenReturn(coarseFrames(true));
         when(job.denseFrames(CREDITS_AT)).thenReturn(denseFrames());
 
-        CreditsAnalysis.Seen seen = CreditsAnalysis.run(job, FILM_LENGTH, null);
+        CreditsAnalysis.Seen seen = CreditsAnalysis.run(job, FILM_LENGTH, null, DEFAULTS);
 
         assertThat(seen.area()).isEqualTo(new ActiveArea(0, 0, 160, 90));
         assertThat(seen.peak()).isPositive();
         assertThat(seen.samples()).hasSize(48);
         assertThat(seen.sampleFeatures()).hasSize(48);
         assertThat(seen.samples().get(47).frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
-        assertThat(seen.sampleFeatures().get(47).frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(seen.sampleFeatures().get(47).frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
         assertThat(seen.candidate().outcome()).isEqualTo(new CoarseOutcome.Candidate(CREDITS_AT));
         assertThat(seen.refine().startMs()).isEqualTo(CREDITS_AT);
         assertThat(seen.result()).isEqualTo(seen.refine().result());
@@ -72,7 +73,7 @@ class CreditsAnalysisTest {
         when(job.activeAreaFrames()).thenReturn(activeFrames());
         when(job.coarseFrames()).thenReturn(coarseFrames(false));
 
-        CreditsAnalysis.Seen seen = CreditsAnalysis.run(job, FILM_LENGTH, null);
+        CreditsAnalysis.Seen seen = CreditsAnalysis.run(job, FILM_LENGTH, null, DEFAULTS);
 
         assertThat(seen.refine()).isNull();
         assertThat(seen.candidate().outcome()).isInstanceOf(CoarseOutcome.Rejected.class);

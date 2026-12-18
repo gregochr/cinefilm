@@ -1,12 +1,17 @@
 package gregochr.cinefilm.credits.learn;
 
+import gregochr.cinefilm.credits.CreditsRules;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /** The {@code --flag value} parsing the credits tools share. */
 final class Flags {
+
+    private static final String SET = "--set";
 
     private Flags() {
     }
@@ -45,6 +50,56 @@ final class Flags {
             }
         }
         return given;
+    }
+
+    /**
+     * The tuning values given with {@code --set NAME=VALUE}, applied to {@link CreditsRules#DEFAULTS}.
+     *
+     * @param args the whole command line
+     * @return the rules in force
+     * @throws IllegalArgumentException when a {@code --set} has no value, is not {@code NAME=VALUE}, repeats a name,
+     *     names an unknown value or gives a bad number
+     */
+    static CreditsRules rules(String[] args) {
+        CreditsRules rules = CreditsRules.DEFAULTS;
+        Set<String> seen = new TreeSet<>();
+        for (int i = 0; i < args.length; i++) {
+            if (!args[i].equals(SET)) {
+                continue;
+            }
+            if (i + 1 >= args.length) {
+                throw new IllegalArgumentException("flag --set needs a value");
+            }
+            String pair = args[++i];
+            int equals = pair.indexOf('=');
+            if (equals <= 0) {
+                throw new IllegalArgumentException("--set needs NAME=VALUE, not '" + pair + "'");
+            }
+            String name = pair.substring(0, equals);
+            if (!seen.add(name)) {
+                throw new IllegalArgumentException("--set " + name + " given twice");
+            }
+            rules = rules.with(name, pair.substring(equals + 1));
+        }
+        return rules;
+    }
+
+    /**
+     * The arguments without the {@code --set NAME=VALUE} pairs, for {@link #parse}.
+     *
+     * @param args the whole command line
+     * @return the rest, in order
+     */
+    static String[] withoutSets(String[] args) {
+        List<String> rest = new ArrayList<>();
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].equals(SET)) {
+                i++;
+            } else {
+                rest.add(args[i]);
+            }
+        }
+        return rest.toArray(new String[0]);
     }
 
     /**

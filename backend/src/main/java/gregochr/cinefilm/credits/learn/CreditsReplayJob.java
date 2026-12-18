@@ -5,6 +5,7 @@ import gregochr.cinefilm.credits.CreditsApply;
 import gregochr.cinefilm.credits.CreditsDenyFile.DenyList;
 import gregochr.cinefilm.credits.CreditsFinder;
 import gregochr.cinefilm.credits.CreditsResult;
+import gregochr.cinefilm.credits.CreditsRules;
 import gregochr.cinefilm.credits.CreditsVerdict;
 import gregochr.cinefilm.credits.learn.CreditsBank.NotBanked;
 import gregochr.cinefilm.subtitle.CueStartsCodec;
@@ -96,6 +97,7 @@ final class CreditsReplayJob {
             : chosen(options.only(), truth, banks);
         Path runDir = runDirectory(options.out());
         out.println("writing " + runDir);
+        Files.writeString(runDir.resolve("tuning.txt"), options.rules().describe());
         Map<Long, List<Long>> cues = options.cues() == null ? null : readCues(options.cues());
         List<Row> rows = new ArrayList<>();
         int withCues = 0;
@@ -104,7 +106,7 @@ final class CreditsReplayJob {
             List<Long> filmCues = cues == null ? null : cues.get(id);
             withCues += filmCues == null ? 0 : 1;
             Row row = replay(id, banks.get(id), truth.get(id), filmCues, options.cards(),
-                options.explain() ? runDir : null);
+                options.rules(), options.explain() ? runDir : null);
             rows.add(row);
             out.println("[" + (i + 1) + "/" + ids.size() + "] " + id + " " + row.outcome());
         }
@@ -114,8 +116,15 @@ final class CreditsReplayJob {
         String cueLine = cues == null ? "cue starts: none given, so the dialogue check is off"
             : "cue starts: " + withCues + " of " + rows.size() + " films";
         out.print(summary(rows, noBank, cueLine + "\ngate: crawl" + (options.cards() ? " and cards" : " only")
+            + "\ntuning: " + tuning(options.rules())
             + versionNote(CreditsApply.analysisVersion(), CreditsApply.AUTO_ANALYSIS_VERSION)));
         return runDir;
+    }
+
+    /** The values that differ from the defaults, or {@code defaults}. */
+    private static String tuning(CreditsRules rules) {
+        List<String> changed = rules.changes();
+        return changed.isEmpty() ? "defaults" : String.join(" ", changed);
     }
 
     /**
@@ -151,15 +160,16 @@ final class CreditsReplayJob {
      * a found result the product's own {@code AUTO} step ({@link CreditsApply#candidate}) would refuse counts as not
      * found. {@code explainDir} is where to write the explain JSON, or null.
      */
-    private Row replay(long id, Path file, Long truthMs, List<Long> cues, boolean cards, Path explainDir)
+    private Row replay(long id, Path file, Long truthMs, List<Long> cues, boolean cards, CreditsRules rules,
+                     Path explainDir)
         throws IOException {
         try {
             CreditsBank bank = CreditsBank.open(file);
-            CreditsAnalysis.Seen seen = CreditsAnalysis.run(bank, bank.durationMs(), cues);
+            CreditsAnalysis.Seen seen = CreditsAnalysis.run(bank, bank.durationMs(), cues, rules);
             CreditsResult result = seen.result();
             if (explainDir != null) {
                 Files.write(explainDir.resolve(id + ".json"),
-                    FilmExport.MAPPER.writeValueAsBytes(CreditsExplainJob.document(id, seen)));
+                    FilmExport.MAPPER.writeValueAsBytes(CreditsExplainJob.document(id, seen, rules)));
             }
             String reason = String.join("; ", result.reasons());
             Long found = result.verdict() == CreditsVerdict.FOUND ? result.offsetMs() : null;

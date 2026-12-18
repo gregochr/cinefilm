@@ -160,7 +160,7 @@ public class CreditsDetectionService {
         List<Long> cues = cachedCueStarts(due);
         CreditsFrameReader.Job job = reader.open(file, due.durationMs(), checkpoint);
         try {
-            return CreditsAnalysis.run(job, due.durationMs(), cues).result();
+            return CreditsAnalysis.run(job, due.durationMs(), cues, CreditsRules.DEFAULTS).result();
         } finally {
             job.close();
         }
