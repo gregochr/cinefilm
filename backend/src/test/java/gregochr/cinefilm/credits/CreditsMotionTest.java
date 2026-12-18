@@ -556,4 +556,93 @@ class CreditsMotionTest {
             .isEqualTo(Kind.NONE);
         assertThat(CreditsMotion.analyse(crawl, WHOLE, PEAK, DEFAULTS).kind()).isEqualTo(Kind.CRAWL);
     }
+
+    private static CreditsRules with(String name, String value) {
+        return DEFAULTS.with(name, value);
+    }
+
+    private static List<GreyFrame> dimCrawl() {
+        List<GreyFrame> frames = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            frames.add(SyntheticFrames.crawl(i, 3, 120));
+        }
+        return frames;
+    }
+
+    private static List<GreyFrame> aliasingCrawl() {
+        List<GreyFrame> frames = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            frames.add(SyntheticFrames.aliasingCrawl(i));
+        }
+        return frames;
+    }
+
+    @Test
+    void aCrawlAlternatingFiveAndSevenPixelsIsNotSteadyAtOnePixelButIsAtTwo() {
+        List<GreyFrame> frames = SyntheticFrames.unsteadyCrawl(60, 5, 7);
+
+        assertThat(CreditsMotion.analyse(frames, WHOLE, PEAK, DEFAULTS))
+            .isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
+        assertThat(CreditsMotion.analyse(frames, WHOLE, PEAK, with("CRAWL_STEADY_TOLERANCE_PX", "2")))
+            .isEqualTo(new CreditsMotion.Motion(Kind.CRAWL, 0));
+        assertThat(CreditsMotion.explain(frames, WHOLE, PEAK, DEFAULTS).crawl().steadyPairs()).isEqualTo(30);
+        assertThat(CreditsMotion.explain(frames, WHOLE, PEAK, with("CRAWL_STEADY_TOLERANCE_PX", "2")).crawl()
+            .steadyPairs()).isEqualTo(59);
+    }
+
+    @Test
+    void aCrawlWhoseLinesMatchTheLineTwelveRowsDownIsTakenForAFiveTimesFasterOneUnlessAliasGuarded() {
+        List<GreyFrame> frames = aliasingCrawl();
+
+        CreditsMotion.Explained plain = CreditsMotion.explain(frames, WHOLE, PEAK, DEFAULTS);
+        CreditsMotion.Explained guarded = CreditsMotion.explain(frames, WHOLE, PEAK, with("CRAWL_ALIAS_GUARD", "0.1"));
+
+        assertThat(plain.crawl().medianShift()).isEqualTo(15);
+        assertThat(plain.crawl().pairs()).hasSize(39).allMatch(pair -> pair.shift() == 15);
+        assertThat(guarded.crawl().medianShift()).isEqualTo(3);
+        assertThat(guarded.crawl().pairs()).hasSize(39).allMatch(pair -> pair.shift() == 3);
+        assertThat(guarded.motion()).isEqualTo(new CreditsMotion.Motion(Kind.CRAWL, 0));
+    }
+
+    @Test
+    void aDimCrawlInAWindowWithABrighterPeakIsMissedAgainstThePeakAndFoundAgainstItsOwnTextLimit() {
+        List<GreyFrame> frames = dimCrawl();
+
+        assertThat(CreditsMotion.analyse(frames, WHOLE, 230, DEFAULTS))
+            .isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
+        assertThat(CreditsMotion.analyse(frames, WHOLE, 230, with("MOTION_FRAME_TEXT_LIMIT", "1")))
+            .isEqualTo(new CreditsMotion.Motion(Kind.CRAWL, 0));
+    }
+
+    @Test
+    void cardsThatFadeOverThreeFramesAreMissedPairByPairAndFoundAcrossThreeFrames() {
+        List<GreyFrame> frames = new DenseBuilder().fadingCards(3, 12).frames();
+
+        assertThat(CreditsMotion.analyse(frames, WHOLE, PEAK, DEFAULTS))
+            .isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
+        assertThat(CreditsMotion.analyse(frames, WHOLE, PEAK, with("CARD_FADE_PAIRS", "3")))
+            .isEqualTo(new CreditsMotion.Motion(Kind.CARDS, 13));
+    }
+
+    @Test
+    void everyNewValueTurnedOnStillFindsNoMotionInStillText() {
+        List<GreyFrame> still = new DenseBuilder().add(SyntheticFrames.card(0), 60).frames();
+        CreditsRules allOn = with("CRAWL_STEADY_TOLERANCE_PX", "3").with("CRAWL_ALIAS_GUARD", "0.5")
+            .with("MOTION_FRAME_TEXT_LIMIT", "1").with("CARD_FADE_PAIRS", "3");
+
+        assertThat(CreditsMotion.analyse(still, WHOLE, PEAK, allOn))
+            .isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
+        assertThat(CreditsMotion.analyse(new DenseBuilder().add(SyntheticFrames.black(), 60).frames(), WHOLE, PEAK,
+            allOn)).isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
+    }
+
+    @Test
+    void theNewValuesAtTheirDefaultsChangeNothingOnTheOldFixtures() {
+        CreditsRules explicit = with("CRAWL_STEADY_TOLERANCE_PX", "1").with("CRAWL_ALIAS_GUARD", "0")
+            .with("MOTION_FRAME_TEXT_LIMIT", "0").with("CARD_FADE_PAIRS", "1");
+
+        assertThat(explicit).isEqualTo(DEFAULTS);
+        assertThat(CreditsMotion.analyse(SyntheticFrames.unsteadyCrawl(60, 2, 8), WHOLE, PEAK, explicit).kind())
+            .isEqualTo(Kind.NONE);
+    }
 }

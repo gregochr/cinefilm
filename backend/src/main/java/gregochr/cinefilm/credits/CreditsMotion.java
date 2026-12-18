@@ -148,8 +148,11 @@ public final class CreditsMotion {
             return new Explained(frames.size(), List.of(), 0, 0, false, null, null, NO_MOTION);
         }
         List<FrameClass> classes = new ArrayList<>(frames.size());
-        for (GreyFrame frame : frames) {
-            classes.add(FrameFeatures.measure(frame, area, peak, rules).frameClass(rules));
+        int[] textLimits = new int[frames.size()];
+        for (int i = 0; i < frames.size(); i++) {
+            FrameFeatures.Explained measured = FrameFeatures.explain(frames.get(i), area, peak, rules);
+            classes.add(measured.frameClass(rules));
+            textLimits[i] = measured.textLimit();
         }
         long text = classes.stream().filter(c -> c == FrameClass.TEXT_ON_DARK).count();
         long nonPicture = classes.stream().filter(c -> c != FrameClass.PICTURE).count();
@@ -159,8 +162,9 @@ public final class CreditsMotion {
             return new Explained(frames.size(), classes, text, nonPicture, false, null, null, NO_MOTION);
         }
         List<int[]> profiles = new ArrayList<>(frames.size());
-        for (GreyFrame frame : frames) {
-            profiles.add(rowProfile(frame, area, peak, rules));
+        for (int i = 0; i < frames.size(); i++) {
+            profiles.add(rowProfile(frames.get(i), area, rules.motionFrameTextLimit() == 1 ? textLimits[i] : peak,
+                rules));
         }
         Crawl crawl = crawl(profiles, classes, area.height(), rules);
         if (crawl.startIndex() >= 0) {
@@ -172,9 +176,9 @@ public final class CreditsMotion {
         return new Explained(frames.size(), classes, text, nonPicture, true, crawl, cards, motion);
     }
 
-    /** Bright pixels per row inside the area (against the window's peak), smoothed over three rows. */
-    private static int[] rowProfile(GreyFrame frame, ActiveArea area, int peak, CreditsRules rules) {
-        double brightLimit = rules.brightFraction() * peak;
+    /** Bright pixels per row inside the area (against the given limit), smoothed over three rows. */
+    private static int[] rowProfile(GreyFrame frame, ActiveArea area, int limit, CreditsRules rules) {
+        double brightLimit = rules.brightFraction() * limit;
         int[] profile = new int[area.height()];
         for (int row = 0; row < area.height(); row++) {
             int count = 0;
@@ -226,12 +230,13 @@ public final class CreditsMotion {
         List<Integer> sorted = new ArrayList<>(shifts);
         Collections.sort(sorted);
         int median = sorted.get(sorted.size() / 2);
-        long steady = shifts.stream().filter(s -> Math.abs(s - median) <= 1).count();
+        int tolerance = rules.crawlSteadyTolerancePx();
+        long steady = shifts.stream().filter(s -> Math.abs(s - median) <= tolerance).count();
         if (steady < shifts.size() * rules.crawlSteadyShare()) {
             return new Crawl(informative, pairs, shifts.size(), median, steady, -1);
         }
         int first = 0;
-        while (Math.abs(shifts.get(first) - median) > 1) {
+        while (Math.abs(shifts.get(first) - median) > tolerance) {
             first++;
         }
         return new Crawl(informative, pairs, shifts.size(), median, steady, pairStarts.get(first));
@@ -241,13 +246,24 @@ public final class CreditsMotion {
     private static CrawlPair matchingShift(int index, int[] before, int[] after, int maxShift,
                                            CreditsRules rules, boolean bothText) {
         double still = relativeError(before, after, 0);
+        double[] errors = new double[maxShift + 1];
         int best = 0;
         double bestError = Double.MAX_VALUE;
         for (int shift = 1; shift <= maxShift; shift++) {
-            double error = relativeError(before, after, shift);
-            if (error < bestError) {
-                bestError = error;
+            errors[shift] = relativeError(before, after, shift);
+            if (errors[shift] < bestError) {
+                bestError = errors[shift];
                 best = shift;
+            }
+        }
+        if (rules.crawlAliasGuard() > 0) {
+            double allowed = bestError * (1 + rules.crawlAliasGuard());
+            for (int shift = 1; shift < best; shift++) {
+                if (errors[shift] <= allowed) {
+                    best = shift;
+                    bestError = errors[shift];
+                    break;
+                }
             }
         }
         boolean matches = bestError <= rules.crawlMatchMaxError()
@@ -290,17 +306,18 @@ public final class CreditsMotion {
         Arrays.fill(bright, -1);
         int changes = 0;
         int firstChange = -1;
-        int previousText = -1;
+        List<Integer> recentText = new ArrayList<>();
         boolean lastChanged = false;
         boolean runCounted = false;
         for (int i = 0; i < frames.size(); i++) {
             FrameClass frameClass = classes.get(i);
             if (frameClass == FrameClass.PICTURE) {
-                previousText = -1;
+                recentText.clear();
                 lastChanged = false;
                 runCounted = false;
             } else if (frameClass == FrameClass.TEXT_ON_DARK) {
-                if (previousText >= 0) {
+                if (recentText.size() >= rules.cardFadePairs()) {
+                    int previousText = recentText.get(recentText.size() - rules.cardFadePairs());
                     long changedCount = changedPixels(frames.get(previousText), frames.get(i), area, limit);
                     boolean changed = changedCount / pixels >= rules.cardChangeMinShare();
                     long brightMax = Math.max(brightOf(bright, frames, previousText, area, limit),
@@ -326,7 +343,7 @@ public final class CreditsMotion {
                     pairs.add(new CardPair(previousText, i, changedCount, brightMax, changed, counted));
                     lastChanged = changed;
                 }
-                previousText = i;
+                recentText.add(i);
             }
         }
         boolean cards = changes >= rules.cardMinChanges()

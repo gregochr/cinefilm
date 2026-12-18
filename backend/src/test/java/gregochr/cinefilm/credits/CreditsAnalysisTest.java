@@ -114,4 +114,17 @@ class CreditsAnalysisTest {
         assertThat(CreditsAnalysis.run(job, FILM_LENGTH, null, DEFAULTS).result().verdict())
             .isEqualTo(CreditsVerdict.FOUND);
     }
+
+    @Test
+    void aNewShapeReachesTheRefineStepThroughRun() {
+        when(job.activeAreaFrames()).thenReturn(activeFrames());
+        when(job.coarseFrames()).thenReturn(coarseFrames(true));
+        when(job.denseFrames(CREDITS_AT)).thenReturn(denseFrames());
+
+        CreditsAnalysis.Seen strict = CreditsAnalysis.run(job, FILM_LENGTH, null,
+            DEFAULTS.with("CRAWL_STEADY_TOLERANCE_PX", "0"));
+
+        assertThat(strict.result().verdict()).isEqualTo(CreditsVerdict.FOUND);
+        assertThat(strict.result().offsetMs()).isEqualTo(CREDITS_AT);
+    }
 }

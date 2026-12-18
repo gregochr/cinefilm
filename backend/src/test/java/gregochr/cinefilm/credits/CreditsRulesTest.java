@@ -54,11 +54,33 @@ class CreditsRulesTest {
     }
 
     @Test
+    void theVersionThreeShapesDefaultToVersionTwosBehaviour() {
+        assertThat(RULES.crawlSteadyTolerancePx()).isEqualTo(1);
+        assertThat(RULES.crawlAliasGuard()).isEqualTo(0.0);
+        assertThat(RULES.motionFrameTextLimit()).isEqualTo(0);
+        assertThat(RULES.cardFadePairs()).isEqualTo(1);
+    }
+
+    @Test
+    void theMotionFrameTextLimitIsZeroOrOneAndTheFadePairsAreAtLeastOne() {
+        assertThat(RULES.with("MOTION_FRAME_TEXT_LIMIT", "1").motionFrameTextLimit()).isEqualTo(1);
+        assertThat(RULES.with("CARD_FADE_PAIRS", "3").cardFadePairs()).isEqualTo(3);
+        assertThat(RULES.with("CRAWL_ALIAS_GUARD", "0.1").crawlAliasGuard()).isEqualTo(0.1);
+        assertThat(RULES.with("CRAWL_STEADY_TOLERANCE_PX", "2").crawlSteadyTolerancePx()).isEqualTo(2);
+        assertThatThrownBy(() -> RULES.with("MOTION_FRAME_TEXT_LIMIT", "2"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Tuning value MOTION_FRAME_TEXT_LIMIT needs 0 or 1, not '2'");
+        assertThatThrownBy(() -> RULES.with("CARD_FADE_PAIRS", "0"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Tuning value CARD_FADE_PAIRS needs 1 or more, not '0'");
+    }
+
+    @Test
     void withChangesExactlyOneNamedValueOfEachKind() {
         assertThat(RULES.with("CRAWL_MATCH_MAX_ERROR", "0.3"))
             .isEqualTo(new CreditsRules(0.995, 60, 0.15, 20, 0.65, 0.5, 0.06, 4, 3, 0.15, 0.3, 0.999, 0.7, 0.8, 0.98,
                 0.70, 0.002, 0.20, 8, 0.8, 0.3, 1.0 / 6, 0.3, 0.5, 0.7, 0.8, 0.4, 0.001, 0.0005, 0.5, 2, 0.5,
-                120_000, 60_000, 30_000));
+                120_000, 60_000, 30_000, 1, 0, 0, 1));
         assertThat(RULES.with("CARD_MIN_CHANGES", "3").cardMinChanges()).isEqualTo(3);
         assertThat(RULES.with("MIN_RUN_MS", "90000").minRunMs()).isEqualTo(90_000L);
         assertThat(RULES.with("MIN_RUN_MS", "90000").changes()).containsExactly("MIN_RUN_MS=90000");
@@ -110,12 +132,13 @@ class CreditsRulesTest {
     void describeListsEveryValueOnceInTheFixedOrder() {
         List<String> lines = List.of(RULES.describe().split("\n"));
 
-        assertThat(lines).hasSize(35).doesNotHaveDuplicates();
+        assertThat(lines).hasSize(39).doesNotHaveDuplicates();
         assertThat(lines.subList(0, 4)).containsExactly("PEAK_PERCENTILE=0.995", "PEAK_FLOOR=60",
             "DARK_FRACTION=0.15", "DARK_MIN_LUMA=20");
         assertThat(lines.get(22)).isEqualTo("CRAWL_MATCH_MAX_ERROR=0.25");
-        assertThat(lines.subList(31, 35)).containsExactly("CARD_MIN_STILL_SHARE=0.5", "MAX_PICTURE_GAP_MS=120000",
-            "MIN_RUN_MS=60000", "MIN_TEXT_MS=30000");
+        assertThat(lines.subList(31, 39)).containsExactly("CARD_MIN_STILL_SHARE=0.5", "MAX_PICTURE_GAP_MS=120000",
+            "MIN_RUN_MS=60000", "MIN_TEXT_MS=30000", "CRAWL_STEADY_TOLERANCE_PX=1", "CRAWL_ALIAS_GUARD=0.0",
+            "MOTION_FRAME_TEXT_LIMIT=0", "CARD_FADE_PAIRS=1");
         assertThat(RULES.describe()).endsWith("\n");
     }
 

@@ -50,6 +50,13 @@ import tools.jackson.databind.json.JsonMapper;
  * @param maxPictureGapMs the longest stretch of picture allowed inside the credits run or after it
  * @param minRunMs the run must last at least this long...
  * @param minTextMs ...with at least this much text on dark
+ * @param crawlSteadyTolerancePx a pair is steady when its shift is within this many pixels of the median shift
+ * @param crawlAliasGuard 0 is off; above 0, among the shifts whose error is within this share of the best, the
+ *     smallest is chosen, so a line matching the next line down is not taken for a faster crawl
+ * @param motionFrameTextLimit 0 thresholds each frame's row profile at the window's peak; 1 at that frame's own text
+ *     limit, so a dim crawl in a window with one bright frame still shows
+ * @param cardFadePairs card changes are measured between a text frame and the one this many text frames earlier (1
+ *     is consecutive frames), so a fade over several frames registers as one change
  */
 public record CreditsRules(
     double peakPercentile, int peakFloor, double darkFraction, int darkMinLuma, double brightFraction,
@@ -60,7 +67,8 @@ public record CreditsRules(
     double crawlMaxShiftShare, double crawlMatchMaxError, double crawlBetterThanStill,
     double crawlMinMovingShare, double crawlSteadyShare, double cardChangeDiffFraction,
     double cardChangeMinShare, double cardStillMaxShare, double cardChangeTextShare, int cardMinChanges,
-    double cardMinStillShare, long maxPictureGapMs, long minRunMs, long minTextMs) {
+    double cardMinStillShare, long maxPictureGapMs, long minRunMs, long minTextMs, int crawlSteadyTolerancePx,
+    double crawlAliasGuard, int motionFrameTextLimit, int cardFadePairs) {
 
     private static final Pattern WHOLE = Pattern.compile("\\d{1,18}");
     private static final Pattern DECIMAL = Pattern.compile("\\d{1,18}(\\.\\d{1,18})?");
@@ -76,7 +84,8 @@ public record CreditsRules(
         1.0 / 6, 0.25, 0.5,
         0.7, 0.8, 0.4,
         0.001, 0.0005, 0.5, 2,
-        0.5, 120_000, 60_000, 30_000);
+        0.5, 120_000, 60_000, 30_000, 1,
+        0, 0, 1);
 
     /**
      * A copy with one value changed.
@@ -90,7 +99,15 @@ public record CreditsRules(
         Map<String, Object> values = asMap(this);
         String key = values.keySet().stream().filter(k -> constantName(k).equals(name)).findFirst()
             .orElseThrow(() -> new IllegalArgumentException("Unknown tuning value " + name));
-        values.put(key, parse(name, values.get(key), value));
+        Object parsed = parse(name, values.get(key), value);
+        if (name.equals("MOTION_FRAME_TEXT_LIMIT") && !Integer.valueOf(0).equals(parsed)
+            && !Integer.valueOf(1).equals(parsed)) {
+            throw new IllegalArgumentException("Tuning value " + name + " needs 0 or 1, not '" + value + "'");
+        }
+        if (name.equals("CARD_FADE_PAIRS") && Integer.valueOf(0).equals(parsed)) {
+            throw new IllegalArgumentException("Tuning value " + name + " needs 1 or more, not '" + value + "'");
+        }
+        values.put(key, parsed);
         return MAPPER.convertValue(values, CreditsRules.class);
     }
 
