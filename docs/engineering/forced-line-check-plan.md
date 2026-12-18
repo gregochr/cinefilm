@@ -1,6 +1,7 @@
 # Forced subtitles: hear each line, refuse files that subtitle English — plan
 
-Status: plan, 2026-12-17, written at the owner's request ("Plan it now"); reviewed adversarially the same day and
+Status: **superseded 2026-12-18 by `forced-baseline-plan.md`** (its measure, model and three-refusal cap are replaced;
+its kit K0 is reused there, not run as it stands). Was: plan, 2026-12-17, written at the owner's request ("Plan it now"); reviewed adversarially the same day and
 revised. Nothing is built. The proof below comes first, and any failure of an accuracy gate ends this plan.
 
 ## Why
