@@ -153,6 +153,11 @@ public final class SyntheticFrames {
      * one only the smaller shifts compare: shift 15 then has the smaller error, but shift 3 is within 10% of it.
      */
     static GreyFrame aliasingCrawl(int index) {
+        return aliasingCrawl(index, 4, 2, 10);
+    }
+
+    /** As {@link #aliasingCrawl(int)}, with the static mark {@code markWidth} by {@code markHeight}, the dot wider. */
+    static GreyFrame aliasingCrawl(int index, int markWidth, int markHeight, int dotWidth) {
         Canvas canvas = new Canvas(W, H, 0);
         for (int k = 0; k < 400; k++) {
             int top = 12 * k + 8 - index * 3;
@@ -163,7 +168,7 @@ public final class SyntheticFrames {
                 canvas.line(top, 10, TEXT);
             }
         }
-        return canvas.rect(100, 40, 4, 2, TEXT).rect(100, 84, 10, 1, TEXT).frame();
+        return canvas.rect(100, 40, markWidth, markHeight, TEXT).rect(100, 84, dotWidth, 1, TEXT).frame();
     }
 
     /** The phase 1 crawl: as {@link #crawl}, but line widths of 6 to 15 blocks that repeat every ten lines. */

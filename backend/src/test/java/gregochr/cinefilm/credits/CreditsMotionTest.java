@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.credits.CreditsMotion.Kind;
 import gregochr.cinefilm.credits.SyntheticFrames.DenseBuilder;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -260,7 +261,7 @@ class CreditsMotionTest {
         // the 0.0005 still limit, under the 0.001 a change needs. No pair is still, so these are not cards.
         DenseBuilder builder = new DenseBuilder();
         for (int c = 0; c < 4; c++) {
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 9; i++) {
                 builder.add(SyntheticFrames.card(c), 1)
                     .add(SyntheticFrames.withRect(SyntheticFrames.card(c), 150, 85, 5, 2, SyntheticFrames.TEXT), 1);
             }
@@ -644,5 +645,29 @@ class CreditsMotionTest {
         assertThat(explicit).isEqualTo(DEFAULTS);
         assertThat(CreditsMotion.analyse(SyntheticFrames.unsteadyCrawl(60, 2, 8), WHOLE, PEAK, explicit).kind())
             .isEqualTo(Kind.NONE);
+    }
+
+    @Test
+    void theAliasGuardAcceptsAShiftWhoseErrorIsExactlyTheAllowedShareAboveTheBest() {
+        List<GreyFrame> frames = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            frames.add(SyntheticFrames.aliasingCrawl(i, 1, 1, 1));
+        }
+        double alias = CreditsMotion.explain(frames, WHOLE, PEAK, DEFAULTS).crawl().pairs().get(0).bestError();
+        double truth = CreditsMotion.explain(frames, WHOLE, PEAK, with("CRAWL_ALIAS_GUARD", "0.5")).crawl().pairs()
+            .get(0).bestError();
+        double exact = 0.14251781472684077;
+        String justBelow = new BigDecimal(Double.toString(Math.nextDown(exact))).toPlainString();
+
+        assertThat(alias * (1 + exact)).isEqualTo(truth);
+        assertThat(alias * (1 + Math.nextDown(exact))).isLessThan(truth);
+        assertThat(shiftOfFirstPair(frames, "0")).isEqualTo(15);
+        assertThat(shiftOfFirstPair(frames, justBelow)).isEqualTo(15);
+        assertThat(shiftOfFirstPair(frames, "0.14251781472684077")).isEqualTo(3);
+    }
+
+    private static int shiftOfFirstPair(List<GreyFrame> frames, String guard) {
+        return CreditsMotion.explain(frames, WHOLE, PEAK, with("CRAWL_ALIAS_GUARD", guard)).crawl().pairs().get(0)
+            .shift();
     }
 }
