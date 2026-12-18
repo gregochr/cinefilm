@@ -99,4 +99,19 @@ class CreditsAnalysisTest {
         assertThat(noText.samples().get(47).frameClass()).isNotEqualTo(FrameClass.TEXT_ON_DARK);
         assertThat(noText.result().verdict()).isEqualTo(CreditsVerdict.NOT_FOUND);
     }
+
+    @Test
+    void theGivenRulesReachTheRefineStep() {
+        when(job.activeAreaFrames()).thenReturn(activeFrames());
+        when(job.coarseFrames()).thenReturn(coarseFrames(true));
+        when(job.denseFrames(CREDITS_AT)).thenReturn(denseFrames());
+
+        CreditsAnalysis.Seen stuck = CreditsAnalysis.run(job, FILM_LENGTH, null,
+            DEFAULTS.with("MOTION_MIN_FRAMES", "100000"));
+
+        assertThat(stuck.result().verdict()).isEqualTo(CreditsVerdict.UNSURE);
+        assertThat(stuck.result().reasons()).containsExactly("Text on a dark screen, but it never moves");
+        assertThat(CreditsAnalysis.run(job, FILM_LENGTH, null, DEFAULTS).result().verdict())
+            .isEqualTo(CreditsVerdict.FOUND);
+    }
 }

@@ -545,4 +545,15 @@ class CreditsMotionTest {
         assertThat(CreditsMotion.analyse(cards, WHOLE, PEAK, DEFAULTS.with("CARD_MIN_CHANGES", "100")).kind())
             .isEqualTo(Kind.NONE);
     }
+
+    @Test
+    void theGivenCrawlMatchErrorAndBrightFractionReachTheCrawlTest() {
+        List<GreyFrame> crawl = new DenseBuilder().crawl(60, 3).frames();
+
+        assertThat(CreditsMotion.analyse(crawl, WHOLE, PEAK, DEFAULTS.with("CRAWL_MATCH_MAX_ERROR", "0")).kind())
+            .isEqualTo(Kind.NONE);
+        assertThat(CreditsMotion.analyse(crawl, WHOLE, PEAK, DEFAULTS.with("BRIGHT_FRACTION", "5")).kind())
+            .isEqualTo(Kind.NONE);
+        assertThat(CreditsMotion.analyse(crawl, WHOLE, PEAK, DEFAULTS).kind()).isEqualTo(Kind.CRAWL);
+    }
 }
