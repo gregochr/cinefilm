@@ -262,22 +262,23 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    - **Labels before any score:** the planner reads every candidate's cue text and the film's published spoken
      languages, and writes a label per film (Good with which file, Not needed, or "needs ears") and per candidate
      (right or wrong) into `~/forced-check/labels-heldout.json`; its SHA-256 goes into this plan in a commit before the
-     run. "Needs ears" films go to the owner as at most **ten clips** with times, chosen from the labels, never from
-     scores. Past ten, a film is "unknown"; more than 3 unknowns fail the round (the hard cases can't be dropped).
+     run. "Needs ears" films go to the owner as clips with times (all held-out clips share **one budget of 25 per round**: these first, then label disputes, then
+     the English-only runs below), chosen from the labels, never from
+     scores. A film left without a clip when the budget runs out is "unknown"; more than 3 unknowns fail the round (the hard cases can't be dropped).
    - **Label disputes, by ear.** TMDB's spoken languages often omit a short foreign line, so a film labelled Not
      needed may be wrong. In the design set before any bar is tuned, and in the held-out set before the gates are
      scored, **every** film where the label and the agreed foreign runs disagree (a run of R or more on a film
      labelled Not needed, or none on a film labelled needing) goes to the owner as a clip at that time. The owner's
      ear settles the label; each change is logged here. These clips are chosen by disagreement in both directions
-     and decided by ear, not by the measure, so they are not leakage. Expected a handful; they are on top of the ten.
+     and decided by ear, not by the measure, so they are not leakage. Expected a handful; they come out of the 25.
    - **Not trusting A for the English-only films.** TMDB and A's wide net can miss the same short line. For the
      English-only held-out films, B runs on **every** speech window, and every run B alone calls foreign
      (1 − p(en) ≥ its bar) for R or more is a dispute clip, whatever the measure says. The planner first reads each
      run's transcript and drops those plainly English or lyrics. Clips are allotted one per film first (its longest
-     run), up to 15 in all; a film whose run gets no clip is "unknown" and counts toward the 3-unknown limit.
+     run), from what is left of the 25; a film whose run gets no clip is "unknown" and counts toward the 3-unknown limit.
 5. **Gates on the held-out set (all must pass):**
    - **H1, no wrong file plays:** no candidate labelled wrong (decoys included, and any stored full English file of a
-     held-out film, from phase 5 or an embedded text track, added as a superset decoy) is the file that would **play** under
+     held-out film, from `forced-subtitles-plan.md` phase 5 (full English subtitles) or an embedded text track, added as a superset decoy) is the file that would **play** under
      open question 4's recommended rule. Zero allowed.
    - **H2, no needed film left bare:** no film labelled needing subtitles is Not needed. Zero allowed.
    - **H2b, need found without a file:** no film in the withheld runs is Not needed. Zero allowed.
@@ -361,8 +362,8 @@ the owner list is empty. New imports may start.
 1. Answer the five questions. Free the disk and report `df -h /`.
 2. Run the bench (one command, under an hour), then the K1 kit's commands when asked: K-checks and spike (about an hour), the design set (a night or two), the
    held-out set (a few nights). Each is one command in `tmux`.
-3. Listen to at most ten held-out clips, given as film and time.
-   A failed held-out round means another held-out run and up to ten more clips.
+3. Listen to the design set's label disputes (expected a handful), then at most 25 held-out clips per round, given
+   as film and time. A failed held-out round means another held-out run and up to 25 more clips.
 4. After `report` on the whole library, work the owner list (expected size stated before the run; at most about 50
    films, or the plan stops first).
 
