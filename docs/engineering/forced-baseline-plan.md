@@ -270,7 +270,8 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      scored, **every** film where the label and the agreed foreign runs disagree (a run of R or more on a film
      labelled Not needed, or none on a film labelled needing) goes to the owner as a clip at that time. The owner's
      ear settles the label; each change is logged here. These clips are chosen by disagreement in both directions
-     and decided by ear, not by the measure, so they are not leakage. Expected a handful; they come out of the 25.
+     and decided by ear, not by the measure, so they are not leakage. Expected a handful. In the held-out set they come out of the 25, after
+     the needs-ears clips; a disputed film left without a clip is "unknown" and counts toward the 3-unknown limit.
    - **Not trusting A for the English-only films.** TMDB and A's wide net can miss the same short line. For the
      English-only held-out films, B runs on **every** speech window, and every run B alone calls foreign
      (1 − p(en) ≥ its bar) for R or more is a dispute clip, whatever the measure says. The planner first reads each
