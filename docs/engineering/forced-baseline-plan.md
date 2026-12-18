@@ -51,12 +51,17 @@ edition: not checked".
 - **Host:** dockermacmini, an Intel Mac mini running Ubuntu (Quick Sync in the compose file), 15 GiB RAM, root disk
   98 G with about 5.8 G free (`operations.md`). CPU core count: the spike records `nproc`.
 - **The app container** is capped at `mem_limit: 2g` with `-Xmx512m` (`deploy/docker-compose.yml`), shared with ffmpeg
-  transcodes. faster-whisper's published large-v3 is float16, about 3.1 GB on disk (int8 is applied at load), turbo
-  about 1.6 GB; either needs roughly 2–3 GB resident: it **cannot** run in that container. K0 assumed it could
+  transcodes. faster-whisper's published large-v3 is float16, about 3.1 GB on disk (turbo about 1.6 GB); converting
+  to int8 at load briefly needs more memory still. The kit therefore converts each model **once** to int8 CTranslate2
+  in a throwaway container (`ct2-transformers-converter --quantization int8`, from the pinned Hugging Face revision)
+  and records the result's SHA-256 in this plan; about 1.6 GB (large-v3) or 0.8 GB (turbo) on disk, roughly 2 GB
+  resident. Audio is decoded in 10-minute chunks, never a whole film at once. Even so it **cannot** run in that
+  container. K0 assumed it could
   (`docker exec cinefilm`); this plan does not.
 - **Disk:** the spike fetches the two Whisper models **one at a time** (the first deleted before the second), so it
-  needs the larger (3.1 GB) plus the checker image (1.5–2.5 GB if PyTorch is needed): about 5.6 GB. K1 refuses to
-  start unless free space is at least that need plus 5 G for the host (about 11 G). If pruning can't free that, the
+  needs the larger int8 model (1.6 GB, plus 3.1 GB while converting, deleted after) plus the checker image (1.5–2.5
+  GB if PyTorch is needed): about 7 GB at the peak of conversion, 4 GB after. K1 refuses to start unless free space
+  is at least that peak plus 5 G for the host (about 12 G). If pruning can't free that, the
   models directory goes on another disk the owner names (open question 2).
 - **Cost history:** the `tiny` whole-film map costs about 12 CPU-minutes per film-hour, 25 minutes per film at worst
   (`soundtrack-timing-plan.md`). A large model over the whole film would be tens of times that: the large models run
@@ -107,7 +112,7 @@ the same way on the same clip; the design set measures how often they do.
 
 ### Per film, in order
 
-1. **Map (cheap, whole film).** Decode the chosen audio stream (`choose_stream`) to 16 kHz mono, VAD, then A on every
+1. **Map (cheap, whole film).** Decode the chosen audio stream (`choose_stream`) to 16 kHz mono in 10-minute chunks, VAD, then A on every
    speech window. Output: foreign, English and doubtful windows. Sung passages are left to B (below).
 2. **Confirm (expensive).** B on every window in A's wide net, merged into clips of at most 10 s; each window keeps
    both models' results, and runs are merged offline. Output: **foreign runs** (both agree) and **doubtful runs**,
@@ -137,14 +142,14 @@ the same way on the same clip; the design set measures how often they do.
      download).
    - **Good** when the best candidate's coverage is at least C, its foreign share at least F, and no uncovered foreign
      run is longer than U seconds.
-   - **Not needed** when foreign runs total under N seconds, doubtful runs total under D seconds, **and** every
-     candidate is refused or none exists. An unplaced candidate blocks Not needed ("sign language, or out of time?").
+   - **Not needed** when there is **no** agreed foreign run of R seconds or more (default 2 s: a single short line
+     counts), doubtful runs total under D seconds, **and** every candidate is refused or none exists. An unplaced candidate blocks Not needed ("sign language, or out of time?").
    - Otherwise **Couldn't confirm**, with the reason and times: including a best candidate whose lines are mostly
      doubtful ("lines on unclear or accented speech").
 
-E, M, S, C, F, U, N, D, the A and B bars and the run-merging rules are **set on the design set and then frozen**
+E, M, S, C, F, U, R, D, the A and B bars and the run-merging rules are **set on the design set and then frozen**
 (Proof). The defaults the design run starts from: B bar 0.8 (K0's), A bar 0.8, E 0.4 (K0's), M 0.4, S 0.5, C 0.8, F 0.5,
-U 10 s, N 20 s, D 60 s. D is the bar most likely to fill the owner list (music, effects and shouting leave doubtful
+U 10 s, R 2 s, D 60 s. D is the bar most likely to fill the owner list (music, effects and shouting leave doubtful
 windows in English films); the ten English-only design films set it, and the design run reports each film's doubtful
 seconds.
 
@@ -180,9 +185,12 @@ Measured by the spike, reported per film, and gated (G-cost below):
 - The budget (owner): **two hours of niced CPU per film** on the import path, peak resident memory under the checker's
   cap. If large-v3 misses it and turbo passes, turbo is used; if neither does, the plan stops and asks the owner.
 - Backfill: about 1,100 films. The projection assumes B runs on **every** film (A's wide net will catch music and
-  shouting in most English films); the spike measures B's passes per film-hour on Shrek, an English-only film, for
-  that. Weeks of overnight runs are accepted; if the projection passes three months of nights, the owner is asked
-  before the design run.
+  shouting in most English films). At the two-hour budget that is up to about 2,200 CPU-hours: roughly three months
+  of one niced process running round the clock, paused for viewings. The owner accepted weeks; the bench below
+  gives the real figure, and past three months the owner is asked before the kit is built.
+- **Cheaper fallbacks, in order, if the bench misses:** turbo instead of large-v3; B only on cue clips plus windows
+  A calls not-English at p ≥ 0.5 (giving up the wide net, so A's recall gate becomes binding); a second process if
+  the host has the cores. Never a smaller Whisper than turbo without the owner's word.
 
 ## Proof (before any build)
 
@@ -202,6 +210,12 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
 
 **Order, each step's failure stated:**
 
+0. **Bench, before K1a is built** (one owner command, `docker run` of a stock Python image with pinned
+   faster-whisper and the int8 models, on 20 clips of 1–4 s from one English film): CPU seconds per pass for large-v3
+   and turbo at `nice -n 19` with the planned core cap, peak RSS, and `nproc`. **Gate:** a choice of model and
+   fallback (above) whose projected per-film mean, at 300 passes for a typical film, fits two hours, and whose
+   backfill fits three months; else the owner decides before any code is written.
+
 1. **K-checks** (kit faults only; fixable only in decoding, seeking, stream choice, offsets, I/O):
    - Shrek's ten English stretches (2–4 s, speech-map p_en ≥ 0.9): at least 9 English by **both** A and B.
    - Marigold's Hindi file (sidecar 199, 13 eligible lines): at least 80% foreign by **both**.
@@ -217,12 +231,12 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      Apocalypse 216, Angels & Demons 42, Rush 140, The Good Lie 177. Expected Good.
    - Ten English-only films with no candidate (TMDB spoken languages English only), seed 1: expected Not needed.
    - All other stored candidates of these films are scored too, so ranking is designed on real competitors.
-   - The 17 burned-in films of `burned-in-subtitles-plan.md`: their doubling is reported apart, never gated (open
-     question 5); their need is gated in H2b.
+   - Not here: the 17 burned-in films of `burned-in-subtitles-plan.md` are not run until the bars are frozen (they
+     are H2b's test films); their doubling is reported apart, never gated (open question 5).
    Tuning ends by writing the frozen bars and rules into this plan in a commit **before** the held-out set is drawn.
 4. **Held-out set** (drawn after the freeze, by seed 2, from films outside the design set and the burned-in 17; about
-   40 films): 15 with stored OpenSubtitles forced downloads, 10 with an owner's file, 15 English-only with no
-   candidate.
+   45 films): 15 with stored OpenSubtitles forced downloads, 10 with an owner's file, 15 English-only with no
+   candidate, and 5 with **brief** foreign speech (a stored right file of under 10 lines, chosen by reading).
    - **Foreign speech, no file:** every held-out film labelled Good is also run with its candidates **withheld**
      (offline, from the same JSON; B on every speech window if A's recall failed), and so are the 17 burned-in films
      (labelled by the owner by eye; their need is known). Each must come out Couldn't confirm ("foreign speech, no
@@ -244,7 +258,9 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    - **H2b, need found without a file:** no film in the withheld runs is Not needed. Zero allowed.
    - **H3, right files found:** at least 80% of films labelled Good with a right file are Good with **that** file (or
      another right one); the rest must be Couldn't confirm, never a wrong verdict.
-   - **H4, owner list short:** Couldn't confirm is at most 20% of the held-out films.
+   - **H4, owner list short:** the **projected library list** is at most 50 films. Each stratum's Couldn't confirm
+     share is weighted by that stratum's real share of the library (films with an OpenSubtitles download, with an
+     owner's file, with neither), plus the burned-in films with no file, projected apart at the 17-of-46 rate.
    - **G-cost:** mean niced CPU per film within two hours; peak RSS under the checker's cap; the backfill projection
      reported.
    A failure means iterating: the failed held-out set joins the design set, the measure may change, and a **new**
@@ -277,9 +293,8 @@ owner's ear clips are chosen from the labels file, not from scores. Every bar is
 - **B6, conditional on open question 3:** forced picture tracks (PGS) on new rips: OCR to text and score as a
   candidate. Not planned until the owner answers.
 
-**Owner list size, before `report`.** The design and held-out runs give the share of films that end Couldn't
-confirm; times about 1,100 films, that is the expected list. Over 50 films, the planner stops and rethinks with the
-owner before the library run.
+**Owner list size, before `report`.** H4's projection is the expected list, stated to the owner before the library
+run; over 50 films the round has failed H4 and does not reach `report`.
 
 **Then:** `report` on the server over the whole library (overnight, weeks if need be); the planner reads every
 Couldn't confirm and every verdict that changes what plays today (Peter Pan, Robin Hood and Cinderella expected to stop
@@ -292,9 +307,9 @@ the owner list is empty. New imports may start.
 1. **Memory for large-v3.** (a) A separate checker container with its own 4 g cap, the app's 2 g unchanged
    (**recommended**: a model run can never starve playback's JVM or ffmpeg, and it can be stopped alone); or (b) raise
    the app container to 5 g and run inside it.
-2. **Disk.** About 5.8 G free; the spike needs about 5.6 G (one Whisper model at a time plus the checker image), and
-   5 G must stay free for the host. **Recommended:** before K1 runs, `docker image prune -a` and `docker builder prune` (never
-   `docker volume prune`), and report `df -h /`. K1 needs about 11 G free; if pruning can't reach it, name another
+2. **Disk.** About 5.8 G free; the kit peaks at about 7 G while converting a model (4 G after), and 5 G must stay
+   free for the host. **Recommended:** before K1 runs, `docker image prune -a` and `docker builder prune` (never
+   `docker volume prune`), and report `df -h /`. K1 needs about 12 G free; if pruning can't reach it, name another
    disk for the models directory.
 3. **How do you rip now?** If MakeMKV keeps the disc's subtitle tracks, a forced-flagged track is the cinema's own
    lines: the best candidate and proof of need. **Recommended:** keep all English subtitle tracks, forced included;
@@ -312,7 +327,7 @@ the owner list is empty. New imports may start.
 ## What the owner does, in order
 
 1. Answer the five questions. Free the disk and report `df -h /`.
-2. Run the K1 kit's commands when asked: K-checks and spike (about an hour), the design set (a night or two), the
+2. Run the bench (one command, under an hour), then the K1 kit's commands when asked: K-checks and spike (about an hour), the design set (a night or two), the
    held-out set (a few nights). Each is one command in `tmux`.
 3. Listen to at most ten held-out clips, given as film and time.
    A failed held-out round means another held-out run and up to ten more clips.
