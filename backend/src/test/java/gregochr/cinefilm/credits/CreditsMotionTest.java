@@ -592,6 +592,28 @@ class CreditsMotionTest {
     }
 
     @Test
+    void atATwoPixelToleranceAShiftOneOrTwoPixelsFromTheMedianIsSteadyAndThreeIsNot() {
+        CreditsRules tolerance = with("CRAWL_STEADY_TOLERANCE_PX", "2");
+
+        CreditsMotion.Explained one = CreditsMotion.explain(SyntheticFrames.unsteadyCrawl(60, 5, 6), WHOLE, PEAK,
+            tolerance);
+        CreditsMotion.Explained two = CreditsMotion.explain(SyntheticFrames.unsteadyCrawl(60, 5, 7), WHOLE, PEAK,
+            tolerance);
+        CreditsMotion.Explained three = CreditsMotion.explain(SyntheticFrames.unsteadyCrawl(60, 5, 8), WHOLE, PEAK,
+            tolerance);
+
+        assertThat(one.crawl().medianShift()).isEqualTo(5);
+        assertThat(one.crawl().steadyPairs()).isEqualTo(59);
+        assertThat(one.motion()).isEqualTo(new CreditsMotion.Motion(Kind.CRAWL, 0));
+        assertThat(two.crawl().medianShift()).isEqualTo(5);
+        assertThat(two.crawl().steadyPairs()).isEqualTo(59);
+        assertThat(two.motion()).isEqualTo(new CreditsMotion.Motion(Kind.CRAWL, 0));
+        assertThat(three.crawl().medianShift()).isEqualTo(5);
+        assertThat(three.crawl().steadyPairs()).isEqualTo(30);
+        assertThat(three.motion()).isEqualTo(new CreditsMotion.Motion(Kind.NONE, -1));
+    }
+
+    @Test
     void aCrawlWhoseLinesMatchTheLineTwelveRowsDownIsTakenForAFiveTimesFasterOneUnlessAliasGuarded() {
         List<GreyFrame> frames = aliasingCrawl();
 
