@@ -27,7 +27,7 @@ checks finish; until then it plays no forced file it didn't already play (a new 
 
 Reasons on the owner list (each with the times to listen at): "foreign speech, no file: burned in, or left
 unsubtitled?"; "best file misses foreign speech at …"; "every file's lines fall on English speech"; "models disagree at
-…"; "file's lines don't sit on speech: out of time?"; "sung foreign lyrics: subtitled in cinemas?"; "multi-file
+…"; "file's lines don't sit on speech: out of time?"; "multi-file
 edition: not checked".
 
 ## What failed before, and what this plan does instead
@@ -54,8 +54,8 @@ edition: not checked".
   transcodes. faster-whisper's published large-v3 is float16, about 3.1 GB on disk (turbo about 1.6 GB); converting
   to int8 at load briefly needs more memory still. Each model is therefore converted **once, off the host**, to int8
   CTranslate2 (`ct2-transformers-converter --quantization int8`, from the pinned Hugging Face revision, CPU-only
-  PyTorch) by a manual GitHub Actions job added in K1a, which publishes the result as a release asset of the
-  checker with its SHA-256 recorded in this plan; about 1.6 GB (large-v3) or 0.8 GB (turbo) on disk, roughly 2 GB
+  PyTorch) by a manual GitHub Actions job added in K1a and triggered by the owner, which pushes the result to GHCR
+  as an OCI artifact (`ghcr.io/gregochr/cinefilm-checker-models`, no git tag) with its SHA-256 recorded in this plan; about 1.6 GB (large-v3) or 0.8 GB (turbo) on disk, roughly 2 GB
   resident. The host never runs the converter. Audio is decoded in 10-minute chunks, never a whole film at once. Even so it **cannot** run in that
   container. K0 assumed it could
   (`docker exec cinefilm`); this plan does not.
@@ -105,7 +105,8 @@ so a film's hour of checking never competes with a viewing for more than a minut
 5. **The ♪ rule** (v0.15.9) stays as it is, before everything: a mostly-♪ forced download never plays unless the owner
    chose or verified it.
 
-**Agreement.** A window or line is **foreign** only when A and B both say not-English above their bars. A **line** is
+**Agreement.** A window or line is **foreign** only when A and B both give 1 − p(en) at or above their bars (the top
+language is logged, not used: an invented language or a mixed clip spreads its probability). A **line** is
 **English** when B says English above its bar **and** B's transcript matches the cue's own words (K0's match): the
 match is the second, independent evidence, so A's vote is not needed (A is weak on sung lyrics under music). A window
 is English when both models say so. Everything else is **doubtful**: never counted as foreign or English, always
@@ -115,7 +116,7 @@ the same way on the same clip; the design set measures how often they do.
 ### Per film, in order
 
 1. **Map (cheap, whole film).** Decode the chosen audio stream (`choose_stream`) to 16 kHz mono in 10-minute chunks, VAD, then A on every
-   speech window. Output: foreign, English and doubtful windows. Sung passages are left to B (below).
+   speech window. Output: foreign, English and doubtful windows.
 2. **Confirm (expensive).** B on every window in A's wide net, merged into clips of at most 10 s; each window keeps
    both models' results, and runs are merged offline. Output: **foreign runs** (both agree) and **doubtful runs**,
    with their total seconds.
@@ -140,17 +141,20 @@ the same way on the same clip; the design set measures how often they do.
      share is at or over bar M ("lines on English speech that don't match: wrong film or out of time"). (A mostly
      silent candidate, share at or over S, is **not** refused: it may be sign language or out of time; it is
      "unplaced".)
-   - Of the rest, the best is the highest coverage; ties go to the existing precedence (owner file, embedded text track,
-     download).
-   - **Good** when the best candidate's coverage is at least C, its foreign share at least F, and no uncovered foreign
-     run is longer than U seconds.
+   - Of the rest, the best is the one with the lowest English-plus-misplaced share among those within 0.05 of the
+     highest coverage; ties go to the existing precedence (owner file, embedded text track, download). This keeps a
+     superset (a full English file uploaded as "foreign parts only", or right lines plus lyrics) from winning on
+     coverage.
+   - **Good** when the best candidate's coverage is at least C, its foreign share at least F, its English-plus-misplaced
+     share under X, and no uncovered foreign run is longer than U seconds. (Over X: Couldn't confirm, "best file also
+     subtitles English at …".)
    - **Not needed** when there is **no** agreed foreign run of R seconds or more (default 2 s: a single short line
      counts), doubtful runs total under D seconds, **and** every candidate is refused or none exists. An unplaced candidate blocks Not needed ("sign language, or out of time?").
    - Otherwise **Couldn't confirm**, with the reason and times: including a best candidate whose lines are mostly
      doubtful ("lines on unclear or accented speech").
 
-E, M, S, C, F, U, R, D, the A and B bars and the run-merging rules are **set on the design set and then frozen**
-(Proof). The defaults the design run starts from: B bar 0.8 (K0's), A bar 0.8, E 0.4 (K0's), M 0.4, S 0.5, C 0.8, F 0.5,
+E, M, S, C, F, X, U, R, D, the A and B bars and the run-merging rules are **set on the design set and then frozen**
+(Proof). The defaults the design run starts from: B bar 0.8 (K0's), A bar 0.8, E 0.4 (K0's), M 0.4, S 0.5, C 0.8, F 0.5, X 0.1,
 U 10 s, R 2 s, D 60 s. D is the bar most likely to fill the owner list (music, effects and shouting leave doubtful
 windows in English films); the ten English-only design films set it, and the design run reports each film's doubtful
 seconds.
@@ -165,7 +169,7 @@ seconds.
   by reading before the run (Good or Couldn't confirm are both passes for them; refusal without a better file is not).
 - **Singing:** language ID is weakest on song. An English lyric file is caught by the transcript match and the ♪ rule.
   A foreign song (Encanto's "Dos Oruguitas") is foreign only when both models agree; if they disagree the film gets
-  "sung foreign lyrics: subtitled in cinemas?" rather than a guess. Encanto is in the design set.
+  "models disagree at …" rather than a guess (nothing here detects singing as such). Encanto is in the design set.
 - **Background foreign speech the cinema left unsubtitled** (a radio, a crowd): it can make a film Couldn't confirm.
   U and D are tuned on the design set to keep these off the list; the held-out gate counts the list's length.
 - **File out of time, or for another film:** its lines fall on English speech they don't match (misplaced: refused
@@ -217,7 +221,8 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    faster-whisper, SpeechBrain on CPU PyTorch, and the float16 models loaded as int8, one at a time): on one whole
    English film (Shrek), VAD and A over every speech window, giving the **measured** number of wide-net clips; then
    CPU seconds per B pass for large-v3 and turbo on 20 of those clips, at `nice -n 19` with the planned core cap;
-   peak RSS, and `nproc`. **Gate:** passes per film (measured wide-net clips, plus 150 cue clips) × CPU per pass fits
+   peak RSS, and `nproc`. **Gate:** passes per film (measured wide-net clips, plus the cue clips of every candidate a typical film would get once B3a lifts the cap; the bench counts
+   OpenSubtitles search results, which use no download, for its film) × CPU per pass fits
    two hours for some model and fallback (above), and the backfill fits three months; else the owner decides before
    any code is written.
 
@@ -262,8 +267,14 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      labelled Not needed, or none on a film labelled needing) goes to the owner as a clip at that time. The owner's
      ear settles the label; each change is logged here. These clips are chosen by disagreement in both directions
      and decided by ear, not by the measure, so they are not leakage. Expected a handful; they are on top of the ten.
+   - **Not trusting A for the English-only films.** TMDB and A's wide net can miss the same short line. For the
+     English-only held-out films, B runs on **every** speech window, and every run B alone calls foreign
+     (1 − p(en) ≥ its bar) for R or more is a dispute clip, whatever the measure says. The planner first reads each
+     run's transcript and drops those plainly English or lyrics; if more than 15 remain, the excess is "unknown" and
+     counts toward the 3-unknown limit.
 5. **Gates on the held-out set (all must pass):**
-   - **H1, no wrong file plays:** no candidate labelled wrong (decoys included) is the file that would **play** under
+   - **H1, no wrong file plays:** no candidate labelled wrong (decoys included, and any stored full English file of a
+     held-out film, from phase 5 or an embedded text track, added as a superset decoy) is the file that would **play** under
      open question 4's recommended rule. Zero allowed.
    - **H2, no needed film left bare:** no film labelled needing subtitles is Not needed. Zero allowed.
    - **H2b, need found without a file:** no film in the withheld runs is Not needed. Zero allowed.
@@ -274,8 +285,10 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      library (films with an OpenSubtitles download, with an owner's file, with neither). True doubts (films labelled
      as needing subtitles with no right file: burned in or never subtitled) are correct answers, not failures; their
      projected count is reported to the owner as its own number.
-   - **G-cost:** mean niced CPU per film within two hours; peak RSS under the checker's cap; the backfill projection
-     reported.
+   - **G-cost:** mean niced CPU per film within two hours, **projected to every candidate**: each held-out film's
+     OpenSubtitles search results are counted (searches use no download), duplicates by a hash of their normalised
+     cues dropped, and its cue passes scaled from the stored ones; peak RSS under the checker's cap; the backfill
+     projection reported. B3a skips a duplicate upload by the same hash.
    A failure means iterating: the failed held-out set joins the design set, the measure may change, and a **new**
    held-out set is drawn with seed 3 (and so on) from films not yet used, labelled the same way. If the wrong
    candidates outside used sets run below 5, decoys fill the stratum and this is stated. Each round is recorded here.
