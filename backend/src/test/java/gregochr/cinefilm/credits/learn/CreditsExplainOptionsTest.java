@@ -3,6 +3,7 @@ package gregochr.cinefilm.credits.learn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import gregochr.cinefilm.credits.CreditsRules;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,6 +30,25 @@ class CreditsExplainOptionsTest {
             "--out", "o"});
 
         assertThat(options.media()).isEqualTo(Path.of("/media"));
+    }
+
+    @Test
+    void setValuesAreAppliedToTheDefaults() {
+        CreditsExplainOptions options = CreditsExplainOptions.parse(new String[] {"--set", "MIN_TEXT_MS=40000",
+            "--export", "e", "--only", "1", "--out", "o", "--set", "CARD_MIN_CHANGES=3"});
+
+        assertThat(options.rules()).isEqualTo(CreditsRules.DEFAULTS.with("MIN_TEXT_MS", "40000")
+            .with("CARD_MIN_CHANGES", "3"));
+        assertThat(options.only()).containsExactly(1L);
+    }
+
+    @Test
+    void aDuplicateOrUnknownOrBadSetIsRefused() {
+        assertRefused("--set MIN_RUN_MS given twice", "--export", "e", "--only", "1", "--out", "o", "--set",
+            "MIN_RUN_MS=1", "--set", "MIN_RUN_MS=2");
+        assertRefused("Unknown tuning value NOPE", "--export", "e", "--only", "1", "--out", "o", "--set", "NOPE=1");
+        assertRefused("needs a number, not 'x'", "--export", "e", "--only", "1", "--out", "o", "--set",
+            "CRAWL_MATCH_MAX_ERROR=x");
     }
 
     private static void assertRefused(String message, String... args) {

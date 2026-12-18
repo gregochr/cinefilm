@@ -37,26 +37,27 @@ public final class CreditsAnalysis {
      * @param job the frame source (an open reader job, or a bank)
      * @param durationMs the file's length on its timeline
      * @param cueStartsMs the cue starts of the English track, or null when unknown
+     * @param rules the thresholds
      * @return everything the steps saw
      * @throws CreditsFrameReader.ReadException when a frame cannot be read
      */
-    public static Seen run(CreditsFrames job, long durationMs, List<Long> cueStartsMs) {
+    public static Seen run(CreditsFrames job, long durationMs, List<Long> cueStartsMs, CreditsRules rules) {
         ActiveArea area = ActiveArea.of(job.activeAreaFrames());
         List<TimedFrame> coarse = job.coarseFrames();
-        int peak = PeakLuma.of(coarse.stream().map(TimedFrame::frame).toList(), area);
+        int peak = PeakLuma.of(coarse.stream().map(TimedFrame::frame).toList(), area, rules);
         List<FrameFeatures.Explained> features = coarse.stream()
-            .map(c -> FrameFeatures.explain(c.frame(), area, peak)).toList();
+            .map(c -> FrameFeatures.explain(c.frame(), area, peak, rules)).toList();
         List<CoarseSample> samples = new ArrayList<>(coarse.size());
         for (int i = 0; i < coarse.size(); i++) {
-            samples.add(new CoarseSample(coarse.get(i).offsetMs(), features.get(i).frameClass()));
+            samples.add(new CoarseSample(coarse.get(i).offsetMs(), features.get(i).frameClass(rules)));
         }
-        CreditsFinder.CandidateSeen candidate = CreditsFinder.explainCandidate(samples, durationMs);
+        CreditsFinder.CandidateSeen candidate = CreditsFinder.explainCandidate(samples, durationMs, rules);
         if (candidate.outcome() instanceof CoarseOutcome.Rejected rejected) {
             return new Seen(area, peak, samples, features, candidate, null, rejected.result());
         }
         CoarseOutcome.Candidate found = (CoarseOutcome.Candidate) candidate.outcome();
         CreditsFinder.RefineSeen refine = CreditsFinder.explainRefine(found, job.denseFrames(found.startMs()), area,
-            peak, cueStartsMs);
+            peak, cueStartsMs, rules);
         return new Seen(area, peak, samples, features, candidate, refine, refine.result());
     }
 }

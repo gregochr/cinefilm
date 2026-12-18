@@ -749,6 +749,10 @@ Without `--cues` the dialogue check is off and the summary says so.
 - **`--only`** (optional) is the media file ids to replay, comma separated, in the order given, none twice; each needs
   a truth row and a bank. Without it, every banked film with a truth row is replayed, in id order. **`--explain`** (optional) also
   writes the explain tool's JSON per film, `<media_file_id>.json`.
+- **`--set NAME=VALUE`** (optional, repeatable, each name once) runs the analysis with one tuning value changed from the
+  product's (`CRAWL_MATCH_MAX_ERROR=0.3`, `MIN_RUN_MS=90000`: the constant names of `CreditsRules`). An unknown name or a
+  bad number exits 1 with the usage line. The run writes `tuning.txt` (every value in force, one `NAME=VALUE` per line)
+  beside `replay.csv` and its summary prints the values that differ from the product's, or `tuning: defaults`.
 - **Each film** gets one outcome: `ON_TIME` (found, from 20 s before the truth to 30 s after it), `LATE` (found more than
   30 s after), `IN_STORY` (found more than 20 s before the truth, or found on a film with no credits), `MISSED` (not
   found, on a film that has credits), `NONE_OK` (not found, no credits), `NOT_BANKED` (the analysis asked for dense
@@ -838,6 +842,9 @@ docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint 
 
 - **`--only`** (required) is the media file ids to explain, comma separated; every id must be in the export.
   `--media` defaults to `/media`.
+- **`--set NAME=VALUE`** (optional, repeatable, each name once) explains the file under one tuning value changed from
+  the product's, as in "Credits replay" (the names are the constants of `CreditsRules`). It needs a released image
+  that holds it; an unknown name or a bad number exits 1 with the usage line.
 - **It writes** one directory of its own, `/out/explain-<UTC time>/`, never reusing one, with `<media_file_id>.json`
   per file: the verdict, offset and reasons; the active area and peak; every coarse sample (offset, class, dark
   and bright share, text-like and the sub-measures it was decided from); the finder's candidate (the last

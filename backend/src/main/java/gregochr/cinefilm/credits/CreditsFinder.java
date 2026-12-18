@@ -33,10 +33,12 @@ public final class CreditsFinder {
      *
      * @param samples the coarse samples, one every 5 seconds
      * @param windowEndMs the end of the window (normally the end of the file)
+     * @param rules the thresholds
      * @return the candidate, or the {@code NOT_FOUND} result saying why not
      */
-    public static CoarseOutcome findCandidate(List<CoarseSample> samples, long windowEndMs) {
-        return explainCandidate(samples, windowEndMs).outcome();
+    public static CoarseOutcome findCandidate(List<CoarseSample> samples, long windowEndMs,
+                                              CreditsRules rules) {
+        return explainCandidate(samples, windowEndMs, rules).outcome();
     }
 
     /**
@@ -59,9 +61,11 @@ public final class CreditsFinder {
      *
      * @param samples the coarse samples, one every 5 seconds
      * @param windowEndMs the end of the window (normally the end of the file)
+     * @param rules the thresholds
      * @return what the step saw and concluded
      */
-    public static CandidateSeen explainCandidate(List<CoarseSample> samples, long windowEndMs) {
+    public static CandidateSeen explainCandidate(List<CoarseSample> samples, long windowEndMs,
+                                                CreditsRules rules) {
         List<CoarseSample> sorted = samples.stream().sorted(Comparator.comparingLong(CoarseSample::offsetMs)).toList();
         int count = sorted.size();
         int last = -1;
@@ -75,7 +79,7 @@ public final class CreditsFinder {
                 rejected("The ending has no black screen and no text on a dark screen"));
         }
         long trailingPicture = windowEndMs - (sorted.get(last).offsetMs() + CreditsTuning.SAMPLE_MS);
-        if (trailingPicture > CreditsTuning.MAX_PICTURE_GAP_MS) {
+        if (trailingPicture > rules.maxPictureGapMs()) {
             return new CandidateSeen(count, last, -1, -1, 0, 0,
                 rejected("The last " + duration(trailingPicture) + " of the film is picture, not credits"));
         }
@@ -85,7 +89,7 @@ public final class CreditsFinder {
                 continue;
             }
             long gap = sorted.get(first).offsetMs() - (sorted.get(i).offsetMs() + CreditsTuning.SAMPLE_MS);
-            if (gap > CreditsTuning.MAX_PICTURE_GAP_MS) {
+            if (gap > rules.maxPictureGapMs()) {
                 break;
             }
             first = i;
@@ -94,7 +98,7 @@ public final class CreditsFinder {
         first = skipLeadingCards(sorted, first, last);
 
         long spanMs = sorted.get(last).offsetMs() + CreditsTuning.SAMPLE_MS - sorted.get(first).offsetMs();
-        if (spanMs < CreditsTuning.MIN_RUN_MS) {
+        if (spanMs < rules.minRunMs()) {
             return new CandidateSeen(count, last, runFirst, first, spanMs, 0,
                 rejected("Black or text on a dark screen lasts only " + duration(spanMs)
                     + ", and credits last at least a minute"));
@@ -105,7 +109,7 @@ public final class CreditsFinder {
                 textMs += CreditsTuning.SAMPLE_MS;
             }
         }
-        if (textMs < CreditsTuning.MIN_TEXT_MS) {
+        if (textMs < rules.minTextMs()) {
             return new CandidateSeen(count, last, runFirst, first, spanMs, textMs,
                 rejected("The ending is mostly black, with only " + duration(textMs)
                     + " of text on a dark screen"));
@@ -126,11 +130,12 @@ public final class CreditsFinder {
      * @param area the picture rectangle
      * @param peak the window's peak luma
      * @param cueStartsMs the cue start offsets (ms in the file) of the English subtitle track, or null when unknown
+     * @param rules the thresholds
      * @return the verdict with its offset (to the half second) and reasons
      */
     public static CreditsResult refine(CoarseOutcome.Candidate candidate, List<DenseFrame> dense, ActiveArea area,
-                                       int peak, List<Long> cueStartsMs) {
-        return explainRefine(candidate, dense, area, peak, cueStartsMs).result();
+                                       int peak, List<Long> cueStartsMs, CreditsRules rules) {
+        return explainRefine(candidate, dense, area, peak, cueStartsMs, rules).result();
     }
 
     /**
@@ -172,18 +177,20 @@ public final class CreditsFinder {
      * @param area the picture rectangle
      * @param peak the window's peak luma
      * @param cueStartsMs the cue start offsets of the English subtitle track, or null when unknown
+     * @param rules the thresholds
      * @return what the step saw and concluded
      */
     public static RefineSeen explainRefine(CoarseOutcome.Candidate candidate, List<DenseFrame> dense,
-                                           ActiveArea area, int peak, List<Long> cueStartsMs) {
+                                           ActiveArea area, int peak, List<Long> cueStartsMs,
+                                           CreditsRules rules) {
         List<DenseFrame> frames = dense.stream().sorted(Comparator.comparingLong(DenseFrame::offsetMs)).toList();
         List<Long> offsets = frames.stream().map(DenseFrame::offsetMs).toList();
         List<FrameFeatures.Explained> features = new ArrayList<>(frames.size());
         List<FrameClass> classes = new ArrayList<>(frames.size());
         for (DenseFrame frame : frames) {
-            FrameFeatures.Explained explained = FrameFeatures.explain(frame.frame(), area, peak);
+            FrameFeatures.Explained explained = FrameFeatures.explain(frame.frame(), area, peak, rules);
             features.add(explained);
-            classes.add(explained.frameClass());
+            classes.add(explained.frameClass(rules));
         }
         int from = firstIndex(frames, classes, candidate.startMs() - CreditsTuning.SAMPLE_MS);
         int textAt = -1;
@@ -208,7 +215,7 @@ public final class CreditsFinder {
                 && frames.get(i).offsetMs() < windowMs + CreditsTuning.MOTION_WINDOW_MS; i++) {
                 window.add(frames.get(i).frame());
             }
-            CreditsMotion.Explained explained = CreditsMotion.explain(window, area, peak);
+            CreditsMotion.Explained explained = CreditsMotion.explain(window, area, peak, rules);
             windows.add(new MotionWindow(windowStart, windowMs, window.size(), explained));
             CreditsMotion.Motion seen = explained.motion();
             if (seen.kind() != CreditsMotion.Kind.NONE) {

@@ -60,6 +60,18 @@ class CreditsReplayMainTest {
     }
 
     @Test
+    void anUnknownSetExitsOneWithTheMessageAndTheUsage() {
+        int code = run("--bank", bank.toString(), "--truth", truth.toString(), "--out", out.toString(), "--set",
+            "NOPE=1");
+
+        assertThat(code).isEqualTo(1);
+        assertThat(errBytes.toString(StandardCharsets.UTF_8))
+            .isEqualTo("replay: IllegalArgumentException: Unknown tuning value NOPE\n"
+                + CreditsReplayOptions.USAGE + "\n");
+        assertThat(out).doesNotExist();
+    }
+
+    @Test
     void anUnreadableTruthFileOrBankDirectoryExitsOne() {
         assertThat(run("--bank", bank.toString(), "--truth", temp.resolve("none.csv").toString(), "--out",
             out.toString())).isEqualTo(1);

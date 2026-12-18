@@ -113,10 +113,11 @@ public final class CreditsMotion {
      * @param frames consecutive frames, oldest first, all the same size
      * @param area the picture rectangle to measure in
      * @param peak the window's peak luma
+     * @param rules the thresholds
      * @return the kind of movement, or {@link Kind#NONE}
      */
-    public static Kind detect(List<GreyFrame> frames, ActiveArea area, int peak) {
-        return analyse(frames, area, peak).kind();
+    public static Kind detect(List<GreyFrame> frames, ActiveArea area, int peak, CreditsRules rules) {
+        return analyse(frames, area, peak, rules).kind();
     }
 
     /**
@@ -126,10 +127,11 @@ public final class CreditsMotion {
      * @param frames consecutive frames, oldest first, all the same size
      * @param area the picture rectangle to measure in
      * @param peak the window's peak luma
+     * @param rules the thresholds
      * @return the kind of movement and the index where it begins
      */
-    public static Motion analyse(List<GreyFrame> frames, ActiveArea area, int peak) {
-        return explain(frames, area, peak).motion();
+    public static Motion analyse(List<GreyFrame> frames, ActiveArea area, int peak, CreditsRules rules) {
+        return explain(frames, area, peak, rules).motion();
     }
 
     /**
@@ -138,40 +140,41 @@ public final class CreditsMotion {
      * @param frames consecutive frames, oldest first, all the same size
      * @param area the picture rectangle to measure in
      * @param peak the window's peak luma
+     * @param rules the thresholds
      * @return the measures and the motion
      */
-    public static Explained explain(List<GreyFrame> frames, ActiveArea area, int peak) {
-        if (frames.size() < CreditsTuning.MOTION_MIN_FRAMES) {
+    public static Explained explain(List<GreyFrame> frames, ActiveArea area, int peak, CreditsRules rules) {
+        if (frames.size() < rules.motionMinFrames()) {
             return new Explained(frames.size(), List.of(), 0, 0, false, null, null, NO_MOTION);
         }
         List<FrameClass> classes = new ArrayList<>(frames.size());
         for (GreyFrame frame : frames) {
-            classes.add(FrameFeatures.measure(frame, area, peak).frameClass());
+            classes.add(FrameFeatures.measure(frame, area, peak, rules).frameClass(rules));
         }
         long text = classes.stream().filter(c -> c == FrameClass.TEXT_ON_DARK).count();
         long nonPicture = classes.stream().filter(c -> c != FrameClass.PICTURE).count();
-        boolean mostlyText = nonPicture >= classes.size() * CreditsTuning.MOTION_MIN_NON_PICTURE_SHARE
-            && text >= classes.size() * CreditsTuning.MOTION_MIN_TEXT_SHARE;
+        boolean mostlyText = nonPicture >= classes.size() * rules.motionMinNonPictureShare()
+            && text >= classes.size() * rules.motionMinTextShare();
         if (!mostlyText) {
             return new Explained(frames.size(), classes, text, nonPicture, false, null, null, NO_MOTION);
         }
         List<int[]> profiles = new ArrayList<>(frames.size());
         for (GreyFrame frame : frames) {
-            profiles.add(rowProfile(frame, area, peak));
+            profiles.add(rowProfile(frame, area, peak, rules));
         }
-        Crawl crawl = crawl(profiles, classes, area.height());
+        Crawl crawl = crawl(profiles, classes, area.height(), rules);
         if (crawl.startIndex() >= 0) {
             return new Explained(frames.size(), classes, text, nonPicture, true, crawl, null,
                 new Motion(Kind.CRAWL, crawl.startIndex()));
         }
-        Cards cards = cards(frames, classes, area, peak);
+        Cards cards = cards(frames, classes, area, peak, rules);
         Motion motion = cards.startIndex() >= 0 ? new Motion(Kind.CARDS, cards.startIndex()) : NO_MOTION;
         return new Explained(frames.size(), classes, text, nonPicture, true, crawl, cards, motion);
     }
 
     /** Bright pixels per row inside the area (against the window's peak), smoothed over three rows. */
-    private static int[] rowProfile(GreyFrame frame, ActiveArea area, int peak) {
-        double brightLimit = CreditsTuning.BRIGHT_FRACTION * peak;
+    private static int[] rowProfile(GreyFrame frame, ActiveArea area, int peak, CreditsRules rules) {
+        double brightLimit = rules.brightFraction() * peak;
         int[] profile = new int[area.height()];
         for (int row = 0; row < area.height(); row++) {
             int count = 0;
@@ -196,8 +199,9 @@ public final class CreditsMotion {
     }
 
     /** The crawl test: the steady shift of the text pairs, and the first frame of the first pair that moves. */
-    private static Crawl crawl(List<int[]> profiles, List<FrameClass> classes, int height) {
-        int maxShift = Math.max(1, (int) (height * CreditsTuning.CRAWL_MAX_SHIFT_SHARE));
+    private static Crawl crawl(List<int[]> profiles, List<FrameClass> classes, int height,
+                              CreditsRules rules) {
+        int maxShift = Math.max(1, (int) (height * rules.crawlMaxShiftShare()));
         List<CrawlPair> pairs = new ArrayList<>();
         List<Integer> shifts = new ArrayList<>();
         List<Integer> pairStarts = new ArrayList<>();
@@ -207,7 +211,7 @@ public final class CreditsMotion {
             if (sum(before) + sum(after) == 0) {
                 continue;
             }
-            CrawlPair pair = matchingShift(i - 1, before, after, maxShift,
+            CrawlPair pair = matchingShift(i - 1, before, after, maxShift, rules,
                 classes.get(i - 1) == FrameClass.TEXT_ON_DARK && classes.get(i) == FrameClass.TEXT_ON_DARK);
             pairs.add(pair);
             if (pair.shift() > 0 && pair.bothText()) {
@@ -216,14 +220,14 @@ public final class CreditsMotion {
             }
         }
         int informative = pairs.size();
-        if (shifts.isEmpty() || shifts.size() < informative * CreditsTuning.CRAWL_MIN_MOVING_SHARE) {
+        if (shifts.isEmpty() || shifts.size() < informative * rules.crawlMinMovingShare()) {
             return new Crawl(informative, pairs, shifts.size(), 0, 0, -1);
         }
         List<Integer> sorted = new ArrayList<>(shifts);
         Collections.sort(sorted);
         int median = sorted.get(sorted.size() / 2);
         long steady = shifts.stream().filter(s -> Math.abs(s - median) <= 1).count();
-        if (steady < shifts.size() * CreditsTuning.CRAWL_STEADY_SHARE) {
+        if (steady < shifts.size() * rules.crawlSteadyShare()) {
             return new Crawl(informative, pairs, shifts.size(), median, steady, -1);
         }
         int first = 0;
@@ -234,7 +238,8 @@ public final class CreditsMotion {
     }
 
     /** The upward shift in pixels that turns {@code before} into {@code after} (0 when none does), and the errors. */
-    private static CrawlPair matchingShift(int index, int[] before, int[] after, int maxShift, boolean bothText) {
+    private static CrawlPair matchingShift(int index, int[] before, int[] after, int maxShift,
+                                           CreditsRules rules, boolean bothText) {
         double still = relativeError(before, after, 0);
         int best = 0;
         double bestError = Double.MAX_VALUE;
@@ -245,8 +250,8 @@ public final class CreditsMotion {
                 best = shift;
             }
         }
-        boolean matches = bestError <= CreditsTuning.CRAWL_MATCH_MAX_ERROR
-            && bestError < CreditsTuning.CRAWL_BETTER_THAN_STILL * still;
+        boolean matches = bestError <= rules.crawlMatchMaxError()
+            && bestError < rules.crawlBetterThanStill() * still;
         return new CrawlPair(index, bothText, matches ? best : 0, best, bestError, still);
     }
 
@@ -269,13 +274,14 @@ public final class CreditsMotion {
      * change only when one of its pairs changed more than half of the larger frame's bright pixels (above the same
      * limit): a window switching or a figure stepping changes a fraction of the text.
      */
-    private static Cards cards(List<GreyFrame> frames, List<FrameClass> classes, ActiveArea area, int peak) {
-        double limit = CreditsTuning.CARD_CHANGE_DIFF_FRACTION * peak;
+    private static Cards cards(List<GreyFrame> frames, List<FrameClass> classes, ActiveArea area, int peak,
+                               CreditsRules rules) {
+        double limit = rules.cardChangeDiffFraction() * peak;
         double pixels = (double) area.width() * area.height();
         int still = 0;
         for (int i = 1; i < frames.size(); i++) {
             if (changedPixels(frames.get(i - 1), frames.get(i), area, limit) / pixels
-                <= CreditsTuning.CARD_STILL_MAX_SHARE) {
+                <= rules.cardStillMaxShare()) {
                 still++;
             }
         }
@@ -296,7 +302,7 @@ public final class CreditsMotion {
             } else if (frameClass == FrameClass.TEXT_ON_DARK) {
                 if (previousText >= 0) {
                     long changedCount = changedPixels(frames.get(previousText), frames.get(i), area, limit);
-                    boolean changed = changedCount / pixels >= CreditsTuning.CARD_CHANGE_MIN_SHARE;
+                    boolean changed = changedCount / pixels >= rules.cardChangeMinShare();
                     long brightMax = Math.max(brightOf(bright, frames, previousText, area, limit),
                         brightOf(bright, frames, i, area, limit));
                     boolean counted = false;
@@ -306,7 +312,7 @@ public final class CreditsMotion {
                         }
                         // A run of consecutive changes is one event, however small some of its pairs are; it counts
                         // as a card change when any pair in it replaces more than half of the text.
-                        if (!runCounted && changedCount > CreditsTuning.CARD_CHANGE_TEXT_SHARE * brightMax) {
+                        if (!runCounted && changedCount > rules.cardChangeTextShare() * brightMax) {
                             changes++;
                             runCounted = true;
                             counted = true;
@@ -323,8 +329,8 @@ public final class CreditsMotion {
                 previousText = i;
             }
         }
-        boolean cards = changes >= CreditsTuning.CARD_MIN_CHANGES
-            && still >= (frames.size() - 1) * CreditsTuning.CARD_MIN_STILL_SHARE;
+        boolean cards = changes >= rules.cardMinChanges()
+            && still >= (frames.size() - 1) * rules.cardMinStillShare();
         return new Cards(still, changes, firstChange, pairs, cards ? firstChange : -1);
     }
 

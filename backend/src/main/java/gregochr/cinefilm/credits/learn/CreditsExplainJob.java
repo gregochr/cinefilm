@@ -4,6 +4,7 @@ import gregochr.cinefilm.credits.CreditsAnalysis;
 import gregochr.cinefilm.credits.CreditsFinder;
 import gregochr.cinefilm.credits.CreditsFrameReader;
 import gregochr.cinefilm.credits.CreditsResult;
+import gregochr.cinefilm.credits.CreditsRules;
 import gregochr.cinefilm.credits.FrameFeatures;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -68,8 +69,9 @@ final class CreditsExplainJob {
             long started = clock.millis();
             String verdict = "ERROR";
             try {
-                CreditsAnalysis.Seen seen = analyse(export.get(id), options.media());
-                Files.write(runDir.resolve(id + ".json"), MAPPER.writeValueAsBytes(document(id, seen)));
+                CreditsAnalysis.Seen seen = analyse(export.get(id), options.media(), options.rules());
+                Files.write(runDir.resolve(id + ".json"),
+                    MAPPER.writeValueAsBytes(document(id, seen, options.rules())));
                 verdict = seen.result().verdict().name();
                 explained++;
             } catch (IOException | RuntimeException e) {
@@ -85,14 +87,14 @@ final class CreditsExplainJob {
     }
 
     /** The detector's steps on one file, as the server runs them. */
-    private CreditsAnalysis.Seen analyse(FilmExport.Line line, Path media) throws IOException {
+    private CreditsAnalysis.Seen analyse(FilmExport.Line line, Path media, CreditsRules rules) throws IOException {
         Path file = FilmExport.resolve(media, line);
         try (CreditsFrameReader.Job job = reader.open(file, line.durationMs(), () -> { })) {
-            return CreditsAnalysis.run(job, line.durationMs(), null);
+            return CreditsAnalysis.run(job, line.durationMs(), null, rules);
         }
     }
 
-    static Map<String, Object> document(long id, CreditsAnalysis.Seen seen) {
+    static Map<String, Object> document(long id, CreditsAnalysis.Seen seen, CreditsRules rules) {
         Map<String, Object> doc = new LinkedHashMap<>();
         CreditsResult result = seen.result();
         doc.put("media_file_id", id);
@@ -103,18 +105,18 @@ final class CreditsExplainJob {
         doc.put("peak", seen.peak());
         List<Map<String, Object>> samples = new ArrayList<>();
         for (int i = 0; i < seen.samples().size(); i++) {
-            samples.add(frame(seen.samples().get(i).offsetMs(), seen.sampleFeatures().get(i)));
+            samples.add(frame(seen.samples().get(i).offsetMs(), seen.sampleFeatures().get(i), rules));
         }
         doc.put("samples", samples);
         doc.put("candidate", candidate(seen.candidate()));
-        doc.put("refine", seen.refine() == null ? null : refine(seen.refine()));
+        doc.put("refine", seen.refine() == null ? null : refine(seen.refine(), rules));
         return doc;
     }
 
-    private static Map<String, Object> frame(long offsetMs, FrameFeatures.Explained explained) {
+    private static Map<String, Object> frame(long offsetMs, FrameFeatures.Explained explained, CreditsRules rules) {
         Map<String, Object> frame = new LinkedHashMap<>();
         frame.put("offset_ms", offsetMs);
-        frame.put("class", explained.frameClass());
+        frame.put("class", explained.frameClass(rules));
         frame.put("dark_share", explained.features().darkShare());
         frame.put("bright_share", explained.features().brightShare());
         frame.put("text_like", explained.features().textLike());
@@ -134,11 +136,11 @@ final class CreditsExplainJob {
         return map;
     }
 
-    private static Map<String, Object> refine(CreditsFinder.RefineSeen seen) {
+    private static Map<String, Object> refine(CreditsFinder.RefineSeen seen, CreditsRules rules) {
         Map<String, Object> map = new LinkedHashMap<>();
         List<Map<String, Object>> frames = new ArrayList<>();
         for (int i = 0; i < seen.offsetsMs().size(); i++) {
-            frames.add(frame(seen.offsetsMs().get(i), seen.features().get(i)));
+            frames.add(frame(seen.offsetsMs().get(i), seen.features().get(i), rules));
         }
         map.put("frames", frames);
         map.put("from", seen.from());

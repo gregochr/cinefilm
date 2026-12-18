@@ -75,6 +75,17 @@ class CreditsExplainMainTest {
     }
 
     @Test
+    void anUnknownSetExitsOneWithTheMessageAndTheUsage() {
+        int code = run("--export", export.toString(), "--only", "7", "--out", out.toString(), "--set", "NOPE=1");
+
+        assertThat(code).isEqualTo(1);
+        assertThat(err()).isEqualTo("explain: IllegalArgumentException: Unknown tuning value NOPE\n"
+            + CreditsExplainOptions.USAGE + "\n");
+        assertThat(out()).isEmpty();
+        assertThat(out).doesNotExist();
+    }
+
+    @Test
     void anUnreadableExportExitsOne() {
         int code = run("--export", temp.resolve("none.jsonl").toString(), "--only", "7", "--out", out.toString());
 

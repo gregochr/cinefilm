@@ -1,5 +1,6 @@
 package gregochr.cinefilm.credits;
 
+import static gregochr.cinefilm.credits.CreditsRules.DEFAULTS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.offset;
 
@@ -12,17 +13,17 @@ class FrameFeaturesTest {
     private static final ActiveArea WHOLE = new ActiveArea(0, 0, 160, 90);
 
     private static FrameClass classify(GreyFrame frame, ActiveArea area, int peak) {
-        return FrameFeatures.measure(frame, area, peak).frameClass();
+        return FrameFeatures.measure(frame, area, peak, DEFAULTS).frameClass(DEFAULTS);
     }
 
     @Test
     void aBlackFrameIsBlack() {
-        FrameFeatures features = FrameFeatures.measure(SyntheticFrames.black(), WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(SyntheticFrames.black(), WHOLE, 235, DEFAULTS);
 
         assertThat(features.darkShare()).isEqualTo(1.0);
         assertThat(features.brightShare()).isEqualTo(0.0);
         assertThat(features.textLike()).isFalse();
-        assertThat(features.frameClass()).isEqualTo(FrameClass.BLACK);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.BLACK);
     }
 
     @Test
@@ -35,21 +36,21 @@ class FrameFeaturesTest {
         // Four lines of 12 blocks, each block 3 wide and 4 tall: 576 bright pixels.
         GreyFrame frame = SyntheticFrames.lines(0, 235, 12, 10, 30, 50, 70);
 
-        FrameFeatures features = FrameFeatures.measure(frame, WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS);
 
         assertThat(features.brightShare()).isEqualTo(576 / SyntheticFrames.PIXELS, offset(1e-12));
         assertThat(features.darkShare()).isEqualTo(1 - 576 / SyntheticFrames.PIXELS, offset(1e-12));
         assertThat(features.textLike()).isTrue();
-        assertThat(features.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     @Test
     void aSparseOneLineCardIsTextOnDarkNotBlack() {
-        FrameFeatures features = FrameFeatures.measure(SyntheticFrames.oneLineCard(), WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(SyntheticFrames.oneLineCard(), WHOLE, 235, DEFAULTS);
 
         assertThat(features.brightShare()).isEqualTo(96 / SyntheticFrames.PIXELS, offset(1e-12));
         assertThat(features.darkShare()).isGreaterThan(0.98);
-        assertThat(features.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     @Test
@@ -57,18 +58,18 @@ class FrameFeaturesTest {
         GreyFrame specks = new Canvas(160, 90, 0).rect(30, 20, 1, 1, 255).rect(100, 60, 2, 1, 255)
             .rect(70, 40, 1, 1, 200).frame();
 
-        FrameFeatures features = FrameFeatures.measure(specks, WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(specks, WHOLE, 235, DEFAULTS);
 
         assertThat(features.textLike()).isFalse();
-        assertThat(features.frameClass()).isEqualTo(FrameClass.BLACK);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.BLACK);
     }
 
     @Test
     void aMidTonePictureIsPicture() {
-        FrameFeatures features = FrameFeatures.measure(SyntheticFrames.picture(), WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(SyntheticFrames.picture(), WHOLE, 235, DEFAULTS);
 
         assertThat(features.darkShare()).isEqualTo(0.0);
-        assertThat(features.frameClass()).isEqualTo(FrameClass.PICTURE);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.PICTURE);
     }
 
     @Test
@@ -89,7 +90,7 @@ class FrameFeaturesTest {
     @Test
     void dimHdrTextIsTextOnDarkAgainstItsOwnPeak() {
         List<GreyFrame> window = List.of(SyntheticFrames.lines(8, 145, 12, 10, 30, 50, 70));
-        int peak = PeakLuma.of(window, WHOLE);
+        int peak = PeakLuma.of(window, WHOLE, DEFAULTS);
 
         assertThat(peak).isEqualTo(145);
         assertThat(classify(window.getFirst(), WHOLE, peak)).isEqualTo(FrameClass.TEXT_ON_DARK);
@@ -101,7 +102,7 @@ class FrameFeaturesTest {
         // above half the peak (117), so the clamp leaves it alone.
         GreyFrame frame = SyntheticFrames.lines(8, 145, 12, 10, 30, 50, 70);
 
-        FrameFeatures features = FrameFeatures.measure(frame, WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS);
 
         assertThat(features.brightShare()).isEqualTo(576 / SyntheticFrames.PIXELS, offset(1e-12));
         assertThat(classify(frame, WHOLE, 235)).isEqualTo(FrameClass.TEXT_ON_DARK);
@@ -112,7 +113,7 @@ class FrameFeaturesTest {
         // 70 is under 65% of the lowest text limit (peak / 2 = 117), which is 76.
         GreyFrame frame = SyntheticFrames.lines(8, 70, 12, 10, 30, 50, 70);
 
-        assertThat(FrameFeatures.measure(frame, WHOLE, 235).brightShare()).isEqualTo(0.0);
+        assertThat(FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS).brightShare()).isEqualTo(0.0);
         assertThat(classify(frame, WHOLE, 235)).isEqualTo(FrameClass.PICTURE);
     }
 
@@ -120,12 +121,15 @@ class FrameFeaturesTest {
     void theTextLimitNeverDropsBelowHalfThePeak() {
         // Peak 235: the lowest limit is 117 and its bright limit 76.05, so 77 is bright and 76 is not. Without the
         // clamp the frame's own limit (76 or 77) would make both bright.
-        assertThat(FrameFeatures.measure(SyntheticFrames.lines(0, 77, 12, 10, 30, 50, 70), WHOLE, 235).brightShare())
+        assertThat(FrameFeatures.measure(SyntheticFrames.lines(0, 77, 12, 10, 30, 50, 70), WHOLE, 235, DEFAULTS)
+            .brightShare())
             .isEqualTo(576 / SyntheticFrames.PIXELS, offset(1e-12));
-        assertThat(FrameFeatures.measure(SyntheticFrames.lines(0, 76, 12, 10, 30, 50, 70), WHOLE, 235).brightShare())
+        assertThat(FrameFeatures.measure(SyntheticFrames.lines(0, 76, 12, 10, 30, 50, 70), WHOLE, 235, DEFAULTS)
+            .brightShare())
             .isEqualTo(0.0);
         // An odd peak halves by integer division: 235 / 2 is 117, not 117.5.
-        assertThat(FrameFeatures.measure(SyntheticFrames.lines(0, 117, 12, 10, 30, 50, 70), WHOLE, 235).frameClass())
+        assertThat(FrameFeatures.measure(SyntheticFrames.lines(0, 117, 12, 10, 30, 50, 70), WHOLE, 235, DEFAULTS)
+            .frameClass(DEFAULTS))
             .isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
@@ -136,7 +140,7 @@ class FrameFeaturesTest {
         GreyFrame frame = new Canvas(160, 90, 0).line(10, 12, 235).line(30, 12, 235).line(50, 12, 140)
             .line(70, 12, 140).frame();
 
-        assertThat(FrameFeatures.measure(frame, WHOLE, 200).brightShare())
+        assertThat(FrameFeatures.measure(frame, WHOLE, 200, DEFAULTS).brightShare())
             .isEqualTo(576 / SyntheticFrames.PIXELS, offset(1e-12));
     }
 
@@ -144,7 +148,7 @@ class FrameFeaturesTest {
     void aTextLimitAtExactlyThePeakIsTheSameAsTheWindowsPeak() {
         GreyFrame frame = SyntheticFrames.lines(0, 235, 12, 10, 30, 50, 70);
 
-        assertThat(FrameFeatures.measure(frame, WHOLE, 235).brightShare())
+        assertThat(FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS).brightShare())
             .isEqualTo(576 / SyntheticFrames.PIXELS, offset(1e-12));
     }
 
@@ -158,8 +162,8 @@ class FrameFeaturesTest {
         }
         GreyFrame frame = canvas.frame();
 
-        assertThat(FrameFeatures.measure(frame, WHOLE, 235).darkShare()).isLessThan(0.70);
-        assertThat(FrameFeatures.measure(frame, WHOLE, 235).brightShare()).isEqualTo(0.0);
+        assertThat(FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS).darkShare()).isLessThan(0.70);
+        assertThat(FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS).brightShare()).isEqualTo(0.0);
     }
 
     @Test
@@ -171,11 +175,11 @@ class FrameFeaturesTest {
             canvas.line(top, 12, 235);
         }
 
-        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235, DEFAULTS);
 
         assertThat(features.textLike()).isTrue();
         assertThat(features.brightShare()).isEqualTo(876 / SyntheticFrames.PIXELS, offset(1e-12));
-        assertThat(features.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     @Test
@@ -189,8 +193,8 @@ class FrameFeaturesTest {
             under.line(top, 12, 235, 40, 3, 0);
         }
 
-        assertThat(FrameFeatures.measure(exactly.frame(), WHOLE, 235).textLike()).isTrue();
-        assertThat(FrameFeatures.measure(under.frame(), WHOLE, 235).textLike()).isFalse();
+        assertThat(FrameFeatures.measure(exactly.frame(), WHOLE, 235, DEFAULTS).textLike()).isTrue();
+        assertThat(FrameFeatures.measure(under.frame(), WHOLE, 235, DEFAULTS).textLike()).isFalse();
     }
 
     @Test
@@ -201,11 +205,11 @@ class FrameFeaturesTest {
             canvas.line(top, 15, 235, 40, 3, 100);
         }
 
-        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235, DEFAULTS);
 
         assertThat(features.darkShare()).isEqualTo(0.75, offset(1e-12));
         assertThat(features.textLike()).isTrue();
-        assertThat(features.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     @Test
@@ -213,11 +217,11 @@ class FrameFeaturesTest {
         // Two lines of subtitles at rows 70 to 73 and 78 to 81 of a dark (luma 10) scene.
         GreyFrame frame = new Canvas(160, 90, 10).line(70, 14, 235).line(78, 12, 235).frame();
 
-        FrameFeatures features = FrameFeatures.measure(frame, WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS);
 
         assertThat(features.brightShare()).isGreaterThan(0.0);
         assertThat(features.textLike()).isFalse();
-        assertThat(features.frameClass()).isNotEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(features.frameClass(DEFAULTS)).isNotEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     /** Four lines of 12 blocks in the bottom band (rows 63 and below) and one in the rest, of {@code blocks}. */
@@ -229,13 +233,13 @@ class FrameFeaturesTest {
     @Test
     void textThatIsExactlyEightyPercentInTheBottomBandIsNotTextLike() {
         // 576 of 720 text pixels are in the band.
-        assertThat(FrameFeatures.measure(subtitlesWithOneLineAbove(12), WHOLE, 235).textLike()).isFalse();
+        assertThat(FrameFeatures.measure(subtitlesWithOneLineAbove(12), WHOLE, 235, DEFAULTS).textLike()).isFalse();
     }
 
     @Test
     void textThatIsJustUnderEightyPercentInTheBottomBandIsTextLike() {
         // 576 of 732 text pixels (78.7%).
-        assertThat(FrameFeatures.measure(subtitlesWithOneLineAbove(13), WHOLE, 235).textLike()).isTrue();
+        assertThat(FrameFeatures.measure(subtitlesWithOneLineAbove(13), WHOLE, 235, DEFAULTS).textLike()).isTrue();
     }
 
     @Test
@@ -246,8 +250,8 @@ class FrameFeaturesTest {
         GreyFrame inside = new Canvas(160, 90, 0).line(61, 12, 235).line(66, 12, 235).line(71, 12, 235).frame();
         GreyFrame outside = new Canvas(160, 90, 0).line(56, 12, 235).line(66, 12, 235).line(71, 12, 235).frame();
 
-        assertThat(FrameFeatures.measure(inside, area, 235).textLike()).isFalse();
-        assertThat(FrameFeatures.measure(outside, area, 235).textLike()).isTrue();
+        assertThat(FrameFeatures.measure(inside, area, 235, DEFAULTS).textLike()).isFalse();
+        assertThat(FrameFeatures.measure(outside, area, 235, DEFAULTS).textLike()).isTrue();
     }
 
     @Test
@@ -258,11 +262,11 @@ class FrameFeaturesTest {
             canvas.line(top, 15, 145, 40, 3, 60);
         }
 
-        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235, DEFAULTS);
 
         assertThat(features.darkShare()).isEqualTo(0.75, offset(1e-12));
         assertThat(features.brightShare()).isEqualTo(1440 / SyntheticFrames.PIXELS, offset(1e-12));
-        assertThat(features.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     @Test
@@ -272,7 +276,7 @@ class FrameFeaturesTest {
         GreyFrame frame = new Canvas(160, 90, 0).line(10, 12, 145, 40, 3, 85).line(30, 12, 145, 40, 3, 85)
             .line(50, 12, 145, 40, 3, 85).line(70, 12, 145, 40, 3, 85).frame();
 
-        assertThat(FrameFeatures.measure(frame, WHOLE, 235).brightShare()).isGreaterThan(0.0);
+        assertThat(FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS).brightShare()).isGreaterThan(0.0);
         assertThat(classify(frame, WHOLE, 235)).isEqualTo(FrameClass.PICTURE);
     }
 
@@ -298,7 +302,7 @@ class FrameFeaturesTest {
             }
         }
 
-        assertThat(FrameFeatures.measure(canvas.frame(), area, 235).textLike()).isFalse();
+        assertThat(FrameFeatures.measure(canvas.frame(), area, 235, DEFAULTS).textLike()).isFalse();
     }
 
     @Test
@@ -322,7 +326,8 @@ class FrameFeaturesTest {
         GreyFrame night = SyntheticFrames.letterboxedNightWithAWiderStreet(20);
 
         assertThat(area).isEqualTo(new ActiveArea(0, 11, 160, 68));
-        assertThat(FrameFeatures.measure(night, area, 230).darkShare()).isEqualTo(6772 / 10880.0, offset(1e-12));
+        assertThat(FrameFeatures.measure(night, area, 230, DEFAULTS).darkShare())
+            .isEqualTo(6772 / 10880.0, offset(1e-12));
         assertThat(classify(night, area, 230)).isEqualTo(FrameClass.PICTURE);
         // Without the active area the bars count as dark and the windows look like text: the failure being avoided.
         assertThat(classify(night, WHOLE, 230)).isEqualTo(FrameClass.TEXT_ON_DARK);
@@ -337,17 +342,18 @@ class FrameFeaturesTest {
         GreyFrame night = SyntheticFrames.letterboxedNight(20);
 
         assertThat(area).isEqualTo(new ActiveArea(0, 11, 160, 68));
-        assertThat(FrameFeatures.measure(night, area, 230).darkShare()).isEqualTo(8052 / 10880.0, offset(1e-12));
+        assertThat(FrameFeatures.measure(night, area, 230, DEFAULTS).darkShare())
+            .isEqualTo(8052 / 10880.0, offset(1e-12));
         assertThat(classify(night, area, 230)).isEqualTo(FrameClass.TEXT_ON_DARK);
         assertThat(classify(night, WHOLE, 230)).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     @Test
     void aStarfieldIsBlackAndNeverTextLike() {
-        FrameFeatures features = FrameFeatures.measure(SyntheticFrames.starfield(), WHOLE, 230);
+        FrameFeatures features = FrameFeatures.measure(SyntheticFrames.starfield(), WHOLE, 230, DEFAULTS);
 
         assertThat(features.textLike()).isFalse();
-        assertThat(features.frameClass()).isEqualTo(FrameClass.BLACK);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.BLACK);
     }
 
     @Test
@@ -359,11 +365,11 @@ class FrameFeaturesTest {
             canvas.line(top, 8, 235, 0, 3, 0);
         }
 
-        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235, DEFAULTS);
 
         assertThat(features.brightShare()).isEqualTo(480 / SyntheticFrames.PIXELS, offset(1e-12));
         assertThat(features.textLike()).isTrue();
-        assertThat(features.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     @Test
@@ -373,12 +379,12 @@ class FrameFeaturesTest {
             canvas.line(top, 6, 235, 0, 3, 0);
         }
 
-        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235);
+        FrameFeatures features = FrameFeatures.measure(canvas.frame(), WHOLE, 235, DEFAULTS);
 
         // Six blocks reach x = 28, so only one lies in the central band (from 24): 3 of 18 bright pixels a row.
         assertThat(features.brightShare()).isEqualTo(360 / SyntheticFrames.PIXELS, offset(1e-12));
         assertThat(features.textLike()).isFalse();
-        assertThat(features.frameClass()).isEqualTo(FrameClass.PICTURE);
+        assertThat(features.frameClass(DEFAULTS)).isEqualTo(FrameClass.PICTURE);
     }
 
     @Test
@@ -438,7 +444,7 @@ class FrameFeaturesTest {
         }
 
         // Five lines of two 9-pixel blocks: 360 bright pixels, dark share 0.975, so only the runs decide.
-        assertThat(FrameFeatures.measure(two.frame(), WHOLE, 235).brightShare())
+        assertThat(FrameFeatures.measure(two.frame(), WHOLE, 235, DEFAULTS).brightShare())
             .isEqualTo(360 / SyntheticFrames.PIXELS, offset(1e-12));
         assertThat(classify(two.frame(), WHOLE, 235)).isEqualTo(FrameClass.PICTURE);
         assertThat(classify(three.frame(), WHOLE, 235)).isEqualTo(FrameClass.TEXT_ON_DARK);
@@ -448,49 +454,49 @@ class FrameFeaturesTest {
     void measuresOnlyInsideTheActiveArea() {
         GreyFrame frame = new Canvas(160, 90, 0).rect(0, 0, 160, 11, 255).frame();
 
-        FrameFeatures whole = FrameFeatures.measure(frame, WHOLE, 235);
-        FrameFeatures inside = FrameFeatures.measure(frame, new ActiveArea(0, 11, 160, 79), 235);
+        FrameFeatures whole = FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS);
+        FrameFeatures inside = FrameFeatures.measure(frame, new ActiveArea(0, 11, 160, 79), 235, DEFAULTS);
 
         assertThat(whole.brightShare()).isEqualTo(11 / 90.0, offset(1e-12));
         assertThat(inside.brightShare()).isEqualTo(0.0);
-        assertThat(inside.frameClass()).isEqualTo(FrameClass.BLACK);
+        assertThat(inside.frameClass(DEFAULTS)).isEqualTo(FrameClass.BLACK);
     }
 
     @Test
     void blackStartsAtADarkShareOf098() {
-        assertThat(new FrameFeatures(0.98, 0.0, false).frameClass()).isEqualTo(FrameClass.BLACK);
-        assertThat(new FrameFeatures(0.9799, 0.0, false).frameClass()).isEqualTo(FrameClass.PICTURE);
-        assertThat(new FrameFeatures(0.9799, 0.01, true).frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
-        assertThat(new FrameFeatures(0.99, 0.01, true).frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
-        assertThat(new FrameFeatures(0.999, 0.0001, true).frameClass()).isEqualTo(FrameClass.BLACK);
-        assertThat(new FrameFeatures(0.99, 0.01, false).frameClass()).isEqualTo(FrameClass.BLACK);
+        assertThat(new FrameFeatures(0.98, 0.0, false).frameClass(DEFAULTS)).isEqualTo(FrameClass.BLACK);
+        assertThat(new FrameFeatures(0.9799, 0.0, false).frameClass(DEFAULTS)).isEqualTo(FrameClass.PICTURE);
+        assertThat(new FrameFeatures(0.9799, 0.01, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(new FrameFeatures(0.99, 0.01, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(new FrameFeatures(0.999, 0.0001, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.BLACK);
+        assertThat(new FrameFeatures(0.99, 0.01, false).frameClass(DEFAULTS)).isEqualTo(FrameClass.BLACK);
     }
 
     @Test
     void textOnDarkStartsAtADarkShareOf070() {
-        assertThat(new FrameFeatures(0.70, 0.05, true).frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
-        assertThat(new FrameFeatures(0.6999, 0.05, true).frameClass()).isEqualTo(FrameClass.PICTURE);
+        assertThat(new FrameFeatures(0.70, 0.05, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(new FrameFeatures(0.6999, 0.05, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.PICTURE);
     }
 
     @Test
     void textOnDarkNeedsABrightShareFrom0002To020() {
-        assertThat(new FrameFeatures(0.9, 0.002, true).frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
-        assertThat(new FrameFeatures(0.9, 0.0019, true).frameClass()).isEqualTo(FrameClass.PICTURE);
-        assertThat(new FrameFeatures(0.9, 0.20, true).frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
-        assertThat(new FrameFeatures(0.9, 0.2001, true).frameClass()).isEqualTo(FrameClass.PICTURE);
+        assertThat(new FrameFeatures(0.9, 0.002, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(new FrameFeatures(0.9, 0.0019, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.PICTURE);
+        assertThat(new FrameFeatures(0.9, 0.20, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(new FrameFeatures(0.9, 0.2001, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.PICTURE);
     }
 
     @Test
     void textOnDarkNeedsTextLikeBrightPixels() {
-        assertThat(new FrameFeatures(0.9, 0.05, false).frameClass()).isEqualTo(FrameClass.PICTURE);
+        assertThat(new FrameFeatures(0.9, 0.05, false).frameClass(DEFAULTS)).isEqualTo(FrameClass.PICTURE);
     }
 
     @Test
     void explainingGivesTheSameFeaturesAsMeasuring() {
         for (GreyFrame frame : List.of(SyntheticFrames.black(), SyntheticFrames.picture(), SyntheticFrames.card(0),
             SyntheticFrames.oneLineCard(), SyntheticFrames.starfield())) {
-            assertThat(FrameFeatures.explain(frame, WHOLE, 235).features())
-                .isEqualTo(FrameFeatures.measure(frame, WHOLE, 235));
+            assertThat(FrameFeatures.explain(frame, WHOLE, 235, DEFAULTS).features())
+                .isEqualTo(FrameFeatures.measure(frame, WHOLE, 235, DEFAULTS));
         }
     }
 
@@ -499,7 +505,7 @@ class FrameFeaturesTest {
         // Four lines of 12 blocks, each block 3 wide and 4 tall: 576 bright pixels, every row of a block a text row.
         GreyFrame frame = SyntheticFrames.lines(0, 235, 12, 10, 30, 50, 70);
 
-        FrameFeatures.Explained explained = FrameFeatures.explain(frame, WHOLE, 235);
+        FrameFeatures.Explained explained = FrameFeatures.explain(frame, WHOLE, 235, DEFAULTS);
 
         assertThat(explained.textLimit()).isEqualTo(235);
         assertThat(explained.brightPixels()).isEqualTo(576);
@@ -509,28 +515,43 @@ class FrameFeaturesTest {
         assertThat(explained.textRows()).isEqualTo(16);
         assertThat(explained.sharpRuns()).isEqualTo(16 * 12);
         assertThat(explained.subtitles()).isFalse();
-        assertThat(explained.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(explained.frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     @Test
     void dimTextOnADarkFrameTakesItsTextLimitFromTheFramesOwnPercentile() {
         GreyFrame frame = SyntheticFrames.lines(0, 150, 12, 10, 30, 50, 70);
 
-        FrameFeatures.Explained explained = FrameFeatures.explain(frame, WHOLE, 235);
+        FrameFeatures.Explained explained = FrameFeatures.explain(frame, WHOLE, 235, DEFAULTS);
 
         assertThat(explained.textLimit()).isEqualTo(150);
         assertThat(explained.brightPixels()).isEqualTo(576);
-        assertThat(explained.frameClass()).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(explained.frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
     }
 
     @Test
     void textInTheBottomBandShowsAsSubtitles() {
         GreyFrame frame = SyntheticFrames.lines(0, 235, 12, 76);
 
-        FrameFeatures.Explained explained = FrameFeatures.explain(frame, WHOLE, 235);
+        FrameFeatures.Explained explained = FrameFeatures.explain(frame, WHOLE, 235, DEFAULTS);
 
         assertThat(explained.subtitles()).isTrue();
         assertThat(explained.bandTextPixels()).isEqualTo(explained.textPixels());
-        assertThat(explained.frameClass()).isEqualTo(FrameClass.BLACK);
+        assertThat(explained.frameClass(DEFAULTS)).isEqualTo(FrameClass.BLACK);
+    }
+
+    @Test
+    void theGivenRulesDecideTheClassAndTheDarkShare() {
+        CreditsRules strict = DEFAULTS.with("TEXT_DARK_SHARE", "0.8");
+
+        assertThat(new FrameFeatures(0.75, 0.01, true).frameClass(DEFAULTS)).isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(new FrameFeatures(0.75, 0.01, true).frameClass(strict)).isEqualTo(FrameClass.PICTURE);
+        assertThat(FrameFeatures.explain(SyntheticFrames.card(0), WHOLE, 235, DEFAULTS).frameClass(DEFAULTS))
+            .isEqualTo(FrameClass.TEXT_ON_DARK);
+        assertThat(FrameFeatures.explain(SyntheticFrames.card(0), WHOLE, 235, DEFAULTS)
+            .frameClass(DEFAULTS.with("TEXT_DARK_SHARE", "1.01"))).isEqualTo(FrameClass.PICTURE);
+        assertThat(FrameFeatures.measure(SyntheticFrames.fill(30), WHOLE, 230, DEFAULTS).darkShare()).isEqualTo(1.0);
+        assertThat(FrameFeatures.measure(SyntheticFrames.fill(30), WHOLE, 230, DEFAULTS.with("DARK_FRACTION", "0.05"))
+            .darkShare()).isZero();
     }
 }

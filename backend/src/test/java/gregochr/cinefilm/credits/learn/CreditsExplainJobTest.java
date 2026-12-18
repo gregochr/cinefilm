@@ -11,6 +11,7 @@ import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.credits.CreditsFrameReader;
 import gregochr.cinefilm.credits.CreditsFrameReader.Job;
 import gregochr.cinefilm.credits.CreditsFrameReader.TimedFrame;
+import gregochr.cinefilm.credits.CreditsRules;
 import gregochr.cinefilm.credits.DenseFrame;
 import gregochr.cinefilm.credits.GreyFrame;
 import gregochr.cinefilm.credits.SyntheticFrames;
@@ -67,7 +68,11 @@ class CreditsExplainJobTest {
     }
 
     private CreditsExplainOptions options(Long... only) {
-        return new CreditsExplainOptions(export, out, media, List.of(only));
+        return options(CreditsRules.DEFAULTS, only);
+    }
+
+    private CreditsExplainOptions options(CreditsRules rules, Long... only) {
+        return new CreditsExplainOptions(export, out, media, List.of(only), rules);
     }
 
     private PrintStream print() {
@@ -146,6 +151,20 @@ class CreditsExplainJobTest {
         assertThat(refine.get("windows").get(0).get("explained").get("motion").get("kind").asString())
             .isEqualTo("CRAWL");
         assertThat(refine.get("start_ms").asLong()).isEqualTo(CREDITS_AT);
+    }
+
+    @Test
+    void aChangedTuningValueChangesWhatTheExplainToolSaw() throws IOException {
+        jobReads(true);
+        when(open("a.mkv"))
+            .thenReturn(job);
+        export(line(7, "a.mkv", FILM_LENGTH));
+
+        explainJob.run(options(CreditsRules.DEFAULTS.with("MIN_RUN_MS", "3600000"), 7L), print());
+
+        JsonNode doc = written("7.json");
+        assertThat(doc.get("verdict").asString()).isEqualTo("NOT_FOUND");
+        assertThat(doc.get("refine").isNull()).isTrue();
     }
 
     @Test

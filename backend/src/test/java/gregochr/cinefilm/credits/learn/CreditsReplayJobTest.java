@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.credits.CreditsApply;
+import gregochr.cinefilm.credits.CreditsRules;
 import gregochr.cinefilm.credits.CreditsVerdict;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -51,8 +52,14 @@ class CreditsReplayJobTest {
     }
 
     private String run(boolean explain, Path cues, boolean cards, Long... only) throws IOException {
+        return run(explain, cues, cards, CreditsRules.DEFAULTS, only);
+    }
+
+    private String run(boolean explain, Path cues, boolean cards, CreditsRules rules, Long... only)
+        throws IOException {
         outBytes.reset();
-        job.run(new CreditsReplayOptions(bank, temp.resolve("truth.csv"), out, List.of(only), explain, cues, cards),
+        job.run(new CreditsReplayOptions(bank, temp.resolve("truth.csv"), out, List.of(only), explain, cues, cards,
+                rules),
             new PrintStream(outBytes, true, StandardCharsets.UTF_8));
         return outBytes.toString(StandardCharsets.UTF_8);
     }
@@ -288,6 +295,26 @@ class CreditsReplayJobTest {
         assertThat(row(7).get("reason")).contains("still talking");
         assertThat(row(8)).containsEntry("verdict", "FOUND").containsEntry("outcome", "ON_TIME");
         assertThat(printed).contains("cue starts: 1 of 2 films\n");
+    }
+
+    @Test
+    void aChangedTuningValueGivesADifferentOutcomeAndIsWrittenAndSaid() throws IOException {
+        ReplayFixtures.write(bank.resolve("7.bank.gz"), true);
+        truth("7," + CREDITS_AT);
+
+        String defaults = run(false);
+        Map<String, String> found = row(7);
+        String defaultsTuning = Files.readString(out.resolve(RUN).resolve("tuning.txt"));
+        out = temp.resolve("out2");
+        String changed = run(false, null, false, CreditsRules.DEFAULTS.with("MIN_RUN_MS", "3600000"), 7L);
+
+        assertThat(found).containsEntry("verdict", "FOUND").containsEntry("outcome", "ON_TIME");
+        assertThat(row(7)).containsEntry("verdict", "NOT_FOUND").containsEntry("outcome", "MISSED");
+        assertThat(defaults).contains("tuning: defaults\n");
+        assertThat(defaultsTuning).isEqualTo(CreditsRules.DEFAULTS.describe());
+        assertThat(changed).contains("tuning: MIN_RUN_MS=3600000\n");
+        assertThat(Files.readString(out.resolve(RUN).resolve("tuning.txt")))
+            .isEqualTo(CreditsRules.DEFAULTS.with("MIN_RUN_MS", "3600000").describe());
     }
 
     @Test
