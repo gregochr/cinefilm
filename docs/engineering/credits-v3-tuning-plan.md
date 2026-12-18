@@ -47,12 +47,13 @@ the Mac in seconds. The first replay of version 2 confirms the diagnosis across 
 Each is a new tuning value whose default reproduces version 2 exactly:
 
 - `CRAWL_STEADY_TOLERANCE_PX` (default 1): the steady rule accepts shifts within this many pixels of the median
-  shift, so an alternating 16/18 crawl passes at 1 when measured against the pair's mean.
-- `CRAWL_ALIAS_GUARD` (default 0 = off): prefer the smallest shift whose error is within this share of the best.
-- `MOTION_TEXT_LIMIT` (`WINDOW_PEAK` default, or `FRAME_TEXT_LIMIT`): which brightness threshold the motion check
-  uses for each frame.
-- `CARD_FADE_PAIRS` (default 1): card changes are measured across this many frame pairs, so a fade over two or three
-  frames counts.
+  shift, so an alternating crawl whose two speeds differ by two passes at 2.
+- `CRAWL_ALIAS_GUARD` (default 0 = off): among the shifts whose error is within this share of the best error
+  (best error times one plus the guard), the smallest is chosen.
+- `MOTION_FRAME_TEXT_LIMIT` (0 default = the window's peak, 1 = the frame's own text limit): which brightness
+  threshold the motion check's row profile uses for each frame.
+- `CARD_FADE_PAIRS` (default 1): card changes compare a text frame with the one this many text frames earlier, so a
+  fade over two or three frames counts.
 - Tests: each new value at its default gives today's exact result on the existing synthetic fixtures; each new value
   turned on catches the synthetic case it exists for (alternating crawl, aliasing pattern, dim crawl, slow fade)
   and is refused on a still frame.

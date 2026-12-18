@@ -114,4 +114,34 @@ class CreditsAnalysisTest {
         assertThat(CreditsAnalysis.run(job, FILM_LENGTH, null, DEFAULTS).result().verdict())
             .isEqualTo(CreditsVerdict.FOUND);
     }
+
+    @Test
+    void aNewShapeChangesTheVerdictThroughRun() {
+        List<GreyFrame> cards = new SyntheticFrames.DenseBuilder()
+            .fadingCards(3, 12).add(SyntheticFrames.card(2), 300).frames();
+        List<DenseFrame> dense = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            dense.add(new DenseFrame(360_000 + 500L * i, SyntheticFrames.picture()));
+        }
+        for (int i = 0; i < cards.size(); i++) {
+            dense.add(new DenseFrame(CREDITS_AT + 500L * i, cards.get(i)));
+        }
+        List<TimedFrame> coarse = new ArrayList<>();
+        for (long at = 360_000; at < FILM_LENGTH; at += 5_000) {
+            coarse.add(new TimedFrame(at, at >= CREDITS_AT ? SyntheticFrames.card(0) : SyntheticFrames.picture()));
+        }
+        when(job.activeAreaFrames()).thenReturn(activeFrames());
+        when(job.coarseFrames()).thenReturn(coarse);
+        when(job.denseFrames(CREDITS_AT)).thenReturn(dense);
+
+        CreditsResult plain = CreditsAnalysis.run(job, FILM_LENGTH, null, DEFAULTS).result();
+        CreditsResult fade = CreditsAnalysis.run(job, FILM_LENGTH, null, DEFAULTS.with("CARD_FADE_PAIRS", "3"))
+            .result();
+
+        assertThat(plain.verdict()).isEqualTo(CreditsVerdict.UNSURE);
+        assertThat(plain.reasons()).containsExactly("Text on a dark screen, but it never moves");
+        assertThat(fade.verdict()).isEqualTo(CreditsVerdict.FOUND);
+        assertThat(fade.offsetMs()).isEqualTo(CREDITS_AT + 6_500);
+        assertThat(fade.reasons()).containsExactly("Cards of text on a dark screen change from 0:07:36");
+    }
 }
