@@ -144,6 +144,15 @@ assert_contains "the report is printed last" "$out" "REPORT PRINTED"
 assert_file_exists "the code is staged for the container" "$FCH/code/bench.py"
 assert_file_exists "the checker's helpers are staged" "$FCH/code/line_check.py"
 
+echo "== a stray models directory in the environment"
+fresh
+MODELS_DIR="$TMP/stray" FORCED_CHECK_MODELS_DIR="$TMP/stray2" run > /dev/null
+assert_file_exists "the server's models stay in \$FC/models" "$FCH/models/voxlingua107/classifier.ckpt"
+assert_file_missing "neither stray directory is used" "$TMP/stray"
+assert_file_missing "nor the bench-mac one" "$TMP/stray2"
+fresh
+run > /dev/null
+
 echo "== resume"
 before="$(count "$calls" "bench.py whisper")"
 out="$(run)"

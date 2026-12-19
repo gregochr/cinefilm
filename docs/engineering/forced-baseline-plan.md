@@ -49,7 +49,9 @@ edition: not checked".
 ## Constraints (checked 2026-12-18)
 
 - **Host:** dockermacmini, an Intel Mac mini running Ubuntu (Quick Sync in the compose file), 15 GiB RAM, root disk
-  98 G with 29 G free, 69% used (2026-12-19, after pruning; `operations.md`). CPU core count: the spike records `nproc`.
+  98 G with 29 G free, 69% used (2026-12-19, after pruning; `operations.md`). Its CPU is an i7-3615QM (2012, 4 cores,
+  8 threads) **without AVX2**, so the checker does not run there: it runs on workhorse ("Study"), the 2018 Mac mini
+  that holds the films (details pending the macOS bench, below).
 - **The app container** is capped at `mem_limit: 2g` with `-Xmx512m` (`deploy/docker-compose.yml`), shared with ffmpeg
   transcodes. faster-whisper's published large-v3 is float16, about 3.1 GB on disk (turbo about 1.6 GB); converting
   to int8 at load briefly needs more memory still. Each model is therefore converted **once, off the host**, to int8
@@ -230,6 +232,21 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    both read from the database by the planner with a read-only query; the bench needs no credentials) × CPU per pass fits
    two hours for some model and fallback (above), and the backfill fits three months; else the owner decides before
    any code is written.
+
+   **Bench result (server, 2026-12-19).**
+   - The server's CPU is an Intel i7-3615QM (2012, 4 cores and 8 threads) without AVX2.
+   - On Shrek, VoxLingua107 scored 1,851 of 2,276 speech windows (81%) below 0.9 English, in 679 clips. At 0.5 the
+     count barely moved. So on 2 s windows of film audio the cheap filter does not filter. This was checked: the
+     log-probabilities are exponentiated correctly. Map CPU: decode+VAD 84 s, A 1,105 s.
+   - Whisper at int8 with 2 threads, CPU seconds per pass including the clip's decode: large-v3 145, peak RSS 3.9 GB
+     (cgroup peak at the 4 GB cap); turbo 115, peak 2.4 GB.
+   - Cues: 61.8 eligible per forced file (209 files); 3.07 candidates per film (corrected for the cap; 197 films have
+     any, 73 at the cap); 1,080 films.
+   - Gate FAILED: 26.8 to 35.3 CPU h per film against 2 h, and 1,206 to 1,590 days of backfill against 90.
+   - Owner's decision (2026-12-19): the checker moves to workhorse ("Study"), the 2018 Mac mini that holds the films.
+     It has an Intel i3-8100B (4 cores, 3.6 GHz, AVX2), 32 GB of RAM and macOS 15.7, and is always on. The bench is
+     rerun there natively for Whisper (`bench-mac.sh`, `dev-and-testing.md`); the cheap whole-film filter and how need
+     is found for films with no candidate are to be redesigned after that run.
 
 1. **K-checks** (kit faults only; fixable only in decoding, seeking, stream choice, offsets, I/O):
    - Shrek's ten English stretches (2–4 s, speech-map p_en ≥ 0.9): at least 9 English by **both** A and B.
