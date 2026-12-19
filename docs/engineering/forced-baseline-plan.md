@@ -80,7 +80,7 @@ bench did.
 
 **Playback first.** Each of the checker's two workers works one clip batch at a time (at most a minute or two of wall time each). Between
 batches it waits while an `ffmpeg` runs on workhorse (the fallback transcoder), and the app's job sends no batch while
-the server is playing (`PlaybackGuard`). A film's checking never competes with a viewing for more than one batch.
+the server is playing (`PlaybackGuard`). A film's checking never competes with a viewing for more than one batch per worker (two at most).
 
 **Toolchain (owner's call: belt and braces):**
 
@@ -252,8 +252,8 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      (cgroup peak at the 4 GB cap); turbo 115, peak 2.4 GB.
    - Cues: 61.8 eligible per forced file (209 files); 3.07 candidates per film (corrected for the cap; 197 films have
      any, 73 at the cap); 1,080 films.
-   - Gate FAILED (869 passes a film, plus the map's 0.33 CPU h, as the bench computed from its unrounded per-pass
-     figures): 26.8 to 35.3 CPU h per film against 2 h, and 1,206 to 1,590 days of backfill against 90.
+   - Gate FAILED, as the bench reported it (869 passes a film plus the map's 0.33 CPU h; turbo's end implies about
+     110 s a pass against the 115 above, a gap not explained, and with 115 s it would be 28.1 h): 26.8 to 35.3 CPU h per film against 2 h, and 1,206 to 1,590 days of backfill against 90.
    - Owner's decision (2026-12-19): the checker moves to workhorse ("Study"), the 2018 Mac mini that holds the films.
      It has an Intel i3-8100B (4 cores, 3.6 GHz, AVX2), 32 GB of RAM and macOS 15.7, and is always on. The bench is
      rerun there natively for Whisper (`bench-mac.sh`, `dev-and-testing.md`).
