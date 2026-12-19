@@ -368,7 +368,7 @@ owner's ear clips are chosen from the labels file, not from scores. Every bar is
 - **B3b, the client (about 600):** the Java client for B1 over the LAN (batches, cancel, timeouts, the secret from
   `.env`) and its tests.
 - **B3c, the job (about 700):** after the speech-map job, the same queue rules
-  (`PlaybackGuard`, timeout, back-off), oldest unchecked film first, at most two clip batches at once (one per worker) with `PlaybackGuard`
+  (`PlaybackGuard`, timeout, back-off); a film imported after the job's first run (its import time later than a first-run time the job stores) goes ahead of every film imported before it (owner, 2026-12-19: the owner plans no imports before the baseline, but one that happens is not left behind the backfill); within each group, oldest import time first; the film in progress finishes first; at most two clip batches at once (one per worker) with `PlaybackGuard`
   checked between batches; waits for each candidate's alignment and retime to settle; reruns when the key changes.
   Film status Preparing until done.
 - **B4, the rule (about 800):** switch `cinefilm.subtitles.forced-check`: `off`, `report` (default: score and show, change
