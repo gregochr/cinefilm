@@ -19,6 +19,7 @@ If the counts differ the run stops. T, the text language ID, is fastText's lid.1
 """
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -35,14 +36,14 @@ CHUNK_MS = 600000
 WINDOW_S = 30
 BATCH_SIZE = 4  # packed windows per forward pass: about a minute of wall time at 2 threads, the unit of the ffmpeg wait
 THREADS = 2
-LOGPROB_BAR = -0.5  # widest guess: flag a segment under it; the planner tunes it offline from the raw values
+LOGPROB_BAR = -0.5  # widest guess, for a window's and for a segment's own value; tuned offline from the raw values
 EN_BAR = 0.8  # K0's B bar, for the K-check gates
 MODEL = {"name": "large-v3", "repo": "Systran/faster-whisper-large-v3", "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478"}
 TEXT_MODEL = {"name": "lid.176.ftz", "sha256": "8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83"}
 SERVER_PREFIX = "/media/"
 SHREK_SIDECAR, MARIGOLD_SIDECAR = 144, 199
 SETTINGS = {"chunk_ms": CHUNK_MS, "window_s": WINDOW_S, "batch_size": BATCH_SIZE, "threads": THREADS, "compute_type": "int8",
-            "logprob_bar": LOGPROB_BAR, "en_bar": EN_BAR, "vad": "faster-whisper defaults (max speech 30 s, min silence 160 ms)"}
+            "logprob_bar": LOGPROB_BAR, "segment_logprob": "mean of ln(word probability)", "en_bar": EN_BAR, "vad": "faster-whisper defaults (max speech 30 s, min silence 160 ms)"}
 
 
 class KitError(Exception):
@@ -91,6 +92,8 @@ def text_language(predict, text):
     if not any(c.isalnum() for c in t):
         return None
     labels, probs = predict(t)
+    if not labels:
+        return None
     langs = [str(x).replace("__label__", "") for x in labels]
     ps = [float(x) for x in probs]
     return {"lang": langs[0], "p": ps[0], "p_en": ps[langs.index("en")] if "en" in langs else 0.0}
@@ -101,15 +104,24 @@ def language_summary(rows):
     return rows[0][0][2:-2], float(rows[0][1]), next((float(p) for t, p in rows if t == "<|en|>"), 0.0)
 
 
+def mean_word_logprob(probs):
+    """A segment's own average log-probability: the mean of ln(p) over its words' probabilities (None without words).
+    faster-whisper's avg_logprob and no_speech_prob belong to the whole packed window, copied onto every segment."""
+    return sum(math.log(max(p, 1e-6)) for p in probs) / len(probs) if probs else None
+
+
 def flag_reasons(seg):
-    """Why a segment is flagged, at the widest setting: its window's language is not English, T calls its text not
-    English, its average log-probability is under the bar, or it has no words. [] means not flagged."""
+    """Why a segment is flagged, at the widest setting: its window's language is not English, its window's average
+    log-probability is under the bar, T calls its text not English, its own average log-probability (from its words) is
+    under the bar, or it has no words. [] means not flagged."""
     out = []
     if seg["window_lang"] != "en":
         out.append("window_language")
+    if seg["window_avg_logprob"] is not None and seg["window_avg_logprob"] < LOGPROB_BAR:
+        out.append("window_logprob")
     if seg["text_lang"] is not None and seg["text_lang"] != "en":
         out.append("text_language")
-    if seg["avg_logprob"] < LOGPROB_BAR:
+    if seg["avg_logprob"] is not None and seg["avg_logprob"] < LOGPROB_BAR:
         out.append("low_logprob")
     if not any(c.isalnum() for c in seg["text"]):
         out.append("empty")
@@ -245,11 +257,13 @@ def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda 
             w = ws[s["window"]]
             t = text_language(predict, s["text"])
             seg = dict(s, window=len(windows) + s["window"], window_lang=w["lang"], window_p=w["p"], window_p_en=w["p_en"],
+                       window_avg_logprob=w["window_avg_logprob"], window_no_speech_prob=w["window_no_speech_prob"],
                        text_lang=t and t["lang"], text_lang_p=t and t["p"], text_p_en=t and t["p_en"])
             seg["flags"] = flag_reasons(seg)
             segments.append(seg)
         windows.extend(ws)
-        log("scanned to %d s: %d windows, %d segments" % (end // 1000, len(windows), len(segments)))
+        log("scanned to %d s: %d windows, %d segments, %d ends clamped" % (
+            end // 1000, len(windows), len(segments), sum(1 for x in segments if x["clamped_end_ms"] is not None)))
     clips = [dict(safe_clip(engine, s["start_ms"], s["end_ms"]), segment=i) for i, s in enumerate(segments) if s["flags"]]
     kc = {}
     if stretches is not None:
@@ -262,7 +276,8 @@ def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda 
     return {"schema": 1, "film": {k: row.get(k) for k in ("media_file_id", "edition_id", "server_path", "size_bytes", "duration_ms", "files_in_edition")},
             "stream": engine.stream_info(), "model": MODEL, "text_model": TEXT_MODEL, "settings": SETTINGS,
             "versions": versions(["faster-whisper", "ctranslate2", "av", "numpy", "fasttext-predict", "onnxruntime"]),
-            "windows": windows, "segments": segments, "clips": clips, "kcheck": kc, "scan_errors": errors,
+            "windows": windows, "segments": segments, "clips": clips,
+            "clamped_segments": sum(1 for x in segments if x["clamped_end_ms"] is not None), "kcheck": kc, "scan_errors": errors,
             "costs": costs(meter, len(windows), n_passes, rss)}
 
 
@@ -336,13 +351,20 @@ class Engine(lc.Kit):
             raise RuntimeError("%d packed windows but %d language detections: the pipeline's windows are not the ones rebuilt"
                                % (len(spans), len(self.rec.rows)))
         spans = [(a * 1000 // SR, b * 1000 // SR) for a, b in spans]
-        windows = [dict(zip(("lang", "p", "p_en"), language_summary(r)), start_ms=start_ms + a, end_ms=start_ms + b)
-                   for r, (a, b) in zip(self.rec.rows, spans)]
+        windows = [dict(zip(("lang", "p", "p_en"), language_summary(r)), start_ms=start_ms + a, end_ms=start_ms + b,
+                        window_avg_logprob=None, window_no_speech_prob=None) for r, (a, b) in zip(self.rec.rows, spans)]
         segments = []
         for s in raw:
             a, b = round(s.start * 1000), round(s.end * 1000)
-            segments.append({"start_ms": start_ms + a, "end_ms": start_ms + b, "text": s.text.strip(), "avg_logprob": s.avg_logprob,
-                             "no_speech_prob": s.no_speech_prob, "window": window_index(spans, (a + b) // 2),
+            # By its start: a word can run past its window's packed end, and restore_speech_timestamps then maps its end
+            # into the next window's first clip, minutes later. The end is clamped to the window's span; the raw end is kept.
+            i = window_index(spans, a)
+            end = max(a, min(b, spans[i][1]))
+            # faster-whisper copies the window's avg_logprob and no_speech_prob onto every segment of it.
+            windows[i]["window_avg_logprob"], windows[i]["window_no_speech_prob"] = s.avg_logprob, s.no_speech_prob
+            segments.append({"start_ms": start_ms + a, "end_ms": start_ms + end, "clamped_end_ms": start_ms + b if end != b else None,
+                             "text": s.text.strip(), "avg_logprob": mean_word_logprob([w.probability for w in (s.words or [])]),
+                             "window": i,
                              "words": [[w.word, start_ms + round(w.start * 1000), start_ms + round(w.end * 1000), round(w.probability, 3)]
                                        for w in (s.words or [])]})
         return windows, segments

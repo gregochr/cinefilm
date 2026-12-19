@@ -229,6 +229,15 @@ out="$(go scan --film-id 1)"
 assert_contains "it waits while an ffmpeg runs" "$out" "an ffmpeg is running; waiting 30 s"
 assert_eq "and then scans" 1 "$(count "$LOG/python.calls" " scan ")"
 
+echo "== mac-lib.sh beside the script"
+fresh
+mkdir -p "$TMP/lonely"
+cp "$REPO/scripts/forcedcheck/run-mac.sh" "$TMP/lonely/"
+out="$(PATH="$BIN:$PATH" HOME="$FAKEHOME" "$BASH_BIN" "$TMP/lonely/run-mac.sh" setup --home "$HOMEDIR" 2>&1)"
+assert_contains "without mac-lib.sh it says where it must sit" "$out" "run-mac.sh: mac-lib.sh must sit beside it ($TMP/lonely)"
+assert_eq "and exits 1" 1 "$(PATH="$BIN:$PATH" HOME="$FAKEHOME" "$BASH_BIN" "$TMP/lonely/run-mac.sh" setup --home "$HOMEDIR" > /dev/null 2>&1; echo $?)"
+assert_file_missing "nothing was created" "$HOMEDIR"
+
 echo "== bash 3.2"
 for f in run-mac.sh mac-lib.sh export.sh; do
     assert_eq "$f has no bash 4 feature" 0 "$(grep -c -E 'mapfile|readarray|declare -A|\$\{[A-Za-z_]+(,,|\^\^)\}|&>>|\|&' "$REPO/scripts/forcedcheck/$f")"

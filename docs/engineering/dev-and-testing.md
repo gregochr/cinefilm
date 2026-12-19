@@ -561,7 +561,7 @@ Python and the wheels, once.
 
 The proof kit of `forced-baseline-plan.md` ("Proof", the kit), part K1a-1: the whole-film scan (large-v3, int8, 2 threads,
 faster-whisper's VAD-packed mode, a language per 30 s window, word times), the flags (window language not English, text
-language not English by fastText `lid.176.ftz`, average log-probability under a bar, empty text) and B's clip pass on each
+language not English by fastText `lid.176.ftz`, average log-probability, of its window or of its own words, under a bar, empty text) and B's clip pass on each
 flagged segment, then the K-checks' B parts: (a) Shrek's ten stretches, (b) Marigold's eligible lines foreign on their own
 clips, (c) a flagged segment over 10 of her 13 eligible cue times. The gates print PASS or FAIL with their numbers. Model A
 (VoxLingua107) comes in K1a-2. Everything is read-only. `export.sh` runs on dockermacmini (`SELECT`s through `docker exec`,

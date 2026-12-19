@@ -32,7 +32,7 @@ MAC_ROLE=checker
 LOCK_NAME=bench-mac-requirements.lock
 
 # shellcheck source=/dev/null
-. "$HERE/mac-lib.sh"
+. "$HERE/mac-lib.sh" || { echo "run-mac.sh: mac-lib.sh must sit beside it ($HERE)" >&2; exit 1; }
 
 usage() { die "usage: run-mac.sh setup | kcheck | scan --film-id N | summary  [--home <dir>] [--export <dir>] [--media-root <dir>]"; }
 

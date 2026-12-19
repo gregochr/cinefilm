@@ -1,10 +1,12 @@
 import contextlib
 import io
 import json
+import math
 import os
 import re
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,9 +14,9 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "forcedcheck"))
 import forced_check as fc  # noqa: E402
 
 
-def seg(start=0, end=1000, text="Hello there", lp=-0.2, window_lang="en", text_lang="en", flags=None):
-    return {"start_ms": start, "end_ms": end, "text": text, "avg_logprob": lp, "window_lang": window_lang, "text_lang": text_lang,
-            "flags": flags or []}
+def seg(start=0, end=1000, text="Hello there", lp=-0.2, window_lang="en", text_lang="en", flags=None, wlp=-0.1):
+    return {"start_ms": start, "end_ms": end, "text": text, "avg_logprob": lp, "window_avg_logprob": wlp, "window_lang": window_lang,
+            "text_lang": text_lang, "flags": flags or []}
 
 
 def meter():
@@ -71,6 +73,13 @@ class TextLanguage(unittest.TestCase):
     def test_english_on_top(self):
         self.assertEqual(fc.text_language(lambda t: (("__label__en",), (0.99,)), "Hello"), {"lang": "en", "p": 0.99, "p_en": 0.99})
 
+    def test_the_shape_fasttext_predict_returns_for_predict_text_k(self):
+        """fasttext-predict 0.9.2.4 (python/fasttext_module/fasttext/FastText.py): predict(text, k) is (labels, probs), two
+        tuples, labels as '__label__xx', best first; a prediction with nothing in it is ([], ())."""
+        self.assertEqual(fc.text_language(lambda t: (("__label__de", "__label__en", "__label__nl"), (0.8, 0.15, 0.03)), "Guten Tag"),
+                         {"lang": "de", "p": 0.8, "p_en": 0.15})
+        self.assertIsNone(fc.text_language(lambda t: ([], ()), "Guten Tag"))
+
     def test_text_without_words_is_not_asked(self):
         self.assertIsNone(fc.text_language(lambda t: self.fail("asked"), " ♪ ... "))
         self.assertIsNone(fc.text_language(lambda t: self.fail("asked"), ""))
@@ -89,13 +98,24 @@ class Flags(unittest.TestCase):
         self.assertEqual(fc.flag_reasons(seg(window_lang="hi")), ["window_language"])
         self.assertEqual(fc.flag_reasons(seg(text_lang="fr")), ["text_language"])
         self.assertEqual(fc.flag_reasons(seg(lp=-0.51)), ["low_logprob"])
+        self.assertEqual(fc.flag_reasons(seg(wlp=-0.51)), ["window_logprob"])
         self.assertEqual(fc.flag_reasons(seg(text=" ", text_lang=None)), ["empty"])
 
-    def test_the_logprob_bar_itself_is_not_flagged(self):
-        self.assertEqual(fc.flag_reasons(seg(lp=fc.LOGPROB_BAR)), [])
+    def test_the_logprob_bar_itself_is_not_flagged_for_either_value(self):
+        self.assertEqual(fc.flag_reasons(seg(lp=fc.LOGPROB_BAR, wlp=fc.LOGPROB_BAR)), [])
+
+    def test_a_missing_logprob_is_not_a_flag(self):
+        self.assertEqual(fc.flag_reasons(seg(lp=None, wlp=None)), [])
+
+    def test_the_segments_own_value_is_the_mean_of_the_word_log_probabilities(self):
+        self.assertAlmostEqual(fc.mean_word_logprob([0.5, 0.5]), math.log(0.5))
+        self.assertAlmostEqual(fc.mean_word_logprob([1.0, math.exp(-1.0)]), -0.5)
+        self.assertEqual(fc.mean_word_logprob([0.0]), math.log(1e-6))
+        self.assertIsNone(fc.mean_word_logprob([]))
 
     def test_reasons_add_up_in_a_fixed_order(self):
-        self.assertEqual(fc.flag_reasons(seg(window_lang="de", text_lang="de", lp=-1.0)), ["window_language", "text_language", "low_logprob"])
+        self.assertEqual(fc.flag_reasons(seg(window_lang="de", text_lang="de", lp=-1.0, wlp=-1.0)),
+                         ["window_language", "window_logprob", "text_language", "low_logprob"])
 
     def test_no_text_language_means_no_text_flag(self):
         self.assertEqual(fc.flag_reasons(seg(text="Hi", text_lang=None)), [])
@@ -249,8 +269,9 @@ class FakeEngine:
         self.chunks.append((start, end))
         if start == self.failing_chunk:
             raise RuntimeError("decode failed")
-        window = {"lang": "en" if start != 600000 else "hi", "p": 0.9, "p_en": 0.9 if start != 600000 else 0.01, "start_ms": start, "end_ms": end}
-        base = {"avg_logprob": -0.1, "no_speech_prob": 0.0, "window": 0, "words": []}
+        window = {"lang": "en" if start != 600000 else "hi", "p": 0.9, "p_en": 0.9 if start != 600000 else 0.01, "start_ms": start, "end_ms": end,
+                  "window_avg_logprob": -0.3, "window_no_speech_prob": 0.02}
+        base = {"avg_logprob": -0.1, "clamped_end_ms": None, "window": 0, "words": []}
         return [window], [dict(base, start_ms=start + 100, end_ms=start + 900, text="Hello there"),
                           dict(base, start_ms=start + 1000, end_ms=start + 2000, text="Goodbye now")]
 
@@ -277,6 +298,7 @@ class RunFilm(unittest.TestCase):
     def test_a_segment_carries_its_windows_language_and_t(self):
         s = self.go(FakeEngine())["segments"][2]
         self.assertEqual((s["window_lang"], s["window_p"], s["window_p_en"]), ("hi", 0.9, 0.01))
+        self.assertEqual((s["window_avg_logprob"], s["window_no_speech_prob"], s["avg_logprob"]), (-0.3, 0.02, -0.1))  # both kept raw
         self.assertEqual((s["text_lang"], s["text_lang_p"], s["text_p_en"]), ("en", 0.9, 0.9))
         self.assertEqual(s["flags"], ["window_language"])
 
@@ -315,7 +337,7 @@ class RunFilm(unittest.TestCase):
         self.assertEqual(r["film"], self.ROW)
         self.assertEqual(r["stream"]["index"], 1)
         self.assertEqual((r["model"]["name"], r["text_model"]["name"], r["settings"]["logprob_bar"]), ("large-v3", "lid.176.ftz", fc.LOGPROB_BAR))
-        self.assertEqual(r["kcheck"], {})
+        self.assertEqual((r["kcheck"], r["clamped_segments"]), ({}, 0))
         self.assertIn("faster-whisper", r["versions"])
         self.assertGreater(r["costs"]["peak_rss_kb"], 0)
 
@@ -342,6 +364,83 @@ class Recorder(unittest.TestCase):
 
     def test_everything_else_is_the_real_models(self):
         self.assertTrue(fc.LangRecorder(self.Inner()).is_multilingual)
+
+
+class EngineScan(unittest.TestCase):
+    """Engine.scan_chunk with the pipeline, the recorder and the decode stubbed (no faster-whisper)."""
+    S = fc.SR
+    EN = [("<|en|>", 0.9), ("<|fr|>", 0.1)]
+    FR = [("<|fr|>", 0.8), ("<|en|>", 0.15)]
+
+    @staticmethod
+    def word(w, a, b, p):
+        return types.SimpleNamespace(word=w, start=a, end=b, probability=p)
+
+    @staticmethod
+    def raw(a, b, text, words, lp=-0.4, ns=0.03):
+        return types.SimpleNamespace(start=a, end=b, text=text, avg_logprob=lp, no_speech_prob=ns, words=words)
+
+    def engine(self, clips, rows, segments, fail=None):
+        e = object.__new__(fc.Engine)
+        e.meter, e.audio = meter(), lambda a, b: "audio"
+        e.rec = types.SimpleNamespace(rows=[], active=False)
+        info = types.SimpleNamespace(transcription_options=types.SimpleNamespace(clip_timestamps=[{"start": a, "end": b} for a, b in clips]))
+
+        def transcribe(audio, **kw):
+            self.kw = kw
+            self.active_inside = e.rec.active
+            e.rec.rows.extend(rows)
+            if fail == "call":
+                raise RuntimeError("call failed")
+
+            def gen():
+                yield from segments[:1]
+                if fail == "iter":
+                    raise RuntimeError("iteration failed")
+                yield from segments[1:]
+            return gen(), info
+        e.pipe = types.SimpleNamespace(transcribe=transcribe)
+        return e
+
+    def test_windows_and_segments_in_ms_with_the_chunk_start_added(self):
+        s = self.S
+        segs = [self.raw(0.5, 3.2, " Hello  there ", [self.word("Hello", 0.5, 1.0, 0.5), self.word("there", 1.0, 3.2, 0.5)], lp=-0.4, ns=0.03),
+                self.raw(17.0, 18.0, "Gap", [], lp=-0.4, ns=0.03),  # starts in the gap after window 0: the nearer window
+                self.raw(21.0, 40.0, "Bonjour", [self.word("Bonjour", 21.0, 40.0, 1.0)], lp=-0.9, ns=0.5)]  # its end runs past window 1
+        e = self.engine([(0, 16 * s), (20 * s, 36 * s)], [self.EN, self.FR], segs)
+        windows, segments = e.scan_chunk(600000, 1200000)
+        self.assertEqual(windows, [
+            {"lang": "en", "p": 0.9, "p_en": 0.9, "start_ms": 600000, "end_ms": 616000, "window_avg_logprob": -0.4, "window_no_speech_prob": 0.03},
+            {"lang": "fr", "p": 0.8, "p_en": 0.15, "start_ms": 620000, "end_ms": 636000, "window_avg_logprob": -0.9, "window_no_speech_prob": 0.5}])
+        self.assertEqual([(x["start_ms"], x["end_ms"], x["clamped_end_ms"], x["window"], x["text"]) for x in segments], [
+            (600500, 603200, None, 0, "Hello  there"),
+            (617000, 617000, 618000, 0, "Gap"),  # past its window's end: zero length, the raw end kept
+            (621000, 636000, 640000, 1, "Bonjour")])
+        self.assertAlmostEqual(segments[0]["avg_logprob"], math.log(0.5))  # its own, from its words, not the window's
+        self.assertIsNone(segments[1]["avg_logprob"])
+        self.assertEqual(segments[2]["avg_logprob"], 0.0)
+        self.assertEqual(segments[0]["words"], [["Hello", 600500, 601000, 0.5], ["there", 601000, 603200, 0.5]])
+        self.assertEqual(self.kw["multilingual"], True)
+        self.assertEqual((self.kw["vad_filter"], self.kw["word_timestamps"], self.kw["without_timestamps"], self.kw["language"]), (True, True, False, "en"))
+        self.assertTrue(self.active_inside)
+        self.assertFalse(e.rec.active)
+
+    def test_no_speech_no_windows(self):
+        self.assertEqual(self.engine([], [], []).scan_chunk(0, 1000), ([], []))
+
+    def test_a_window_count_that_differs_from_the_detections_raises(self):
+        e = self.engine([(0, 16 * self.S), (20 * self.S, 36 * self.S)], [self.EN], [])
+        with self.assertRaisesRegex(RuntimeError, "2 packed windows but 1 language detections"):
+            e.scan_chunk(0, 1000)
+        self.assertFalse(e.rec.active)
+
+    def test_the_recorder_is_switched_off_when_the_pipeline_raises(self):
+        for fail in ("call", "iter"):
+            with self.subTest(fail=fail):
+                e = self.engine([(0, self.S)], [self.EN], [self.raw(0.0, 1.0, "a", []), self.raw(0.0, 1.0, "b", [])], fail=fail)
+                with self.assertRaises(RuntimeError):
+                    e.scan_chunk(0, 1000)
+                self.assertFalse(e.rec.active)
 
 
 def write_export(d, size=10):
