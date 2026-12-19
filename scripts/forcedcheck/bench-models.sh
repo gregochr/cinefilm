@@ -1,6 +1,6 @@
 #!/bin/bash
-# The pinned model files of the forced-check bench, sourced by bench.sh (server) and bench-mac.sh (workhorse) so the two
-# can never disagree: each file at a pinned revision, its SHA-256 checked. The sourcing script defines die() and
+# The pinned model files of the forced-check bench, sourced by bench.sh (server) and mac-lib.sh (bench-mac.sh and
+# run-mac.sh, workhorse) so they can never disagree: each file at a pinned revision, its SHA-256 checked. The sourcing script defines die() and
 # FORCED_CHECK_MODELS_DIR (only bench-mac.sh sets it; the default is $FC/models), and
 # sha256_ok FILE SUM (0 when the file has that SHA-256), and is the only place that downloads or checks anything.
 
@@ -28,6 +28,21 @@ hyperparams.yaml 88fec9791a8416a152fb10834327e18d38e5bf7a351e9b714e08cdc4af05de6
 label_encoder.txt 9f566d83c4f19168be4a0bf86c0c7dac7d3264a95105bcbf33a7c32b83ccc17f
 normalizer.ckpt c369e01dfa2e0d84c6b116f33c7b94f1fe28c061642086538e93cde3d97c26ef
 EOF
+}
+
+# fetch_text_lid: fastText's lid.176.ftz (T, the text language ID of forced_check.py: 176 languages, 938 KB, CC BY-SA 3.0),
+# pinned by URL and SHA-256 (the file has no revision to pin; the hash is the pin).
+fetch_text_lid() {
+    local dest="${FORCED_CHECK_MODELS_DIR:-$FC/models}/lid176" sum=8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83
+    mkdir -p "$dest"
+    if [[ -f "$dest/lid.176.ftz" ]] && sha256_ok "$dest/lid.176.ftz" "$sum" >/dev/null 2>&1; then return 0; fi
+    echo "fetching lid.176.ftz" >&2
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 -o "$dest/lid.176.ftz" \
+        "https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.ftz" || die "download of lid.176.ftz failed"
+    if ! sha256_ok "$dest/lid.176.ftz" "$sum" >&2; then
+        rm -f "$dest/lid.176.ftz"
+        die "SHA-256 MISMATCH for lid.176.ftz: refusing to continue"
+    fi
 }
 
 fetch_large_v3() {
