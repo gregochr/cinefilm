@@ -174,7 +174,7 @@ def parse_srt(text, offset_ms=0):
 class Kit:
     """The decode and the model: one container, one WhisperModel (imports are lazy)."""
 
-    def __init__(self, media, model_dir):
+    def __init__(self, media, model_dir, cpu_threads=1):
         import av
         import numpy as np
         from faster_whisper import WhisperModel
@@ -188,7 +188,8 @@ class Kit:
         if not infos:
             raise RuntimeError("no audio stream in %s" % media)
         self.stream = self.c.streams[choose_stream(infos)["index"]]
-        self.model = WhisperModel(model_dir, device="cpu", compute_type="int8", cpu_threads=1, num_workers=1)
+        self.model = WhisperModel(model_dir, device="cpu", compute_type="int8", cpu_threads=cpu_threads,
+                                  num_workers=1)
         tok = self.model.hf_tokenizer
         self.sot, self.eot = tok.token_to_id("<|startoftranscript|>"), tok.token_to_id("<|endoftext|>")
         self.task, self.nots = tok.token_to_id("<|transcribe|>"), tok.token_to_id("<|notimestamps|>")

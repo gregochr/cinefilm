@@ -49,7 +49,7 @@ edition: not checked".
 ## Constraints (checked 2026-12-18)
 
 - **Host:** dockermacmini, an Intel Mac mini running Ubuntu (Quick Sync in the compose file), 15 GiB RAM, root disk
-  98 G with about 5.8 G free (`operations.md`). CPU core count: the spike records `nproc`.
+  98 G with 29 G free, 69% used (2026-12-19, after pruning; `operations.md`). CPU core count: the spike records `nproc`.
 - **The app container** is capped at `mem_limit: 2g` with `-Xmx512m` (`deploy/docker-compose.yml`), shared with ffmpeg
   transcodes. faster-whisper's published large-v3 is float16, about 3.1 GB on disk (turbo about 1.6 GB); converting
   to int8 at load briefly needs more memory still. Each model is therefore converted **once, off the host**, to int8
@@ -220,8 +220,9 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
 
 **Order, each step's failure stated:**
 
-0. **Bench, before K1a is built** (one owner command, `docker run` of a stock Python image with pinned
-   faster-whisper, SpeechBrain on CPU PyTorch, and the float16 models loaded as int8, one at a time): on one whole
+0. **Bench, before K1a is built** (one owner command: the deployed app image's speech-map Python, with faster-whisper 1.2.1 already
+   there, in `docker run --rm` with a 4 GB cap, plus a hash-pinned SpeechBrain and CPU-PyTorch lock installed into
+   `~/forced-check/deps`; the float16 models are loaded as int8, one at a time): on one whole
    English film (Shrek), VAD and A over every speech window, giving the **measured** number of wide-net clips; then
    CPU seconds per B pass for large-v3 and turbo on 20 of those clips, at `nice -n 19` with the planned core cap;
    peak RSS, and `nproc`. **Gate:** passes per film (measured wide-net clips, plus **cue clips**: the
