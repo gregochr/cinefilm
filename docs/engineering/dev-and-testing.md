@@ -503,7 +503,7 @@ clip or batch), and a result file that exists is not made again: delete it to ru
 From the Mac, in the repository on the merged `main`:
 
 ```bash
-ssh <server> mkdir -p forced-check && scp scripts/forcedcheck/bench.sh scripts/forcedcheck/bench.py scripts/forcedcheck/bench-requirements.lock scripts/linecheck/line_check.py <server>:forced-check/
+ssh <server> mkdir -p forced-check && scp scripts/forcedcheck/bench.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/bench.py scripts/forcedcheck/bench-requirements.lock scripts/linecheck/line_check.py <server>:forced-check/
 ```
 
 Then on the server, in `tmux` (under an hour, plus the downloads: about 3.1 GB and 1.6 GB, and 1 GB of dependencies once):
@@ -518,6 +518,44 @@ window's raw p(en); it holds no subtitle text and no film path). It shows, per m
 backfill in days, with PASS or FAIL against two hours per film and 90 days, for the wide net (windows under p(en)
 0.9) and for the plan's first fallback (windows under 0.5). A model that fails (the 4 GB cap kills it: exit 137) is
 reported as `NO RESULT` with its exit code, which is itself the answer for that model.
+
+### The macOS bench on workhorse (owner-run)
+
+The server failed the bench's gate (`forced-baseline-plan.md`, "Bench result"), so the checker's host is workhorse, an
+Intel i3-8100B Mac mini with AVX2 running macOS 15. `bench-mac.sh` reruns step B there natively (no Docker), read-only,
+with the same pinned models, SHA-256 checks and clips as the server's run. It writes everything under
+`<home>/mac/` (a pinned python-build-standalone CPython 3.12, a venv from `bench-mac-requirements.lock` installed with
+`--require-hashes --no-deps --only-binary=:all:`, the models one at a time, pip's cache and temp directory) and
+refuses to start with under **10 G free on that volume**. workhorse's internal disk is nearly full, so give `--home` a
+big disk (or set `FORCED_CHECK_HOME`; the default is `~/forced-check`). It runs each model at 2 and then 4
+threads at `nice -n 19`, waits between clips while an `ffmpeg` runs on the Mac, and ends with a report per model and
+thread count: CPU and wall seconds per pass (with decode), peak RSS, the projection with the server's map and cue
+numbers, a cue-clips-only line, and the wall-clock backfill of the films that have candidates in one process. The
+script is for macOS's `/bin/bash` 3.2.
+
+The owner runs it over ssh, so it never prompts and needs no `tmux`. From the Mac with the checkout, copy the scripts to
+workhorse, then copy the server's results (the map and cue numbers) straight from dockermacmini to workhorse's home
+directory for the bench:
+
+```bash
+ssh <workhorse> mkdir -p "/Volumes/MediaBackup/forced-check"
+scp scripts/forcedcheck/bench-mac.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
+scp -r <dockermacmini>:forced-check/out <workhorse>:"/Volumes/MediaBackup/forced-check/server-out"
+```
+
+Then on workhorse, with Shrek's file on its own disk (it keeps running after the ssh session ends; `caffeinate -i`
+stops the Mac sleeping):
+
+```bash
+cd "/Volumes/MediaBackup/forced-check"
+nohup caffeinate -i bash ./bench-mac.sh --film <path to Shrek> --server-out ./server-out --home "/Volumes/MediaBackup/forced-check" > "/Volumes/MediaBackup/forced-check/bench-mac.log" 2>&1 &
+tail -f "/Volumes/MediaBackup/forced-check/bench-mac.log"        # Ctrl-C stops the tail, not the bench
+bash ./bench-mac.sh summary --home "/Volumes/MediaBackup/forced-check"     # the report again, when it has finished
+```
+
+**Paste back** the summary it prints (the same rows are in `<home>/mac/out/bench-mac.json`; no subtitle text, no film
+path). The server's copy needs only `map.json` and `bench.json`. Downloads: about 3.1 GB and 1.6 GB of models, 22 MB of
+Python and the wheels, once.
 
 ## Review before every push (Codex runs only on the PR)
 

@@ -3,11 +3,14 @@
     bench.py map     --media <file> --lid-dir <dir> --out <json> [--threads N]
     bench.py whisper --media <file> --map <json> --model NAME --model-dir <dir> --out <json> [--threads N]
     bench.py report  --in-dir <dir> --out-dir <dir>
+    bench.py mac-report --server-out <dir> --out-dir <dir>
 
 `map` is step A on one whole film: decode, Silero VAD, then the VoxLingua107 classifier on every 2 s window inside
 speech. `whisper` is step B for one Whisper model, timed on 20 wide-net clips. `report` joins them with the database
 export, projects the cost per film and for the library, and applies the gate. Diagnostics go to stderr; each step
-writes one JSON file. Reads only the files it is given; the only writes are the JSON outputs. No network.
+writes one JSON file. `mac-report` is the report of bench-mac.sh (workhorse, native macOS): the server's map and cue numbers
+with the Whisper results per model and thread count. The roots the paths must sit under (/media/, /work/) and the pause
+file are the container's; BENCH_MEDIA_ROOT, BENCH_WORK_ROOT and BENCH_PAUSE_FILE replace them for a native run. Reads only the files it is given; the only writes are the JSON outputs. No network.
 
 Runs in the deployed image's speech-map venv (faster-whisper, ctranslate2, av, numpy) with SpeechBrain and CPU torch
 from bench-requirements.lock on PYTHONPATH. The heavy imports are lazy so the pure helpers are testable on plain python3
@@ -166,7 +169,7 @@ class Pauser:
     """Waits while the driver's watcher has left the pause file (an ffmpeg runs in the app container). The file, the
     sleep and the clock are parameters so the logic is testable."""
 
-    def __init__(self, exists=lambda: os.path.exists(PAUSE_FILE), sleep=time.sleep, clock=time.time, poll=10):
+    def __init__(self, exists=lambda: os.path.exists(os.environ.get("BENCH_PAUSE_FILE") or PAUSE_FILE), sleep=time.sleep, clock=time.time, poll=10):
         self.exists, self.sleep, self.clock, self.poll = exists, sleep, clock, poll
         self.paused = 0.0
 
@@ -187,9 +190,14 @@ def cgroup_peak_bytes():
     return None
 
 
+def peak_rss_kb(ru_maxrss, platform=sys.platform):
+    """ru_maxrss is in kilobytes on Linux and in bytes on macOS."""
+    return ru_maxrss // 1024 if platform == "darwin" else ru_maxrss
+
+
 def environment():
     import resource
-    env = {"cpu_count": os.cpu_count(), "peak_rss_kb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+    env = {"cpu_count": os.cpu_count(), "peak_rss_kb": peak_rss_kb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss),
            "cgroup_peak_bytes": cgroup_peak_bytes(), "python": sys.version.split()[0]}
     try:
         env["nproc"] = len(os.sched_getaffinity(0))
@@ -338,7 +346,7 @@ def run_whisper(media, map_result, name, model_dir, threads, pauser):
                 lang, prob = kit.language(enc)
                 text = kit.transcribe(enc, lang)
             row.update(lang=lang, p=prob, chars=len(text), decode_cpu_seconds=d.cpu, cpu_seconds=p.cpu,
-                       wall_seconds=p.wall)
+                       wall_seconds=p.wall, decode_wall_seconds=d.wall)
         except Exception as ex:
             row["error"] = str(ex) or repr(ex)
         rows.append(row)
@@ -350,6 +358,7 @@ def run_whisper(media, map_result, name, model_dir, threads, pauser):
             "clips": rows, "padded_clips": padded, "errors": len(rows) - len(good),
             "mean_cpu_per_pass": mean(r["cpu_seconds"] for r in good),
             "mean_cpu_per_pass_with_decode": mean(r["cpu_seconds"] + r["decode_cpu_seconds"] for r in good),
+            "mean_wall_per_pass_with_decode": mean(r["wall_seconds"] + r.get("decode_wall_seconds", 0.0) for r in good),
             "mean_cpu_per_pass_after_first": mean(r["cpu_seconds"] for r in good[1:]),
             "total_wall_seconds": time.time() - t_wall - pauser.paused, "paused_seconds": pauser.paused,
             "env": environment()}
@@ -458,6 +467,88 @@ def run_report(in_dir, out_dir):
     return 0
 
 
+# ---- the macOS report (bench-mac.sh on workhorse) ---------------------------------------------------------------------
+
+MAC_MODELS = ("large-v3", "turbo")
+MAC_THREADS = (2, 4)
+BACKFILL_THREADS = 4
+
+
+def cue_clips_only(cues, cpu_per_pass, wall_per_pass):
+    """The cheapest design: only the cue clips, no wide net and so no map. passes = mean eligible cues per forced file
+    x the corrected candidates per film that has any; backfill over the films that have candidates, one process."""
+    passes = cues["mean_eligible_cues"] * max(1.0, cues["mean_os_candidates"])
+    films = cues["films_with_candidates"]
+    return {"passes_per_film": passes, "cpu_hours_per_film": passes * cpu_per_pass / 3600.0,
+            "wall_hours_per_film": passes * wall_per_pass / 3600.0, "films": films,
+            "backfill_wall_days": passes * wall_per_pass * films / 86400.0}
+
+
+def mac_rows(map_result, results, cues):
+    """One row per (model, threads) in MAC_MODELS x MAC_THREADS order. results: {(model, threads): whisper result, or
+    {"failed": text}}. Each row holds the per-pass numbers, the server-map projection and the cue-clips-only one."""
+    map_cpu = map_result["decode_vad"]["cpu_seconds"] + map_result["a"]["cpu_seconds"]
+    clips = len(map_result["wide_net"]["clips"])
+    rows = []
+    for name in MAC_MODELS:
+        for threads in MAC_THREADS:
+            r = results.get((name, threads))
+            if r is None or "mean_cpu_per_pass" not in r:
+                rows.append({"model": name, "threads": threads, "gate": "NO RESULT", "failure": r})
+                continue
+            cpu = r.get("mean_cpu_per_pass_with_decode", r["mean_cpu_per_pass"])
+            wall = r.get("mean_wall_per_pass_with_decode", 0.0)
+            rows.append({"model": name, "threads": threads, "cpu_per_pass": cpu, "wall_per_pass": wall,
+                         "peak_rss_mb": r["env"]["peak_rss_kb"] / 1024.0,
+                         "wide_net": project(map_cpu, clips, cues["mean_eligible_cues"], cues["mean_os_candidates"],
+                                             cpu, cues["library_films"]),
+                         "cue_only": cue_clips_only(cues, cpu, wall)})
+    return rows
+
+
+def mac_summary_text(rows, cues):
+    lines = ["workhorse (native macOS), Whisper int8, %d clips per run. The map cost is the server's (a cheap whole-film "
+             "filter is to be redesigned)." % CLIPS]
+    for r in rows:
+        head = "%-8s %d threads:" % (r["model"], r["threads"])
+        if r.get("gate") == "NO RESULT":
+            lines.append("%s NO RESULT (%s)" % (head, json.dumps(r["failure"])))
+            continue
+        w, c = r["wide_net"], r["cue_only"]
+        lines.append("%s %.1f CPU s and %.1f wall s per pass with decode, peak RSS %.0f MB" % (
+            head, r["cpu_per_pass"], r["wall_per_pass"], r["peak_rss_mb"]))
+        lines.append("    wide net + cues: %s, %.0f passes/film, %.2f CPU h/film (limit 2), backfill %.0f CPU h = %.0f days "
+                     "(limit %d)" % (w["gate"], w["passes_per_film"], w["cpu_hours_per_film"], w["backfill_cpu_hours"],
+                                     w["backfill_days"], BACKFILL_MAX_DAYS))
+        lines.append("    cue clips only: %.1f passes/film, %.2f CPU h and %.2f wall h per film; %d films with candidates, "
+                     "one process: %.1f days wall%s" % (
+                         c["passes_per_film"], c["cpu_hours_per_film"], c["wall_hours_per_film"], c["films"],
+                         c["backfill_wall_days"], " (the 4-thread figure)" if r["threads"] == BACKFILL_THREADS else ""))
+    return "\n".join(lines)
+
+
+def run_mac_report(server_out, out_dir):
+    with open(os.path.join(server_out, "map.json"), encoding="utf-8") as f:
+        map_result = json.load(f)
+    with open(os.path.join(server_out, "bench.json"), encoding="utf-8") as f:
+        cues = json.load(f)["cues"]
+    results = {}
+    for name in MAC_MODELS:
+        for threads in MAC_THREADS:
+            stem = os.path.join(out_dir, "whisper-%s-t%d" % (name, threads))
+            for ext in (".json", ".failed"):
+                if os.path.exists(stem + ext):
+                    with open(stem + ext, encoding="utf-8") as f:
+                        text = f.read()
+                    results[(name, threads)] = json.loads(text) if ext == ".json" else {"failed": text.strip()}
+                    break
+    rows = mac_rows(map_result, results, cues)
+    with open(os.path.join(out_dir, "bench-mac.json"), "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "rows": rows, "cues": cues}, f, ensure_ascii=False)
+    print(mac_summary_text(rows, cues))
+    return 0
+
+
 # ---- main ------------------------------------------------------------------------------------------------------------
 
 def main(argv=None, media_root=MEDIA_ROOT, work_root=WORK_ROOT, pauser=None):
@@ -478,7 +569,12 @@ def main(argv=None, media_root=MEDIA_ROOT, work_root=WORK_ROOT, pauser=None):
     r = sub.add_parser("report")
     r.add_argument("--in-dir", required=True)
     r.add_argument("--out-dir", required=True)
+    k = sub.add_parser("mac-report")
+    k.add_argument("--server-out", required=True)
+    k.add_argument("--out-dir", required=True)
     a = ap.parse_args(argv)
+    media_root = os.environ.get("BENCH_MEDIA_ROOT") or media_root
+    work_root = os.environ.get("BENCH_WORK_ROOT") or work_root
     pauser = pauser or Pauser()
     try:
         if a.cmd == "report":
@@ -486,6 +582,11 @@ def main(argv=None, media_root=MEDIA_ROOT, work_root=WORK_ROOT, pauser=None):
             if not in_dir or not out_dir:
                 raise ValueError("--in-dir and --out-dir must be under %s" % work_root)
             return run_report(in_dir, out_dir)
+        if a.cmd == "mac-report":
+            so, od = lc.under(a.server_out, work_root), lc.under(a.out_dir, work_root)
+            if not so or not od:
+                raise ValueError("--server-out and --out-dir must be under %s" % work_root)
+            return run_mac_report(so, od)
         media = lc.under(a.media, media_root)
         out = lc.under(a.out, work_root)
         if not media or not out:
