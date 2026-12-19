@@ -539,7 +539,7 @@ directory for the bench:
 
 ```bash
 ssh <workhorse> mkdir -p "/Volumes/MediaBackup/forced-check"
-scp scripts/forcedcheck/bench-mac.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
+scp scripts/forcedcheck/bench-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
 scp -r <dockermacmini>:forced-check/out <workhorse>:"/Volumes/MediaBackup/forced-check/server-out"
 ```
 

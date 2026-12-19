@@ -33,7 +33,7 @@ MAC_ROLE=bench
 LOCK_NAME=bench-mac-requirements.lock
 
 # shellcheck source=/dev/null
-. "$HERE/mac-lib.sh"
+. "$HERE/mac-lib.sh" || { echo "bench-mac.sh: mac-lib.sh must sit beside it ($HERE)" >&2; exit 1; }
 
 usage() { die "usage: bench-mac.sh --film <path> --server-out <dir> [--home <dir>] | bench-mac.sh summary [--home <dir>]"; }
 
