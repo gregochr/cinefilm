@@ -62,9 +62,9 @@ edition: not checked".
   the checker writes (Python, venv, models, caches, temp, results) goes on `/Volumes/MediaBackup` (about 880 G free),
   never the internal disk and never the film disk.
 - **Cost history:** the `tiny` whole-film map costs about 12 CPU-minutes per film-hour, 25 minutes per film at worst
-  (`soundtrack-timing-plan.md`). A large model over the whole film would be tens of times that: the large models run
-  only on clips (below). Whisper encodes a padded 30 s window for every clip however short, so cost scales with the
-  **number of clips**, not their length.
+  (`soundtrack-timing-plan.md`). Whisper encodes a padded 30 s window for every clip however short, so cost scales with the
+  **number of passes**, not their length: short clips waste most of each pass, so the whole-film scan packs speech into
+  full 30 s windows (one pass per 30 s of speech) and short clips are kept for cues and flagged segments.
 - **OpenSubtitles:** VIP account, 1,000 downloads a day (`DailyDownloadLimit`). Searches use no download.
 - **Single-file editions only**, as the drift check. Known multi-file: the three LOTR extended editions (`pt1`/`pt2`,
   6 files); the kit's first export prints the exact count. They get the "multi-file edition" reason, not a verdict.
@@ -73,12 +73,12 @@ edition: not checked".
 
 **Where it runs:** on workhorse, natively, as a small HTTP service started by `launchd` (B1). It reads the films from its
 own disk (the server's `/media/<path>` is workhorse's `/Volumes/Media Library/Movies/<path>`; K1a proves the mapping on
-every exported film), takes one batch of clips at a time from the app on dockermacmini, and has no database access.
+every exported film), takes batches of clips from the app on dockermacmini (two at once, one per 2-thread worker), and has no database access.
 It listens only on workhorse's LAN address with a shared secret (a server-side secret in both machines' `.env`, never
 in the repo or the browser; `SECURITY.md` is updated in B1). The proof kit runs the same code by hand over ssh, as the
 bench did.
 
-**Playback first.** The checker works one clip batch at a time (at most a minute or two of wall time each). Between
+**Playback first.** Each of the checker's two workers works one clip batch at a time (at most a minute or two of wall time each). Between
 batches it waits while an `ffmpeg` runs on workhorse (the fallback transcoder), and the app's job sends no batch while
 the server is playing (`PlaybackGuard`). A film's checking never competes with a viewing for more than one batch.
 
@@ -89,8 +89,8 @@ the server is playing (`PlaybackGuard`). A film's checking never competes with a
    was 20% cheaper on workhorse and is not used). Two uses:
    - **the scan:** the whole film's speech, packed by VAD into full 30 s windows (faster-whisper's own mode, with
      language detected per window, `multilingual=True`), transcribed with word times. A full window costs the same
-     as a padded short clip, so this is far cheaper than clips: Shrek's speech fills about 80 windows against 679
-     short clips;
+     as a padded short clip, so this is far cheaper than clips: Shrek's 2,276 speech windows of the bench (2 s, hop 1 s) suggest
+     roughly 40 to 75 minutes of speech, so 80 to 150 full windows against 679 short clips (the spike measures it);
    - **clips:** a 30 s pass on one clip (a cue's own clip, or a flagged segment's) for its language and transcript.
 3. **VoxLingua107 ECAPA** (A), a second, independently trained language model, on **clips only** (cue clips and
    flagged segments, typically 2 to 8 s). On 2 s windows of film audio it does not separate English from other
@@ -196,13 +196,16 @@ Measured on workhorse (bench, below), reported per film, and gated (G-cost below
 
 - **Lines:** about 190 cue clips a film with candidates (61.8 eligible cues × 3.07 candidates) × 20 s = about 1.1 h
   of wall time (2.1 CPU h).
-- **Scan:** one 30 s pass per 30 s of speech, plus decoding a full window's words. Estimated at 80 to 120 passes for a
-  typical film, so 0.5 to 1 h of wall time, plus the flagged segments' passes. K1a measures it on Shrek and Marigold
-  before anything else.
+- **Scan:** one 30 s pass per 30 s of speech, plus decoding a full window's words (dearer than a short clip's). Estimated
+  at 80 to 150 passes for a typical film (Shrek's speech, above), at 20 to 25 s each: 0.45 to 1 h of wall time.
+- **Confirm:** one clip pass per flagged segment, unbounded in advance (a mostly foreign film flags most of its speech).
+- **Total:** about 1.6 to 2.1 h of wall time for a film with candidates, and under 1.5 h for one without, before
+  confirm. The upper end can pass two hours; the spike (Proof step 2) measures the scan and confirm on Shrek and
+  Marigold, and G-cost decides. Wall times are one worker's; the spike also measures a pass with both workers busy.
 - **The budget (owner):** "an hour or two" per film: **two hours of wall time per film on workhorse**, niced.
 - **Backfill:** the scan for all 1,080 films and the lines for the 197 with candidates. Two processes of 2 threads
   side by side (workhorse has 4 cores), round the clock, paused for playback: an estimated two to four weeks. The
-  owner accepted weeks; the K1a measurement gives the figure, and past six weeks the owner is asked.
+  owner accepted weeks; the spike gives the figure, and past six weeks the owner is asked.
 - Never a smaller Whisper than large-v3 without the owner's word.
 
 ## Proof (before any build)
@@ -213,9 +216,9 @@ deletion-only PR):
 
 - **K1a:** `export.sh`, run on dockermacmini: read-only psql export of each film's media path, chosen stream and stored
   candidates as served, copied to workhorse. `run-mac.sh`, run on workhorse over ssh: the pinned Python and wheels
-  (A's runtime settled here), the models, the path mapping check, the disk check on `--home`, `nice -n 19`, the
+  (A's runtime settled here, before the K-checks: the ONNX path against SpeechBrain's PyTorch output on the K-check clips), the models, the path mapping check, the disk check on `--home`, `nice -n 19`, the
   ffmpeg wait between batches. `forced_check.py` steps 1–2 (scan, flags, confirm) with both models' raw outputs.
-  Plain-Python tests in `scripts/test/forcedcheck/`. First run: the scan's cost on Shrek and Marigold.
+  Plain-Python tests in `scripts/test/forcedcheck/`. Its runs are the K-checks, then the spike (Proof steps 1 and 2).
 - **K1b:** steps 3–6 (stored candidates as served, the offset cross-check, lines, scores), one JSON line per film (per
   segment, per run, per candidate, per line, with both models' raw outputs).
 
@@ -236,8 +239,9 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    peak RSS, and `nproc`. **Gate:** passes per film (measured wide-net clips, plus **cue clips**: the
    mean eligible cues per stored forced file × the mean number of OpenSubtitles forced results per film that has any,
    both read from the database by the planner with a read-only query; the bench needs no credentials) × CPU per pass fits
-   two hours for some model and fallback (above), and the backfill fits three months; else the owner decides before
-   any code is written.
+   two hours for some model, and the backfill fits three months; else the owner decides before any code is written.
+   (This is the gate as run on the server. On workhorse it is replaced by the Cost section's budget, with six weeks
+   for the backfill, and by G-cost.)
 
    **Bench result (server, 2026-12-19).**
    - The server's CPU is an Intel i7-3615QM (2012, 4 cores and 8 threads) without AVX2.
@@ -248,7 +252,8 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      (cgroup peak at the 4 GB cap); turbo 115, peak 2.4 GB.
    - Cues: 61.8 eligible per forced file (209 files); 3.07 candidates per film (corrected for the cap; 197 films have
      any, 73 at the cap); 1,080 films.
-   - Gate FAILED: 26.8 to 35.3 CPU h per film against 2 h, and 1,206 to 1,590 days of backfill against 90.
+   - Gate FAILED (869 passes a film, plus the map's 0.33 CPU h, as the bench computed from its unrounded per-pass
+     figures): 26.8 to 35.3 CPU h per film against 2 h, and 1,206 to 1,590 days of backfill against 90.
    - Owner's decision (2026-12-19): the checker moves to workhorse ("Study"), the 2018 Mac mini that holds the films.
      It has an Intel i3-8100B (4 cores, 3.6 GHz, AVX2), 32 GB of RAM and macOS 15.7, and is always on. The bench is
      rerun there natively for Whisper (`bench-mac.sh`, `dev-and-testing.md`).
@@ -273,9 +278,9 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    - Marigold's Hindi file (sidecar 199, 13 eligible lines): at least 80% foreign by B; A reported.
    - The scan flags at least 10 of Marigold's 13 eligible cue times (a flagged segment overlapping the cue).
    - A second failure after a kit fix counts as the toolchain failing: the plan stops and is rethought.
-2. **Spike** (cost only): A's ONNX path against PyTorch on the K-check clips, and the scan's cost on two whole films
+2. **Spike** (cost only; A's runtime is already settled in K1a): the scan's and confirm's cost on two whole films
    (Shrek and Marigold, already K-check films; the spike prints cost only, no score): wall and CPU time, passes, peak
-   RSS, disk. The model is settled (large-v3).
+   RSS, disk, and wall time per pass with both workers busy. The model is settled (large-v3).
 3. **Design set** (all seen before; tune here, freely):
    - Wrong files: Shrek 144, Tangled 160, The Jungle Book 187, WALL·E 210, The Sword in the Stone 202, Peter Pan 213,
      Robin Hood 136, Cinderella 80 (mouse chatter). Their films are expected Not needed.
@@ -286,7 +291,8 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    - All other stored candidates of these films are scored too, so ranking is designed on real competitors.
    - A's measure (above, "If A fails its design measure") and the scan's flag recall (the share of right files'
      eligible cue seconds that some flagged segment overlaps; it must be at least 95%) are reported here, before
-     any bar is frozen.
+     any bar is frozen. If recall is under 95%, the flag bars are widened (the kit runs confirm at the widest setting,
+     so this is offline); if it stays under 95%, the owner is told before the held-out set is drawn.
    - Not here: the 17 burned-in films of `burned-in-subtitles-plan.md` are not run until the bars are frozen (they
      are H2b's test films); their doubling is reported apart, never gated (owner's answer 5).
    Tuning ends by writing the frozen bars and rules into this plan in a commit **before** the held-out set is drawn.
@@ -362,7 +368,7 @@ owner's ear clips are chosen from the labels file, not from scores. Every bar is
 - **B3b, the client (about 600):** the Java client for B1 over the LAN (batches, cancel, timeouts, the secret from
   `.env`) and its tests.
 - **B3c, the job (about 700):** after the speech-map job, the same queue rules
-  (`PlaybackGuard`, timeout, back-off), oldest unchecked film first, one clip batch at a time with `PlaybackGuard`
+  (`PlaybackGuard`, timeout, back-off), oldest unchecked film first, at most two clip batches at once (one per worker) with `PlaybackGuard`
   checked between batches; waits for each candidate's alignment and retime to settle; reruns when the key changes.
   Film status Preparing until done.
 - **B4, the rule (about 800):** switch `cinefilm.subtitles.forced-check`: `off`, `report` (default: score and show, change
@@ -396,7 +402,6 @@ the owner list is empty. New imports may start.
 2. **Disk:** prune as recommended (`docker image prune -a`, `docker builder prune`, never `docker volume prune`); the
    owner reports `df -h /`. The bench and the kit need about 10 G free; if pruning can't reach it, the owner names
    another disk for the models directory. On workhorse everything goes on `/Volumes/MediaBackup` (2026-12-19).
-6. **Model (2026-12-19):** Whisper large-v3, the stronger model; it fits the budget on workhorse.
 3. **Ripping:** DVDFab, settled. It handles DVDs well, forced subtitles included, and struggles with Blu-rays. Its
    tracks are pictures (`dvd_subtitle`) with **no forced flag** (inventory of 2026-11-14 in `forced-subtitles-plan.md`).
    The owner keeps every English subtitle track. Blu-ray rips carry whatever tracks DVDFab keeps; otherwise
@@ -409,10 +414,11 @@ the owner list is empty. New imports may start.
 5. **Burned-in lines played twice:** (a) accepted for the baseline; (b) a third picture measure, different from the
    two that failed (OCR the lower band of each cue's frame and match its words to the cue's), becomes its own plan
    after the baseline.
+6. **Model (2026-12-19):** Whisper large-v3, the stronger model; its line checks fit the budget on workhorse (the scan is measured in the spike).
 
 ## What the owner does, in order
 
-1. Done: the disk is freed and the five questions are answered.
+1. Done: the disk is freed and the owner's questions are answered.
 2. Done: the bench on the server and on workhorse. Next, the K1 kit's commands when asked: `export.sh` on
    dockermacmini, then `run-mac.sh` on workhorse over ssh (`nohup caffeinate -i …`): K-checks and spike (an hour or
    two), the design set (a few nights), the held-out set (a few nights).
