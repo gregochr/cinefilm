@@ -1,0 +1,468 @@
+"""The forced-check proof kit, K1a-1 (docs/engineering/forced-baseline-plan.md, "The checker" and "Proof"): the whole-film
+scan, the flags, B's clip pass and the K-checks' B parts. Run on workhorse by run-mac.sh, in the venv of
+bench-mac-requirements.lock (faster-whisper 1.2.1, large-v3, int8, CPU, 2 threads).
+
+    forced_check.py resolve --export D --film-id N --media-root R      the local path of a film, or why it cannot be used
+    forced_check.py scan --export D (--film-id N | --sidecar S) --media-root R --model-dir M --lid-model F --out-dir O
+                         [--stretches FILE] [--cue-lines] [--pause-file F]       writes O/film-<id>.json
+    forced_check.py report --export D --out-dir O [--require-gates]    cost lines and the K-check gates
+
+Reads the export and the film; writes only its JSON. No network. The heavy imports are lazy, so everything but Engine
+runs on plain python3 (scripts/test/forcedcheck/test_forced_check.py).
+
+Per-window language. faster-whisper 1.2.1's BatchedInferencePipeline (the VAD-packed mode) with multilingual=True detects
+the language of every packed 30 s window, but only to pick that window's decoding language: Segment has no language
+field, and TranscriptionInfo holds one language for the whole call. So Engine wraps the ctranslate2 model in a
+LangRecorder that keeps each detect_language result the pipeline itself asks for (no extra encoder pass), and
+window_spans() rebuilds the pipeline's windows from the VAD clips it reports, to match the Nth result to the Nth window.
+If the counts differ the run stops. T, the text language ID, is fastText's lid.176.ftz through fasttext-predict.
+"""
+import argparse
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _p in (HERE, os.path.join(HERE, "..", "linecheck"), os.path.join(HERE, "..", "speechmap")):
+    if _p not in sys.path:
+        sys.path.append(_p)
+
+import bench  # noqa: E402  (Phase, Pauser, peak_rss_kb)
+import line_check as lc  # noqa: E402  (K0's normaliser, eligibility, SRT parser, and its Kit decode and Whisper helpers)
+
+SR = 16000
+CHUNK_MS = 600000
+WINDOW_S = 30
+BATCH_SIZE = 4  # packed windows per forward pass: about a minute of wall time at 2 threads, the unit of the ffmpeg wait
+THREADS = 2
+LOGPROB_BAR = -0.5  # widest guess: flag a segment under it; the planner tunes it offline from the raw values
+EN_BAR = 0.8  # K0's B bar, for the K-check gates
+MODEL = {"name": "large-v3", "repo": "Systran/faster-whisper-large-v3", "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478"}
+TEXT_MODEL = {"name": "lid.176.ftz", "sha256": "8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83"}
+SERVER_PREFIX = "/media/"
+SHREK_SIDECAR, MARIGOLD_SIDECAR = 144, 199
+SETTINGS = {"chunk_ms": CHUNK_MS, "window_s": WINDOW_S, "batch_size": BATCH_SIZE, "threads": THREADS, "compute_type": "int8",
+            "logprob_bar": LOGPROB_BAR, "en_bar": EN_BAR, "vad": "faster-whisper defaults (max speech 30 s, min silence 160 ms)"}
+
+
+class KitError(Exception):
+    """A refusal with a message for the owner."""
+
+
+def read_jsonl(path):
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def pick(rows, key, value, what):
+    for r in rows:
+        if r.get(key) == value:
+            return r
+    raise KitError("%s %s is not in the export" % (what, value))
+
+
+def map_media_path(server_path, media_root):
+    """The server's /media/<path> under media_root (the server's prefix replaced). A path that climbs out is refused."""
+    if not server_path.startswith(SERVER_PREFIX):
+        raise KitError("the server path %r does not start with %s" % (server_path, SERVER_PREFIX))
+    parts = [p for p in server_path[len(SERVER_PREFIX):].split("/") if p not in ("", ".")]
+    if not parts or ".." in parts:
+        raise KitError("the server path %r is not a file path" % server_path)
+    return os.path.join(media_root, *parts)
+
+
+def resolve_film(row, media_root, isfile=os.path.isfile, getsize=os.path.getsize):
+    """The film's local path: it must exist with the exported size. Never another file."""
+    local = map_media_path(row["server_path"], media_root)
+    if not isfile(local):
+        raise KitError("film %s: %s is not a file here (the server's %s under %s); not guessing another file"
+                       % (row["media_file_id"], local, row["server_path"], media_root))
+    size = getsize(local)
+    if row.get("size_bytes") is None or size != row["size_bytes"]:
+        raise KitError("film %s: %s is %d bytes, the server has %s; that is not the same file, so it is not used"
+                       % (row["media_file_id"], local, size, row.get("size_bytes")))
+    return local
+
+
+def text_language(predict, text):
+    """T: {lang, p, p_en} for the text, or None when it has no words. predict(text) is fastText's
+    (labels, probs) for the top 5 languages; p_en is 0 when English is not among them."""
+    t = " ".join(text.split())
+    if not any(c.isalnum() for c in t):
+        return None
+    labels, probs = predict(t)
+    langs = [str(x).replace("__label__", "") for x in labels]
+    ps = [float(x) for x in probs]
+    return {"lang": langs[0], "p": ps[0], "p_en": ps[langs.index("en")] if "en" in langs else 0.0}
+
+
+def language_summary(rows):
+    """(top language, its p, p(en)) of ctranslate2's detect_language rows [("<|en|>", p), ...], best first."""
+    return rows[0][0][2:-2], float(rows[0][1]), next((float(p) for t, p in rows if t == "<|en|>"), 0.0)
+
+
+def flag_reasons(seg):
+    """Why a segment is flagged, at the widest setting: its window's language is not English, T calls its text not
+    English, its average log-probability is under the bar, or it has no words. [] means not flagged."""
+    out = []
+    if seg["window_lang"] != "en":
+        out.append("window_language")
+    if seg["text_lang"] is not None and seg["text_lang"] != "en":
+        out.append("text_language")
+    if seg["avg_logprob"] < LOGPROB_BAR:
+        out.append("low_logprob")
+    if not any(c.isalnum() for c in seg["text"]):
+        out.append("empty")
+    return out
+
+
+def window_spans(clips, max_len):
+    """The (start, end) of each packed window, from the VAD clips (start, end) in samples: clips join a window in order
+    while its summed length stays within max_len (faster-whisper's collect_chunks rule)."""
+    spans, cur, total = [], None, 0
+    for s, e in clips:
+        if cur is not None and total + (e - s) > max_len:
+            spans.append(tuple(cur))
+            cur, total = None, 0
+        cur = [s, e] if cur is None else [cur[0], e]
+        total += e - s
+    if cur is not None:
+        spans.append(tuple(cur))
+    return spans
+
+
+def window_index(spans, t):
+    """The window whose span holds t, else the nearest one."""
+    for i, (s, e) in enumerate(spans):
+        if s <= t <= e:
+            return i
+    return min(range(len(spans)), key=lambda i: min(abs(t - spans[i][0]), abs(t - spans[i][1])))
+
+
+def overlaps(a0, a1, b0, b1):
+    return a0 < b1 and b0 < a1
+
+
+def count_overlapped(cues, segments):
+    """How many cues have a segment overlapping their time."""
+    return sum(1 for c in cues if any(overlaps(c["start_ms"], c["end_ms"], s["start_ms"], s["end_ms"]) for s in segments))
+
+
+def eligible_cues(srt_text, offset_ms):
+    """K0's eligible cues of a sidecar's served cues (the offset applied as the server applies it)."""
+    return [c for c in lc.parse_srt(srt_text, offset_ms) if lc.is_eligible(lc.normalise(c["text"]), c["start_ms"], c["end_ms"])]
+
+
+def need_of(total, num, den):
+    """ceil(total * num / den)."""
+    return -(-total * num // den)
+
+
+def foreign(p_en):
+    return p_en is not None and round(1 - p_en, 9) >= EN_BAR
+
+
+def gate_a(stretches):
+    n, ok = len(stretches), sum(1 for s in stretches if s.get("p_en") is not None and s["p_en"] >= EN_BAR)
+    return n == 10 and ok >= 9, "K-check (a): %d of %d Shrek stretches are English by B at p >= 0.8 (need 9 of 10): " % (ok, n)
+
+
+def gate_b(lines):
+    n, nf = len(lines), sum(1 for x in lines if foreign(x.get("p_en")))
+    return n > 0 and nf * 5 >= n * 4, "K-check (b): %d of %d eligible Marigold lines are foreign by B (1 - p(en) >= 0.8) = %.0f%% (need 80%%): " % (
+        nf, n, 100.0 * nf / n if n else 0.0)
+
+
+def gate_c(lines, segments):
+    n = len(lines)
+    need = need_of(n, 10, 13)
+    hit = count_overlapped(lines, [s for s in segments if s["flags"]])
+    note = "" if n == 13 else "; the plan expects 13 eligible, there are %d" % n
+    return n > 0 and hit >= need, "K-check (c): %d of %d eligible Marigold cue times overlap a flagged scan segment (need %d, 10/13 rounded up%s): " % (
+        hit, n, need, note)
+
+
+def gates(shrek, marigold):
+    """[(passed, line)] of the three K-checks, from the two films' result JSON."""
+    out = [gate_a(shrek["kcheck"]["stretches"]), gate_b(marigold["kcheck"]["lines"]), gate_c(marigold["kcheck"]["lines"], marigold["segments"])]
+    return [(ok, text + ("PASS" if ok else "FAIL")) for ok, text in out]
+
+
+def costs(meter, n_windows, n_passes, rss_kb):
+    scan, clips = meter.scan.as_dict(), meter.clips.as_dict()
+    return {"decode": meter.decode.as_dict(), "scan": scan, "clips": clips, "scan_windows": n_windows, "clip_passes": n_passes,
+            "scan_wall_per_window": scan["wall_seconds"] / n_windows if n_windows else None,
+            "clip_wall_per_pass": clips["wall_seconds"] / n_passes if n_passes else None,
+            "peak_rss_kb": rss_kb, "paused_seconds": meter.pauser.paused}
+
+
+def versions(names, get=None):
+    from importlib import metadata
+    out = {"python": sys.version.split()[0]}
+    for n in names:
+        try:
+            out[n] = (get or metadata.version)(n)
+        except Exception:  # not installed: the entry says so
+            out[n] = None
+    return out
+
+
+def cost_line(r):
+    c, segs = r["costs"], r["segments"]
+    return ("film %s: scan %.0f s wall (%.0f s cpu), %d windows, %.1f s per window; clips %.0f s wall, %d passes, %.1f s per pass; "
+            "decode %.0f s; peak RSS %d MB; %d of %d segments flagged" % (
+                r["film"]["media_file_id"], c["scan"]["wall_seconds"], c["scan"]["cpu_seconds"], c["scan_windows"], c["scan_wall_per_window"] or 0,
+                c["clips"]["wall_seconds"], c["clip_passes"], c["clip_wall_per_pass"] or 0, c["decode"]["wall_seconds"],
+                c["peak_rss_kb"] // 1024, sum(1 for s in segs if s["flags"]), len(segs)))
+
+
+def safe_clip(engine, start_ms, end_ms):
+    """B's clip pass, its failure recorded instead of stopping a film."""
+    row = {"start_ms": start_ms, "end_ms": end_ms}
+    try:
+        row.update(engine.clip_pass(start_ms, end_ms))
+    except Exception as e:
+        row["error"] = str(e) or repr(e)
+    return row
+
+
+def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda m: None):
+    """Scan the film in 10-minute chunks, flag, then B's clip pass on every flagged segment, on the K-check stretches and
+    on the K-check cues' own clips. The engine is Engine or a stand-in with scan_chunk, clip_pass, duration_ms."""
+    dur = row.get("duration_ms") or engine.duration_ms()
+    windows, segments, errors = [], [], []
+    for start in range(0, dur, CHUNK_MS):
+        end = min(start + CHUNK_MS, dur)
+        if end - start < 1000:
+            continue
+        try:
+            ws, ss = engine.scan_chunk(start, end)
+        except Exception as e:
+            errors.append({"start_ms": start, "end_ms": end, "error": str(e) or repr(e)})
+            log("scan of %d-%d ms failed: %s" % (start, end, e))
+            continue
+        for s in ss:
+            w = ws[s["window"]]
+            t = text_language(predict, s["text"])
+            seg = dict(s, window=len(windows) + s["window"], window_lang=w["lang"], window_p=w["p"], window_p_en=w["p_en"],
+                       text_lang=t and t["lang"], text_lang_p=t and t["p"], text_p_en=t and t["p_en"])
+            seg["flags"] = flag_reasons(seg)
+            segments.append(seg)
+        windows.extend(ws)
+        log("scanned to %d s: %d windows, %d segments" % (end // 1000, len(windows), len(segments)))
+    clips = [dict(safe_clip(engine, s["start_ms"], s["end_ms"]), segment=i) for i, s in enumerate(segments) if s["flags"]]
+    kc = {}
+    if stretches is not None:
+        kc["stretches"] = [safe_clip(engine, x["start_ms"], x["end_ms"]) for x in stretches]
+    if cues is not None:
+        kc["lines"] = [dict(safe_clip(engine, c["start_ms"], c["end_ms"]), text=c["text"]) for c in cues]
+    n_passes = len(clips) + len(kc.get("stretches", [])) + len(kc.get("lines", []))
+    import resource
+    rss = bench.peak_rss_kb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    return {"schema": 1, "film": {k: row.get(k) for k in ("media_file_id", "edition_id", "server_path", "size_bytes", "duration_ms", "files_in_edition")},
+            "stream": engine.stream_info(), "model": MODEL, "text_model": TEXT_MODEL, "settings": SETTINGS,
+            "versions": versions(["faster-whisper", "ctranslate2", "av", "numpy", "fasttext-predict", "onnxruntime"]),
+            "windows": windows, "segments": segments, "clips": clips, "kcheck": kc, "scan_errors": errors,
+            "costs": costs(meter, len(windows), n_passes, rss)}
+
+
+class Meter:
+    """The phases' cpu and wall seconds, and the ffmpeg pause (kept out of the phases)."""
+
+    def __init__(self, pauser):
+        self.pauser, self.decode, self.scan, self.clips = pauser, bench.Phase(), bench.Phase(), bench.Phase()
+
+
+class LangRecorder:
+    """Stands in for the ctranslate2 Whisper model and keeps each detect_language result while active (see the top)."""
+
+    def __init__(self, inner):
+        self._inner, self.active, self.rows = inner, False, []
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def detect_language(self, *args, **kwargs):
+        rows = self._inner.detect_language(*args, **kwargs)
+        if self.active:
+            self.rows.extend(rows)
+        return rows
+
+
+class Engine(lc.Kit):
+    """K0's decode and Whisper helpers (seek, decode, encode, transcribe) plus the VAD-packed scan."""
+
+    def __init__(self, media, model_dir, meter, threads=THREADS):
+        super().__init__(media, model_dir, cpu_threads=threads)
+        from faster_whisper import BatchedInferencePipeline
+        self.meter = meter
+        self.rec = LangRecorder(self.model.model)
+        self.model.model = self.rec
+        self.pipe = BatchedInferencePipeline(self.model)
+
+    def duration_ms(self):
+        return int(self.c.duration / 1000)
+
+    def stream_info(self):
+        s = self.stream
+        return {"index": s.index, "language": s.metadata.get("language"), "title": s.metadata.get("title")}
+
+    def scan_chunk(self, start_ms, end_ms):
+        """(windows, segments) of [start, end): times absolute in ms; each segment's "window" is local to the call.
+        language="en" only stops the call's own whole-chunk detection; multilingual=True replaces the language token of
+        every window with that window's own detection."""
+        m = self.meter
+        m.pauser.wait()
+        with m.decode:
+            audio = self.audio(start_ms, end_ms)
+        self.rec.rows, self.rec.active = [], True
+        raw = []
+        try:
+            with m.scan:
+                segs, info = self.pipe.transcribe(audio, language="en", multilingual=True, vad_filter=True, word_timestamps=True,
+                                                  without_timestamps=False, batch_size=BATCH_SIZE)
+            it = iter(segs)
+            while True:
+                m.pauser.wait()
+                with m.scan:
+                    s = next(it, None)
+                if s is None:
+                    break
+                raw.append(s)
+        finally:
+            self.rec.active = False
+        spans = window_spans([(c["start"], c["end"]) for c in info.transcription_options.clip_timestamps], WINDOW_S * SR)
+        if len(spans) != len(self.rec.rows):
+            raise RuntimeError("%d packed windows but %d language detections: the pipeline's windows are not the ones rebuilt"
+                               % (len(spans), len(self.rec.rows)))
+        spans = [(a * 1000 // SR, b * 1000 // SR) for a, b in spans]
+        windows = [dict(zip(("lang", "p", "p_en"), language_summary(r)), start_ms=start_ms + a, end_ms=start_ms + b)
+                   for r, (a, b) in zip(self.rec.rows, spans)]
+        segments = []
+        for s in raw:
+            a, b = round(s.start * 1000), round(s.end * 1000)
+            segments.append({"start_ms": start_ms + a, "end_ms": start_ms + b, "text": s.text.strip(), "avg_logprob": s.avg_logprob,
+                             "no_speech_prob": s.no_speech_prob, "window": window_index(spans, (a + b) // 2),
+                             "words": [[w.word, start_ms + round(w.start * 1000), start_ms + round(w.end * 1000), round(w.probability, 3)]
+                                       for w in (s.words or [])]})
+        return windows, segments
+
+    def clip_pass(self, start_ms, end_ms):
+        """B on one clip (its first 30 s): language, probability, p(en) and the transcript."""
+        m = self.meter
+        m.pauser.wait()
+        with m.clips:
+            enc = self.encode(self.audio(start_ms, min(end_ms, start_ms + WINDOW_S * 1000)))
+            lang, p, p_en = language_summary(self.model.model.detect_language(enc)[0])
+            return {"lang": lang, "p": p, "p_en": p_en, "transcript": self.transcribe(enc, lang)}
+
+
+def load_text_predict(path):
+    import fasttext
+    model = fasttext.load_model(path)
+    return lambda text: model.predict(text, k=5)
+
+
+def film_of(a):
+    films = read_jsonl(os.path.join(a.export, "films.jsonl"))
+    if a.sidecar is not None:
+        side = pick(read_jsonl(os.path.join(a.export, "sidecars.jsonl")), "sidecar_id", a.sidecar, "sidecar")
+        return pick(films, "media_file_id", side["media_file_id"], "film"), side
+    return pick(films, "media_file_id", a.film_id, "film"), None
+
+
+def cmd_resolve(a):
+    print(resolve_film(film_of(a)[0], a.media_root))
+    return 0
+
+
+def write_json(path, obj):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+
+def cmd_scan(a):
+    row, side = film_of(a)
+    local = resolve_film(row, a.media_root)
+    stretches = cues = None
+    if a.stretches:
+        with open(a.stretches, encoding="utf-8") as f:
+            stretches = json.load(f)
+    if a.cue_lines:
+        if side is None:
+            raise KitError("--cue-lines needs --sidecar")
+        with open(os.path.join(a.export, "cues", "%s.srt" % side["sidecar_id"]), encoding="utf-8-sig") as f:
+            cues = eligible_cues(f.read(), side.get("offset_ms") or 0)
+    pause = a.pause_file
+    meter = Meter(bench.Pauser(exists=lambda: bool(pause) and os.path.exists(pause)))
+    engine = Engine(local, a.model_dir, meter)
+    result = run_film(engine, load_text_predict(a.lid_model), row, meter, stretches, cues, log=lambda m: print(m, file=sys.stderr, flush=True))
+    os.makedirs(a.out_dir, exist_ok=True)
+    write_json(os.path.join(a.out_dir, "film-%s.json" % row["media_file_id"]), result)
+    print(cost_line(result))
+    return 0
+
+
+def cmd_report(a):
+    names = sorted(n for n in os.listdir(a.out_dir) if n.startswith("film-") and n.endswith(".json")) if os.path.isdir(a.out_dir) else []
+    for n in names:
+        with open(os.path.join(a.out_dir, n), encoding="utf-8") as f:
+            print(cost_line(json.load(f)))
+    if not names:
+        print("no results yet in %s" % a.out_dir)
+    got, missing = [], []
+    for sid in (SHREK_SIDECAR, MARIGOLD_SIDECAR):
+        try:
+            film = pick(read_jsonl(os.path.join(a.export, "films.jsonl")), "media_file_id",
+                        pick(read_jsonl(os.path.join(a.export, "sidecars.jsonl")), "sidecar_id", sid, "sidecar")["media_file_id"], "film")
+            with open(os.path.join(a.out_dir, "film-%s.json" % film["media_file_id"]), encoding="utf-8") as f:
+                got.append(json.load(f))
+        except (OSError, KitError):
+            missing.append(sid)
+    if missing:
+        print("K-check gates: no result yet for sidecar(s) %s" % ", ".join(str(m) for m in missing))
+        return 1 if a.require_gates else 0
+    verdicts = gates(*got)
+    for _, line in verdicts:
+        print(line)
+    return 0 if all(ok for ok, _ in verdicts) else 1
+
+
+def parser():
+    ap = argparse.ArgumentParser(description="The forced-check proof kit (K1a-1).")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("resolve", "scan"):
+        p = sub.add_parser(name)
+        p.add_argument("--export", required=True)
+        p.add_argument("--media-root", required=True)
+        p.add_argument("--film-id", type=int)
+        p.add_argument("--sidecar", type=int)
+    p = sub.choices["scan"]
+    p.add_argument("--model-dir", required=True)
+    p.add_argument("--lid-model", required=True)
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--stretches")
+    p.add_argument("--cue-lines", action="store_true")
+    p.add_argument("--pause-file")
+    p = sub.add_parser("report")
+    p.add_argument("--export", required=True)
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--require-gates", action="store_true")
+    return ap
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
+    if a.cmd != "report" and (a.film_id is None) == (a.sidecar is None):
+        print("give exactly one of --film-id and --sidecar", file=sys.stderr)
+        return 2
+    try:
+        return {"resolve": cmd_resolve, "scan": cmd_scan, "report": cmd_report}[a.cmd](a)
+    except KitError as e:
+        print("forced-check: %s" % e, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

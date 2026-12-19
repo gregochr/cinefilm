@@ -214,8 +214,10 @@ Measured on workhorse (bench, below), reported per film, and gated (G-cost below
 bench's Python, venv and model fetching on workhorse, are reused; `scripts/linecheck/` is deleted afterwards in a
 deletion-only PR):
 
-- **K1a:** `export.sh`, run on dockermacmini: read-only psql export of each film's media path, chosen stream and stored
-  candidates as served, copied to workhorse. `run-mac.sh`, run on workhorse over ssh: the pinned Python and wheels
+- **K1a, two PRs:** **K1a-1** (export, run script, scan, B's clip pass, the K-checks' B parts) and **K1a-2** (model A, its
+  runtime chosen between onnxruntime and PyTorch, and A on clips). `export.sh`, run on dockermacmini: read-only psql export
+  of each film's media path, audio streams (no chosen stream is stored; `run-mac.sh` chooses it as the speech map does)
+  and stored candidates as served, copied to workhorse. `run-mac.sh`, run on workhorse over ssh: the pinned Python and wheels
   (A's runtime settled here, before the K-checks: the ONNX path against SpeechBrain's PyTorch output on the K-check clips), the models, the path mapping check, the disk check on `--home`, `nice -n 19`, the
   ffmpeg wait between batches. `forced_check.py` steps 1–2 (scan, flags, confirm) with both models' raw outputs.
   Plain-Python tests in `scripts/test/forcedcheck/`. Its runs are the K-checks, then the spike (Proof steps 1 and 2).

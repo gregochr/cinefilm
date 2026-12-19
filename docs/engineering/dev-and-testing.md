@@ -559,15 +559,38 @@ Python and the wheels, once.
 
 ### The forced-check kit (K1a)
 
-The proof kit of `forced-baseline-plan.md` ("Proof", the kit). Its export, `export.sh`, runs on dockermacmini and is
-read-only: `SELECT`s through `docker exec` into the database container, as `run.sh` of the line-check kit does, written
-under `./export/` (`films.jsonl`, `sidecars.jsonl`, `cues/<id>.srt`, and with `kcheck` Shrek's ten stretches). The Mac
-scripts of the kit (`bench-mac.sh` and the checker's `run-mac.sh`) share their Python, venv, disk check and ffmpeg wait
-through `mac-lib.sh`.
+The proof kit of `forced-baseline-plan.md` ("Proof", the kit), part K1a-1: the whole-film scan (large-v3, int8, 2 threads,
+faster-whisper's VAD-packed mode, a language per 30 s window, word times), the flags (window language not English, text
+language not English by fastText `lid.176.ftz`, average log-probability under a bar, empty text) and B's clip pass on each
+flagged segment, then the K-checks' B parts: (a) Shrek's ten stretches, (b) Marigold's eligible lines foreign on their own
+clips, (c) a flagged segment over 10 of her 13 eligible cue times. The gates print PASS or FAIL with their numbers. Model A
+(VoxLingua107) comes in K1a-2. Everything is read-only. `export.sh` runs on dockermacmini (`SELECT`s through `docker exec`,
+as `run.sh` of the line-check kit does); `run-mac.sh` runs on workhorse, natively, at `nice -n 19`, and shares its Python,
+venv, disk check (10 G free on `--home`'s volume) and ffmpeg wait with `bench-mac.sh` through `mac-lib.sh`. It maps the
+server's `/media/` to `--media-root` (default `/Volumes/Media Library/Movies`) and uses a film only if the file is there with
+the exported size; otherwise it stops with a message and never picks another file.
+
+On dockermacmini (it prints one `scp -3` line; run that line from a machine that can reach both), then, from the Mac
+with the checkout, copy the scripts to workhorse:
 
 ```bash
-bash scripts/forcedcheck/export.sh kcheck     # prints the one scp -3 line that copies export/ to workhorse
+bash scripts/forcedcheck/export.sh kcheck
+scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
 ```
+
+Then on workhorse (the export lands in `/Volumes/MediaBackup/forced-check/export`; the first run downloads the 3.1 GB model
+and the wheels, then the scan takes hours):
+
+```bash
+cd "/Volumes/MediaBackup/forced-check"
+nohup caffeinate -i bash ./run-mac.sh kcheck --home "/Volumes/MediaBackup/forced-check" > "/Volumes/MediaBackup/forced-check/kcheck.log" 2>&1 &
+tail -f "/Volumes/MediaBackup/forced-check/kcheck.log"        # Ctrl-C stops the tail, not the run
+bash ./run-mac.sh summary --home "/Volumes/MediaBackup/forced-check"     # the report again, when it has finished
+```
+
+**Paste back** the cost lines and the three `K-check` lines it ends with (no film path, no subtitle text). The full
+results are `<home>/mac/out/film-<media file id>.json` (they hold film paths and subtitle text: keep them private).
+`run-mac.sh scan --film-id N` runs one exported film; `run-mac.sh setup` only fetches the Python, wheels and models.
 
 ## Review before every push (Codex runs only on the PR)
 

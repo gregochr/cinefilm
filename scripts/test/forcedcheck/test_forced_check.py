@@ -1,0 +1,444 @@
+import contextlib
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "forcedcheck"))
+import forced_check as fc  # noqa: E402
+
+
+def seg(start=0, end=1000, text="Hello there", lp=-0.2, window_lang="en", text_lang="en", flags=None):
+    return {"start_ms": start, "end_ms": end, "text": text, "avg_logprob": lp, "window_lang": window_lang, "text_lang": text_lang,
+            "flags": flags or []}
+
+
+def meter():
+    return fc.Meter(fc.bench.Pauser(exists=lambda: False))
+
+
+def run_main(argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = fc.main(argv)
+    return rc, out.getvalue(), err.getvalue()
+
+
+class PathMapping(unittest.TestCase):
+    ROW = {"media_file_id": 7, "server_path": "/media/Films/Shrek (2001)/Shrek.mkv", "size_bytes": 1000}
+
+    def test_the_server_prefix_is_replaced_by_the_media_root(self):
+        self.assertEqual(fc.map_media_path("/media/Films/A.mkv", "/Volumes/Media Library/Movies"), "/Volumes/Media Library/Movies/Films/A.mkv")
+
+    def test_a_path_outside_the_server_prefix_or_climbing_out_is_refused(self):
+        for bad in ("/other/A.mkv", "/media/../etc/passwd", "/media/a/../../b", "/media/", "media/A.mkv"):
+            with self.subTest(bad=bad), self.assertRaises(fc.KitError):
+                fc.map_media_path(bad, "/root")
+
+    def test_empty_and_dot_parts_are_dropped(self):
+        self.assertEqual(fc.map_media_path("/media//a/./b.mkv", "/r"), "/r/a/b.mkv")
+
+    def test_the_file_must_exist_with_the_exported_size(self):
+        self.assertEqual(fc.resolve_film(self.ROW, "/r", isfile=lambda p: True, getsize=lambda p: 1000), "/r/Films/Shrek (2001)/Shrek.mkv")
+
+    def test_a_missing_file_stops_and_says_it_will_not_guess(self):
+        with self.assertRaisesRegex(fc.KitError, "film 7: .* is not a file here .*not guessing another file"):
+            fc.resolve_film(self.ROW, "/r", isfile=lambda p: False)
+
+    def test_a_size_mismatch_stops_with_both_sizes(self):
+        with self.assertRaisesRegex(fc.KitError, "is 999 bytes, the server has 1000"):
+            fc.resolve_film(self.ROW, "/r", isfile=lambda p: True, getsize=lambda p: 999)
+
+    def test_a_row_without_a_stored_size_is_refused(self):
+        with self.assertRaises(fc.KitError):
+            fc.resolve_film(dict(self.ROW, size_bytes=None), "/r", isfile=lambda p: True, getsize=lambda p: 5)
+
+
+class TextLanguage(unittest.TestCase):
+    def test_top_language_its_p_and_p_en(self):
+        calls = []
+        r = fc.text_language(lambda t: (calls.append(t) or (("__label__fr", "__label__en"), (0.7, 0.2))), "Bonjour\nmes amis")
+        self.assertEqual(r, {"lang": "fr", "p": 0.7, "p_en": 0.2})
+        self.assertEqual(calls, ["Bonjour mes amis"])  # fastText takes one line
+
+    def test_p_en_is_zero_when_english_is_not_in_the_top_languages(self):
+        self.assertEqual(fc.text_language(lambda t: (("__label__de",), (0.9,)), "Guten Tag")["p_en"], 0.0)
+
+    def test_english_on_top(self):
+        self.assertEqual(fc.text_language(lambda t: (("__label__en",), (0.99,)), "Hello"), {"lang": "en", "p": 0.99, "p_en": 0.99})
+
+    def test_text_without_words_is_not_asked(self):
+        self.assertIsNone(fc.text_language(lambda t: self.fail("asked"), " ♪ ... "))
+        self.assertIsNone(fc.text_language(lambda t: self.fail("asked"), ""))
+
+    def test_whisper_language_rows(self):
+        rows = [("<|hi|>", 0.7), ("<|ur|>", 0.2), ("<|en|>", 0.05)]
+        self.assertEqual(fc.language_summary(rows), ("hi", 0.7, 0.05))
+        self.assertEqual(fc.language_summary([("<|fr|>", 1.0)]), ("fr", 1.0, 0.0))
+
+
+class Flags(unittest.TestCase):
+    def test_a_clean_english_segment_is_not_flagged(self):
+        self.assertEqual(fc.flag_reasons(seg()), [])
+
+    def test_each_reason_alone(self):
+        self.assertEqual(fc.flag_reasons(seg(window_lang="hi")), ["window_language"])
+        self.assertEqual(fc.flag_reasons(seg(text_lang="fr")), ["text_language"])
+        self.assertEqual(fc.flag_reasons(seg(lp=-0.51)), ["low_logprob"])
+        self.assertEqual(fc.flag_reasons(seg(text=" ", text_lang=None)), ["empty"])
+
+    def test_the_logprob_bar_itself_is_not_flagged(self):
+        self.assertEqual(fc.flag_reasons(seg(lp=fc.LOGPROB_BAR)), [])
+
+    def test_reasons_add_up_in_a_fixed_order(self):
+        self.assertEqual(fc.flag_reasons(seg(window_lang="de", text_lang="de", lp=-1.0)), ["window_language", "text_language", "low_logprob"])
+
+    def test_no_text_language_means_no_text_flag(self):
+        self.assertEqual(fc.flag_reasons(seg(text="Hi", text_lang=None)), [])
+
+
+class Windows(unittest.TestCase):
+    MAX = 30 * fc.SR
+
+    def test_clips_pack_in_order_into_30_second_windows(self):
+        s = fc.SR
+        clips = [(0, 10 * s), (12 * s, 22 * s), (25 * s, 35 * s), (40 * s, 60 * s)]
+        self.assertEqual(fc.window_spans(clips, self.MAX), [(0, 35 * s), (40 * s, 60 * s)])
+
+    def test_an_exact_fit_stays_in_one_window_and_one_more_sample_starts_the_next(self):
+        self.assertEqual(fc.window_spans([(0, 15), (20, 35)], 30), [(0, 35)])
+        self.assertEqual(fc.window_spans([(0, 15), (20, 36)], 30), [(0, 15), (20, 36)])
+
+    def test_no_clips_no_windows_and_one_clip_one_window(self):
+        self.assertEqual(fc.window_spans([], 30), [])
+        self.assertEqual(fc.window_spans([(5, 9)], 30), [(5, 9)])
+
+    def test_a_time_inside_a_window_and_one_between_two(self):
+        spans = [(0, 10), (20, 30)]
+        self.assertEqual(fc.window_index(spans, 5), 0)
+        self.assertEqual(fc.window_index(spans, 25), 1)
+        self.assertEqual(fc.window_index(spans, 12), 0)  # in the gap: the nearer edge
+        self.assertEqual(fc.window_index(spans, 17), 1)
+        self.assertEqual(fc.window_index(spans, 99), 1)
+
+
+class Overlap(unittest.TestCase):
+    def test_touching_is_not_overlapping(self):
+        self.assertTrue(fc.overlaps(0, 10, 9, 20))
+        self.assertFalse(fc.overlaps(0, 10, 10, 20))
+        self.assertFalse(fc.overlaps(10, 20, 0, 10))
+
+    def test_cues_with_a_segment_over_them_are_counted_once(self):
+        cues = [{"start_ms": 0, "end_ms": 1000}, {"start_ms": 5000, "end_ms": 6000}, {"start_ms": 9000, "end_ms": 9500}]
+        segs = [{"start_ms": 500, "end_ms": 5500}, {"start_ms": 900, "end_ms": 1200}]
+        self.assertEqual(fc.count_overlapped(cues, segs), 2)
+
+
+class Gates(unittest.TestCase):
+    @staticmethod
+    def stretches(n_english, n=10):
+        return [{"p_en": 0.8 if i < n_english else 0.79} for i in range(n)]
+
+    def test_need_is_rounded_up(self):
+        self.assertEqual([fc.need_of(n, 10, 13) for n in (0, 1, 12, 13, 14, 26)], [0, 1, 10, 10, 11, 20])
+
+    def test_a_exactly_9_of_10_at_exactly_p_0_8_passes_and_8_fails(self):
+        self.assertTrue(fc.gate_a(self.stretches(9))[0])
+        self.assertFalse(fc.gate_a(self.stretches(8))[0])
+        self.assertTrue(fc.gate_a(self.stretches(10))[0])
+
+    def test_a_needs_ten_stretches_and_ignores_failed_ones(self):
+        self.assertFalse(fc.gate_a(self.stretches(9, n=9))[0])
+        self.assertFalse(fc.gate_a(self.stretches(9)[:8] + [{"error": "x"}, {"error": "y"}])[0])
+
+    def test_a_prints_the_numbers(self):
+        self.assertIn("9 of 10 Shrek stretches", fc.gate_a(self.stretches(9))[1])
+
+    @staticmethod
+    def lines(n_foreign, n=5):
+        return [{"p_en": 0.2 if i < n_foreign else 0.21} for i in range(n)]
+
+    def test_b_is_80_percent_foreign_inclusive(self):
+        self.assertTrue(fc.gate_b(self.lines(4))[0])  # 1 - 0.2 is the bar itself
+        self.assertFalse(fc.gate_b(self.lines(3))[0])
+        self.assertTrue(fc.gate_b(self.lines(13, n=13))[0])
+        self.assertFalse(fc.gate_b(self.lines(10, n=13))[0])  # 77%
+        self.assertTrue(fc.gate_b(self.lines(11, n=13))[0])  # 84.6%
+
+    def test_b_with_no_lines_or_failed_clips_fails(self):
+        self.assertFalse(fc.gate_b([])[0])
+        self.assertFalse(fc.gate_b([{"error": "x"}] * 5)[0])
+        self.assertIn("4 of 5 eligible Marigold lines are foreign by B (1 - p(en) >= 0.8) = 80%", fc.gate_b(self.lines(4))[1])
+
+    @staticmethod
+    def cues_and_segments(n_cues, n_hit, flagged=True):
+        cues = [{"start_ms": i * 10000, "end_ms": i * 10000 + 2000} for i in range(n_cues)]
+        segs = [dict(seg(c["start_ms"] + 500, c["start_ms"] + 1500), flags=["window_language"] if flagged else []) for c in cues[:n_hit]]
+        return cues, segs
+
+    def test_c_needs_10_of_13(self):
+        self.assertTrue(fc.gate_c(*self.cues_and_segments(13, 10))[0])
+        self.assertFalse(fc.gate_c(*self.cues_and_segments(13, 9))[0])
+
+    def test_c_scales_to_a_count_that_is_not_13_and_says_so(self):
+        ok, text = fc.gate_c(*self.cues_and_segments(14, 11))
+        self.assertTrue(ok)
+        self.assertIn("need 11", text)
+        self.assertIn("the plan expects 13 eligible, there are 14", text)
+        self.assertFalse(fc.gate_c(*self.cues_and_segments(14, 10))[0])
+        self.assertTrue(fc.gate_c(*self.cues_and_segments(12, 10))[0])
+        self.assertFalse(fc.gate_c(*self.cues_and_segments(12, 9))[0])
+
+    def test_c_counts_only_flagged_segments_and_never_passes_with_no_cues(self):
+        self.assertFalse(fc.gate_c(*self.cues_and_segments(13, 13, flagged=False))[0])
+        self.assertFalse(fc.gate_c([], [])[0])
+        self.assertNotIn("plan expects", fc.gate_c(*self.cues_and_segments(13, 13))[1])
+
+    def test_gates_end_in_pass_or_fail(self):
+        cues, segs = self.cues_and_segments(13, 13)
+        marigold = {"kcheck": {"lines": [dict(c, p_en=0.1) for c in cues]}, "segments": segs}
+        shrek = {"kcheck": {"stretches": self.stretches(8)}}
+        out = fc.gates(shrek, marigold)
+        self.assertEqual([ok for ok, _ in out], [False, True, True])
+        self.assertEqual([t[-4:] for _, t in out], ["FAIL", "PASS", "PASS"])
+
+
+class Cues(unittest.TestCase):
+    SRT = "1\n00:00:01,000 --> 00:00:03,000\nHello there my friend\n\n2\n00:00:04,000 --> 00:00:04,500\nHi there you\n\n3\n00:00:05,000 --> 00:00:07,000\nOk\n"
+
+    def test_only_k0_eligible_cues_with_the_offset_applied(self):
+        self.assertEqual(fc.eligible_cues(self.SRT, 500), [{"start_ms": 1500, "end_ms": 3500, "text": "Hello there my friend"}])
+
+
+class Costs(unittest.TestCase):
+    def test_per_pass_figures_and_none_without_passes(self):
+        m = meter()
+        m.scan.wall, m.clips.wall = 200.0, 60.0
+        c = fc.costs(m, 10, 4, 4096)
+        self.assertEqual((c["scan_wall_per_window"], c["clip_wall_per_pass"], c["peak_rss_kb"]), (20.0, 15.0, 4096))
+        c = fc.costs(m, 0, 0, 1)
+        self.assertEqual((c["scan_wall_per_window"], c["clip_wall_per_pass"]), (None, None))
+
+    def test_versions_name_what_is_missing(self):
+        def get(n):
+            if n == "av":
+                raise LookupError(n)
+            return "1.2"
+        v = fc.versions(["faster-whisper", "av"], get=get)
+        self.assertEqual((v["faster-whisper"], v["av"]), ("1.2", None))
+        self.assertRegex(v["python"], r"^\d+\.\d+")
+
+
+class FakeEngine:
+    """scan_chunk answers one window with two segments per chunk; clip_pass fails at failing_start."""
+
+    def __init__(self, failing_chunk=None, failing_start=None):
+        self.chunks, self.clips, self.failing_chunk, self.failing_start = [], [], failing_chunk, failing_start
+
+    def duration_ms(self):
+        return 1500000
+
+    def stream_info(self):
+        return {"index": 1, "language": "eng", "title": None}
+
+    def scan_chunk(self, start, end):
+        self.chunks.append((start, end))
+        if start == self.failing_chunk:
+            raise RuntimeError("decode failed")
+        window = {"lang": "en" if start != 600000 else "hi", "p": 0.9, "p_en": 0.9 if start != 600000 else 0.01, "start_ms": start, "end_ms": end}
+        base = {"avg_logprob": -0.1, "no_speech_prob": 0.0, "window": 0, "words": []}
+        return [window], [dict(base, start_ms=start + 100, end_ms=start + 900, text="Hello there"),
+                          dict(base, start_ms=start + 1000, end_ms=start + 2000, text="Goodbye now")]
+
+    def clip_pass(self, start, end):
+        self.clips.append((start, end))
+        if start == self.failing_start:
+            raise RuntimeError("clip failed")
+        return {"lang": "hi", "p": 0.9, "p_en": 0.05, "transcript": "x"}
+
+
+class RunFilm(unittest.TestCase):
+    ROW = {"media_file_id": 5, "edition_id": 2, "server_path": "/media/a.mkv", "size_bytes": 10, "duration_ms": 1500000, "files_in_edition": 1}
+
+    def go(self, engine, **kw):
+        return fc.run_film(engine, lambda t: (("__label__en",), (0.9,)), self.ROW, meter(), **kw)
+
+    def test_the_film_is_scanned_in_ten_minute_chunks(self):
+        e = FakeEngine()
+        r = self.go(e)
+        self.assertEqual(e.chunks, [(0, 600000), (600000, 1200000), (1200000, 1500000)])
+        self.assertEqual(len(r["windows"]), 3)
+        self.assertEqual([s["window"] for s in r["segments"]], [0, 0, 1, 1, 2, 2])  # the chunk-local index made film-wide
+
+    def test_a_segment_carries_its_windows_language_and_t(self):
+        s = self.go(FakeEngine())["segments"][2]
+        self.assertEqual((s["window_lang"], s["window_p"], s["window_p_en"]), ("hi", 0.9, 0.01))
+        self.assertEqual((s["text_lang"], s["text_lang_p"], s["text_p_en"]), ("en", 0.9, 0.9))
+        self.assertEqual(s["flags"], ["window_language"])
+
+    def test_only_flagged_segments_get_a_clip_pass_and_each_keeps_its_index(self):
+        e = FakeEngine()
+        r = self.go(e)
+        self.assertEqual(e.clips, [(600100, 600900), (601000, 602000)])
+        self.assertEqual([(c["segment"], c["lang"], c["p_en"]) for c in r["clips"]], [(2, "hi", 0.05), (3, "hi", 0.05)])
+
+    def test_a_failed_chunk_is_recorded_and_the_rest_goes_on(self):
+        r = self.go(FakeEngine(failing_chunk=0))
+        self.assertEqual(r["scan_errors"], [{"start_ms": 0, "end_ms": 600000, "error": "decode failed"}])
+        self.assertEqual(len(r["segments"]), 4)
+
+    def test_a_failed_clip_is_recorded_and_the_rest_goes_on(self):
+        r = self.go(FakeEngine(failing_start=600100))
+        self.assertEqual(r["clips"][0]["error"], "clip failed")
+        self.assertEqual(r["clips"][1]["transcript"], "x")
+
+    def test_a_tail_under_a_second_is_not_scanned(self):
+        e = FakeEngine()
+        e.duration_ms = lambda: 600500
+        fc.run_film(e, lambda t: (("__label__en",), (0.9,)), dict(self.ROW, duration_ms=None), meter())
+        self.assertEqual(e.chunks, [(0, 600000)])
+
+    def test_the_kcheck_stretches_and_cue_lines_are_passed_and_counted(self):
+        e = FakeEngine()
+        r = self.go(e, stretches=[{"start_ms": 1, "end_ms": 3001}], cues=[{"start_ms": 5, "end_ms": 2005, "text": "Hi there you"}])
+        self.assertEqual(r["kcheck"]["stretches"][0]["p_en"], 0.05)
+        self.assertEqual(r["kcheck"]["lines"][0]["text"], "Hi there you")
+        self.assertEqual(r["costs"]["clip_passes"], 2 + 1 + 1)
+        self.assertEqual(r["costs"]["scan_windows"], 3)
+
+    def test_the_result_names_the_film_the_models_and_the_settings(self):
+        r = self.go(FakeEngine())
+        self.assertEqual(r["film"], self.ROW)
+        self.assertEqual(r["stream"]["index"], 1)
+        self.assertEqual((r["model"]["name"], r["text_model"]["name"], r["settings"]["logprob_bar"]), ("large-v3", "lid.176.ftz", fc.LOGPROB_BAR))
+        self.assertEqual(r["kcheck"], {})
+        self.assertIn("faster-whisper", r["versions"])
+        self.assertGreater(r["costs"]["peak_rss_kb"], 0)
+
+    def test_the_cost_line_has_the_spike_numbers(self):
+        line = fc.cost_line(self.go(FakeEngine()))
+        self.assertRegex(line, r"^film 5: scan \d+ s wall .* 3 windows, .* s per window; clips \d+ s wall, 2 passes, .* s per pass; .*2 of 6 segments flagged$")
+
+
+class Recorder(unittest.TestCase):
+    class Inner:
+        is_multilingual = True
+
+        def detect_language(self, enc):
+            return [[("<|en|>", 0.9)], [("<|fr|>", 0.8)]]
+
+    def test_it_records_only_while_active_and_returns_the_real_answer(self):
+        r = fc.LangRecorder(self.Inner())
+        self.assertEqual(len(r.detect_language("x")), 2)
+        self.assertEqual(r.rows, [])
+        r.active = True
+        r.detect_language("x")
+        r.detect_language("y")
+        self.assertEqual(len(r.rows), 4)
+
+    def test_everything_else_is_the_real_models(self):
+        self.assertTrue(fc.LangRecorder(self.Inner()).is_multilingual)
+
+
+def write_export(d, size=10):
+    os.makedirs(os.path.join(d, "cues"))
+    rows = [{"media_file_id": 1, "server_path": "/media/Shrek.mkv", "size_bytes": size, "duration_ms": 1000},
+            {"media_file_id": 2, "server_path": "/media/Marigold.mkv", "size_bytes": size, "duration_ms": 1000}]
+    with open(os.path.join(d, "films.jsonl"), "w") as f:
+        f.write("\n".join(json.dumps(r) for r in rows) + "\n")
+    with open(os.path.join(d, "sidecars.jsonl"), "w") as f:
+        f.write(json.dumps({"sidecar_id": 144, "media_file_id": 1, "offset_ms": 0}) + "\n" + json.dumps({"sidecar_id": 199, "media_file_id": 2, "offset_ms": 0}) + "\n")
+
+
+class Cli(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp))
+        self.export, self.media, self.out = (os.path.join(self.tmp, n) for n in ("export", "media", "out"))
+        write_export(self.export)
+        os.makedirs(self.media)
+        for n in ("Shrek.mkv", "Marigold.mkv"):
+            with open(os.path.join(self.media, n), "wb") as f:
+                f.write(b"0123456789")
+
+    def resolve(self, *ids):
+        return run_main(["resolve", "--export", self.export, "--media-root", self.media, *ids])
+
+    def test_resolve_prints_the_mapped_path_by_film_or_by_sidecar(self):
+        self.assertEqual(self.resolve("--film-id", "1")[:2], (0, os.path.join(self.media, "Shrek.mkv") + "\n"))
+        self.assertEqual(self.resolve("--sidecar", "199")[1], os.path.join(self.media, "Marigold.mkv") + "\n")
+
+    def test_resolve_refuses_a_size_mismatch_with_exit_2(self):
+        with open(os.path.join(self.media, "Shrek.mkv"), "ab") as f:
+            f.write(b"x")
+        rc, out, err = self.resolve("--film-id", "1")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("is 11 bytes, the server has 10", err)
+
+    def test_resolve_refuses_a_film_that_is_not_in_the_export_or_two_selectors_or_none(self):
+        self.assertIn("film 9 is not in the export", self.resolve("--film-id", "9")[2])
+        self.assertEqual(self.resolve()[0], 2)
+        self.assertEqual(self.resolve("--film-id", "1", "--sidecar", "144")[0], 2)
+
+    def test_scan_stops_on_a_missing_file_before_loading_anything(self):
+        os.remove(os.path.join(self.media, "Marigold.mkv"))
+        rc, _, err = run_main(["scan", "--export", self.export, "--media-root", self.media, "--sidecar", "199", "--cue-lines",
+                               "--model-dir", "m", "--lid-model", "l", "--out-dir", self.out])
+        self.assertEqual(rc, 2)
+        self.assertIn("not guessing another file", err)
+
+    def result(self, film_id, kcheck, segments):
+        os.makedirs(self.out, exist_ok=True)
+        r = {"film": {"media_file_id": film_id}, "kcheck": kcheck, "segments": segments,
+             "costs": {"scan": {"wall_seconds": 100.0, "cpu_seconds": 190.0}, "clips": {"wall_seconds": 30.0}, "decode": {"wall_seconds": 5.0},
+                       "scan_windows": 5, "scan_wall_per_window": 20.0, "clip_passes": 2, "clip_wall_per_pass": 15.0, "peak_rss_kb": 4 * 1048576}}
+        with open(os.path.join(self.out, "film-%d.json" % film_id), "w") as f:
+            json.dump(r, f)
+
+    def report(self, *extra):
+        return run_main(["report", "--export", self.export, "--out-dir", self.out, *extra])
+
+    def test_report_without_results_says_so_and_only_fails_when_the_gates_are_required(self):
+        rc, out, _ = self.report()
+        self.assertEqual(rc, 0)
+        self.assertIn("no result yet for sidecar(s) 144, 199", out)
+        self.assertEqual(self.report("--require-gates")[0], 1)
+
+    def test_report_prints_each_film_and_the_three_gates(self):
+        cues = [{"start_ms": i * 10000, "end_ms": i * 10000 + 2000, "p_en": 0.05} for i in range(13)]
+        flagged = [dict(seg(c["start_ms"], c["end_ms"]), flags=["window_language"]) for c in cues]
+        self.result(1, {"stretches": [{"p_en": 0.99}] * 10}, [])
+        self.result(2, {"lines": cues}, flagged)
+        rc, out, _ = self.report("--require-gates")
+        self.assertEqual(rc, 0)
+        self.assertIn("film 1: scan 100 s wall (190 s cpu), 5 windows, 20.0 s per window; clips 30 s wall, 2 passes", out)
+        self.assertEqual(re.findall(r"K-check \((.)\).*(PASS|FAIL)$", out, re.M), [("a", "PASS"), ("b", "PASS"), ("c", "PASS")])
+
+    def test_report_fails_when_a_gate_fails(self):
+        self.result(1, {"stretches": [{"p_en": 0.99}] * 8 + [{"p_en": 0.1}] * 2}, [])
+        self.result(2, {"lines": []}, [])
+        rc, out, _ = self.report()
+        self.assertEqual(rc, 1)
+        self.assertIn("K-check (a): 8 of 10 Shrek stretches are English by B at p >= 0.8 (need 9 of 10): FAIL", out)
+
+
+class PinsAgree(unittest.TestCase):
+    """The model pins of this file and of bench-models.sh (which fetches them) are one."""
+
+    def setUp(self):
+        with open(os.path.join(HERE, "..", "..", "forcedcheck", "bench-models.sh"), encoding="utf-8") as f:
+            self.models = f.read()
+
+    def test_the_whisper_revision_is_the_one_fetched(self):
+        self.assertIn("fetch_repo %s %s " % (fc.MODEL["repo"], fc.MODEL["revision"]), self.models)
+
+    def test_the_text_model_hash_is_the_one_fetched(self):
+        self.assertIn("sum=" + fc.TEXT_MODEL["sha256"], self.models)
+
+
+if __name__ == "__main__":
+    unittest.main()
