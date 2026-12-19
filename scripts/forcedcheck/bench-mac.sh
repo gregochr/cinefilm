@@ -84,7 +84,9 @@ setup_dirs() {
     W="$(cd -P "$FC/mac" && pwd -P)"
     mkdir -p "$W/dl" "$W/in" "$W/out" "$W/models" "$W/code" "$W/server" "$W/tmp" "$W/pipcache"
     # pip's cache and temp files stay under --home, never the internal disk.
-    export PIP_CACHE_DIR="$W/pipcache" TMPDIR="$W/tmp" MODELS_DIR="$W/models" PIP_NO_INPUT=1
+    # shellcheck disable=SC2034  # read by bench-models.sh
+    FORCED_CHECK_MODELS_DIR="$W/models"
+    export PIP_CACHE_DIR="$W/pipcache" TMPDIR="$W/tmp" PIP_NO_INPUT=1
 }
 
 # The scripts every time (they may have changed): beside bench-mac.sh, or in a checkout.
@@ -99,7 +101,7 @@ stage_code() {
 }
 
 install_python() {
-    [[ -x "$W/python/bin/python3" ]] && return 0
+    [[ -x "$W/python/bin/python3" && ! -e "$W/python.tmp" ]] && return 0
     echo "fetching $PBS_NAME" >&2
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 -o "$W/dl/python.tar.gz" "$PBS_URL" \
         || die "download of $PBS_NAME failed"
@@ -107,8 +109,11 @@ install_python() {
         rm -f "$W/dl/python.tar.gz"
         die "SHA-256 MISMATCH for $PBS_NAME: refusing to continue"
     fi
-    rm -rf "${W:?}/python"
-    tar xzf "$W/dl/python.tar.gz" -C "$W" || die "cannot unpack $PBS_NAME"
+    # Unpacked beside the target and moved into place, so an interrupted unpack is never taken for the interpreter.
+    rm -rf "${W:?}/python" "${W:?}/python.tmp"
+    mkdir -p "$W/python.tmp"
+    tar xzf "$W/dl/python.tar.gz" -C "$W/python.tmp" --strip-components 1 || die "cannot unpack $PBS_NAME"
+    mv "$W/python.tmp" "$W/python" || die "cannot move the unpacked Python into place"
     rm -f "$W/dl/python.tar.gz"
     [[ -x "$W/python/bin/python3" ]] || die "$PBS_NAME has no python/bin/python3"
 }

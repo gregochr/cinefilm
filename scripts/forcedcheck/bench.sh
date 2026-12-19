@@ -69,6 +69,8 @@ check_disk() {
 
 sha256_ok() { echo "$2  $1" | sha256sum -c -; }
 
+# The models are always in $FC/models here, whatever the environment holds.
+unset FORCED_CHECK_MODELS_DIR
 # shellcheck source=/dev/null
 . "$HERE/bench-models.sh"
 

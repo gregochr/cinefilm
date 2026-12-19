@@ -117,6 +117,37 @@ class MacReport(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("bench mac-report failed", err.getvalue())
 
+    def test_the_media_root_override_lets_a_native_path_through(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.realpath(tmp) + "/"
+            os.makedirs(os.path.join(root, "films"))
+            os.makedirs(os.path.join(root, "out"))
+            with open(os.path.join(root, "map.json"), "w") as f:
+                json.dump({}, f)
+            media = os.path.join(root, "films", "x.mkv")
+            argv = ["whisper", "--media", media, "--map", root + "map.json", "--model", "turbo",
+                    "--model-dir", root + "m", "--out", root + "out/r.json", "--threads", "4"]
+            seen = []
+
+            def fake(path, *rest):
+                seen.append(path)
+                return {"ok": 1}
+
+            real = bench.run_whisper
+            bench.run_whisper = fake
+            os.environ["BENCH_MEDIA_ROOT"] = root + "films/"
+            os.environ["BENCH_WORK_ROOT"] = root
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    rc = bench.main(argv)
+                    refused = bench.main(["whisper", "--media", "/elsewhere/x.mkv"] + argv[3:])
+            finally:
+                bench.run_whisper = real
+                del os.environ["BENCH_MEDIA_ROOT"]
+                del os.environ["BENCH_WORK_ROOT"]
+            self.assertEqual((rc, seen), (0, [media]))
+            self.assertEqual(refused, 1)
+
     def test_paths_outside_the_work_root_are_refused(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):

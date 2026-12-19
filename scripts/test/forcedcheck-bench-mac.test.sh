@@ -70,9 +70,9 @@ echo "$*" >> "$STUB_LOG/tar.calls"
 dir=""
 prev=""
 for a in "$@"; do [ "$prev" = "-C" ] && dir="$a"; prev="$a"; done
-mkdir -p "$dir/python/bin"
-cp "$STUB_SRC/python3" "$dir/python/bin/python3"
-chmod +x "$dir/python/bin/python3"
+mkdir -p "$dir/bin"
+cp "$STUB_SRC/python3" "$dir/bin/python3"
+chmod +x "$dir/bin/python3"
 STUB
 cat > "$SRC/python3" <<'STUB'
 #!/bin/bash
@@ -150,7 +150,8 @@ assert_contains "the free space is printed" "$out" "free on the volume of $HOMED
 assert_file_has "the pinned Python is fetched" "$LOG/curl.calls" "python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-apple-darwin-install_only.tar.gz"
 assert_file_has "its SHA-256 is checked" "$LOG/shasum.calls" "-a 256 -c -"
 assert_eq "the Python is unpacked once" 1 "$(count "$LOG/tar.calls" "xzf")"
-assert_file_has "the Python is unpacked under --home" "$LOG/tar.calls" "-C $W"
+assert_file_has "the Python is unpacked beside its target, under --home" "$LOG/tar.calls" "-C $W/python.tmp --strip-components 1"
+assert_file_missing "nothing is left half-unpacked" "$W/python.tmp"
 assert_file_has "the venv is made under --home" "$LOG/python3.calls" "-m venv $W/venv"
 assert_file_has "the lock is installed by hash, wheels only" "$LOG/pip.calls" "install --require-hashes --no-deps --only-binary=:all: -r $W/code/bench-mac-requirements.lock"
 assert_file_has "pip's cache is under --home" "$LOG/pip.calls" "PIP_CACHE_DIR=$W/pipcache"
@@ -230,6 +231,16 @@ fresh
 out="$(STUB_SHA=bad go)"
 assert_contains "a mismatch stops the run" "$out" "SHA-256 MISMATCH for cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz"
 assert_file_missing "nothing was unpacked" "$LOG/tar.calls"
+
+echo "== an interrupted unpack"
+fresh
+mkdir -p "$W/python/bin" "$W/python.tmp"
+echo half > "$W/python/bin/python3"
+chmod +x "$W/python/bin/python3"
+go > /dev/null
+assert_eq "an interpreter left with a .tmp beside it is unpacked again" 1 "$(count "$LOG/tar.calls" "xzf")"
+assert_file_missing "the stale .tmp is gone" "$W/python.tmp"
+assert_file_has "the interpreter is the fresh one" "$W/python/bin/python3" "python3.calls"
 
 echo "== a dependency install that fails"
 fresh
