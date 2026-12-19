@@ -166,8 +166,8 @@ class Cues(unittest.TestCase):
 
 
 class CorrectedCandidates(unittest.TestCase):
-    def test_films_at_or_over_the_cap_count_as_twice_the_cap(self):
-        self.assertEqual(bench.corrected_candidates([1, 2, 3, 8]), (1 + 2 + 6 + 6) / 4.0)
+    def test_films_at_or_over_the_cap_count_as_at_least_twice_the_cap(self):
+        self.assertEqual(bench.corrected_candidates([1, 2, 3, 8]), (1 + 2 + 6 + 8) / 4.0)
 
     def test_films_under_the_cap_keep_their_length(self):
         self.assertEqual(bench.corrected_candidates([1, 2]), 1.5)
@@ -177,11 +177,11 @@ class CorrectedCandidates(unittest.TestCase):
         capped = bench.cue_stats(forced, [3, 3, 8, 1], 100)
         self.assertEqual(capped["films_at_cap"], 3)
         self.assertEqual(capped["mean_os_candidates_raw"], 3.75)
-        self.assertEqual(capped["mean_os_candidates"], 4.75)
+        self.assertEqual(capped["mean_os_candidates"], 5.25)
         raw = bench.project(0, 0, 10, capped["mean_os_candidates_raw"], 1, 1)
         fixed = bench.project(0, 0, 10, capped["mean_os_candidates"], 1, 1)
         self.assertEqual(raw["passes_per_film"], 37.5)
-        self.assertEqual(fixed["passes_per_film"], 47.5)
+        self.assertEqual(fixed["passes_per_film"], 52.5)
         self.assertGreater(fixed["cpu_seconds_per_film"], raw["cpu_seconds_per_film"])
 
     def test_the_report_summary_prints_both_means(self):
