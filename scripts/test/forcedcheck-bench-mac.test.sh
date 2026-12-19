@@ -257,4 +257,31 @@ assert_contains "it waits while an ffmpeg runs" "$out" "an ffmpeg is running; wa
 assert_file_has "it looks for the exact name, pids only" "$LOG/pgrep.calls" "-x ffmpeg"
 assert_file_exists "and then runs" "$W/out/whisper-turbo-t4.json"
 
+echo "== mac-lib.sh beside the script"
+fresh
+mkdir -p "$TMP/lonely"
+cp "$REPO/scripts/forcedcheck/bench-mac.sh" "$TMP/lonely/"
+out="$(PATH="$BIN:$PATH" STUB_LOG="$LOG" HOME="$FAKEHOME" bash "$TMP/lonely/bench-mac.sh" summary --home "$HOMEDIR" 2>&1)"
+assert_contains "without mac-lib.sh it says where it must sit" "$out" "bench-mac.sh: mac-lib.sh must sit beside it ($TMP/lonely)"
+assert_eq "and exits 1" 1 "$(PATH="$BIN:$PATH" HOME="$FAKEHOME" bash "$TMP/lonely/bench-mac.sh" summary --home "$HOMEDIR" > /dev/null 2>&1; echo $?)"
+assert_file_missing "nothing was created" "$HOMEDIR"
+
+echo "== fetch_text_lid (the checker's text language model)"
+LID="$VOL/models/lid176/lid.176.ftz"
+fetch_lid() {
+    PATH="$BIN:$PATH" STUB_LOG="$LOG" STUB_SHA="${1:-good}" bash -c 'die() { echo "$*" >&2; exit 1; }
+sha256_ok() { echo "$2  $1" | shasum -a 256 -c -; }
+FC="$1"; . "$2/scripts/forcedcheck/bench-models.sh"; fetch_text_lid' _ "$VOL" "$REPO" 2>&1
+}
+fresh
+fetch_lid > /dev/null
+assert_file_has "a fresh fetch uses the pinned URL, https only" "$LOG/curl.calls" "--proto =https --proto-redir =https --tlsv1.2 -fsSL --retry 3 -o $LID https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.ftz"
+assert_file_exists "the file is kept when its hash matches" "$LID"
+fetch_lid > /dev/null
+assert_eq "a cached file with the right hash is not fetched again" 1 "$(count "$LOG/curl.calls" "lid.176.ftz")"
+fresh
+out="$(fetch_lid bad)"
+assert_contains "a hash mismatch dies" "$out" "SHA-256 MISMATCH for lid.176.ftz: refusing to continue"
+assert_file_missing "and deletes the file" "$LID"
+
 finish_tests

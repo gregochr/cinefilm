@@ -2,7 +2,7 @@
 # The forced-check cost bench on workhorse (owner-run, native macOS 15 on Intel, no Docker): docs/engineering/dev-and-testing.md
 # "The macOS bench on workhorse" and docs/engineering/forced-baseline-plan.md (Proof step 0, "Bench result (server, 2026-12-19)").
 # Read-only: it changes nothing in the library or the database. Written for macOS's own /bin/bash 3.2 (no associative
-# arrays, no mapfile, no ${x,,}).
+# arrays, no mapfile, no ${x,,}). The setup it shares with run-mac.sh is in mac-lib.sh.
 #
 #   bench-mac.sh --film <path> --server-out <dir> [--home <dir>]   every step (a result file that exists is skipped)
 #   bench-mac.sh summary [--home <dir>]                            the report again, from the saved JSON
@@ -20,116 +20,27 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FC="${FORCED_CHECK_HOME:-$HOME/forced-check}"
-MIN_FREE_KB=$((10 * 1024 * 1024))
 THREADS_LIST="2 4"
-# python-build-standalone, release 20261215: CPython 3.12.16, x86_64 macOS, install_only.
-PBS_NAME="cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz"
-PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-apple-darwin-install_only.tar.gz"
-PBS_SHA256="b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6"
-WATCH=0
 FILM=""
 SERVER_OUT=""
 CMD=run
+W=""
+# shellcheck disable=SC2034  # these three are read by mac-lib.sh
+MAC_NAME="forced-check bench (mac)"
+# shellcheck disable=SC2034
+MAC_ROLE=bench
+# shellcheck disable=SC2034
+LOCK_NAME=bench-mac-requirements.lock
 
-die() { echo "forced-check bench (mac): $*" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$HERE/mac-lib.sh" || { echo "bench-mac.sh: mac-lib.sh must sit beside it ($HERE)" >&2; exit 1; }
 
 usage() { die "usage: bench-mac.sh --film <path> --server-out <dir> [--home <dir>] | bench-mac.sh summary [--home <dir>]"; }
 
-sha256_ok() { echo "$2  $1" | shasum -a 256 -c -; }
-
-# shellcheck source=/dev/null
-. "$HERE/bench-models.sh"
-
-ffmpeg_running() { pgrep -x ffmpeg > /dev/null 2>&1; }
-
-wait_idle() {
-    while ffmpeg_running; do
-        echo "an ffmpeg is running; waiting 30 s" >&2
-        sleep 30
-    done
-}
-
-cleanup() {
-    [[ "$WATCH" -gt 0 ]] && kill "$WATCH" 2> /dev/null
-    [[ -n "${W:-}" ]] && rm -f "$W/out/.pause"
-}
-stop() { cleanup; exit 130; }
 trap stop INT TERM
 
-# While an ffmpeg runs, the python waits at its next clip.
-start_watcher() {
-    (
-        while :; do
-            if ffmpeg_running; then touch "$W/out/.pause"; else rm -f "$W/out/.pause"; fi
-            sleep 10
-        done
-    ) &
-    WATCH=$!
-}
-
-# The free space of the volume that holds --home, not of the home volume.
-check_disk() {
-    local kb
-    mkdir -p "$FC" || die "cannot create $FC"
-    kb="$(df -Pk "$FC" | awk 'NR == 2 {print $4}')"
-    [[ "$kb" =~ ^[0-9]+$ ]] || die "cannot read the free space of $FC from df"
-    if [[ "$kb" -lt "$MIN_FREE_KB" ]]; then
-        die "only $((kb / 1024 / 1024)) G free on the volume of $FC ($kb KB); the bench needs 10 G. Use --home on a bigger disk"
-    fi
-    echo "free on the volume of $FC: $((kb / 1024 / 1024)) G" >&2
-}
-
-setup_dirs() {
-    mkdir -p "$FC/mac" || die "cannot create $FC/mac"
-    W="$(cd -P "$FC/mac" && pwd -P)"
-    mkdir -p "$W/dl" "$W/in" "$W/out" "$W/models" "$W/code" "$W/server" "$W/tmp" "$W/pipcache"
-    # pip's cache and temp files stay under --home, never the internal disk.
-    # shellcheck disable=SC2034  # read by bench-models.sh
-    FORCED_CHECK_MODELS_DIR="$W/models"
-    export PIP_CACHE_DIR="$W/pipcache" TMPDIR="$W/tmp" PIP_NO_INPUT=1
-}
-
 # The scripts every time (they may have changed): beside bench-mac.sh, or in a checkout.
-stage_code() {
-    local f d
-    for f in bench.py bench-mac-requirements.lock line_check.py speech_map.py; do
-        for d in "$HERE" "$HERE/../linecheck" "$HERE/../speechmap"; do
-            if [[ -f "$d/$f" ]]; then cp "$d/$f" "$W/code/$f" || die "cannot copy $f"; break; fi
-        done
-        [[ -f "$W/code/$f" ]] || die "$f must sit beside bench-mac.sh ($HERE)"
-    done
-}
-
-install_python() {
-    [[ -x "$W/python/bin/python3" && ! -e "$W/python.tmp" ]] && return 0
-    echo "fetching $PBS_NAME" >&2
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 -o "$W/dl/python.tar.gz" "$PBS_URL" \
-        || die "download of $PBS_NAME failed"
-    if ! sha256_ok "$W/dl/python.tar.gz" "$PBS_SHA256" >&2; then
-        rm -f "$W/dl/python.tar.gz"
-        die "SHA-256 MISMATCH for $PBS_NAME: refusing to continue"
-    fi
-    # Unpacked beside the target and moved into place, so an interrupted unpack is never taken for the interpreter.
-    rm -rf "${W:?}/python" "${W:?}/python.tmp"
-    mkdir -p "$W/python.tmp"
-    tar xzf "$W/dl/python.tar.gz" -C "$W/python.tmp" --strip-components 1 || die "cannot unpack $PBS_NAME"
-    mv "$W/python.tmp" "$W/python" || die "cannot move the unpacked Python into place"
-    rm -f "$W/dl/python.tar.gz"
-    [[ -x "$W/python/bin/python3" ]] || die "$PBS_NAME has no python/bin/python3"
-}
-
-# The venv, once per lock file: --require-hashes, wheels only.
-install_venv() {
-    local sum
-    sum="$(shasum -a 256 "$W/code/bench-mac-requirements.lock" | cut -d' ' -f1)"
-    if [[ -f "$W/venv/.installed" ]] && [[ "$(cat "$W/venv/.installed")" = "$sum" ]]; then return 0; fi
-    echo "installing faster-whisper and its dependencies into $W/venv (once)" >&2
-    rm -rf "${W:?}/venv"
-    "$W/python/bin/python3" -m venv "$W/venv" || die "cannot make the venv"
-    "$W/venv/bin/pip" install --require-hashes --no-deps --only-binary=:all: -r "$W/code/bench-mac-requirements.lock" \
-        || die "the dependency install failed"
-    echo "$sum" > "$W/venv/.installed"
-}
+stage_code() { stage_files bench.py bench-mac-requirements.lock line_check.py speech_map.py; }
 
 bench_py() {
     BENCH_MEDIA_ROOT="$MEDIA_ROOT" BENCH_WORK_ROOT="$W/" BENCH_PAUSE_FILE="$W/out/.pause" PYTHONDONTWRITEBYTECODE=1 \
@@ -199,7 +110,7 @@ main() {
             || die "$SERVER_OUT must hold the server's map.json and bench.json (a copy of its ~/forced-check/out/)"
         check_disk
     fi
-    setup_dirs
+    setup_dirs in out server
     trap cleanup EXIT
     stage_code
     if [[ "$CMD" = summary ]]; then

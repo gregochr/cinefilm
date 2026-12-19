@@ -539,7 +539,7 @@ directory for the bench:
 
 ```bash
 ssh <workhorse> mkdir -p "/Volumes/MediaBackup/forced-check"
-scp scripts/forcedcheck/bench-mac.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
+scp scripts/forcedcheck/bench-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
 scp -r <dockermacmini>:forced-check/out <workhorse>:"/Volumes/MediaBackup/forced-check/server-out"
 ```
 
@@ -556,6 +556,18 @@ bash ./bench-mac.sh summary --home "/Volumes/MediaBackup/forced-check"     # the
 **Paste back** the summary it prints (the same rows are in `<home>/mac/out/bench-mac.json`; no subtitle text, no film
 path). The server's copy needs only `map.json` and `bench.json`. Downloads: about 3.1 GB and 1.6 GB of models, 22 MB of
 Python and the wheels, once.
+
+### The forced-check kit (K1a)
+
+The proof kit of `forced-baseline-plan.md` ("Proof", the kit). Its export, `export.sh`, runs on dockermacmini and is
+read-only: `SELECT`s through `docker exec` into the database container, as `run.sh` of the line-check kit does, written
+under `./export/` (`films.jsonl`, `sidecars.jsonl`, `cues/<id>.srt`, and with `kcheck` Shrek's ten stretches). The Mac
+scripts of the kit (`bench-mac.sh` and the checker's `run-mac.sh`) share their Python, venv, disk check and ffmpeg wait
+through `mac-lib.sh`.
+
+```bash
+bash scripts/forcedcheck/export.sh kcheck     # prints the one scp -3 line that copies export/ to workhorse
+```
 
 ## Review before every push (Codex runs only on the PR)
 

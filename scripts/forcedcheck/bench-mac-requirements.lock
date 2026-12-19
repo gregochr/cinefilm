@@ -2,6 +2,8 @@
 # CPython 3.12: faster-whisper 1.2.1 and its dependencies, wheels only, hashed. Installed once by bench-mac.sh with
 #   pip install --require-hashes --no-deps --only-binary=:all: -r bench-mac-requirements.lock
 # onnxruntime is for faster-whisper's Silero VAD import. No torch or SpeechBrain: the bench does not run the language filter.
+# fasttext-predict (fastText's predict side only, no numpy, a cp312 macosx_10_13_x86_64 wheel) is T, the text language ID of
+# run-mac.sh's forced_check.py. It has no dependencies. (fasttext itself has no wheels; lingua was the fallback, not needed.)
 # Held back for Intel macOS: onnxruntime 1.23.2 (the last release with an x86_64 macOS wheel; newer ones are arm64 only).
 # Regenerate with pip download --platform macosx_*_x86_64 --python-version 3.12 --only-binary=:all: and pip hash.
 anyio==4.16.0 --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
@@ -10,6 +12,7 @@ click==8.5.1 --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d0
 coloredlogs==15.0.1 --hash=sha256:612ee75c546f53e92e70049c9dbfcc18c935a2b9a53b66085ce9ef6a6e5c0934
 ctranslate2==4.9.4 --hash=sha256:10dda03ce25bf49789e28b85432be115ffb96a4c221c7ee031e6d2ce0871657d
 faster-whisper==1.2.1 --hash=sha256:79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7
+fasttext-predict==0.9.2.4 --hash=sha256:dcf8661da4f515551523470a745df246121f7e19736fcf3f48f04287963e6279
 filelock==4.7.0 --hash=sha256:4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b
 flatbuffers==26.12.11 --hash=sha256:d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3
 fsspec==2026.9.0 --hash=sha256:8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f
