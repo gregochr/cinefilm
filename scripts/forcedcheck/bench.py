@@ -368,7 +368,7 @@ def read_int_lines(path):
 
 def corrected_candidates(os_lengths, cap=OS_CAP):
     """Mean candidates per film that has any. The stored list is capped (top three plus the best per cut tag), so a film
-    at or over the cap counts as twice the cap (the plan's G-cost); the others keep their length."""
+    at or over the cap counts as at least twice the cap (the plan's G-cost); the others keep their length."""
     return mean(max(n, 2 * cap) if n >= cap else n for n in os_lengths)
 
 
