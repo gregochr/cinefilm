@@ -249,6 +249,13 @@ class Projections(unittest.TestCase):
         self.assertEqual(full["cpu_seconds_per_film"], 150 + 23 * 20)
         self.assertEqual(fallback["cpu_seconds_per_film"], 150 + 21 * 20)
 
+    def test_the_clips_own_decode_cpu_is_part_of_a_pass(self):
+        model = {"mean_cpu_per_pass": 20.0, "mean_cpu_per_pass_with_decode": 22.0}
+        out = bench.projections(map_result(self.WINDOWS), {"large-v3": model}, CUES)
+        full = out["wide_net_0.9"]["large-v3"]
+        self.assertEqual(full["cpu_seconds_per_pass"], 22.0)
+        self.assertEqual(full["cpu_seconds_per_film"], 150 + 23 * 22)  # 20 s per pass alone would give 150 + 23 * 20
+
     def test_a_model_with_no_result_is_reported_not_projected(self):
         out = bench.projections(map_result(self.WINDOWS), {"turbo": {"model": "turbo", "failed": "exit 137"}}, CUES)
         self.assertEqual(out["wide_net_0.9"]["turbo"]["gate"], "NO RESULT")

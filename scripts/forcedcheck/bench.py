@@ -349,6 +349,7 @@ def run_whisper(media, map_result, name, model_dir, threads, pauser):
     return {"model": name, "compute_type": "int8", "threads": threads, "load": load.as_dict(),
             "clips": rows, "padded_clips": padded, "errors": len(rows) - len(good),
             "mean_cpu_per_pass": mean(r["cpu_seconds"] for r in good),
+            "mean_cpu_per_pass_with_decode": mean(r["cpu_seconds"] + r["decode_cpu_seconds"] for r in good),
             "mean_cpu_per_pass_after_first": mean(r["cpu_seconds"] for r in good[1:]),
             "total_wall_seconds": time.time() - t_wall - pauser.paused, "paused_seconds": pauser.paused,
             "env": environment()}
@@ -395,7 +396,7 @@ def projections(map_result, models, cues):
                 out[key][name] = {"gate": "NO RESULT", "failure": m}
                 continue
             out[key][name] = project(map_cpu, n, cues["mean_eligible_cues"], cues["mean_os_candidates"],
-                                     m["mean_cpu_per_pass"], cues["library_films"])
+                                     m.get("mean_cpu_per_pass_with_decode", m["mean_cpu_per_pass"]), cues["library_films"])
     return out
 
 
@@ -414,9 +415,9 @@ def summary_text(result):
                      c["films_at_cap"], OS_CAP, c["mean_os_candidates"], 2 * OS_CAP, c["library_films"]))
     for name, w in result["whisper"].items():
         if "mean_cpu_per_pass" in w:
-            lines.append("%s: %.1f CPU s per pass (%d clips, %d errors), load %.0f CPU s, peak RSS %.0f MB, cgroup peak "
+            lines.append("%s: %.1f CPU s per pass with its decode (pass alone %.1f; %d clips, %d errors), load %.0f CPU s, peak RSS %.0f MB, cgroup peak "
                          "%s, nproc %s, threads %d" % (
-                             name, w["mean_cpu_per_pass"], len(w["clips"]), w["errors"], w["load"]["cpu_seconds"],
+                             name, w.get("mean_cpu_per_pass_with_decode", w["mean_cpu_per_pass"]), w["mean_cpu_per_pass"], len(w["clips"]), w["errors"], w["load"]["cpu_seconds"],
                              w["env"]["peak_rss_kb"] / 1024.0,
                              "%.0f MB" % (w["env"]["cgroup_peak_bytes"] / 1048576.0)
                              if w["env"]["cgroup_peak_bytes"] else "unknown", w["env"]["nproc"], w["threads"]))
