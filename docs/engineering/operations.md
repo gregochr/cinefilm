@@ -21,7 +21,7 @@ avoids goldenhour's). Backups, backup verification and the daily health workflow
 | Runner | second GitHub runner `~/actions-runner-cinefilm`, label `cinefilm-prod`, service |
 | State files | `~/cinefilm/.deployed-version`, `~/cinefilm/.previous-version` (written by the deploy scripts) |
 
-RAM is 15 GiB and the root disk is 98 G with only about 5.8 G free (94% used). Host ports in use: 22 53 80 5050 5432
+RAM is 15 GiB and the root disk is 98 G with 29 G free, 69% used (2026-12-19, after pruning). Host ports in use: 22 53 80 5050 5432
 5433 8081-8087 9000 (8086 is vbgone's frontend, hence CineFilm on 8090). Port 80 belongs to goldenhour: nothing of CineFilm's ever binds it
 (Caddy has no redirect listener and uses the DNS challenge). 443 on the tailnet addresses is Caddy's; `tailscale serve`
 moves to 8443 (Custom domain). RAM is not a constraint: the container is capped at `mem_limit: 2g` with the heap pinned
@@ -30,8 +30,8 @@ warning in the host setup below.
 
 ## One-time host setup (owner, on dockermacmini unless stated)
 
-> **WARNING: free disk space before the first deploy.** The root disk is 94% full (about 5.8 G free) and the image
-> pull plus Postgres need room. Free space first with `docker image prune -a` and `docker builder prune`. Do **not**
+> **WARNING: free disk space before the first deploy.** The root disk was 94% full (5.8 G free) before the
+> 2026-12-19 pruning (29 G free, 69% used) and the image pull plus Postgres need room. Free space first with `docker image prune -a` and `docker builder prune`. Do **not**
 > run `docker volume prune`: it could delete other projects' data (goldenhour's volumes).
 
 ### 1. Check what Tailscale already serves, and the Docker group

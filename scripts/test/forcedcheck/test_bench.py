@@ -1,0 +1,324 @@
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "forcedcheck"))
+import bench  # noqa: E402
+
+
+class SpeechWindows(unittest.TestCase):
+    def test_windows_lie_wholly_inside_a_stretch_one_second_apart(self):
+        self.assertEqual(bench.speech_windows([(0, 3500)]), [0, 1000])
+        self.assertEqual(bench.speech_windows([(500, 3500)]), [500, 1500])
+
+    def test_a_stretch_shorter_than_a_window_has_none(self):
+        self.assertEqual(bench.speech_windows([(0, 1999), (5000, 5500)]), [])
+
+    def test_a_stretch_exactly_one_window_long_has_one(self):
+        self.assertEqual(bench.speech_windows([(4000, 6000)]), [4000])
+
+    def test_windows_never_span_two_stretches(self):
+        self.assertEqual(bench.speech_windows([(0, 2000), (2500, 4500)]), [0, 2500])
+
+
+class MergeWindows(unittest.TestCase):
+    def test_overlapping_windows_merge_into_one_clip(self):
+        self.assertEqual(bench.merge_windows([0, 1000, 2000]), [(0, 4000)])
+
+    def test_touching_windows_merge(self):
+        self.assertEqual(bench.merge_windows([0, 2000]), [(0, 4000)])
+
+    def test_a_gap_starts_a_new_clip(self):
+        self.assertEqual(bench.merge_windows([0, 3000]), [(0, 2000), (3000, 5000)])
+
+    def test_a_clip_is_at_most_ten_seconds(self):
+        self.assertEqual(bench.merge_windows(list(range(0, 9000, 1000))), [(0, 10000)])
+        self.assertEqual(bench.merge_windows([0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000]),
+                         [(0, 10000), (9000, 11000)])
+
+    def test_every_clip_is_within_the_limit_on_a_long_run(self):
+        clips = bench.merge_windows(list(range(0, 60000, 1000)))
+        self.assertTrue(all(b - a <= 10000 for a, b in clips))
+        self.assertEqual(clips[0][0], 0)
+        self.assertEqual(clips[-1][1], 61000)
+
+    def test_unsorted_input_and_nothing(self):
+        self.assertEqual(bench.merge_windows([3000, 0]), [(0, 2000), (3000, 5000)])
+        self.assertEqual(bench.merge_windows([]), [])
+
+
+class WideNet(unittest.TestCase):
+    WINDOWS = [(0, 0.99), (1000, 0.95), (2000, 0.9), (3000, 0.5), (4000, 0.1), (9000, 0.3)]
+
+    def test_below_the_threshold_only(self):
+        self.assertEqual(bench.wide_net(self.WINDOWS, 0.9), [(3000, 6000), (9000, 11000)])
+
+    def test_the_threshold_itself_is_not_in_the_net(self):
+        self.assertEqual(bench.wide_net([(0, 0.9)], 0.9), [])
+
+    def test_the_stricter_recount_from_the_same_windows(self):
+        self.assertEqual(bench.wide_net(self.WINDOWS, 0.5), [(4000, 6000), (9000, 11000)])
+
+
+class EnglishLabel(unittest.TestCase):
+    def test_finds_the_code(self):
+        self.assertEqual(bench.english_label({"de: German": 1, "en: English": 20, "eo: Esperanto": 21}), "en: English")
+
+    def test_needs_exactly_one(self):
+        with self.assertRaises(RuntimeError):
+            bench.english_label({"de: German": 1})
+        with self.assertRaises(RuntimeError):
+            bench.english_label({"en: English": 1, "en: Other": 2})
+
+
+class ChooseClips(unittest.TestCase):
+    CLIPS = [(i * 20000, i * 20000 + 4000) for i in range(30)]
+
+    def test_twenty_clips_in_film_order_and_repeatable(self):
+        a, padded = bench.choose_clips(self.CLIPS, [])
+        b, _ = bench.choose_clips(self.CLIPS, [])
+        self.assertEqual(len(a), 20)
+        self.assertEqual(a, b)
+        self.assertEqual(a, sorted(a))
+        self.assertEqual(padded, 0)
+        self.assertTrue(set(a) <= set(self.CLIPS))
+
+    def test_fewer_clips_are_topped_up_with_the_least_english_windows(self):
+        clips = [(0, 4000)]
+        windows = [(100000 + i * 3000, 0.5 + i / 100.0) for i in range(30)] + [(1000, 0.0)]
+        chosen, padded = bench.choose_clips(clips, windows, n=5)
+        self.assertEqual(len(chosen), 5)
+        self.assertEqual(padded, 4)
+        self.assertEqual(chosen[0], (0, 4000))
+        self.assertNotIn((1000, 3000), chosen)  # overlaps the clip already chosen
+        self.assertIn((100000, 102000), chosen)
+
+    def test_a_film_with_nothing_gives_nothing(self):
+        self.assertEqual(bench.choose_clips([], [], n=5), ([], 0))
+
+
+SRT = """1
+00:00:01,000 --> 00:00:03,000
+Hello there my friend
+
+2
+00:00:04,000 --> 00:00:04,500
+Too short
+
+3
+00:00:05,000 --> 00:00:07,000
+Hi
+
+4
+00:00:08,000 --> 00:00:10,000
+- Where are you going now?
+"""
+
+
+class Cues(unittest.TestCase):
+    def test_counts_cues_with_three_words_and_a_second(self):
+        self.assertEqual(bench.count_eligible(SRT), 2)
+
+    def test_the_offset_is_applied_as_served(self):
+        self.assertEqual(bench.count_eligible(SRT, -9500), 0)  # cues 1-3 end before 0 and are dropped; cue 4 is left 0.5 s long
+
+    def test_cue_stats_mean_and_candidates(self):
+        forced = [{"offset_ms": 0, "cues_text": SRT}, {"offset_ms": None, "cues_text": SRT.split("\n\n")[0]}]
+        s = bench.cue_stats(forced, [3, 1, 2], 1100)
+        self.assertEqual(s["forced_files"], 2)
+        self.assertEqual(s["eligible_total"], 3)
+        self.assertAlmostEqual(s["mean_eligible_cues"], 1.5)
+        self.assertEqual(s["films_with_candidates"], 3)
+        self.assertAlmostEqual(s["mean_os_candidates"], 2.0)
+        self.assertEqual(s["library_films"], 1100)
+
+    def test_no_files_means_zero_not_a_division_error(self):
+        s = bench.cue_stats([], [], 10)
+        self.assertEqual((s["mean_eligible_cues"], s["mean_os_candidates"]), (0.0, 0.0))
+
+
+class Projection(unittest.TestCase):
+    def test_passes_cost_and_backfill(self):
+        p = bench.project(map_cpu_s=600, wide_clips=100, mean_cues=40, mean_os=2.5, cpu_per_pass=10, films=1000)
+        self.assertEqual(p["passes_per_film"], 200)  # 100 + 40 * 2.5
+        self.assertEqual(p["cpu_seconds_per_film"], 2600)  # 600 + 200 * 10
+        self.assertAlmostEqual(p["backfill_cpu_hours"], 2600 * 1000 / 3600.0)
+        self.assertAlmostEqual(p["backfill_days"], 2600 * 1000 / 3600.0 / 24)
+        self.assertEqual(p["gate"], "PASS")  # 2,600 s is under two hours; 722 CPU hours is about 30 days
+
+    def test_candidates_below_one_count_as_one(self):
+        p = bench.project(0, 0, 10, 0.0, 1, 1)
+        self.assertEqual(p["passes_per_film"], 10)
+
+    def test_the_two_hour_limit_is_inclusive(self):
+        self.assertEqual(bench.project(0, 7200, 0, 1, 1, 1)["gate"], "PASS")
+        self.assertEqual(bench.project(0, 7201, 0, 1, 1, 1)["gate"], "FAIL")
+
+    def test_the_ninety_day_limit_is_inclusive(self):
+        films = 90 * 24  # one CPU hour per film: 2160 films in 2160 hours is exactly 90 days
+        self.assertEqual(bench.project(3600, 0, 0, 1, 1, films)["gate"], "PASS")
+        self.assertEqual(bench.project(3600, 0, 0, 1, 1, films + 1)["gate"], "FAIL")
+
+    def test_either_limit_fails_it(self):
+        self.assertEqual(bench.project(7300, 0, 0, 1, 1, 1)["gate"], "FAIL")
+        self.assertEqual(bench.project(1000, 0, 0, 1, 1, 100000)["gate"], "FAIL")
+
+
+def map_result(windows):
+    return {"windows": windows, "decode_vad": {"cpu_seconds": 100.0, "wall_seconds": 110.0},
+            "a": {"cpu_seconds": 50.0, "wall_seconds": 60.0}, "paused_seconds": 0.0, "speech_windows": len(windows),
+            "wide_net": {"threshold": 0.9, "windows": sum(1 for _, p in windows if p < 0.9),
+                         "clips": bench.wide_net(windows, 0.9)}}
+
+
+CUES = {"mean_eligible_cues": 10.0, "mean_os_candidates": 2.0, "library_films": 100, "forced_files": 5,
+        "films_with_candidates": 4}
+
+
+class Projections(unittest.TestCase):
+    WINDOWS = [(0, 0.99), (3000, 0.7), (4000, 0.7), (20000, 0.2), (40000, 0.6)]
+
+    def test_both_nets_use_the_map_cpu_and_the_model_pass_cost(self):
+        out = bench.projections(map_result(self.WINDOWS), {"large-v3": {"mean_cpu_per_pass": 20.0}}, CUES)
+        full, fallback = out["wide_net_0.9"]["large-v3"], out["fallback_0.5"]["large-v3"]
+        self.assertEqual(full["wide_net_clips"], 3)  # (3000-6000), (20000-22000), (40000-42000)
+        self.assertEqual(fallback["wide_net_clips"], 1)  # only the 0.2 window is below 0.5
+        self.assertEqual(full["map_cpu_seconds"], 150.0)
+        self.assertEqual(full["passes_per_film"], 3 + 10 * 2)
+        self.assertEqual(fallback["passes_per_film"], 1 + 10 * 2)
+        self.assertEqual(full["cpu_seconds_per_film"], 150 + 23 * 20)
+        self.assertEqual(fallback["cpu_seconds_per_film"], 150 + 21 * 20)
+
+    def test_a_model_with_no_result_is_reported_not_projected(self):
+        out = bench.projections(map_result(self.WINDOWS), {"turbo": {"model": "turbo", "failed": "exit 137"}}, CUES)
+        self.assertEqual(out["wide_net_0.9"]["turbo"]["gate"], "NO RESULT")
+        self.assertEqual(out["wide_net_0.9"]["turbo"]["failure"]["failed"], "exit 137")
+
+
+class PauserTests(unittest.TestCase):
+    def test_waits_until_the_file_is_gone_and_counts_the_time(self):
+        states = iter([True, True, False])
+        clock = iter([100.0, 125.0])
+        slept = []
+        p = bench.Pauser(exists=lambda: next(states), sleep=slept.append, clock=lambda: next(clock), poll=10)
+        p.wait()
+        self.assertEqual(slept, [10, 10])
+        self.assertEqual(p.paused, 25.0)
+
+    def test_no_file_no_wait(self):
+        clock = iter([5.0, 5.0])
+        p = bench.Pauser(exists=lambda: False, sleep=lambda s: self.fail("slept"), clock=lambda: next(clock))
+        p.wait()
+        self.assertEqual(p.paused, 0.0)
+
+
+class PhaseTests(unittest.TestCase):
+    def test_accumulates_over_blocks(self):
+        ph = bench.Phase()
+        with ph:
+            sum(range(200000))
+        first = ph.cpu
+        with ph:
+            sum(range(200000))
+        self.assertGreater(ph.cpu, first)
+        self.assertGreaterEqual(ph.wall, 0.0)
+        self.assertEqual(set(ph.as_dict()), {"cpu_seconds", "wall_seconds"})
+
+
+class Report(unittest.TestCase):
+    def make_work(self, tmp, with_turbo=True, failed_large=False):
+        os.makedirs(os.path.join(tmp, "in"))
+        os.makedirs(os.path.join(tmp, "out"))
+        with open(os.path.join(tmp, "in", "forced.jsonl"), "w") as f:
+            f.write(json.dumps({"offset_ms": 0, "cues_text": SRT}) + "\n")
+        with open(os.path.join(tmp, "in", "os.txt"), "w") as f:
+            f.write("2\n4\n")
+        with open(os.path.join(tmp, "in", "films.txt"), "w") as f:
+            f.write("50\n")
+        with open(os.path.join(tmp, "out", "map.json"), "w") as f:
+            json.dump(map_result(Projections.WINDOWS), f)
+        env = {"peak_rss_kb": 2048000, "cgroup_peak_bytes": None, "nproc": 2}
+        one = {"model": "x", "mean_cpu_per_pass": 5.0, "clips": [{}] * 20, "errors": 0, "load": {"cpu_seconds": 30.0},
+               "threads": 2, "env": env}
+        if with_turbo:
+            with open(os.path.join(tmp, "out", "whisper-turbo.json"), "w") as f:
+                json.dump(dict(one, model="turbo"), f)
+        if failed_large:
+            with open(os.path.join(tmp, "out", "whisper-large-v3.failed"), "w") as f:
+                f.write("exit 137\n")
+
+    def run_main(self, tmp):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = bench.main(["report", "--in-dir", os.path.join(tmp, "in"), "--out-dir", os.path.join(tmp, "out")],
+                            work_root=os.path.realpath(tmp) + "/")
+        return rc, buf.getvalue()
+
+    def test_writes_bench_json_and_prints_the_gate_for_both_nets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.make_work(tmp, failed_large=True)
+            rc, text = self.run_main(tmp)
+            self.assertEqual(rc, 0)
+            self.assertIn("wide_net_0.9:", text)
+            self.assertIn("fallback_0.5:", text)
+            self.assertIn("turbo     PASS", text)
+            self.assertIn("large-v3  NO RESULT", text)
+            with open(os.path.join(tmp, "out", "bench.json")) as f:
+                result = json.load(f)
+            self.assertEqual(result["cues"]["eligible_total"], 2)
+            self.assertEqual(result["projection"]["wide_net_0.9"]["turbo"]["passes_per_film"], 3 + 2 * 3.0)
+            self.assertEqual(len(result["map"]["windows"]), 5)
+            self.assertNotIn("Hello there", json.dumps(result))  # counts only: no subtitle text in the result
+
+    def test_a_missing_map_is_a_failure_not_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.make_work(tmp)
+            os.remove(os.path.join(tmp, "out", "map.json"))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc, _ = self.run_main(tmp)
+            self.assertEqual(rc, 1)
+            self.assertIn("bench report failed", err.getvalue())
+
+
+class MainRefusals(unittest.TestCase):
+    def refused(self, argv):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = bench.main(argv)
+        return rc, err.getvalue()
+
+    def test_media_outside_media_is_refused(self):
+        rc, err = self.refused(["map", "--media", "/etc/passwd", "--lid-dir", "/work/models/x", "--out", "/work/out/m.json"])
+        self.assertEqual(rc, 1)
+        self.assertIn("must be under", err)
+
+    def test_output_outside_work_is_refused(self):
+        rc, _ = self.refused(["map", "--media", "/media/a.mkv", "--lid-dir", "/work/models/x", "--out", "/tmp/m.json"])
+        self.assertEqual(rc, 1)
+
+    def test_a_model_directory_outside_work_is_refused(self):
+        rc, err = self.refused(["whisper", "--media", "/media/a.mkv", "--map", "/work/out/map.json", "--model", "turbo",
+                                "--model-dir", "/etc", "--out", "/work/out/w.json"])
+        self.assertEqual(rc, 1)
+        self.assertIn("must be under", err)
+
+    def test_report_directories_must_be_under_work(self):
+        rc, _ = self.refused(["report", "--in-dir", "/etc", "--out-dir", "/work/out"])
+        self.assertEqual(rc, 1)
+
+
+class Environment(unittest.TestCase):
+    def test_reports_what_the_container_sees(self):
+        env = bench.environment()
+        self.assertGreaterEqual(env["cpu_count"], 1)
+        self.assertGreater(env["peak_rss_kb"], 0)
+        self.assertIn("cgroup_peak_bytes", env)
+
+
+if __name__ == "__main__":
+    unittest.main()

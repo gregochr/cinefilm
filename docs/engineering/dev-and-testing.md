@@ -482,6 +482,43 @@ remove it when the proof is over with `docker exec cinefilm rm -rf /app/cache/li
 `summary` and the wall seconds; at the end, `~/line-check/out/results.jsonl` (the per-line detail is in it; it holds
 subtitle text but no film paths) and the `summary`.
 
+## The forced-check bench (owner-run)
+
+Proof step 0 of `forced-baseline-plan.md`: what one film costs the planned checker, and whether the library fits.
+Owner-run on the server, read-only (nothing in the library or the database changes), and everything it reads or writes
+is in `~/forced-check/` (`models/`, `deps/`, `in/`, `out/`, `code/`), because it holds film paths and subtitle text. It
+needs **11 G free** on `/` and refuses to start with less, saying what it found.
+
+It reads Shrek's path, every present forced file's cues, each film's candidate count and the film count with read-only
+`psql`; maps Shrek's whole soundtrack (step A: Silero VAD, then the VoxLingua107 classifier on every 2 s speech window);
+and times 20 wide-net clips (step B) on `Systran/faster-whisper-large-v3` and on the large-v3-turbo CTranslate2 repo
+that faster-whisper itself names (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, now `dropbox-dash/` on Hugging Face),
+**one at a time**: fetched, run, deleted. Each model is fetched at a pinned revision with every file's SHA-256 checked.
+The python runs in `docker run --rm` of the deployed app image's speech-map venv (never in the live `cinefilm`
+container), with `--memory 4g`, `--cpus $BENCH_CPUS` (default 2), no network, the library mounted read-only and
+`nice -n 19`. SpeechBrain and CPU PyTorch come from the hash-pinned `bench-requirements.lock`, installed once into
+`~/forced-check/deps`. A step waits while `docker top cinefilm` shows an ffmpeg (checked every 10 s, so before the next
+clip or batch), and a result file that exists is not made again: delete it to run the step again.
+
+From the Mac, in the repository on the merged `main`:
+
+```bash
+ssh <server> mkdir -p forced-check && scp scripts/forcedcheck/bench.sh scripts/forcedcheck/bench.py scripts/forcedcheck/bench-requirements.lock scripts/linecheck/line_check.py <server>:forced-check/
+```
+
+Then on the server, in `tmux` (under an hour, plus the downloads: about 3.1 GB and 1.6 GB, and 1 GB of dependencies once):
+
+```bash
+bash ~/forced-check/bench.sh                # all steps; BENCH_CPUS=4 bash ... to try more cores
+bash ~/forced-check/bench.sh summary        # the projection again, from the saved JSON
+```
+
+**Paste back** the summary it prints (the same lines are in `~/forced-check/out/bench.json`, which also holds every
+window's raw p(en); it holds no subtitle text and no film path). It shows, per model, the CPU per film and the
+backfill in days, with PASS or FAIL against two hours per film and 90 days, for the wide net (windows under p(en)
+0.9) and for the plan's first fallback (windows under 0.5). A model that fails (the 4 GB cap kills it: exit 137) is
+reported as `NO RESULT` with its exit code, which is itself the answer for that model.
+
 ## Review before every push (Codex runs only on the PR)
 
 Codex's review quota is small and shared by local and PR runs; it ran out twice on 2026-11-12/13. So Codex reviews

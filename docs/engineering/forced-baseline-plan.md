@@ -49,7 +49,7 @@ edition: not checked".
 ## Constraints (checked 2026-12-18)
 
 - **Host:** dockermacmini, an Intel Mac mini running Ubuntu (Quick Sync in the compose file), 15 GiB RAM, root disk
-  98 G with about 5.8 G free (`operations.md`). CPU core count: the spike records `nproc`.
+  98 G with 29 G free, 69% used (2026-12-19, after pruning; `operations.md`). CPU core count: the spike records `nproc`.
 - **The app container** is capped at `mem_limit: 2g` with `-Xmx512m` (`deploy/docker-compose.yml`), shared with ffmpeg
   transcodes. faster-whisper's published large-v3 is float16, about 3.1 GB on disk (turbo about 1.6 GB); converting
   to int8 at load briefly needs more memory still. Each model is therefore converted **once, off the host**, to int8
