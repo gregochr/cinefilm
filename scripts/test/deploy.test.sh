@@ -22,7 +22,7 @@ new_world() {
     STUB="$(mktemp -d "$ROOT/w.XXXXXX")"
     DH="$STUB/home"; DATA="$STUB/data"; BK="$STUB/backups"
     mkdir -p "$STUB/bin" "$DH" "$DATA"
-    printf 'CLOUDFLARE_API_TOKEN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nCINEFILM_TAILNET_IPV4=100.1.1.1\nCINEFILM_TAILNET_IPV6=fd7a::1\n' > "$DH/.env"
+    printf 'CLOUDFLARE_API_TOKEN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nCINEFILM_TAILNET_IPV4=100.1.1.1\nCINEFILM_TAILNET_IPV6=fd7a::1\nCINEFILM_INGRESS_SECRET=TestOnlyIngressSecretNotARealOne0123456789\n' > "$DH/.env"
     : > "$STUB/calls.log"
     echo "v0.1.0" > "$STUB/healthy_dummy"
     cat > "$STUB/bin/docker" <<'EOS'
@@ -53,7 +53,7 @@ EOS
     printf '#!/bin/bash\nexit 0\n' > "$STUB/bin/sleep"
     cat > "$STUB/smoke.sh" <<'EOS'
 #!/bin/bash
-echo "smoke [expect=${EXPECT_COMMIT:-}] [proxy=${SMOKE_PROXY_URL:-}]" >> "$STUB/calls.log"
+echo "smoke [expect=${EXPECT_COMMIT:-}] [proxy=${SMOKE_PROXY_URL:-}] [ingress=${CINEFILM_INGRESS_SECRET:+set}]" >> "$STUB/calls.log"
 grep -qx "$(cat "$STUB/running_version" 2>/dev/null)" "$STUB/smoke_bad_versions" 2>/dev/null && exit 1
 exit 0
 EOS
@@ -89,6 +89,9 @@ assert_eq ".deployed-version is the new one" "v0.2.0" "$(cat "$DH/.deployed-vers
 assert_eq ".previous-version is the old one" "v0.1.0" "$(cat "$DH/.previous-version")"
 if ls "$BK"/pre-release/v0.2.0-*.dump >/dev/null 2>&1; then ok "a dump file was written"; else bad "no dump file"; fi
 assert_file_has "the smoke was told the expected commit" "$STUB/calls.log" "smoke [expect=abc123]"
+assert_file_has "the smoke was given the ingress secret (to send on /actuator/info)" "$STUB/calls.log" "[ingress=set]"
+assert_not_contains "the ingress secret is never printed by the deploy" "$OUT" "TestOnlyIngress"
+assert_file_lacks "the ingress secret is never in the docker calls" "$STUB/calls.log" "TestOnlyIngress"
 for d in postgres logs cache artwork; do
     if [ -d "$DATA/$d" ]; then ok "deploy creates the $d data directory (artwork holds the imported Plex posters)"; else bad "no $DATA/$d"; fi
 done
@@ -106,6 +109,34 @@ assert_eq "missing CLOUDFLARE_API_TOKEN: exit 4, loud" "4" "$RC"
 assert_contains "names the missing key" "$OUT" "CLOUDFLARE_API_TOKEN is not set"
 assert_file_lacks "missing token: nothing pulled" "$STUB/calls.log" " pull"
 assert_file_lacks "missing token: no dump taken" "$STUB/calls.log" "docker exec"
+
+new_world; deployed v0.1.0; grep -v '^CINEFILM_INGRESS_SECRET=' "$DH/.env" > "$DH/.env.new"; mv "$DH/.env.new" "$DH/.env"
+run_deploy v0.2.0 SMOKE_ENFORCE=true
+assert_eq "missing CINEFILM_INGRESS_SECRET: exit 4, loud" "4" "$RC"
+assert_contains "names the missing secret" "$OUT" "CINEFILM_INGRESS_SECRET is not set"
+assert_file_lacks "missing secret: nothing pulled" "$STUB/calls.log" " pull"
+assert_file_lacks "missing secret: no dump taken" "$STUB/calls.log" "docker exec"
+
+# --- a malformed ingress secret is refused the same way, and never printed ---------------------------------------------
+GOODSEC="TestOnlyIngressSecretNotARealOne0123456789"
+for label_and_secret in "trailing space|${GOODSEC} " "trailing CR|${GOODSEC}"$'\r' "double quotes|\"${GOODSEC}\"" "single quotes|'${GOODSEC}'" \
+    "braces|{${GOODSEC}}" "inner space|${GOODSEC:0:20} ${GOODSEC:20}" "dash|${GOODSEC:0:20}-${GOODSEC:21}" "short|${GOODSEC:0:31}" \
+    "too long|${GOODSEC}$(printf 'x%.0s' $(seq 1 170))" "empty value|"; do
+    label="${label_and_secret%%|*}"; sec="${label_and_secret#*|}"
+    new_world; deployed v0.1.0
+    grep -v '^CINEFILM_INGRESS_SECRET=' "$DH/.env" > "$DH/.env.new"; printf 'CINEFILM_INGRESS_SECRET=%s\n' "$sec" >> "$DH/.env.new"; mv "$DH/.env.new" "$DH/.env"
+    run_deploy v0.2.0 SMOKE_ENFORCE=true
+    assert_eq "malformed ingress secret (${label}): exit 4" "4" "$RC"
+    assert_contains "malformed ingress secret (${label}): says malformed" "$OUT" "CINEFILM_INGRESS_SECRET"
+    if [ -n "$sec" ]; then assert_not_contains "malformed ingress secret (${label}): the value is not in the output" "$OUT" "${GOODSEC:0:12}"; fi
+    assert_file_lacks "malformed ingress secret (${label}): nothing pulled" "$STUB/calls.log" " pull"
+    assert_file_lacks "malformed ingress secret (${label}): no dump taken" "$STUB/calls.log" "docker exec"
+done
+
+new_world; deployed v0.1.0
+grep -v '^CINEFILM_INGRESS_SECRET=' "$DH/.env" > "$DH/.env.new"; printf 'CINEFILM_INGRESS_SECRET=%s\n' "${GOODSEC:0:32}" >> "$DH/.env.new"; mv "$DH/.env.new" "$DH/.env"
+run_deploy v0.2.0
+assert_eq "a 32-character ingress secret deploys" "0" "$RC"
 
 # --- a malformed token is refused before anything changes, and never printed -------------------------------------------
 GOOD40="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn"
