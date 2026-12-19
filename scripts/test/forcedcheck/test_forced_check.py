@@ -8,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "forcedcheck"))
@@ -145,6 +146,10 @@ class Windows(unittest.TestCase):
         self.assertEqual(fc.window_index(spans, 17), 1)
         self.assertEqual(fc.window_index(spans, 99), 1)
 
+    def test_spans_are_half_open_so_a_window_owns_its_start(self):
+        spans = [(0, 30000), (30000, 60000)]
+        self.assertEqual([fc.window_index(spans, t) for t in (0, 29999, 30000, 59999, 60000)], [0, 0, 1, 1, 1])
+
 
 class Overlap(unittest.TestCase):
     def test_touching_is_not_overlapping(self):
@@ -217,6 +222,36 @@ class Gates(unittest.TestCase):
         self.assertFalse(fc.gate_c(*self.cues_and_segments(13, 13, flagged=False))[0])
         self.assertFalse(fc.gate_c([], [])[0])
         self.assertNotIn("plan expects", fc.gate_c(*self.cues_and_segments(13, 13))[1])
+
+    @staticmethod
+    def ready():
+        cues = [{"start_ms": i * 10000, "end_ms": i * 10000 + 2000, "p_en": 0.1} for i in range(13)]
+        segs = [dict(seg(c["start_ms"], c["end_ms"]), flags=["window_language"]) for c in cues]
+        return {"kcheck": {"stretches": [{"p_en": 0.99}] * 10}}, {"kcheck": {"lines": cues}, "segments": segs}
+
+    def test_all_three_pass_on_complete_results(self):
+        self.assertEqual([ok for ok, _ in fc.gates(*self.ready())], [True, True, True])
+
+    def test_a_result_without_the_kcheck_payload_runs_no_gate_and_says_so(self):
+        shrek, marigold = self.ready()
+        out = fc.gates(dict(shrek, kcheck={}), dict(marigold, kcheck={}))
+        self.assertEqual([ok for ok, _ in out], [None, None, None])
+        self.assertEqual(out[0][1], "K-check (a): K-check data unavailable, rerun kcheck")
+        self.assertEqual([ok for ok, _ in fc.gates(shrek, dict(marigold, kcheck={}))], [True, None, None])  # each gate by its own film's payload
+        self.assertEqual([ok for ok, _ in fc.gates(dict(shrek, kcheck={}), marigold)], [None, True, True])
+
+    def test_an_incomplete_film_fails_every_gate_it_feeds_with_the_reason(self):
+        shrek, marigold = self.ready()
+        out = fc.gates(dict(shrek, incomplete=True, scan_errors=[{}, {}]), marigold)
+        self.assertEqual(out[0], (False, "K-check (a): the scan is INCOMPLETE (2 chunk(s) failed): FAIL"))
+        self.assertEqual([ok for ok, _ in out[1:]], [True, True])
+        out = fc.gates(shrek, dict(marigold, incomplete=True, scan_errors=[{}]))
+        self.assertEqual([ok for ok, _ in out], [True, False, False])
+        self.assertTrue(out[2][1].endswith("INCOMPLETE (1 chunk(s) failed): FAIL"))
+
+    def test_incomplete_wins_over_missing_data(self):
+        shrek, marigold = self.ready()
+        self.assertEqual(fc.gates(dict(shrek, kcheck={}, incomplete=True), marigold)[0][0], False)
 
     def test_gates_end_in_pass_or_fail(self):
         cues, segs = self.cues_and_segments(13, 13)
@@ -312,6 +347,13 @@ class RunFilm(unittest.TestCase):
         r = self.go(FakeEngine(failing_chunk=0))
         self.assertEqual(r["scan_errors"], [{"start_ms": 0, "end_ms": 600000, "error": "decode failed"}])
         self.assertEqual(len(r["segments"]), 4)
+
+    def test_a_failed_chunk_marks_the_result_incomplete_and_the_cost_line_says_so(self):
+        r = self.go(FakeEngine(failing_chunk=0))
+        self.assertTrue(r["incomplete"])
+        self.assertRegex(fc.cost_line(r), r"^film 5: INCOMPLETE \(1 scan chunk\(s\) failed\): scan ")
+        self.assertFalse(self.go(FakeEngine())["incomplete"])
+        self.assertNotIn("INCOMPLETE", fc.cost_line(self.go(FakeEngine())))
 
     def test_a_failed_clip_is_recorded_and_the_rest_goes_on(self):
         r = self.go(FakeEngine(failing_start=600100))
@@ -425,6 +467,12 @@ class EngineScan(unittest.TestCase):
         self.assertTrue(self.active_inside)
         self.assertFalse(e.rec.active)
 
+    def test_a_segment_starting_on_the_shared_boundary_belongs_to_the_next_window_and_is_not_clamped(self):
+        s = self.S
+        e = self.engine([(0, 30 * s), (30 * s, 60 * s)], [self.EN, self.EN], [self.raw(30.0, 32.0, "Next", [self.word("Next", 30.0, 32.0, 1.0)])])
+        _, segments = e.scan_chunk(0, 60000)
+        self.assertEqual([(x["window"], x["start_ms"], x["end_ms"], x["clamped_end_ms"]) for x in segments], [(1, 30000, 32000, None)])
+
     def test_no_speech_no_windows(self):
         self.assertEqual(self.engine([], [], []).scan_chunk(0, 1000), ([], []))
 
@@ -490,9 +538,9 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("not guessing another file", err)
 
-    def result(self, film_id, kcheck, segments):
+    def result(self, film_id, kcheck, segments, **extra):
         os.makedirs(self.out, exist_ok=True)
-        r = {"film": {"media_file_id": film_id}, "kcheck": kcheck, "segments": segments,
+        r = {"film": {"media_file_id": film_id}, "kcheck": kcheck, "segments": segments, **extra,
              "costs": {"scan": {"wall_seconds": 100.0, "cpu_seconds": 190.0}, "clips": {"wall_seconds": 30.0}, "decode": {"wall_seconds": 5.0},
                        "scan_windows": 5, "scan_wall_per_window": 20.0, "clip_passes": 2, "clip_wall_per_pass": 15.0, "peak_rss_kb": 4 * 1048576}}
         with open(os.path.join(self.out, "film-%d.json" % film_id), "w") as f:
@@ -516,6 +564,39 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("film 1: scan 100 s wall (190 s cpu), 5 windows, 20.0 s per window; clips 30 s wall, 2 passes", out)
         self.assertEqual(re.findall(r"K-check \((.)\).*(PASS|FAIL)$", out, re.M), [("a", "PASS"), ("b", "PASS"), ("c", "PASS")])
+
+    def scan(self, engine, *ids):
+        predict = lambda p: (lambda t: (("__label__en",), (0.9,)))  # noqa: E731
+        with mock.patch.object(fc, "Engine", lambda *a, **k: engine), mock.patch.object(fc, "load_text_predict", predict):
+            return run_main(["scan", "--export", self.export, "--media-root", self.media, *ids, "--model-dir", "m", "--lid-model", "l", "--out-dir", self.out])
+
+    def test_scan_exits_0_when_every_chunk_was_scanned(self):
+        rc, out, _ = self.scan(FakeEngine(), "--film-id", "1")
+        self.assertEqual((rc, "INCOMPLETE" in out), (0, False))
+
+    def test_scan_exits_1_on_a_failed_chunk_but_keeps_the_diagnostic_json(self):
+        rc, out, _ = self.scan(FakeEngine(failing_chunk=0), "--film-id", "1")
+        self.assertEqual(rc, 1)
+        self.assertIn("film 1: INCOMPLETE (1 scan chunk(s) failed)", out)
+        with open(os.path.join(self.out, "film-1.json")) as f:
+            saved = json.load(f)
+        self.assertEqual((saved["incomplete"], saved["scan_errors"][0]["error"]), (True, "decode failed"))
+
+    def test_report_fails_the_gates_of_an_incomplete_film(self):
+        self.result(1, {"stretches": [{"p_en": 0.99}] * 10}, [], incomplete=True, scan_errors=[{"error": "x"}])
+        self.result(2, {"lines": []}, [])
+        rc, out, _ = self.report()
+        self.assertEqual(rc, 1)
+        self.assertIn("film 1: INCOMPLETE (1 scan chunk(s) failed): scan", out)
+        self.assertIn("K-check (a): the scan is INCOMPLETE (1 chunk(s) failed): FAIL", out)
+
+    def test_a_plain_film_scan_over_a_kcheck_film_leaves_the_gates_not_run_instead_of_crashing(self):
+        self.result(1, {}, [])
+        self.result(2, {}, [])
+        rc, out, _ = self.report()
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.count("K-check data unavailable, rerun kcheck"), 3)
+        self.assertEqual(self.report("--require-gates")[0], 1)
 
     def test_report_fails_when_a_gate_fails(self):
         self.result(1, {"stretches": [{"p_en": 0.99}] * 8 + [{"p_en": 0.1}] * 2}, [])

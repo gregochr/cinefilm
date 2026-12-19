@@ -144,9 +144,9 @@ def window_spans(clips, max_len):
 
 
 def window_index(spans, t):
-    """The window whose span holds t, else the nearest one."""
+    """The window whose half-open span [start, end) holds t (so a window owns its start), else the nearest one."""
     for i, (s, e) in enumerate(spans):
-        if s <= t <= e:
+        if s <= t < e:
             return i
     return min(range(len(spans)), key=lambda i: min(abs(t - spans[i][0]), abs(t - spans[i][1])))
 
@@ -194,10 +194,33 @@ def gate_c(lines, segments):
         hit, n, need, note)
 
 
+GATE_NAMES = ("K-check (a)", "K-check (b)", "K-check (c)")
+
+
+def unavailable(name, film, payload):
+    """(verdict, line) when the gate cannot run on this film's result, else "run": an incomplete scan fails it; a result
+    without the K-check payload (for example from a plain `scan --film-id`) is not a gate result at all."""
+    if film.get("incomplete"):
+        return False, "%s: the scan is INCOMPLETE (%d chunk(s) failed): FAIL" % (name, len(film.get("scan_errors") or []))
+    if payload not in (film.get("kcheck") or {}):
+        return None, "%s: K-check data unavailable, rerun kcheck" % name
+    return "run"
+
+
 def gates(shrek, marigold):
-    """[(passed, line)] of the three K-checks, from the two films' result JSON."""
-    out = [gate_a(shrek["kcheck"]["stretches"]), gate_b(marigold["kcheck"]["lines"]), gate_c(marigold["kcheck"]["lines"], marigold["segments"])]
-    return [(ok, text + ("PASS" if ok else "FAIL")) for ok, text in out]
+    """[(verdict, line)] of the three K-checks from the two films' result JSON. The verdict is True (PASS), False (FAIL) or
+    None (the gate was not run: its K-check data is missing)."""
+    out = []
+    for name, film, payload, run in ((GATE_NAMES[0], shrek, "stretches", lambda: gate_a(shrek["kcheck"]["stretches"])),
+                                     (GATE_NAMES[1], marigold, "lines", lambda: gate_b(marigold["kcheck"]["lines"])),
+                                     (GATE_NAMES[2], marigold, "lines", lambda: gate_c(marigold["kcheck"]["lines"], marigold["segments"]))):
+        skip = unavailable(name, film, payload)
+        if skip != "run":
+            out.append(skip)
+            continue
+        ok, text = run()
+        out.append((ok, text + ("PASS" if ok else "FAIL")))
+    return out
 
 
 def costs(meter, n_windows, n_passes, rss_kb):
@@ -221,9 +244,10 @@ def versions(names, get=None):
 
 def cost_line(r):
     c, segs = r["costs"], r["segments"]
-    return ("film %s: scan %.0f s wall (%.0f s cpu), %d windows, %.1f s per window; clips %.0f s wall, %d passes, %.1f s per pass; "
+    status = "INCOMPLETE (%d scan chunk(s) failed): " % len(r.get("scan_errors") or []) if r.get("incomplete") else ""
+    return ("film %s: %sscan %.0f s wall (%.0f s cpu), %d windows, %.1f s per window; clips %.0f s wall, %d passes, %.1f s per pass; "
             "decode %.0f s; peak RSS %d MB; %d of %d segments flagged" % (
-                r["film"]["media_file_id"], c["scan"]["wall_seconds"], c["scan"]["cpu_seconds"], c["scan_windows"], c["scan_wall_per_window"] or 0,
+                r["film"]["media_file_id"], status, c["scan"]["wall_seconds"], c["scan"]["cpu_seconds"], c["scan_windows"], c["scan_wall_per_window"] or 0,
                 c["clips"]["wall_seconds"], c["clip_passes"], c["clip_wall_per_pass"] or 0, c["decode"]["wall_seconds"],
                 c["peak_rss_kb"] // 1024, sum(1 for s in segs if s["flags"]), len(segs)))
 
@@ -277,7 +301,7 @@ def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda 
             "stream": engine.stream_info(), "model": MODEL, "text_model": TEXT_MODEL, "settings": SETTINGS,
             "versions": versions(["faster-whisper", "ctranslate2", "av", "numpy", "fasttext-predict", "onnxruntime"]),
             "windows": windows, "segments": segments, "clips": clips,
-            "clamped_segments": sum(1 for x in segments if x["clamped_end_ms"] is not None), "kcheck": kc, "scan_errors": errors,
+            "clamped_segments": sum(1 for x in segments if x["clamped_end_ms"] is not None), "kcheck": kc, "scan_errors": errors, "incomplete": bool(errors),
             "costs": costs(meter, len(windows), n_passes, rss)}
 
 
@@ -423,7 +447,7 @@ def cmd_scan(a):
     os.makedirs(a.out_dir, exist_ok=True)
     write_json(os.path.join(a.out_dir, "film-%s.json" % row["media_file_id"]), result)
     print(cost_line(result))
-    return 0
+    return 1 if result["incomplete"] else 0  # the JSON is kept as a diagnostic; run-mac.sh stops on a non-zero exit
 
 
 def cmd_report(a):
@@ -448,7 +472,9 @@ def cmd_report(a):
     verdicts = gates(*got)
     for _, line in verdicts:
         print(line)
-    return 0 if all(ok for ok, _ in verdicts) else 1
+    if any(ok is False for ok, _ in verdicts):
+        return 1
+    return 1 if a.require_gates and any(ok is None for ok, _ in verdicts) else 0
 
 
 def parser():
