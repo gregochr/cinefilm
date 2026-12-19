@@ -36,6 +36,7 @@ WIDE_NET_P = 0.9
 FALLBACK_P = 0.5
 BATCH = 32                          # windows per classifier call
 CLIPS = 20
+OS_CAP = 3                          # film.os_candidates keeps the top three (and the best per cut tag)
 SEED = 20261219
 CPU_BUDGET_S = 2 * 3600             # the owner's budget: two hours of niced CPU per film
 BACKFILL_MAX_DAYS = 90
@@ -46,16 +47,22 @@ PAUSE_FILE = "/work/out/.pause"
 
 # ---- pure helpers ---------------------------------------------------------------------------------------------------
 
-def speech_windows(stretches, window_ms=WINDOW_MS, hop_ms=HOP_MS):
-    """Start (ms) of every window of window_ms, hop_ms apart, that lies wholly inside one speech stretch.
-    stretches: [(start_ms, end_ms)]."""
-    out = []
+def speech_windows(stretches, chunk_ms, window_ms=WINDOW_MS, hop_ms=HOP_MS):
+    """Start (ms) of the windows of window_ms over speech stretches [(start_ms, end_ms)] of a chunk chunk_ms long.
+    Every stretch gets at least one: windows hop_ms apart wholly inside it, plus a last one ending exactly at its end;
+    a stretch shorter than a window gets one centred on it. All are clamped to the chunk, so real audio is sliced."""
+    last = max(0, chunk_ms - window_ms)
+    out = set()
     for s, e in stretches:
+        if e - s < window_ms:
+            out.add(min(max(0, (s + e) // 2 - window_ms // 2), last))
+            continue
         t = s
         while t + window_ms <= e:
-            out.append(t)
+            out.add(t)
             t += hop_ms
-    return out
+        out.add(e - window_ms)
+    return sorted(w for w in out if w + window_ms <= chunk_ms)
 
 
 def merge_windows(starts, window_ms=WINDOW_MS, max_clip_ms=MAX_CLIP_MS):
@@ -283,7 +290,7 @@ def run_map(media, lid_dir, threads, pauser):
             f32 = chunk.astype(np.float32) / 32768.0
             stretches = vad_stretches(f32)
         base = chunks * (CHUNK_SAMPLES * 1000 // SR)
-        starts = speech_windows(stretches)
+        starts = speech_windows(stretches, len(chunk) * 1000 // SR)
         probs = []
         for i in range(0, len(starts), BATCH * 4):
             pauser.wait()
@@ -359,11 +366,18 @@ def read_int_lines(path):
         return [int(line) for line in f if line.strip()]
 
 
+def corrected_candidates(os_lengths, cap=OS_CAP):
+    """Mean candidates per film that has any. The stored list is capped (top three plus the best per cut tag), so a film
+    at or over the cap counts as twice the cap (the plan's G-cost); the others keep their length."""
+    return mean(2 * cap if n >= cap else n for n in os_lengths)
+
+
 def cue_stats(forced, os_lengths, films):
     """forced: [{offset_ms, cues_text}], os_lengths: array lengths, films: library film count."""
     counts = [count_eligible(r["cues_text"], r.get("offset_ms") or 0) for r in forced]
     return {"forced_files": len(counts), "eligible_total": sum(counts), "mean_eligible_cues": mean(counts),
-            "films_with_candidates": len(os_lengths), "mean_os_candidates": mean(os_lengths),
+            "films_with_candidates": len(os_lengths), "films_at_cap": sum(1 for n in os_lengths if n >= OS_CAP),
+            "mean_os_candidates_raw": mean(os_lengths), "mean_os_candidates": corrected_candidates(os_lengths),
             "library_films": films}
 
 
@@ -394,10 +408,10 @@ def summary_text(result):
                      m["decode_vad"]["cpu_seconds"], m["a"]["cpu_seconds"],
                      m["decode_vad"]["wall_seconds"] + m["a"]["wall_seconds"], m["paused_seconds"]))
     c = result["cues"]
-    lines.append("Cues: %.1f eligible per forced file (%d files), %.2f OpenSubtitles candidates per film that has any "
-                 "(%d films), %d films in the library" % (
-                     c["mean_eligible_cues"], c["forced_files"], c["mean_os_candidates"],
-                     c["films_with_candidates"], c["library_films"]))
+    lines.append("Cues: %.1f eligible per forced file (%d files), %.2f stored OpenSubtitles candidates per film that has any "
+                 "(%d films, %d at the cap of %d), %.2f corrected (capped films counted as %d), %d films in the library" % (
+                     c["mean_eligible_cues"], c["forced_files"], c["mean_os_candidates_raw"], c["films_with_candidates"],
+                     c["films_at_cap"], OS_CAP, c["mean_os_candidates"], 2 * OS_CAP, c["library_films"]))
     for name, w in result["whisper"].items():
         if "mean_cpu_per_pass" in w:
             lines.append("%s: %.1f CPU s per pass (%d clips, %d errors), load %.0f CPU s, peak RSS %.0f MB, cgroup peak "

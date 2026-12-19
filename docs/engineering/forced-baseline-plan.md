@@ -220,8 +220,9 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
 
 **Order, each step's failure stated:**
 
-0. **Bench, before K1a is built** (one owner command, `docker run` of a stock Python image with pinned
-   faster-whisper, SpeechBrain on CPU PyTorch, and the float16 models loaded as int8, one at a time): on one whole
+0. **Bench, before K1a is built** (one owner command: the deployed app image's speech-map Python, with faster-whisper 1.2.1 already
+   there, in `docker run --rm` with a 4 GB cap, plus a hash-pinned SpeechBrain and CPU-PyTorch lock installed into
+   `~/forced-check/deps`; the float16 models are loaded as int8, one at a time): on one whole
    English film (Shrek), VAD and A over every speech window, giving the **measured** number of wide-net clips; then
    CPU seconds per B pass for large-v3 and turbo on 20 of those clips, at `nice -n 19` with the planned core cap;
    peak RSS, and `nproc`. **Gate:** passes per film (measured wide-net clips, plus **cue clips**: the

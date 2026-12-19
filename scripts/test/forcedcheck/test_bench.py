@@ -10,19 +10,42 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import bench  # noqa: E402
 
 
-class SpeechWindows(unittest.TestCase):
-    def test_windows_lie_wholly_inside_a_stretch_one_second_apart(self):
-        self.assertEqual(bench.speech_windows([(0, 3500)]), [0, 1000])
-        self.assertEqual(bench.speech_windows([(500, 3500)]), [500, 1500])
+CHUNK = 600000
 
-    def test_a_stretch_shorter_than_a_window_has_none(self):
-        self.assertEqual(bench.speech_windows([(0, 1999), (5000, 5500)]), [])
+
+class SpeechWindows(unittest.TestCase):
+    def test_hops_one_second_apart_and_a_tail_window_ending_at_the_stretch_end(self):
+        self.assertEqual(bench.speech_windows([(0, 3500)], CHUNK), [0, 1000, 1500])
+        self.assertEqual(bench.speech_windows([(500, 3500)], CHUNK), [500, 1500])  # 1500 is the tail: no duplicate
 
     def test_a_stretch_exactly_one_window_long_has_one(self):
-        self.assertEqual(bench.speech_windows([(4000, 6000)]), [4000])
+        self.assertEqual(bench.speech_windows([(4000, 6000)], CHUNK), [4000])
 
-    def test_windows_never_span_two_stretches(self):
-        self.assertEqual(bench.speech_windows([(0, 2000), (2500, 4500)]), [0, 2500])
+    def test_a_short_stretch_gets_one_window_centred_on_it(self):
+        self.assertEqual(bench.speech_windows([(10000, 11200)], CHUNK), [9600])
+
+    def test_a_short_stretch_at_the_start_of_a_chunk_is_clamped(self):
+        self.assertEqual(bench.speech_windows([(0, 1200)], CHUNK), [0])
+
+    def test_a_short_stretch_at_the_end_of_a_chunk_is_clamped(self):
+        self.assertEqual(bench.speech_windows([(CHUNK - 1200, CHUNK)], CHUNK), [CHUNK - 2000])
+
+    def test_a_tail_window_is_never_past_the_chunk(self):
+        for w in bench.speech_windows([(0, 900), (CHUNK - 3500, CHUNK)], CHUNK):
+            self.assertTrue(0 <= w and w + 2000 <= CHUNK)
+
+    def test_every_stretch_has_a_window_and_windows_stay_in_order(self):
+        w = bench.speech_windows([(0, 1500), (2500, 3000), (8000, 12500)], CHUNK)
+        self.assertEqual(w, sorted(w))
+        self.assertEqual([x for x in w if x < 8000], [0, 1750])  # centred and clamped; centred on 2.75 s
+        self.assertEqual([x for x in w if x >= 8000], [8000, 9000, 10000, 10500])
+
+    def test_merging_and_the_recount_take_tail_windows_in_their_stride(self):
+        starts = bench.speech_windows([(0, 3500)], CHUNK)
+        self.assertEqual(bench.merge_windows(starts), [(0, 3500)])
+        windows = [(s, 0.2 if s == 1500 else 0.99) for s in starts]
+        self.assertEqual(bench.wide_net(windows, 0.5), [(1500, 3500)])
+        self.assertEqual(bench.wide_net(windows, 0.9), [(1500, 3500)])
 
 
 class MergeWindows(unittest.TestCase):
@@ -133,12 +156,45 @@ class Cues(unittest.TestCase):
         self.assertEqual(s["eligible_total"], 3)
         self.assertAlmostEqual(s["mean_eligible_cues"], 1.5)
         self.assertEqual(s["films_with_candidates"], 3)
-        self.assertAlmostEqual(s["mean_os_candidates"], 2.0)
+        self.assertAlmostEqual(s["mean_os_candidates_raw"], 2.0)
+        self.assertAlmostEqual(s["mean_os_candidates"], 3.0)  # the film with 3 counts as 6
         self.assertEqual(s["library_films"], 1100)
 
     def test_no_files_means_zero_not_a_division_error(self):
         s = bench.cue_stats([], [], 10)
         self.assertEqual((s["mean_eligible_cues"], s["mean_os_candidates"]), (0.0, 0.0))
+
+
+class CorrectedCandidates(unittest.TestCase):
+    def test_films_at_or_over_the_cap_count_as_twice_the_cap(self):
+        self.assertEqual(bench.corrected_candidates([1, 2, 3, 8]), (1 + 2 + 6 + 6) / 4.0)
+
+    def test_films_under_the_cap_keep_their_length(self):
+        self.assertEqual(bench.corrected_candidates([1, 2]), 1.5)
+
+    def test_stats_carry_both_means_and_the_projection_rises(self):
+        forced = [{"offset_ms": 0, "cues_text": SRT}]
+        capped = bench.cue_stats(forced, [3, 3, 8, 1], 100)
+        self.assertEqual(capped["films_at_cap"], 3)
+        self.assertEqual(capped["mean_os_candidates_raw"], 3.75)
+        self.assertEqual(capped["mean_os_candidates"], 4.75)
+        raw = bench.project(0, 0, 10, capped["mean_os_candidates_raw"], 1, 1)
+        fixed = bench.project(0, 0, 10, capped["mean_os_candidates"], 1, 1)
+        self.assertEqual(raw["passes_per_film"], 37.5)
+        self.assertEqual(fixed["passes_per_film"], 47.5)
+        self.assertGreater(fixed["cpu_seconds_per_film"], raw["cpu_seconds_per_film"])
+
+    def test_the_report_summary_prints_both_means(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Report().make_work(tmp)
+            with open(os.path.join(tmp, "in", "os.txt"), "w") as f:
+                f.write("3\n1\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                bench.main(["report", "--in-dir", os.path.join(tmp, "in"), "--out-dir", os.path.join(tmp, "out")],
+                           work_root=os.path.realpath(tmp) + "/")
+            self.assertIn("2.00 stored", buf.getvalue())
+            self.assertIn("3.50 corrected", buf.getvalue())
 
 
 class Projection(unittest.TestCase):
@@ -270,7 +326,7 @@ class Report(unittest.TestCase):
             with open(os.path.join(tmp, "out", "bench.json")) as f:
                 result = json.load(f)
             self.assertEqual(result["cues"]["eligible_total"], 2)
-            self.assertEqual(result["projection"]["wide_net_0.9"]["turbo"]["passes_per_film"], 3 + 2 * 3.0)
+            self.assertEqual(result["projection"]["wide_net_0.9"]["turbo"]["passes_per_film"], 3 + 2 * 4.0)  # candidates 2 and 4: 2 and 6
             self.assertEqual(len(result["map"]["windows"]), 5)
             self.assertNotIn("Hello there", json.dumps(result))  # counts only: no subtitle text in the result
 
