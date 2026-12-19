@@ -409,7 +409,7 @@ def summary_text(result):
                      m["decode_vad"]["wall_seconds"] + m["a"]["wall_seconds"], m["paused_seconds"]))
     c = result["cues"]
     lines.append("Cues: %.1f eligible per forced file (%d files), %.2f stored OpenSubtitles candidates per film that has any "
-                 "(%d films, %d at the cap of %d), %.2f corrected (capped films counted as %d), %d films in the library" % (
+                 "(%d films, %d at the cap of %d), %.2f corrected (capped films counted as at least %d), %d films in the library" % (
                      c["mean_eligible_cues"], c["forced_files"], c["mean_os_candidates_raw"], c["films_with_candidates"],
                      c["films_at_cap"], OS_CAP, c["mean_os_candidates"], 2 * OS_CAP, c["library_films"]))
     for name, w in result["whisper"].items():
