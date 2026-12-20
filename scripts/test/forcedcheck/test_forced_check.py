@@ -175,6 +175,21 @@ class Uncovered(unittest.TestCase):
     def test_clips_shrink_by_the_pad_and_a_clip_with_nothing_left_is_gone(self):
         self.assertEqual(fc.shrink([(10000, 14000), (20000, 20800), (30000, 30801)], 400), [(10400, 13600), (30400, 30401)])
 
+    def test_touching_clips_keep_the_edges_they_share_and_an_isolated_clip_shrinks_both_sides(self):
+        # under twice the pad of silence is split between two clips, so they touch at 5000 and share that edge
+        self.assertEqual(fc.shrink([(0, 5000), (5000, 9000)], 400), [(400, 5000), (5000, 8600)])
+        self.assertEqual(fc.shrink([(1000, 5000)], 400, lo=0, hi=20000), [(1400, 4600)])
+
+    def test_a_chunk_edge_side_is_not_shrunk(self):
+        self.assertEqual(fc.shrink([(0, 5000), (8000, 20000)], 400, lo=0, hi=20000), [(0, 4600), (8400, 20000)])
+
+    def test_a_missed_1500_ms_line_between_two_touching_clips_survives_as_one_piece(self):
+        clips = [(0, 6200), (6200, 12000)]  # padded clips touching around a 1.5 s line nobody transcribed at 5.0-6.5 s
+        core = fc.shrink(clips, 400, lo=0, hi=12000)
+        self.assertEqual(core, [(0, 6200), (6200, 12000)])
+        self.assertEqual(fc.uncovered_pieces(core, [(0, 4000), (7500, 12000)], cover_pad_ms=250), [(4250, 7250)])
+        self.assertEqual(fc.uncovered_pieces(fc.shrink(clips, 400), [(0, 4000), (7500, 12000)], cover_pad_ms=250), [(4250, 7250)])
+
     def test_words_inside_the_vad_pad_leave_no_piece(self):
         # a clip 10.0-14.0 s padded by 0.4 s each side; its words run 10.5-13.5 s
         self.assertEqual(fc.uncovered_pieces(fc.shrink([(10000, 14000)], 400), [(10500, 13500)], cover_pad_ms=250), [])
@@ -590,9 +605,15 @@ class EngineScan(unittest.TestCase):
 
     def test_the_pipelines_own_vad_pad_is_used_when_it_reports_one(self):
         s = self.S
-        e = self.engine([(0, 6 * s)], [self.EN], [], vad_pad=1000)
-        _, segments, _ = e.scan_chunk(0, 10000)
-        self.assertEqual([(x["start_ms"], x["end_ms"]) for x in segments], [(1000, 5000)])
+        e = self.engine([(2 * s, 8 * s)], [self.EN], [], vad_pad=1000)
+        _, segments, _ = e.scan_chunk(0, 20000)
+        self.assertEqual([(x["start_ms"], x["end_ms"]) for x in segments], [(3000, 7000)])
+
+    def test_a_clip_at_the_chunk_start_is_not_shrunk_on_that_side(self):
+        s = self.S
+        e = self.engine([(0, 6 * s)], [self.EN], [])
+        _, segments, _ = e.scan_chunk(0, 20000)
+        self.assertEqual([(x["start_ms"], x["end_ms"]) for x in segments], [(0, 5600)])
 
     def test_a_generate_count_that_differs_from_the_window_count_leaves_generated_none(self):
         s = self.S

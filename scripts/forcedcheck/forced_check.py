@@ -162,9 +162,18 @@ def window_index(spans, t):
     return min(range(len(spans)), key=lambda i: min(abs(t - spans[i][0]), abs(t - spans[i][1])))
 
 
-def shrink(intervals, pad_ms):
-    """The intervals with pad_ms taken off each side; one left with no length is gone."""
-    return [(s + pad_ms, e - pad_ms) for s, e in intervals if e - s > 2 * pad_ms]
+def shrink(intervals, pad_ms, lo=None, hi=None):
+    """The intervals with the pad actually applied taken off each side; one left with no length is gone. The VAD pads a clip
+    by pad_ms only where there is room: a side touching its neighbour (silence under twice the pad is split between the two)
+    or at the audio's start (lo) or end (hi) is clamped, so nothing is taken off it."""
+    ordered, out = sorted(intervals), []
+    for i, (s, e) in enumerate(ordered):
+        touch_left = (lo is not None and s <= lo) or (i > 0 and s - ordered[i - 1][1] <= 1)
+        touch_right = (hi is not None and e >= hi) or (i + 1 < len(ordered) and ordered[i + 1][0] - e <= 1)
+        s2, e2 = s + (0 if touch_left else pad_ms), e - (0 if touch_right else pad_ms)
+        if e2 > s2:
+            out.append((s2, e2))
+    return out
 
 
 def uncovered_pieces(speech, covered, merge_ms=UNTRANSCRIBED_MERGE_MS, min_ms=UNTRANSCRIBED_MIN_MS, max_ms=UNTRANSCRIBED_MAX_MS, cover_pad_ms=0):
@@ -465,7 +474,7 @@ class Engine(lc.Kit):
         speech = [(start_ms + a * 1000 // SR, start_ms + b * 1000 // SR) for a, b in clips]
         vad = getattr(info, "vad_options", None)
         pad = getattr(vad, "speech_pad_ms", VAD_PAD_MS)
-        for a, b in uncovered_pieces(shrink(speech, pad), [(x["start_ms"], x["end_ms"]) for x in segments],
+        for a, b in uncovered_pieces(shrink(speech, pad, start_ms, end_ms), [(x["start_ms"], x["end_ms"]) for x in segments],
                                      cover_pad_ms=UNTRANSCRIBED_SEGMENT_PAD_MS):
             segments.append({"start_ms": a, "end_ms": b, "clamped_end_ms": None, "text": "", "avg_logprob": None,
                              "window": window_index(spans, a - start_ms), "words": [], "untranscribed": True})
