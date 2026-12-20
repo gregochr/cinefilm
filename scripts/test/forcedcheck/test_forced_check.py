@@ -151,6 +151,46 @@ class Windows(unittest.TestCase):
         self.assertEqual([fc.window_index(spans, t) for t in (0, 29999, 30000, 59999, 60000)], [0, 0, 1, 1, 1])
 
 
+class Uncovered(unittest.TestCase):
+    def test_nothing_is_left_when_a_segment_covers_all_the_speech(self):
+        self.assertEqual(fc.uncovered_pieces([(1000, 5000)], [(500, 6000)]), [])
+        self.assertEqual(fc.uncovered_pieces([(1000, 5000)], [(1000, 3000), (3000, 5000)]), [])
+
+    def test_no_segment_leaves_the_whole_interval(self):
+        self.assertEqual(fc.uncovered_pieces([(1000, 5000)], []), [(1000, 5000)])
+
+    def test_partial_cover_leaves_the_head_and_the_tail(self):
+        self.assertEqual(fc.uncovered_pieces([(0, 10000)], [(2000, 4000), (6000, 7000)]),
+                         [(0, 2000), (4000, 6000), (7000, 10000)])
+
+    def test_gaps_closer_than_300_ms_merge_and_exactly_300_does_not(self):
+        self.assertEqual(fc.uncovered_pieces([(0, 4000)], [(1000, 1299)]), [(0, 4000)])
+        self.assertEqual(fc.uncovered_pieces([(0, 4000)], [(1000, 1300)]), [(0, 1000), (1300, 4000)])
+        self.assertEqual(fc.uncovered_pieces([(0, 1000), (1200, 3000)], []), [(0, 3000)])  # across two speech intervals
+
+    def test_pieces_under_500_ms_are_dropped_and_500_is_kept(self):
+        self.assertEqual(fc.uncovered_pieces([(0, 3000)], [(499, 3000)]), [])
+        self.assertEqual(fc.uncovered_pieces([(0, 3000)], [(500, 3000)]), [(0, 500)])
+
+    def test_pieces_over_10_s_split_into_equal_parts_of_at_most_10_s(self):
+        self.assertEqual(fc.uncovered_pieces([(0, 10000)], []), [(0, 10000)])
+        self.assertEqual(fc.uncovered_pieces([(0, 10001)], []), [(0, 5000), (5000, 10001)])
+        self.assertEqual(fc.uncovered_pieces([(5000, 35000)], []), [(5000, 15000), (15000, 25000), (25000, 35000)])
+
+    def test_times_are_absolute_so_a_chunk_offset_is_just_part_of_them(self):
+        self.assertEqual(fc.uncovered_pieces([(600000, 604000)], [(601000, 602000)]), [(600000, 601000), (602000, 604000)])
+
+    def test_unsorted_input_gives_the_same_answer(self):
+        self.assertEqual(fc.uncovered_pieces([(5000, 8000), (0, 3000)], [(6000, 7000), (1000, 2000)]),
+                         [(0, 1000), (2000, 3000), (5000, 6000), (7000, 8000)])
+
+    def test_the_constants_are_in_the_settings(self):
+        self.assertEqual((fc.SETTINGS["untranscribed_merge_ms"], fc.SETTINGS["untranscribed_min_ms"], fc.SETTINGS["untranscribed_max_ms"]), (300, 500, 10000))
+
+    def test_an_untranscribed_entry_is_flagged_on_its_own_whatever_else_it_holds(self):
+        self.assertEqual(fc.flag_reasons(dict(seg(text="", text_lang=None, window_lang="hi", wlp=-2.0), untranscribed=True)), ["untranscribed"])
+
+
 class Overlap(unittest.TestCase):
     def test_touching_is_not_overlapping(self):
         self.assertTrue(fc.overlaps(0, 10, 9, 20))
@@ -217,6 +257,13 @@ class Gates(unittest.TestCase):
         self.assertFalse(fc.gate_c(*self.cues_and_segments(14, 10))[0])
         self.assertTrue(fc.gate_c(*self.cues_and_segments(12, 10))[0])
         self.assertFalse(fc.gate_c(*self.cues_and_segments(12, 9))[0])
+
+    def test_c_counts_untranscribed_speech_over_a_cue_as_a_flagged_segment(self):
+        cues, segs = self.cues_and_segments(13, 0)
+        lost = [{"start_ms": c["start_ms"] + 100, "end_ms": c["end_ms"] - 100, "text": "", "untranscribed": True, "flags": ["untranscribed"]}
+                for c in cues[:10]]
+        self.assertTrue(fc.gate_c(cues, lost)[0])
+        self.assertFalse(fc.gate_c(cues, lost[:9])[0])
 
     def test_c_counts_only_flagged_segments_and_never_passes_with_no_cues(self):
         self.assertFalse(fc.gate_c(*self.cues_and_segments(13, 13, flagged=False))[0])
@@ -308,7 +355,7 @@ class FakeEngine:
                   "window_avg_logprob": -0.3, "window_no_speech_prob": 0.02}
         base = {"avg_logprob": -0.1, "clamped_end_ms": None, "window": 0, "words": []}
         return [window], [dict(base, start_ms=start + 100, end_ms=start + 900, text="Hello there"),
-                          dict(base, start_ms=start + 1000, end_ms=start + 2000, text="Goodbye now")]
+                          dict(base, start_ms=start + 1000, end_ms=start + 2000, text="Goodbye now")], [(start + 100, start + 2000)]
 
     def clip_pass(self, start, end):
         self.clips.append((start, end))
@@ -347,6 +394,23 @@ class RunFilm(unittest.TestCase):
         r = self.go(FakeEngine(failing_chunk=0))
         self.assertEqual(r["scan_errors"], [{"start_ms": 0, "end_ms": 600000, "error": "decode failed"}])
         self.assertEqual(len(r["segments"]), 4)
+
+    def test_untranscribed_speech_is_flagged_clip_passed_counted_and_kept_with_the_speech_list(self):
+        class Gappy(FakeEngine):
+            def scan_chunk(self, start, end):
+                ws, ss, sp = super().scan_chunk(start, end)
+                return ws, ss + [{"start_ms": start + 5000, "end_ms": start + 9000, "clamped_end_ms": None, "text": "", "avg_logprob": None,
+                                  "window": 0, "words": [], "untranscribed": True}], sp
+        e = Gappy()
+        r = self.go(e)
+        lost = [i for i, x in enumerate(r["segments"]) if x.get("untranscribed")]
+        self.assertEqual(len(lost), 3)
+        self.assertEqual({tuple(r["segments"][i]["flags"]) for i in lost}, {("untranscribed",)})
+        self.assertEqual(r["untranscribed_segments"], 3)
+        self.assertEqual([c["segment"] for c in r["clips"] if c["segment"] in lost], lost)
+        self.assertIn((5000, 9000), e.clips)
+        self.assertEqual(r["speech"], [(100, 2000), (600100, 602000), (1200100, 1202000)])
+        self.assertIn("; 5 of 9 segments flagged", fc.cost_line(r))  # two of the six real ones, and the three lost
 
     def test_a_failed_chunk_marks_the_result_incomplete_and_the_cost_line_says_so(self):
         r = self.go(FakeEngine(failing_chunk=0))
@@ -422,16 +486,17 @@ class EngineScan(unittest.TestCase):
     def raw(a, b, text, words, lp=-0.4, ns=0.03):
         return types.SimpleNamespace(start=a, end=b, text=text, avg_logprob=lp, no_speech_prob=ns, words=words)
 
-    def engine(self, clips, rows, segments, fail=None):
+    def engine(self, clips, rows, segments, fail=None, gens=()):
         e = object.__new__(fc.Engine)
         e.meter, e.audio = meter(), lambda a, b: "audio"
-        e.rec = types.SimpleNamespace(rows=[], active=False)
+        e.rec = types.SimpleNamespace(rows=[], gens=[], active=False)
         info = types.SimpleNamespace(transcription_options=types.SimpleNamespace(clip_timestamps=[{"start": a, "end": b} for a, b in clips]))
 
         def transcribe(audio, **kw):
             self.kw = kw
             self.active_inside = e.rec.active
             e.rec.rows.extend(rows)
+            e.rec.gens.extend(gens)
             if fail == "call":
                 raise RuntimeError("call failed")
 
@@ -450,10 +515,14 @@ class EngineScan(unittest.TestCase):
                 self.raw(17.0, 18.0, "Gap", [], lp=-0.4, ns=0.03),  # starts in the gap after window 0: the nearer window
                 self.raw(21.0, 40.0, "Bonjour", [self.word("Bonjour", 21.0, 40.0, 1.0)], lp=-0.9, ns=0.5)]  # its end runs past window 1
         e = self.engine([(0, 16 * s), (20 * s, 36 * s)], [self.EN, self.FR], segs)
-        windows, segments = e.scan_chunk(600000, 1200000)
+        windows, everything, speech = e.scan_chunk(600000, 1200000)
+        segments = [x for x in everything if not x.get("untranscribed")]
+        self.assertEqual(speech, [(600000, 616000), (620000, 636000)])
         self.assertEqual(windows, [
-            {"lang": "en", "p": 0.9, "p_en": 0.9, "start_ms": 600000, "end_ms": 616000, "window_avg_logprob": -0.4, "window_no_speech_prob": 0.03},
-            {"lang": "fr", "p": 0.8, "p_en": 0.15, "start_ms": 620000, "end_ms": 636000, "window_avg_logprob": -0.9, "window_no_speech_prob": 0.5}])
+            {"lang": "en", "p": 0.9, "p_en": 0.9, "start_ms": 600000, "end_ms": 616000, "window_avg_logprob": -0.4, "window_no_speech_prob": 0.03,
+             "n_segments": 2, "generated": None},
+            {"lang": "fr", "p": 0.8, "p_en": 0.15, "start_ms": 620000, "end_ms": 636000, "window_avg_logprob": -0.9, "window_no_speech_prob": 0.5,
+             "n_segments": 1, "generated": None}])
         self.assertEqual([(x["start_ms"], x["end_ms"], x["clamped_end_ms"], x["window"], x["text"]) for x in segments], [
             (600500, 603200, None, 0, "Hello  there"),
             (617000, 617000, 618000, 0, "Gap"),  # past its window's end: zero length, the raw end kept
@@ -470,11 +539,36 @@ class EngineScan(unittest.TestCase):
     def test_a_segment_starting_on_the_shared_boundary_belongs_to_the_next_window_and_is_not_clamped(self):
         s = self.S
         e = self.engine([(0, 30 * s), (30 * s, 60 * s)], [self.EN, self.EN], [self.raw(30.0, 32.0, "Next", [self.word("Next", 30.0, 32.0, 1.0)])])
-        _, segments = e.scan_chunk(0, 60000)
-        self.assertEqual([(x["window"], x["start_ms"], x["end_ms"], x["clamped_end_ms"]) for x in segments], [(1, 30000, 32000, None)])
+        _, segments, _ = e.scan_chunk(0, 60000)
+        real = [x for x in segments if not x.get("untranscribed")]
+        self.assertEqual([(x["window"], x["start_ms"], x["end_ms"], x["clamped_end_ms"]) for x in real], [(1, 30000, 32000, None)])
 
     def test_no_speech_no_windows(self):
-        self.assertEqual(self.engine([], [], []).scan_chunk(0, 1000), ([], []))
+        self.assertEqual(self.engine([], [], []).scan_chunk(0, 1000), ([], [], []))
+
+    def test_a_window_that_returns_no_segment_keeps_its_speech_as_untranscribed_pieces_and_its_model_values(self):
+        s = self.S
+        gens = [{"no_speech_prob": 0.1, "avg_logprob": -0.2, "tokens": 40}, {"no_speech_prob": 0.7, "avg_logprob": -1.4, "tokens": 3}]
+        segs = [self.raw(1.0, 3.0, "Hello", [self.word("Hello", 1.0, 3.0, 0.9)])]
+        # window 0: speech 0-16 s with a segment over 1-3 s; window 1: speech 20-36 s and no segment at all
+        e = self.engine([(0, 16 * s), (20 * s, 36 * s)], [self.EN, self.FR], segs, gens=gens)
+        windows, segments, speech = e.scan_chunk(600000, 1200000)
+        self.assertEqual([(w["n_segments"], w["generated"]) for w in windows], [(1, gens[0]), (0, gens[1])])
+        self.assertEqual([(w["window_avg_logprob"], w["window_no_speech_prob"]) for w in windows], [(-0.4, 0.03), (None, None)])
+        pieces = [(x["start_ms"], x["end_ms"], x["window"]) for x in segments if x.get("untranscribed")]
+        self.assertEqual(pieces, [(600000, 601000, 0), (603000, 609500, 0), (609500, 616000, 0), (620000, 628000, 1), (628000, 636000, 1)])
+        entry = [x for x in segments if x.get("untranscribed")][-1]
+        self.assertEqual((entry["text"], entry["words"], entry["avg_logprob"], entry["clamped_end_ms"]), ("", [], None, None))
+
+    def test_the_recorder_keeps_generate_results_while_active(self):
+        r = types.SimpleNamespace(no_speech_prob=0.25, scores=[-0.5], sequences_ids=[[1, 2, 3]])
+        inner = types.SimpleNamespace(generate=lambda *a, **k: [r])
+        rec = fc.LangRecorder(inner)
+        rec.generate("enc")
+        self.assertEqual(rec.gens, [])
+        rec.active = True
+        self.assertEqual(rec.generate("enc"), [r])
+        self.assertEqual(rec.gens, [{"no_speech_prob": 0.25, "avg_logprob": -0.5 * 3 / 4, "tokens": 3}])
 
     def test_a_window_count_that_differs_from_the_detections_raises(self):
         e = self.engine([(0, 16 * self.S), (20 * self.S, 36 * self.S)], [self.EN], [])
