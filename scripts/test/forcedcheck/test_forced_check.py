@@ -168,9 +168,28 @@ class Uncovered(unittest.TestCase):
         self.assertEqual(fc.uncovered_pieces([(0, 4000)], [(1000, 1300)]), [(0, 1000), (1300, 4000)])
         self.assertEqual(fc.uncovered_pieces([(0, 1000), (1200, 3000)], []), [(0, 3000)])  # across two speech intervals
 
-    def test_pieces_under_500_ms_are_dropped_and_500_is_kept(self):
-        self.assertEqual(fc.uncovered_pieces([(0, 3000)], [(499, 3000)]), [])
-        self.assertEqual(fc.uncovered_pieces([(0, 3000)], [(500, 3000)]), [(0, 500)])
+    def test_pieces_under_1000_ms_are_dropped_and_1000_is_kept(self):
+        self.assertEqual(fc.uncovered_pieces([(0, 3000)], [(999, 3000)]), [])
+        self.assertEqual(fc.uncovered_pieces([(0, 3000)], [(1000, 3000)]), [(0, 1000)])
+
+    def test_clips_shrink_by_the_pad_and_a_clip_with_nothing_left_is_gone(self):
+        self.assertEqual(fc.shrink([(10000, 14000), (20000, 20800), (30000, 30801)], 400), [(10400, 13600), (30400, 30401)])
+
+    def test_words_inside_the_vad_pad_leave_no_piece(self):
+        # a clip 10.0-14.0 s padded by 0.4 s each side; its words run 10.5-13.5 s
+        self.assertEqual(fc.uncovered_pieces(fc.shrink([(10000, 14000)], 400), [(10500, 13500)], cover_pad_ms=250), [])
+
+    def test_a_600_ms_pause_between_sentences_leaves_no_piece(self):
+        core = fc.shrink([(0, 10000)], 400)
+        self.assertEqual(fc.uncovered_pieces(core, [(400, 3000), (3600, 9600)], cover_pad_ms=250), [])
+
+    def test_a_1500_ms_stretch_nobody_spoke_for_leaves_one_piece(self):
+        core = fc.shrink([(0, 10000)], 400)
+        self.assertEqual(fc.uncovered_pieces(core, [(400, 3000), (4500, 9600)], cover_pad_ms=250), [(3250, 4250)])
+        self.assertEqual(fc.uncovered_pieces(core, [(400, 3000), (4499, 9600)], cover_pad_ms=250), [])  # 1,499 ms: 999 left
+
+    def test_a_window_with_no_segment_gives_pieces_over_its_whole_shrunk_speech(self):
+        self.assertEqual(fc.uncovered_pieces(fc.shrink([(0, 6000)], 400), [], cover_pad_ms=250), [(400, 5600)])
 
     def test_pieces_over_10_s_split_into_equal_parts_of_at_most_10_s(self):
         self.assertEqual(fc.uncovered_pieces([(0, 10000)], []), [(0, 10000)])
@@ -185,7 +204,8 @@ class Uncovered(unittest.TestCase):
                          [(0, 1000), (2000, 3000), (5000, 6000), (7000, 8000)])
 
     def test_the_constants_are_in_the_settings(self):
-        self.assertEqual((fc.SETTINGS["untranscribed_merge_ms"], fc.SETTINGS["untranscribed_min_ms"], fc.SETTINGS["untranscribed_max_ms"]), (300, 500, 10000))
+        self.assertEqual((fc.SETTINGS["untranscribed_merge_ms"], fc.SETTINGS["untranscribed_min_ms"], fc.SETTINGS["untranscribed_max_ms"]), (300, 1000, 10000))
+        self.assertEqual((fc.SETTINGS["vad_pad_ms_default"], fc.SETTINGS["untranscribed_segment_pad_ms"]), (400, 250))
 
     def test_an_untranscribed_entry_is_flagged_on_its_own_whatever_else_it_holds(self):
         self.assertEqual(fc.flag_reasons(dict(seg(text="", text_lang=None, window_lang="hi", wlp=-2.0), untranscribed=True)), ["untranscribed"])
@@ -396,21 +416,25 @@ class RunFilm(unittest.TestCase):
         self.assertEqual(len(r["segments"]), 4)
 
     def test_untranscribed_speech_is_flagged_clip_passed_counted_and_kept_with_the_speech_list(self):
-        class Gappy(FakeEngine):
+        # real Engine.scan_chunk output: each chunk's one 16 s clip has words only at 1-3 s, so the rest of it is untranscribed
+        scan = EngineScan()
+
+        class Real(FakeEngine):
             def scan_chunk(self, start, end):
-                ws, ss, sp = super().scan_chunk(start, end)
-                return ws, ss + [{"start_ms": start + 5000, "end_ms": start + 9000, "clamped_end_ms": None, "text": "", "avg_logprob": None,
-                                  "window": 0, "words": [], "untranscribed": True}], sp
-        e = Gappy()
+                self.chunks.append((start, end))
+                seg = EngineScan.raw(1.0, 3.0, "Hello", [EngineScan.word("Hello", 1.0, 3.0, 0.9)])
+                return scan.engine([(0, 16 * fc.SR)], [EngineScan.EN], [seg]).scan_chunk(start, end)
+        e = Real()
         r = self.go(e)
         lost = [i for i, x in enumerate(r["segments"]) if x.get("untranscribed")]
-        self.assertEqual(len(lost), 3)
+        self.assertEqual(len(lost), 6)  # two pieces a chunk, three chunks
         self.assertEqual({tuple(r["segments"][i]["flags"]) for i in lost}, {("untranscribed",)})
-        self.assertEqual(r["untranscribed_segments"], 3)
+        self.assertEqual(r["untranscribed_segments"], 6)
         self.assertEqual([c["segment"] for c in r["clips"] if c["segment"] in lost], lost)
-        self.assertIn((5000, 9000), e.clips)
-        self.assertEqual(r["speech"], [(100, 2000), (600100, 602000), (1200100, 1202000)])
-        self.assertIn("; 5 of 9 segments flagged", fc.cost_line(r))  # two of the six real ones, and the three lost
+        self.assertEqual([(x["start_ms"], x["end_ms"]) for x in r["segments"] if x.get("untranscribed")][:2], [(3250, 9425), (9425, 15600)])
+        self.assertIn((3250, 9425), e.clips)
+        self.assertEqual(r["speech"], [(0, 16000), (600000, 616000), (1200000, 1216000)])
+        self.assertIn("; 6 of 9 segments flagged", fc.cost_line(r))  # the three real ones are clean
 
     def test_a_failed_chunk_marks_the_result_incomplete_and_the_cost_line_says_so(self):
         r = self.go(FakeEngine(failing_chunk=0))
@@ -486,11 +510,13 @@ class EngineScan(unittest.TestCase):
     def raw(a, b, text, words, lp=-0.4, ns=0.03):
         return types.SimpleNamespace(start=a, end=b, text=text, avg_logprob=lp, no_speech_prob=ns, words=words)
 
-    def engine(self, clips, rows, segments, fail=None, gens=()):
+    def engine(self, clips, rows, segments, fail=None, gens=(), vad_pad=None):
         e = object.__new__(fc.Engine)
         e.meter, e.audio = meter(), lambda a, b: "audio"
         e.rec = types.SimpleNamespace(rows=[], gens=[], active=False)
         info = types.SimpleNamespace(transcription_options=types.SimpleNamespace(clip_timestamps=[{"start": a, "end": b} for a, b in clips]))
+        if vad_pad is not None:
+            info.vad_options = types.SimpleNamespace(speech_pad_ms=vad_pad)
 
         def transcribe(audio, **kw):
             self.kw = kw
@@ -556,9 +582,30 @@ class EngineScan(unittest.TestCase):
         self.assertEqual([(w["n_segments"], w["generated"]) for w in windows], [(1, gens[0]), (0, gens[1])])
         self.assertEqual([(w["window_avg_logprob"], w["window_no_speech_prob"]) for w in windows], [(-0.4, 0.03), (None, None)])
         pieces = [(x["start_ms"], x["end_ms"], x["window"]) for x in segments if x.get("untranscribed")]
-        self.assertEqual(pieces, [(600000, 601000, 0), (603000, 609500, 0), (609500, 616000, 0), (620000, 628000, 1), (628000, 636000, 1)])
+        # window 0: speech 0.4-15.6 s after the 0.4 s pad; the segment's words 1-3 s widened to 0.75-3.25 s leave 0.4-0.75 s (too
+        # short to keep) and 3.25-15.6 s (split in two); window 1: all of 20.4-35.6 s, split in two
+        self.assertEqual(pieces, [(603250, 609425, 0), (609425, 615600, 0), (620400, 628000, 1), (628000, 635600, 1)])
         entry = [x for x in segments if x.get("untranscribed")][-1]
         self.assertEqual((entry["text"], entry["words"], entry["avg_logprob"], entry["clamped_end_ms"]), ("", [], None, None))
+
+    def test_the_pipelines_own_vad_pad_is_used_when_it_reports_one(self):
+        s = self.S
+        e = self.engine([(0, 6 * s)], [self.EN], [], vad_pad=1000)
+        _, segments, _ = e.scan_chunk(0, 10000)
+        self.assertEqual([(x["start_ms"], x["end_ms"]) for x in segments], [(1000, 5000)])
+
+    def test_a_generate_count_that_differs_from_the_window_count_leaves_generated_none(self):
+        s = self.S
+        e = self.engine([(0, 16 * s), (20 * s, 36 * s)], [self.EN, self.FR], [], gens=[{"no_speech_prob": 0.1, "avg_logprob": -0.2, "tokens": 4}])
+        windows, _, _ = e.scan_chunk(0, 40000)
+        self.assertEqual([w["generated"] for w in windows], [None, None])
+
+    def test_a_generate_result_that_cannot_be_read_never_raises_into_the_pipeline(self):
+        results = [types.SimpleNamespace(no_speech_prob=0.1, scores=[-0.5], sequences_ids=[[1]]), types.SimpleNamespace(scores=[-0.5])]
+        rec = fc.LangRecorder(types.SimpleNamespace(generate=lambda *a, **k: results))
+        rec.active = True
+        self.assertIs(rec.generate("enc"), results)
+        self.assertEqual(rec.gens, [])  # the call adds nothing, so the windows' count check leaves "generated" None
 
     def test_the_recorder_keeps_generate_results_while_active(self):
         r = types.SimpleNamespace(no_speech_prob=0.25, scores=[-0.5], sequences_ids=[[1, 2, 3]])

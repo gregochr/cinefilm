@@ -38,15 +38,20 @@ BATCH_SIZE = 4  # packed windows per forward pass: about a minute of wall time a
 THREADS = 2
 LOGPROB_BAR = -0.5  # widest guess, for a window's and for a segment's own value; tuned offline from the raw values
 EN_BAR = 0.8  # K0's B bar, for the K-check gates
-# VAD speech that no segment covers is flagged "untranscribed": pieces closer than the merge gap join, pieces under the minimum
-# are dropped, and pieces over the maximum are split equally (a clip pass hears the first 30 s of a clip).
-UNTRANSCRIBED_MERGE_MS, UNTRANSCRIBED_MIN_MS, UNTRANSCRIBED_MAX_MS = 300, 500, 10000
+# VAD speech that no segment covers is flagged "untranscribed". faster-whisper pads every VAD clip by speech_pad_ms on each side
+# (400 by default; the pipeline's own value is used when it reports one), and a segment with word times runs from its first to
+# its last word. So each clip is shrunk by its pad and each segment widened by the segment pad before the subtraction; then
+# pieces closer than the merge gap join, pieces under the minimum (K0's eligible-line minimum) are dropped, and pieces over the
+# maximum are split equally (a clip pass hears the first 30 s of a clip).
+VAD_PAD_MS, UNTRANSCRIBED_SEGMENT_PAD_MS = 400, 250
+UNTRANSCRIBED_MERGE_MS, UNTRANSCRIBED_MIN_MS, UNTRANSCRIBED_MAX_MS = 300, 1000, 10000
 MODEL = {"name": "large-v3", "repo": "Systran/faster-whisper-large-v3", "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478"}
 TEXT_MODEL = {"name": "lid.176.ftz", "sha256": "8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83"}
 SERVER_PREFIX = "/media/"
 SHREK_SIDECAR, MARIGOLD_SIDECAR = 144, 199
 SETTINGS = {"chunk_ms": CHUNK_MS, "window_s": WINDOW_S, "batch_size": BATCH_SIZE, "threads": THREADS, "compute_type": "int8",
             "logprob_bar": LOGPROB_BAR, "segment_logprob": "mean of ln(word probability)", "en_bar": EN_BAR, "vad": "faster-whisper defaults (max speech 30 s, min silence 160 ms)",
+            "vad_pad_ms_default": VAD_PAD_MS, "untranscribed_segment_pad_ms": UNTRANSCRIBED_SEGMENT_PAD_MS,
             "untranscribed_merge_ms": UNTRANSCRIBED_MERGE_MS, "untranscribed_min_ms": UNTRANSCRIBED_MIN_MS, "untranscribed_max_ms": UNTRANSCRIBED_MAX_MS}
 
 
@@ -157,10 +162,17 @@ def window_index(spans, t):
     return min(range(len(spans)), key=lambda i: min(abs(t - spans[i][0]), abs(t - spans[i][1])))
 
 
-def uncovered_pieces(speech, covered, merge_ms=UNTRANSCRIBED_MERGE_MS, min_ms=UNTRANSCRIBED_MIN_MS, max_ms=UNTRANSCRIBED_MAX_MS):
-    """The (start, end) pieces of the VAD speech intervals that no covered interval (a segment) overlaps, in ms: gaps closer
-    than merge_ms join (across intervals too), pieces under min_ms are dropped, pieces over max_ms split into equal parts."""
+def shrink(intervals, pad_ms):
+    """The intervals with pad_ms taken off each side; one left with no length is gone."""
+    return [(s + pad_ms, e - pad_ms) for s, e in intervals if e - s > 2 * pad_ms]
+
+
+def uncovered_pieces(speech, covered, merge_ms=UNTRANSCRIBED_MERGE_MS, min_ms=UNTRANSCRIBED_MIN_MS, max_ms=UNTRANSCRIBED_MAX_MS, cover_pad_ms=0):
+    """The (start, end) pieces of the speech intervals that no covered interval (a segment, widened by cover_pad_ms each
+    side) overlaps, in ms: gaps closer than merge_ms join (across intervals too), pieces under min_ms are dropped, pieces
+    over max_ms split into equal parts."""
     gaps = []
+    covered = [(cs - cover_pad_ms, ce + cover_pad_ms) for cs, ce in covered]
     for s, e in sorted(speech):
         pos = s
         for cs, ce in sorted(covered):
@@ -362,9 +374,14 @@ class LangRecorder:
         """Also keeps each window's no_speech_prob, average log-probability (faster-whisper's formula) and token count."""
         results = self._inner.generate(*args, **kwargs)
         if self.active:
-            for r in results:
-                n = len(r.sequences_ids[0])
-                self.gens.append({"no_speech_prob": r.no_speech_prob, "avg_logprob": r.scores[0] * n / (n + 1) if r.scores else None, "tokens": n})
+            try:  # never into the pipeline: a call that cannot be read adds nothing, so the count check leaves "generated" None
+                got = []
+                for r in results:
+                    n = len(r.sequences_ids[0])
+                    got.append({"no_speech_prob": r.no_speech_prob, "avg_logprob": r.scores[0] * n / (n + 1) if r.scores else None, "tokens": n})
+                self.gens.extend(got)
+            except Exception:
+                pass
         return results
 
     def detect_language(self, *args, **kwargs):
@@ -446,7 +463,10 @@ class Engine(lc.Kit):
                              "words": [[w.word, start_ms + round(w.start * 1000), start_ms + round(w.end * 1000), round(w.probability, 3)]
                                        for w in (s.words or [])]})
         speech = [(start_ms + a * 1000 // SR, start_ms + b * 1000 // SR) for a, b in clips]
-        for a, b in uncovered_pieces(speech, [(x["start_ms"], x["end_ms"]) for x in segments]):
+        vad = getattr(info, "vad_options", None)
+        pad = getattr(vad, "speech_pad_ms", VAD_PAD_MS)
+        for a, b in uncovered_pieces(shrink(speech, pad), [(x["start_ms"], x["end_ms"]) for x in segments],
+                                     cover_pad_ms=UNTRANSCRIBED_SEGMENT_PAD_MS):
             segments.append({"start_ms": a, "end_ms": b, "clamped_end_ms": None, "text": "", "avg_logprob": None,
                              "window": window_index(spans, a - start_ms), "words": [], "untranscribed": True})
         return windows, segments, speech

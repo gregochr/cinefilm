@@ -588,8 +588,9 @@ tail -f "/Volumes/MediaBackup/forced-check/kcheck.log"        # Ctrl-C stops the
 bash ./run-mac.sh summary --home "/Volumes/MediaBackup/forced-check"     # the report again, when it has finished
 ```
 
-Speech that the VAD found but whose window returned no segment is not dropped: each such stretch (merged within 300 ms,
-at least 500 ms, split at 10 s) becomes a segment with empty text, `untranscribed: true` and the flag `untranscribed`; it
+Speech that the VAD found but whose window returned no segment is not dropped: each such stretch (the VAD's 400 ms pad
+taken off each clip side and 250 ms added each side of every segment first; merged within 300 ms, at least 1,000 ms,
+split at 10 s) becomes a segment with empty text, `untranscribed: true` and the flag `untranscribed`; it
 is clip-passed and counts as flagged everywhere, the cost line's count and K-check (c) included. The result also keeps
 the VAD `speech` intervals and, per window, the segment count and the model's own `no_speech_prob` and log-probability.
 
