@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -373,6 +374,75 @@ class Cli(unittest.TestCase):
         self.assertEqual(err, "")
 
 
+class FakeClassifier:
+    labels = ["en: English", "fr: French"]
+
+    def classify(self, samples):
+        return [0.1, 0.9]
+
+
+class Smoke(unittest.TestCase):
+    def test_a_smoke_loads_the_classifier_and_classifies_the_tone_and_reports_the_top_language_and_seconds(self):
+        ticks = iter([10.0, 13.25])
+        self.assertEqual(fc.smoke_a(FakeClassifier, "tone", clock=lambda: next(ticks)), ("fr", 3.25))
+
+    def test_b_smoke_loads_the_model_and_detects_the_silence(self):
+        heard = []
+        ticks = iter([0.0, 12.0])
+        self.assertEqual(fc.smoke_b(lambda: (lambda audio: heard.append(audio) or rows(EN, FR)), "silence", clock=lambda: next(ticks)), ("en", 12.0))
+        self.assertEqual(heard, ["silence"])
+
+    def run_smoke(self, part, *extra):
+        return run_main(["smoke", "--part", part, *extra])
+
+    def test_the_command_prints_one_ok_line(self):
+        with mock.patch.object(fc, "synthetic_audio", lambda kind: kind), mock.patch.object(fc, "Classifier", lambda d: FakeClassifier()):
+            rc, out, err = self.run_smoke("a", "--lid-dir", "x")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertRegex(out, r"^A smoke: OK \(fr, [0-9.]+ s\)\n$")
+        with mock.patch.object(fc, "synthetic_audio", lambda kind: kind), mock.patch.object(fc, "load_b_languages", lambda d: lambda audio: rows(EN)):
+            rc, out, _ = self.run_smoke("b", "--model-dir", "m")
+        self.assertEqual(rc, 0)
+        self.assertRegex(out, r"^B smoke: OK \(en, [0-9.]+ s\)\n$")
+
+    def test_a_runtime_that_cannot_load_dies_with_its_error_and_no_ok_line(self):
+        def broken(d):
+            raise ImportError("torch 2.2.2 and speechbrain do not fit")
+        with mock.patch.object(fc, "synthetic_audio", lambda kind: kind), mock.patch.object(fc, "Classifier", broken):
+            rc, out, err = self.run_smoke("a", "--lid-dir", "x")
+        self.assertEqual((rc, out), (1, ""))
+        self.assertEqual(err, "A smoke: FAILED: ImportError: torch 2.2.2 and speechbrain do not fit\n")
+
+    def test_a_model_that_cannot_detect_dies_with_its_error(self):
+        def broken(d):
+            raise RuntimeError("model.bin is truncated")
+        with mock.patch.object(fc, "synthetic_audio", lambda kind: kind), mock.patch.object(fc, "load_b_languages", broken):
+            rc, out, err = self.run_smoke("b", "--model-dir", "m")
+        self.assertEqual((rc, out, err), (1, "", "B smoke: FAILED: RuntimeError: model.bin is truncated\n"))
+
+    def test_a_classifier_with_no_english_label_fails_the_smoke_too(self):
+        class NoEnglish(FakeClassifier):
+            labels = ["fr: French", "de: German"]
+        with mock.patch.object(fc, "synthetic_audio", lambda kind: kind), mock.patch.object(fc, "Classifier", lambda d: NoEnglish()):
+            rc, _, err = self.run_smoke("a", "--lid-dir", "x")
+        self.assertEqual(rc, 1)
+        self.assertIn("expected one English label", err)
+
+    def test_each_part_names_the_directory_it_needs(self):
+        self.assertIn("--part a needs --lid-dir", self.run_smoke("a")[2])
+        self.assertIn("--part b needs --model-dir", self.run_smoke("b")[2])
+        self.assertEqual(self.run_smoke("a")[0], 2)
+
+    def test_the_synthetic_audio_is_two_seconds_at_16_khz(self):
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            self.skipTest("numpy is not installed here")
+        self.assertEqual((len(fc.synthetic_audio("tone")), len(fc.synthetic_audio("silence"))), (32000, 32000))
+        self.assertGreater(float(abs(fc.synthetic_audio("tone")).max()), 0.05)
+        self.assertEqual(float(abs(fc.synthetic_audio("silence")).max()), 0.0)
+
+
 class Pins(unittest.TestCase):
     def read(self, name):
         with open(os.path.join(HERE, "..", "..", "forcedcheck", name), encoding="utf-8") as f:
@@ -385,9 +455,12 @@ class Pins(unittest.TestCase):
         pins = [x for x in self.read("bench-mac-a-requirements.lock").splitlines() if x and not x.startswith("#")]
         self.assertTrue(all(" --hash=sha256:" in x for x in pins))
         names = {x.split("==")[0]: x.split("==")[1].split()[0] for x in pins}
-        self.assertEqual((names["torch"], names["torchaudio"], names["speechbrain"]), ("2.2.2", "2.2.2", "1.1.2"))
+        self.assertEqual((names["torch"], names["torchaudio"], names["speechbrain"]), ("2.2.2", "2.2.2", "1.0.3"))
         self.assertTrue(names["numpy"].startswith("1."))
         self.assertFalse([n for n in names if "onnx" in n])
+        self.assertFalse([n for n in names if n in ("soundfile", "cffi")])  # 1.1.2's, not 1.0.3's
+        # 1.0.3 imports requests without declaring it, which huggingface_hub 0.x brings: held at 0.x, with requests locked
+        self.assertTrue(names["huggingface-hub"].startswith("0.") and "requests" in names)
 
 
 if __name__ == "__main__":

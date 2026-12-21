@@ -103,6 +103,8 @@ case "$*" in
         [ "${STUB_SCAN_FAIL:-}" = 1 ] && exit 3
         echo "SCANNED" ;;
     *" report "*) echo "REPORT PRINTED"; exit "${STUB_REPORT_RC:-0}" ;;
+    *" smoke --part a "*) [ "${STUB_SMOKE_FAIL:-}" = a ] && { echo "A smoke: FAILED: ImportError: boom" >&2; exit 1; }; echo "A smoke: OK (en, 3.1 s)" ;;
+    *" smoke --part b "*) [ "${STUB_SMOKE_FAIL:-}" = b ] && { echo "B smoke: FAILED: RuntimeError: bang" >&2; exit 1; }; echo "B smoke: OK (en, 9.2 s)" ;;
     *" confirm --part b "*) [ "${STUB_CONFIRM_FAIL:-}" = b ] && exit 3; echo "B DONE" ;;
     *" confirm --part a "*) [ "${STUB_CONFIRM_FAIL:-}" = a ] && exit 3; echo "A DONE" ;;
     *" confirm --part merge "*) echo "MERGED"; exit "${STUB_MERGE_RC:-0}" ;;
@@ -163,7 +165,8 @@ assert_file_exists "the checker is staged" "$W/code/forced_check.py"
 assert_file_exists "its helpers are staged" "$W/code/line_check.py"
 assert_file_exists "the stream chooser is staged" "$W/code/speech_map.py"
 assert_file_exists "the bench's helpers are staged" "$W/code/bench.py"
-assert_file_missing "no model ran" "$LOG/python.calls"
+assert_file_lacks "no film was scanned or confirmed (only the two smoke checks ran)" "$LOG/python.calls" " scan "
+assert_file_lacks "nor confirmed" "$LOG/python.calls" " confirm "
 assert_file_missing "nothing was written to the home directory" "$FAKEHOME/forced-check"
 go setup > /dev/null
 assert_eq "a second setup installs nothing again (the two venvs, once each)" 2 "$(count "$LOG/pip.calls" "install")"
@@ -273,6 +276,49 @@ echo '{}' > "$W/out/film-2.json"
 assert_contains "the confirm step needs the export too" "$(go confirm --film-id 2 --export "$TMP/empty")" "must hold export.sh's films.jsonl and sidecars.jsonl"
 assert_contains "the film must be the exported file" "$(echo filmx > "$MEDIA/Marigold.mkv"; go confirm --film-id 2; echo film > "$MEDIA/Marigold.mkv")" "is 6 bytes, the server has 5"
 assert_eq "no model ran for it" 0 "$(steps | wc -w | tr -d ' ')"
+
+echo "== the smoke check of A and B"
+smokes() { grep -o "smoke --part [a-z]*" "$LOG/python.calls" 2>/dev/null | sed 's/smoke --part //' | tr '\n' ' ' | sed 's/ $//'; }
+fresh
+out="$(go setup)"
+assert_eq "setup runs A's smoke, then B's" "a b" "$(smokes)"
+assert_contains "and prints A's line" "$out" "A smoke: OK (en, 3.1 s)"
+assert_contains "and B's" "$out" "B smoke: OK (en, 9.2 s)"
+assert_file_has "A's smoke runs in A's venv with its model" "$LOG/nice.calls" "-n 19 $W/venv-a/bin/python -B $W/code/forced_check.py smoke --part a --lid-dir $W/models/voxlingua107"
+assert_file_has "B's smoke runs in the faster-whisper venv with its model" "$LOG/nice.calls" "-n 19 $W/venv/bin/python -B $W/code/forced_check.py smoke --part b --model-dir $W/models/large-v3"
+fresh
+out="$(STUB_SMOKE_FAIL=a go setup)"
+assert_contains "a failing A smoke prints the error itself" "$out" "A smoke: FAILED: ImportError: boom"
+assert_contains "and dies saying nothing was started" "$out" "A cannot run in $W/venv-a (the error is above); nothing was started"
+assert_eq "B's smoke did not run" "a" "$(smokes)"
+assert_eq "and setup exits 1" 1 "$(STUB_SMOKE_FAIL=a go setup > /dev/null; echo $?)"
+assert_not_contains "no ready line" "$out" "ready:"
+fresh
+out="$(STUB_SMOKE_FAIL=b go setup)"
+assert_contains "a failing B smoke prints the error itself" "$out" "B smoke: FAILED: RuntimeError: bang"
+assert_contains "and dies saying nothing was started" "$out" "B cannot run in $W/venv (the error is above); nothing was started"
+fresh
+mkdir -p "$W/out"
+echo '{}' > "$W/out/film-2.json"
+out="$(STUB_SMOKE_FAIL=a go confirm --film-id 2)"
+assert_contains "confirm dies on a failed smoke before any work" "$out" "A cannot run in $W/venv-a"
+assert_eq "no clip was decoded, no model run on a film" "" "$(steps)"
+assert_eq "no film was resolved either" 0 "$(count "$LOG/python.calls" " resolve ")"
+fresh
+mkdir -p "$W/out"
+echo '{}' > "$W/out/film-2.json"
+go confirm --film-id 2 > /dev/null
+assert_eq "a good confirm runs both smokes before the film's work" "a b" "$(smokes)"
+assert_eq "and the work follows" "b a merge" "$(steps)"
+assert_eq "smoke comes before the first confirm step in the log" "smoke" "$(grep -o -m1 "smoke --part\|confirm --part" "$LOG/python.calls" | head -1 | cut -d' ' -f1)"
+go confirm --film-id 2 > /dev/null
+assert_eq "every confirm smokes again (a venv can break after setup)" "a b a b" "$(smokes)"
+fresh
+go kcheck > /dev/null
+assert_eq "kcheck does not smoke (it needs neither A nor a new check of B)" "" "$(smokes)"
+fresh
+go scan --film-id 1 > /dev/null
+assert_eq "nor does scan" "" "$(smokes)"
 
 echo "== summary"
 before="$(count "$LOG/python.calls" " scan ")"

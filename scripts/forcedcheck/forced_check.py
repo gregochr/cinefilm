@@ -31,6 +31,7 @@ import math
 import os
 import shutil
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for _p in (HERE, os.path.join(HERE, "..", "linecheck"), os.path.join(HERE, "..", "speechmap")):
@@ -785,6 +786,53 @@ def rss_kb():
     return bench.peak_rss_kb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 
+def smoke_a(make_classifier, tone, clock=time.time):
+    """(top language, seconds) of A loading and classifying a short synthetic tone: proof that the venv runs, in about a minute."""
+    t0 = clock()
+    c = make_classifier()
+    top = a_record(c.labels, c.classify(tone))["lang"]
+    return top, clock() - t0
+
+
+def smoke_b(load_languages, silence, clock=time.time):
+    """(top language, seconds) of B loading large-v3 and detecting the language of a short silence."""
+    t0 = clock()
+    top = language_summary(load_languages()(silence))[0]
+    return top, clock() - t0
+
+
+def load_b_languages(model_dir):
+    from faster_whisper import WhisperModel
+    from faster_whisper.audio import pad_or_trim
+    m = WhisperModel(model_dir, device="cpu", compute_type="int8", cpu_threads=THREADS, num_workers=1)
+    return lambda audio: m.model.detect_language(m.encode(pad_or_trim(m.feature_extractor(audio)[:, :3000], 3000)))[0]
+
+
+def synthetic_audio(kind):
+    """Two seconds of 16 kHz float32: a quiet 440 Hz tone for A, silence for B."""
+    import numpy as np
+    if kind == "tone":
+        return (0.1 * np.sin(2 * np.pi * 440 * np.arange(2 * SR) / SR)).astype(np.float32)
+    return np.zeros(2 * SR, dtype=np.float32)
+
+
+def cmd_smoke(a):
+    """`smoke --part a|b`: one line, "A smoke: OK (<language>, <seconds> s)", or the error and exit 1."""
+    name = a.part.upper()
+    if not (a.lid_dir if a.part == "a" else a.model_dir):
+        raise KitError("--part %s needs --%s" % (a.part, "lid-dir" if a.part == "a" else "model-dir"))
+    try:
+        if a.part == "a":
+            top, secs = smoke_a(lambda: Classifier(a.lid_dir), synthetic_audio("tone"))
+        else:
+            top, secs = smoke_b(lambda: load_b_languages(a.model_dir), synthetic_audio("silence"))
+    except Exception as e:
+        print("%s smoke: FAILED: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
+        return 1
+    print("%s smoke: OK (%s, %.1f s)" % (name, top, secs))
+    return 0
+
+
 def cmd_confirm(a):
     row = film_of(a)[0]
     fid = row["media_file_id"]
@@ -841,6 +889,10 @@ def parser():
     p.add_argument("--stretches")
     p.add_argument("--cue-lines", action="store_true")
     p.add_argument("--pause-file")
+    p = sub.add_parser("smoke")
+    p.add_argument("--part", choices=("a", "b"), required=True)
+    p.add_argument("--lid-dir")
+    p.add_argument("--model-dir")
     p = sub.add_parser("confirm")
     p.add_argument("--part", choices=("b", "a", "merge"), required=True)
     p.add_argument("--export", required=True)
@@ -860,11 +912,11 @@ def parser():
 
 def main(argv=None):
     a = parser().parse_args(argv)
-    if a.cmd != "report" and (a.film_id is None) == (a.sidecar is None):
+    if a.cmd not in ("report", "smoke") and (a.film_id is None) == (a.sidecar is None):
         print("give exactly one of --film-id and --sidecar", file=sys.stderr)
         return 2
     try:
-        return {"resolve": cmd_resolve, "scan": cmd_scan, "confirm": cmd_confirm, "report": cmd_report}[a.cmd](a)
+        return {"resolve": cmd_resolve, "scan": cmd_scan, "confirm": cmd_confirm, "smoke": cmd_smoke, "report": cmd_report}[a.cmd](a)
     except KitError as e:
         print("forced-check: %s" % e, file=sys.stderr)
         return 2

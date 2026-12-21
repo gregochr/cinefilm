@@ -99,7 +99,20 @@ prepare() {
     if [[ "${1:-}" = confirm ]]; then
         install_venv "$W/venv-a" bench-mac-a-requirements.lock "SpeechBrain and PyTorch (A)"
         fetch_lid
+        smoke
     fi
+}
+
+# smoke: A and B each load and run on 2 s of synthetic audio (a minute in all), so a runtime that cannot work stops the run
+# now, with its error, and not after hours of the scan.
+smoke() {
+    local out
+    out="$(fc_py_a smoke --part a --lid-dir "$W/models/voxlingua107" < /dev/null 2>&1)" \
+        || { echo "$out" >&2; die "A cannot run in $W/venv-a (the error is above); nothing was started"; }
+    echo "$out" >&2
+    out="$(fc_py smoke --part b --model-dir "$W/models/large-v3" < /dev/null 2>&1)" \
+        || { echo "$out" >&2; die "B cannot run in $W/venv (the error is above); nothing was started"; }
+    echo "$out" >&2
 }
 
 need_export() {

@@ -607,7 +607,12 @@ segment (untranscribed ones included) and the K-check stretches and lines, decod
 from `bench-mac-a-requirements.lock`: top language, p, p(en)) and **B** language-only (large-v3's encoder pass and one
 language-detection step, no decoding: top language, p, p(en), top 5), with the full transcript only for the K-check
 lines. Each record says which pass ran. It never rescans and never skips anything: the would-skip projection is a print.
-`run-mac.sh setup` or the first `confirm` installs the second venv and fetches A's model (about 1 G more disk).
+`run-mac.sh setup` or the first `confirm` installs the second venv and fetches A's model (about 1 G more disk). A is
+SpeechBrain 1.0.3: 1.1.2 needs torch 2.7.1 or newer, which Intel macOS does not have. Both `setup` and every `confirm`
+then run a **smoke check** before any long work: A loads the classifier and classifies 2 s of a synthetic tone, B loads
+large-v3 and detects the language of 2 s of silence. It prints `A smoke: OK (<language>, <seconds> s)` and
+`B smoke: OK (...)`, or the error and `cannot run ... nothing was started`, so a broken runtime costs a minute or two
+(the first A load is slower, about 100 s cold) and not a night. The language printed is meaningless for a tone.
 
 ```bash
 cd "/Volumes/MediaBackup/forced-check"

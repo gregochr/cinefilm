@@ -96,7 +96,8 @@ the server is playing (`PlaybackGuard`). A film's checking never competes with a
    flagged segments, typically 2 to 8 s). On 2 s windows of film audio it does not separate English from other
    languages (bench: 81% of Shrek's English windows scored under 0.9); on longer clips it is unmeasured, so the design
    set measures it (Proof step 3). A runs on PyTorch, SpeechBrain's reference, in its own venv with the last PyTorch that
-   has Intel macOS wheels (2.2.2; numpy 1 there, numpy 2 in the faster-whisper venv). A costs well under a second a clip,
+   has Intel macOS wheels (2.2.2; numpy 1 there, numpy 2 in the faster-whisper venv), SpeechBrain 1.0.3 (1.1.2 needs torch
+   2.7.1 or newer). A costs well under a second a clip,
    so ONNX has nothing to gain and is dropped (owner, 2026-12-21).
 4. **Text language ID** (T) of Whisper's transcript (a pinned, SHA-checked fastText `lid.176` model, CPU, milliseconds):
    used only to flag scan segments, never as a vote.
