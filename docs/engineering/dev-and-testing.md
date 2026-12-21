@@ -575,7 +575,7 @@ with the checkout, copy the scripts to workhorse:
 
 ```bash
 bash scripts/forcedcheck/export.sh kcheck
-scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
+scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/forcedcheck/bench-mac-a-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
 ```
 
 Then on workhorse (the export lands in `/Volumes/MediaBackup/forced-check/export`; the first run downloads the 3.1 GB model

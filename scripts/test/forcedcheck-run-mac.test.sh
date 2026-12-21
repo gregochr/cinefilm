@@ -356,6 +356,23 @@ assert_contains "without mac-lib.sh it says where it must sit" "$out" "run-mac.s
 assert_eq "and exits 1" 1 "$(PATH="$BIN:$PATH" HOME="$FAKEHOME" "$BASH_BIN" "$TMP/lonely/run-mac.sh" setup --home "$HOMEDIR" > /dev/null 2>&1; echo $?)"
 assert_file_missing "nothing was created" "$HOMEDIR"
 
+echo "== the documented scp line names every file the script stages or sources"
+DOC="$REPO/docs/engineering/dev-and-testing.md"
+# kit_files SCRIPT DOC_PATTERN: what SCRIPT stages (every stage_files call) and sources from beside it, plus itself, one per line.
+kit_files() {
+    { grep -E '^\s*(stage_files |stage_code\(\) \{ stage_files )' "$REPO/scripts/forcedcheck/$1" | sed -e 's/.*stage_files //' -e 's/;* *}.*//' | tr ' ' '\n'
+      echo "$1"; echo mac-lib.sh; echo bench-models.sh; } | grep -v '^$' | sort -u
+}
+doc_files() { grep -E "^scp scripts/forcedcheck/$1 " "$DOC" | head -1 | tr ' ' '\n' | grep -E '^scripts/' | sed 's#.*/##' | sort -u; }
+for script in run-mac.sh bench-mac.sh; do
+    doc="$(doc_files "$script")"
+    assert_eq "$script: the docs have its scp line" 1 "$(grep -c -E "^scp scripts/forcedcheck/$script " "$DOC")"
+    missing="$(kit_files "$script" | while read -r f; do echo "$doc" | grep -qx -- "$f" || echo "$f"; done | tr '\n' ' ')"
+    assert_eq "$script: every file it stages or sources is in the docs' scp line" "" "$missing"
+done
+assert_contains "the confirm step's lock is among run-mac.sh's staged files" "$(kit_files run-mac.sh)" "bench-mac-a-requirements.lock"
+assert_contains "and the docs' line names it" "$(doc_files run-mac.sh)" "bench-mac-a-requirements.lock"
+
 echo "== bash 3.2"
 for f in run-mac.sh mac-lib.sh export.sh; do
     assert_eq "$f has no bash 4 feature" 0 "$(grep -c -E 'mapfile|readarray|declare -A|\$\{[A-Za-z_]+(,,|\^\^)\}|&>>|\|&' "$REPO/scripts/forcedcheck/$f")"
