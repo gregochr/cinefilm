@@ -38,12 +38,21 @@ BATCH_SIZE = 4  # packed windows per forward pass: about a minute of wall time a
 THREADS = 2
 LOGPROB_BAR = -0.5  # widest guess, for a window's and for a segment's own value; tuned offline from the raw values
 EN_BAR = 0.8  # K0's B bar, for the K-check gates
+# VAD speech that no segment covers is flagged "untranscribed". faster-whisper pads every VAD clip by speech_pad_ms on each side
+# (400 by default; the pipeline's own value is used when it reports one), and a segment with word times runs from its first to
+# its last word. So each clip is shrunk by its pad and each segment widened by the segment pad before the subtraction; then
+# pieces closer than the merge gap join, pieces under the minimum (K0's eligible-line minimum) are dropped, and pieces over the
+# maximum are split equally (a clip pass hears the first 30 s of a clip).
+VAD_PAD_MS, UNTRANSCRIBED_SEGMENT_PAD_MS = 400, 250
+UNTRANSCRIBED_MERGE_MS, UNTRANSCRIBED_MIN_MS, UNTRANSCRIBED_MAX_MS = 300, 1000, 10000
 MODEL = {"name": "large-v3", "repo": "Systran/faster-whisper-large-v3", "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478"}
 TEXT_MODEL = {"name": "lid.176.ftz", "sha256": "8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83"}
 SERVER_PREFIX = "/media/"
 SHREK_SIDECAR, MARIGOLD_SIDECAR = 144, 199
 SETTINGS = {"chunk_ms": CHUNK_MS, "window_s": WINDOW_S, "batch_size": BATCH_SIZE, "threads": THREADS, "compute_type": "int8",
-            "logprob_bar": LOGPROB_BAR, "segment_logprob": "mean of ln(word probability)", "en_bar": EN_BAR, "vad": "faster-whisper defaults (max speech 30 s, min silence 160 ms)"}
+            "logprob_bar": LOGPROB_BAR, "segment_logprob": "mean of ln(word probability)", "en_bar": EN_BAR, "vad": "faster-whisper defaults (max speech 30 s, min silence 160 ms)",
+            "vad_pad_ms_default": VAD_PAD_MS, "untranscribed_segment_pad_ms": UNTRANSCRIBED_SEGMENT_PAD_MS,
+            "untranscribed_merge_ms": UNTRANSCRIBED_MERGE_MS, "untranscribed_min_ms": UNTRANSCRIBED_MIN_MS, "untranscribed_max_ms": UNTRANSCRIBED_MAX_MS}
 
 
 class KitError(Exception):
@@ -113,7 +122,9 @@ def mean_word_logprob(probs):
 def flag_reasons(seg):
     """Why a segment is flagged, at the widest setting: its window's language is not English, its window's average
     log-probability is under the bar, T calls its text not English, its own average log-probability (from its words) is
-    under the bar, or it has no words. [] means not flagged."""
+    under the bar, or it has no words. [] means not flagged. Speech that no segment covers is flagged on its own."""
+    if seg.get("untranscribed"):
+        return ["untranscribed"]
     out = []
     if seg["window_lang"] != "en":
         out.append("window_language")
@@ -149,6 +160,51 @@ def window_index(spans, t):
         if s <= t < e:
             return i
     return min(range(len(spans)), key=lambda i: min(abs(t - spans[i][0]), abs(t - spans[i][1])))
+
+
+def shrink(intervals, pad_ms, lo=None, hi=None):
+    """The intervals with the pad actually applied taken off each side; one left with no length is gone. The VAD pads a clip
+    by pad_ms only where there is room: a side touching its neighbour (silence under twice the pad is split between the two)
+    or at the audio's start (lo) or end (hi) is clamped, so nothing is taken off it."""
+    ordered, out = sorted(intervals), []
+    for i, (s, e) in enumerate(ordered):
+        touch_left = (lo is not None and s <= lo) or (i > 0 and s - ordered[i - 1][1] <= 1)
+        touch_right = (hi is not None and e >= hi) or (i + 1 < len(ordered) and ordered[i + 1][0] - e <= 1)
+        s2, e2 = s + (0 if touch_left else pad_ms), e - (0 if touch_right else pad_ms)
+        if e2 > s2:
+            out.append((s2, e2))
+    return out
+
+
+def uncovered_pieces(speech, covered, merge_ms=UNTRANSCRIBED_MERGE_MS, min_ms=UNTRANSCRIBED_MIN_MS, max_ms=UNTRANSCRIBED_MAX_MS, cover_pad_ms=0):
+    """The (start, end) pieces of the speech intervals that no covered interval (a segment, widened by cover_pad_ms each
+    side) overlaps, in ms: gaps closer than merge_ms join (across intervals too), pieces under min_ms are dropped, pieces
+    over max_ms split into equal parts."""
+    gaps = []
+    covered = [(cs - cover_pad_ms, ce + cover_pad_ms) for cs, ce in covered]
+    for s, e in sorted(speech):
+        pos = s
+        for cs, ce in sorted(covered):
+            if ce <= pos or cs >= e:
+                continue
+            if cs > pos:
+                gaps.append([pos, cs])
+            pos = max(pos, ce)
+        if pos < e:
+            gaps.append([pos, e])
+    merged = []
+    for g in sorted(gaps):
+        if merged and g[0] - merged[-1][1] < merge_ms:
+            merged[-1][1] = max(merged[-1][1], g[1])
+        else:
+            merged.append(g)
+    out = []
+    for s, e in merged:
+        if e - s < min_ms:
+            continue
+        n = -(-(e - s) // max_ms)
+        out.extend((s + (e - s) * i // n, s + (e - s) * (i + 1) // n) for i in range(n))
+    return out
 
 
 def overlaps(a0, a1, b0, b1):
@@ -266,13 +322,13 @@ def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda 
     """Scan the film in 10-minute chunks, flag, then B's clip pass on every flagged segment, on the K-check stretches and
     on the K-check cues' own clips. The engine is Engine or a stand-in with scan_chunk, clip_pass, duration_ms."""
     dur = row.get("duration_ms") or engine.duration_ms()
-    windows, segments, errors = [], [], []
+    windows, segments, errors, speech = [], [], [], []
     for start in range(0, dur, CHUNK_MS):
         end = min(start + CHUNK_MS, dur)
         if end - start < 1000:
             continue
         try:
-            ws, ss = engine.scan_chunk(start, end)
+            ws, ss, sp = engine.scan_chunk(start, end)
         except Exception as e:
             errors.append({"start_ms": start, "end_ms": end, "error": str(e) or repr(e)})
             log("scan of %d-%d ms failed: %s" % (start, end, e))
@@ -286,6 +342,7 @@ def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda 
             seg["flags"] = flag_reasons(seg)
             segments.append(seg)
         windows.extend(ws)
+        speech.extend(sp)
         log("scanned to %d s: %d windows, %d segments, %d ends clamped" % (
             end // 1000, len(windows), len(segments), sum(1 for x in segments if x["clamped_end_ms"] is not None)))
     clips = [dict(safe_clip(engine, s["start_ms"], s["end_ms"]), segment=i) for i, s in enumerate(segments) if s["flags"]]
@@ -300,7 +357,8 @@ def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda 
     return {"schema": 1, "film": {k: row.get(k) for k in ("media_file_id", "edition_id", "server_path", "size_bytes", "duration_ms", "files_in_edition")},
             "stream": engine.stream_info(), "model": MODEL, "text_model": TEXT_MODEL, "settings": SETTINGS,
             "versions": versions(["faster-whisper", "ctranslate2", "av", "numpy", "fasttext-predict", "onnxruntime"]),
-            "windows": windows, "segments": segments, "clips": clips,
+            "windows": windows, "segments": segments, "speech": speech, "clips": clips,
+            "untranscribed_segments": sum(1 for x in segments if x.get("untranscribed")),
             "clamped_segments": sum(1 for x in segments if x["clamped_end_ms"] is not None), "kcheck": kc, "scan_errors": errors, "incomplete": bool(errors),
             "costs": costs(meter, len(windows), n_passes, rss)}
 
@@ -316,10 +374,24 @@ class LangRecorder:
     """Stands in for the ctranslate2 Whisper model and keeps each detect_language result while active (see the top)."""
 
     def __init__(self, inner):
-        self._inner, self.active, self.rows = inner, False, []
+        self._inner, self.active, self.rows, self.gens = inner, False, [], []
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
+
+    def generate(self, *args, **kwargs):
+        """Also keeps each window's no_speech_prob, average log-probability (faster-whisper's formula) and token count."""
+        results = self._inner.generate(*args, **kwargs)
+        if self.active:
+            try:  # never into the pipeline: a call that cannot be read adds nothing, so the count check leaves "generated" None
+                got = []
+                for r in results:
+                    n = len(r.sequences_ids[0])
+                    got.append({"no_speech_prob": r.no_speech_prob, "avg_logprob": r.scores[0] * n / (n + 1) if r.scores else None, "tokens": n})
+                self.gens.extend(got)
+            except Exception:
+                pass
+        return results
 
     def detect_language(self, *args, **kwargs):
         rows = self._inner.detect_language(*args, **kwargs)
@@ -354,7 +426,7 @@ class Engine(lc.Kit):
         m.pauser.wait()
         with m.decode:
             audio = self.audio(start_ms, end_ms)
-        self.rec.rows, self.rec.active = [], True
+        self.rec.rows, self.rec.gens, self.rec.active = [], [], True
         raw = []
         try:
             with m.scan:
@@ -370,13 +442,20 @@ class Engine(lc.Kit):
                 raw.append(s)
         finally:
             self.rec.active = False
-        spans = window_spans([(c["start"], c["end"]) for c in info.transcription_options.clip_timestamps], WINDOW_S * SR)
+        clips = [(c["start"], c["end"]) for c in info.transcription_options.clip_timestamps]
+        spans = window_spans(clips, WINDOW_S * SR)
         if len(spans) != len(self.rec.rows):
             raise RuntimeError("%d packed windows but %d language detections: the pipeline's windows are not the ones rebuilt"
                                % (len(spans), len(self.rec.rows)))
         spans = [(a * 1000 // SR, b * 1000 // SR) for a, b in spans]
         windows = [dict(zip(("lang", "p", "p_en"), language_summary(r)), start_ms=start_ms + a, end_ms=start_ms + b,
-                        window_avg_logprob=None, window_no_speech_prob=None) for r, (a, b) in zip(self.rec.rows, spans)]
+                        window_avg_logprob=None, window_no_speech_prob=None, n_segments=0, generated=None)
+                   for r, (a, b) in zip(self.rec.rows, spans)]
+        # What the model itself returned per window (generate's no_speech_prob, average log-probability, token count), kept
+        # even for a window that yielded no segment: faster-whisper's Segment carries these only when there is a segment.
+        if len(self.rec.gens) == len(windows):
+            for w, g in zip(windows, self.rec.gens):
+                w["generated"] = g
         segments = []
         for s in raw:
             a, b = round(s.start * 1000), round(s.end * 1000)
@@ -386,12 +465,20 @@ class Engine(lc.Kit):
             end = max(a, min(b, spans[i][1]))
             # faster-whisper copies the window's avg_logprob and no_speech_prob onto every segment of it.
             windows[i]["window_avg_logprob"], windows[i]["window_no_speech_prob"] = s.avg_logprob, s.no_speech_prob
+            windows[i]["n_segments"] += 1
             segments.append({"start_ms": start_ms + a, "end_ms": start_ms + end, "clamped_end_ms": start_ms + b if end != b else None,
                              "text": s.text.strip(), "avg_logprob": mean_word_logprob([w.probability for w in (s.words or [])]),
                              "window": i,
                              "words": [[w.word, start_ms + round(w.start * 1000), start_ms + round(w.end * 1000), round(w.probability, 3)]
                                        for w in (s.words or [])]})
-        return windows, segments
+        speech = [(start_ms + a * 1000 // SR, start_ms + b * 1000 // SR) for a, b in clips]
+        vad = getattr(info, "vad_options", None)
+        pad = getattr(vad, "speech_pad_ms", VAD_PAD_MS)
+        for a, b in uncovered_pieces(shrink(speech, pad, start_ms, end_ms), [(x["start_ms"], x["end_ms"]) for x in segments],
+                                     cover_pad_ms=UNTRANSCRIBED_SEGMENT_PAD_MS):
+            segments.append({"start_ms": a, "end_ms": b, "clamped_end_ms": None, "text": "", "avg_logprob": None,
+                             "window": window_index(spans, a - start_ms), "words": [], "untranscribed": True})
+        return windows, segments, speech
 
     def clip_pass(self, start_ms, end_ms):
         """B on one clip (its first 30 s): language, probability, p(en) and the transcript."""

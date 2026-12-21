@@ -588,6 +588,12 @@ tail -f "/Volumes/MediaBackup/forced-check/kcheck.log"        # Ctrl-C stops the
 bash ./run-mac.sh summary --home "/Volumes/MediaBackup/forced-check"     # the report again, when it has finished
 ```
 
+Speech that the VAD found but whose window returned no segment is not dropped: each such stretch (the VAD's 400 ms pad
+taken off each clip side and 250 ms added each side of every segment first; merged within 300 ms, at least 1,000 ms,
+split at 10 s) becomes a segment with empty text, `untranscribed: true` and the flag `untranscribed`; it
+is clip-passed and counts as flagged everywhere, the cost line's count and K-check (c) included. The result also keeps
+the VAD `speech` intervals and, per window, the segment count and the model's own `no_speech_prob` and log-probability.
+
 **Paste back** the cost lines and the three `K-check` lines it ends with (no film path, no subtitle text). The full
 results are `<home>/mac/out/film-<media file id>.json` (they hold film paths and subtitle text: keep them private).
 `run-mac.sh scan --film-id N` runs one exported film; `run-mac.sh setup` only fetches the Python, wheels and models.

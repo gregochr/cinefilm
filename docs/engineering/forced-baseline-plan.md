@@ -8,7 +8,7 @@ starting point of this plan's kit, not run as it stands.
 
 - A film may be watched once, so its forced English subtitles must be **right first time**: the cinema experience,
   better than Plex.
-- Import time doesn't matter: an hour or two per film, niced, is fine. Use several models, belt and braces, and test
+- Import time doesn't matter: an hour or two per film, niced, is fine (revised 2026-12-20: about three hours a film is the guide; accuracy first). Use several models, belt and braces, and test
   what we think will work, not a cheap subset.
 - Recheck **every** film, including those believed right. No new film is imported until the library is **baselined**.
 - Owner work stays small: questions answered once, kit commands run on the server, a short list of doubtful clips.
@@ -192,7 +192,7 @@ seconds.
 
 ## Cost
 
-Measured on workhorse (bench, below), reported per film, and gated (G-cost below), at 2 threads, large-v3:
+Measured on workhorse (bench, below), reported per film, and reported against the three-hour guide (G-cost below), at 2 threads, large-v3:
 
 - **Lines:** about 190 cue clips a film with candidates (61.8 eligible cues × 3.07 candidates) × 20 s = about 1.1 h
   of wall time (2.1 CPU h).
@@ -201,11 +201,12 @@ Measured on workhorse (bench, below), reported per film, and gated (G-cost below
 - **Confirm:** one clip pass per flagged segment, unbounded in advance (a mostly foreign film flags most of its speech).
 - **Total:** about 1.6 to 2.1 h of wall time for a film with candidates, and under 1.5 h for one without, before
   confirm. The upper end can pass two hours; the spike (Proof step 2) measures the scan and confirm on Shrek and
-  Marigold, and G-cost decides. Wall times are one worker's; the spike also measures a pass with both workers busy.
-- **The budget (owner):** "an hour or two" per film: **two hours of wall time per film on workhorse**, niced.
+  Marigold, and G-cost reports it to the owner. Wall times are one worker's; the spike also measures a pass with both workers busy.
+- **The budget (owner, 2026-12-20):** about **three hours of wall time per film on workhorse** (niced) is a guide, not a hard
+  limit; getting the subtitles right comes first. (It was "an hour or two", then two hours.)
 - **Backfill:** the scan for all 1,080 films and the lines for the 197 with candidates. Two processes of 2 threads
   side by side (workhorse has 4 cores), round the clock, paused for playback: an estimated two to four weeks. The
-  owner accepted weeks; the spike gives the figure, and past six weeks the owner is asked.
+  owner accepted weeks; the spike gives the figure, and past six weeks it is reported to the owner.
 - Never a smaller Whisper than large-v3 without the owner's word.
 
 ## Proof (before any build)
@@ -280,6 +281,13 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    - Marigold's Hindi file (sidecar 199, 13 eligible lines): at least 80% foreign by B; A reported.
    - The scan flags at least 10 of Marigold's 13 eligible cue times (a flagged segment overlapping the cue).
    - A second failure after a kit fix counts as the toolchain failing: the plan stops and is rethought.
+   - 2026-12-20, first run on workhorse: (a) 9/10 and (b) 11/13 passed; (c) 3/13 failed because faster-whisper returned no
+     segment for 10 of the lines. This was a kit fault: the plan's step-1 flag "no words (speech Whisper could not
+     transcribe)" had been built as empty segment text, which faster-whisper never returns. The fix builds that flag as
+     written (VAD speech with no segment: `untranscribed`), so it changes no bar or rule of the measure. Under the
+     second-failure rule, a failure of the rerun stops the plan. Cost, for the spike: the scan took about 40 s of
+     wall time a window, not 20; Shrek 112 windows and Marigold 153, plus 71 and 125 clip passes at about 19.5 s; peak RSS
+     6.9 and 7.4 GB.
 2. **Spike** (cost only; A's runtime is already settled in K1a): the scan's and confirm's cost on two whole films
    (Shrek and Marigold, already K-check films; the spike prints cost only, no score): wall and CPU time, passes, peak
    RSS, disk, and wall time per pass with both workers busy. The model is settled (large-v3).
@@ -342,12 +350,12 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      library (films with an OpenSubtitles download, with an owner's file, with neither). True doubts (films labelled
      as needing subtitles with no right file: burned in or never subtitled) are correct answers, not failures; their
      projected count is reported to the owner as its own number.
-   - **G-cost:** mean wall time per film on workhorse (2 threads, niced) within two hours, **projected to every
+   - **G-cost:** mean wall time per film on workhorse (2 threads, niced) reported against the three-hour guide (over it, the owner is told the figure; the gate does not fail on it), **projected to every
      candidate**: each held-out film's
      OpenSubtitles forced results are counted from its stored search results (no download; distinct file ids), and
      its cue passes scaled from the stored files' (if the stored results are themselves capped, twice the cap is
      used, and the `report` run measures the real figure); peak RSS reported; the backfill projection
-     (two processes) within six weeks, else the owner is asked. B3a skips a downloaded file whose normalised cues hash the same as one already stored.
+     (two processes) reported against six weeks, and past it the owner is told. B3a skips a downloaded file whose normalised cues hash the same as one already stored.
    A failure means iterating: the failed held-out set joins the design set, the measure may change, and a **new**
    held-out set is drawn with seed 3 (and so on) from films not yet used, labelled the same way. If the wrong
    candidates outside used sets run below 5, decoys fill the stratum and this is stated. Each round is recorded here.
