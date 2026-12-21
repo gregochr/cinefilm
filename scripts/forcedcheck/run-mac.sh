@@ -70,6 +70,7 @@ fc_py_a() {
 }
 
 # confirm_film LABEL ID_ARGS...: B (decodes the clips, language only), then A on the same clips, then the merge, which prints.
+# Returns 1 when a step fails (never dies), so the other film still runs and confirm() exits 1 at the end.
 confirm_film() {
     local label="$1"
     shift
@@ -77,10 +78,10 @@ confirm_film() {
     echo "confirming $label" >&2
     fc_py confirm --part b --export "$EXPORT" --media-root "$MEDIA_ROOT" --model-dir "$W/models/large-v3" --out-dir "$W/out" \
         --pause-file "$W/out/.pause" "$@" < /dev/null 2>&1 | tee "$W/out/confirm-$label.log" >&2
-    [[ "${PIPESTATUS[0]}" -eq 0 ]] || die "$label: B FAILED; see $W/out/confirm-$label.log"
+    [[ "${PIPESTATUS[0]}" -eq 0 ]] || { echo "$MAC_NAME: $label: B FAILED; see $W/out/confirm-$label.log" >&2; return 1; }
     fc_py_a confirm --part a --export "$EXPORT" --lid-dir "$W/models/voxlingua107" --out-dir "$W/out" \
         --pause-file "$W/out/.pause" "$@" < /dev/null 2>&1 | tee -a "$W/out/confirm-$label.log" >&2
-    [[ "${PIPESTATUS[0]}" -eq 0 ]] || die "$label: A FAILED; see $W/out/confirm-$label.log"
+    [[ "${PIPESTATUS[0]}" -eq 0 ]] || { echo "$MAC_NAME: $label: A FAILED; see $W/out/confirm-$label.log" >&2; return 1; }
     fc_py confirm --part merge --export "$EXPORT" --out-dir "$W/out" "$@" < /dev/null
 }
 

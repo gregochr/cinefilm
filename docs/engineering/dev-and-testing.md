@@ -626,7 +626,7 @@ records and, for the lines, B's transcripts: keep it private) and deletes the de
 and the run goes on; the merge then exits 1. `summary` prints the confirm lines again.
 
 **Paste back** `confirm.log`'s lines that start with `film`: per film, A's and B's cost (wall and CPU seconds, passes,
-seconds per pass, peak RSS), the three would-skip lines (flagged clips A calls English at p(en) 0.9, 0.95 and 0.99, how
+seconds per pass, peak RSS; B's K-check transcripts are their own line, not in its per-pass figure), the three would-skip lines (flagged clips A calls English at p(en) 0.9, 0.95 and 0.99, how
 many of those B calls not English, and for Marigold how many of the 13 eligible cue lines would be lost) and A's K-check
 results (reported, not gated).
 

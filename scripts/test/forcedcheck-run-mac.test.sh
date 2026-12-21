@@ -105,8 +105,8 @@ case "$*" in
     *" report "*) echo "REPORT PRINTED"; exit "${STUB_REPORT_RC:-0}" ;;
     *" smoke --part a "*) [ "${STUB_SMOKE_FAIL:-}" = a ] && { echo "A smoke: FAILED: ImportError: boom" >&2; exit 1; }; echo "A smoke: OK (en, 3.1 s)" ;;
     *" smoke --part b "*) [ "${STUB_SMOKE_FAIL:-}" = b ] && { echo "B smoke: FAILED: RuntimeError: bang" >&2; exit 1; }; echo "B smoke: OK (en, 9.2 s)" ;;
-    *" confirm --part b "*) [ "${STUB_CONFIRM_FAIL:-}" = b ] && exit 3; echo "B DONE" ;;
-    *" confirm --part a "*) [ "${STUB_CONFIRM_FAIL:-}" = a ] && exit 3; echo "A DONE" ;;
+    *" confirm --part b "*) [ "${STUB_CONFIRM_FAIL:-}" = b ] && case "$*" in *"sidecar 144"*) exit 3 ;; esac; echo "B DONE" ;;
+    *" confirm --part a "*) [ "${STUB_CONFIRM_FAIL:-}" = a ] && case "$*" in *"sidecar 144"*) exit 3 ;; esac; echo "A DONE" ;;
     *" confirm --part merge "*) echo "MERGED"; exit "${STUB_MERGE_RC:-0}" ;;
 esac
 exit 0
@@ -259,12 +259,15 @@ STUB_DF_KB=10485760 go confirm > /dev/null
 assert_file_exists "exactly 10 G free is enough, and A's venv is made" "$W/venv-a/.installed"
 fresh
 out="$(STUB_CONFIRM_FAIL=b go confirm)"
-assert_contains "a failed B stops the film, naming its log" "$out" "shrek: B FAILED; see $W/out/confirm-shrek.log"
-assert_eq "A never ran" "b" "$(steps)"
+assert_contains "a failed B on Shrek names its log" "$out" "shrek: B FAILED; see $W/out/confirm-shrek.log"
+assert_eq "A and the merge did not run for Shrek, but Marigold was confirmed" "b b a merge" "$(steps)"
+assert_eq "and the run exits 1 at the end" 1 "$(STUB_CONFIRM_FAIL=b go confirm > /dev/null; echo $?)"
+assert_not_contains "it did not die: no stop message" "$out" "nothing was started"
 fresh
 out="$(STUB_CONFIRM_FAIL=a go confirm)"
-assert_contains "a failed A stops the film, naming its log" "$out" "shrek: A FAILED; see $W/out/confirm-shrek.log"
-assert_eq "there was no merge" "b a" "$(steps)"
+assert_contains "a failed A on Shrek names its log" "$out" "shrek: A FAILED; see $W/out/confirm-shrek.log"
+assert_eq "Shrek had no merge, but Marigold was confirmed in full" "b a b a merge" "$(steps)"
+assert_eq "and the run exits 1 at the end" 1 "$(STUB_CONFIRM_FAIL=a go confirm > /dev/null; echo $?)"
 fresh
 out="$(STUB_MERGE_RC=1 go confirm)"
 assert_eq "a merge that found failed clips does not stop the other film" "b a merge b a merge" "$(steps)"

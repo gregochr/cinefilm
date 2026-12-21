@@ -384,6 +384,7 @@ class Meter:
 
     def __init__(self, pauser):
         self.pauser, self.decode, self.scan, self.clips = pauser, bench.Phase(), bench.Phase(), bench.Phase()
+        self.transcribe = bench.Phase()  # the confirm step's transcripts, kept out of its language pass's figure
 
 
 class LangRecorder:
@@ -652,7 +653,10 @@ def run_confirm_b(kit, items, clip_dir, meter, log=lambda m: None):
             with meter.clips:
                 enc = kit.encode(audio)
                 rows = kit.languages(enc)
-                text = kit.transcribe(enc, language_summary(rows)[0]) if it["transcribe"] else None
+            text = None
+            if it["transcribe"]:
+                with meter.transcribe:
+                    text = kit.transcribe(enc, language_summary(rows)[0])
             row["b"] = b_record(rows, text)
         except Exception as e:
             row["error"] = str(e) or repr(e)
@@ -660,6 +664,17 @@ def run_confirm_b(kit, items, clip_dir, meter, log=lambda m: None):
         if len(out) % 25 == 0:
             log("B: %d of %d clips" % (len(out), len(items)))
     return out
+
+
+def b_cost(meter, items):
+    """B's cost: the language pass alone (encoder pass and language rows) per pass, and the K-check lines' transcripts as their own
+    entry, so the transcripts never lift the language-only figure."""
+    done = [x for x in items if "b" in x]
+    text = [x for x in done if "transcript" in x["b"]]
+    cost = part_cost("large-v3", [meter.clips], len(done), rss_kb(), decode_wall_seconds=meter.decode.wall)
+    cost["transcripts"] = {"passes": len(text), "wall_seconds": meter.transcribe.wall, "cpu_seconds": meter.transcribe.cpu,
+                           "wall_per_pass": meter.transcribe.wall / len(text) if text else None}
+    return cost
 
 
 def run_confirm_a(classifier, items, clip_dir, load, meter, log=lambda m: None):
@@ -730,9 +745,13 @@ def confirm_lines(r):
     fid, a, b = r["film"]["media_file_id"], r["costs"]["A"], r["costs"]["B"]
     out = ["film %s confirm A (VoxLingua107 ECAPA, PyTorch): %.0f s wall (%.0f s cpu), %d passes, %.2f s per pass; peak RSS %d MB" % (
                fid, a["wall_seconds"], a["cpu_seconds"], a["passes"], a["wall_per_pass"] or 0, a["peak_rss_kb"] // 1024),
-           "film %s confirm B (large-v3, language only; transcripts on %d K-check lines): %.0f s wall (%.0f s cpu), %d passes, %.2f s per pass; "
-           "decode %.0f s; peak RSS %d MB" % (fid, sum(1 for x in r["records"] if x["kind"] == "line"), b["wall_seconds"], b["cpu_seconds"], b["passes"],
+           "film %s confirm B (large-v3, language only): %.0f s wall (%.0f s cpu), %d passes, %.2f s per pass; "
+           "decode %.0f s; peak RSS %d MB" % (fid, b["wall_seconds"], b["cpu_seconds"], b["passes"],
                                               b["wall_per_pass"] or 0, b["decode_wall_seconds"], b["peak_rss_kb"] // 1024)]
+    t = b.get("transcripts")
+    if t and t["passes"]:
+        out.append("film %s confirm B transcripts (K-check lines only, kept out of B's figure above): %.0f s wall (%.0f s cpu), %d passes, %.2f s per pass" % (
+            fid, t["wall_seconds"], t["cpu_seconds"], t["passes"], t["wall_per_pass"] or 0))
     for p in r["projection"]:
         text = "film %s would skip at A p(en) >= %.2f: %d of %d flagged clips; B calls %d of them not English" % (
             fid, p["bar"], p["skipped"], p["flagged"], p["b_not_english"])
@@ -754,18 +773,31 @@ class ClipKit(lc.Kit):
         return self.model.model.detect_language(enc)[0]
 
 
+def labels_by_index(lab2ind):
+    """The label list in index order from the label encoder's label -> index map (which is not in index order); the indexes must
+    be exactly 0..n-1, or a probability would be read against the wrong language."""
+    by = {i: k for k, i in lab2ind.items()}
+    if len(by) != len(lab2ind) or sorted(by) != list(range(len(by))):
+        raise RuntimeError("the label indexes are not 0..%d" % (len(lab2ind) - 1))
+    return [by[i] for i in range(len(by))]
+
+
+def posteriors(log_p):
+    """Probabilities from classify_batch's log-posteriors (a tensor of one clip, [1, N] or [N]): exponentiated and flattened."""
+    return [float(x) for x in log_p.exp().reshape(-1).tolist()]
+
+
 class Classifier:
     """A: SpeechBrain's VoxLingua107 ECAPA through bench.load_classifier, on CPU."""
 
     def __init__(self, lid_dir, threads=THREADS):
         self.clf, _, _ = bench.load_classifier(lid_dir, threads)
-        by_index = {i: k for k, i in self.clf.hparams.label_encoder.lab2ind.items()}
-        self.labels = [by_index[i] for i in range(len(by_index))]
+        self.labels = labels_by_index(self.clf.hparams.label_encoder.lab2ind)
 
     def classify(self, samples):
         import torch
         with torch.inference_mode():
-            return [float(x) for x in self.clf.classify_batch(torch.from_numpy(samples)[None])[0].exp().reshape(-1).tolist()]
+            return posteriors(self.clf.classify_batch(torch.from_numpy(samples)[None])[0])
 
 
 def load_clip(path):
@@ -848,8 +880,8 @@ def cmd_confirm(a):
             raise KitError("--part b needs --media-root and --model-dir")
         kit = ClipKit(resolve_film(row, a.media_root), a.model_dir, cpu_threads=THREADS)
         items = run_confirm_b(kit, select_clips(film), os.path.join(work, "clips"), meter, log)
-        done = sum(1 for x in items if "b" in x)
-        cost = part_cost("large-v3", [meter.clips], done, rss_kb(), decode_wall_seconds=meter.decode.wall)
+        cost = b_cost(meter, items)
+        done = cost["passes"]
         write_json(os.path.join(work, "b.json"), {"items": items, "cost": cost, "versions": versions(["faster-whisper", "ctranslate2", "av", "numpy"])})
         print("film %s confirm B: %d of %d clips, %.0f s wall" % (fid, done, len(items), cost["wall_seconds"]))
         return 0  # a failed clip is recorded on its item; the merge counts it and exits non-zero

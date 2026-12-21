@@ -1,10 +1,13 @@
 """The confirm step (K1a-2) of forced_check.py: A (VoxLingua107) and B (Whisper language detection) on the flagged clips, with
 both models stubbed. No faster-whisper, torch or SpeechBrain, no audio."""
+import contextlib
 import json
+import math
 import os
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -158,6 +161,128 @@ class ConfirmB(unittest.TestCase):
         self.assertEqual(log, ["B: 25 of 26 clips"])
 
 
+class Tick:
+    """A phase that adds a fixed number of seconds each time it is entered."""
+
+    def __init__(self, seconds):
+        self.seconds, self.wall, self.cpu, self.entered = seconds, 0.0, 0.0, 0
+
+    def __enter__(self):
+        self.entered += 1
+        return self
+
+    def __exit__(self, *exc):
+        self.wall += self.seconds
+        self.cpu += 2 * self.seconds
+        return False
+
+
+class BCost(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(self.tmp))
+
+    def test_only_the_language_pass_counts_in_bs_per_pass_time_and_the_transcripts_have_their_own_entry(self):
+        m = meter()
+        m.clips, m.transcribe, m.decode = Tick(2.0), Tick(10.0), Tick(1.0)
+        items = fc.run_confirm_b(StubKit(), fc.select_clips(FILM), os.path.join(self.tmp, "c"), m)
+        cost = fc.b_cost(m, items)
+        self.assertEqual((m.clips.entered, m.transcribe.entered), (6, 2))  # a language pass for every clip, a transcript for the two lines
+        self.assertEqual((cost["passes"], cost["wall_seconds"], cost["cpu_seconds"], cost["wall_per_pass"]), (6, 12.0, 24.0, 2.0))
+        self.assertEqual(cost["transcripts"], {"passes": 2, "wall_seconds": 20.0, "cpu_seconds": 40.0, "wall_per_pass": 10.0})
+        self.assertEqual(cost["decode_wall_seconds"], 6.0)
+
+    def test_a_film_without_lines_has_an_empty_transcript_entry_and_a_failed_clip_is_not_a_pass(self):
+        m = meter()
+        m.clips, m.transcribe = Tick(2.0), Tick(10.0)
+        film = {"segments": [flagged(0, 1000), flagged(5000, 6000)]}
+        items = fc.run_confirm_b(StubKit(fail_audio=5000), fc.select_clips(film), os.path.join(self.tmp, "c"), m)
+        cost = fc.b_cost(m, items)
+        self.assertEqual((cost["passes"], cost["wall_per_pass"]), (1, 2.0))
+        self.assertEqual(cost["transcripts"], {"passes": 0, "wall_seconds": 0.0, "cpu_seconds": 0.0, "wall_per_pass": None})
+
+
+class FakeLog:
+    """A stand-in for the log-posterior tensor: exp, reshape and tolist, as classify_batch's first return value."""
+
+    def __init__(self, values):
+        self.values = values
+
+    def exp(self):
+        return FakeLog([math.exp(v) for v in self.values])
+
+    def reshape(self, *shape):
+        assert shape == (-1,)
+        return self
+
+    def tolist(self):
+        return list(self.values)
+
+
+class FakeTorch:
+    """torch as Classifier.classify uses it: inference_mode and from_numpy(samples)[None]."""
+
+    def __init__(self):
+        self.batches = []
+
+    def inference_mode(self):
+        return contextlib.nullcontext()
+
+    def from_numpy(self, samples):
+        torch = self
+
+        class Wave:
+            def __getitem__(self, idx):
+                torch.batches.append((samples, idx))
+                return ("batch", samples)
+        return Wave()
+
+
+class FakeClf:
+    def __init__(self, lab2ind, logs):
+        self.hparams = types.SimpleNamespace(label_encoder=types.SimpleNamespace(lab2ind=lab2ind))
+        self.logs, self.heard = logs, []
+
+    def classify_batch(self, wav):
+        self.heard.append(wav)
+        return FakeLog(self.logs), "score", "index", "text"
+
+
+class ClassifierGlue(unittest.TestCase):
+    LAB2IND = {"fr: French": 1, "de: German": 2, "en: English": 0}  # not in index order
+
+    def classifier(self, lab2ind, logs):
+        clf, torch = FakeClf(lab2ind, logs), FakeTorch()
+        with mock.patch.object(fc.bench, "load_classifier", lambda d, t: (clf, "en: English", 0)), mock.patch.dict(sys.modules, {"torch": torch}):
+            c = fc.Classifier("dir")
+            return c, c.classify("samples"), clf, torch
+
+    def test_the_labels_come_out_in_index_order_whatever_the_maps_order(self):
+        self.assertEqual(fc.labels_by_index(self.LAB2IND), ["en: English", "fr: French", "de: German"])
+
+    def test_indexes_that_are_not_zero_to_n_minus_one_or_repeat_are_refused(self):
+        for bad in ({"a": 0, "b": 2}, {"a": 1, "b": 2}, {"a": 0, "b": 0}):
+            with self.assertRaisesRegex(RuntimeError, "not 0"):
+                fc.labels_by_index(bad)
+
+    def test_posteriors_are_exponentiated_and_flattened(self):
+        got = fc.posteriors(FakeLog([math.log(0.1), math.log(0.7), math.log(0.2)]))
+        self.assertEqual([round(x, 12) for x in got], [0.1, 0.7, 0.2])  # raw log values would be negative
+
+    def test_a_classifier_reads_p_en_at_englishs_own_index_not_at_its_place_in_the_map(self):
+        c, probs, clf, torch = self.classifier(self.LAB2IND, [math.log(0.1), math.log(0.7), math.log(0.2)])  # by index: en 0.1, fr 0.7, de 0.2
+        self.assertEqual(c.labels, ["en: English", "fr: French", "de: German"])
+        rec = fc.a_record(c.labels, probs)
+        self.assertEqual((rec["lang"], round(rec["p"], 12), round(rec["p_en"], 12)), ("fr", 0.7, 0.1))
+        self.assertEqual(clf.heard, [("batch", "samples")])
+        self.assertEqual(torch.batches, [("samples", None)])  # one clip, batched with [None]
+
+    def test_the_top_language_follows_the_index_so_a_shifted_mapping_would_fail_here(self):
+        c, probs, _, _ = self.classifier(self.LAB2IND, [math.log(0.05), math.log(0.05), math.log(0.9)])  # index 2 is German
+        rec = fc.a_record(c.labels, probs)
+        self.assertEqual((rec["lang"], round(rec["p_en"], 12)), ("de", 0.05))
+
+
 class StubClassifier:
     labels = ["en: English", "fr: French"]
 
@@ -246,7 +371,8 @@ class Projection(unittest.TestCase):
 def parts(film=FILM, **errors):
     items = [dict(i, file="%04d.f32" % i["id"], b=fc.b_record(rows(EN, FR), "t" if i["transcribe"] else None)) for i in fc.select_clips(film)]
     cost_b = {"model": "large-v3", "passes": len(items), "wall_seconds": 120.0, "cpu_seconds": 230.0, "wall_per_pass": 20.0, "peak_rss_kb": 3 * 1048576,
-              "decode_wall_seconds": 12.0}
+              "decode_wall_seconds": 12.0, "transcripts": {"passes": sum(1 for i in items if i["transcribe"]), "wall_seconds": 40.0, "cpu_seconds": 60.0,
+                                                          "wall_per_pass": 20.0}}
     results = {str(i["id"]): dict(en(0.95), **{"pass": "language"}) for i in items}
     cost_a = {"model": "a", "passes": len(items), "wall_seconds": 30.0, "cpu_seconds": 50.0, "wall_per_pass": 5.0, "peak_rss_kb": 2 * 1048576}
     return {"items": items, "cost": cost_b, "versions": {"numpy": "2"}}, {"results": results, "cost": cost_a, "versions": {"torch": "2.2.2"}}
@@ -279,14 +405,14 @@ class Assemble(unittest.TestCase):
     def test_the_lines_the_owner_pastes_back(self):
         lines = fc.confirm_lines(fc.assemble(FILM, *parts()))
         self.assertEqual(lines[0], "film 2 confirm A (VoxLingua107 ECAPA, PyTorch): 30 s wall (50 s cpu), 6 passes, 5.00 s per pass; peak RSS 2048 MB")
-        self.assertEqual(lines[1], "film 2 confirm B (large-v3, language only; transcripts on 2 K-check lines): 120 s wall (230 s cpu), 6 passes, "
-                                   "20.00 s per pass; decode 12 s; peak RSS 3072 MB")
-        self.assertEqual(lines[2], "film 2 would skip at A p(en) >= 0.90: 3 of 3 flagged clips; B calls 0 of them not English; 2 of 2 eligible cue lines lost")
-        self.assertIn("p(en) >= 0.95: 3 of 3", lines[3])
-        self.assertIn("p(en) >= 0.99: 0 of 3 flagged clips; B calls 0 of them not English; 0 of 2 eligible cue lines lost", lines[4])
-        self.assertEqual(lines[5], "film 2 K-check A (reported, not gated): 1 of 1 stretches English at p(en) >= 0.8")
-        self.assertEqual(lines[6], "film 2 K-check A (reported, not gated): 0 of 2 lines foreign (1 - p(en) >= 0.8)")
-        self.assertEqual(len(lines), 7)
+        self.assertEqual(lines[1], "film 2 confirm B (large-v3, language only): 120 s wall (230 s cpu), 6 passes, 20.00 s per pass; decode 12 s; peak RSS 3072 MB")
+        self.assertEqual(lines[2], "film 2 confirm B transcripts (K-check lines only, kept out of B's figure above): 40 s wall (60 s cpu), 2 passes, 20.00 s per pass")
+        self.assertEqual(lines[3], "film 2 would skip at A p(en) >= 0.90: 3 of 3 flagged clips; B calls 0 of them not English; 2 of 2 eligible cue lines lost")
+        self.assertIn("p(en) >= 0.95: 3 of 3", lines[4])
+        self.assertIn("p(en) >= 0.99: 0 of 3 flagged clips; B calls 0 of them not English; 0 of 2 eligible cue lines lost", lines[5])
+        self.assertEqual(lines[6], "film 2 K-check A (reported, not gated): 1 of 1 stretches English at p(en) >= 0.8")
+        self.assertEqual(lines[7], "film 2 K-check A (reported, not gated): 0 of 2 lines foreign (1 - p(en) >= 0.8)")
+        self.assertEqual(len(lines), 8)
 
     def test_a_film_without_kcheck_clips_prints_no_kcheck_or_line_clauses_and_failures_are_named(self):
         film = {"film": {"media_file_id": 7}, "segments": [flagged(0, 1000)]}
@@ -294,6 +420,7 @@ class Assemble(unittest.TestCase):
         a["results"]["0"] = {"error": "x"}
         lines = fc.confirm_lines(fc.assemble(film, b, a))
         self.assertTrue(all("cue lines" not in x for x in lines[2:5]))
+        self.assertFalse([x for x in lines if "transcripts" in x])  # no K-check lines, so no transcript entry
         self.assertEqual(len([x for x in lines if "K-check A" in x]), 0)
         self.assertEqual(lines[-1], "film 7 confirm: 0 clip(s) failed in B, 1 in A")
         self.assertIn("would skip at A p(en) >= 0.90: 0 of 1 flagged clips", lines[2])
