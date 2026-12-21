@@ -575,7 +575,7 @@ with the checkout, copy the scripts to workhorse:
 
 ```bash
 bash scripts/forcedcheck/export.sh kcheck
-scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
+scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/forcedcheck/bench-mac-a-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
 ```
 
 Then on workhorse (the export lands in `/Volumes/MediaBackup/forced-check/export`; the first run downloads the 3.1 GB model
@@ -596,7 +596,39 @@ the VAD `speech` intervals and, per window, the segment count and the model's ow
 
 **Paste back** the cost lines and the three `K-check` lines it ends with (no film path, no subtitle text). The full
 results are `<home>/mac/out/film-<media file id>.json` (they hold film paths and subtitle text: keep them private).
-`run-mac.sh scan --film-id N` runs one exported film; `run-mac.sh setup` only fetches the Python, wheels and models.
+`run-mac.sh scan --film-id N` runs one exported film; `run-mac.sh setup` only fetches the Python, wheels and models
+(both venvs and all three models).
+
+### The confirm step (K1a-2): A and B on the flagged clips, no rescan
+
+`confirm` reads the scan's `film-<id>.json` (so it needs `kcheck` or `scan` to have finished) and, for every flagged
+segment (untranscribed ones included) and the K-check stretches and lines, decodes the first 30 s of the clip once and runs
+**A** (VoxLingua107 ECAPA on PyTorch 2.2.2, the last release with Intel macOS wheels, in its own venv `<home>/mac/venv-a`
+from `bench-mac-a-requirements.lock`: top language, p, p(en)) and **B** language-only (large-v3's encoder pass and one
+language-detection step, no decoding: top language, p, p(en), top 5), with the full transcript only for the K-check
+lines. Each record says which pass ran. It never rescans and never skips anything: the would-skip projection is a print.
+`run-mac.sh setup` or the first `confirm` installs the second venv and fetches A's model (about 1 G more disk). A is
+SpeechBrain 1.0.3: 1.1.2 needs torch 2.7.1 or newer, which Intel macOS does not have. Both `setup` and every `confirm`
+then run a **smoke check** before any long work: A loads the classifier and classifies 2 s of a synthetic tone, B loads
+large-v3 and detects the language of 2 s of silence. It prints `A smoke: OK (<language>, <seconds> s)` and
+`B smoke: OK (...)`, or the error and `cannot run ... nothing was started`, so a broken runtime costs a minute or two
+(the first A load is slower, about 100 s cold) and not a night. The language printed is meaningless for a tone.
+
+```bash
+cd "/Volumes/MediaBackup/forced-check"
+nohup caffeinate -i bash ./run-mac.sh confirm --home "/Volumes/MediaBackup/forced-check" > confirm.log 2>&1 &
+tail -f confirm.log                                   # Ctrl-C stops the tail, not the run
+```
+
+Without `--film-id` it confirms Shrek and Marigold; `confirm --film-id N` one film. Per film it runs B (decoding the clips),
+then A on the same clips, then merges them into `<home>/mac/out/film-<id>.confirm.json` (clip times, flags, both models'
+records and, for the lines, B's transcripts: keep it private) and deletes the decoded clips. A clip that fails is recorded
+and the run goes on; the merge then exits 1. `summary` prints the confirm lines again.
+
+**Paste back** `confirm.log`'s lines that start with `film`: per film, A's and B's cost (wall and CPU seconds, passes,
+seconds per pass, peak RSS; B's K-check transcripts are their own line, not in its per-pass figure), the three would-skip lines (flagged clips A calls English at p(en) 0.9, 0.95 and 0.99, how
+many of those B calls not English, and for Marigold how many of the 13 eligible cue lines would be lost) and A's K-check
+results (reported, not gated).
 
 ## Review before every push (Codex runs only on the PR)
 
