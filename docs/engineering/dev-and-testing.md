@@ -596,7 +596,34 @@ the VAD `speech` intervals and, per window, the segment count and the model's ow
 
 **Paste back** the cost lines and the three `K-check` lines it ends with (no film path, no subtitle text). The full
 results are `<home>/mac/out/film-<media file id>.json` (they hold film paths and subtitle text: keep them private).
-`run-mac.sh scan --film-id N` runs one exported film; `run-mac.sh setup` only fetches the Python, wheels and models.
+`run-mac.sh scan --film-id N` runs one exported film; `run-mac.sh setup` only fetches the Python, wheels and models
+(both venvs and all three models).
+
+### The confirm step (K1a-2): A and B on the flagged clips, no rescan
+
+`confirm` reads the scan's `film-<id>.json` (so it needs `kcheck` or `scan` to have finished) and, for every flagged
+segment (untranscribed ones included) and the K-check stretches and lines, decodes the first 30 s of the clip once and runs
+**A** (VoxLingua107 ECAPA on PyTorch 2.2.2, the last release with Intel macOS wheels, in its own venv `<home>/mac/venv-a`
+from `bench-mac-a-requirements.lock`: top language, p, p(en)) and **B** language-only (large-v3's encoder pass and one
+language-detection step, no decoding: top language, p, p(en), top 5), with the full transcript only for the K-check
+lines. Each record says which pass ran. It never rescans and never skips anything: the would-skip projection is a print.
+`run-mac.sh setup` or the first `confirm` installs the second venv and fetches A's model (about 1 G more disk).
+
+```bash
+cd "/Volumes/MediaBackup/forced-check"
+nohup caffeinate -i bash ./run-mac.sh confirm --home "/Volumes/MediaBackup/forced-check" > confirm.log 2>&1 &
+tail -f confirm.log                                   # Ctrl-C stops the tail, not the run
+```
+
+Without `--film-id` it confirms Shrek and Marigold; `confirm --film-id N` one film. Per film it runs B (decoding the clips),
+then A on the same clips, then merges them into `<home>/mac/out/film-<id>.confirm.json` (clip times, flags, both models'
+records and, for the lines, B's transcripts: keep it private) and deletes the decoded clips. A clip that fails is recorded
+and the run goes on; the merge then exits 1. `summary` prints the confirm lines again.
+
+**Paste back** `confirm.log`'s lines that start with `film`: per film, A's and B's cost (wall and CPU seconds, passes,
+seconds per pass, peak RSS), the three would-skip lines (flagged clips A calls English at p(en) 0.9, 0.95 and 0.99, how
+many of those B calls not English, and for Marigold how many of the 13 eligible cue lines would be lost) and A's K-check
+results (reported, not gated).
 
 ## Review before every push (Codex runs only on the PR)
 

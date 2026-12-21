@@ -100,15 +100,16 @@ install_python() {
     [[ -x "$W/python/bin/python3" ]] || die "$PBS_NAME has no python/bin/python3"
 }
 
-# The venv, once per lock file: --require-hashes, wheels only.
+# install_venv [DIR LOCK WHAT]: a venv at DIR from the staged lock file LOCK, once per lock file's content: --require-hashes,
+# wheels only. The defaults are the sourcing script's own: $W/venv from LOCK_NAME.
 install_venv() {
-    local sum
-    sum="$(shasum -a 256 "$W/code/$LOCK_NAME" | cut -d' ' -f1)"
-    if [[ -f "$W/venv/.installed" ]] && [[ "$(cat "$W/venv/.installed")" = "$sum" ]]; then return 0; fi
-    echo "installing faster-whisper and its dependencies into $W/venv (once)" >&2
-    rm -rf "${W:?}/venv"
-    "$W/python/bin/python3" -m venv "$W/venv" || die "cannot make the venv"
-    "$W/venv/bin/pip" install --require-hashes --no-deps --only-binary=:all: -r "$W/code/$LOCK_NAME" \
-        || die "the dependency install failed"
-    echo "$sum" > "$W/venv/.installed"
+    local dir="${1:-$W/venv}" lock="${2:-$LOCK_NAME}" what="${3:-faster-whisper and its dependencies}" sum
+    sum="$(shasum -a 256 "$W/code/$lock" | cut -d' ' -f1)"
+    if [[ -f "$dir/.installed" ]] && [[ "$(cat "$dir/.installed")" = "$sum" ]]; then return 0; fi
+    echo "installing $what into $dir (once)" >&2
+    rm -rf "${dir:?}"
+    "$W/python/bin/python3" -m venv "$dir" || die "cannot make the venv $dir"
+    "$dir/bin/pip" install --require-hashes --no-deps --only-binary=:all: -r "$W/code/$lock" \
+        || die "the dependency install failed ($dir)"
+    echo "$sum" > "$dir/.installed"
 }

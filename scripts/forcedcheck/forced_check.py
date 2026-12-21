@@ -6,6 +6,14 @@ bench-mac-requirements.lock (faster-whisper 1.2.1, large-v3, int8, CPU, 2 thread
     forced_check.py scan --export D (--film-id N | --sidecar S) --media-root R --model-dir M --lid-model F --out-dir O
                          [--stretches FILE] [--cue-lines] [--pause-file F]       writes O/film-<id>.json
     forced_check.py report --export D --out-dir O [--require-gates]    cost lines and the K-check gates
+    forced_check.py confirm --part b|a|merge --export D (--film-id N | --sidecar S) --out-dir O [...]    K1a-2, below
+
+The confirm step (K1a-2) never rescans: it reads O/film-<id>.json and, for every flagged segment (untranscribed ones included)
+and the K-check stretches and lines, decodes the clip once and runs A (VoxLingua107 ECAPA on PyTorch: the whole clip's language)
+and B, language only (Whisper large-v3's encoder pass and its one language-detection step; the full transcript only for the
+K-check lines, which K1b's transcript match needs). A and B are separate processes in separate venvs (numpy differs), each
+writing its part to O/confirm-<id>/: `--part b` (the Whisper venv) decodes the clips and runs B, `--part a` (A's venv) runs A on
+the decoded clips, `--part merge` writes O/film-<id>.confirm.json and prints the cost lines and the would-skip projection.
 
 Reads the export and the film; writes only its JSON. No network. The heavy imports are lazy, so everything but Engine
 runs on plain python3 (scripts/test/forcedcheck/test_forced_check.py).
@@ -21,6 +29,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,6 +56,12 @@ VAD_PAD_MS, UNTRANSCRIBED_SEGMENT_PAD_MS = 400, 250
 UNTRANSCRIBED_MERGE_MS, UNTRANSCRIBED_MIN_MS, UNTRANSCRIBED_MAX_MS = 300, 1000, 10000
 MODEL = {"name": "large-v3", "repo": "Systran/faster-whisper-large-v3", "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478"}
 TEXT_MODEL = {"name": "lid.176.ftz", "sha256": "8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83"}
+A_MODEL = {"name": "voxlingua107-ecapa", "repo": "speechbrain/lang-id-voxlingua107-ecapa", "revision": "0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9"}
+CONFIRM_CLIP_MS = WINDOW_S * 1000  # both A and B hear the first 30 s of a clip, as the scan's clip pass did
+SKIP_BARS = (0.9, 0.95, 0.99)  # the would-skip projection: A's p(en) at or over each
+TOP_N = 5  # B keeps its top languages
+CONFIRM_SETTINGS = {"clip_ms": CONFIRM_CLIP_MS, "skip_bars": list(SKIP_BARS), "b_top": TOP_N, "en_bar": EN_BAR, "threads": THREADS,
+                    "b": "language detection on the clip's encoder pass; transcript on K-check lines only", "a": "whole clip, one forward pass"}
 SERVER_PREFIX = "/media/"
 SHREK_SIDECAR, MARIGOLD_SIDECAR = 144, 199
 SETTINGS = {"chunk_ms": CHUNK_MS, "window_s": WINDOW_S, "batch_size": BATCH_SIZE, "threads": THREADS, "compute_type": "int8",
@@ -538,10 +553,15 @@ def cmd_scan(a):
 
 
 def cmd_report(a):
-    names = sorted(n for n in os.listdir(a.out_dir) if n.startswith("film-") and n.endswith(".json")) if os.path.isdir(a.out_dir) else []
+    every = sorted(n for n in os.listdir(a.out_dir) if n.startswith("film-") and n.endswith(".json")) if os.path.isdir(a.out_dir) else []
+    names = [n for n in every if not n.endswith(".confirm.json")]
     for n in names:
         with open(os.path.join(a.out_dir, n), encoding="utf-8") as f:
             print(cost_line(json.load(f)))
+    for n in every:
+        if n.endswith(".confirm.json"):
+            with open(os.path.join(a.out_dir, n), encoding="utf-8") as f:
+                print("\n".join(confirm_lines(json.load(f))))
     if not names:
         print("no results yet in %s" % a.out_dir)
     got, missing = [], []
@@ -564,8 +584,249 @@ def cmd_report(a):
     return 1 if a.require_gates and any(ok is None for ok, _ in verdicts) else 0
 
 
+def select_clips(film):
+    """The clips the confirm step covers, from a film's scan result: every flagged segment (untranscribed ones included), then
+    the K-check stretches, then the K-check lines. Each has an id, its kind, its index (ref) in the scan result, its span, and
+    whether B also transcribes it (the lines only)."""
+    items = []
+
+    def add(kind, ref, row, transcribe):
+        items.append({"id": len(items), "kind": kind, "ref": ref, "start_ms": row["start_ms"], "end_ms": row["end_ms"], "transcribe": transcribe})
+    for i, s in enumerate(film["segments"]):
+        if s["flags"]:
+            add("segment", i, s, False)
+    kc = film.get("kcheck") or {}
+    for i, x in enumerate(kc.get("stretches") or []):
+        add("stretch", i, x, False)
+    for i, x in enumerate(kc.get("lines") or []):
+        add("line", i, x, True)
+    return items
+
+
+def clip_span(item):
+    return item["start_ms"], min(item["end_ms"], item["start_ms"] + CONFIRM_CLIP_MS)
+
+
+def b_record(rows, transcript=None):
+    """B on a clip from ctranslate2's detect_language rows [("<|en|>", p), ...], best first: the top language, its p, p(en)
+    (found anywhere in the rows) and the top TOP_N; the transcript only when one was made."""
+    lang, p, p_en = language_summary(rows)
+    rec = {"lang": lang, "p": p, "p_en": p_en, "top": [[t[2:-2], float(q)] for t, q in rows[:TOP_N]], "pass": "language"}
+    if transcript is not None:
+        rec.update({"pass": "language+transcript", "transcript": transcript})
+    return rec
+
+
+def a_record(labels, probs):
+    """A on a clip from the classifier's label list (index -> 'en: English') and its probabilities: the top language, its p and
+    p(en). The label handling is bench.english_label's: exactly one label has the language code 'en'."""
+    codes = [str(x).split(":")[0].strip() for x in labels]
+    if codes.count("en") != 1:
+        raise RuntimeError("expected one English label, found %d" % codes.count("en"))
+    best = max(range(len(probs)), key=lambda i: probs[i])
+    return {"lang": codes[best], "p": float(probs[best]), "p_en": float(probs[codes.index("en")]), "pass": "language"}
+
+
+def part_cost(model, phases, passes, rss_kb, **extra):
+    """A part's cost: wall and CPU seconds over its model phase, passes, seconds per pass, peak RSS."""
+    wall = sum(p.wall for p in phases)
+    return dict(extra, model=model, passes=passes, wall_seconds=wall, cpu_seconds=sum(p.cpu for p in phases),
+                wall_per_pass=wall / passes if passes else None, peak_rss_kb=rss_kb)
+
+
+def run_confirm_b(kit, items, clip_dir, meter, log=lambda m: None):
+    """B on every item: its first 30 s decoded once and kept in clip_dir for A, one encoder pass, the language rows, and a
+    transcript for the items that ask for one. A failure is recorded on the item and the run goes on."""
+    os.makedirs(clip_dir, exist_ok=True)
+    out = []
+    for it in items:
+        row = dict(it)
+        meter.pauser.wait()
+        try:
+            with meter.decode:
+                audio = kit.audio(*clip_span(it))
+            name = "%04d.f32" % it["id"]
+            audio.tofile(os.path.join(clip_dir, name))
+            row["file"] = name
+            with meter.clips:
+                enc = kit.encode(audio)
+                rows = kit.languages(enc)
+                text = kit.transcribe(enc, language_summary(rows)[0]) if it["transcribe"] else None
+            row["b"] = b_record(rows, text)
+        except Exception as e:
+            row["error"] = str(e) or repr(e)
+        out.append(row)
+        if len(out) % 25 == 0:
+            log("B: %d of %d clips" % (len(out), len(items)))
+    return out
+
+
+def run_confirm_a(classifier, items, clip_dir, load, meter, log=lambda m: None):
+    """A on every item B decoded: {str(id): record, or {"error": ...}}. load(path) is the clip's float32 samples."""
+    out = {}
+    for it in items:
+        if "file" not in it:
+            continue
+        meter.pauser.wait()
+        try:
+            samples = load(os.path.join(clip_dir, it["file"]))
+            with meter.clips:
+                probs = classifier.classify(samples)
+            out[str(it["id"])] = a_record(classifier.labels, probs)
+        except Exception as e:
+            out[str(it["id"])] = {"error": str(e) or repr(e)}
+        if len(out) % 25 == 0:
+            log("A: %d clips" % len(out))
+    return out
+
+
+def has(rec, key="p_en"):
+    return rec is not None and rec.get(key) is not None
+
+
+def projection(film, records, bars=SKIP_BARS):
+    """The would-skip projection (nothing is skipped): per bar, how many flagged clips A calls English at p(en) at or over it,
+    how many of those B calls not English (1 - p(en) >= 0.8), and, when the film has K-check lines, how many of them lose every
+    flagged segment that overlapped them (a line no flagged segment overlapped to begin with is not counted)."""
+    segs = [r for r in records if r["kind"] == "segment"]
+    lines = (film.get("kcheck") or {}).get("lines")
+    out = []
+    for bar in bars:
+        skipped = {r["ref"] for r in segs if has(r.get("a")) and round(r["a"]["p_en"], 9) >= bar}
+        row = {"bar": bar, "flagged": len(segs), "skipped": len(skipped), "lines": None, "lines_lost": None,
+               "b_not_english": sum(1 for r in segs if r["ref"] in skipped and has(r.get("b")) and foreign(r["b"]["p_en"]))}
+        if lines is not None:
+            def hit(line, rows):
+                return any(overlaps(line["start_ms"], line["end_ms"], r["start_ms"], r["end_ms"]) for r in rows)
+            kept = [r for r in segs if r["ref"] not in skipped]
+            row["lines"], row["lines_lost"] = len(lines), sum(1 for x in lines if hit(x, segs) and not hit(x, kept))
+        out.append(row)
+    return out
+
+
+def kcheck_a(records):
+    """A on the K-check clips, reported and not gated: Shrek's stretches English at p(en) >= 0.8, Marigold's lines foreign."""
+    st = [r for r in records if r["kind"] == "stretch"]
+    ln = [r for r in records if r["kind"] == "line"]
+    return {"stretches": len(st), "stretches_english": sum(1 for r in st if has(r.get("a")) and r["a"]["p_en"] >= EN_BAR),
+            "lines": len(ln), "lines_foreign": sum(1 for r in ln if has(r.get("a")) and foreign(r["a"]["p_en"]))}
+
+
+def assemble(film, b, a):
+    """The confirm result from the scan result and the two parts."""
+    got = a["results"]
+    records = [{"id": it["id"], "kind": it["kind"], "ref": it["ref"], "start_ms": it["start_ms"], "end_ms": it["end_ms"],
+                "flags": film["segments"][it["ref"]]["flags"] if it["kind"] == "segment" else None,
+                "b": it.get("b"), "a": got.get(str(it["id"])), "error": it.get("error")} for it in b["items"]]
+    return {"schema": 1, "film": film["film"], "models": {"A": A_MODEL, "B": MODEL}, "settings": CONFIRM_SETTINGS,
+            "versions": {"a": a["versions"], "b": b["versions"]}, "records": records, "projection": projection(film, records),
+            "kcheck_a": kcheck_a(records), "costs": {"A": a["cost"], "B": b["cost"]},
+            "errors": {"a": sum(1 for r in records if r["a"] is not None and "error" in r["a"]), "b": sum(1 for r in records if r["error"])}}
+
+
+def confirm_lines(r):
+    """The cost lines, the would-skip projection and A's K-check results, for the owner to paste back."""
+    fid, a, b = r["film"]["media_file_id"], r["costs"]["A"], r["costs"]["B"]
+    out = ["film %s confirm A (VoxLingua107 ECAPA, PyTorch): %.0f s wall (%.0f s cpu), %d passes, %.2f s per pass; peak RSS %d MB" % (
+               fid, a["wall_seconds"], a["cpu_seconds"], a["passes"], a["wall_per_pass"] or 0, a["peak_rss_kb"] // 1024),
+           "film %s confirm B (large-v3, language only; transcripts on %d K-check lines): %.0f s wall (%.0f s cpu), %d passes, %.2f s per pass; "
+           "decode %.0f s; peak RSS %d MB" % (fid, sum(1 for x in r["records"] if x["kind"] == "line"), b["wall_seconds"], b["cpu_seconds"], b["passes"],
+                                              b["wall_per_pass"] or 0, b["decode_wall_seconds"], b["peak_rss_kb"] // 1024)]
+    for p in r["projection"]:
+        text = "film %s would skip at A p(en) >= %.2f: %d of %d flagged clips; B calls %d of them not English" % (
+            fid, p["bar"], p["skipped"], p["flagged"], p["b_not_english"])
+        out.append(text + ("; %d of %d eligible cue lines lost" % (p["lines_lost"], p["lines"]) if p["lines"] is not None else ""))
+    k = r["kcheck_a"]
+    if k["stretches"]:
+        out.append("film %s K-check A (reported, not gated): %d of %d stretches English at p(en) >= %.1f" % (fid, k["stretches_english"], k["stretches"], EN_BAR))
+    if k["lines"]:
+        out.append("film %s K-check A (reported, not gated): %d of %d lines foreign (1 - p(en) >= %.1f)" % (fid, k["lines_foreign"], k["lines"], EN_BAR))
+    if r["errors"]["a"] or r["errors"]["b"]:
+        out.append("film %s confirm: %d clip(s) failed in B, %d in A" % (fid, r["errors"]["b"], r["errors"]["a"]))
+    return out
+
+
+class ClipKit(lc.Kit):
+    """K0's decode and Whisper helpers, plus B's language rows for one encoded clip."""
+
+    def languages(self, enc):
+        return self.model.model.detect_language(enc)[0]
+
+
+class Classifier:
+    """A: SpeechBrain's VoxLingua107 ECAPA through bench.load_classifier, on CPU."""
+
+    def __init__(self, lid_dir, threads=THREADS):
+        self.clf, _, _ = bench.load_classifier(lid_dir, threads)
+        by_index = {i: k for k, i in self.clf.hparams.label_encoder.lab2ind.items()}
+        self.labels = [by_index[i] for i in range(len(by_index))]
+
+    def classify(self, samples):
+        import torch
+        with torch.inference_mode():
+            return [float(x) for x in self.clf.classify_batch(torch.from_numpy(samples)[None])[0].exp().reshape(-1).tolist()]
+
+
+def load_clip(path):
+    import numpy as np
+    return np.fromfile(path, dtype=np.float32)
+
+
+def read_json(path, what):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError) as e:
+        raise KitError("%s: cannot read %s (%s)" % (what, path, e))
+
+
+def rss_kb():
+    import resource
+    return bench.peak_rss_kb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+
+
+def cmd_confirm(a):
+    row = film_of(a)[0]
+    fid = row["media_file_id"]
+    film = read_json(os.path.join(a.out_dir, "film-%s.json" % fid), "no scan result for film %s (run kcheck or scan first)" % fid)
+    if film.get("incomplete"):
+        raise KitError("the scan of film %s is incomplete: rerun it before confirming" % fid)
+    work = os.path.join(a.out_dir, "confirm-%s" % fid)
+    log = lambda m: print(m, file=sys.stderr, flush=True)  # noqa: E731
+    pause = a.pause_file
+    meter = Meter(bench.Pauser(exists=lambda: bool(pause) and os.path.exists(pause)))
+    if a.part == "b":
+        if not (a.media_root and a.model_dir):
+            raise KitError("--part b needs --media-root and --model-dir")
+        kit = ClipKit(resolve_film(row, a.media_root), a.model_dir, cpu_threads=THREADS)
+        items = run_confirm_b(kit, select_clips(film), os.path.join(work, "clips"), meter, log)
+        done = sum(1 for x in items if "b" in x)
+        cost = part_cost("large-v3", [meter.clips], done, rss_kb(), decode_wall_seconds=meter.decode.wall)
+        write_json(os.path.join(work, "b.json"), {"items": items, "cost": cost, "versions": versions(["faster-whisper", "ctranslate2", "av", "numpy"])})
+        print("film %s confirm B: %d of %d clips, %.0f s wall" % (fid, done, len(items), cost["wall_seconds"]))
+        return 0  # a failed clip is recorded on its item; the merge counts it and exits non-zero
+    b = read_json(os.path.join(work, "b.json"), "no B part for film %s (run --part b first)" % fid)
+    if a.part == "a":
+        if not a.lid_dir:
+            raise KitError("--part a needs --lid-dir")
+        with meter.scan:
+            classifier = Classifier(a.lid_dir)
+        results = run_confirm_a(classifier, b["items"], os.path.join(work, "clips"), load_clip, meter, log)
+        cost = part_cost("voxlingua107-ecapa", [meter.clips], len(results), rss_kb(), load_wall_seconds=meter.scan.wall)
+        write_json(os.path.join(work, "a.json"), {"results": results, "cost": cost, "versions": versions(["torch", "torchaudio", "speechbrain", "numpy"])})
+        failed = sum(1 for x in results.values() if "error" in x)
+        print("film %s confirm A: %d clips, %d failed, %.0f s wall" % (fid, len(results), failed, cost["wall_seconds"]))
+        return 0
+    result = assemble(film, b, read_json(os.path.join(work, "a.json"), "no A part for film %s (run --part a first)" % fid))
+    write_json(os.path.join(a.out_dir, "film-%s.confirm.json" % fid), result)
+    shutil.rmtree(work, ignore_errors=True)  # the decoded clips are the film's audio: gone once the result is written
+    for line in confirm_lines(result):
+        print(line)
+    return 1 if result["errors"]["a"] or result["errors"]["b"] else 0
+
+
 def parser():
-    ap = argparse.ArgumentParser(description="The forced-check proof kit (K1a-1).")
+    ap = argparse.ArgumentParser(description="The forced-check proof kit (K1a).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("resolve", "scan"):
         p = sub.add_parser(name)
@@ -580,6 +841,16 @@ def parser():
     p.add_argument("--stretches")
     p.add_argument("--cue-lines", action="store_true")
     p.add_argument("--pause-file")
+    p = sub.add_parser("confirm")
+    p.add_argument("--part", choices=("b", "a", "merge"), required=True)
+    p.add_argument("--export", required=True)
+    p.add_argument("--film-id", type=int)
+    p.add_argument("--sidecar", type=int)
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--media-root")
+    p.add_argument("--model-dir")
+    p.add_argument("--lid-dir")
+    p.add_argument("--pause-file")
     p = sub.add_parser("report")
     p.add_argument("--export", required=True)
     p.add_argument("--out-dir", required=True)
@@ -593,7 +864,7 @@ def main(argv=None):
         print("give exactly one of --film-id and --sidecar", file=sys.stderr)
         return 2
     try:
-        return {"resolve": cmd_resolve, "scan": cmd_scan, "report": cmd_report}[a.cmd](a)
+        return {"resolve": cmd_resolve, "scan": cmd_scan, "confirm": cmd_confirm, "report": cmd_report}[a.cmd](a)
     except KitError as e:
         print("forced-check: %s" % e, file=sys.stderr)
         return 2

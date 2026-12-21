@@ -103,6 +103,9 @@ case "$*" in
         [ "${STUB_SCAN_FAIL:-}" = 1 ] && exit 3
         echo "SCANNED" ;;
     *" report "*) echo "REPORT PRINTED"; exit "${STUB_REPORT_RC:-0}" ;;
+    *" confirm --part b "*) [ "${STUB_CONFIRM_FAIL:-}" = b ] && exit 3; echo "B DONE" ;;
+    *" confirm --part a "*) [ "${STUB_CONFIRM_FAIL:-}" = a ] && exit 3; echo "A DONE" ;;
+    *" confirm --part merge "*) echo "MERGED"; exit "${STUB_MERGE_RC:-0}" ;;
 esac
 exit 0
 STUB
@@ -117,12 +120,12 @@ fresh() { rm -rf "$VOL" "$LOG" "$FAKEHOME"; mkdir -p "$LOG" "$FAKEHOME" "$VOL"; 
 
 echo "== arguments"
 fresh
-assert_contains "no arguments: the usage is printed" "$(run)" "usage: run-mac.sh setup | kcheck | scan --film-id N | summary"
+assert_contains "no arguments: the usage is printed" "$(run)" "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | summary"
 assert_eq "no arguments is refused" 1 "$(run > /dev/null; echo $?)"
 assert_contains "an unknown subcommand is refused" "$(run nonsense)" "usage:"
 assert_contains "scan needs a film id" "$(go scan)" "usage:"
 assert_contains "the film id must be a number" "$(go scan --film-id x)" "usage:"
-assert_contains "only scan takes a film id" "$(go kcheck --film-id 1)" "usage:"
+assert_contains "only scan and confirm take a film id" "$(go kcheck --film-id 1)" "usage:"
 assert_contains "an unknown flag is refused" "$(go kcheck --nonsense)" "usage:"
 assert_contains "a flag without its value is refused" "$(run kcheck --home)" "usage:"
 mkdir -p "$TMP/empty"
@@ -151,6 +154,11 @@ assert_file_has "the large-v3 revision is pinned" "$LOG/curl.calls" "Systran/fas
 assert_file_has "T's model is fetched by its pinned URL" "$LOG/curl.calls" "https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.ftz"
 assert_file_exists "T's model lands under --home" "$W/models/lid176/lid.176.ftz"
 assert_file_lacks "turbo is not fetched" "$LOG/curl.calls" "turbo"
+assert_file_has "A's venv is installed from its own lock, by hash, wheels only" "$LOG/pip.calls" "install --require-hashes --no-deps --only-binary=:all: -r $W/code/bench-mac-a-requirements.lock"
+assert_file_exists "A's venv is its own directory" "$W/venv-a/.installed"
+assert_file_exists "its lock is staged" "$W/code/bench-mac-a-requirements.lock"
+assert_file_has "A's model is fetched at its pinned revision" "$LOG/curl.calls" "speechbrain/lang-id-voxlingua107-ecapa/resolve/0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9/classifier.ckpt"
+assert_file_exists "A's model lands under --home" "$W/models/voxlingua107/classifier.ckpt"
 assert_file_exists "the checker is staged" "$W/code/forced_check.py"
 assert_file_exists "its helpers are staged" "$W/code/line_check.py"
 assert_file_exists "the stream chooser is staged" "$W/code/speech_map.py"
@@ -158,7 +166,7 @@ assert_file_exists "the bench's helpers are staged" "$W/code/bench.py"
 assert_file_missing "no model ran" "$LOG/python.calls"
 assert_file_missing "nothing was written to the home directory" "$FAKEHOME/forced-check"
 go setup > /dev/null
-assert_eq "a second setup installs nothing again" 1 "$(count "$LOG/pip.calls" "install")"
+assert_eq "a second setup installs nothing again (the two venvs, once each)" 2 "$(count "$LOG/pip.calls" "install")"
 assert_eq "and does not fetch T's model again" 1 "$(count "$LOG/curl.calls" "lid.176.ftz")"
 fresh
 assert_contains "a hash that does not match stops the run" "$(STUB_SHA=bad go setup)" "SHA-256 MISMATCH"
@@ -180,6 +188,11 @@ assert_contains "a failed scan stops the run and names its log" "$(STUB_SCAN_FAI
 fresh
 STUB_SCAN_FAIL=1 go kcheck > /dev/null
 assert_eq "no second scan after the failure" 1 "$(count "$LOG/python.calls" " scan ")"
+
+fresh
+go kcheck > /dev/null
+assert_file_missing "kcheck does not install A's venv" "$W/venv-a"
+assert_file_lacks "or fetch A's model" "$LOG/curl.calls" "voxlingua107"
 
 echo "== the film must be the exported file"
 fresh
@@ -204,6 +217,62 @@ assert_file_lacks "no K-check extras" "$LOG/python.calls" "--cue-lines"
 assert_contains "the report is printed" "$out" "REPORT PRINTED"
 assert_file_lacks "the gates are not required for one film" "$LOG/python.calls" "--require-gates"
 assert_contains "a film that is not in the export is refused" "$(go scan --film-id 9)" "film 9 is not in the export"
+
+echo "== confirm"
+steps() { grep -o "confirm --part [a-z]*" "$LOG/python.calls" 2>/dev/null | sed 's/confirm --part //' | tr '\n' ' ' | sed 's/ $//'; }
+fresh
+out="$(go confirm --film-id 2)"
+assert_contains "a film with no scan result is refused, naming the scan to run" "$out" "no scan result for film 2 in $W/out: run 'scan --film-id 2' first"
+assert_eq "and exits 1" 1 "$(go confirm --film-id 2 > /dev/null; echo $?)"
+assert_file_missing "before any venv or model" "$LOG/pip.calls"
+assert_file_missing "or download" "$LOG/curl.calls"
+fresh
+mkdir -p "$W/out"
+echo '{}' > "$W/out/film-2.json"
+out="$(go confirm --film-id 2)"
+assert_eq "B, then A, then the merge" "b a merge" "$(steps)"
+assert_contains "the merge prints last" "$out" "MERGED"
+assert_file_has "B runs in the faster-whisper venv, with the model and the media" "$LOG/nice.calls" "-n 19 $W/venv/bin/python -B $W/code/forced_check.py confirm --part b --export $EXPORT --media-root $MEDIA --model-dir $W/models/large-v3 --out-dir $W/out --pause-file $W/out/.pause --film-id 2"
+assert_file_has "A runs in its own venv, with its own model and no media" "$LOG/nice.calls" "-n 19 $W/venv-a/bin/python -B $W/code/forced_check.py confirm --part a --export $EXPORT --lid-dir $W/models/voxlingua107 --out-dir $W/out --pause-file $W/out/.pause --film-id 2"
+assert_file_has "the merge runs in the faster-whisper venv" "$LOG/nice.calls" "-n 19 $W/venv/bin/python -B $W/code/forced_check.py confirm --part merge --export $EXPORT --out-dir $W/out --film-id 2"
+assert_eq "the film is resolved once, first" 1 "$(count "$LOG/python.calls" " resolve ")"
+assert_eq "nothing is rescanned" 0 "$(count "$LOG/python.calls" " scan ")"
+assert_eq "the venvs are installed once each" 2 "$(count "$LOG/pip.calls" "install")"
+go confirm --film-id 2 > /dev/null
+assert_eq "a second confirm installs nothing again" 2 "$(count "$LOG/pip.calls" "install")"
+assert_eq "and fetches A's model once" 1 "$(count "$LOG/curl.calls" "voxlingua107-ecapa/resolve/0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9/classifier.ckpt")"
+fresh
+out="$(go confirm)"
+assert_eq "without a film id: Shrek then Marigold, each B then A then merge" "b a merge b a merge" "$(steps)"
+assert_file_has "Shrek by his sidecar" "$LOG/python.calls" "--pause-file $W/out/.pause --sidecar 144"
+assert_file_has "Marigold by hers" "$LOG/python.calls" "--pause-file $W/out/.pause --sidecar 199"
+assert_eq "both films are resolved first" "resolve resolve" "$(sed -n 's/.*forced_check.py \(resolve\) .*/\1/p' "$LOG/python.calls" | tr '\n' ' ' | sed 's/ $//')"
+fresh
+out="$(STUB_DF_KB=5000000 go confirm)"
+assert_contains "under 10 G free it refuses, as the scan does" "$out" "only 4 G free on the volume of $HOMEDIR (5000000 KB); the checker needs 10 G"
+assert_file_missing "and installs nothing" "$LOG/pip.calls"
+fresh
+STUB_DF_KB=10485760 go confirm > /dev/null
+assert_file_exists "exactly 10 G free is enough, and A's venv is made" "$W/venv-a/.installed"
+fresh
+out="$(STUB_CONFIRM_FAIL=b go confirm)"
+assert_contains "a failed B stops the film, naming its log" "$out" "shrek: B FAILED; see $W/out/confirm-shrek.log"
+assert_eq "A never ran" "b" "$(steps)"
+fresh
+out="$(STUB_CONFIRM_FAIL=a go confirm)"
+assert_contains "a failed A stops the film, naming its log" "$out" "shrek: A FAILED; see $W/out/confirm-shrek.log"
+assert_eq "there was no merge" "b a" "$(steps)"
+fresh
+out="$(STUB_MERGE_RC=1 go confirm)"
+assert_eq "a merge that found failed clips does not stop the other film" "b a merge b a merge" "$(steps)"
+assert_eq "but the run exits 1" 1 "$(STUB_MERGE_RC=1 go confirm > /dev/null; echo $?)"
+assert_eq "a clean run exits 0" 0 "$(go confirm > /dev/null; echo $?)"
+fresh
+mkdir -p "$W/out"
+echo '{}' > "$W/out/film-2.json"
+assert_contains "the confirm step needs the export too" "$(go confirm --film-id 2 --export "$TMP/empty")" "must hold export.sh's films.jsonl and sidecars.jsonl"
+assert_contains "the film must be the exported file" "$(echo filmx > "$MEDIA/Marigold.mkv"; go confirm --film-id 2; echo film > "$MEDIA/Marigold.mkv")" "is 6 bytes, the server has 5"
+assert_eq "no model ran for it" 0 "$(steps | wc -w | tr -d ' ')"
 
 echo "== summary"
 before="$(count "$LOG/python.calls" " scan ")"

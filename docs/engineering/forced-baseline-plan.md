@@ -95,8 +95,9 @@ the server is playing (`PlaybackGuard`). A film's checking never competes with a
 3. **VoxLingua107 ECAPA** (A), a second, independently trained language model, on **clips only** (cue clips and
    flagged segments, typically 2 to 8 s). On 2 s windows of film audio it does not separate English from other
    languages (bench: 81% of Shrek's English windows scored under 0.9); on longer clips it is unmeasured, so the design
-   set measures it (Proof step 3). Run through onnxruntime if the whole path from raw waveform matches SpeechBrain's
-   output on the K-check clips; otherwise in its own venv with the last PyTorch that has Intel macOS wheels (K1a).
+   set measures it (Proof step 3). A runs on PyTorch, SpeechBrain's reference, in its own venv with the last PyTorch that
+   has Intel macOS wheels (2.2.2; numpy 1 there, numpy 2 in the faster-whisper venv). A costs well under a second a clip,
+   so ONNX has nothing to gain and is dropped (owner, 2026-12-21).
 4. **Text language ID** (T) of Whisper's transcript (a pinned, SHA-checked fastText `lid.176` model, CPU, milliseconds):
    used only to flag scan segments, never as a vote.
 5. **Transcript match** (K0's normaliser, stop-words and word match, unchanged): an English transcript that matches
@@ -196,9 +197,15 @@ Measured on workhorse (bench, below), reported per film, and reported against th
 
 - **Lines:** about 190 cue clips a film with candidates (61.8 eligible cues × 3.07 candidates) × 20 s = about 1.1 h
   of wall time (2.1 CPU h).
-- **Scan:** one 30 s pass per 30 s of speech, plus decoding a full window's words (dearer than a short clip's). Estimated
-  at 80 to 150 passes for a typical film (Shrek's speech, above), at 20 to 25 s each: 0.45 to 1 h of wall time.
-- **Confirm:** one clip pass per flagged segment, unbounded in advance (a mostly foreign film flags most of its speech).
+- **Scan:** one 30 s pass per 30 s of speech, plus decoding a full window's words (dearer than a short clip's). It was
+  estimated at 20 to 25 s a window; **measured (2026-12-21) at 42 to 44 s a window**, 112 and 153 windows, so 1.4 and 1.8 h
+  of wall time on Shrek and Marigold.
+- **Confirm:** one clip pass per flagged segment, unbounded in advance (a mostly foreign film flags most of its speech);
+  measured at 20 to 21 s a pass with a transcript (168 and 235 passes), about 40% of the scan's cost. The `confirm` step
+  does not rescan: it reads the scan's result and runs A (well under a second a clip) and B's language-only pass (one
+  encoder pass, no decoding) on each flagged clip, and a transcript only on the K-check lines. It prints a would-skip
+  projection (how many flagged clips A calls English at p(en) 0.9, 0.95 and 0.99, how many of those B calls not English,
+  and how many Marigold cue lines would be lost) but skips nothing: the owner decides from it.
 - **Total:** about 1.6 to 2.1 h of wall time for a film with candidates, and under 1.5 h for one without, before
   confirm. The upper end can pass two hours; the spike (Proof step 2) measures the scan and confirm on Shrek and
   Marigold, and G-cost reports it to the owner. Wall times are one worker's; the spike also measures a pass with both workers busy.
@@ -215,11 +222,12 @@ Measured on workhorse (bench, below), reported per film, and reported against th
 bench's Python, venv and model fetching on workhorse, are reused; `scripts/linecheck/` is deleted afterwards in a
 deletion-only PR):
 
-- **K1a, two PRs:** **K1a-1** (export, run script, scan, B's clip pass, the K-checks' B parts) and **K1a-2** (model A, its
-  runtime chosen between onnxruntime and PyTorch, and A on clips). `export.sh`, run on dockermacmini: read-only psql export
+- **K1a, two PRs:** **K1a-1** (export, run script, scan, B's clip pass, the K-checks' B parts) and **K1a-2** (the `confirm` step, never
+  a rescan: A, VoxLingua107 on PyTorch in its own venv, and B's language-only pass on every flagged clip, with the full
+  transcript only for the K-check lines). `export.sh`, run on dockermacmini: read-only psql export
   of each film's media path, audio streams (no chosen stream is stored; `run-mac.sh` chooses it as the speech map does)
   and stored candidates as served, copied to workhorse. `run-mac.sh`, run on workhorse over ssh: the pinned Python and wheels
-  (A's runtime settled here, before the K-checks: the ONNX path against SpeechBrain's PyTorch output on the K-check clips), the models, the path mapping check, the disk check on `--home`, `nice -n 19`, the
+  the models, the path mapping check, the disk check on `--home`, `nice -n 19`, the
   ffmpeg wait between batches. `forced_check.py` steps 1–2 (scan, flags, confirm) with both models' raw outputs.
   Plain-Python tests in `scripts/test/forcedcheck/`. Its runs are the K-checks, then the spike (Proof steps 1 and 2).
 - **K1b:** steps 3–6 (stored candidates as served, the offset cross-check, lines, scores), one JSON line per film (per
@@ -288,7 +296,11 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      second-failure rule, a failure of the rerun stops the plan. Cost, for the spike: the scan took about 40 s of
      wall time a window, not 20; Shrek 112 windows and Marigold 153, plus 71 and 125 clip passes at about 19.5 s; peak RSS
      6.9 and 7.4 GB.
-2. **Spike** (cost only; A's runtime is already settled in K1a): the scan's and confirm's cost on two whole films
+   - 2026-12-21 rerun after the fix: (a) 9/10, (b) 11/13, (c) 12/13, all PASS. Cost, for the spike: Shrek scan 4,960 s,
+     112 windows at 44.3 s; clip passes 3,566 s, 168 passes at 21.2 s; 158 of 1,076 segments flagged. Marigold scan
+     6,390 s, 153 windows at 41.8 s; clip passes 4,784 s, 235 passes at 20.4 s; 222 of 1,556 flagged. Peak RSS 6.8 and 7.4
+     GB. The clip passes are about 40% of the cost, so K1a-2 builds the confirm step without a rescan (below).
+2. **Spike** (cost only; A runs on PyTorch, settled in K1a-2): the scan's and confirm's cost on two whole films
    (Shrek and Marigold, already K-check films; the spike prints cost only, no score): wall and CPU time, passes, peak
    RSS, disk, and wall time per pass with both workers busy. The model is settled (large-v3).
 3. **Design set** (all seen before; tune here, freely):
