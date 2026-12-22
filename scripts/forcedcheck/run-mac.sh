@@ -9,15 +9,18 @@
 #   run-mac.sh scan --film-id N [--home D] [--export D] [--media-root D]    one film
 #   run-mac.sh confirm [--film-id N] [--home D] [--export D] [--media-root D]    A and B on the flagged clips of films already
 #                                                     scanned (Shrek and Marigold without --film-id); never rescans
+#   run-mac.sh lines [--film-id N] [--home D] [--export D] [--media-root D]    A and B on every eligible line of every stored
+#                                                     candidate of films already scanned (the same two without --film-id)
 #   run-mac.sh summary [--home D] [--export D]        the cost lines and the gates again, from the saved JSON
 #
 # --home (or FORCED_CHECK_HOME) is where everything is written, default ~/forced-check, and needs 10 G free on its volume.
 # --export is the directory export.sh made on the server and scp'd here (default <home>/export). --media-root is where
 # the server's /media/ is on this Mac (default "/Volumes/Media Library/Movies"): a film is used only if it exists there
 # with the exported size, never another file. Results: <home>/mac/out/film-<media file id>.json (film paths and subtitle
-# text: keep it private; film-<id>.confirm.json is the confirm step's); logs beside them. A (SpeechBrain on PyTorch) has a
+# text: keep it private; film-<id>.confirm.json is the confirm step's, film-<id>.lines.json the lines step's); logs
+# beside them. A (SpeechBrain on PyTorch) has a
 # venv of its own, <home>/mac/venv-a, from bench-mac-a-requirements.lock: numpy differs from the faster-whisper venv's. Everything runs at nice 19 and waits between
-# batches while an ffmpeg runs. setup, kcheck, scan and confirm take <home>/mac/run.lock, so a second run on the same home
+# batches while an ffmpeg runs. setup, kcheck, scan, confirm and lines take <home>/mac/run.lock, so a second run on the same home
 # refuses; summary takes no lock and, while a run holds it, uses the code that run staged.
 
 set -uo pipefail
@@ -39,13 +42,18 @@ LOCK_NAME=bench-mac-requirements.lock
 # shellcheck source=/dev/null
 . "$HERE/mac-lib.sh" || { echo "run-mac.sh: mac-lib.sh must sit beside it ($HERE)" >&2; exit 1; }
 
-usage() { die "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | summary  [--home <dir>] [--export <dir>] [--media-root <dir>]"; }
+usage() { die "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | summary  [--home <dir>] [--export <dir>] [--media-root <dir>]"; }
 
 trap stop INT TERM
 
-fc_py() {
-    PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 PYTHONPATH="$W/code" nice -n 19 "$W/venv/bin/python" -B "$W/code/forced_check.py" "$@"
+# py_in VENV SCRIPT ARGS...: a staged python script, niced, in <home>/mac/VENV.
+py_in() {
+    local venv="$1" script="$2"
+    shift 2
+    PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 PYTHONPATH="$W/code" nice -n 19 "$W/$venv/bin/python" -B "$W/code/$script" "$@"
 }
+
+fc_py() { py_in venv forced_check.py "$@"; }
 
 # resolve_args ID_ARGS...: the film's path mapped and its size checked (or the reason it is refused), before any model.
 resolve_film() {
@@ -67,24 +75,24 @@ scan_film() {
 }
 
 # A's python: its own venv, so numpy 1 and torch 2.2.2 never meet the faster-whisper venv's numpy 2.
-fc_py_a() {
-    PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 PYTHONPATH="$W/code" nice -n 19 "$W/venv-a/bin/python" -B "$W/code/forced_check.py" "$@"
-}
+fc_py_a() { py_in venv-a forced_check.py "$@"; }
 
-# confirm_film LABEL ID_ARGS...: B (decodes the clips, language only), then A on the same clips, then the merge, which prints.
-# Returns 1 when a step fails (never dies), so the other film still runs and confirm() exits 1 at the end.
-confirm_film() {
-    local label="$1"
-    shift
+# parts_film STEP SCRIPT LABEL ID_ARGS...: STEP (confirm or lines) on one film: B (decodes the clips), then A on the same
+# clips, then the merge, which prints. Returns 1 when a step fails (never dies), so the other film still runs and
+# two_parts() exits 1 at the end.
+parts_film() {
+    local step="$1" script="$2" label="$3" log
+    shift 3
+    log="$W/out/$step-$label.log"
     wait_idle
-    echo "confirming $label" >&2
-    fc_py confirm --part b --export "$EXPORT" --media-root "$MEDIA_ROOT" --model-dir "$W/models/large-v3" --out-dir "$W/out" \
-        --pause-file "$W/out/.pause" "$@" < /dev/null 2>&1 | tee "$W/out/confirm-$label.log" >&2
-    [[ "${PIPESTATUS[0]}" -eq 0 ]] || { echo "$MAC_NAME: $label: B FAILED; see $W/out/confirm-$label.log" >&2; return 1; }
-    fc_py_a confirm --part a --export "$EXPORT" --lid-dir "$W/models/voxlingua107" --out-dir "$W/out" \
-        --pause-file "$W/out/.pause" "$@" < /dev/null 2>&1 | tee -a "$W/out/confirm-$label.log" >&2
-    [[ "${PIPESTATUS[0]}" -eq 0 ]] || { echo "$MAC_NAME: $label: A FAILED; see $W/out/confirm-$label.log" >&2; return 1; }
-    fc_py confirm --part merge --export "$EXPORT" --out-dir "$W/out" "$@" < /dev/null
+    echo "running $step on $label" >&2
+    py_in venv "$script" "$step" --part b --export "$EXPORT" --media-root "$MEDIA_ROOT" --model-dir "$W/models/large-v3" \
+        --out-dir "$W/out" --pause-file "$W/out/.pause" "$@" < /dev/null 2>&1 | tee "$log" >&2
+    [[ "${PIPESTATUS[0]}" -eq 0 ]] || { echo "$MAC_NAME: $label: B FAILED; see $log" >&2; return 1; }
+    py_in venv-a "$script" "$step" --part a --export "$EXPORT" --lid-dir "$W/models/voxlingua107" --out-dir "$W/out" \
+        --pause-file "$W/out/.pause" "$@" < /dev/null 2>&1 | tee -a "$log" >&2
+    [[ "${PIPESTATUS[0]}" -eq 0 ]] || { echo "$MAC_NAME: $label: A FAILED; see $log" >&2; return 1; }
+    py_in venv "$script" "$step" --part merge --export "$EXPORT" --out-dir "$W/out" "$@" < /dev/null
 }
 
 report() { fc_py report --export "$EXPORT" --out-dir "$W/out" "$@" < /dev/null; }
@@ -134,7 +142,7 @@ prepare() {
     setup_dirs out
     trap cleanup EXIT # before the lock, so that a failure while taking it releases it
     take_run_lock
-    stage_files forced_check.py bench.py bench-mac-requirements.lock bench-mac-a-requirements.lock line_check.py speech_map.py
+    stage_files forced_check.py forced_lines.py bench.py bench-mac-requirements.lock bench-mac-a-requirements.lock line_check.py speech_map.py
     install_python
     install_venv
     fetch_large_v3
@@ -174,26 +182,27 @@ kcheck() {
 }
 
 # The merge's exit code is the film's: 1 when a clip failed in A or B (the result is kept). One film's failure does not stop the other.
-confirm() {
+# two_parts STEP SCRIPT: the film asked for, else Shrek and Marigold.
+two_parts() {
     local rc=0
     if [[ -n "$FILM_ID" ]]; then
         resolve_film --film-id "$FILM_ID"
         start_watcher
-        confirm_film "film-$FILM_ID" --film-id "$FILM_ID" || rc=1
+        parts_film "$1" "$2" "film-$FILM_ID" --film-id "$FILM_ID" || rc=1
         return "$rc"
     fi
     resolve_film --sidecar 144
     resolve_film --sidecar 199
     start_watcher
-    confirm_film shrek --sidecar 144 || rc=1
-    confirm_film marigold --sidecar 199 || rc=1
+    parts_film "$1" "$2" shrek --sidecar 144 || rc=1
+    parts_film "$1" "$2" marigold --sidecar 199 || rc=1
     return "$rc"
 }
 
 parse_args() {
     CMD="${1:-}"
     case "$CMD" in
-        setup | kcheck | scan | confirm | summary) shift ;;
+        setup | kcheck | scan | confirm | lines | summary) shift ;;
         *) usage ;;
     esac
     while [[ $# -gt 0 ]]; do
@@ -207,7 +216,7 @@ parse_args() {
     done
     [[ -n "$FC" ]] || usage
     [[ "$CMD" = scan ]] && { [[ -n "$FILM_ID" ]] || usage; }
-    [[ "$CMD" = scan || "$CMD" = confirm || -z "$FILM_ID" ]] || usage
+    [[ "$CMD" = scan || "$CMD" = confirm || "$CMD" = lines || -z "$FILM_ID" ]] || usage
     [[ -n "$EXPORT" ]] || EXPORT="$FC/export"
 }
 
@@ -218,18 +227,24 @@ main() {
             setup_dirs out
             [[ -x "$W/venv/bin/python" ]] || die "no results yet in $W"
             # A run that is going has staged its own code, and its next step must find that code unchanged.
-            run_is_going || stage_files forced_check.py bench.py line_check.py speech_map.py
-            report
+            run_is_going || stage_files forced_check.py forced_lines.py bench.py line_check.py speech_map.py
+            local rc=0
+            report || rc=$?
+            # A run that is going may have staged code from before the lines step.
+            if [[ -f "$W/code/forced_lines.py" ]]; then
+                py_in venv forced_lines.py summary --out-dir "$W/out" < /dev/null || rc=1
+            fi
+            return "$rc"
             ;;
         setup) prepare confirm; echo "ready: $W (python, venv, venv-a, large-v3, lid.176.ftz, voxlingua107)" >&2 ;;
-        confirm)
+        confirm | lines)
             need_export
             setup_dirs out
             if [[ -n "$FILM_ID" && ! -f "$W/out/film-$FILM_ID.json" ]]; then
                 die "no scan result for film $FILM_ID in $W/out: run 'scan --film-id $FILM_ID' first"
             fi
-            prepare confirm
-            confirm
+            prepare confirm # the lines step needs what confirm does: both venvs, both models and the smoke check
+            if [[ "$CMD" = lines ]]; then two_parts lines forced_lines.py; else two_parts confirm forced_check.py; fi
             exit $?
             ;;
         kcheck) need_export; prepare; kcheck ;;

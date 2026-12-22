@@ -1,0 +1,3 @@
+### Added — the forced-check lines step: both models on every line of every stored candidate
+
+`run-mac.sh lines` reads a film's saved scan and, for every eligible line of each exported forced candidate, runs Whisper large-v3 (language on the joined clip, transcript on the line's own clip, word match) and VoxLingua107 on the same joined audio, sharing passes between candidates, and writes `film-<id>.lines.json` with each model's raw outputs. No verdicts yet. `export.sh` now exports each sidecar's origin, kind, presence, whole-edition mark and whether the owner chose it. A clip under 100 ms now runs neither model in `confirm` and is not a failure. Owner-run tool only; nothing in the app changes.

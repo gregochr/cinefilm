@@ -14,6 +14,7 @@ and B, language only (Whisper large-v3's encoder pass and its one language-detec
 K-check lines, which K1b's transcript match needs). A and B are separate processes in separate venvs (numpy differs), each
 writing its part to O/confirm-<id>/: `--part b` (the Whisper venv) decodes the clips and runs B, `--part a` (A's venv) runs A on
 the decoded clips, `--part merge` writes O/film-<id>.confirm.json and prints the cost lines and the would-skip projection.
+A clip under MIN_CLIP_MS runs neither model: it is recorded `too_short`, is no failure and is left out of the projection.
 
 Reads the export and the film; writes only its JSON. No network. The heavy imports are lazy, so everything but Engine
 runs on plain python3 (scripts/test/forcedcheck/test_forced_check.py).
@@ -59,6 +60,7 @@ MODEL = {"name": "large-v3", "repo": "Systran/faster-whisper-large-v3", "revisio
 TEXT_MODEL = {"name": "lid.176.ftz", "sha256": "8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83"}
 A_MODEL = {"name": "voxlingua107-ecapa", "repo": "speechbrain/lang-id-voxlingua107-ecapa", "revision": "0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9"}
 CONFIRM_CLIP_MS = WINDOW_S * 1000  # both A and B hear the first 30 s of a clip, as the scan's clip pass did
+MIN_CLIP_MS = 100  # a shorter clip holds no speech (A's network cannot take 2 to 8 ms): neither model runs on it
 SKIP_BARS = (0.9, 0.95, 0.99)  # the would-skip projection: A's p(en) at or over each
 TOP_N = 5  # B keeps its top languages
 CONFIRM_SETTINGS = {"clip_ms": CONFIRM_CLIP_MS, "skip_bars": list(SKIP_BARS), "b_top": TOP_N, "en_bar": EN_BAR, "threads": THREADS,
@@ -556,7 +558,7 @@ def cmd_scan(a):
 
 def cmd_report(a):
     every = sorted(n for n in os.listdir(a.out_dir) if n.startswith("film-") and n.endswith(".json")) if os.path.isdir(a.out_dir) else []
-    names = [n for n in every if not n.endswith(".confirm.json")]
+    names = [n for n in every if not n.endswith((".confirm.json", ".lines.json"))]
     for n in names:
         with open(os.path.join(a.out_dir, n), encoding="utf-8") as f:
             print(cost_line(json.load(f)))
@@ -643,10 +645,14 @@ def run_confirm_b(kit, items, clip_dir, meter, log=lambda m: None):
     out = []
     for it in items:
         row = dict(it)
+        start, end = clip_span(it)
+        if end - start < MIN_CLIP_MS:
+            out.append(dict(row, too_short=True))
+            continue
         meter.pauser.wait()
         try:
             with meter.decode:
-                audio = kit.audio(*clip_span(it))
+                audio = kit.audio(start, end)
             name = "%04d.f32" % it["id"]
             audio.tofile(os.path.join(clip_dir, name))
             row["file"] = name
@@ -704,7 +710,7 @@ def projection(film, records, bars=SKIP_BARS):
     """The would-skip projection (nothing is skipped): per bar, how many flagged clips A calls English at p(en) at or over it,
     how many of those B calls not English (1 - p(en) >= 0.8), and, when the film has K-check lines, how many of them lose every
     flagged segment that overlapped them (a line no flagged segment overlapped to begin with is not counted)."""
-    segs = [r for r in records if r["kind"] == "segment"]
+    segs = [r for r in records if r["kind"] == "segment" and not r.get("too_short")]
     lines = (film.get("kcheck") or {}).get("lines")
     out = []
     for bar in bars:
@@ -733,7 +739,8 @@ def assemble(film, b, a):
     got = a["results"]
     records = [{"id": it["id"], "kind": it["kind"], "ref": it["ref"], "start_ms": it["start_ms"], "end_ms": it["end_ms"],
                 "flags": film["segments"][it["ref"]]["flags"] if it["kind"] == "segment" else None,
-                "b": it.get("b"), "a": got.get(str(it["id"])), "error": it.get("error")} for it in b["items"]]
+                "b": it.get("b"), "a": got.get(str(it["id"])), "error": it.get("error"), "too_short": bool(it.get("too_short"))}
+               for it in b["items"]]
     return {"schema": 1, "film": film["film"], "models": {"A": A_MODEL, "B": MODEL}, "settings": CONFIRM_SETTINGS,
             "versions": {"a": a["versions"], "b": b["versions"]}, "records": records, "projection": projection(film, records),
             "kcheck_a": kcheck_a(records), "costs": {"A": a["cost"], "B": b["cost"]},
@@ -761,6 +768,9 @@ def confirm_lines(r):
         out.append("film %s K-check A (reported, not gated): %d of %d stretches English at p(en) >= %.1f" % (fid, k["stretches_english"], k["stretches"], EN_BAR))
     if k["lines"]:
         out.append("film %s K-check A (reported, not gated): %d of %d lines foreign (1 - p(en) >= %.1f)" % (fid, k["lines_foreign"], k["lines"], EN_BAR))
+    short = sum(1 for x in r["records"] if x.get("too_short"))  # absent from a result written before the rule
+    if short:
+        out.append("film %s confirm: %d clip(s) too short (under %d ms), neither model run" % (fid, short, MIN_CLIP_MS))
     if r["errors"]["a"] or r["errors"]["b"]:
         out.append("film %s confirm: %d clip(s) failed in B, %d in A" % (fid, r["errors"]["b"], r["errors"]["a"]))
     return out

@@ -9,7 +9,8 @@
 # <out>/films.jsonl: per media file, one JSON line (media_file_id, edition_id, server_path as the server sees it,
 #   size_bytes, duration_ms, files_in_edition, audio_streams); there is no stored "chosen" audio stream, so run-mac.sh
 #   chooses it as the speech map does. A sidecar names its media file; an edition names its present ORIGINAL files.
-# <out>/sidecars.jsonl and <out>/cues/<id>.srt: each named sidecar's served cues (cues_text) and offset_ms.
+# <out>/sidecars.jsonl and <out>/cues/<id>.srt: each named sidecar's served cues (cues_text), offset_ms, origin, kind, presence,
+#   whole_edition and owner_chosen (whether the owner picked it in Admin).
 # <out>/kcheck-144.json: Shrek's ten 2-4 s stretches of its speech map with p_en >= 0.9 (K0's query), with kcheck.
 # Then it prints the one scp -3 line that copies the directory to workhorse. The files hold film paths and subtitle text.
 
@@ -75,7 +76,7 @@ export_films() {
 
 export_sidecars() {
     local id ids
-    psql_ro -At -c "SELECT json_build_object('sidecar_id', s.id, 'media_file_id', s.media_file_id, 'offset_ms', s.offset_ms, 'cue_count', s.cue_count) FROM subtitle_sidecar s WHERE $(sidecars_where) ORDER BY s.id" \
+    psql_ro -At -c "SELECT json_build_object('sidecar_id', s.id, 'media_file_id', s.media_file_id, 'offset_ms', s.offset_ms, 'cue_count', s.cue_count, 'origin', s.origin, 'kind', s.kind, 'presence', s.presence, 'whole_edition', s.whole_edition, 'owner_chosen', s.owner_chosen_at IS NOT NULL) FROM subtitle_sidecar s WHERE $(sidecars_where) ORDER BY s.id" \
         < /dev/null > "$OUT/sidecars.jsonl" || die "the sidecars export failed"
     ids="$(sed -n 's/.*"sidecar_id" *: *\([0-9][0-9]*\).*/\1/p' "$OUT/sidecars.jsonl")"
     for id in $ids; do

@@ -128,6 +128,10 @@ case "$*" in
     *" confirm --part b "*) [ "${STUB_CONFIRM_FAIL:-}" = b ] && case "$*" in *"sidecar 144"*) exit 3 ;; esac; echo "B DONE" ;;
     *" confirm --part a "*) [ "${STUB_CONFIRM_FAIL:-}" = a ] && case "$*" in *"sidecar 144"*) exit 3 ;; esac; echo "A DONE" ;;
     *" confirm --part merge "*) echo "MERGED"; exit "${STUB_MERGE_RC:-0}" ;;
+    *" lines --part b "*) [ "${STUB_LINES_FAIL:-}" = b ] && case "$*" in *"sidecar 144"*) exit 3 ;; esac; echo "B DONE" ;;
+    *" lines --part a "*) echo "A DONE" ;;
+    *" lines --part merge "*) echo "LINES MERGED"; exit "${STUB_MERGE_RC:-0}" ;;
+    *"forced_lines.py summary "*) echo "LINES SUMMARY" ;;
 esac
 exit 0
 STUB
@@ -142,12 +146,12 @@ fresh() { rm -rf "$VOL" "$LOG" "$FAKEHOME"; mkdir -p "$LOG" "$FAKEHOME" "$VOL"; 
 
 echo "== arguments"
 fresh
-assert_contains "no arguments: the usage is printed" "$(run)" "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | summary"
+assert_contains "no arguments: the usage is printed" "$(run)" "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | summary"
 assert_eq "no arguments is refused" 1 "$(run > /dev/null; echo $?)"
 assert_contains "an unknown subcommand is refused" "$(run nonsense)" "usage:"
 assert_contains "scan needs a film id" "$(go scan)" "usage:"
 assert_contains "the film id must be a number" "$(go scan --film-id x)" "usage:"
-assert_contains "only scan and confirm take a film id" "$(go kcheck --film-id 1)" "usage:"
+assert_contains "only scan, confirm and lines take a film id" "$(go kcheck --film-id 1)" "usage:"
 assert_contains "an unknown flag is refused" "$(go kcheck --nonsense)" "usage:"
 assert_contains "a flag without its value is refused" "$(run kcheck --home)" "usage:"
 mkdir -p "$TMP/empty"
@@ -300,6 +304,43 @@ assert_contains "the confirm step needs the export too" "$(go confirm --film-id 
 assert_contains "the film must be the exported file" "$(echo filmx > "$MEDIA/Marigold.mkv"; go confirm --film-id 2; echo film > "$MEDIA/Marigold.mkv")" "is 6 bytes, the server has 5"
 assert_eq "no model ran for it" 0 "$(steps | wc -w | tr -d ' ')"
 
+echo "== lines"
+lsteps() { grep -o "lines --part [a-z]*" "$LOG/python.calls" 2>/dev/null | sed 's/lines --part //' | tr '\n' ' ' | sed 's/ $//'; }
+fresh
+assert_contains "a film with no scan result is refused" "$(go lines --film-id 2)" "no scan result for film 2 in $W/out: run 'scan --film-id 2' first"
+assert_file_missing "before any venv" "$LOG/pip.calls"
+mkdir -p "$W/out"
+echo '{}' > "$W/out/film-2.json"
+out="$(go lines --film-id 2)"
+assert_eq "B, then A, then the merge" "b a merge" "$(lsteps)"
+assert_contains "the merge prints last" "$out" "LINES MERGED"
+assert_eq "both smokes run first, and A's venv is made" "yes" "$([ -f "$W/venv-a/.installed" ] && [ "$(grep -o -m1 "smoke --part\|lines --part" "$LOG/python.calls" | head -1)" = "smoke --part" ] && echo yes)"
+assert_file_has "B runs in the faster-whisper venv with the model and media" "$LOG/nice.calls" "-n 19 $W/venv/bin/python -B $W/code/forced_lines.py lines --part b --export $EXPORT --media-root $MEDIA --model-dir $W/models/large-v3 --out-dir $W/out --pause-file $W/out/.pause --film-id 2"
+assert_file_has "A runs in its own venv" "$LOG/nice.calls" "-n 19 $W/venv-a/bin/python -B $W/code/forced_lines.py lines --part a --export $EXPORT --lid-dir $W/models/voxlingua107 --out-dir $W/out --pause-file $W/out/.pause --film-id 2"
+assert_file_has "the merge runs in the faster-whisper venv" "$LOG/nice.calls" "-n 19 $W/venv/bin/python -B $W/code/forced_lines.py lines --part merge --export $EXPORT --out-dir $W/out --film-id 2"
+assert_file_exists "the log is the film's" "$W/out/lines-film-2.log"
+assert_file_exists "the module is staged" "$W/code/forced_lines.py"
+assert_eq "nothing is rescanned or confirmed" 0 "$(($(count "$LOG/python.calls" " scan ") + $(count "$LOG/python.calls" " confirm ")))"
+assert_file_missing "the lock is released" "$W/run.lock"
+assert_eq "a clean run exits 0" 0 "$(go lines --film-id 2 > /dev/null; echo $?)"
+fresh
+go lines > /dev/null
+assert_eq "without a film id: both films, each B, A, merge" "b a merge b a merge" "$(lsteps)"
+assert_file_has "Shrek by sidecar 144" "$LOG/python.calls" "--pause-file $W/out/.pause --sidecar 144"
+assert_file_has "Marigold by sidecar 199" "$LOG/python.calls" "--pause-file $W/out/.pause --sidecar 199"
+fresh
+out="$(STUB_LINES_FAIL=b go lines)"
+assert_contains "a failed B on one film names its log" "$out" "shrek: B FAILED; see $W/out/lines-shrek.log"
+assert_eq "the other film still runs" "b b a merge" "$(lsteps)"
+assert_eq "and the run exits 1" 1 "$(STUB_LINES_FAIL=b go lines > /dev/null; echo $?)"
+assert_eq "a merge with failed clips exits 1 too" 1 "$(STUB_MERGE_RC=1 go lines > /dev/null; echo $?)"
+fresh
+go setup > /dev/null
+out="$(go summary)"
+assert_contains "summary prints the scan report" "$out" "REPORT PRINTED"
+assert_contains "and the lines results" "$out" "LINES SUMMARY"
+assert_eq "a failing gate still makes summary exit 1" 1 "$(STUB_REPORT_RC=1 go summary > /dev/null; echo $?)"
+
 echo "== the smoke check of A and B"
 smokes() { grep -o "smoke --part [a-z]*" "$LOG/python.calls" 2>/dev/null | sed 's/smoke --part //' | tr '\n' ' ' | sed 's/ $//'; }
 fresh
@@ -356,7 +397,7 @@ assert_file_missing "released when the run ends" "$LOCK"
 
 /bin/sleep 600 &
 LIVE=$!
-for cmd in setup kcheck "scan --film-id 1" confirm; do
+for cmd in setup kcheck "scan --film-id 1" confirm lines; do
     fresh
     hold "$LIVE"
     echo '{}' > "$W/out/film-1.json"

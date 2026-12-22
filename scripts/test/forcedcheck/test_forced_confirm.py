@@ -155,10 +155,45 @@ class ConfirmB(unittest.TestCase):
         self.assertEqual(len(waits), 6)
 
     def test_progress_is_logged_every_25_clips(self):
-        items = [{"id": i, "kind": "segment", "ref": i, "start_ms": i, "end_ms": i + 10, "transcribe": False} for i in range(26)]
+        items = [{"id": i, "kind": "segment", "ref": i, "start_ms": i * 1000, "end_ms": i * 1000 + 500, "transcribe": False} for i in range(26)]
         log = []
         fc.run_confirm_b(StubKit(), items, os.path.join(self.tmp, "c"), meter(), log.append)
         self.assertEqual(log, ["B: 25 of 26 clips"])
+
+
+class TooShort(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(self.tmp))
+
+    def test_99_ms_runs_neither_model_and_100_ms_runs_b(self):
+        film = {"film": {"media_file_id": 2}, "segments": [flagged(1000, 1099), flagged(5000, 5100)]}
+        kit = StubKit()
+        items = fc.run_confirm_b(kit, fc.select_clips(film), os.path.join(self.tmp, "c"), meter())
+        self.assertEqual(kit.heard, [(5000, 5100)])
+        self.assertEqual(items[0], {"id": 0, "kind": "segment", "ref": 0, "start_ms": 1000, "end_ms": 1099, "transcribe": False, "too_short": True})
+        self.assertNotIn("too_short", items[1])
+        c = StubClassifier()
+        out = fc.run_confirm_a(c, items, "dir", os.path.basename, meter())
+        self.assertEqual((c.heard, sorted(out)), (["0001.f32"], ["1"]))
+
+    def test_too_short_is_no_failure_is_left_out_of_would_skip_and_is_counted_in_print(self):
+        film = {"film": {"media_file_id": 2}, "segments": [flagged(1000, 1008), flagged(5000, 9000)], "kcheck": {}}
+        b, a = parts(film)
+        b["items"][0] = dict(fc.select_clips(film)[0], too_short=True)
+        del a["results"]["0"]
+        r = fc.assemble(film, b, a)
+        self.assertEqual(([x["too_short"] for x in r["records"]], r["errors"]), ([True, False], {"a": 0, "b": 0}))
+        self.assertEqual([(p["flagged"], p["skipped"]) for p in r["projection"]], [(1, 1), (1, 1), (1, 0)])
+        self.assertIn("film 2 confirm: 1 clip(s) too short (under 100 ms), neither model run", fc.confirm_lines(r))
+
+    def test_a_result_written_before_the_rule_is_still_summarised(self):
+        old = fc.assemble(FILM, *parts())
+        for x in old["records"]:
+            del x["too_short"]
+        lines = fc.confirm_lines(old)
+        self.assertEqual(len(lines), 8)
+        self.assertFalse([x for x in lines if "too short" in x])
 
 
 class Tick:
