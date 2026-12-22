@@ -197,7 +197,8 @@ seconds.
 Measured on workhorse (bench, below), reported per film, and reported against the three-hour guide (G-cost below), at 2 threads, large-v3:
 
 - **Lines:** about 190 cue clips a film with candidates (61.8 eligible cues × 3.07 candidates) × 20 s = about 1.1 h
-  of wall time (2.1 CPU h).
+  of wall time (2.1 CPU h). A line widened over its neighbours takes two encoder passes (joined clip, own clip), so it can
+  cost up to about twice that before sharing between candidates; K1b-1 measures it.
 - **Scan:** one 30 s pass per 30 s of speech, plus decoding a full window's words (dearer than a short clip's). It was
   estimated at 20 to 25 s a window; **measured (2026-12-21) at 42 to 44 s a window**, 112 and 153 windows, so 1.4 and 1.8 h
   of wall time on Shrek and Marigold.
@@ -206,15 +207,22 @@ Measured on workhorse (bench, below), reported per film, and reported against th
   does not rescan: it reads the scan's result and runs A (well under a second a clip) and B's language-only pass (one
   encoder pass, no decoding) on each flagged clip, and a transcript only on the K-check lines. It prints a would-skip
   projection (how many flagged clips A calls English at p(en) 0.9, 0.95 and 0.99, how many of those B calls not English,
-  and how many Marigold cue lines would be lost) but skips nothing: the owner decides from it.
+  and how many Marigold cue lines would be lost) but skips nothing. **Measured (2026-12-22):** neither saving is
+  real, so every flagged clip gets both models. At p(en) 0.9 A would skip 19 of 380 flagged clips (5%), and B's
+  language-only pass takes about 41 CPU s a clip, the same as a full pass on the bench (40): the encoder is the cost.
+- **A shared machine:** workhorse is also the owner's build machine by day, so the backfill runs slower then than these
+  figures.
 - **Total:** about 1.6 to 2.1 h of wall time for a film with candidates, and under 1.5 h for one without, before
-  confirm. The upper end can pass two hours; the spike (Proof step 2) measures the scan and confirm on Shrek and
-  Marigold, and G-cost reports it to the owner. Wall times are one worker's; the spike also measures a pass with both workers busy.
+  confirm: the estimate from before the scan was measured. Measured: scan and clip passes took 2.4 and 3.1 h on Shrek
+  and Marigold, before the lines.
+  The upper end can pass two hours; the spike (Proof step 2) measures the scan and confirm on Shrek and Marigold, and
+  G-cost reports it to the owner. Wall times are one worker's; the spike also measures a pass with both workers busy.
 - **The budget (owner, 2026-12-20):** about **three hours of wall time per film on workhorse** (niced) is a guide, not a hard
   limit; getting the subtitles right comes first. (It was "an hour or two", then two hours.)
 - **Backfill:** the scan for all 1,080 films and the lines for the 197 with candidates. Two processes of 2 threads
-  side by side (workhorse has 4 cores), round the clock, paused for playback: an estimated two to four weeks. The
-  owner accepted weeks; the spike gives the figure, and past six weeks it is reported to the owner.
+  side by side (workhorse has 4 cores), round the clock, paused for playback: about nine weeks on a quiet machine by the K-check
+  costs, before the lines step is measured. The owner accepted weeks; the spike gives the figure, and past six weeks it is
+  reported to the owner.
 - Never a smaller Whisper than large-v3 without the owner's word.
 
 ## Proof (before any build)
@@ -231,8 +239,9 @@ deletion-only PR):
   the models, the path mapping check, the disk check on `--home`, `nice -n 19`, the
   ffmpeg wait between batches. `forced_check.py` steps 1–2 (scan, flags, confirm) with both models' raw outputs.
   Plain-Python tests in `scripts/test/forcedcheck/`. Its runs are the K-checks, then the spike (Proof steps 1 and 2).
-- **K1b:** steps 3–6 (stored candidates as served, the offset cross-check, lines, scores), one JSON line per film (per
-  segment, per run, per candidate, per line, with both models' raw outputs).
+- **K1b, two PRs:** **K1b-1** (steps 3 and 5: the `lines` step, both models' raw outputs on every eligible line of every
+  stored candidate, as served) and **K1b-2** (steps 4 and 6, offline from the saved JSON, no model: runs, the offset
+  cross-check, line verdicts, scores and doubtful seconds, with the bars as parameters).
 
 Step 7 (bars), the flag bars and run merging are applied by the planner offline from the JSON: tuning never reruns the
 models, because the scan transcribes every window and confirm runs on every segment any flag would catch at its
@@ -301,6 +310,22 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      112 windows at 44.3 s; clip passes 3,566 s, 168 passes at 21.2 s; 158 of 1,076 segments flagged. Marigold scan
      6,390 s, 153 windows at 41.8 s; clip passes 4,784 s, 235 passes at 20.4 s; 222 of 1,556 flagged. Peak RSS 6.8 and 7.4
      GB. The clip passes are about 40% of the cost, so K1a-2 builds the confirm step without a rescan (below).
+   - 2026-12-22, the confirm step (reported, no gate). The K-check clips: A calls 13 of 13 Marigold lines foreign (B 11)
+     and 6 of 10 Shrek stretches English (B 9). Cost: A 73 s and 65 s a film; B 6,892 and 9,721 CPU s for 168 and 235 passes.
+     Its wall times are not used: the owner's builds were running for at least part of the run.
+     A failed on 8 flagged segments, all 2 to 8 ms long: too short to hold speech, so K1b marks them "too short".
+     On the other flagged segments, at the default bars (0.8):
+
+     | | Shrek (156) | Marigold (216) |
+     |---|---|---|
+     | both foreign | 1 | 35 |
+     | both English | 19 | 4 |
+     | A foreign, B English | 28 | 47 |
+     | anything else (one or both unsure) | 108 | 130 |
+
+     Agreement keeps false foreign runs rare on an English film (1 of 156), where A alone would give 101. But 136 of
+     Shrek's 156 are **doubtful**, so its doubtful seconds may pass D's default (60 s) and turn Not needed into
+     Couldn't confirm. K1b-2 reports each film's doubtful seconds; D and the window rule are settled on the design set.
 2. **Spike** (cost only; A runs on PyTorch, settled in K1a-2): the scan's and confirm's cost on two whole films
    (Shrek and Marigold, already K-check films; the spike prints cost only, no score): wall and CPU time, passes, peak
    RSS, disk, and wall time per pass with both workers busy. The model is settled (large-v3).

@@ -575,7 +575,7 @@ with the checkout, copy the scripts to workhorse:
 
 ```bash
 bash scripts/forcedcheck/export.sh kcheck
-scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/forcedcheck/bench-mac-a-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
+scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/forced_lines.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/forcedcheck/bench-mac-a-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
 ```
 
 Then on workhorse (the export lands in `/Volumes/MediaBackup/forced-check/export`; the first run downloads the 3.1 GB model
@@ -599,7 +599,7 @@ results are `<home>/mac/out/film-<media file id>.json` (they hold film paths and
 `run-mac.sh scan --film-id N` runs one exported film; `run-mac.sh setup` only fetches the Python, wheels and models
 (both venvs and all three models).
 
-**One run per home.** `setup`, `kcheck`, `scan` and `confirm` hold `<home>/mac/run.lock` while they work: a second run on
+**One run per home.** `setup`, `kcheck`, `scan`, `confirm` and `lines` hold `<home>/mac/run.lock` while they work: a second run on
 the same home refuses and names the first one's PID. A lock whose PID is gone is taken over with a note. If that PID now
 belongs to something that is not `run-mac.sh` (after a restart, say), remove the directory. `summary` takes no lock, and while a run
 holds it uses the code that run staged. A run
@@ -614,7 +614,7 @@ from `bench-mac-a-requirements.lock`: top language, p, p(en)) and **B** language
 language-detection step, no decoding: top language, p, p(en), top 5), with the full transcript only for the K-check
 lines. Each record says which pass ran. It never rescans and never skips anything: the would-skip projection is a print.
 `run-mac.sh setup` or the first `confirm` installs the second venv and fetches A's model (about 1 G more disk). A is
-SpeechBrain 1.0.3: 1.1.2 needs torch 2.7.1 or newer, which Intel macOS does not have. Both `setup` and every `confirm`
+SpeechBrain 1.0.3: 1.1.2 needs torch 2.7.1 or newer, which Intel macOS does not have. `setup` and every `confirm` and `lines`
 then run a **smoke check** before any long work: A loads the classifier and classifies 2 s of a synthetic tone, B loads
 large-v3 and detects the language of 2 s of silence. It prints `A smoke: OK (<language>, <seconds> s)` and
 `B smoke: OK (...)`, or the error and `cannot run ... nothing was started`, so a broken runtime costs a minute or two
@@ -631,10 +631,42 @@ then A on the same clips, then merges them into `<home>/mac/out/film-<id>.confir
 records and, for the lines, B's transcripts: keep it private) and deletes the decoded clips. A clip that fails is recorded
 and the run goes on; the merge then exits 1. `summary` prints the confirm lines again.
 
+A clip under 100 ms (`MIN_CLIP_MS`) holds no speech, and A cannot take one of 2 to 8 ms, so neither model runs on it: its
+record says `too_short`, it is not a failure, it is left out of the would-skip counts, and a line says how many there were.
+
 **Paste back** `confirm.log`'s lines that start with `film`: per film, A's and B's cost (wall and CPU seconds, passes,
 seconds per pass, peak RSS; B's K-check transcripts are their own line, not in its per-pass figure), the three would-skip lines (flagged clips A calls English at p(en) 0.9, 0.95 and 0.99, how
 many of those B calls not English, and for Marigold how many of the 13 eligible cue lines would be lost) and A's K-check
 results (reported, not gated).
+
+### The lines step (K1b-1): both models on every eligible line of every stored candidate
+
+`lines` needs the film's finished scan (`film-<id>.json`) and an export of its candidates. **The first `lines` run needs a
+new export** (from the current `export.sh`): an older one lacks each sidecar's `origin`, and `lines` refuses it. Before
+the first film starts, both films' media, scan result and candidates are checked. `export.sh kcheck` names only
+sidecars 144 and 199, so to include a film's other candidates export its editions too
+(`bash scripts/forcedcheck/export.sh --sidecar 144 --sidecar 199 --edition <id> ...`), copy the directory again, and copy the
+scripts with the `scp` line above. The candidates are every exported sidecar of the film's file, with cues as served.
+
+```bash
+cd "/Volumes/MediaBackup/forced-check"
+nohup caffeinate -i bash ./run-mac.sh lines --home "/Volumes/MediaBackup/forced-check" > lines.log 2>&1 &
+tail -f lines.log                                     # Ctrl-C stops the tail, not the run
+```
+
+Without `--film-id` it does Shrek and Marigold; `lines --film-id N` one film. Each eligible cue (K0's rule: 3 or more words,
+1.0 s or longer) gets B's language on the joined clip (the cue's and its neighbours' clips, up to 3 s), B's transcript of
+the cue's own clip in that language, the word match, and A on the same joined samples. Candidates often share cues: a
+language pass is made once for the same joined spans, a transcript once for the same own span and language. A cue starting
+at or past the film's end (or with under 100 ms left of it) is marked `past_end`, gets no model and is no failure; one
+running over the end is cut there. The speech under a line has the VAD's 400 ms pad taken off, as the scan does. It writes
+`<home>/mac/out/film-<id>.lines.json` (every cue, ineligible ones too, with the speech under it; it holds subtitle text:
+keep it private) and deletes the decoded clips. No verdicts or scores yet: K1b-2 works them out from the JSON. A failed
+clip is recorded on its line, the run goes on, and the step exits 1. `summary` prints the lines again.
+
+**Paste back** `lines.log`'s lines that start with `film`: per film, A's and B's cost (wall and CPU seconds, passes,
+seconds per pass, passes saved, peak RSS) and, per candidate, its sidecar id, cues, eligible cues, failures and cues past the
+end.
 
 ## Review before every push (Codex runs only on the PR)
 
