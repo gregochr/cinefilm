@@ -12,6 +12,8 @@ PBS_NAME="cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz"
 PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-apple-darwin-install_only.tar.gz"
 PBS_SHA256="b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6"
 WATCH=0
+# run-mac.sh's lock directory while this process holds it; cleanup removes it.
+RUN_LOCK=""
 
 die() { echo "$MAC_NAME: $*" >&2; exit 1; }
 
@@ -32,6 +34,9 @@ wait_idle() {
 cleanup() {
     [[ "$WATCH" -gt 0 ]] && kill "$WATCH" 2> /dev/null
     [[ -n "${W:-}" ]] && rm -f "$W/out/.pause"
+    # Emptied once removed: a signal runs cleanup twice, and the second must not remove a later run's lock.
+    [[ -n "$RUN_LOCK" ]] && rm -rf "$RUN_LOCK"
+    RUN_LOCK=""
 }
 stop() { cleanup; exit 130; }
 

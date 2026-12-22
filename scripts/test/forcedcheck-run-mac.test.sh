@@ -100,6 +100,7 @@ echo "python $*" >> "$STUB_LOG/python.calls"
 case "$*" in
     *" resolve "*) exec python3 -B "$@" ;;
     *" scan "*)
+        cp "$STUB_HOME_MAC/run.lock/holder" "$STUB_LOG/holder.seen" 2> /dev/null
         [ "${STUB_SCAN_FAIL:-}" = 1 ] && exit 3
         echo "SCANNED" ;;
     *" report "*) echo "REPORT PRINTED"; exit "${STUB_REPORT_RC:-0}" ;;
@@ -114,7 +115,7 @@ STUB
 chmod +x "$BIN"/* "$SRC"/*
 
 run() {
-    PATH="$BIN:$PATH" STUB_LOG="$LOG" STUB_SRC="$SRC" HOME="$FAKEHOME" "$BASH_BIN" "$REPO/scripts/forcedcheck/run-mac.sh" "$@" 2>&1
+    PATH="$BIN:$PATH" STUB_LOG="$LOG" STUB_SRC="$SRC" STUB_HOME_MAC="$W" HOME="$FAKEHOME" "$BASH_BIN" "$REPO/scripts/forcedcheck/run-mac.sh" "$@" 2>&1
 }
 go() { run "$1" --home "$HOMEDIR" --export "$EXPORT" --media-root "$MEDIA" "${@:2}"; }
 count() { if [ -f "$1" ]; then grep -c -- "$2" "$1"; else echo 0; fi; }
@@ -322,6 +323,77 @@ assert_eq "kcheck does not smoke (it needs neither A nor a new check of B)" "" "
 fresh
 go scan --film-id 1 > /dev/null
 assert_eq "nor does scan" "" "$(smokes)"
+
+echo "== the run lock: one run per home"
+LOCK="$W/run.lock"
+# hold PID: the lock as a run with that PID left it.
+hold() { mkdir -p "$LOCK" "$W/out"; printf '%s\n2026-01-02 03:04:05\n' "$1" > "$LOCK/holder"; }
+fresh
+out="$(go scan --film-id 1)"
+assert_contains "a free lock: the run goes ahead" "$out" "REPORT PRINTED"
+assert_eq "while it works the lock holds a PID" 1 "$(sed -n 1p "$LOG/holder.seen" | grep -c '^[0-9][0-9]*$')"
+assert_eq "and the start time" 1 "$(sed -n 2p "$LOG/holder.seen" | grep -c '^[0-9]*-[0-9]*-[0-9]* [0-9]*:[0-9]*:[0-9]*$')"
+assert_file_missing "released when the run ends" "$LOCK"
+
+/bin/sleep 600 &
+LIVE=$!
+for cmd in setup kcheck "scan --film-id 1" confirm; do
+    fresh
+    hold "$LIVE"
+    echo '{}' > "$W/out/film-1.json"
+    : > "$W/out/.pause"
+    read -r -a args <<< "$cmd"
+    out="$(go "${args[@]}")"
+    rc=$?
+    assert_eq "$cmd with the lock held by a live PID is refused" 1 "$rc"
+    assert_contains "$cmd names the holder's PID and start" "$out" "another run holds this home: PID $LIVE, started 2026-01-02 03:04:05"
+    assert_file_missing "$cmd fetches nothing" "$LOG/curl.calls"
+    assert_file_missing "$cmd stages no code under the holder" "$W/code/forced_check.py"
+    assert_eq "$cmd leaves the holder's lock" "$LIVE" "$(sed -n 1p "$LOCK/holder")"
+    assert_file_exists "$cmd leaves the holder's pause file" "$W/out/.pause"
+done
+fresh
+go setup > /dev/null
+hold "$LIVE"
+out="$(go summary)"
+assert_contains "summary runs beside a held lock" "$out" "REPORT PRINTED"
+assert_eq "and leaves it" "$LIVE" "$(sed -n 1p "$LOCK/holder")"
+kill "$LIVE"
+wait "$LIVE" 2> /dev/null
+
+"$BASH_BIN" -c 'exit 0' &
+DEAD=$!
+wait "$DEAD"
+fresh
+hold "$DEAD"
+out="$(go scan --film-id 1)"
+assert_contains "a stale lock is taken over with a note" "$out" "taking over the lock of PID $DEAD, which is no longer running"
+assert_contains "and the run goes ahead" "$out" "REPORT PRINTED"
+assert_eq "under its own PID" 0 "$(grep -c "^$DEAD\$" "$LOG/holder.seen")"
+assert_file_missing "and releases it" "$LOCK"
+assert_file_missing "with nothing of the takeover left" "$LOCK.takeover"
+fresh
+hold "$DEAD"
+mkdir "$LOCK.takeover"
+assert_contains "a stale lock another run is taking over is left to it" "$(go setup)" "another run is taking over $LOCK"
+assert_eq "untouched" "$DEAD" "$(sed -n 1p "$LOCK/holder")"
+fresh
+mkdir -p "$LOCK"
+assert_contains "a lock with no PID is not stolen" "$(go setup)" "$LOCK names no PID"
+assert_eq "and stays" yes "$([ -d "$LOCK" ] && echo yes)"
+
+fresh
+out="$(STUB_SCAN_FAIL=1 go kcheck)"
+assert_contains "a failed scan" "$out" "shrek: FAILED with exit 3"
+assert_file_missing "releases the lock" "$LOCK"
+fresh
+STUB_SMOKE_FAIL=a go setup > /dev/null
+assert_file_missing "a failed smoke check releases it" "$LOCK"
+fresh
+STUB_SHA=bad go setup > /dev/null
+assert_file_missing "a failed download check releases it" "$LOCK"
+fresh
+go kcheck > /dev/null # the sections below want a home that has been set up and run
 
 echo "== summary"
 before="$(count "$LOG/python.calls" " scan ")"

@@ -16,7 +16,9 @@
 # the server's /media/ is on this Mac (default "/Volumes/Media Library/Movies"): a film is used only if it exists there
 # with the exported size, never another file. Results: <home>/mac/out/film-<media file id>.json (film paths and subtitle
 # text: keep it private; film-<id>.confirm.json is the confirm step's); logs beside them. A (SpeechBrain on PyTorch) has a
-# venv of its own, <home>/mac/venv-a, from bench-mac-a-requirements.lock: numpy differs from the faster-whisper venv's. Everything runs at nice 19 and waits between batches while an ffmpeg runs.
+# venv of its own, <home>/mac/venv-a, from bench-mac-a-requirements.lock: numpy differs from the faster-whisper venv's. Everything runs at nice 19 and waits between
+# batches while an ffmpeg runs. setup, kcheck, scan and confirm take <home>/mac/run.lock, so a second run on the same home
+# refuses; summary takes no lock.
 
 set -uo pipefail
 
@@ -87,10 +89,42 @@ confirm_film() {
 
 report() { fc_py report --export "$EXPORT" --out-dir "$W/out" "$@" < /dev/null; }
 
+# One run at a time on a home: two share the venvs, the downloads, the code and the results. The lock is the directory
+# <home>/mac/run.lock (mkdir is atomic; macOS has no flock), its file "holder" the PID, then the start time.
+# shellcheck disable=SC2034  # RUN_LOCK is read by cleanup in mac-lib.sh
+take_run_lock() {
+    local lock="$W/run.lock" pid=""
+    if mkdir "$lock" 2> /dev/null; then
+        RUN_LOCK="$lock"
+        hold_run_lock "$lock"
+        return
+    fi
+    [[ -d "$lock" ]] || die "cannot create $lock"
+    pid="$(head -n 1 "$lock/holder" 2> /dev/null)"
+    [[ "$pid" =~ ^[0-9]+$ ]] \
+        || die "$lock names no PID: if no other run-mac.sh is running on this home, remove that directory. Nothing was started"
+    kill -0 "$pid" 2> /dev/null \
+        && die "another run holds this home: PID $pid, started $(sed -n 2p "$lock/holder"). Wait for it, or stop it with 'kill $pid'; if PID $pid is not run-mac.sh, remove $lock. Nothing was started"
+    # A second directory, so that of two runs that both find the lock stale only one takes it over.
+    mkdir "$lock.takeover" 2> /dev/null \
+        || die "another run is taking over $lock (if none is running, remove $lock.takeover). Nothing was started"
+    if [[ "$(head -n 1 "$lock/holder" 2> /dev/null)" != "$pid" ]]; then
+        rmdir "$lock.takeover"
+        die "another run has just taken $lock. Nothing was started"
+    fi
+    echo "$MAC_NAME: taking over the lock of PID $pid, which is no longer running" >&2
+    RUN_LOCK="$lock"
+    hold_run_lock "$lock"
+    rmdir "$lock.takeover"
+}
+
+hold_run_lock() { printf '%s\n%s\n' "$$" "$(date '+%Y-%m-%d %H:%M:%S')" > "$1/holder" || die "cannot write $1/holder"; }
+
 # Python, venv and models, once; the code every time (it may have changed). "prepare confirm" adds A's venv and model.
 prepare() {
     check_disk
     setup_dirs out
+    take_run_lock
     trap cleanup EXIT
     stage_files forced_check.py bench.py bench-mac-requirements.lock bench-mac-a-requirements.lock line_check.py speech_map.py
     install_python
