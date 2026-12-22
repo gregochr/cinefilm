@@ -12,16 +12,18 @@
 #   run-mac.sh lines [--film-id N] [--home D] [--export D] [--media-root D]    A and B on every eligible line of every stored
 #                                                     candidate of films already scanned (the same two without --film-id)
 #   run-mac.sh summary [--home D] [--export D]        the cost lines and the gates again, from the saved JSON
+#   run-mac.sh score [--film-id N] [--home D]         runs, line verdicts and candidate scores from the saved JSON, no model
+#                                                     (every confirmed film without --film-id)
 #
 # --home (or FORCED_CHECK_HOME) is where everything is written, default ~/forced-check, and needs 10 G free on its volume.
 # --export is the directory export.sh made on the server and scp'd here (default <home>/export). --media-root is where
 # the server's /media/ is on this Mac (default "/Volumes/Media Library/Movies"): a film is used only if it exists there
 # with the exported size, never another file. Results: <home>/mac/out/film-<media file id>.json (film paths and subtitle
-# text: keep it private; film-<id>.confirm.json is the confirm step's, film-<id>.lines.json the lines step's); logs
-# beside them. A (SpeechBrain on PyTorch) has a
+# text: keep it private; film-<id>.confirm.json is the confirm step's, film-<id>.lines.json the lines step's,
+# film-<id>.score.json score's); logs beside them. A (SpeechBrain on PyTorch) has a
 # venv of its own, <home>/mac/venv-a, from bench-mac-a-requirements.lock: numpy differs from the faster-whisper venv's. Everything runs at nice 19 and waits between
 # batches while an ffmpeg runs. setup, kcheck, scan, confirm and lines take <home>/mac/run.lock, so a second run on the same home
-# refuses; summary takes no lock and, while a run holds it, uses the code that run staged.
+# refuses; summary and score take no lock and, while a run holds it, use the code that run staged.
 
 set -uo pipefail
 
@@ -42,7 +44,7 @@ LOCK_NAME=bench-mac-requirements.lock
 # shellcheck source=/dev/null
 . "$HERE/mac-lib.sh" || { echo "run-mac.sh: mac-lib.sh must sit beside it ($HERE)" >&2; exit 1; }
 
-usage() { die "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | summary  [--home <dir>] [--export <dir>] [--media-root <dir>]"; }
+usage() { die "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | summary | score [--film-id N]  [--home <dir>] [--export <dir>] [--media-root <dir>]"; }
 
 trap stop INT TERM
 
@@ -142,7 +144,7 @@ prepare() {
     setup_dirs out
     trap cleanup EXIT # before the lock, so that a failure while taking it releases it
     take_run_lock
-    stage_files forced_check.py forced_lines.py bench.py bench-mac-requirements.lock bench-mac-a-requirements.lock line_check.py speech_map.py
+    stage_files forced_check.py forced_lines.py forced_score.py bench.py bench-mac-requirements.lock bench-mac-a-requirements.lock line_check.py speech_map.py
     install_python
     install_venv
     [[ "$CMD" = confirm || "$CMD" = lines ]] && check_step # before the downloads and before any model loads
@@ -218,7 +220,7 @@ two_parts() {
 parse_args() {
     CMD="${1:-}"
     case "$CMD" in
-        setup | kcheck | scan | confirm | lines | summary) shift ;;
+        setup | kcheck | scan | confirm | lines | summary | score) shift ;;
         *) usage ;;
     esac
     while [[ $# -gt 0 ]]; do
@@ -232,7 +234,7 @@ parse_args() {
     done
     [[ -n "$FC" ]] || usage
     [[ "$CMD" = scan ]] && { [[ -n "$FILM_ID" ]] || usage; }
-    [[ "$CMD" = scan || "$CMD" = confirm || "$CMD" = lines || -z "$FILM_ID" ]] || usage
+    [[ "$CMD" = scan || "$CMD" = confirm || "$CMD" = lines || "$CMD" = score || -z "$FILM_ID" ]] || usage
     [[ -n "$EXPORT" ]] || EXPORT="$FC/export"
 }
 
@@ -243,7 +245,7 @@ main() {
             setup_dirs out
             [[ -x "$W/venv/bin/python" ]] || die "no results yet in $W"
             # A run that is going has staged its own code, and its next step must find that code unchanged.
-            run_is_going || stage_files forced_check.py forced_lines.py bench.py line_check.py speech_map.py
+            run_is_going || stage_files forced_check.py forced_lines.py forced_score.py bench.py line_check.py speech_map.py
             local rc=0
             report || rc=$?
             # A run that is going may have staged code from before the lines step.
@@ -251,6 +253,17 @@ main() {
                 py_in venv forced_lines.py summary --out-dir "$W/out" < /dev/null || rc=1
             fi
             return "$rc"
+            ;;
+        score)
+            setup_dirs out
+            [[ -x "$W/venv/bin/python" ]] || die "no results yet in $W"
+            # As summary: no lock, and never new code under a run that is going.
+            run_is_going || stage_files forced_check.py forced_lines.py forced_score.py bench.py line_check.py speech_map.py
+            [[ -f "$W/code/forced_score.py" ]] \
+                || die "the run that holds this home staged code with no scoring step: run score again when it has finished"
+            local args=(score --out-dir "$W/out")
+            [[ -z "$FILM_ID" ]] || args+=(--film-id "$FILM_ID")
+            py_in venv forced_score.py "${args[@]}" < /dev/null
             ;;
         setup) prepare confirm; echo "ready: $W (python, venv, venv-a, large-v3, lid.176.ftz, voxlingua107)" >&2 ;;
         confirm | lines)

@@ -575,7 +575,7 @@ with the checkout, copy the scripts to workhorse:
 
 ```bash
 bash scripts/forcedcheck/export.sh kcheck
-scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/forced_lines.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/forcedcheck/bench-mac-a-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
+scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/forced_lines.py scripts/forcedcheck/forced_score.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/forcedcheck/bench-mac-a-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
 ```
 
 Then on workhorse (the export lands in `/Volumes/MediaBackup/forced-check/export`; the first run downloads the 3.1 GB model
@@ -601,8 +601,8 @@ results are `<home>/mac/out/film-<media file id>.json` (they hold film paths and
 
 **One run per home.** `setup`, `kcheck`, `scan`, `confirm` and `lines` hold `<home>/mac/run.lock` while they work: a second run on
 the same home refuses and names the first one's PID. A lock whose PID is gone is taken over with a note. If that PID now
-belongs to something that is not `run-mac.sh` (after a restart, say), remove the directory. `summary` takes no lock, and while a run
-holds it uses the code that run staged. A run
+belongs to something that is not `run-mac.sh` (after a restart, say), remove the directory. `summary` and `score` take no lock, and while a run
+holds it they use the code that run staged. A run
 started by a copy of the script from before the lock holds none, so end it before starting another.
 
 ### The confirm step (K1a-2): A and B on the flagged clips, no rescan
@@ -661,12 +661,44 @@ language pass is made once for the same joined spans, a transcript once for the 
 at or past the film's end (or with under 100 ms left of it) is marked `past_end`, gets no model and is no failure; one
 running over the end is cut there. The speech under a line has the VAD's 400 ms pad taken off, as the scan does. It writes
 `<home>/mac/out/film-<id>.lines.json` (every cue, ineligible ones too, with the speech under it; it holds subtitle text:
-keep it private) and deletes the decoded clips. No verdicts or scores yet: K1b-2 works them out from the JSON. A failed
+keep it private) and deletes the decoded clips. It gives no verdicts or scores: `score` (below) works them out from the JSON. A failed
 clip is recorded on its line, the run goes on, and the step exits 1. `summary` prints the lines again.
 
 **Paste back** `lines.log`'s lines that start with `film`: per film, A's and B's cost (wall and CPU seconds, passes,
 seconds per pass, passes saved, peak RSS) and, per candidate, its sidecar id, cues, eligible cues, failures and cues past the
 end.
+
+### The scoring step (K1b-2): runs, line verdicts and candidate scores, no model
+
+`score` reads each film's saved `film-<id>.json`, `film-<id>.confirm.json` and, when there is one, `film-<id>.lines.json`,
+and works out the plan's steps 4 and 6 and step 2's runs. It loads no model, reads no audio, uses no network and takes
+seconds. Copy the scripts with the `scp` line above first.
+
+```bash
+cd "/Volumes/MediaBackup/forced-check"
+bash ./run-mac.sh score --home "/Volumes/MediaBackup/forced-check"            # every confirmed film
+bash ./run-mac.sh score --film-id N --home "/Volumes/MediaBackup/forced-check"
+```
+
+It takes no lock; while a run holds the home it uses the code that run staged, and stops if that has no scoring step.
+The result is `<home>/mac/out/film-<id>.score.json` (every window, run, line and candidate verdict with times: keep it
+private). **It gives no verdict on the film**: ranking and deciding (the plan's step 7) are not built.
+
+- **Windows** (flagged segments): foreign (A and B), English (both), too short (under 100 ms, counted nowhere) or doubtful.
+  Segments of one verdict at most 1 s apart make a run, unless another verdict lies between them.
+- **Lines** (eligible cues; those past the film's end apart): silent (no speech under it, before anything else), then
+  foreign (A and B), English (B English at 0.8 and the words match), misplaced (B English at 0.9 and no match), or
+  doubtful (the rest, failed lines included). The ♪ rule is off.
+- **Candidates:** the share of foreign time under any cue (coverage), the uncovered foreign runs of 2 s or more, and the
+  shift within 30 s either way that lays the cues best over the foreign time ("agrees" at 1 s or less).
+
+The bars can be changed without a rerun of the models: `forced_score.py score --out-dir O --bars FILE.json`, a JSON
+object naming only those to change (the names and defaults are `BARS` in `forced_score.py`; an unknown name is refused,
+and the bars used are in the result).
+
+**Paste back** the lines that start with `film <id> score`: windows by verdict, foreign and doubtful seconds and runs,
+and per candidate its sidecar id, origin, line counts, coverage, uncovered runs and best shift. They hold no path, title
+or subtitle text.
 
 ## Review before every push (Codex runs only on the PR)
 

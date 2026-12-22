@@ -244,8 +244,8 @@ def need_of(total, num, den):
     return -(-total * num // den)
 
 
-def foreign(p_en):
-    return p_en is not None and round(1 - p_en, 9) >= EN_BAR
+def foreign(p_en, bar=EN_BAR):
+    return p_en is not None and round(1 - p_en, 9) >= bar
 
 
 def gate_a(stretches):
@@ -565,7 +565,7 @@ def cmd_scan(a):
 
 def cmd_report(a):
     every = sorted(n for n in os.listdir(a.out_dir) if n.startswith("film-") and n.endswith(".json")) if os.path.isdir(a.out_dir) else []
-    names = [n for n in every if not n.endswith((".confirm.json", ".lines.json"))]
+    names = [n for n in every if not n.endswith((".confirm.json", ".lines.json", ".score.json"))]
     for n in names:
         with open(os.path.join(a.out_dir, n), encoding="utf-8") as f:
             print(cost_line(json.load(f)))

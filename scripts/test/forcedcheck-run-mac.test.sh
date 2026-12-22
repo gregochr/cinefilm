@@ -133,6 +133,7 @@ case "$*" in
     *" lines --part a "*) echo "A DONE" ;;
     *" lines --part merge "*) echo "LINES MERGED"; exit "${STUB_MERGE_RC:-0}" ;;
     *"forced_lines.py summary "*) echo "LINES SUMMARY" ;;
+    *"forced_score.py score "*) echo "SCORED"; exit "${STUB_SCORE_RC:-0}" ;;
 esac
 exit 0
 STUB
@@ -147,12 +148,12 @@ fresh() { rm -rf "$VOL" "$LOG" "$FAKEHOME"; mkdir -p "$LOG" "$FAKEHOME" "$VOL"; 
 
 echo "== arguments"
 fresh
-assert_contains "no arguments: the usage is printed" "$(run)" "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | summary"
+assert_contains "no arguments: the usage is printed" "$(run)" "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | summary | score [--film-id N]"
 assert_eq "no arguments is refused" 1 "$(run > /dev/null; echo $?)"
 assert_contains "an unknown subcommand is refused" "$(run nonsense)" "usage:"
 assert_contains "scan needs a film id" "$(go scan)" "usage:"
 assert_contains "the film id must be a number" "$(go scan --film-id x)" "usage:"
-assert_contains "only scan, confirm and lines take a film id" "$(go kcheck --film-id 1)" "usage:"
+assert_contains "kcheck takes no film id" "$(go kcheck --film-id 1)" "usage:"
 assert_contains "an unknown flag is refused" "$(go kcheck --nonsense)" "usage:"
 assert_contains "a flag without its value is refused" "$(run kcheck --home)" "usage:"
 mkdir -p "$TMP/empty"
@@ -465,6 +466,20 @@ out="$(go summary)"
 assert_contains "summary runs beside a held lock" "$out" "REPORT PRINTED"
 assert_eq "and leaves it" "$LIVE" "$(sed -n 1p "$LOCK/holder")"
 assert_eq "and leaves the staged code byte for byte" "$before" "$(code_sums)"
+# score, beside the same held lock.
+out="$(go score)"
+assert_eq "score runs beside a held lock" 0 "$?"
+assert_contains "and scores" "$out" "SCORED"
+assert_eq "leaving the lock" "$LIVE" "$(sed -n 1p "$LOCK/holder")"
+assert_eq "and the staged code byte for byte" "$before" "$(code_sums)"
+rm "$W/code/forced_score.py"
+: > "$LOG/python.calls"
+out="$(go score)"
+rc=$?
+assert_eq "a run that staged no scoring step: score is refused" 1 "$rc"
+assert_contains "saying why" "$out" "the run that holds this home staged code with no scoring step: run score again when it has finished"
+assert_file_missing "without staging it under that run" "$W/code/forced_score.py"
+assert_file_lacks "and without running anything" "$LOG/python.calls" "forced_score.py"
 kill "$LIVE"
 wait "$LIVE" 2> /dev/null
 
@@ -530,6 +545,26 @@ assert_eq "summary runs no scan" "$before" "$(count "$LOG/python.calls" " scan "
 fresh
 assert_contains "summary with no results says so" "$(go summary)" "no results yet"
 
+echo "== score"
+fresh
+assert_contains "score before anything was set up says so" "$(go score)" "no results yet in $W"
+assert_file_missing "and installs nothing" "$LOG/pip.calls"
+go setup > /dev/null
+rm "$W/code/forced_score.py"
+: > "$LOG/python.calls"
+: > "$LOG/curl.calls"
+out="$(STUB_DF_KB=1 go score)"
+assert_contains "score prints what the module prints" "$out" "SCORED"
+assert_file_exists "staging the module when no run is going" "$W/code/forced_score.py"
+assert_file_has "in the main venv, niced, over every film" "$LOG/nice.calls" "-n 19 $W/venv/bin/python -B $W/code/forced_score.py score --out-dir $W/out"
+assert_file_lacks "with no film id" "$LOG/python.calls" "--film-id"
+assert_eq "no model, smoke or other step" 1 "$(count "$LOG/python.calls" "python ")"
+assert_eq "and no download" "" "$(cat "$LOG/curl.calls")"
+assert_file_missing "it takes no lock" "$W/run.lock"
+go score --film-id 2 > /dev/null
+assert_file_has "one film when asked" "$LOG/python.calls" "forced_score.py score --out-dir $W/out --film-id 2"
+assert_eq "a failed score exits 1" 1 "$(STUB_SCORE_RC=1 go score > /dev/null; echo $?)"
+
 echo "== where the files go"
 fresh
 PATH="$BIN:$PATH" STUB_LOG="$LOG" STUB_SRC="$SRC" HOME="$FAKEHOME" "$BASH_BIN" "$REPO/scripts/forcedcheck/run-mac.sh" setup > /dev/null 2>&1
@@ -571,6 +606,7 @@ for script in run-mac.sh bench-mac.sh; do
 done
 assert_contains "the confirm step's lock is among run-mac.sh's staged files" "$(kit_files run-mac.sh)" "bench-mac-a-requirements.lock"
 assert_contains "and the docs' line names it" "$(doc_files run-mac.sh)" "bench-mac-a-requirements.lock"
+assert_contains "the scoring step is among run-mac.sh's staged files" "$(kit_files run-mac.sh)" "forced_score.py"
 
 echo "== bash 3.2"
 for f in run-mac.sh mac-lib.sh export.sh; do
