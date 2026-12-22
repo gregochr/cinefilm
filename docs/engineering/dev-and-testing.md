@@ -682,7 +682,7 @@ bash ./run-mac.sh score --film-id N --home "/Volumes/MediaBackup/forced-check"
 
 It takes no lock; while a run holds the home it uses the code that run staged, and stops if that has no scoring step.
 The result is `<home>/mac/out/film-<id>.score.json` (every window, run, line and candidate verdict with times: keep it
-private). **It gives no verdict on the film**: ranking and deciding (the plan's step 7) are not built.
+private); a film that fails to score has its older one removed. **It gives no verdict on the film**: ranking and deciding (the plan's step 7) are not built.
 
 - **Windows** (flagged segments): foreign (A and B), English (both), too short (under 100 ms, counted nowhere) or doubtful.
   Segments of one verdict at most 1 s apart make a run, unless another verdict lies between them.
@@ -690,7 +690,8 @@ private). **It gives no verdict on the film**: ranking and deciding (the plan's 
   foreign (A and B), English (B English at 0.8 and the words match), misplaced (B English at 0.9 and no match), or
   doubtful (the rest, failed lines included). The ♪ rule is off.
 - **Candidates:** the share of foreign time under any cue (coverage), the uncovered foreign runs of 2 s or more, and the
-  shift within 30 s either way that lays the cues best over the foreign time ("agrees" at 1 s or less).
+  shift within 30 s either way that lays the cues best over the foreign time ("agrees" at 1 s or less; no shift and no
+  agreement when none covers any of it). Uncovered pieces never join across time a cue covers.
 
 The bars can be changed without a rerun of the models: `forced_score.py score --out-dir O --bars FILE.json`, a JSON
 object naming only those to change (the names and defaults are `BARS` in `forced_score.py`; an unknown name is refused,

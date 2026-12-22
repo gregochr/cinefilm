@@ -209,6 +209,14 @@ class Scores(unittest.TestCase):
         self.assertEqual(self.one(segs, [cue(9000, 9500)], run_gap_ms=999)["uncovered"], [])
 
 
+    def test_uncovered_pieces_never_merge_across_time_a_cue_covers(self):
+        segs = [seg(0, 0, 3000)]  # pieces of 1.5 s and 0.9 s either side of a 0.6 s cue
+        self.assertEqual(self.one(segs, [cue(1500, 2100)])["uncovered"], [])
+        apart = [seg(0, 0, 2000), seg(1, 2800, 4800)]
+        self.assertEqual(spans(self.one(apart, [cue(9000, 9500)])["uncovered"]), [(0, 4800)])
+        self.assertEqual(spans(self.one(apart, [cue(2300, 2400)])["uncovered"]), [(0, 2000), (2800, 4800)])
+
+
 class Offset(unittest.TestCase):
     FOREIGN = [[10000, 12000], [20000, 21000]]
 
@@ -221,6 +229,15 @@ class Offset(unittest.TestCase):
     def test_a_file_moved_either_way_is_moved_back(self):
         self.assertEqual(self.check(self.moved(3000)), {"best_shift_ms": -3000, "coverage": 1.0, "coverage_at_zero": 0.0, "agrees": False})
         self.assertEqual(self.check(self.moved(-3000)), {"best_shift_ms": 3000, "coverage": 1.0, "coverage_at_zero": 0.0, "agrees": False})
+
+    def test_no_shift_covering_anything_is_no_shift_and_no_agreement(self):
+        self.assertEqual(self.check([(90000, 91000)]), {"best_shift_ms": None, "coverage": 0.0, "coverage_at_zero": 0.0, "agrees": None})
+        offset = self.check([(90000, 91000)])
+        r = {"film": {"media_file_id": 1}, "bars": BARS, "window_counts": dict.fromkeys(fs.WINDOW_VERDICTS, 0), "foreign_ms": 0,
+             "doubtful_ms": 0, "long_foreign_runs": 0, "doubtful_runs": [],
+             "candidates": [{"sidecar_id": 5, "origin": "FILE", "counts": dict.fromkeys(fs.LINE_VERDICTS, 0), "eligible": 0,
+                             "past_end": 0, "coverage": 0.0, "uncovered": [], "offset": offset}]}
+        self.assertTrue(fs.result_lines(r)[-1].endswith("best shift none: no shift covers foreign speech"))
 
     def test_agreement_is_at_most_1000_ms(self):
         for by, agrees in ((1000, True), (-1000, True), (1100, False), (-1100, False)):
@@ -344,6 +361,14 @@ class Cli(unittest.TestCase):
             "film 10 score runs: foreign 2.0 s, 1 run(s) of 2.0 s or more; doubtful 0.0 s in 0 run(s)",
             "film 10 score: no lines result, so no candidate is scored (run 'lines --film-id 10' first)"])
         self.assertIsNone(self.saved(10)["candidates"])
+
+    def test_a_film_that_fails_loses_its_older_score_and_nothing_else(self):
+        self.one_film()
+        self.assertEqual(self.run_it("--film-id", "7")[0], 0)
+        self.put("film-8.score.json", {})
+        self.put("film-7.confirm.json", "{")
+        self.assertEqual(self.run_it("--film-id", "7")[0], 1)
+        self.assertEqual(sorted(os.listdir(self.out)), ["film-7.confirm.json", "film-7.json", "film-7.lines.json", "film-8.score.json"])
 
     def test_several_ids_and_one_with_no_confirm_result(self):
         self.results(2, [seg(0, 1000, 3000)])

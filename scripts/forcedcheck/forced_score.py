@@ -159,7 +159,8 @@ def covered_before(cues):
 
 def offset_check(cues, foreign, bars):
     """The shift of the cues (a union), in the search range, that puts the most foreign time under them; ties go to the
-    smallest shift, then the negative one. All None without foreign time or cues."""
+    smallest shift, then the negative one. All None without foreign time or cues. When no shift puts any under them there is no
+    best shift and nothing to agree with, only coverage 0."""
     if not cues or not foreign:
         return {"best_shift_ms": None, "coverage": None, "coverage_at_zero": None, "agrees": None}
     before = covered_before(cues)
@@ -169,13 +170,15 @@ def offset_check(cues, foreign, bars):
     step = bars["offset_step_ms"]
     n = bars["offset_range_ms"] // step
     best = min((k * step for k in range(-n, n + 1)), key=lambda d: (-under(d), abs(d), d))
-    return {"best_shift_ms": best, "coverage": under(best) / total(foreign), "coverage_at_zero": under(0) / total(foreign),
-            "agrees": abs(best) <= bars["offset_agree_ms"]}
+    found = under(best) > 0
+    return {"best_shift_ms": best if found else None, "coverage": under(best) / total(foreign), "coverage_at_zero": under(0) / total(foreign),
+            "agrees": abs(best) <= bars["offset_agree_ms"] if found else None}
 
 
 def score_candidate(candidate, foreign, others, bars):
     """One candidate's line verdicts, counts, shares, coverage, uncovered foreign runs and offset check. `others` is the doubtful
-    and English time, which an uncovered run never bridges. Every cue counts for coverage, ineligible ones too."""
+    and English time, which an uncovered run never bridges, nor any time a cue covers. Every cue counts for coverage, ineligible
+    ones too."""
     lines = []
     for x in candidate["lines"]:
         verdict = None
@@ -186,7 +189,7 @@ def score_candidate(candidate, foreign, others, bars):
     n = sum(counts.values())
     cues = union((x["start_ms"], x["end_ms"]) for x in candidate["lines"])
     pieces = subtract(foreign, cues)
-    uncovered = [{"start_ms": s, "end_ms": e} for s, e in merge_runs(pieces, bars["run_gap_ms"], others) if e - s >= bars["uncovered_min_ms"]]
+    uncovered = [{"start_ms": s, "end_ms": e} for s, e in merge_runs(pieces, bars["run_gap_ms"], others + cues) if e - s >= bars["uncovered_min_ms"]]
     return dict({k: candidate.get(k) for k in ("sidecar_id", "origin")}, lines=lines, counts=counts, eligible=n,
                 past_end=sum(1 for x in lines if x["verdict"] == "past_end"),
                 shares={v: counts[v] / n if n else None for v in LINE_VERDICTS},
@@ -221,8 +224,10 @@ def result_lines(r):
         return out + ["%s: no lines result, so no candidate is scored (run 'lines --film-id %d' first)" % (head, r["film"]["media_file_id"])]
     for x in r["candidates"]:
         n, o = x["counts"], x["offset"]
-        shift = "none" if o["best_shift_ms"] is None else "%+d ms (coverage %s), %s" % (
-            o["best_shift_ms"], share_text(o["coverage"]), "agrees" if o["agrees"] else "does not agree")
+        if o["best_shift_ms"] is not None:
+            shift = "%+d ms (coverage %s), %s" % (o["best_shift_ms"], share_text(o["coverage"]), "agrees" if o["agrees"] else "does not agree")
+        else:
+            shift = "none" if o["coverage"] is None else "none: no shift covers foreign speech"
         out.append("%s candidate %s (%s): %d eligible lines: %s; %d past the end; coverage %s; %d uncovered foreign run(s), longest %.1f s; best shift %s" % (
             head, x["sidecar_id"], x["origin"], x["eligible"], ", ".join("%d %s" % (n[v], v) for v in LINE_VERDICTS), x["past_end"],
             share_text(x["coverage"]), len(x["uncovered"]), max([u["end_ms"] - u["start_ms"] for u in x["uncovered"]], default=0) / 1000, shift))
@@ -264,9 +269,12 @@ def cmd_score(a):
         print("forced-check: no confirm result to score yet")
     rc = 0
     for fid in ids:
+        path = os.path.join(a.out_dir, "film-%d.score.json" % fid)
         try:
+            if os.path.exists(path):  # an older score must not be taken for this run's if the film now fails
+                os.remove(path)
             result = score_film(fid, *load_film(a.out_dir, fid), bars)
-            fc.write_json(os.path.join(a.out_dir, "film-%d.score.json" % fid), result)
+            fc.write_json(path, result)
             for line in result_lines(result):
                 print(line)
         except fc.KitError as e:
