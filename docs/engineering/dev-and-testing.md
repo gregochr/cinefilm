@@ -684,8 +684,12 @@ It takes no lock; while a run holds the home it uses the code that run staged, a
 The result is `<home>/mac/out/film-<id>.score.json` (every window, run, line and candidate verdict with times: keep it
 private); a film that fails to score has its older one removed. **It gives no verdict on the film**: ranking and deciding (the plan's step 7) are not built.
 
+- **Segment time:** a segment's span where the scan found speech (the VAD's pad taken off), or the whole span when that
+  is nothing. Only the first 30 s of a flagged segment's clip was heard: time after it is doubtful, and the window line
+  counts those segments. Unflagged segments count in no total.
 - **Windows** (flagged segments): foreign (A and B), English (both), too short (under 100 ms, counted nowhere) or doubtful.
-  Segments of one verdict at most 1 s apart make a run, unless another verdict lies between them.
+  Segments of one verdict at most 1 s apart make a run, unless another verdict or an unflagged segment lies between them
+  (foreign and doubtful time win where they overlap one).
 - **Lines** (eligible cues; those past the film's end apart): silent (no speech under it, before anything else), then
   foreign (A and B), English (B English at 0.8 and the words match), misplaced (B English at 0.9 and no match), or
   doubtful (the rest, failed lines included). The ♪ rule is off.
@@ -693,9 +697,14 @@ private); a film that fails to score has its older one removed. **It gives no ve
   shift within 30 s either way that lays the cues best over the foreign time ("agrees" at 1 s or less; no shift and no
   agreement when none covers any of it). Uncovered pieces never join across time a cue covers.
 
-The bars can be changed without a rerun of the models: `forced_score.py score --out-dir O --bars FILE.json`, a JSON
-object naming only those to change (the names and defaults are `BARS` in `forced_score.py`; an unknown name is refused,
-and the bars used are in the result).
+The bars can be changed without a rerun of the models, with a JSON object naming only those to change (the names and
+defaults are `BARS` in `forced_score.py`; an unknown name or an unusable value is refused, and the bars used are in the
+result). `run-mac.sh score` takes no `--bars`, so run the module it staged in `mac/code`:
+
+```bash
+cd "/Volumes/MediaBackup/forced-check"
+mac/venv/bin/python -B mac/code/forced_score.py score --out-dir mac/out --bars FILE.json
+```
 
 **Paste back** the lines that start with `film <id> score`: windows by verdict, foreign and doubtful seconds and runs,
 and per candidate its sidecar id, origin, line counts, coverage, uncovered runs and best shift. They hold no path, title

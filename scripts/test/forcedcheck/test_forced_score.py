@@ -37,9 +37,12 @@ def cue(start, end):
     return line(start, end, eligible=False)
 
 
-def film(*segments, lines=None, bars=None):
+def film(*segments, lines=None, bars=None, speech=(), unflagged=()):
+    """With no speech every segment's time is its own span. The speech is given unpadded."""
     candidates = None if lines is None else {"candidates": [{"sidecar_id": 5, "origin": "FILE", "lines": lines}]}
-    return fs.score_film(1, {"records": list(segments)}, candidates, dict(BARS, **(bars or {})))
+    scan = {"settings": {"vad_pad_ms_default": 0}, "speech": list(speech),
+            "segments": [{"start_ms": s, "end_ms": e, "flags": []} for s, e in unflagged]}
+    return fs.score_film(1, scan, {"records": list(segments)}, candidates, dict(BARS, **(bars or {})))
 
 
 def spans(rows):
@@ -116,6 +119,10 @@ class Runs(unittest.TestCase):
         self.assertEqual(spans(r["foreign_runs"]), [(0, 3000)])
         self.assertEqual(spans(r["doubtful_runs"]), [(3000, 6000)])
 
+    def test_a_segment_inside_another_adds_nothing(self):
+        r = film(seg(0, 0, 5000), seg(1, 1000, 2000))
+        self.assertEqual((r["foreign_ms"], spans(r["foreign_runs"])), (5000, [(0, 5000)]))
+
     def test_a_doubtful_segment_round_a_foreign_one_is_two_runs(self):
         r = film(seg(0, 500, 3500, a=U), seg(1, 1000, 2000))
         self.assertEqual(spans(r["doubtful_runs"]), [(500, 1000), (2000, 3500)])
@@ -126,6 +133,49 @@ class Runs(unittest.TestCase):
         self.assertEqual((r["foreign_ms"], r["long_foreign_runs"]), (1500, 1))
         self.assertEqual(film(seg(0, 0, 1000), seg(1, 1500, 1999))["long_foreign_runs"], 0)
         self.assertEqual(film(seg(0, 0, 1999), bars={"long_run_ms": 1999})["long_foreign_runs"], 1)
+
+
+class SegmentTime(unittest.TestCase):
+    def test_silence_in_a_span_is_no_time_and_time_past_the_heard_30_s_is_doubtful(self):
+        speech = [(0, 2000), (58000, 60000)]
+        r = film(seg(0, 0, 60000), speech=speech, lines=[line(0, 2000), line(58000, 60000)])
+        self.assertEqual((r["foreign_ms"], r["doubtful_ms"], r["past_clip_segments"]), (2000, 2000, 1))
+        self.assertEqual((spans(r["foreign_runs"]), spans(r["doubtful_runs"])), ([(0, 2000)], [(58000, 60000)]))
+        self.assertEqual((r["candidates"][0]["coverage"], r["candidates"][0]["uncovered"]), (1.0, []))
+        self.assertEqual(r["candidates"][0]["offset"]["coverage_at_zero"], 1.0)
+
+    def test_the_scans_vad_pad_is_taken_off_the_speech(self):
+        scan = {"speech": [(600, 2400)], "segments": []}  # the default pad, 400
+        _, times, _ = fs.film_windows(scan, [seg(0, 0, 5000)], BARS)
+        self.assertEqual(times["foreign"], [[1000, 2000]])
+
+    def test_a_segment_with_no_speech_under_it_keeps_its_own_span(self):
+        r = film(seg(0, 5000, 5300), speech=[(0, 2000)])
+        self.assertEqual((r["foreign_ms"], spans(r["foreign_runs"])), (300, [(5000, 5300)]))
+
+    def test_a_segment_of_30_s_is_all_heard_and_1_ms_more_is_not(self):
+        r = film(seg(0, 1000, 31000))
+        self.assertEqual((r["foreign_ms"], r["doubtful_ms"], r["past_clip_segments"]), (30000, 0, 0))
+        r = film(seg(0, 1000, 31001))
+        self.assertEqual((r["foreign_ms"], r["doubtful_ms"], r["past_clip_segments"]), (30000, 1, 1))
+
+    def test_an_english_clips_unheard_time_is_doubtful_too(self):
+        r = film(seg(0, 0, 40000, a=E))
+        self.assertEqual((r["foreign_ms"], r["doubtful_ms"], r["window_counts"]["english"]), (0, 10000, 1))
+
+    def test_no_run_bridges_an_unflagged_segment(self):
+        for p_en, kind in ((F, "foreign_runs"), (U, "doubtful_runs")):
+            r = film(seg(0, 0, 1000, a=p_en), seg(1, 2000, 3000, a=p_en), unflagged=[(1200, 1800)])
+            self.assertEqual(spans(r[kind]), [(0, 1000), (2000, 3000)])
+            self.assertEqual(r["long_foreign_runs"], 0)
+        r = film(seg(0, 0, 1000), seg(1, 2000, 3000), unflagged=[(1200, 1800)], lines=[cue(9000, 9500)])
+        self.assertEqual(r["candidates"][0]["uncovered"], [])
+
+    def test_foreign_and_doubtful_time_win_over_an_unflagged_segment_and_its_silence_blocks_nothing(self):
+        r = film(seg(0, 0, 1000), seg(1, 1000, 1500, a=U), unflagged=[(0, 1500)])
+        self.assertEqual((r["foreign_ms"], r["doubtful_ms"]), (1000, 500))
+        r = film(seg(0, 0, 1000), seg(1, 2000, 3000), unflagged=[(500, 2500)], speech=[(0, 1000), (2000, 3000)])
+        self.assertEqual(spans(r["foreign_runs"]), [(0, 3000)])
 
 
 class Lines(unittest.TestCase):
@@ -234,7 +284,7 @@ class Offset(unittest.TestCase):
         self.assertEqual(self.check([(90000, 91000)]), {"best_shift_ms": None, "coverage": 0.0, "coverage_at_zero": 0.0, "agrees": None})
         offset = self.check([(90000, 91000)])
         r = {"film": {"media_file_id": 1}, "bars": BARS, "window_counts": dict.fromkeys(fs.WINDOW_VERDICTS, 0), "foreign_ms": 0,
-             "doubtful_ms": 0, "long_foreign_runs": 0, "doubtful_runs": [],
+             "doubtful_ms": 0, "long_foreign_runs": 0, "doubtful_runs": [], "past_clip_segments": 0,
              "candidates": [{"sidecar_id": 5, "origin": "FILE", "counts": dict.fromkeys(fs.LINE_VERDICTS, 0), "eligible": 0,
                              "past_end": 0, "coverage": 0.0, "uncovered": [], "offset": offset}]}
         self.assertTrue(fs.result_lines(r)[-1].endswith("best shift none: no shift covers foreign speech"))
@@ -278,7 +328,7 @@ class Cli(unittest.TestCase):
     def results(self, fid, records, lines=None, incomplete=False, flagged=None):
         segments = [{"start_ms": r["start_ms"], "end_ms": r["end_ms"], "flags": ["x"], "text": PRIVATE} for r in records]
         segments.append({"start_ms": 80000, "end_ms": 81000, "flags": flagged or [], "text": PRIVATE})
-        self.put("film-%d.json" % fid, {"film": {"media_file_id": fid, "server_path": "/media/" + PRIVATE}, "incomplete": incomplete, "segments": segments})
+        self.put("film-%d.json" % fid, {"film": {"media_file_id": fid, "server_path": "/media/" + PRIVATE}, "incomplete": incomplete, "segments": segments, "speech": []})
         self.put("film-%d.confirm.json" % fid, {"records": records})
         if lines is not None:
             self.put("film-%d.lines.json" % fid, lines)
@@ -303,7 +353,7 @@ class Cli(unittest.TestCase):
         rc, out, err = self.run_it("--film-id", "7")
         self.assertEqual((rc, err), (0, []))
         self.assertEqual(out, [
-            "film 7 score windows: 2 foreign, 0 english, 1 doubtful, 1 too short",
+            "film 7 score windows: 2 foreign, 0 english, 1 doubtful, 1 too short; 0 run past the 30 s heard (the rest counted doubtful)",
             "film 7 score runs: foreign 6.0 s, 2 run(s) of 2.0 s or more; doubtful 1.5 s in 1 run(s)",
             "film 7 score candidate 5 (OPENSUBTITLES): 2 eligible lines: 1 foreign, 0 english, 1 misplaced, 0 silent, 0 doubtful; 0 past the end; "
             "coverage 33%; 1 uncovered foreign run(s), longest 4.0 s; best shift +0 ms (coverage 33%), agrees"])
@@ -313,12 +363,27 @@ class Cli(unittest.TestCase):
         self.assertEqual(spans(r["candidates"][0]["uncovered"]), [(10000, 14000)])
         self.assertNotIn(PRIVATE, json.dumps(r))
 
+    def test_the_longest_uncovered_run_is_the_one_printed(self):
+        self.results(7, [seg(0, 0, 2500), seg(1, 10000, 14000)], {"candidates": [{"sidecar_id": 5, "origin": "FILE", "lines": []}]})
+        _, out, _ = self.run_it()
+        self.assertIn("2 uncovered foreign run(s), longest 4.0 s", out[2])
+
+    def test_a_confirm_result_of_another_scan_with_the_same_segments_count_is_refused(self):
+        self.results(7, [seg(0, 0, 2000)])
+        self.put("film-7.confirm.json", {"records": [seg(0, 0, 2001)]})
+        self.assertEqual(self.run_it(), (1, [], ["film 7 score: the confirm result does not cover the scan's flagged segments: run confirm again"]))
+
+    def test_the_ends_of_the_bars_ranges_are_allowed(self):
+        for given in ({"a_foreign": 0, "b_english": 1}, {"offset_range_ms": 0}, {"offset_step_ms": 30000}):
+            self.put("bars", given)
+            self.assertEqual(fs.load_bars(os.path.join(self.out, "bars")), dict(BARS, **given))
+
     def test_custom_bars_are_used_and_echoed(self):
         self.one_film()
         self.put("bars", {"a_foreign": 0.5, "b_foreign": 0.5})
         rc, out, _ = self.run_it("--bars", os.path.join(self.out, "bars"))
         self.assertEqual(rc, 0)
-        self.assertEqual(out[0], "film 7 score windows: 3 foreign, 0 english, 0 doubtful, 1 too short")
+        self.assertEqual(out[0], "film 7 score windows: 3 foreign, 0 english, 0 doubtful, 1 too short; 0 run past the 30 s heard (the rest counted doubtful)")
         self.assertEqual(self.saved(7)["bars"], dict(BARS, a_foreign=0.5, b_foreign=0.5))
 
     def test_a_bad_bars_file_is_refused_and_nothing_is_scored(self):
@@ -327,6 +392,10 @@ class Cli(unittest.TestCase):
         for text, want in (('{"b_foreing": 0.5}', "unknown bar(s): b_foreing"), ('{"b_foreign": "0.5"}', "bar b_foreign is not"),
                            ('{"b_foreign": true}', "bar b_foreign is not"), ('{"offset_step_ms": 0}', "bar offset_step_ms is not"),
                            ('{"run_gap_ms": 1.5}', "bar run_gap_ms is not"), ('{"run_gap_ms": -1}', "bar run_gap_ms is not"),
+                           ('{"b_foreign": 80}', "bar b_foreign is not"), ('{"a_english": -0.1}', "bar a_english is not"),
+                           ('{"misplaced_b": NaN}', "bar misplaced_b is not"), ('{"a_foreign": Infinity}', "bar a_foreign is not"),
+                           ('{"run_gap_ms": Infinity}', "bar run_gap_ms is not"), ('{"offset_step_ms": 60000}', "bar offset_step_ms is not"),
+                           ('{"offset_range_ms": 50}', "bar offset_step_ms is not"),
                            ("[1]", "one JSON object"), ("nonsense", "cannot read the bars file")):
             self.put("bars", text)
             rc, out, err = self.run_it("--bars", path)
@@ -357,7 +426,7 @@ class Cli(unittest.TestCase):
             "film 5 score: a result cannot be scored or written (KeyError)",
             "film 6 score: the confirm result is missing or unreadable"])
         self.assertEqual(out, [
-            "film 10 score windows: 1 foreign, 0 english, 0 doubtful, 0 too short",
+            "film 10 score windows: 1 foreign, 0 english, 0 doubtful, 0 too short; 0 run past the 30 s heard (the rest counted doubtful)",
             "film 10 score runs: foreign 2.0 s, 1 run(s) of 2.0 s or more; doubtful 0.0 s in 0 run(s)",
             "film 10 score: no lines result, so no candidate is scored (run 'lines --film-id 10' first)"])
         self.assertIsNone(self.saved(10)["candidates"])

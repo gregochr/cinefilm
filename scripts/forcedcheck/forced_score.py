@@ -8,10 +8,16 @@ Without --film-id it takes every film in O that has a confirm result. It gives n
 deciding (step 7) are not here. The score JSON holds every window, run, line and candidate verdict with times (keep it
 private); the printed lines, each starting `film <id> score`, hold no path, title or subtitle text.
 
+A segment's time is its span where the scan found speech (the VAD's pad taken off), or all of its span when that is nothing:
+a segment runs from its first word to its last, over the silences the scan removed. A flagged segment's clip verdict covers
+only the 30 s confirm heard; its time after that is doubtful. An unflagged segment is speech the scan took as English: it
+counts in no total, and no run bridges it.
+
 The ♪ rule is not applied: the plan scores the audio measure with it off.
 """
 import argparse
 import bisect
+import math
 import os
 import re
 import sys
@@ -21,6 +27,7 @@ if HERE not in sys.path:
     sys.path.append(HERE)
 
 import forced_check as fc  # noqa: E402
+import forced_lines as fl  # noqa: E402
 
 BARS = {
     "b_foreign": fc.EN_BAR,      # 1 - p(en) at or over it: foreign by B
@@ -37,6 +44,7 @@ BARS = {
 }
 WINDOW_VERDICTS = ("foreign", "english", "doubtful", "too_short")
 LINE_VERDICTS = ("foreign", "english", "misplaced", "silent", "doubtful")
+PROBABILITY_BARS = ("b_foreign", "b_english", "a_foreign", "a_english", "misplaced_b")  # the others are whole milliseconds
 CONFIRM_NAME = re.compile(r"film-([0-9]+)\.confirm\.json")
 
 
@@ -55,10 +63,16 @@ def load_bars(path=None):
     if unknown:
         raise fc.KitError("unknown bar(s): %s (the bars are %s)" % (", ".join(unknown), ", ".join(sorted(BARS))))
     for name, value in given.items():
-        whole = type(BARS[name]) is int
-        if type(value) not in ((int,) if whole else (int, float)) or value < 0 or (name == "offset_step_ms" and value == 0):
-            raise fc.KitError("bar %s is not a usable number" % name)
+        if name in PROBABILITY_BARS:
+            ok = type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 1
+        else:
+            ok = type(value) is int and value >= 0
+        if not ok:
+            raise fc.KitError("bar %s is not a usable number (%s)" % (name, "0 to 1" if name in PROBABILITY_BARS else "whole ms, 0 or more"))
     bars.update(given)
+    step, reach = bars["offset_step_ms"], bars["offset_range_ms"]
+    if step == 0 or (reach and step > reach):  # a range of 0 tries the served offset only
+        raise fc.KitError("bar offset_step_ms is not a usable number (above 0 and no larger than offset_range_ms)")
     return bars
 
 
@@ -120,12 +134,35 @@ def window_verdict(record, bars):
     return "doubtful"
 
 
-def film_windows(records, bars):
-    """(windows with verdicts, the foreign, doubtful and English time). Time both foreign and doubtful is foreign."""
-    windows = [{"ref": r["ref"], "start_ms": r["start_ms"], "end_ms": r["end_ms"], "verdict": window_verdict(r, bars)}
-               for r in records if r["kind"] == "segment"]
-    spans = {v: union((w["start_ms"], w["end_ms"]) for w in windows if w["verdict"] == v) for v in WINDOW_VERDICTS}
-    return windows, spans["foreign"], subtract(spans["doubtful"], spans["foreign"]), spans["english"]
+def segment_time(start_ms, end_ms, speech):
+    """A segment's time: its span where there is speech (a union), or the whole span when there is none, so that a very short
+    word is never lost."""
+    span = [[start_ms, end_ms]]
+    return subtract(span, subtract(span, speech)) or span
+
+
+def film_windows(scan, records, bars):
+    """(windows with verdicts, the time of each verdict and of the unflagged segments, how many segments have time past what
+    confirm heard). Time both foreign and doubtful is foreign."""
+    speech = union(fl.unpadded_speech(scan, (scan.get("film") or {}).get("duration_ms") or sys.maxsize))
+    windows, times, past = [], {v: [] for v in WINDOW_VERDICTS}, 0
+    for r in records:
+        if r["kind"] != "segment":
+            continue
+        verdict = window_verdict(r, bars)
+        windows.append({"ref": r["ref"], "start_ms": r["start_ms"], "end_ms": r["end_ms"], "verdict": verdict})
+        if verdict == "too_short":
+            continue
+        heard_to = fc.clip_span(r)[1]
+        time = segment_time(r["start_ms"], r["end_ms"], speech)
+        times[verdict] += [(s, min(e, heard_to)) for s, e in time if s < heard_to]
+        unheard = [(max(s, heard_to), e) for s, e in time if e > heard_to]
+        times["doubtful"] += unheard
+        past += bool(unheard)
+    spans = {v: union(t) for v, t in times.items()}
+    spans["doubtful"] = subtract(spans["doubtful"], spans["foreign"])
+    spans["unflagged"] = union(x for s in scan["segments"] if not s["flags"] for x in segment_time(s["start_ms"], s["end_ms"], speech))
+    return windows, spans, past
 
 
 def line_verdict(line, bars):
@@ -176,8 +213,8 @@ def offset_check(cues, foreign, bars):
 
 
 def score_candidate(candidate, foreign, others, bars):
-    """One candidate's line verdicts, counts, shares, coverage, uncovered foreign runs and offset check. `others` is the doubtful
-    and English time, which an uncovered run never bridges, nor any time a cue covers. Every cue counts for coverage, ineligible
+    """One candidate's line verdicts, counts, shares, coverage, uncovered foreign runs and offset check. `others` is the doubtful,
+    English and unflagged time, which an uncovered run never bridges, nor any time a cue covers. Every cue counts for coverage, ineligible
     ones too."""
     lines = []
     for x in candidate["lines"]:
@@ -197,14 +234,16 @@ def score_candidate(candidate, foreign, others, bars):
                 uncovered=uncovered, offset=offset_check(cues, foreign, bars))
 
 
-def score_film(fid, confirm, lines, bars):
+def score_film(fid, scan, confirm, lines, bars):
     """The score result of one film; lines is None when there is no lines result, and then candidates is None."""
-    windows, foreign, doubtful, english = film_windows(confirm["records"], bars)
-    foreign_others, doubtful_others = doubtful + english, foreign + english
-    runs = {name: [{"start_ms": s, "end_ms": e} for s, e in merge_runs(spans, bars["run_gap_ms"], others)]
-            for name, spans, others in (("foreign", foreign, foreign_others), ("doubtful", doubtful, doubtful_others))}
+    windows, spans, past = film_windows(scan, confirm["records"], bars)
+    foreign, doubtful = spans["foreign"], spans["doubtful"]
+    calm = spans["english"] + spans["unflagged"]
+    foreign_others, doubtful_others = doubtful + calm, foreign + calm
+    runs = {name: [{"start_ms": s, "end_ms": e} for s, e in merge_runs(time, bars["run_gap_ms"], others)]
+            for name, time, others in (("foreign", foreign, foreign_others), ("doubtful", doubtful, doubtful_others))}
     return {"schema": 1, "film": {"media_file_id": fid}, "bars": bars, "windows": windows,
-            "window_counts": {v: sum(1 for w in windows if w["verdict"] == v) for v in WINDOW_VERDICTS},
+            "window_counts": {v: sum(1 for w in windows if w["verdict"] == v) for v in WINDOW_VERDICTS}, "past_clip_segments": past,
             "foreign_runs": runs["foreign"], "doubtful_runs": runs["doubtful"], "foreign_ms": total(foreign), "doubtful_ms": total(doubtful),
             "long_foreign_runs": sum(1 for r in runs["foreign"] if r["end_ms"] - r["start_ms"] >= bars["long_run_ms"]),
             "candidates": None if lines is None else [score_candidate(c, foreign, foreign_others, bars) for c in lines["candidates"]]}
@@ -217,7 +256,8 @@ def share_text(x):
 def result_lines(r):
     """What the owner pastes back: no path, title or subtitle text."""
     head, c = "film %d score" % r["film"]["media_file_id"], r["window_counts"]
-    out = ["%s windows: %d foreign, %d english, %d doubtful, %d too short" % (head, c["foreign"], c["english"], c["doubtful"], c["too_short"]),
+    out = ["%s windows: %d foreign, %d english, %d doubtful, %d too short; %d run past the 30 s heard (the rest counted doubtful)" % (
+               head, c["foreign"], c["english"], c["doubtful"], c["too_short"], r["past_clip_segments"]),
            "%s runs: foreign %.1f s, %d run(s) of %.1f s or more; doubtful %.1f s in %d run(s)" % (
                head, r["foreign_ms"] / 1000, r["long_foreign_runs"], r["bars"]["long_run_ms"] / 1000, r["doubtful_ms"] / 1000, len(r["doubtful_runs"]))]
     if r["candidates"] is None:
@@ -241,7 +281,7 @@ def film_ids(out_dir):
 
 
 def load_film(out_dir, fid):
-    """(confirm result, lines result or None). The refusals name no path: the owner pastes them into a chat."""
+    """(scan result, confirm result, lines result or None). The refusals name no path: the owner pastes them into a chat."""
     try:
         scan = fc.complete_scan(out_dir, fid, "scoring")
     except fc.KitError:
@@ -255,9 +295,9 @@ def load_film(out_dir, fid):
         raise fc.KitError("the confirm result does not cover the scan's flagged segments: run confirm again")
     path = os.path.join(out_dir, "film-%d.lines.json" % fid)
     if not os.path.exists(path):
-        return confirm, None
+        return scan, confirm, None
     try:
-        return confirm, fc.read_json(path, "lines")
+        return scan, confirm, fc.read_json(path, "lines")
     except fc.KitError:
         raise fc.KitError("the lines result is unreadable")
 
