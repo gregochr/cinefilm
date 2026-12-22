@@ -20,7 +20,9 @@ import argparse
 import json
 import os
 import random
+import shutil
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -255,12 +257,23 @@ def vad_stretches(a):
 
 
 def load_classifier(lid_dir, threads):
+    """A, loaded through a savedir of this load's own, removed afterwards. SpeechBrain's fetch() unlinks and then re-creates
+    each file there, so two runs linking into one savedir can fail each other with FileExistsError, and it reuses any file it finds.
+    COPY, not the default SYMLINK, so the model directory is never linked to. The empty custom.py is for COPY: the model has
+    none, and fetch() then raises FileNotFoundError, not the ValueError from_hparams ignores; a file already there is kept."""
     import torch
     from speechbrain.inference.classifiers import EncoderClassifier
+    from speechbrain.utils.fetching import LocalStrategy
     torch.set_num_threads(threads)
-    clf = EncoderClassifier.from_hparams(
-        source=lid_dir, savedir=os.path.join(os.path.dirname(lid_dir.rstrip("/")), "lid-savedir"),
-        overrides={"pretrained_path": lid_dir}, run_opts={"device": "cpu"})
+    savedir = tempfile.mkdtemp(prefix="lid-savedir-", dir=os.path.dirname(lid_dir.rstrip("/")) or ".")
+    try:
+        with open(os.path.join(savedir, "custom.py"), "w", encoding="utf-8"):
+            pass
+        clf = EncoderClassifier.from_hparams(
+            source=lid_dir, savedir=savedir, overrides={"pretrained_path": lid_dir},
+            run_opts={"device": "cpu"}, local_strategy=LocalStrategy.COPY)
+    finally:
+        shutil.rmtree(savedir, ignore_errors=True)
     label = english_label(clf.hparams.label_encoder.lab2ind)
     return clf, label, clf.hparams.label_encoder.lab2ind[label]
 

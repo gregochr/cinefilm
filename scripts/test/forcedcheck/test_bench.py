@@ -2,9 +2,12 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "forcedcheck"))
 import bench  # noqa: E402
@@ -381,6 +384,98 @@ class Environment(unittest.TestCase):
         self.assertGreaterEqual(env["cpu_count"], 1)
         self.assertGreater(env["peak_rss_kb"], 0)
         self.assertIn("cgroup_peak_bytes", env)
+
+
+class LoadClassifier(unittest.TestCase):
+    """A's load against a stand-in shaped like SpeechBrain 1.0.3: from_hparams fetches hyperparams.yaml, then the optional
+    custom.py, and each fetch keeps a file already in the savedir, else unlinks the destination and creates it anew."""
+
+    FILES = ("hyperparams.yaml", "embedding_model.ckpt")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.models = tmp.name
+        self.lid = os.path.join(self.models, "vox")
+        os.mkdir(self.lid)
+        for name in self.FILES:
+            with open(os.path.join(self.lid, name), "w") as out:
+                out.write(name)
+        self.calls = []
+        self.between_unlink_and_create = None
+        outer = self
+
+        class Classifier:
+            @staticmethod
+            def from_hparams(source, savedir, overrides, run_opts, local_strategy="symlink"):
+                outer.calls.append({"savedir": savedir, "strategy": local_strategy, "found": sorted(os.listdir(savedir))})
+                for name in ("hyperparams.yaml", "custom.py", "embedding_model.ckpt"):
+                    outer.fetch(os.path.join(source, name), os.path.join(savedir, name), local_strategy)
+                lab2ind = {"en: English": 3}
+                return types.SimpleNamespace(hparams=types.SimpleNamespace(
+                    label_encoder=types.SimpleNamespace(lab2ind=lab2ind)))
+
+        torch = types.SimpleNamespace(set_num_threads=lambda n: None)
+        classifiers = types.ModuleType("speechbrain.inference.classifiers")
+        classifiers.EncoderClassifier = Classifier
+        fetching = types.ModuleType("speechbrain.utils.fetching")
+        fetching.LocalStrategy = types.SimpleNamespace(SYMLINK="symlink", COPY="copy")
+        stubs = mock.patch.dict(sys.modules, {"torch": torch, "speechbrain.inference.classifiers": classifiers,
+                                              "speechbrain.utils.fetching": fetching})
+        stubs.start()
+        self.addCleanup(stubs.stop)
+
+    def fetch(self, src, dst, strategy):
+        if os.path.exists(dst):
+            return
+        if os.path.lexists(dst):
+            os.unlink(dst)
+        hook, self.between_unlink_and_create = self.between_unlink_and_create, None
+        if hook:
+            hook()
+        if strategy == "copy":
+            shutil.copy(src, dst)
+        else:
+            os.symlink(src, dst)
+
+    def load(self):
+        return bench.load_classifier(self.lid, 1)
+
+    def assert_nothing_left(self):
+        self.assertEqual([n for n in os.listdir(self.models) if n.startswith("lid-savedir-")], [])
+
+    def test_copies_into_a_fresh_directory_beside_the_model_and_removes_it(self):
+        _, label, index = self.load()
+        self.assertEqual((label, index), ("en: English", 3))
+        call, = self.calls
+        self.assertEqual(call["strategy"], "copy")
+        self.assertEqual(call["found"], ["custom.py"])  # empty, so fetch() does not try to copy the file the model lacks
+        self.assertEqual(os.path.dirname(call["savedir"]), self.models)
+        self.assert_nothing_left()
+
+    def test_what_an_earlier_attempt_left_in_the_old_savedir_is_not_used(self):
+        old = os.path.join(self.models, "lid-savedir")
+        os.mkdir(old)
+        os.symlink(os.path.join(self.lid, "hyperparams.yaml"), os.path.join(old, "hyperparams.yaml"))
+        os.symlink(os.path.join(self.lid, "custom.py"), os.path.join(old, "custom.py"))  # broken, as SpeechBrain left it
+        self.load()
+        self.assertNotEqual(self.calls[0]["savedir"], old)
+        self.assertEqual(self.calls[0]["found"], ["custom.py"])
+
+    def test_a_second_run_fetching_hyperparams_mid_fetch_does_not_fail_the_first(self):
+        # Two runs that linked into one shared savedir: the second created hyperparams.yaml between the first one's unlink
+        # and its create, and the first raised FileExistsError.
+        self.between_unlink_and_create = self.load
+        self.load()
+        first, second = self.calls
+        self.assertNotEqual(first["savedir"], second["savedir"])
+        self.assert_nothing_left()
+
+    def test_a_failed_load_removes_its_directory(self):
+        os.unlink(os.path.join(self.lid, "embedding_model.ckpt"))
+        with self.assertRaises(FileNotFoundError):
+            self.load()
+        self.assert_nothing_left()
 
 
 if __name__ == "__main__":
