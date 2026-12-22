@@ -18,7 +18,7 @@
 # text: keep it private; film-<id>.confirm.json is the confirm step's); logs beside them. A (SpeechBrain on PyTorch) has a
 # venv of its own, <home>/mac/venv-a, from bench-mac-a-requirements.lock: numpy differs from the faster-whisper venv's. Everything runs at nice 19 and waits between
 # batches while an ffmpeg runs. setup, kcheck, scan and confirm take <home>/mac/run.lock, so a second run on the same home
-# refuses; summary takes no lock.
+# refuses; summary takes no lock and, while a run holds it, uses the code that run staged.
 
 set -uo pipefail
 
@@ -91,7 +91,7 @@ report() { fc_py report --export "$EXPORT" --out-dir "$W/out" "$@" < /dev/null; 
 
 # One run at a time on a home: two share the venvs, the downloads, the code and the results. The lock is the directory
 # <home>/mac/run.lock (mkdir is atomic; macOS has no flock), its file "holder" the PID, then the start time.
-# shellcheck disable=SC2034  # RUN_LOCK is read by cleanup in mac-lib.sh
+# shellcheck disable=SC2034  # RUN_LOCK and RUN_TAKEOVER are read by cleanup in mac-lib.sh
 take_run_lock() {
     local lock="$W/run.lock" pid=""
     if mkdir "$lock" 2> /dev/null; then
@@ -108,14 +108,22 @@ take_run_lock() {
     # A second directory, so that of two runs that both find the lock stale only one takes it over.
     mkdir "$lock.takeover" 2> /dev/null \
         || die "another run is taking over $lock (if none is running, remove $lock.takeover). Nothing was started"
+    RUN_TAKEOVER="$lock.takeover"
     if [[ "$(head -n 1 "$lock/holder" 2> /dev/null)" != "$pid" ]]; then
-        rmdir "$lock.takeover"
         die "another run has just taken $lock. Nothing was started"
     fi
     echo "$MAC_NAME: taking over the lock of PID $pid, which is no longer running" >&2
     RUN_LOCK="$lock"
     hold_run_lock "$lock"
     rmdir "$lock.takeover"
+    RUN_TAKEOVER=""
+}
+
+# run_is_going: a live PID holds this home's lock.
+run_is_going() {
+    local pid
+    pid="$(head -n 1 "$W/run.lock/holder" 2> /dev/null)"
+    [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2> /dev/null
 }
 
 hold_run_lock() { printf '%s\n%s\n' "$$" "$(date '+%Y-%m-%d %H:%M:%S')" > "$1/holder" || die "cannot write $1/holder"; }
@@ -124,8 +132,8 @@ hold_run_lock() { printf '%s\n%s\n' "$$" "$(date '+%Y-%m-%d %H:%M:%S')" > "$1/ho
 prepare() {
     check_disk
     setup_dirs out
+    trap cleanup EXIT # before the lock, so that a failure while taking it releases it
     take_run_lock
-    trap cleanup EXIT
     stage_files forced_check.py bench.py bench-mac-requirements.lock bench-mac-a-requirements.lock line_check.py speech_map.py
     install_python
     install_venv
@@ -209,7 +217,8 @@ main() {
         summary)
             setup_dirs out
             [[ -x "$W/venv/bin/python" ]] || die "no results yet in $W"
-            stage_files forced_check.py bench.py line_check.py speech_map.py
+            # A run that is going has staged its own code, and its next step must find that code unchanged.
+            run_is_going || stage_files forced_check.py bench.py line_check.py speech_map.py
             report
             ;;
         setup) prepare confirm; echo "ready: $W (python, venv, venv-a, large-v3, lid.176.ftz, voxlingua107)" >&2 ;;

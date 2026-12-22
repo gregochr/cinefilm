@@ -12,8 +12,9 @@ PBS_NAME="cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz"
 PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-apple-darwin-install_only.tar.gz"
 PBS_SHA256="b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6"
 WATCH=0
-# run-mac.sh's lock directory while this process holds it; cleanup removes it.
+# run-mac.sh's lock directory while this process holds it, and its takeover guard while it has one; cleanup removes both.
 RUN_LOCK=""
+RUN_TAKEOVER=""
 
 die() { echo "$MAC_NAME: $*" >&2; exit 1; }
 
@@ -32,11 +33,16 @@ wait_idle() {
 }
 
 cleanup() {
-    [[ "$WATCH" -gt 0 ]] && kill "$WATCH" 2> /dev/null
-    [[ -n "${W:-}" ]] && rm -f "$W/out/.pause"
+    # .pause is the watcher's: a run refused at the lock has none and must leave the holder's file alone.
+    if [[ "$WATCH" -gt 0 ]]; then
+        kill "$WATCH" 2> /dev/null
+        rm -f "$W/out/.pause"
+    fi
     # Emptied once removed: a signal runs cleanup twice, and the second must not remove a later run's lock.
     [[ -n "$RUN_LOCK" ]] && rm -rf "$RUN_LOCK"
     RUN_LOCK=""
+    [[ -n "$RUN_TAKEOVER" ]] && rmdir "$RUN_TAKEOVER" 2> /dev/null
+    RUN_TAKEOVER=""
 }
 stop() { cleanup; exit 130; }
 
@@ -76,12 +82,20 @@ setup_dirs() {
 }
 
 # stage_files FILE...: each copied to <home>/mac/code every time (it may have changed), from beside the sourcing script
-# or from a checkout's scripts/linecheck, scripts/speechmap or scripts/forcedcheck.
+# or from a checkout's scripts/linecheck, scripts/speechmap or scripts/forcedcheck. Copied aside and renamed into place, so
+# a python starting meanwhile never reads half a file.
 stage_files() {
-    local f d
+    local f d tmp
     for f in "$@"; do
         for d in "$HERE" "$HERE/../linecheck" "$HERE/../speechmap" "$HERE/../forcedcheck"; do
-            if [[ -f "$d/$f" ]]; then cp "$d/$f" "$W/code/$f" || die "cannot copy $f"; break; fi
+            if [[ -f "$d/$f" ]]; then
+                tmp="$W/code/$f.$$.tmp"
+                if ! cp "$d/$f" "$tmp" || ! mv -f "$tmp" "$W/code/$f"; then
+                    rm -f "$tmp"
+                    die "cannot copy $f"
+                fi
+                break
+            fi
         done
         [[ -f "$W/code/$f" ]] || die "$f must sit beside $(basename "$0") ($HERE)"
     done

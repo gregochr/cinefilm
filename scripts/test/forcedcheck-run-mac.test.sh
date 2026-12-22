@@ -40,6 +40,25 @@ cat > "$BIN/shasum" <<'STUB'
 if [ "$3" = "-c" ]; then [ "${STUB_SHA:-good}" = good ]; exit $?; fi
 echo "deadbeef  $3"
 STUB
+# STUB_BAD_HOLDER: hold_run_lock asks date for the start time just before it writes "holder"; a directory there makes
+# that write fail.
+cat > "$BIN/date" <<'STUB'
+#!/bin/bash
+if [ "${STUB_BAD_HOLDER:-}" = 1 ]; then
+    rm -f "$STUB_HOME_MAC/run.lock/holder"
+    mkdir -p "$STUB_HOME_MAC/run.lock/holder"
+fi
+exec /bin/date "$@"
+STUB
+# STUB_CP_FAIL=NAME: a copy of NAME stops half way.
+cat > "$BIN/cp" <<'STUB'
+#!/bin/bash
+if [ -n "${STUB_CP_FAIL:-}" ] && [ "$(basename "$1")" = "$STUB_CP_FAIL" ]; then
+    echo half > "$2"
+    exit 1
+fi
+exec /bin/cp "$@"
+STUB
 cat > "$BIN/df" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$STUB_LOG/df.calls"
@@ -352,18 +371,42 @@ for cmd in setup kcheck "scan --film-id 1" confirm; do
     assert_eq "$cmd leaves the holder's lock" "$LIVE" "$(sed -n 1p "$LOCK/holder")"
     assert_file_exists "$cmd leaves the holder's pause file" "$W/out/.pause"
 done
+code_sums() { (cd "$W/code" && cksum ./*); }
 fresh
 go setup > /dev/null
+echo "# the running run's version" >> "$W/code/forced_check.py"
+before="$(code_sums)"
 hold "$LIVE"
 out="$(go summary)"
 assert_contains "summary runs beside a held lock" "$out" "REPORT PRINTED"
 assert_eq "and leaves it" "$LIVE" "$(sed -n 1p "$LOCK/holder")"
+assert_eq "and leaves the staged code byte for byte" "$before" "$(code_sums)"
 kill "$LIVE"
 wait "$LIVE" 2> /dev/null
 
 "$BASH_BIN" -c 'exit 0' &
 DEAD=$!
 wait "$DEAD"
+hold "$DEAD"
+go summary > /dev/null
+assert_eq "with no run going summary stages the code afresh" 0 "$(grep -c "running run's version" "$W/code/forced_check.py")"
+assert_eq "and leaves no .tmp file" 0 "$(find "$W/code" -name '*.tmp' | wc -l | tr -d ' ')"
+echo "# the earlier copy" >> "$W/code/forced_check.py"
+before="$(code_sums)"
+out="$(STUB_CP_FAIL=forced_check.py go setup)"
+assert_contains "a copy that fails stops the run" "$out" "cannot copy forced_check.py"
+assert_eq "with the earlier copy whole and no .tmp file" "$before" "$(code_sums)"
+
+fresh
+out="$(STUB_BAD_HOLDER=1 go setup)"
+assert_contains "a holder that cannot be written stops the run" "$out" "cannot write $LOCK/holder"
+assert_file_missing "and the lock it had just made is removed" "$LOCK"
+fresh
+hold "$DEAD"
+out="$(STUB_BAD_HOLDER=1 go setup)"
+assert_contains "the same while taking over" "$out" "cannot write $LOCK/holder"
+assert_file_missing "removes the lock" "$LOCK"
+assert_file_missing "and the takeover guard" "$LOCK.takeover"
 fresh
 hold "$DEAD"
 out="$(go scan --film-id 1)"

@@ -601,7 +601,8 @@ results are `<home>/mac/out/film-<media file id>.json` (they hold film paths and
 
 **One run per home.** `setup`, `kcheck`, `scan` and `confirm` hold `<home>/mac/run.lock` while they work: a second run on
 the same home refuses and names the first one's PID. A lock whose PID is gone is taken over with a note. If that PID now
-belongs to something that is not `run-mac.sh` (after a restart, say), remove the directory. `summary` takes no lock. A run
+belongs to something that is not `run-mac.sh` (after a restart, say), remove the directory. `summary` takes no lock, and while a run
+holds it uses the code that run staged. A run
 started by a copy of the script from before the lock holds none, so end it before starting another.
 
 ### The confirm step (K1a-2): A and B on the flagged clips, no rescan
