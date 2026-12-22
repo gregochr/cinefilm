@@ -515,12 +515,19 @@ def load_text_predict(path):
     return lambda text: model.predict(text, k=5)
 
 
+def numbered(film):
+    """The film's row. Its media_file_id names the result and work files, so only a number may be used."""
+    if type(film["media_file_id"]) is not int:
+        raise KitError("the export has a media_file_id that is not a number")
+    return film
+
+
 def film_of(a):
     films = read_jsonl(os.path.join(a.export, "films.jsonl"))
     if a.sidecar is not None:
         side = pick(read_jsonl(os.path.join(a.export, "sidecars.jsonl")), "sidecar_id", a.sidecar, "sidecar")
-        return pick(films, "media_file_id", side["media_file_id"], "film"), side
-    return pick(films, "media_file_id", a.film_id, "film"), None
+        return numbered(pick(films, "media_file_id", side["media_file_id"], "film")), side
+    return numbered(pick(films, "media_file_id", a.film_id, "film")), None
 
 
 def cmd_resolve(a):
@@ -571,8 +578,8 @@ def cmd_report(a):
     got, missing = [], []
     for sid in (SHREK_SIDECAR, MARIGOLD_SIDECAR):
         try:
-            film = pick(read_jsonl(os.path.join(a.export, "films.jsonl")), "media_file_id",
-                        pick(read_jsonl(os.path.join(a.export, "sidecars.jsonl")), "sidecar_id", sid, "sidecar")["media_file_id"], "film")
+            film = numbered(pick(read_jsonl(os.path.join(a.export, "films.jsonl")), "media_file_id",
+                                 pick(read_jsonl(os.path.join(a.export, "sidecars.jsonl")), "sidecar_id", sid, "sidecar")["media_file_id"], "film"))
             with open(os.path.join(a.out_dir, "film-%s.json" % film["media_file_id"]), encoding="utf-8") as f:
                 got.append(json.load(f))
         except (OSError, KitError):

@@ -490,6 +490,25 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("the scan of film 2 is incomplete: rerun it before confirming", err)
 
+    def test_a_film_id_that_is_not_a_number_is_refused_by_every_command_before_it_names_a_file(self):
+        with open(os.path.join(self.export, "films.jsonl"), "w") as f:
+            f.write('{"media_file_id": "../x"}\n')
+        with open(os.path.join(self.export, "sidecars.jsonl"), "w") as f:
+            f.write('{"sidecar_id": 144, "media_file_id": "../x"}\n{"sidecar_id": 199, "media_file_id": "../x"}\n')
+        opened, real = [], open
+
+        def spy(path, *args, **kwargs):
+            opened.append(os.path.basename(path))
+            return real(path, *args, **kwargs)
+        common = ["--export", self.export, "--sidecar", "199"]
+        with mock.patch("builtins.open", spy):
+            for argv in (["resolve", *common, "--media-root", self.tmp], ["confirm", "--part", "check", *common, "--out-dir", self.out],
+                         ["scan", *common, "--media-root", self.tmp, "--model-dir", "m", "--lid-model", "l", "--out-dir", self.out]):
+                self.assertEqual(run_main(argv), (2, "", "forced-check: the export has a media_file_id that is not a number\n"))
+            rc, out, _ = run_main(["report", "--export", self.export, "--out-dir", self.out])
+        self.assertEqual((rc, out.splitlines()[-1]), (0, "K-check gates: no result yet for sidecar(s) 144, 199"))
+        self.assertEqual(set(opened), {"films.jsonl", "sidecars.jsonl"})
+
     def test_check_reads_the_scan_and_nothing_else(self):
         self.assertEqual(self.confirm("check")[0], 2)
         self.write(os.path.join(self.out, "film-2.json"), FILM)
