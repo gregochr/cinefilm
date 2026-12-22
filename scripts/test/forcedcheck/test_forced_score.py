@@ -38,10 +38,12 @@ def cue(start, end):
 
 
 def film(*segments, lines=None, bars=None, speech=(), unflagged=()):
-    """With no speech every segment's time is its own span. The speech is given unpadded."""
+    """With no speech every segment's time is its own span. The speech is given unpadded. As in real results, the scan holds
+    each confirmed segment, flagged, beside the unflagged ones."""
     candidates = None if lines is None else {"candidates": [{"sidecar_id": 5, "origin": "FILE", "lines": lines}]}
     scan = {"settings": {"vad_pad_ms_default": 0}, "speech": list(speech),
-            "segments": [{"start_ms": s, "end_ms": e, "flags": []} for s, e in unflagged]}
+            "segments": [{"start_ms": x["start_ms"], "end_ms": x["end_ms"], "flags": ["x"]} for x in segments if x["kind"] == "segment"]
+            + [{"start_ms": s, "end_ms": e, "flags": []} for s, e in unflagged]}
     return fs.score_film(1, scan, {"records": list(segments)}, candidates, dict(BARS, **(bars or {})))
 
 
@@ -148,6 +150,11 @@ class SegmentTime(unittest.TestCase):
         scan = {"speech": [(600, 2400)], "segments": []}  # the default pad, 400
         _, times, _ = fs.film_windows(scan, [seg(0, 0, 5000)], BARS)
         self.assertEqual(times["foreign"], [[1000, 2000]])
+
+    def test_no_pad_comes_off_speech_that_ends_with_the_film(self):
+        scan = {"film": {"duration_ms": 5000}, "speech": [(3000, 5000)], "segments": []}
+        _, times, _ = fs.film_windows(scan, [seg(0, 3000, 5000)], BARS)
+        self.assertEqual(times["foreign"], [[3400, 5000]])
 
     def test_a_segment_with_no_speech_under_it_keeps_its_own_span(self):
         r = film(seg(0, 5000, 5300), speech=[(0, 2000)])
