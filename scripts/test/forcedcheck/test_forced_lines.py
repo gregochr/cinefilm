@@ -135,6 +135,21 @@ class Candidates(Tmp):
         self.assertFalse(fl.is_past_end(c(9900, 11000), 10000))  # 100 ms left
         self.assertFalse(fl.is_past_end(c(9950, 10000), 10000))  # short, but inside the film
 
+    def test_an_id_that_is_not_a_plain_number_is_refused_and_no_cue_file_is_opened(self):
+        rows = os.path.join(self.tmp, "sidecars.jsonl")
+        for bad in ("../x", "5", True, 5.0, None):
+            with open(rows, "w") as f:
+                f.write(json.dumps({"sidecar_id": bad, "media_file_id": 2, "origin": "FILE"}) + "\n")
+            opened, real = [], open
+
+            def spy(path, *args, **kwargs):
+                opened.append(path)
+                return real(path, *args, **kwargs)
+            with mock.patch("builtins.open", spy), self.assertRaises(fc.KitError) as caught:
+                fl.load_candidates(self.tmp, 2)
+            self.assertEqual(str(caught.exception), "film 2: the export has a sidecar_id that is not a number")  # not echoed
+            self.assertEqual(opened, [rows])
+
     def test_the_films_rows_only_with_their_metadata_and_the_offset_as_served(self):
         os.makedirs(os.path.join(self.tmp, "cues"))
         rows = [{"sidecar_id": 9, "media_file_id": 2, "offset_ms": -500, "cue_count": 2, "origin": "OPENSUBTITLES", "kind": "FORCED",
@@ -425,6 +440,11 @@ class Cli(Tmp):
                 self.assertEqual(rc, 2)
                 self.assertIn("make a new export with export.sh", err)
         self.assertFalse(os.path.exists(self.work))
+
+    def test_a_film_id_that_is_not_a_number_is_refused(self):
+        self.write(os.path.join(self.export, "films.jsonl"), {"media_file_id": "../x"})
+        self.write(os.path.join(self.export, "sidecars.jsonl"), {"sidecar_id": 199, "media_file_id": "../x", "origin": "FILE"})
+        self.assertEqual(self.lines("check"), (2, "", "forced-check: the export has a media_file_id that is not a number\n"))
 
     def test_a_missing_or_incomplete_scan_stops_every_part(self):
         for part in ("check", "b", "a", "merge"):

@@ -92,6 +92,8 @@ def load_candidates(export, media_file_id):
         raise fc.KitError("film %s has no candidate subtitle in the export" % media_file_id)
     if any(not r.get("origin") for r in rows):
         raise fc.KitError("film %s: the export is from before the lines step: make a new export with export.sh" % media_file_id)
+    if any(type(r.get("sidecar_id")) is not int for r in rows):  # it names the cue file: only a number may
+        raise fc.KitError("film %s: the export has a sidecar_id that is not a number" % media_file_id)
     out = []
     for r in sorted(rows, key=lambda x: x["sidecar_id"]):
         path = os.path.join(export, "cues", "%s.srt" % r["sidecar_id"])
@@ -205,6 +207,8 @@ def result_lines(r):
 def cmd_lines(a):
     row = fc.film_of(a)[0]
     fid = row["media_file_id"]
+    if type(fid) is not int:  # it names the result and work files: only a number may
+        raise fc.KitError("the export has a media_file_id that is not a number")
     film = fc.complete_scan(a.out_dir, fid, "the lines step")
     if a.part == "check":
         load_candidates(a.export, fid)
