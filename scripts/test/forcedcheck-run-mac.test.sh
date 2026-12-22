@@ -118,6 +118,7 @@ cat > "$SRC/venvpython" <<'STUB'
 echo "python $*" >> "$STUB_LOG/python.calls"
 case "$*" in
     *" resolve "*) exec python3 -B "$@" ;;
+    *" --part check "*) [ -n "${STUB_REAL_CHECK:-}" ] && exec python3 -B "$@" ;;
     *" scan "*)
         cp "$STUB_HOME_MAC/run.lock/holder" "$STUB_LOG/holder.seen" 2> /dev/null
         [ "${STUB_SCAN_FAIL:-}" = 1 ] && exit 3
@@ -246,7 +247,7 @@ assert_file_lacks "the gates are not required for one film" "$LOG/python.calls" 
 assert_contains "a film that is not in the export is refused" "$(go scan --film-id 9)" "film 9 is not in the export"
 
 echo "== confirm"
-steps() { grep -o "confirm --part [a-z]*" "$LOG/python.calls" 2>/dev/null | sed 's/confirm --part //' | tr '\n' ' ' | sed 's/ $//'; }
+steps() { grep -o "confirm --part [a-z]*" "$LOG/python.calls" 2>/dev/null | grep -v check | sed 's/confirm --part //' | tr '\n' ' ' | sed 's/ $//'; }
 fresh
 out="$(go confirm --film-id 2)"
 assert_contains "a film with no scan result is refused, naming the scan to run" "$out" "no scan result for film 2 in $W/out: run 'scan --film-id 2' first"
@@ -305,7 +306,7 @@ assert_contains "the film must be the exported file" "$(echo filmx > "$MEDIA/Mar
 assert_eq "no model ran for it" 0 "$(steps | wc -w | tr -d ' ')"
 
 echo "== lines"
-lsteps() { grep -o "lines --part [a-z]*" "$LOG/python.calls" 2>/dev/null | sed 's/lines --part //' | tr '\n' ' ' | sed 's/ $//'; }
+lsteps() { grep -o "lines --part [a-z]*" "$LOG/python.calls" 2>/dev/null | grep -v check | sed 's/lines --part //' | tr '\n' ' ' | sed 's/ $//'; }
 fresh
 assert_contains "a film with no scan result is refused" "$(go lines --film-id 2)" "no scan result for film 2 in $W/out: run 'scan --film-id 2' first"
 assert_file_missing "before any venv" "$LOG/pip.calls"
@@ -314,7 +315,9 @@ echo '{}' > "$W/out/film-2.json"
 out="$(go lines --film-id 2)"
 assert_eq "B, then A, then the merge" "b a merge" "$(lsteps)"
 assert_contains "the merge prints last" "$out" "LINES MERGED"
-assert_eq "both smokes run first, and A's venv is made" "yes" "$([ -f "$W/venv-a/.installed" ] && [ "$(grep -o -m1 "smoke --part\|lines --part" "$LOG/python.calls" | head -1)" = "smoke --part" ] && echo yes)"
+assert_eq "the check, both smokes, then the work" "lines:check smoke:a smoke:b lines:b" \
+    "$(grep -o "[a-z]* --part [a-z]*" "$LOG/python.calls" | head -4 | sed 's/ --part /:/' | tr '\n' ' ' | sed 's/ $//')"
+assert_file_has "lines is checked by its own module" "$LOG/python.calls" "forced_lines.py lines --part check --export $EXPORT --out-dir $W/out --film-id 2"
 assert_file_has "B runs in the faster-whisper venv with the model and media" "$LOG/nice.calls" "-n 19 $W/venv/bin/python -B $W/code/forced_lines.py lines --part b --export $EXPORT --media-root $MEDIA --model-dir $W/models/large-v3 --out-dir $W/out --pause-file $W/out/.pause --film-id 2"
 assert_file_has "A runs in its own venv" "$LOG/nice.calls" "-n 19 $W/venv-a/bin/python -B $W/code/forced_lines.py lines --part a --export $EXPORT --lid-dir $W/models/voxlingua107 --out-dir $W/out --pause-file $W/out/.pause --film-id 2"
 assert_file_has "the merge runs in the faster-whisper venv" "$LOG/nice.calls" "-n 19 $W/venv/bin/python -B $W/code/forced_lines.py lines --part merge --export $EXPORT --out-dir $W/out --film-id 2"
@@ -340,6 +343,45 @@ out="$(go summary)"
 assert_contains "summary prints the scan report" "$out" "REPORT PRINTED"
 assert_contains "and the lines results" "$out" "LINES SUMMARY"
 assert_eq "a failing gate still makes summary exit 1" 1 "$(STUB_REPORT_RC=1 go summary > /dev/null; echo $?)"
+
+echo "== both films are checked before the first starts"
+cp "$EXPORT/sidecars.jsonl" "$TMP/sidecars.saved"
+mkdir -p "$EXPORT/cues"
+cat > "$EXPORT/sidecars.jsonl" <<'EOF'
+{"sidecar_id": 144, "media_file_id": 1, "offset_ms": 0, "origin": "FILE"}
+{"sidecar_id": 199, "media_file_id": 2, "offset_ms": 0, "origin": "FILE"}
+EOF
+# inputs: a home with both films scanned and both candidates' cues readable.
+inputs() {
+    fresh
+    mkdir -p "$W/out"
+    for f in 1 2; do echo '{"incomplete": false}' > "$W/out/film-$f.json"; done
+    for s in 144 199; do printf '1\n00:00:01,000 --> 00:00:02,000\nx\n' > "$EXPORT/cues/$s.srt"; done
+}
+inputs
+STUB_REAL_CHECK=1 go lines > /dev/null
+assert_eq "good inputs: both films run" "b a merge b a merge" "$(lsteps)"
+for fault in scan cues utf8; do
+    inputs
+    case "$fault" in
+        scan) echo '{"incomplete": true}' > "$W/out/film-2.json"; want="the scan of film 2 is incomplete" ;;
+        cues) rm "$EXPORT/cues/199.srt"; want="sidecar 199: cannot read its cues" ;;
+        utf8) printf '\377\n' > "$EXPORT/cues/199.srt"; want="sidecar 199: cannot read its cues (UnicodeDecodeError)" ;;
+    esac
+    out="$(STUB_REAL_CHECK=1 go lines)"
+    assert_contains "a $fault fault in Marigold's inputs is named" "$out" "$want"
+    assert_contains "$fault: and nothing was started" "$out" "stopping: the inputs of that film cannot be used"
+    assert_eq "$fault: Shrek did not start" "" "$(lsteps)"
+    assert_file_lacks "$fault: no model was fetched" "$LOG/curl.calls" "faster-whisper-large-v3"
+    assert_eq "$fault: and no model loaded" "" "$(grep -o "smoke --part" "$LOG/python.calls")"
+done
+inputs
+rm "$W/out/film-2.json"
+out="$(STUB_REAL_CHECK=1 go confirm)"
+assert_contains "confirm: Marigold without a scan is refused" "$out" "no scan result for film 2"
+assert_eq "confirm: before Shrek starts" "" "$(steps)"
+cp "$TMP/sidecars.saved" "$EXPORT/sidecars.jsonl"
+rm -rf "$EXPORT/cues"
 
 echo "== the smoke check of A and B"
 smokes() { grep -o "smoke --part [a-z]*" "$LOG/python.calls" 2>/dev/null | sed 's/smoke --part //' | tr '\n' ' ' | sed 's/ $//'; }
@@ -367,14 +409,15 @@ echo '{}' > "$W/out/film-2.json"
 out="$(STUB_SMOKE_FAIL=a go confirm --film-id 2)"
 assert_contains "confirm dies on a failed smoke before any work" "$out" "A cannot run in $W/venv-a"
 assert_eq "no clip was decoded, no model run on a film" "" "$(steps)"
-assert_eq "no film was resolved either" 0 "$(count "$LOG/python.calls" " resolve ")"
+assert_file_missing "and no film's run log was started" "$W/out/confirm-film-2.log"
 fresh
 mkdir -p "$W/out"
 echo '{}' > "$W/out/film-2.json"
 go confirm --film-id 2 > /dev/null
 assert_eq "a good confirm runs both smokes before the film's work" "a b" "$(smokes)"
 assert_eq "and the work follows" "b a merge" "$(steps)"
-assert_eq "smoke comes before the first confirm step in the log" "smoke" "$(grep -o -m1 "smoke --part\|confirm --part" "$LOG/python.calls" | head -1 | cut -d' ' -f1)"
+assert_eq "the inputs are checked, then both smokes, then the work" "confirm:check smoke:a smoke:b confirm:b" \
+    "$(grep -o "[a-z]* --part [a-z]*" "$LOG/python.calls" | head -4 | sed 's/ --part /:/' | tr '\n' ' ' | sed 's/ $//')"
 go confirm --film-id 2 > /dev/null
 assert_eq "every confirm smokes again (a venv can break after setup)" "a b a b" "$(smokes)"
 fresh

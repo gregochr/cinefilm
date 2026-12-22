@@ -2,14 +2,16 @@
 models' raw outputs on every eligible cue of every stored forced candidate of a film, as served. No verdicts, scores or
 bars: K1b-2 works those out offline from the JSON. Run on workhorse by run-mac.sh, as confirm is.
 
-    forced_lines.py lines --part b|a|merge --export D (--film-id N | --sidecar S) --out-dir O [...]
+    forced_lines.py lines --part check|b|a|merge --export D (--film-id N | --sidecar S) --out-dir O [...]
     forced_lines.py summary --out-dir O                       the printed lines again, from the saved JSON
 
 A candidate is a row of the export's sidecars.jsonl for the film's media file; its cues are cues/<id>.srt moved by the row's
 offset_ms. An eligible cue (K0's rule) gets B's language on the joined clip (the cue's and its neighbours' own clips end to
 end, K0's widening), B's transcript of the cue's own clip in that language, and A on the same joined samples. Passes are
 shared across candidates: one language pass per identical joined spans, one transcript per identical own span and language.
-It reads O/film-<id>.json (a complete scan) for the speech under each cue. `--part b` decodes and runs B, `--part a` (A's
+It reads O/film-<id>.json (a complete scan) for the speech under each cue, the VAD's pad taken off it as the scan does. A cue
+that starts at or past the film's end gets no model (`past_end`); one that runs over it is cut there. `--part check` only
+reads the inputs and refuses a bad one, so that run-mac.sh can check both films before the first starts. `--part b` decodes and runs B, `--part a` (A's
 venv) runs A on the joined clips, `--part merge` writes O/film-<id>.lines.json, prints the cost and candidate lines (no
 title, path or subtitle text) and removes the decoded clips. The heavy imports are lazy, as in forced_check.py.
 """
@@ -25,12 +27,32 @@ if HERE not in sys.path:
 import forced_check as fc  # noqa: E402
 
 lc = fc.lc
-META = ("sidecar_id", "offset_ms", "cue_count", "origin", "kind", "presence", "whole_edition", "owner_chosen")
+META = ("sidecar_id", "offset_ms", "cue_count", "origin", "kind", "presence", "whole_edition", "owner_chosen", "owner_verified")
 
 
-def heard_span(cue):
-    """The cue's clip as heard: its own time, at most the first 30 s."""
-    return fc.clip_span(cue)
+def heard_span(cue, end_ms):
+    """The cue's clip as heard: its own time, cut at the film's end and at 30 s."""
+    return fc.clip_span({"start_ms": cue["start_ms"], "end_ms": min(cue["end_ms"], end_ms)})
+
+
+def is_past_end(cue, end_ms):
+    """A cue that starts at or past the film's end, or runs over it with too little left to hear."""
+    return cue["start_ms"] >= end_ms or (cue["end_ms"] > end_ms and end_ms - cue["start_ms"] < fc.MIN_CLIP_MS)
+
+
+def speech_pad(film):
+    """The VAD pad the scan's speech intervals carry. The scan does not record the applied one, so it is the recorded setting."""
+    return (film.get("settings") or {}).get("vad_pad_ms_default", fc.VAD_PAD_MS)
+
+
+def unpadded_speech(film, end_ms):
+    """The scan's speech with the pad taken off as the scan's own `untranscribed` rule does it: chunk by chunk, nothing off a
+    side that touches its neighbour or the chunk's edge."""
+    chunk = (film.get("settings") or {}).get("chunk_ms", fc.CHUNK_MS)
+    groups = {}
+    for s, e in film["speech"]:
+        groups.setdefault(s // chunk, []).append((s, e))
+    return [x for n, g in sorted(groups.items()) for x in fc.shrink(g, speech_pad(film), n * chunk, min((n + 1) * chunk, end_ms))]
 
 
 def speech_ms(start_ms, end_ms, speech):
@@ -44,35 +66,41 @@ def speech_ms(start_ms, end_ms, speech):
     return total
 
 
-def candidate_lines(cues, speech):
-    """One record per cue, ineligible ones too; an eligible one has the spans of its joined clip (K0's widening)."""
+def candidate_lines(cues, speech, end_ms):
+    """One record per cue, ineligible ones too; an eligible one in the film has its own span and those of its joined clip (K0's
+    widening, over the cues in the film)."""
+    heard = [dict(c, end_ms=min(c["end_ms"], end_ms)) for c in cues if not is_past_end(c, end_ms)]  # sorted by start, so a prefix
     out = []
     for i, c in enumerate(cues):
         words = lc.normalise(c["text"])
         line = {"start_ms": c["start_ms"], "end_ms": c["end_ms"], "text": c["text"], "words": words,
-                "eligible": lc.is_eligible(words, c["start_ms"], c["end_ms"]), "speech_ms": speech_ms(c["start_ms"], c["end_ms"], speech),
-                "joined_ms": None, "b": None, "a": None, "matched": [], "match": None, "error": None, "clip": None}
-        if line["eligible"]:
-            first, last = lc.language_window(cues, i)
-            line["joined_ms"] = [list(heard_span(x)) for x in cues[first:last + 1]]
+                "eligible": lc.is_eligible(words, c["start_ms"], c["end_ms"]), "past_end": is_past_end(c, end_ms),
+                "speech_ms": speech_ms(c["start_ms"], c["end_ms"], speech), "own_ms": None, "joined_ms": None, "b": None, "a": None,
+                "matched": [], "match": None, "error": None, "clip": None}
+        if line["eligible"] and not line["past_end"]:
+            first, last = lc.language_window(heard, i)
+            line["own_ms"] = list(heard_span(c, end_ms))
+            line["joined_ms"] = [list(heard_span(x, end_ms)) for x in heard[first:last + 1]]
         out.append(line)
     return out
 
 
-def load_candidates(export, media_file_id, speech):
-    """The film's candidates with their export metadata and lines."""
+def load_candidates(export, media_file_id):
+    """The film's candidates with their export metadata and served cues. Anything unreadable is a refusal, before any model."""
     rows = [r for r in fc.read_jsonl(os.path.join(export, "sidecars.jsonl")) if r.get("media_file_id") == media_file_id]
     if not rows:
         raise fc.KitError("film %s has no candidate subtitle in the export" % media_file_id)
+    if any(not r.get("origin") for r in rows):
+        raise fc.KitError("film %s: the export is from before the lines step: make a new export with export.sh" % media_file_id)
     out = []
     for r in sorted(rows, key=lambda x: x["sidecar_id"]):
         path = os.path.join(export, "cues", "%s.srt" % r["sidecar_id"])
         try:
             with open(path, encoding="utf-8-sig") as f:
                 cues = lc.parse_srt(f.read(), r.get("offset_ms") or 0)
-        except OSError as e:
-            raise fc.KitError("sidecar %s: cannot read its cues (%s)" % (r["sidecar_id"], e))
-        out.append(dict({k: r.get(k) for k in META}, lines=candidate_lines(cues, speech)))
+        except (OSError, UnicodeError) as e:
+            raise fc.KitError("sidecar %s: cannot read its cues (%s)" % (r["sidecar_id"], type(e).__name__))
+        out.append(dict({k: r.get(k) for k in META}, cues=cues))
     return out
 
 
@@ -83,7 +111,7 @@ def run_lines_b(kit, candidates, clip_dir, meter, log=lambda m: None):
     groups = {}
     for c in candidates:
         for line in c["lines"]:
-            if line["eligible"]:
+            if line["joined_ms"]:
                 groups.setdefault(tuple(tuple(x) for x in line["joined_ms"]), []).append(line)
     passes, saved, texts = 0, 0, {}
     for n, (joined, lines) in enumerate(groups.items()):
@@ -107,7 +135,7 @@ def run_lines_b(kit, candidates, clip_dir, meter, log=lambda m: None):
         lang = fc.language_summary(rows)[0]
         for line in lines:
             line.update(clip=name, b=fc.b_record(rows))
-            own = heard_span(line)
+            own = tuple(line["own_ms"])
             key = (own, lang)
             try:
                 if key not in texts:
@@ -144,7 +172,7 @@ def assemble(film, b, a):
     for c in b["candidates"]:
         lines = []
         for x in c["lines"]:
-            line = {k: v for k, v in x.items() if k != "clip"}
+            line = {k: v for k, v in x.items() if k not in ("clip", "own_ms")}
             line["a"] = None if x["clip"] is None else a["results"].get(str(x["clip"]))
             lines.append(line)
         candidates.append(dict(c, lines=lines))
@@ -152,7 +180,7 @@ def assemble(film, b, a):
     errors = {"a": sum(1 for x in every if x["a"] and "error" in x["a"]), "b": sum(1 for x in every if x["error"])}
     used = sum(1 for c in b["candidates"] for x in c["lines"] if x["clip"] is not None)
     return {"schema": 1, "film": film["film"], "models": {"A": fc.A_MODEL, "B": fc.MODEL}, "versions": {"a": a["versions"], "b": b["versions"]},
-            "candidates": candidates, "costs": {"A": dict(a["cost"], passes_saved=used - a["cost"]["passes"]), "B": b["cost"]}, "errors": errors}
+            "speech_pad_ms": b["speech_pad_ms"], "candidates": candidates, "costs": {"A": dict(a["cost"], passes_saved=used - a["cost"]["passes"]), "B": b["cost"]}, "errors": errors}
 
 
 def result_lines(r):
@@ -168,17 +196,19 @@ def result_lines(r):
         out.append(text + "; peak RSS %d MB" % (c["peak_rss_kb"] // 1024))
     for c in r["candidates"]:
         failed = sum(1 for x in c["lines"] if x["error"] or (x["a"] and "error" in x["a"]))
-        out.append("film %s lines candidate %s: %d cues, %d eligible, %d failed" % (
-            fid, c["sidecar_id"], len(c["lines"]), sum(1 for x in c["lines"] if x["eligible"]), failed))
+        out.append("film %s lines candidate %s: %d cues, %d eligible, %d failed, %d past the end" % (
+            fid, c["sidecar_id"], len(c["lines"]), sum(1 for x in c["lines"] if x["eligible"]), failed,
+            sum(1 for x in c["lines"] if x["past_end"])))
     return out
 
 
 def cmd_lines(a):
     row = fc.film_of(a)[0]
     fid = row["media_file_id"]
-    film = fc.read_json(os.path.join(a.out_dir, "film-%s.json" % fid), "no scan result for film %s (run kcheck or scan first)" % fid)
-    if film.get("incomplete"):
-        raise fc.KitError("the scan of film %s is incomplete: rerun it before the lines step" % fid)
+    film = fc.complete_scan(a.out_dir, fid, "the lines step")
+    if a.part == "check":
+        load_candidates(a.export, fid)
+        return 0
     work = os.path.join(a.out_dir, "lines-%s" % fid)
     clip_dir = os.path.join(work, "clips")
     log = lambda m: print(m, file=sys.stderr, flush=True)  # noqa: E731
@@ -187,13 +217,16 @@ def cmd_lines(a):
     if a.part == "b":
         if not (a.media_root and a.model_dir):
             raise fc.KitError("--part b needs --media-root and --model-dir")
-        candidates = load_candidates(a.export, fid, film["speech"])
+        loaded = load_candidates(a.export, fid)
         kit = fc.ClipKit(fc.resolve_film(row, a.media_root), a.model_dir, cpu_threads=fc.THREADS)
+        end_ms = film["film"].get("duration_ms") or int(kit.c.duration / 1000)
+        speech = unpadded_speech(film, end_ms)
+        candidates = [dict({k: c[k] for k in META}, lines=candidate_lines(c["cues"], speech, end_ms)) for c in loaded]
         passes, saved, transcripts = run_lines_b(kit, candidates, clip_dir, meter, log)
         cost = fc.part_cost("large-v3", [meter.clips, meter.transcribe], passes, fc.rss_kb(), passes_saved=saved,
                             transcripts=transcripts, decode_wall_seconds=meter.decode.wall)
         fc.write_json(os.path.join(work, "b.json"),
-                      {"candidates": candidates, "cost": cost, "versions": fc.versions(["faster-whisper", "ctranslate2", "av", "numpy"])})
+                      {"candidates": candidates, "speech_pad_ms": speech_pad(film), "cost": cost, "versions": fc.versions(["faster-whisper", "ctranslate2", "av", "numpy"])})
         print("film %s lines B done: %d passes, %.0f s wall" % (fid, passes, cost["wall_seconds"]))
         return 0  # a failed clip is recorded on its line; the merge counts it and exits non-zero
     b = fc.read_json(os.path.join(work, "b.json"), "no B part for film %s (run --part b first)" % fid)
@@ -228,7 +261,7 @@ def parser():
     ap = argparse.ArgumentParser(description="The forced-check kit's lines step (K1b-1).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("lines")
-    p.add_argument("--part", choices=("b", "a", "merge"), required=True)
+    p.add_argument("--part", choices=("check", "b", "a", "merge"), required=True)
     p.add_argument("--export", required=True)
     p.add_argument("--film-id", type=int)
     p.add_argument("--sidecar", type=int)

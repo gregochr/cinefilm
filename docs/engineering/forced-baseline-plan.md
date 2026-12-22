@@ -197,7 +197,8 @@ seconds.
 Measured on workhorse (bench, below), reported per film, and reported against the three-hour guide (G-cost below), at 2 threads, large-v3:
 
 - **Lines:** about 190 cue clips a film with candidates (61.8 eligible cues × 3.07 candidates) × 20 s = about 1.1 h
-  of wall time (2.1 CPU h).
+  of wall time (2.1 CPU h). A line widened over its neighbours takes two encoder passes (joined clip, own clip), so it can
+  cost up to about twice that before sharing between candidates; K1b-1 measures it.
 - **Scan:** one 30 s pass per 30 s of speech, plus decoding a full window's words (dearer than a short clip's). It was
   estimated at 20 to 25 s a window; **measured (2026-12-21) at 42 to 44 s a window**, 112 and 153 windows, so 1.4 and 1.8 h
   of wall time on Shrek and Marigold.
@@ -210,16 +211,18 @@ Measured on workhorse (bench, below), reported per film, and reported against th
   real, so every flagged clip gets both models. At p(en) 0.9 A would skip 19 of 380 flagged clips (5%), and B's
   language-only pass takes about 41 CPU s a clip, the same as a full pass on the bench (40): the encoder is the cost.
 - **A shared machine:** workhorse is also the owner's build machine by day, so the backfill runs slower then than these
-  figures. With two workers it was estimated at about nine weeks on a quiet machine, past the six weeks the owner is
-  told about (told 2026-12-21).
+  figures.
 - **Total:** about 1.6 to 2.1 h of wall time for a film with candidates, and under 1.5 h for one without, before
-  confirm. The upper end can pass two hours; the spike (Proof step 2) measures the scan and confirm on Shrek and
-  Marigold, and G-cost reports it to the owner. Wall times are one worker's; the spike also measures a pass with both workers busy.
+  confirm: the estimate from before the scan was measured. Measured: scan and clip passes took 2.4 and 3.1 h on Shrek
+  and Marigold, before the lines.
+  The upper end can pass two hours; the spike (Proof step 2) measures the scan and confirm on Shrek and Marigold, and
+  G-cost reports it to the owner. Wall times are one worker's; the spike also measures a pass with both workers busy.
 - **The budget (owner, 2026-12-20):** about **three hours of wall time per film on workhorse** (niced) is a guide, not a hard
   limit; getting the subtitles right comes first. (It was "an hour or two", then two hours.)
 - **Backfill:** the scan for all 1,080 films and the lines for the 197 with candidates. Two processes of 2 threads
-  side by side (workhorse has 4 cores), round the clock, paused for playback: an estimated two to four weeks. The
-  owner accepted weeks; the spike gives the figure, and past six weeks it is reported to the owner.
+  side by side (workhorse has 4 cores), round the clock, paused for playback: about nine weeks on a quiet machine by the K-check
+  costs, before the lines step is measured. The owner accepted weeks; the spike gives the figure, and past six weeks it is
+  reported to the owner.
 - Never a smaller Whisper than large-v3 without the owner's word.
 
 ## Proof (before any build)

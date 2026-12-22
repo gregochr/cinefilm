@@ -145,6 +145,7 @@ prepare() {
     stage_files forced_check.py forced_lines.py bench.py bench-mac-requirements.lock bench-mac-a-requirements.lock line_check.py speech_map.py
     install_python
     install_venv
+    [[ "$CMD" = confirm || "$CMD" = lines ]] && check_step # before the downloads and before any model loads
     fetch_large_v3
     fetch_text_lid
     if [[ "${1:-}" = confirm ]]; then
@@ -182,17 +183,32 @@ kcheck() {
 }
 
 # The merge's exit code is the film's: 1 when a clip failed in A or B (the result is kept). One film's failure does not stop the other.
-# two_parts STEP SCRIPT: the film asked for, else Shrek and Marigold.
+# check_films STEP SCRIPT ID_FLAG ID...: every film's media, then its inputs (--part check: the scan, and for lines the
+# candidates), so that a fault in the second film's stops the run before the first film's hours of work.
+check_films() {
+    local step="$1" script="$2" flag="$3" id
+    shift 3
+    for id in "$@"; do resolve_film "$flag" "$id"; done
+    for id in "$@"; do
+        py_in venv "$script" "$step" --part check --export "$EXPORT" --out-dir "$W/out" "$flag" "$id" < /dev/null \
+            || die "stopping: the inputs of that film cannot be used (see above); nothing was started"
+    done
+}
+
+check_step() {
+    local script=forced_check.py
+    [[ "$CMD" = lines ]] && script=forced_lines.py
+    if [[ -n "$FILM_ID" ]]; then check_films "$CMD" "$script" --film-id "$FILM_ID"; else check_films "$CMD" "$script" --sidecar 144 199; fi
+}
+
+# two_parts STEP SCRIPT: the film asked for, else Shrek and Marigold, all already checked.
 two_parts() {
     local rc=0
     if [[ -n "$FILM_ID" ]]; then
-        resolve_film --film-id "$FILM_ID"
         start_watcher
         parts_film "$1" "$2" "film-$FILM_ID" --film-id "$FILM_ID" || rc=1
         return "$rc"
     fi
-    resolve_film --sidecar 144
-    resolve_film --sidecar 199
     start_watcher
     parts_film "$1" "$2" shrek --sidecar 144 || rc=1
     parts_film "$1" "$2" marigold --sidecar 199 || rc=1

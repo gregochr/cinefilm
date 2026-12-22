@@ -490,6 +490,12 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("the scan of film 2 is incomplete: rerun it before confirming", err)
 
+    def test_check_reads_the_scan_and_nothing_else(self):
+        self.assertEqual(self.confirm("check")[0], 2)
+        self.write(os.path.join(self.out, "film-2.json"), FILM)
+        with mock.patch.object(fc, "ClipKit", lambda *a, **k: self.fail("a model was loaded")):
+            self.assertEqual(self.confirm("check"), (0, "", ""))
+
     def test_b_and_a_name_what_they_need_and_merge_needs_both_parts(self):
         self.write(os.path.join(self.out, "film-2.json"), FILM)
         self.assertIn("--part b needs --media-root and --model-dir", self.confirm("b")[2])

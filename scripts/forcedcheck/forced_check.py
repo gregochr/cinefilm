@@ -875,12 +875,20 @@ def cmd_smoke(a):
     return 0
 
 
+def complete_scan(out_dir, fid, before):
+    """The film's scan result; a missing or incomplete one is refused."""
+    film = read_json(os.path.join(out_dir, "film-%s.json" % fid), "no scan result for film %s (run kcheck or scan first)" % fid)
+    if film.get("incomplete"):
+        raise KitError("the scan of film %s is incomplete: rerun it before %s" % (fid, before))
+    return film
+
+
 def cmd_confirm(a):
     row = film_of(a)[0]
     fid = row["media_file_id"]
-    film = read_json(os.path.join(a.out_dir, "film-%s.json" % fid), "no scan result for film %s (run kcheck or scan first)" % fid)
-    if film.get("incomplete"):
-        raise KitError("the scan of film %s is incomplete: rerun it before confirming" % fid)
+    film = complete_scan(a.out_dir, fid, "confirming")
+    if a.part == "check":  # run-mac.sh checks every film's scan before the first film's work starts
+        return 0
     work = os.path.join(a.out_dir, "confirm-%s" % fid)
     log = lambda m: print(m, file=sys.stderr, flush=True)  # noqa: E731
     pause = a.pause_file
@@ -936,7 +944,7 @@ def parser():
     p.add_argument("--lid-dir")
     p.add_argument("--model-dir")
     p = sub.add_parser("confirm")
-    p.add_argument("--part", choices=("b", "a", "merge"), required=True)
+    p.add_argument("--part", choices=("check", "b", "a", "merge"), required=True)
     p.add_argument("--export", required=True)
     p.add_argument("--film-id", type=int)
     p.add_argument("--sidecar", type=int)

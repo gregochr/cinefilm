@@ -641,7 +641,9 @@ results (reported, not gated).
 
 ### The lines step (K1b-1): both models on every eligible line of every stored candidate
 
-`lines` needs the film's finished scan (`film-<id>.json`) and an export of its candidates. `export.sh kcheck` names only
+`lines` needs the film's finished scan (`film-<id>.json`) and an export of its candidates. **The first `lines` run needs a
+new export** (from the current `export.sh`): an older one lacks each sidecar's `origin`, and `lines` refuses it. Before
+the first film starts, both films' media, scan result and candidates are checked. `export.sh kcheck` names only
 sidecars 144 and 199, so to include a film's other candidates export its editions too
 (`bash scripts/forcedcheck/export.sh --sidecar 144 --sidecar 199 --edition <id> ...`), copy the directory again, and copy the
 scripts with the `scp` line above. The candidates are every exported sidecar of the film's file, with cues as served.
@@ -655,13 +657,16 @@ tail -f lines.log                                     # Ctrl-C stops the tail, n
 Without `--film-id` it does Shrek and Marigold; `lines --film-id N` one film. Each eligible cue (K0's rule: 3 or more words,
 1.0 s or longer) gets B's language on the joined clip (the cue's and its neighbours' clips, up to 3 s), B's transcript of
 the cue's own clip in that language, the word match, and A on the same joined samples. Candidates often share cues: a
-language pass is made once for the same joined spans, a transcript once for the same own span and language. It writes
+language pass is made once for the same joined spans, a transcript once for the same own span and language. A cue starting
+at or past the film's end (or with under 100 ms left of it) is marked `past_end`, gets no model and is no failure; one
+running over the end is cut there. The speech under a line has the VAD's 400 ms pad taken off, as the scan does. It writes
 `<home>/mac/out/film-<id>.lines.json` (every cue, ineligible ones too, with the speech under it; it holds subtitle text:
 keep it private) and deletes the decoded clips. No verdicts or scores yet: K1b-2 works them out from the JSON. A failed
 clip is recorded on its line, the run goes on, and the step exits 1. `summary` prints the lines again.
 
 **Paste back** `lines.log`'s lines that start with `film`: per film, A's and B's cost (wall and CPU seconds, passes,
-seconds per pass, passes saved, peak RSS) and, per candidate, its sidecar id, cues, eligible cues and failures.
+seconds per pass, passes saved, peak RSS) and, per candidate, its sidecar id, cues, eligible cues, failures and cues past the
+end.
 
 ## Review before every push (Codex runs only on the PR)
 

@@ -56,7 +56,7 @@ assert_eq "one film line per film" 2 "$(wc -l < "$WORK/export/films.jsonl" | tr 
 assert_file_has "the film's path is as the server sees it" "$WORK/export/films.jsonl" '"server_path": "/media/Shrek.mkv"'
 assert_file_has "size, duration and streams are asked for" "$LOG/docker.calls" "'size_bytes', m.size_bytes, 'duration_ms', m.duration_ms"
 assert_file_has "the audio streams are asked for" "$LOG/docker.calls" "FROM audio_stream a WHERE a.media_file_id = m.id"
-assert_file_has "each sidecar's origin, kind, presence, whole_edition and whether the owner chose it are asked for" "$LOG/docker.calls" "'origin', s.origin, 'kind', s.kind, 'presence', s.presence, 'whole_edition', s.whole_edition, 'owner_chosen', s.owner_chosen_at IS NOT NULL) FROM subtitle_sidecar s"
+assert_file_has "each sidecar's origin, kind, presence, whole_edition and whether the owner chose or verified it are asked for" "$LOG/docker.calls" "'origin', s.origin, 'kind', s.kind, 'presence', s.presence, 'whole_edition', s.whole_edition, 'owner_chosen', s.owner_chosen_at IS NOT NULL, 'owner_verified', s.owner_verified_at IS NOT NULL) FROM subtitle_sidecar s"
 assert_file_has "the sidecar offsets are exported" "$WORK/export/sidecars.jsonl" '"offset_ms": 250'
 assert_file_has "Shrek's cues, as served" "$WORK/export/cues/144.srt" "Cues of 144"
 assert_file_has "Marigold's cues, as served" "$WORK/export/cues/199.srt" "Cues of 199"

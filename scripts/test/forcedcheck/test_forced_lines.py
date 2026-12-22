@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -27,7 +28,7 @@ def srt(*cues):
 
 def line(start, end, joined=None, text="red blue green " + PRIVATE):
     return {"start_ms": start, "end_ms": end, "text": text, "words": fl.lc.normalise(text), "eligible": joined is not None, "speech_ms": 0,
-            "joined_ms": joined, "b": None, "a": None, "matched": [], "match": None, "error": None, "clip": None}
+            "past_end": False, "own_ms": [start, end] if joined else None, "joined_ms": joined, "b": None, "a": None, "matched": [], "match": None, "error": None, "clip": None}
 
 
 class Audio:
@@ -42,8 +43,10 @@ class Audio:
 class Kit:
     """audio is its span as text; join adds them with '+'; the language follows the first span's start."""
 
-    def __init__(self, langs=None, fail_audio=None, fail_text=None, said="red blue"):
+    def __init__(self, langs=None, fail_audio=None, fail_text=None, said="red blue", fail_encode=None, fail_languages=None, container_ms=60000):
         self.heard, self.encoded, self.transcribed = [], [], []
+        self.fail_encode, self.fail_languages = fail_encode, fail_languages
+        self.c = types.SimpleNamespace(duration=container_ms * 1000)  # av's container: microseconds
         self.langs, self.fail_audio, self.fail_text, self.said = langs or {}, fail_audio, fail_text, said
 
     def audio(self, start, end):
@@ -56,10 +59,14 @@ class Kit:
         return Audio("+".join(p.tag for p in parts))
 
     def encode(self, audio):
+        if audio.tag == self.fail_encode:
+            raise RuntimeError("encode failed")
         self.encoded.append(audio.tag)
         return audio.tag
 
     def languages(self, enc):
+        if enc == self.fail_languages:
+            raise RuntimeError("detect failed")
         lang = self.langs.get(enc, "fr")
         return [("<|%s|>" % lang, 0.7), ("<|en|>", 0.2)]
 
@@ -86,44 +93,77 @@ class Speech(unittest.TestCase):
         self.assertEqual(fl.speech_ms(3000, 5000, speech), 0)  # touching is not under
         self.assertEqual(fl.speech_ms(4000, 6000, speech), 1000)
 
+    def test_a_silent_cue_200_ms_after_dialogue_is_silent_once_the_pad_is_off(self):
+        film = {"speech": [[600, 2400]]}  # dialogue at 1000-2000, padded by the default 400
+        self.assertEqual(fl.speech_ms(2200, 3200, film["speech"]), 200)
+        self.assertEqual(fl.unpadded_speech(film, 60000), [(1000, 2000)])
+        self.assertEqual(fl.speech_ms(2200, 3200, fl.unpadded_speech(film, 60000)), 0)
+
+    def test_the_recorded_pad_is_used_and_nothing_comes_off_a_side_at_a_neighbour_or_an_edge(self):
+        film = {"settings": {"vad_pad_ms_default": 100, "chunk_ms": 10000},
+                "speech": [[0, 1000], [2000, 3000], [3000, 4000], [9000, 10000], [10000, 11000], [19000, 19500]]}
+        self.assertEqual(fl.speech_pad(film), 100)
+        self.assertEqual(fl.unpadded_speech(film, 19500),
+                         [(0, 900), (2100, 3000), (3000, 3900), (9100, 10000), (10000, 10900), (19100, 19500)])
+
 
 class Candidates(Tmp):
     CUES = [{"start_ms": 1000, "end_ms": 2000, "text": "one two three"}, {"start_ms": 2500, "end_ms": 3500, "text": "Oh."},
             {"start_ms": 10000, "end_ms": 11000, "text": "four five six"}]
 
     def test_every_cue_is_kept_and_only_eligible_ones_get_k0s_joined_spans(self):
-        out = fl.candidate_lines(self.CUES, [[1500, 3000]])
+        out = fl.candidate_lines(self.CUES, [[1500, 3000]], 60000)
         self.assertEqual([x["eligible"] for x in out], [True, False, True])
         self.assertEqual([x["joined_ms"] for x in out], [[[1000, 2000], [2500, 3500]], None, [[10000, 11000]]])
         self.assertEqual([x["speech_ms"] for x in out], [500, 500, 0])
         self.assertEqual(out[1]["words"], ["oh"])
 
     def test_a_cue_over_30_seconds_is_heard_for_its_first_30(self):
-        out = fl.candidate_lines([{"start_ms": 1000, "end_ms": 45000, "text": "one two three"}], [])
+        out = fl.candidate_lines([{"start_ms": 1000, "end_ms": 45000, "text": "one two three"}], [], 60000)
         self.assertEqual(out[0]["joined_ms"], [[1000, 31000]])
+
+    def test_cues_past_the_end_get_no_span_and_a_straddling_one_is_cut_there(self):
+        def c(start, end):
+            return {"start_ms": start, "end_ms": end, "text": "one two three"}
+        cues = [c(1000, 1010), c(7000, 8100), c(8900, 10500), c(9901, 11000), c(10000, 11000), c(12000, 13000)]
+        out = fl.candidate_lines(cues, [], 10000)
+        self.assertEqual([x["past_end"] for x in out], [False, False, False, True, True, True])  # 99 ms left, then none
+        self.assertEqual([x["own_ms"] for x in out], [None, [7000, 8100], [8900, 10000], None, None, None])
+        self.assertEqual(out[2]["joined_ms"], [[7000, 8100], [8900, 10000]])  # the neighbours past the end are left out
+        self.assertEqual(out[1]["joined_ms"], [[7000, 8100], [8900, 10000]])  # 1.1 s + the cut 1.1 s: under 3 s only when cut
+        self.assertEqual([(x["end_ms"], x["eligible"]) for x in out[2:4]], [(10500, True), (11000, True)])
+        self.assertFalse(fl.is_past_end(c(9900, 11000), 10000))  # 100 ms left
+        self.assertFalse(fl.is_past_end(c(9950, 10000), 10000))  # short, but inside the film
 
     def test_the_films_rows_only_with_their_metadata_and_the_offset_as_served(self):
         os.makedirs(os.path.join(self.tmp, "cues"))
         rows = [{"sidecar_id": 9, "media_file_id": 2, "offset_ms": -500, "cue_count": 2, "origin": "OPENSUBTITLES", "kind": "FORCED",
-                 "presence": "PRESENT", "whole_edition": False, "owner_chosen": True},
-                {"sidecar_id": 5, "media_file_id": 2, "offset_ms": 250},
+                 "presence": "PRESENT", "whole_edition": False, "owner_chosen": True, "owner_verified": False},
+                {"sidecar_id": 5, "media_file_id": 2, "offset_ms": 250, "origin": "FILE"},
                 {"sidecar_id": 7, "media_file_id": 3, "offset_ms": 0}]
         with open(os.path.join(self.tmp, "sidecars.jsonl"), "w") as f:
             f.write("".join(json.dumps(r) + "\n" for r in rows))
         for sid in (5, 9):
             with open(os.path.join(self.tmp, "cues", "%d.srt" % sid), "w", encoding="utf-8-sig") as f:
                 f.write(srt((200, 400, "gone"), (1000, 3000, "one two three")))
-        got = fl.load_candidates(self.tmp, 2, [])
+        got = fl.load_candidates(self.tmp, 2)
         self.assertEqual([c["sidecar_id"] for c in got], [5, 9])
-        self.assertEqual([(x["start_ms"], x["end_ms"]) for x in got[0]["lines"]], [(450, 650), (1250, 3250)])
-        self.assertEqual([(x["start_ms"], x["end_ms"]) for x in got[1]["lines"]], [(500, 2500)])  # the first is over before 0
-        self.assertEqual({k: got[1][k] for k in fl.META}, {k: rows[0][k] for k in fl.META})
-        self.assertIsNone(got[0]["owner_chosen"])  # an export from before the field
+        self.assertEqual([(x["start_ms"], x["end_ms"]) for x in got[0]["cues"]], [(450, 650), (1250, 3250)])
+        self.assertEqual([(x["start_ms"], x["end_ms"]) for x in got[1]["cues"]], [(500, 2500)])  # the first is over before 0
+        self.assertEqual({k: v for k, v in got[1].items() if k != "cues"},
+                         {"sidecar_id": 9, "offset_ms": -500, "cue_count": 2, "origin": "OPENSUBTITLES", "kind": "FORCED",
+                          "presence": "PRESENT", "whole_edition": False, "owner_chosen": True, "owner_verified": False})
         with self.assertRaisesRegex(fc.KitError, "film 4 has no candidate"):
-            fl.load_candidates(self.tmp, 4, [])
+            fl.load_candidates(self.tmp, 4)
+        with self.assertRaisesRegex(fc.KitError, "film 3: the export is from before the lines step: make a new export with export.sh"):
+            fl.load_candidates(self.tmp, 3)
+        with open(os.path.join(self.tmp, "cues", "9.srt"), "wb") as f:
+            f.write(b"1\n00:00:01,000 --> 00:00:02,000\n\xff\n")
+        with self.assertRaisesRegex(fc.KitError, r"sidecar 9: cannot read its cues \(UnicodeDecodeError\)"):
+            fl.load_candidates(self.tmp, 2)
         os.remove(os.path.join(self.tmp, "cues", "9.srt"))
-        with self.assertRaisesRegex(fc.KitError, "sidecar 9: cannot read its cues"):
-            fl.load_candidates(self.tmp, 2, [])
+        with self.assertRaisesRegex(fc.KitError, r"sidecar 9: cannot read its cues \(FileNotFoundError\)"):
+            fl.load_candidates(self.tmp, 2)
 
 
 class LinesB(Tmp):
@@ -190,6 +230,13 @@ class LinesB(Tmp):
         self.assertEqual([x["clip"] for x in bad], [None, None])
         self.assertEqual((good["error"], good["b"]["lang"], good["clip"]), (None, "fr", 1))
 
+    def test_a_failed_encode_or_detection_keeps_the_written_clip_for_a(self):
+        for kit, error in ((Kit(fail_encode="1000-2000"), "encode failed"), (Kit(fail_languages="1000-2000"), "detect failed")):
+            x, y = line(1000, 2000, [[1000, 2000]]), line(5000, 6000, [[5000, 6000]])
+            self.b(kit, [{"lines": [x, y]}])
+            self.assertEqual((x["error"], x["b"], x["clip"]), (error, None, 0))
+            self.assertEqual((y["error"], y["clip"]), (None, 1))
+
     def test_a_failed_transcript_keeps_the_language_and_the_clip(self):
         x, y = line(1000, 2000, [[1000, 2000]]), line(5000, 6000, [[5000, 6000]])
         self.b(Kit(fail_text="1000-2000"), [{"lines": [x, y]}])
@@ -231,7 +278,33 @@ class LinesA(Tmp):
         self.assertEqual(out, {k: {"lang": "fr", "p": 0.9, "p_en": 0.1, "pass": "language"} for k in ("0", "1")})
 
 
-SCAN = {"film": {"media_file_id": 2}, "incomplete": False, "segments": [], "speech": [[1500, 3000], [2900, 3100]]}
+class Assemble(unittest.TestCase):
+    def test_each_line_gets_its_own_clips_a_result_across_candidates(self):
+        def done(clip):
+            return dict(line(1000, 2000, [[1000, 2000]]), clip=clip)
+        b = {"candidates": [{"sidecar_id": 1, "lines": [done(0), done(1)]}, {"sidecar_id": 2, "lines": [done(2), done(1), done(None)]}],
+             "cost": {}, "versions": {}, "speech_pad_ms": 400}
+        a = {"results": {str(n): {"lang": "x%d" % n} for n in range(3)}, "cost": {"passes": 3}, "versions": {}}
+        r = fl.assemble({"film": {}}, b, a)
+        self.assertEqual([[x["a"] and x["a"]["lang"] for x in c["lines"]] for c in r["candidates"]], [["x0", "x1"], ["x2", "x1", None]])
+        self.assertEqual((r["costs"]["A"]["passes_saved"], r["speech_pad_ms"]), (1, 400))  # four lines heard, three passes
+        self.assertNotIn("own_ms", r["candidates"][0]["lines"][0])
+
+
+class Tick:
+    def __init__(self, seconds):
+        self.seconds, self.wall, self.cpu = seconds, 0.0, 0.0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.wall += self.seconds
+        self.cpu += 2 * self.seconds
+        return False
+
+
+SCAN = {"film": {"media_file_id": 2, "duration_ms": 60000}, "incomplete": False, "segments": [], "speech": [[1500, 3000], [2900, 3100]]}
 
 
 def run_main(argv):
@@ -250,7 +323,7 @@ class Cli(Tmp):
         with open(os.path.join(self.media, PRIVATE + ".mkv"), "w") as f:
             f.write("film")
         self.write(os.path.join(self.export, "films.jsonl"), {"media_file_id": 2, "server_path": "/media/%s.mkv" % PRIVATE, "size_bytes": 4})
-        self.write(os.path.join(self.export, "sidecars.jsonl"), {"sidecar_id": 199, "media_file_id": 2, "offset_ms": 1000})
+        self.write(os.path.join(self.export, "sidecars.jsonl"), {"sidecar_id": 199, "media_file_id": 2, "offset_ms": 1000, "origin": "FILE"})
         with open(os.path.join(self.export, "cues", "199.srt"), "w") as f:
             f.write(srt((0, 1000, "red blue " + PRIVATE), (4000, 5000, "no")))
         self.work = os.path.join(self.out, "lines-2")
@@ -263,9 +336,9 @@ class Cli(Tmp):
     def lines(self, part, *extra, film=("--sidecar", "199")):
         return run_main(["lines", "--part", part, "--export", self.export, "--out-dir", self.out, *film, *extra])
 
-    def parts(self, kit, classifier=None):
+    def parts(self, kit, classifier=None, scan=SCAN):
         """--part b then --part a with stubs; returns their (rc, out)."""
-        self.write(os.path.join(self.out, "film-2.json"), SCAN)
+        self.write(os.path.join(self.out, "film-2.json"), scan)
         with mock.patch.object(fc, "ClipKit", lambda media, model, cpu_threads: kit):
             b = self.lines("b", "--media-root", self.media, "--model-dir", "m")
 
@@ -288,10 +361,12 @@ class Cli(Tmp):
         self.assertNotIn(PRIVATE, ob + eb + oa + ea + out + err)
         with open(os.path.join(self.out, "film-2.lines.json")) as f:
             r = json.load(f)
-        self.assertEqual((r["schema"], r["film"], r["models"]["A"], r["models"]["B"]), (1, {"media_file_id": 2}, fc.A_MODEL, fc.MODEL))
+        self.assertEqual((r["schema"], r["film"], r["models"]["A"], r["models"]["B"]), (1, SCAN["film"], fc.A_MODEL, fc.MODEL))
         self.assertEqual(set(r["versions"]), {"a", "b"})
         first, second = r["candidates"][0]["lines"]
-        self.assertEqual((first["start_ms"], first["end_ms"], first["speech_ms"], first["joined_ms"]), (1000, 2000, 500, [[1000, 2000]]))
+        # speech [1500, 3100] padded: 1900-2700 once the 400 ms are off each side
+        self.assertEqual((first["start_ms"], first["end_ms"], first["speech_ms"], first["joined_ms"]), (1000, 2000, 100, [[1000, 2000]]))
+        self.assertEqual(r["speech_pad_ms"], 400)
         self.assertEqual((first["a"]["p_en"], first["b"]["lang"], first["match"]), (0.1, "fr", True))
         self.assertEqual((second["eligible"], second["a"], second["b"], second["start_ms"]), (False, None, None, 5000))
         self.assertNotIn("clip", first)
@@ -299,7 +374,7 @@ class Cli(Tmp):
         self.assertGreater(r["costs"]["B"]["peak_rss_kb"], 0)
         self.assertRegex(out.splitlines()[0], r"^film 2 lines A \(VoxLingua107 ECAPA, PyTorch\): \d+ s wall \(\d+ s cpu\), 1 passes, [\d.]+ s per pass, 0 passes saved; peak RSS \d+ MB$")
         self.assertRegex(out.splitlines()[1], r"^film 2 lines B \(large-v3\): .*1 passes, [\d.]+ s per pass, 0 passes saved; 1 transcripts; decode \d+ s; peak RSS \d+ MB$")
-        self.assertEqual(out.splitlines()[2:], ["film 2 lines candidate 199: 2 cues, 1 eligible, 0 failed"])
+        self.assertEqual(out.splitlines()[2:], ["film 2 lines candidate 199: 2 cues, 1 eligible, 0 failed, 0 past the end"])
         summary = run_main(["summary", "--out-dir", self.out])
         self.assertEqual((summary[0], summary[1]), (0, out))
         os.remove(os.path.join(self.out, "film-2.json"))  # its stand-in has no scan costs for report to print
@@ -312,13 +387,47 @@ class Cli(Tmp):
             self.parts(kit, classifier)
             rc, out, _ = self.lines("merge")
             self.assertEqual(rc, 1)
-            self.assertIn("candidate 199: 2 cues, 1 eligible, 1 failed", out)
+            self.assertIn("candidate 199: 2 cues, 1 eligible, 1 failed, 0 past the end", out)
             self.assertNotIn(PRIVATE, out)
             with open(os.path.join(self.out, "film-2.lines.json")) as f:
                 self.assertEqual(json.load(f)["errors"], errors)
 
+    def test_bs_cost_is_its_language_passes_and_its_transcripts(self):
+        m = meter()
+        m.clips, m.transcribe = Tick(2.0), Tick(10.0)
+        with mock.patch.object(fc, "Meter", lambda pauser: m):
+            self.parts(Kit())
+        with open(os.path.join(self.work, "b.json")) as f:
+            cost = json.load(f)["cost"]
+        self.assertEqual((cost["wall_seconds"], cost["cpu_seconds"], cost["passes"], cost["wall_per_pass"]), (12.0, 24.0, 1, 12.0))
+
+    def test_a_cue_past_the_end_runs_no_model_and_is_no_failure(self):
+        with open(os.path.join(self.export, "cues", "199.srt"), "w") as f:
+            f.write(srt((0, 1000, "red blue green"), (6000, 7000, "red blue green")))
+        for scan, container in ((dict(SCAN, film={"media_file_id": 2, "duration_ms": 5000}), 60000), (dict(SCAN, film={"media_file_id": 2}), 5000)):
+            kit = Kit(container_ms=container)
+            self.parts(kit, scan=scan)
+            rc, out, _ = self.lines("merge")
+            self.assertEqual(rc, 0)
+            self.assertEqual(kit.heard, [(1000, 2000)])
+            self.assertIn("candidate 199: 2 cues, 2 eligible, 0 failed, 1 past the end", out)
+            with open(os.path.join(self.out, "film-2.lines.json")) as f:
+                late = json.load(f)["candidates"][0]["lines"][1]
+            self.assertEqual((late["past_end"], late["error"], late["b"], late["a"]), (True, None, None, None))
+
+    def test_check_reads_every_input_and_loads_no_model(self):
+        self.write(os.path.join(self.out, "film-2.json"), SCAN)
+        with mock.patch.object(fc, "ClipKit", lambda *a, **k: self.fail("a model was loaded")):
+            self.assertEqual(self.lines("check"), (0, "", ""))
+            self.write(os.path.join(self.export, "sidecars.jsonl"), {"sidecar_id": 199, "media_file_id": 2})
+            for part in ("check", "b"):
+                rc, _, err = self.lines(part, "--media-root", self.media, "--model-dir", "m")
+                self.assertEqual(rc, 2)
+                self.assertIn("make a new export with export.sh", err)
+        self.assertFalse(os.path.exists(self.work))
+
     def test_a_missing_or_incomplete_scan_stops_every_part(self):
-        for part in ("b", "a", "merge"):
+        for part in ("check", "b", "a", "merge"):
             rc, out, err = self.lines(part, "--media-root", self.media, "--model-dir", "m", "--lid-dir", "x")
             self.assertEqual((rc, out), (2, ""))
             self.assertIn("no scan result for film 2 (run kcheck or scan first)", err)
