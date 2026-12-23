@@ -824,9 +824,10 @@ again
 q > /dev/null
 assert_eq "the next queue redoes the step and goes on" "confirm-b confirm-a confirm-merge $LINES_RUN" "$(film_calls 2)"
 
-touch "$W/out/film-2.json"
+touch "$W/out/film-2.json" "$W/out/film-2.score.json"
 STUB_FAIL=lines-b:2 q > /dev/null
 assert_file_missing "a failed step leaves no old result behind" "$W/out/film-2.lines.json"
+assert_file_missing "nor an old score" "$W/out/film-2.score.json"
 
 echo "== queue: stop"
 # stop_queue: a queue hung in film 3's scan, a second run tried beside it, then TERM to the PID in its lock.

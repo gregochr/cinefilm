@@ -104,9 +104,8 @@ text_py() { py_in venv forced_text.py "$@" < /dev/null; }
 
 step_current() { text_py current --step "$1" --export "$EXPORT" --out-dir "$W/out" --film-id "$2"; }
 
-# queue_parts AT STEP SCRIPT ID [ARG...]: confirm or lines on one film, unless its result is current (state 0, or 4: some
-# clips failed, which sets the caller's "some"). A step that failed and still wrote a current result is noted and the film
-# goes on.
+# queue_parts AT STEP SCRIPT ID [ARG...]: confirm or lines on one film, unless its result is current (0, or 4: some clips
+# failed, setting the caller's "some"). A step that failed yet wrote a current result is noted and the film goes on.
 queue_parts() {
     local at="$1" step="$2" script="$3" id="$4" rc=0 state=0
     shift 4
@@ -115,7 +114,7 @@ queue_parts() {
         echo "$at: $step already done, skipped" >&2
     else
         echo "$at: $step" >&2
-        rm -f "$W/out/film-$id.$step.json" # a step that fails must leave nothing old for score to read
+        rm -f "$W/out/film-$id.$step.json" "$W/out/film-$id.score.json" # a failed step must leave no old result or score
         parts_film "$step" "$script" "film-$id" --film-id "$id" "$@" || rc=1
         state=0
         step_current "$step" "$id" || state=$?
