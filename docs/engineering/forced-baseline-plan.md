@@ -114,7 +114,7 @@ is English when both models say so. Everything else is **doubtful**: never count
 reported. Two independently trained models (VoxLingua107's YouTube speech, Whisper's web audio) are unlikely to fail
 the same way on the same clip; the design set measures how often they do. **If A fails its design measure** (it does not
 separate the right files' foreign lines from the wrong files' English lines: the share of right-file foreign-label lines
-A scores foreign at the chosen bar under 90%, or of wrong-file English lines over 10%), A is dropped, the "both agree"
+A scores foreign at the chosen bar under 90%, or its English side fails: Proof, step 3), A is dropped, the "both agree"
 rule becomes B alone with a stricter bar, and the owner is told before the held-out run: the second opinion is then
 only the transcript match and T.
 
@@ -141,6 +141,12 @@ only the transcript match and T.
    clip. Each line: **foreign**, **English** (B English and the transcript matches, or the ♪ rule), **misplaced**
    (B English at p ≥ 0.9 and the transcript does **not** match: a translation sitting on English speech, from a wrong
    film or out of time), **doubtful**, or **silent** (no VAD speech under it).
+   **Text match first (K1c, 2026-12-23).** Before any model hears a line, the file's words are looked for in the scan's own
+   transcript, at any time: when enough lines are found, all moved by about the same amount, the file subtitles English
+   speech or song (translations of foreign speech are not in the transcript), and it is refused without the lines step,
+   even when it is out of time. Only unflagged segments count, since Whisper can render foreign speech as English. The
+   starting bars: at least 10 lines at one shift (within 3 s), and at least half of the lines that fall on transcribed
+   speech at that shift. The design set tests them; no right file may be refused.
 6. **Score each candidate.** English, misplaced, foreign, doubtful and silent shares (of eligible lines), and **coverage**:
    the share of foreign-run seconds that lie under a cue, plus the list of uncovered foreign runs of 2 s or more.
 7. **Rank and decide.**
@@ -242,6 +248,9 @@ deletion-only PR):
 - **K1b, two PRs:** **K1b-1** (steps 3 and 5: the `lines` step, both models' raw outputs on every eligible line of every
   stored candidate, as served) and **K1b-2** (steps 4 and 6, offline from the saved JSON, no model: runs, the offset
   cross-check, line verdicts, scores and doubtful seconds, with the bars as parameters).
+- **K1c, one PR:** the text match (step 5), and a `queue` command that takes every film of an export through scan, confirm,
+  text match and lines, skips what is already done, goes on past a film that fails, and can be stopped and started again.
+  Its scan leaves out the clip pass, which confirm repeats (about an hour a film).
 
 Step 7 (bars), the flag bars and run merging are applied by the planner offline from the JSON: tuning never reruns the
 models, because the scan transcribes every window and confirm runs on every segment any flag would catch at its
@@ -326,6 +335,19 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      Agreement keeps false foreign runs rare on an English film (1 of 156), where A alone would give 101. But 136 of
      Shrek's 156 are **doubtful**, so its doubtful seconds may pass D's default (60 s) and turn Not needed into
      Couldn't confirm. K1b-2 reports each film's doubtful seconds; D and the window rule are settled on the design set.
+   - 2026-12-23, the lines step and the scores (reported, no gate):
+     - **Marigold 199:** 13 eligible lines: 10 foreign, 1 silent, 2 doubtful; coverage 28% of 73 s of agreed foreign speech, 8
+       uncovered runs, the longest 6.3 s; the shift agrees. C's default (0.8) would reject this right file.
+     - **Shrek 144:** 235 eligible lines: 188 silent, 41 doubtful, 6 misplaced; 1.1 s of agreed foreign speech. The file is
+       **out of time**: the scan's transcript holds the words of 35 of its lines, 27 of them 19 to 30 s before the cue
+       (about 23.5 s), from minute 2 to 71. The offset cross-check cannot see this, having almost no foreign speech to
+       lay the cues on. Hence the text match (The checker, step 5).
+     - **Doubtful time:** 270 s and 338 s against D's 60 s. 221 and 257 s of it is `untranscribed`: the VAD heard speech and
+       Whisper no words. Letting B alone call a window English at 0.8 leaves 155 and 162 s and touches one foreign line,
+       so the rule for wordless sound is what the design set must settle.
+     - **Line transcripts:** 18 of 37 agree with the scan's text at the same time; clips cut mid-word explain some of it. Not settled.
+     - **Cost:** Shrek B 14,829 s wall (10,961 CPU s), 241 passes, on a machine busy with something else; Marigold 386 s, 14
+       passes. Widening rarely needs a second pass: 45 to 48 CPU s a line.
 2. **Spike** (cost only; A runs on PyTorch, settled in K1a-2): the scan's and confirm's cost on two whole films
    (Shrek and Marigold, already K-check films; the spike prints cost only, no score): wall and CPU time, passes, peak
    RSS, disk, and wall time per pass with both workers busy. The model is settled (large-v3).
@@ -337,6 +359,9 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      Apocalypse 216, Angels & Demons 42, Rush 140, The Good Lie 177. Expected Good.
    - Ten English-only films with no candidate (TMDB spoken languages English only), seed 1: expected Not needed.
    - All other stored candidates of these films are scored too, so ranking is designed on real competitors.
+   - A's English side is measured on the films without foreign speech (the wrong files' films and the ten English-only ones):
+     the seconds that both models call foreign. The text match keeps most wrong files from the lines step, so their lines
+     are no longer the measure. The foreign side is unchanged.
    - A's measure (above, "If A fails its design measure") and the scan's flag recall (the share of right files'
      eligible cue seconds that some flagged segment overlaps; it must be at least 95%) are reported here, before
      any bar is frozen. If recall is under 95%, the flag bars are widened (the kit runs confirm at the widest setting,
