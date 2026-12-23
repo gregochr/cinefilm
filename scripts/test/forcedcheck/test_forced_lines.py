@@ -397,6 +397,58 @@ class Cli(Tmp):
             self.assertEqual(fc.main(["report", "--export", self.export, "--out-dir", self.out]), 0)  # not taken for a scan
         self.assertNotIn("lines", report.getvalue())
 
+    def english_scan(self):
+        """Candidate 7: ten lines the scan heard 5 s before their cues, so the text match refuses it."""
+        said = [["castle%s" % c, "dragon%s" % c, "sword%s" % c] for c in "abcdefghij"]
+        self.write(os.path.join(self.export, "sidecars.jsonl"), {"sidecar_id": 199, "media_file_id": 2, "offset_ms": 1000, "origin": "FILE"})
+        with open(os.path.join(self.export, "sidecars.jsonl"), "a") as f:
+            f.write("\n" + json.dumps({"sidecar_id": 7, "media_file_id": 2, "offset_ms": 0, "origin": "FILE"}))
+        with open(os.path.join(self.export, "cues", "7.srt"), "w") as f:
+            f.write(srt(*[(10000 + i * 4000, 12000 + i * 4000, " ".join(w)) for i, w in enumerate(said)]))
+        rows = [[w, 5000 + i * 4000 + n * 300, 5200 + i * 4000 + n * 300, 0.9] for i, words in enumerate(said) for n, w in enumerate(words)]
+        return dict(SCAN, segments=[{"flags": [], "words": rows}])
+
+    def test_skip_text_english_leaves_the_refused_candidate_unheard_and_names_it(self):
+        scan = self.english_scan()
+        kit = Kit()
+        self.write(os.path.join(self.out, "film-2.json"), scan)
+        self.assertEqual(self.lines("check", "--skip-text-english"), (0, "", ""))
+        with mock.patch.object(fc, "ClipKit", lambda media, model, cpu_threads: kit):
+            self.assertEqual(self.lines("b", "--media-root", self.media, "--model-dir", "m", "--skip-text-english")[0], 0)
+
+        def load(path):
+            with open(path) as f:
+                return f.read()
+        with mock.patch.object(fc, "Classifier", lambda d: Classifier()), mock.patch.object(fc, "load_clip", load):
+            self.assertEqual(self.lines("a", "--lid-dir", "x", "--skip-text-english")[0], 0)
+        self.assertEqual(self.lines("merge", "--skip-text-english")[0], 0)
+        self.assertEqual(kit.heard, [(1000, 2000)])
+        with open(os.path.join(self.out, "film-2.lines.json")) as f:
+            r = json.load(f)
+        self.assertEqual(([c["sidecar_id"] for c in r["candidates"]], r["skipped_english"]), ([199], [7]))
+
+    def test_without_the_flag_every_candidate_is_heard_and_no_skip_is_recorded(self):
+        kit = Kit()
+        self.parts(kit, scan=self.english_scan())
+        self.assertEqual(self.lines("merge")[0], 0)
+        with open(os.path.join(self.out, "film-2.lines.json")) as f:
+            r = json.load(f)
+        self.assertEqual([c["sidecar_id"] for c in r["candidates"]], [7, 199])
+        self.assertNotIn("skipped_english", r)
+        self.assertIn((10000, 12000), kit.heard)
+
+    def test_with_every_candidate_refused_the_lines_step_refuses_before_any_model(self):
+        scan = self.english_scan()
+        with open(os.path.join(self.export, "sidecars.jsonl"), "w") as f:
+            json.dump({"sidecar_id": 7, "media_file_id": 2, "offset_ms": 0, "origin": "FILE"}, f)
+        self.write(os.path.join(self.out, "film-2.json"), scan)
+        with mock.patch.object(fc, "ClipKit", lambda *a, **k: self.fail("a model was loaded")):
+            for part in ("check", "b"):
+                rc, out, err = self.lines(part, "--media-root", self.media, "--model-dir", "m", "--skip-text-english", film=("--film-id", "2"))
+                self.assertEqual((rc, out), (2, ""))
+                self.assertIn("the text match refuses every candidate", err)
+        self.assertFalse(os.path.exists(self.work))
+
     def test_a_failure_in_either_model_is_counted_and_the_merge_exits_1_keeping_the_result(self):
         for kit, classifier, errors in ((Kit(fail_audio=1000), None, {"a": 0, "b": 1}), (Kit(), Classifier(fail="1000-2000"), {"a": 1, "b": 0})):
             self.parts(kit, classifier)

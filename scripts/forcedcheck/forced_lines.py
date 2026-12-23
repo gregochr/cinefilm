@@ -2,7 +2,7 @@
 models' raw outputs on every eligible cue of every stored forced candidate of a film, as served. No verdicts, scores or
 bars: K1b-2 works those out offline from the JSON. Run on workhorse by run-mac.sh, as confirm is.
 
-    forced_lines.py lines --part check|b|a|merge --export D (--film-id N | --sidecar S) --out-dir O [...]
+    forced_lines.py lines --part check|b|a|merge --export D (--film-id N | --sidecar S) --out-dir O [--skip-text-english] [...]
     forced_lines.py summary --out-dir O                       the printed lines again, from the saved JSON
 
 A candidate is a row of the export's sidecars.jsonl for the film's media file; its cues are cues/<id>.srt moved by the row's
@@ -13,7 +13,8 @@ It reads O/film-<id>.json (a complete scan) for the speech under each cue, the V
 that starts at or past the film's end gets no model (`past_end`); one that runs over it is cut there. `--part check` only
 reads the inputs and refuses a bad one, so that run-mac.sh can check both films before the first starts. `--part b` decodes and runs B, `--part a` (A's
 venv) runs A on the joined clips, `--part merge` writes O/film-<id>.lines.json, prints the cost and candidate lines (no
-title, path or subtitle text) and removes the decoded clips. The heavy imports are lazy, as in forced_check.py.
+title, path or subtitle text) and removes the decoded clips. --skip-text-english leaves out the candidates that the text
+match (forced_text.py) calls the film's English, and the result names them. The heavy imports are lazy, as in forced_check.py.
 """
 import argparse
 import os
@@ -106,6 +107,19 @@ def load_candidates(export, media_file_id):
     return out
 
 
+def chosen_candidates(a, film, media_file_id):
+    """(the candidates to hear, the sidecar ids left out as the film's English: None without --skip-text-english)."""
+    loaded = load_candidates(a.export, media_file_id)
+    if not a.skip_text_english:
+        return loaded, None
+    import forced_text  # it imports this module
+    refused = [r["sidecar_id"] for r in forced_text.match(film, loaded) if r["english"]]
+    kept = [c for c in loaded if c["sidecar_id"] not in refused]
+    if not kept:
+        raise fc.KitError("film %s: the text match refuses every candidate as the film's English: nothing to hear" % media_file_id)
+    return kept, refused
+
+
 def run_lines_b(kit, candidates, clip_dir, meter, log=lambda m: None):
     """B on every eligible line, filling in the lines. Returns (encoder passes, passes saved by sharing, transcripts). A failed
     clip is recorded on its lines and the run goes on; the joined clip is kept in clip_dir for A."""
@@ -181,7 +195,8 @@ def assemble(film, b, a):
     every = [x for c in candidates for x in c["lines"]]
     errors = {"a": sum(1 for x in every if x["a"] and "error" in x["a"]), "b": sum(1 for x in every if x["error"])}
     used = sum(1 for c in b["candidates"] for x in c["lines"] if x["clip"] is not None)
-    return {"schema": 1, "film": film["film"], "models": {"A": fc.A_MODEL, "B": fc.MODEL}, "versions": {"a": a["versions"], "b": b["versions"]},
+    skipped = {"skipped_english": b["skipped_english"]} if "skipped_english" in b else {}
+    return {**skipped, "schema": 1, "film": film["film"], "models": {"A": fc.A_MODEL, "B": fc.MODEL}, "versions": {"a": a["versions"], "b": b["versions"]},
             "speech_pad_ms": b["speech_pad_ms"], "candidates": candidates, "costs": {"A": dict(a["cost"], passes_saved=used - a["cost"]["passes"]), "B": b["cost"]}, "errors": errors}
 
 
@@ -209,7 +224,7 @@ def cmd_lines(a):
     fid = row["media_file_id"]
     film = fc.complete_scan(a.out_dir, fid, "the lines step")
     if a.part == "check":
-        load_candidates(a.export, fid)
+        chosen_candidates(a, film, fid)
         return 0
     work = os.path.join(a.out_dir, "lines-%s" % fid)
     clip_dir = os.path.join(work, "clips")
@@ -219,7 +234,7 @@ def cmd_lines(a):
     if a.part == "b":
         if not (a.media_root and a.model_dir):
             raise fc.KitError("--part b needs --media-root and --model-dir")
-        loaded = load_candidates(a.export, fid)
+        loaded, refused = chosen_candidates(a, film, fid)
         kit = fc.ClipKit(fc.resolve_film(row, a.media_root), a.model_dir, cpu_threads=fc.THREADS)
         end_ms = film["film"].get("duration_ms") or int(kit.c.duration / 1000)
         speech = unpadded_speech(film, end_ms)
@@ -227,8 +242,9 @@ def cmd_lines(a):
         passes, saved, transcripts = run_lines_b(kit, candidates, clip_dir, meter, log)
         cost = fc.part_cost("large-v3", [meter.clips, meter.transcribe], passes, fc.rss_kb(), passes_saved=saved,
                             transcripts=transcripts, decode_wall_seconds=meter.decode.wall)
+        skipped = {} if refused is None else {"skipped_english": refused}
         fc.write_json(os.path.join(work, "b.json"),
-                      {"candidates": candidates, "speech_pad_ms": speech_pad(film), "cost": cost, "versions": fc.versions(["faster-whisper", "ctranslate2", "av", "numpy"])})
+                      {**skipped, "candidates": candidates, "speech_pad_ms": speech_pad(film), "cost": cost, "versions": fc.versions(["faster-whisper", "ctranslate2", "av", "numpy"])})
         print("film %s lines B done: %d passes, %.0f s wall" % (fid, passes, cost["wall_seconds"]))
         return 0  # a failed clip is recorded on its line; the merge counts it and exits non-zero
     b = fc.read_json(os.path.join(work, "b.json"), "no B part for film %s (run --part b first)" % fid)
@@ -272,6 +288,7 @@ def parser():
     p.add_argument("--model-dir")
     p.add_argument("--lid-dir")
     p.add_argument("--pause-file")
+    p.add_argument("--skip-text-english", action="store_true")
     p = sub.add_parser("summary")
     p.add_argument("--out-dir", required=True)
     return ap

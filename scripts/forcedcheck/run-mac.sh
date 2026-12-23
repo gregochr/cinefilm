@@ -11,6 +11,9 @@
 #                                                     scanned (Shrek and Marigold without --film-id); never rescans
 #   run-mac.sh lines [--film-id N] [--home D] [--export D] [--media-root D]    A and B on every eligible line of every stored
 #                                                     candidate of films already scanned (the same two without --film-id)
+#   run-mac.sh queue [--home D] [--export D] [--media-root D]    every film of the export, in file order: scan (no clip
+#                                                     pass), confirm, text match, lines on the candidates it does not refuse;
+#                                                     skips what is current, goes on past a failed film
 #   run-mac.sh summary [--home D] [--export D]        the cost lines and the gates again, from the saved JSON
 #   run-mac.sh score [--film-id N] [--home D]         runs, line verdicts and candidate scores from the saved JSON, no model
 #                                                     (every confirmed film without --film-id)
@@ -20,9 +23,9 @@
 # the server's /media/ is on this Mac (default "/Volumes/Media Library/Movies"): a film is used only if it exists there
 # with the exported size, never another file. Results: <home>/mac/out/film-<media file id>.json (film paths and subtitle
 # text: keep it private; film-<id>.confirm.json is the confirm step's, film-<id>.lines.json the lines step's,
-# film-<id>.score.json score's); logs beside them. A (SpeechBrain on PyTorch) has a
+# film-<id>.score.json score's, film-<id>.text.json the text match's); logs beside them. A (SpeechBrain on PyTorch) has a
 # venv of its own, <home>/mac/venv-a, from bench-mac-a-requirements.lock: numpy differs from the faster-whisper venv's. Everything runs at nice 19 and waits between
-# batches while an ffmpeg runs. setup, kcheck, scan, confirm and lines take <home>/mac/run.lock, so a second run on the same home
+# batches while an ffmpeg runs. setup, kcheck, scan, confirm, lines and queue take <home>/mac/run.lock, so a second run on the same home
 # refuses; summary and score take no lock and, while a run holds it, use the code that run staged.
 
 set -uo pipefail
@@ -44,7 +47,7 @@ LOCK_NAME=bench-mac-requirements.lock
 # shellcheck source=/dev/null
 . "$HERE/mac-lib.sh" || { echo "run-mac.sh: mac-lib.sh must sit beside it ($HERE)" >&2; exit 1; }
 
-usage() { die "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | summary | score [--film-id N]  [--home <dir>] [--export <dir>] [--media-root <dir>]"; }
+usage() { die "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | queue | summary | score [--film-id N]  [--home <dir>] [--export <dir>] [--media-root <dir>]"; }
 
 trap stop INT TERM
 
@@ -57,14 +60,13 @@ py_in() {
 
 fc_py() { py_in venv forced_check.py "$@"; }
 
-# resolve_args ID_ARGS...: the film's path mapped and its size checked (or the reason it is refused), before any model.
-resolve_film() {
-    fc_py resolve --export "$EXPORT" --media-root "$MEDIA_ROOT" "$@" < /dev/null > /dev/null \
-        || die "stopping: that film cannot be used (see above)"
-}
+# try_resolve ID_ARGS...: the film's path mapped and its size checked (or the reason it is refused), before any model.
+try_resolve() { fc_py resolve --export "$EXPORT" --media-root "$MEDIA_ROOT" "$@" < /dev/null > /dev/null; }
 
-# scan_film LABEL ID_ARGS...: one film's scan and clip pass; its log is out/scan-LABEL.log.
-scan_film() {
+resolve_film() { try_resolve "$@" || die "stopping: that film cannot be used (see above)"; }
+
+# try_scan LABEL ID_ARGS...: one film's scan (and clip pass, unless --no-clips); its log is out/scan-LABEL.log.
+try_scan() {
     local label="$1" rc
     shift
     wait_idle
@@ -73,8 +75,10 @@ scan_film() {
         --lid-model "$W/models/lid176/lid.176.ftz" --out-dir "$W/out" --pause-file "$W/out/.pause" "$@" \
         < /dev/null 2>&1 | tee "$W/out/scan-$label.log" >&2
     rc=${PIPESTATUS[0]}
-    [[ "$rc" -eq 0 ]] || die "$label: FAILED with exit $rc; see $W/out/scan-$label.log"
+    [[ "$rc" -eq 0 ]] || { echo "$MAC_NAME: $label: FAILED with exit $rc; see $W/out/scan-$label.log" >&2; return 1; }
 }
+
+scan_film() { try_scan "$@" || exit 1; }
 
 # A's python: its own venv, so numpy 1 and torch 2.2.2 never meet the faster-whisper venv's numpy 2.
 fc_py_a() { py_in venv-a forced_check.py "$@"; }
@@ -95,6 +99,73 @@ parts_film() {
         --pause-file "$W/out/.pause" "$@" < /dev/null 2>&1 | tee -a "$log" >&2
     [[ "${PIPESTATUS[0]}" -eq 0 ]] || { echo "$MAC_NAME: $label: A FAILED; see $log" >&2; return 1; }
     py_in venv "$script" "$step" --part merge --export "$EXPORT" --out-dir "$W/out" "$@" < /dev/null
+}
+
+text_py() { py_in venv forced_text.py "$@" < /dev/null; }
+
+step_current() { text_py current --step "$1" --export "$EXPORT" --out-dir "$W/out" --film-id "$2"; }
+
+# queue_parts AT STEP SCRIPT ID [ARG...]: confirm or lines on one film, unless its result is current. A step that failed and
+# still wrote a current result (failed clips) is noted and the film goes on.
+queue_parts() {
+    local at="$1" step="$2" script="$3" id="$4" rc=0
+    shift 4
+    if step_current "$step" "$id"; then
+        echo "$at: $step already done, skipped" >&2
+        return 0
+    fi
+    echo "$at: $step" >&2
+    parts_film "$step" "$script" "film-$id" --film-id "$id" "$@" || rc=1
+    step_current "$step" "$id" || return 1
+    [[ "$rc" -eq 0 ]] || echo "$at: $step reported a failure but wrote its result (failed clips, see its log); going on" >&2
+}
+
+# queue_film AT ID: one film's four steps; returns 1 at the first that fails.
+queue_film() {
+    local at="$1" id="$2" rc=0
+    try_resolve --film-id "$id" || return 1
+    if step_current scan "$id"; then
+        echo "$at: scan already done, skipped" >&2
+    else
+        echo "$at: scan" >&2
+        try_scan "film-$id" --film-id "$id" --no-clips || return 1
+        step_current scan "$id" || return 1
+    fi
+    queue_parts "$at" confirm forced_check.py "$id" || return 1
+    echo "$at: text" >&2
+    text_py text --export "$EXPORT" --out-dir "$W/out" --film-id "$id" || rc=$?
+    case "$rc" in
+        0) queue_parts "$at" lines forced_lines.py "$id" --skip-text-english ;;
+        3) echo "$at: no candidate left to hear, no lines step" >&2 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Every film of the export. Each runs as a job of its own process group (set -m), and the script waits for it, so that a
+# signal to this PID is handled at once and ends the film's processes too.
+queue() {
+    local list id n=0 done_n=0 failed_n=0 failed="" ids=()
+    list="$(text_py films --export "$EXPORT")" || die "queue: the export cannot be used (see above); nothing was started"
+    while read -r id; do ids+=("$id"); done <<< "$list"
+    start_watcher
+    for id in "${ids[@]}"; do
+        n=$((n + 1))
+        (check_disk) || die "queue: stopped before film $n of ${#ids[@]} ($id): not enough free disk (above); $done_n done, $failed_n failed. Free some and run queue again"
+        set -m
+        (set +m; queue_film "queue: film $n of ${#ids[@]} ($id)" "$id") &
+        STEP_GROUP=$!
+        set +m
+        if wait "$STEP_GROUP"; then
+            done_n=$((done_n + 1))
+        else
+            failed_n=$((failed_n + 1))
+            failed="$failed${failed:+, }$id"
+            echo "queue: film $n of ${#ids[@]} ($id): FAILED (see above); going on" >&2
+        fi
+        STEP_GROUP=""
+    done
+    echo "queue: ${#ids[@]} films: $done_n done, $failed_n failed${failed:+ ($failed)}"
+    [[ "$failed_n" -eq 0 ]]
 }
 
 report() { fc_py report --export "$EXPORT" --out-dir "$W/out" "$@" < /dev/null; }
@@ -144,7 +215,7 @@ prepare() {
     setup_dirs out
     trap cleanup EXIT # before the lock, so that a failure while taking it releases it
     take_run_lock
-    stage_files forced_check.py forced_lines.py forced_score.py bench.py bench-mac-requirements.lock bench-mac-a-requirements.lock line_check.py speech_map.py
+    stage_files forced_check.py forced_lines.py forced_score.py forced_text.py bench.py bench-mac-requirements.lock bench-mac-a-requirements.lock line_check.py speech_map.py
     install_python
     install_venv
     [[ "$CMD" = confirm || "$CMD" = lines ]] && check_step # before the downloads and before any model loads
@@ -220,7 +291,7 @@ two_parts() {
 parse_args() {
     CMD="${1:-}"
     case "$CMD" in
-        setup | kcheck | scan | confirm | lines | summary | score) shift ;;
+        setup | kcheck | scan | confirm | lines | queue | summary | score) shift ;;
         *) usage ;;
     esac
     while [[ $# -gt 0 ]]; do
@@ -245,12 +316,15 @@ main() {
             setup_dirs out
             [[ -x "$W/venv/bin/python" ]] || die "no results yet in $W"
             # A run that is going has staged its own code, and its next step must find that code unchanged.
-            run_is_going || stage_files forced_check.py forced_lines.py forced_score.py bench.py line_check.py speech_map.py
+            run_is_going || stage_files forced_check.py forced_lines.py forced_score.py forced_text.py bench.py line_check.py speech_map.py
             local rc=0
             report || rc=$?
             # A run that is going may have staged code from before the lines step.
             if [[ -f "$W/code/forced_lines.py" ]]; then
                 py_in venv forced_lines.py summary --out-dir "$W/out" < /dev/null || rc=1
+            fi
+            if [[ -f "$W/code/forced_text.py" ]]; then
+                text_py summary --out-dir "$W/out" || rc=1
             fi
             return "$rc"
             ;;
@@ -258,7 +332,7 @@ main() {
             setup_dirs out
             [[ -x "$W/venv/bin/python" ]] || die "no results yet in $W"
             # As summary: no lock, and never new code under a run that is going.
-            run_is_going || stage_files forced_check.py forced_lines.py forced_score.py bench.py line_check.py speech_map.py
+            run_is_going || stage_files forced_check.py forced_lines.py forced_score.py forced_text.py bench.py line_check.py speech_map.py
             [[ -f "$W/code/forced_score.py" ]] \
                 || die "the run that holds this home staged code with no scoring step: run score again when it has finished"
             local args=(score --out-dir "$W/out")
@@ -277,6 +351,13 @@ main() {
             exit $?
             ;;
         kcheck) need_export; prepare; kcheck ;;
+        queue)
+            need_export
+            setup_dirs out
+            prepare confirm # both venvs, both models and the smoke check, once for every film
+            queue
+            exit $?
+            ;;
         scan)
             need_export
             prepare

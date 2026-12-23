@@ -491,6 +491,24 @@ class RunFilm(unittest.TestCase):
         self.assertRegex(line, r"^film 5: scan \d+ s wall .* 3 windows, .* s per window; clips \d+ s wall, 2 passes, .* s per pass; .*2 of 6 segments flagged$")
 
 
+    def test_without_the_clip_pass_no_flagged_segment_is_heard_and_the_result_and_cost_line_say_so(self):
+        e = FakeEngine()
+        r = self.go(e, clip_flagged=False)
+        self.assertEqual((e.clips, r["clips"], r["clip_pass_skipped"], r["incomplete"], r["costs"]["clip_passes"], r["costs"]["clip_wall_per_pass"]),
+                         ([], [], True, False, 0, None))
+        self.assertEqual(sum(1 for s in r["segments"] if s["flags"]), 2)  # still flagged, for confirm
+        self.assertEqual([x["ref"] for x in fc.select_clips(r)], [2, 3])
+        line = fc.cost_line(r)
+        self.assertRegex(line, r"^film 5: scan .* per window; clip pass not run \(confirm does it\); decode \d+ s; peak RSS \d+ MB; 2 of 6 segments flagged$")
+        self.assertNotIn("per pass", line)
+        self.assertNotIn("clip_pass_skipped", self.go(FakeEngine()))
+
+    def test_without_the_clip_pass_the_kcheck_clips_are_still_heard(self):
+        e = FakeEngine()
+        self.go(e, clip_flagged=False, stretches=[{"start_ms": 5, "end_ms": 9}])
+        self.assertEqual(e.clips, [(5, 9)])
+
+
 class Recorder(unittest.TestCase):
     class Inner:
         is_multilingual = True
@@ -743,6 +761,23 @@ class Cli(unittest.TestCase):
         with open(os.path.join(self.out, "film-1.json")) as f:
             saved = json.load(f)
         self.assertEqual((saved["incomplete"], saved["scan_errors"][0]["error"]), (True, "decode failed"))
+
+    def test_scan_with_no_clips_exits_0_without_a_clip_pass_and_without_it_hears_the_flagged(self):
+        for extra, heard, skipped in ((("--no-clips",), 0, True), ((), 2, None)):
+            engine = FakeEngine()
+            with mock.patch.object(fc, "flag_reasons", lambda s: ["x"]):
+                rc, out, _ = self.scan(engine, "--film-id", "1", *extra)
+            self.assertEqual((rc, len(engine.clips), "clip pass not run" in out), (0, heard, bool(skipped)))
+            with open(os.path.join(self.out, "film-1.json")) as f:
+                self.assertEqual(json.load(f).get("clip_pass_skipped"), skipped)
+
+    def test_report_does_not_read_a_text_result_as_a_scan(self):
+        os.makedirs(self.out, exist_ok=True)
+        with open(os.path.join(self.out, "film-1.text.json"), "w") as f:
+            json.dump({"film": {"media_file_id": 1}, "candidates": []}, f)
+        rc, out, _ = self.report()
+        self.assertEqual(rc, 0)
+        self.assertIn("no results yet", out)
 
     def test_report_fails_the_gates_of_an_incomplete_film(self):
         self.result(1, {"stretches": [{"p_en": 0.99}] * 10}, [], incomplete=True, scan_errors=[{"error": "x"}])

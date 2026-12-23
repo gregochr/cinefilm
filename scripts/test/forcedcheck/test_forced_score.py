@@ -291,7 +291,7 @@ class Offset(unittest.TestCase):
         self.assertEqual(self.check([(90000, 91000)]), {"best_shift_ms": None, "coverage": 0.0, "coverage_at_zero": 0.0, "agrees": None})
         offset = self.check([(90000, 91000)])
         r = {"film": {"media_file_id": 1}, "bars": BARS, "window_counts": dict.fromkeys(fs.WINDOW_VERDICTS, 0), "foreign_ms": 0,
-             "doubtful_ms": 0, "long_foreign_runs": 0, "doubtful_runs": [], "past_clip_segments": 0,
+             "doubtful_ms": 0, "long_foreign_runs": 0, "doubtful_runs": [], "past_clip_segments": 0, "text_refused": [], "text_candidates": None,
              "candidates": [{"sidecar_id": 5, "origin": "FILE", "counts": dict.fromkeys(fs.LINE_VERDICTS, 0), "eligible": 0,
                              "past_end": 0, "coverage": 0.0, "uncovered": [], "offset": offset}]}
         self.assertTrue(fs.result_lines(r)[-1].endswith("best shift none: no shift covers foreign speech"))
@@ -452,6 +452,64 @@ class Cli(unittest.TestCase):
         rc, out, err = self.run_it("--film-id", "3", "--film-id", "2")
         self.assertEqual((rc, err), (1, ["film 3 score: the confirm result is missing or unreadable"]))
         self.assertTrue(out[0].startswith("film 2 score windows:"))
+
+    def text_result(self, fid, *candidates, at=None):
+        """candidates: (sidecar_id, english, shift_ms). The scan is dated 1000, the text result at `at`."""
+        name = "film-%d.text.json" % fid
+        self.put(name, {"candidates": [{"sidecar_id": s, "origin": "FILE", "english": e, "shift_ms": m} for s, e, m in candidates]})
+        os.utime(os.path.join(self.out, "film-%d.json" % fid), (1000, 1000))
+        os.utime(os.path.join(self.out, name), (at or 2000, at or 2000))
+
+    REFUSED = "film 7 score candidate %d (FILE): refused: its words are the film's English, moved by %s s"
+
+    def test_a_refused_candidate_the_lines_step_skipped_is_shown_with_its_shift(self):
+        self.one_film()  # lines result of candidate 5
+        self.text_result(7, (3, True, -23500), (5, False, None))
+        rc, out, _ = self.run_it("--film-id", "7")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[2], self.REFUSED % (3, "-23.5"))
+        self.assertTrue(out[3].startswith("film 7 score candidate 5 (OPENSUBTITLES): 2 eligible lines:"))
+        self.assertTrue(out[3].endswith("agrees"))
+        self.assertEqual(len(out), 4)
+        self.assertEqual(self.saved(7)["text_refused"], [{"sidecar_id": 3, "origin": "FILE", "shift_ms": -23500}])
+
+    def test_a_refused_candidate_that_has_lines_keeps_its_figures_and_says_refused(self):
+        self.one_film()
+        self.text_result(7, (5, True, 1500))
+        out = self.run_it("--film-id", "7")[1]
+        self.assertEqual(len(out), 3)
+        self.assertTrue(out[2].endswith("agrees; refused: its words are the film's English, moved by +1.5 s"))
+
+    def test_with_every_candidate_refused_nothing_asks_for_the_lines_step(self):
+        self.results(7, [])
+        self.text_result(7, (3, True, 0), (4, True, 2000))
+        rc, out, _ = self.run_it("--film-id", "7")
+        self.assertEqual((rc, out[2:]), (0, [self.REFUSED % (3, "+0.0"), self.REFUSED % (4, "+2.0")]))
+
+    def test_with_a_candidate_not_refused_and_no_lines_the_lines_step_is_still_asked_for(self):
+        self.results(7, [])
+        self.text_result(7, (3, True, 0), (4, False, None))
+        self.assertEqual(self.run_it("--film-id", "7")[1][2:], [self.REFUSED % (3, "+0.0"),
+                         "film 7 score: no lines result, so no candidate is scored (run 'lines --film-id 7' first)"])
+
+    def test_a_film_with_no_candidate_says_so(self):
+        self.results(7, [])
+        self.text_result(7)
+        self.assertEqual(self.run_it("--film-id", "7")[1][2:], ["film 7 score: no candidate subtitle to score"])
+
+    def test_a_text_result_older_than_the_scan_is_ignored_and_an_unreadable_one_fails(self):
+        self.results(7, [])
+        self.text_result(7, (3, True, 0), at=999)
+        rc, out, _ = self.run_it("--film-id", "7")
+        self.assertEqual((rc, out[2:]), (0, ["film 7 score: no lines result, so no candidate is scored (run 'lines --film-id 7' first)"]))
+        self.put("film-7.text.json", "{")
+        rc, out, err = self.run_it("--film-id", "7")
+        self.assertEqual((rc, out, err), (1, [], ["film 7 score: the text match result is unreadable"]))
+
+    def test_a_text_result_names_no_film_to_score(self):
+        self.results(2, [])
+        self.put("film-9.text.json", {"candidates": []})
+        self.assertEqual(fs.film_ids(self.out), [2])
 
     def test_nothing_to_score_is_said_and_the_report_does_not_read_a_score_as_a_scan(self):
         self.assertEqual(self.run_it()[:2], (0, ["forced-check: no confirm result to score yet"]))

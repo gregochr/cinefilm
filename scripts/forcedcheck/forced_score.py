@@ -1,11 +1,11 @@
 """The forced-check kit's offline scoring, K1b-2 (docs/engineering/forced-baseline-plan.md, "The checker" steps 4 and 6 and
 step 2's runs). No model, audio or network: it reads one film's saved results, film-<id>.json (the scan),
-film-<id>.confirm.json and, when there is one, film-<id>.lines.json, so it can be run again with other bars.
+film-<id>.confirm.json and, when there are, film-<id>.lines.json and film-<id>.text.json, so it can be run again with other bars.
 
     forced_score.py score --out-dir O [--film-id N ...] [--bars FILE.json]      writes O/film-<id>.score.json
 
 Without --film-id it takes every film in O that has a confirm result. It gives no verdict on a film: ranking the candidates and
-deciding (step 7) are not here. The score JSON holds every window, run, line and candidate verdict with times (keep it
+deciding (step 7) are not here. A candidate the text match (step 5) refused is shown as refused, scored or not. The score JSON holds every window, run, line and candidate verdict with times (keep it
 private); the printed lines, each starting `film <id> score`, hold no path, title or subtitle text.
 
 A segment's time is its span where the scan found speech (the VAD's pad taken off), or all of its span when that is nothing:
@@ -234,15 +234,19 @@ def score_candidate(candidate, foreign, others, bars):
                 uncovered=uncovered, offset=offset_check(cues, foreign, bars))
 
 
-def score_film(fid, scan, confirm, lines, bars):
-    """The score result of one film; lines is None when there is no lines result, and then candidates is None."""
+def score_film(fid, scan, confirm, lines, bars, text=None):
+    """The score result of one film; lines is None when there is no lines result, and then candidates is None. text is the
+    text match's result or None: the candidates it refused are in text_refused."""
     windows, spans, past = film_windows(scan, confirm["records"], bars)
     foreign, doubtful = spans["foreign"], spans["doubtful"]
     calm = spans["english"] + spans["unflagged"]
     foreign_others, doubtful_others = doubtful + calm, foreign + calm
     runs = {name: [{"start_ms": s, "end_ms": e} for s, e in merge_runs(time, bars["run_gap_ms"], others)]
             for name, time, others in (("foreign", foreign, foreign_others), ("doubtful", doubtful, doubtful_others))}
+    matched = [] if text is None else text["candidates"]
+    refused = [{k: c[k] for k in ("sidecar_id", "origin", "shift_ms")} for c in matched if c["english"]]
     return {"schema": 1, "film": {"media_file_id": fid}, "bars": bars, "windows": windows,
+            "text_refused": refused, "text_candidates": None if text is None else len(matched),
             "window_counts": {v: sum(1 for w in windows if w["verdict"] == v) for v in WINDOW_VERDICTS}, "past_clip_segments": past,
             "foreign_runs": runs["foreign"], "doubtful_runs": runs["doubtful"], "foreign_ms": total(foreign), "doubtful_ms": total(doubtful),
             "long_foreign_runs": sum(1 for r in runs["foreign"] if r["end_ms"] - r["start_ms"] >= bars["long_run_ms"]),
@@ -253,6 +257,10 @@ def share_text(x):
     return "none" if x is None else "%.0f%%" % (100 * x)
 
 
+def refused_text(x):
+    return "refused: its words are the film's English, moved by %+.1f s" % (x["shift_ms"] / 1000)
+
+
 def result_lines(r):
     """What the owner pastes back: no path, title or subtitle text."""
     head, c = "film %d score" % r["film"]["media_file_id"], r["window_counts"]
@@ -260,7 +268,14 @@ def result_lines(r):
                head, c["foreign"], c["english"], c["doubtful"], c["too_short"], r["past_clip_segments"]),
            "%s runs: foreign %.1f s, %d run(s) of %.1f s or more; doubtful %.1f s in %d run(s)" % (
                head, r["foreign_ms"] / 1000, r["long_foreign_runs"], r["bars"]["long_run_ms"] / 1000, r["doubtful_ms"] / 1000, len(r["doubtful_runs"]))]
+    refused = {x["sidecar_id"]: x for x in r["text_refused"]}
+    scored = [x["sidecar_id"] for x in r["candidates"] or []]
+    out += ["%s candidate %s (%s): %s" % (head, x["sidecar_id"], x["origin"], refused_text(x)) for x in r["text_refused"] if x["sidecar_id"] not in scored]
     if r["candidates"] is None:
+        if r["text_candidates"] == 0:
+            return out + ["%s: no candidate subtitle to score" % head]
+        if r["text_candidates"] is not None and r["text_candidates"] == len(refused):
+            return out
         return out + ["%s: no lines result, so no candidate is scored (run 'lines --film-id %d' first)" % (head, r["film"]["media_file_id"])]
     for x in r["candidates"]:
         n, o = x["counts"], x["offset"]
@@ -268,9 +283,10 @@ def result_lines(r):
             shift = "%+d ms (coverage %s), %s" % (o["best_shift_ms"], share_text(o["coverage"]), "agrees" if o["agrees"] else "does not agree")
         else:
             shift = "none" if o["coverage"] is None else "none: no shift covers foreign speech"
-        out.append("%s candidate %s (%s): %d eligible lines: %s; %d past the end; coverage %s; %d uncovered foreign run(s), longest %.1f s; best shift %s" % (
+        also = "; " + refused_text(refused[x["sidecar_id"]]) if x["sidecar_id"] in refused else ""
+        out.append("%s candidate %s (%s): %d eligible lines: %s; %d past the end; coverage %s; %d uncovered foreign run(s), longest %.1f s; best shift %s%s" % (
             head, x["sidecar_id"], x["origin"], x["eligible"], ", ".join("%d %s" % (n[v], v) for v in LINE_VERDICTS), x["past_end"],
-            share_text(x["coverage"]), len(x["uncovered"]), max([u["end_ms"] - u["start_ms"] for u in x["uncovered"]], default=0) / 1000, shift))
+            share_text(x["coverage"]), len(x["uncovered"]), max([u["end_ms"] - u["start_ms"] for u in x["uncovered"]], default=0) / 1000, shift, also))
     return out
 
 
@@ -278,6 +294,23 @@ def film_ids(out_dir):
     """The films with a confirm result: only names of the form film-<digits>.confirm.json."""
     names = os.listdir(out_dir) if os.path.isdir(out_dir) else []
     return sorted(int(m.group(1)) for m in map(CONFIRM_NAME.fullmatch, names) if m)
+
+
+def confirm_covers(scan, confirm):
+    """Whether the confirm result has exactly the scan's flagged segments."""
+    flagged = [(i, s["start_ms"], s["end_ms"]) for i, s in enumerate(scan["segments"]) if s["flags"]]
+    return flagged == [(r["ref"], r["start_ms"], r["end_ms"]) for r in confirm["records"] if r["kind"] == "segment"]
+
+
+def load_text(out_dir, fid):
+    """The text match's result, or None when there is none or the scan has been redone since."""
+    path = os.path.join(out_dir, "film-%d.text.json" % fid)
+    if not os.path.exists(path) or os.stat(path).st_mtime_ns < os.stat(os.path.join(out_dir, "film-%d.json" % fid)).st_mtime_ns:
+        return None
+    try:
+        return fc.read_json(path, "text")
+    except fc.KitError:
+        raise fc.KitError("the text match result is unreadable")
 
 
 def load_film(out_dir, fid):
@@ -290,8 +323,7 @@ def load_film(out_dir, fid):
         confirm = fc.read_json(os.path.join(out_dir, "film-%d.confirm.json" % fid), "confirm")
     except fc.KitError:
         raise fc.KitError("the confirm result is missing or unreadable")
-    flagged = [(i, s["start_ms"], s["end_ms"]) for i, s in enumerate(scan["segments"]) if s["flags"]]
-    if flagged != [(r["ref"], r["start_ms"], r["end_ms"]) for r in confirm["records"] if r["kind"] == "segment"]:
+    if not confirm_covers(scan, confirm):
         raise fc.KitError("the confirm result does not cover the scan's flagged segments: run confirm again")
     path = os.path.join(out_dir, "film-%d.lines.json" % fid)
     if not os.path.exists(path):
@@ -313,7 +345,8 @@ def cmd_score(a):
         try:
             if os.path.exists(path):  # an older score must not be taken for this run's if the film now fails
                 os.remove(path)
-            result = score_film(fid, *load_film(a.out_dir, fid), bars)
+            loaded = load_film(a.out_dir, fid)
+            result = score_film(fid, *loaded, bars, load_text(a.out_dir, fid))
             fc.write_json(path, result)
             for line in result_lines(result):
                 print(line)
