@@ -291,7 +291,7 @@ class Offset(unittest.TestCase):
         self.assertEqual(self.check([(90000, 91000)]), {"best_shift_ms": None, "coverage": 0.0, "coverage_at_zero": 0.0, "agrees": None})
         offset = self.check([(90000, 91000)])
         r = {"film": {"media_file_id": 1}, "bars": BARS, "window_counts": dict.fromkeys(fs.WINDOW_VERDICTS, 0), "foreign_ms": 0,
-             "doubtful_ms": 0, "long_foreign_runs": 0, "doubtful_runs": [], "past_clip_segments": 0, "text_refused": [], "text_unheard": [], "text_candidates": None,
+             "doubtful_ms": 0, "long_foreign_runs": 0, "doubtful_runs": [], "past_clip_segments": 0, "failed_clips": {}, "text_refused": [], "text_unheard": [], "text_candidates": None,
              "candidates": [{"sidecar_id": 5, "origin": "FILE", "counts": dict.fromkeys(fs.LINE_VERDICTS, 0), "eligible": 0,
                              "past_end": 0, "coverage": 0.0, "uncovered": [], "offset": offset}]}
         self.assertTrue(fs.result_lines(r)[-1].endswith("best shift none: no shift covers foreign speech"))
@@ -369,6 +369,16 @@ class Cli(unittest.TestCase):
         self.assertEqual(spans(r["foreign_runs"]), [(1000, 3000), (10000, 14000)])
         self.assertEqual(spans(r["candidates"][0]["uncovered"]), [(10000, 14000)])
         self.assertNotIn(PRIVATE, json.dumps(r))
+
+    def test_failed_clips_are_counted_and_said_for_each_result_and_nothing_is_said_without_one(self):
+        bad = dict(line(1000, 3000, error="x"), joined_ms=[[1000, 3000]])
+        records = [seg(0, 1000, 3000, error="x"), seg(1, 10000, 14000), seg(2, 40000, 40002, error="x", too_short=True)]
+        self.results(7, records, {"candidates": [{"sidecar_id": 5, "origin": "FILE", "lines": [bad, bad]}]})
+        out = self.run_it("--film-id", "7")[1]
+        self.assertEqual(out[2:4], ["film 7 score: 1 of 2 confirm clips failed (counted doubtful)", "film 7 score: 1 of 1 lines clips failed (counted doubtful)"])
+        self.assertEqual(self.saved(7)["failed_clips"], {"confirm": [1, 2], "lines": [1, 1]})
+        self.one_film()
+        self.assertNotIn("failed", " ".join(self.run_it("--film-id", "7")[1]))
 
     def test_the_longest_uncovered_run_is_the_one_printed(self):
         self.results(7, [seg(0, 0, 2500), seg(1, 10000, 14000)], {"candidates": [{"sidecar_id": 5, "origin": "FILE", "lines": []}]})

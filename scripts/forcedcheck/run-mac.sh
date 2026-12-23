@@ -115,6 +115,7 @@ queue_parts() {
         echo "$at: $step already done, skipped" >&2
     else
         echo "$at: $step" >&2
+        rm -f "$W/out/film-$id.$step.json" # a step that fails must leave nothing old for score to read
         parts_film "$step" "$script" "film-$id" --film-id "$id" "$@" || rc=1
         state=0
         step_current "$step" "$id" || state=$?

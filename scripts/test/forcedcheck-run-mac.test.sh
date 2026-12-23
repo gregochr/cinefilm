@@ -710,6 +710,9 @@ assert_eq "every film in file order; lines only where a candidate is left to hea
 assert_contains "the final line" "$out" "queue: 3 films: 3 done, 0 failed"
 assert_not_contains "with no list of failures" "$out" "0 failed ("
 assert_contains "progress names the film and step" "$out" "queue: film 1 of 3 (2): scan"
+assert_contains "and confirm" "$out" "queue: film 3 of 3 (1): confirm"
+assert_contains "and lines" "$out" "queue: film 1 of 3 (2): lines"
+assert_file_exists "the scan's log is the film's" "$W/out/scan-film-2.log"
 assert_contains "the text line is printed" "$out" "film 1 text candidate 144 (FILE): 10 eligible, 10 usable, 10 found of 10 on speech (100%), shift -5.0 s: refused"
 assert_contains "a film with every candidate refused runs no lines" "$out" "queue: film 3 of 3 (1): no candidate left to hear, no lines step"
 assert_contains "nor one with no candidate" "$out" "film 3 text: no candidate subtitle in the export"
@@ -806,8 +809,8 @@ fresh
 third
 out="$(STUB_BAD_CLIPS=1 STUB_MERGE_RC=1 q)"
 assert_eq "one clip in twenty failed: the film is done" 0 "$?"
-assert_contains "and named" "$out" "queue: films with some failed clips: 2
-queue: 3 films: 3 done, 0 failed"
+assert_contains "and named" "$out" "queue: films with some failed clips: 2"
+assert_contains "and counted as done" "$out" "queue: 3 films: 3 done, 0 failed"
 out="$(q)"
 assert_contains "and named again when resumed" "$out" "queue: films with some failed clips: 2"
 assert_not_contains "a clean film is not" "$(fresh; third; q)" "some failed clips"
@@ -820,6 +823,10 @@ assert_not_contains "and not as partly failed" "$out" "some failed clips"
 again
 q > /dev/null
 assert_eq "the next queue redoes the step and goes on" "confirm-b confirm-a confirm-merge $LINES_RUN" "$(film_calls 2)"
+
+touch "$W/out/film-2.json"
+STUB_FAIL=lines-b:2 q > /dev/null
+assert_file_missing "a failed step leaves no old result behind" "$W/out/film-2.lines.json"
 
 echo "== queue: stop"
 # stop_queue: a queue hung in film 3's scan, a second run tried beside it, then TERM to the PID in its lock.

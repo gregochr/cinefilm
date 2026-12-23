@@ -230,17 +230,6 @@ def cue_keys(cues):
     return [(c["start_ms"], c["end_ms"], c["text"]) for c in cues]
 
 
-def clip_failures(step, result):
-    """(clips that failed in A or B, clips tried) of a confirm or lines result, each clip once. A confirm clip too short to
-    hear is none; a lines clip is one joined span, however many lines share it."""
-    if step == "confirm":
-        clips = [(r["id"], r) for r in result["records"] if not r.get("too_short")]
-    else:
-        clips = [(str(x["joined_ms"]), x) for c in result["candidates"] for x in c["lines"] if x.get("joined_ms")]
-    failed = {key for key, x in clips if x.get("error") or "error" in (x.get("a") or {})}
-    return len(failed), len({key for key, _ in clips})
-
-
 def current_state(step, export, out_dir, fid):
     """0 when the step's saved result can be kept, 4 when it can but some of its clips failed, 3 when it cannot. The scan: complete, and of the exported file. Confirm and lines: not
     older than that scan, and covering what would be run now (the flagged segments; every candidate the text match does not
@@ -256,7 +245,7 @@ def current_state(step, export, out_dir, fid):
         if not fs.not_older_than_scan(path, out_dir, fid):
             return 3
         result = fc.read_json(path, step)
-        failed, clips = clip_failures(step, result)
+        failed, clips = fs.clip_failures(step, result)
         kept = 3 if failed > MAX_FAILED_SHARE * clips else 4 if failed else 0
         if step == "confirm":
             return kept if fs.confirm_covers(scan, result) else 3

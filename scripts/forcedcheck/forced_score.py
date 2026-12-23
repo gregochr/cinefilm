@@ -234,6 +234,16 @@ def score_candidate(candidate, foreign, others, bars):
                 uncovered=uncovered, offset=offset_check(cues, foreign, bars))
 
 
+def clip_failures(step, result):
+    """(clips that failed in A or B, clips tried), each once: a too short confirm clip is none, a lines clip a joined span."""
+    if step == "confirm":
+        clips = [(r.get("id", i), r) for i, r in enumerate(result["records"]) if not r.get("too_short")]
+    else:
+        clips = [(str(x["joined_ms"]), x) for c in result["candidates"] for x in c["lines"] if x.get("joined_ms")]
+    failed = {key for key, x in clips if x.get("error") or "error" in (x.get("a") or {})}
+    return len(failed), len({key for key, _ in clips})
+
+
 def score_film(fid, scan, confirm, lines, bars, text=None):
     """The score result of one film; lines is None when there is no lines result, and then candidates is None. text is the
     text match's result or None: the candidates it refused are in text_refused."""
@@ -247,7 +257,8 @@ def score_film(fid, scan, confirm, lines, bars, text=None):
     refused = [{k: c[k] for k in ("sidecar_id", "origin", "shift_ms")} for c in matched if c["english"]]
     heard = [] if lines is None else [c.get("sidecar_id") for c in lines["candidates"]]
     unheard = [{k: c[k] for k in ("sidecar_id", "origin")} for c in matched if not c["english"] and c["sidecar_id"] not in heard]
-    return {"schema": 1, "film": {"media_file_id": fid}, "bars": bars, "windows": windows,
+    failed = {step: clip_failures(step, x) for step, x in (("confirm", confirm), ("lines", lines)) if x is not None}
+    return {"schema": 1, "film": {"media_file_id": fid}, "bars": bars, "windows": windows, "failed_clips": failed,
             "text_refused": refused, "text_unheard": unheard, "text_candidates": None if text is None else len(matched),
             "window_counts": {v: sum(1 for w in windows if w["verdict"] == v) for v in WINDOW_VERDICTS}, "past_clip_segments": past,
             "foreign_runs": runs["foreign"], "doubtful_runs": runs["doubtful"], "foreign_ms": total(foreign), "doubtful_ms": total(doubtful),
@@ -270,6 +281,7 @@ def result_lines(r):
                head, c["foreign"], c["english"], c["doubtful"], c["too_short"], r["past_clip_segments"]),
            "%s runs: foreign %.1f s, %d run(s) of %.1f s or more; doubtful %.1f s in %d run(s)" % (
                head, r["foreign_ms"] / 1000, r["long_foreign_runs"], r["bars"]["long_run_ms"] / 1000, r["doubtful_ms"] / 1000, len(r["doubtful_runs"]))]
+    out += ["%s: %d of %d %s clips failed (counted doubtful)" % (head, k, m, step) for step, (k, m) in r["failed_clips"].items() if k]
     refused = {x["sidecar_id"]: x for x in r["text_refused"]}
     scored = [x["sidecar_id"] for x in r["candidates"] or []]
     out += ["%s candidate %s (%s): %s" % (head, x["sidecar_id"], x["origin"], refused_text(x)) for x in r["text_refused"] if x["sidecar_id"] not in scored]

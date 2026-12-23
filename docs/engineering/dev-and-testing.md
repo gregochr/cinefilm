@@ -672,8 +672,8 @@ end.
 
 `score` reads each film's saved `film-<id>.json`, `film-<id>.confirm.json` and, when there are, `film-<id>.lines.json` and
 `film-<id>.text.json` (the text match, below: a candidate it refused is printed as refused, with its shift, and one not
-refused that has no lines as not heard yet). A lines or text result older than the scan is ignored.
-and works out the plan's steps 4 and 6 and step 2's runs. It loads no model, reads no audio, uses no network and takes
+refused that has no lines as not heard yet), and works out the plan's steps 4 and 6 and step 2's runs. A lines or text
+result older than the scan is ignored; failed clips are counted. It loads no model or audio, uses no network and takes
 seconds. Copy the scripts with the `scp` line above first.
 
 ```bash
@@ -714,17 +714,15 @@ or subtitle text.
 
 ### The text match and the overnight queue (K1c)
 
-The text match asks, with no model, whether a candidate's words turn up in the scan's own transcript, all moved by about
-the same amount. Only unflagged segments' words count. A cue is usable when it is eligible and has 3 or more distinct words
-outside K0's stop words; it is found where a stretch of transcript no more than 2 s longer than the cue holds three quarters
-of them (never fewer than 3). A candidate with at least 10 cues found within 3 s of one shift, and at least half of the
-usable cues that fall on transcribed speech at that shift, is the film's English and is refused. The bars are `BARS` in
-`forced_text.py`. It writes `<home>/mac/out/film-<id>.text.json` (times and counts, no subtitle text).
+The text match asks, with no model, whether a candidate's words turn up in the scan's own unflagged segments, all moved by
+about the same amount. A cue is usable when eligible with 3 or more distinct words outside K0's stop words, and found where
+a stretch of transcript no more than 2 s longer than it holds three quarters of them (never fewer than 3). At least 10 cues
+found within 3 s of one shift, and half the usable cues on transcribed speech at that shift, make it the film's English:
+refused. The bars are `BARS` in `forced_text.py`; the result, `<home>/mac/out/film-<id>.text.json`, holds no subtitle text.
 
-`queue` takes every film of the export's `films.jsonl`, in file order: the scan without its clip pass (`confirm` does its
-own; `scan` and `kcheck` run it as before), `confirm`, the text match, and `lines` on the candidates the match does not
-refuse (`lines --skip-text-english`; the result names those left out). A film with no candidate, or with every one refused,
-gets no lines step. Copy the scripts and the export (`export.sh --edition <id> ...` for the films wanted) as above, then:
+`queue` takes each film of the export's `films.jsonl` in order: the scan without its clip pass, `confirm`, the text match,
+and `lines` on the candidates not refused (`lines --skip-text-english`, which names those left out; none left, no lines
+step). Copy the scripts and the export (`export.sh --edition <id> ...` for the films wanted) as above, then:
 
 ```bash
 cd "/Volumes/MediaBackup/forced-check"
@@ -737,9 +735,9 @@ kill "$(head -n 1 mac/run.lock/holder)"               # stops the queue and the 
   when no older than the scan, with at most 5% of its clips failed, and covering the flagged segments, or every candidate
   not refused with its cues as exported now. The text match always runs. Delete a kept result's file to redo it.
 - **A film that fails** (media missing or of another size, a step that wrote no result, or one with more than 5% of its
-  clips failed) is reported, its later steps are not run and the queue goes on; films with fewer failed clips are named in
-  `queue: films with some failed clips: ...`. The last line is `queue: N films: X done, Y failed (ids)`; exit 1 if any failed.
-- **It stops** before a film when `--home`'s volume has under 10 G free.
+  clips failed) is reported and skipped from there on; films with fewer failed clips are named in
+  `queue: films with some failed clips: ...`. The last line is `queue: N films: X done, Y failed (ids)`; exit 1 if any
+  failed. The queue stops before a film when `--home`'s volume has under 10 G free.
 
 **Paste back** the lines of `queue.log` that start with `queue:` or `film`: progress, each step's cost, and per candidate
 `film <id> text candidate ...` (eligible, usable, found, on speech, shift, refused or not); `summary` prints these too.
