@@ -671,7 +671,8 @@ end.
 ### The scoring step (K1b-2): runs, line verdicts and candidate scores, no model
 
 `score` reads each film's saved `film-<id>.json`, `film-<id>.confirm.json` and, when there are, `film-<id>.lines.json` and
-`film-<id>.text.json` (the text match, below: a candidate it refused is printed as refused, with its shift),
+`film-<id>.text.json` (the text match, below: a candidate it refused is printed as refused, with its shift, and one not
+refused that has no lines as not heard yet). A lines or text result older than the scan is ignored.
 and works out the plan's steps 4 and 6 and step 2's runs. It loads no model, reads no audio, uses no network and takes
 seconds. Copy the scripts with the `scp` line above first.
 
@@ -732,19 +733,16 @@ tail -f queue.log                                     # Ctrl-C stops the tail, n
 kill "$(head -n 1 mac/run.lock/holder)"               # stops the queue and the step it is in
 ```
 
-- **Resume:** run `queue` again. A scan is kept when it is complete and of the exported file (its size); a confirm result
-  when it is newer than the scan and covers its flagged segments; a lines result when it is newer than the scan and holds
-  every candidate not refused, with its cues as exported now. The rest is redone; the text match, which takes seconds,
-  always runs. A kept result may record failed clips: delete the file to have the step run again.
-- **A film that fails** (media missing or of another size, a step that wrote no result) is reported, its later steps are
-  not run and the queue goes on. A `confirm` or `lines` with failed clips is noted and the film goes on. The last line is
-  `queue: N films: X done, Y failed (ids)`, and the exit is 1 if any failed.
+- **Resume:** run `queue` again. A scan is kept when complete and of the exported file (its size); a confirm or lines result
+  when no older than the scan, with at most 5% of its clips failed, and covering the flagged segments, or every candidate
+  not refused with its cues as exported now. The text match always runs. Delete a kept result's file to redo it.
+- **A film that fails** (media missing or of another size, a step that wrote no result, or one with more than 5% of its
+  clips failed) is reported, its later steps are not run and the queue goes on; films with fewer failed clips are named in
+  `queue: films with some failed clips: ...`. The last line is `queue: N films: X done, Y failed (ids)`; exit 1 if any failed.
 - **It stops** before a film when `--home`'s volume has under 10 G free.
 
-`summary` prints the text lines too.
-
 **Paste back** the lines of `queue.log` that start with `queue:` or `film`: progress, each step's cost, and per candidate
-`film <id> text candidate ...` (eligible, usable, found, on speech, shift, refused or not).
+`film <id> text candidate ...` (eligible, usable, found, on speech, shift, refused or not); `summary` prints these too.
 
 ## Review before every push (Codex runs only on the PR)
 

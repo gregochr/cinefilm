@@ -291,7 +291,7 @@ class Offset(unittest.TestCase):
         self.assertEqual(self.check([(90000, 91000)]), {"best_shift_ms": None, "coverage": 0.0, "coverage_at_zero": 0.0, "agrees": None})
         offset = self.check([(90000, 91000)])
         r = {"film": {"media_file_id": 1}, "bars": BARS, "window_counts": dict.fromkeys(fs.WINDOW_VERDICTS, 0), "foreign_ms": 0,
-             "doubtful_ms": 0, "long_foreign_runs": 0, "doubtful_runs": [], "past_clip_segments": 0, "text_refused": [], "text_candidates": None,
+             "doubtful_ms": 0, "long_foreign_runs": 0, "doubtful_runs": [], "past_clip_segments": 0, "text_refused": [], "text_unheard": [], "text_candidates": None,
              "candidates": [{"sidecar_id": 5, "origin": "FILE", "counts": dict.fromkeys(fs.LINE_VERDICTS, 0), "eligible": 0,
                              "past_end": 0, "coverage": 0.0, "uncovered": [], "offset": offset}]}
         self.assertTrue(fs.result_lines(r)[-1].endswith("best shift none: no shift covers foreign speech"))
@@ -486,11 +486,26 @@ class Cli(unittest.TestCase):
         rc, out, _ = self.run_it("--film-id", "7")
         self.assertEqual((rc, out[2:]), (0, [self.REFUSED % (3, "+0.0"), self.REFUSED % (4, "+2.0")]))
 
+    def test_a_candidate_neither_refused_nor_in_the_lines_is_named_as_not_heard(self):
+        self.one_film()  # lines result of candidate 5
+        self.text_result(7, (5, False, None), (6, False, None))
+        out = self.run_it("--film-id", "7")[1]
+        self.assertEqual(out[2], "film 7 score candidate 6 (FILE): not heard yet (run 'lines --film-id 7')")
+        self.assertEqual((len(out), self.saved(7)["text_unheard"]), (4, [{"sidecar_id": 6, "origin": "FILE"}]))
+
+    def test_a_lines_result_older_than_the_scan_counts_as_none_and_one_of_the_same_instant_does_not(self):
+        self.one_film()
+        for at, scored in ((999, False), (1000, True)):
+            os.utime(os.path.join(self.out, "film-7.json"), (1000, 1000))
+            os.utime(os.path.join(self.out, "film-7.lines.json"), (at, at))
+            self.assertEqual(self.run_it("--film-id", "7")[0], 0)
+            self.assertEqual(self.saved(7)["candidates"] is not None, scored, at)
+
     def test_with_a_candidate_not_refused_and_no_lines_the_lines_step_is_still_asked_for(self):
         self.results(7, [])
         self.text_result(7, (3, True, 0), (4, False, None))
         self.assertEqual(self.run_it("--film-id", "7")[1][2:], [self.REFUSED % (3, "+0.0"),
-                         "film 7 score: no lines result, so no candidate is scored (run 'lines --film-id 7' first)"])
+                         "film 7 score candidate 4 (FILE): not heard yet (run 'lines --film-id 7')"])
 
     def test_a_film_with_no_candidate_says_so(self):
         self.results(7, [])

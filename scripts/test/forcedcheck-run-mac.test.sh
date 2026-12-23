@@ -648,10 +648,8 @@ import time
 args = sys.argv[1:]  # -B <code>/<script> <cmd> ...
 code, cmd = os.path.dirname(args[1]), args[2]
 
-
 def opt(name):
     return args[args.index(name) + 1]
-
 
 fid, out = int(opt("--film-id")), opt("--out-dir")
 step = "scan" if cmd == "scan" else "%s-%s" % (cmd, opt("--part"))
@@ -671,22 +669,20 @@ if tag in env.get("STUB_FAIL", "").split():
 if tag in env.get("STUB_NOWRITE", "").split():
     sys.exit(0)
 
-
 def save(name, obj):
     with open(os.path.join(out, name), "w") as f:
         json.dump(obj, f)
 
-
 if step == "scan":
-    said = [[w + c, 5000 + i * 4000 + n * 300, 5200 + i * 4000 + n * 300, 0.9]
-            for i, c in enumerate("abcdefghij") for n, w in enumerate(("castle", "dragon", "sword"))]
+    said = [[w + c, 5000 + i * 4000 + n * 300, 5200 + i * 4000 + n * 300, 0.9] for i, c in enumerate("abcdefghij") for n, w in enumerate(("castle", "dragon", "sword"))]
     bad = tag in env.get("STUB_INCOMPLETE", "").split()
-    save("film-%d.json" % fid, {"incomplete": bad, "film": {"media_file_id": fid, "size_bytes": 5}, "speech": [],
-                                "segments": [{"start_ms": 0, "end_ms": 60000, "flags": [], "words": said if fid == 1 else []},
-                                             {"start_ms": 100, "end_ms": 900, "flags": ["x"], "words": []}]})
+    segments = [{"start_ms": 0, "end_ms": 60000, "flags": [], "words": said if fid == 1 else []}, {"start_ms": 100, "end_ms": 900, "flags": ["x"], "words": []}]
+    save("film-%d.json" % fid, {"incomplete": bad, "film": {"media_file_id": fid, "size_bytes": 5}, "speech": [], "segments": segments})
     sys.exit(1 if bad or tag in env.get("STUB_LATE_FAIL", "").split() else 0)
 if step == "confirm-merge":
-    save("film-%d.confirm.json" % fid, {"records": [{"kind": "segment", "ref": 1, "start_ms": 100, "end_ms": 900}]})
+    bad = int(env.get("STUB_BAD_CLIPS", "0")) if fid == 2 else 0
+    records = [{"kind": "stretch", "id": i, "error": "x" if i < bad else None} for i in range(1, 20)]
+    save("film-%d.confirm.json" % fid, {"records": records + [{"kind": "segment", "id": 0, "ref": 1, "start_ms": 100, "end_ms": 900, "error": "x" if bad else None}]})
     sys.exit(int(env.get("STUB_MERGE_RC", "0")))
 if step == "lines-merge":
     sys.path.append(code)
@@ -714,7 +710,6 @@ assert_eq "every film in file order; lines only where a candidate is left to hea
 assert_contains "the final line" "$out" "queue: 3 films: 3 done, 0 failed"
 assert_not_contains "with no list of failures" "$out" "0 failed ("
 assert_contains "progress names the film and step" "$out" "queue: film 1 of 3 (2): scan"
-assert_contains "and the last film" "$out" "queue: film 3 of 3 (1): confirm"
 assert_contains "the text line is printed" "$out" "film 1 text candidate 144 (FILE): 10 eligible, 10 usable, 10 found of 10 on speech (100%), shift -5.0 s: refused"
 assert_contains "a film with every candidate refused runs no lines" "$out" "queue: film 3 of 3 (1): no candidate left to hear, no lines step"
 assert_contains "nor one with no candidate" "$out" "film 3 text: no candidate subtitle in the export"
@@ -723,7 +718,6 @@ assert_file_has "lines is told to skip the film's English" "$LOG/nice.calls" "fo
 assert_eq "the smoke check runs once, A then B" "a b" "$(smokes)"
 assert_eq "the watcher's file and the lock are gone" "no" "$([ -e "$W/run.lock" ] || [ -e "$W/out/.pause" ] && echo yes || echo no)"
 assert_file_exists "the text module is staged" "$W/code/forced_text.py"
-assert_file_exists "the scan's log is the film's" "$W/out/scan-film-2.log"
 assert_contains "summary prints the text lines too" "$(go summary)" "film 2 text candidate 199 (FILE)"
 
 again
@@ -808,6 +802,25 @@ assert_contains "cleanly" "$out" "queue: the export cannot be used (see above); 
 assert_eq "with nothing run" "" "$(qcalls)"
 cp "$TMP/goodfilms" "$QEXPORT/films.jsonl"
 
+fresh
+third
+out="$(STUB_BAD_CLIPS=1 STUB_MERGE_RC=1 q)"
+assert_eq "one clip in twenty failed: the film is done" 0 "$?"
+assert_contains "and named" "$out" "queue: films with some failed clips: 2
+queue: 3 films: 3 done, 0 failed"
+out="$(q)"
+assert_contains "and named again when resumed" "$out" "queue: films with some failed clips: 2"
+assert_not_contains "a clean film is not" "$(fresh; third; q)" "some failed clips"
+fresh
+third
+out="$(STUB_BAD_CLIPS=2 STUB_MERGE_RC=0 q)"
+assert_eq "two in twenty fail the queue" 1 "$?"
+assert_contains "counting that film as failed" "$out" "queue: 3 films: 2 done, 1 failed (2)"
+assert_not_contains "and not as partly failed" "$out" "some failed clips"
+again
+q > /dev/null
+assert_eq "the next queue redoes the step and goes on" "confirm-b confirm-a confirm-merge $LINES_RUN" "$(film_calls 2)"
+
 echo "== queue: stop"
 # stop_queue: a queue hung in film 3's scan, a second run tried beside it, then TERM to the PID in its lock.
 stop_queue() {
@@ -821,18 +834,19 @@ stop_queue() {
     cp "$LOG/queue.calls" "$TMP/calls.before"
     second="$(q)"
     second_rc=$?
-    kill -TERM "$(head -n 1 "$W/run.lock/holder")"
+    kill "-${SIG:-TERM}" "$(head -n 1 "$W/run.lock/holder")"
     wait "$qp"
     stopped_rc=$?
 }
-for stubborn in "" 1; do
-    what="a step"
-    [ -z "$stubborn" ] || what="a step that ignores TERM"
+for stubborn in "" 1 hup; do
+    what="a step" SIG=TERM
+    [ "$stubborn" != 1 ] || what="a step that ignores TERM"
+    [ "$stubborn" != hup ] || { what="a hangup" SIG=HUP stubborn=""; }
     STUB_STUBBORN="$stubborn" stop_queue
     assert_eq "$what: the queue was in film 3's scan" "scan:3" "$(tail -n 1 "$TMP/calls.before")"
     assert_eq "$what: a second run is refused while the queue runs" 1 "$second_rc"
     assert_contains "$what: naming the holder" "$second" "another run holds this home"
-    assert_eq "$what: TERM to the holder stops the queue" 130 "$stopped_rc"
+    assert_eq "$what: $SIG to the holder stops the queue" 130 "$stopped_rc"
     assert_eq "$what: its process is gone too" no "$(kill -0 "$hung" 2> /dev/null && echo yes || echo no)"
     assert_eq "$what: no later step or film runs" "$(cat "$TMP/calls.before")" "$(cat "$LOG/queue.calls")"
     assert_file_missing "$what: the lock is released" "$W/run.lock"

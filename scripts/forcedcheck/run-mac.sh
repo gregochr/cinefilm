@@ -11,9 +11,8 @@
 #                                                     scanned (Shrek and Marigold without --film-id); never rescans
 #   run-mac.sh lines [--film-id N] [--home D] [--export D] [--media-root D]    A and B on every eligible line of every stored
 #                                                     candidate of films already scanned (the same two without --film-id)
-#   run-mac.sh queue [--home D] [--export D] [--media-root D]    every film of the export, in file order: scan (no clip
-#                                                     pass), confirm, text match, lines on the candidates it does not refuse;
-#                                                     skips what is current, goes on past a failed film
+#   run-mac.sh queue [--home D] [--export D] [--media-root D]    every film of the export: scan (no clip pass), confirm,
+#                                                     text match, lines; skips what is current, goes on past a failed film
 #   run-mac.sh summary [--home D] [--export D]        the cost lines and the gates again, from the saved JSON
 #   run-mac.sh score [--film-id N] [--home D]         runs, line verdicts and candidate scores from the saved JSON, no model
 #                                                     (every confirmed film without --film-id)
@@ -49,7 +48,7 @@ LOCK_NAME=bench-mac-requirements.lock
 
 usage() { die "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | queue | summary | score [--film-id N]  [--home <dir>] [--export <dir>] [--media-root <dir>]"; }
 
-trap stop INT TERM
+trap stop INT TERM HUP # under nohup HUP stays ignored
 
 # py_in VENV SCRIPT ARGS...: a staged python script, niced, in <home>/mac/VENV.
 py_in() {
@@ -105,24 +104,29 @@ text_py() { py_in venv forced_text.py "$@" < /dev/null; }
 
 step_current() { text_py current --step "$1" --export "$EXPORT" --out-dir "$W/out" --film-id "$2"; }
 
-# queue_parts AT STEP SCRIPT ID [ARG...]: confirm or lines on one film, unless its result is current. A step that failed and
-# still wrote a current result (failed clips) is noted and the film goes on.
+# queue_parts AT STEP SCRIPT ID [ARG...]: confirm or lines on one film, unless its result is current (state 0, or 4: some
+# clips failed, which sets the caller's "some"). A step that failed and still wrote a current result is noted and the film
+# goes on.
 queue_parts() {
-    local at="$1" step="$2" script="$3" id="$4" rc=0
+    local at="$1" step="$2" script="$3" id="$4" rc=0 state=0
     shift 4
-    if step_current "$step" "$id"; then
+    step_current "$step" "$id" || state=$?
+    if [[ "$state" -eq 0 || "$state" -eq 4 ]]; then
         echo "$at: $step already done, skipped" >&2
-        return 0
+    else
+        echo "$at: $step" >&2
+        parts_film "$step" "$script" "film-$id" --film-id "$id" "$@" || rc=1
+        state=0
+        step_current "$step" "$id" || state=$?
+        [[ "$state" -eq 0 || "$state" -eq 4 ]] || return 1
+        [[ "$rc" -eq 0 ]] || echo "$at: $step reported a failure but wrote its result (failed clips, see its log); going on" >&2
     fi
-    echo "$at: $step" >&2
-    parts_film "$step" "$script" "film-$id" --film-id "$id" "$@" || rc=1
-    step_current "$step" "$id" || return 1
-    [[ "$rc" -eq 0 ]] || echo "$at: $step reported a failure but wrote its result (failed clips, see its log); going on" >&2
+    [[ "$state" -eq 0 ]] || some=1
 }
 
-# queue_film AT ID: one film's four steps; returns 1 at the first that fails.
+# queue_film AT ID: one film's four steps; returns 1 at the first that fails, 5 when done with some failed clips.
 queue_film() {
-    local at="$1" id="$2" rc=0
+    local at="$1" id="$2" rc=0 some=0
     try_resolve --film-id "$id" || return 1
     if step_current scan "$id"; then
         echo "$at: scan already done, skipped" >&2
@@ -135,16 +139,17 @@ queue_film() {
     echo "$at: text" >&2
     text_py text --export "$EXPORT" --out-dir "$W/out" --film-id "$id" || rc=$?
     case "$rc" in
-        0) queue_parts "$at" lines forced_lines.py "$id" --skip-text-english ;;
+        0) queue_parts "$at" lines forced_lines.py "$id" --skip-text-english || return 1 ;;
         3) echo "$at: no candidate left to hear, no lines step" >&2 ;;
         *) return 1 ;;
     esac
+    [[ "$some" -eq 0 ]] || return 5
 }
 
 # Every film of the export. Each runs as a job of its own process group (set -m), and the script waits for it, so that a
 # signal to this PID is handled at once and ends the film's processes too.
 queue() {
-    local list id n=0 done_n=0 failed_n=0 failed="" ids=()
+    local list id rc n=0 done_n=0 failed_n=0 failed="" partly="" ids=()
     list="$(text_py films --export "$EXPORT")" || die "queue: the export cannot be used (see above); nothing was started"
     while read -r id; do ids+=("$id"); done <<< "$list"
     start_watcher
@@ -155,8 +160,11 @@ queue() {
         (set +m; queue_film "queue: film $n of ${#ids[@]} ($id)" "$id") &
         STEP_GROUP=$!
         set +m
-        if wait "$STEP_GROUP"; then
+        rc=0
+        wait "$STEP_GROUP" || rc=$?
+        if [[ "$rc" -eq 0 || "$rc" -eq 5 ]]; then
             done_n=$((done_n + 1))
+            [[ "$rc" -eq 0 ]] || partly="$partly${partly:+, }$id"
         else
             failed_n=$((failed_n + 1))
             failed="$failed${failed:+, }$id"
@@ -164,6 +172,7 @@ queue() {
         fi
         STEP_GROUP=""
     done
+    [[ -z "$partly" ]] || echo "queue: films with some failed clips: $partly"
     echo "queue: ${#ids[@]} films: $done_n done, $failed_n failed${failed:+ ($failed)}"
     [[ "$failed_n" -eq 0 ]]
 }

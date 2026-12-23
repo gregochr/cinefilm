@@ -1,18 +1,18 @@
-"""The forced-check kit's text match, K1c (docs/engineering/forced-baseline-plan.md, "The checker" step 5, "Text match
-first"), and what the overnight queue (run-mac.sh queue) asks before each step. It asks whether a file's English turns up
-in the film's own transcript, all moved by about the same amount: such a file subtitles English speech or song. No model,
-audio or network: the scan's words and the export's cues.
+"""The forced-check kit's text match, K1c (docs/engineering/forced-baseline-plan.md, "The checker" step 5, "Text match first"), and what the
+overnight queue (run-mac.sh queue) asks before each step. It asks whether a file's English turns up in the film's own transcript, all moved
+by about the same amount: such a file subtitles English speech or song. No model, audio or network: the scan's words and the export's cues.
 
     forced_text.py text --export D --out-dir O --film-id N      writes O/film-<id>.text.json; exit 0 with a candidate left
                                                                 to hear, 3 with none (all refused, or none exists)
     forced_text.py summary --out-dir O                          the printed lines again, from the saved JSON
     forced_text.py films --export D                             the export's film ids, in file order
-    forced_text.py current --step scan|confirm|lines --export D --out-dir O --film-id N      exit 0 current, 3 not
+    forced_text.py current --step scan|confirm|lines --export D --out-dir O --film-id N
+                                                                exit 0 current, 4 current with some failed clips, 3 not
 
-Only the words of unflagged segments count: Whisper can render foreign speech as English. A usable cue is eligible by K0's
-rule with at least `min_content_words` distinct words outside its stop words. It is found at a time t when the transcript
-from t (a word of the cue's) to t plus the cue's duration plus `slack_ms` holds enough of them. The shift is the distance
-(t - cue start) that the most cues agree on. The printed lines hold no path, title or subtitle text.
+Only the words of unflagged segments count: Whisper can render foreign speech as English. A usable cue is eligible by K0's rule with at
+least `min_content_words` distinct words outside its stop words. It is found at a time t when the transcript from t (a word of the cue's) to
+t plus the cue's duration plus `slack_ms` holds enough of them. The shift is the distance (t - cue start) that the most cues agree on. The
+printed lines hold no path, title or subtitle text.
 """
 import argparse
 import bisect
@@ -40,6 +40,7 @@ BARS = {
     "min_lines": 10,              # found cues at one shift, at least
     "min_share": 0.5,             # and at least this share of the usable cues that fall on transcribed speech
 }
+MAX_FAILED_SHARE = 0.05  # of a confirm or lines result's clips: with more failed it is not kept
 TEXT_NAME = re.compile(r"film-([0-9]+)\.text\.json")
 
 
@@ -229,34 +230,47 @@ def cue_keys(cues):
     return [(c["start_ms"], c["end_ms"], c["text"]) for c in cues]
 
 
-def is_current(step, export, out_dir, fid):
-    """Whether the step's saved result can be kept. The scan: complete, and of the exported file. Confirm and lines: not
+def clip_failures(step, result):
+    """(clips that failed in A or B, clips tried) of a confirm or lines result, each clip once. A confirm clip too short to
+    hear is none; a lines clip is one joined span, however many lines share it."""
+    if step == "confirm":
+        clips = [(r["id"], r) for r in result["records"] if not r.get("too_short")]
+    else:
+        clips = [(str(x["joined_ms"]), x) for c in result["candidates"] for x in c["lines"] if x.get("joined_ms")]
+    failed = {key for key, x in clips if x.get("error") or "error" in (x.get("a") or {})}
+    return len(failed), len({key for key, _ in clips})
+
+
+def current_state(step, export, out_dir, fid):
+    """0 when the step's saved result can be kept, 4 when it can but some of its clips failed, 3 when it cannot. The scan: complete, and of the exported file. Confirm and lines: not
     older than that scan, and covering what would be run now (the flagged segments; every candidate the text match does not
-    refuse, with its cues as served now). A failed clip recorded in a result does not make it stale."""
+    refuse, with its cues as served now), with no more than MAX_FAILED_SHARE of their clips failed."""
     row = film_row(export, fid)
-    scan_path = os.path.join(out_dir, "film-%d.json" % fid)
     try:
         scan = fc.complete_scan(out_dir, fid, "the queue")
         if scan["film"].get("size_bytes") != row.get("size_bytes"):
-            return False
+            return 3
         if step == "scan":
-            return True
+            return 0
         path = os.path.join(out_dir, "film-%d.%s.json" % (fid, step))
-        if os.stat(path).st_mtime_ns < os.stat(scan_path).st_mtime_ns:
-            return False
+        if not fs.not_older_than_scan(path, out_dir, fid):
+            return 3
         result = fc.read_json(path, step)
+        failed, clips = clip_failures(step, result)
+        kept = 3 if failed > MAX_FAILED_SHARE * clips else 4 if failed else 0
         if step == "confirm":
-            return fs.confirm_covers(scan, result)
+            return kept if fs.confirm_covers(scan, result) else 3
         have = {c["sidecar_id"]: cue_keys(c["lines"]) for c in result["candidates"]}
         candidates = fl.load_candidates(export, fid)
         refused = {r["sidecar_id"] for r in match(scan, candidates) if r["english"]}
-        return all(have.get(c["sidecar_id"]) == cue_keys(c["cues"]) for c in candidates if c["sidecar_id"] not in refused)
+        covered = all(have.get(c["sidecar_id"]) == cue_keys(c["cues"]) for c in candidates if c["sidecar_id"] not in refused)
+        return kept if covered else 3
     except (fc.KitError, OSError, KeyError, TypeError, AttributeError):
-        return False
+        return 3
 
 
 def cmd_current(a):
-    return 0 if is_current(a.step, a.export, a.out_dir, a.film_id) else 3
+    return current_state(a.step, a.export, a.out_dir, a.film_id)
 
 
 def parser():

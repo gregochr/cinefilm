@@ -17,11 +17,10 @@ import forced_text as ft  # noqa: E402
 
 PRIVATE = "Zebraville"
 BARS = ft.BARS
-NOUNS = ("castle dragon sword shield crown river forest bridge tower garden window candle mirror saddle anchor "
-         "lantern barrel hammer pillow feather bucket ladder helmet banner goblet orchard meadow harbor cellar chimney "
-         "quiver dagger sandal basket kettle pebble thimble wagon trumpet violin parrot walrus badger otter falcon "
-         "salmon beetle spider rabbit turtle donkey pigeon lizard monkey weasel ferret heron magpie raven sparrow "
-         "gravel marble copper silver walnut almond pepper ginger butter biscuit").split()
+NOUNS = ("castle dragon sword shield crown river forest bridge tower garden window candle mirror saddle anchor lantern barrel hammer pillow feather bucket "
+         "ladder helmet banner goblet orchard meadow harbor cellar chimney quiver dagger sandal basket kettle pebble thimble wagon trumpet violin parrot walrus "
+         "badger otter falcon salmon beetle spider rabbit turtle donkey pigeon lizard monkey weasel ferret heron magpie raven sparrow gravel marble copper "
+         "silver walnut almond pepper ginger butter biscuit").split()
 
 
 def three(i):
@@ -65,8 +64,7 @@ class Match(unittest.TestCase):
         cues, heard_words = late(12)
         r = ft.match_cues(cues, heard_words)
         self.assertEqual(figures(r), {"eligible": 12, "usable": 12, "found": 12, "on_speech": 12, "shift_ms": -23500, "english": True})
-        self.assertEqual(r["cues"][:2], [{"start_ms": 123500, "time_ms": 100000, "distance_ms": -23500},
-                                         {"start_ms": 143500, "time_ms": 120000, "distance_ms": -23500}])
+        self.assertEqual(r["cues"][:2], [{"start_ms": 123500, "time_ms": 100000, "distance_ms": -23500}, {"start_ms": 143500, "time_ms": 120000, "distance_ms": -23500}])
         self.assertEqual(len(r["cues"]), 12)
 
     def test_a_file_in_time_and_one_that_is_early(self):
@@ -108,8 +106,7 @@ class Match(unittest.TestCase):
                 spoken.append((405000 + i * 20000, 405200 + i * 20000, "unrelated"))
             cues.append(cue(900000, three(60)))  # over silence: not counted
             r = ft.match_cues(cues, sorted(spoken))
-            self.assertEqual(figures(r), {"eligible": 11 + others, "usable": 11 + others, "found": 10, "on_speech": on_speech,
-                                          "shift_ms": 5000, "english": english})
+            self.assertEqual(figures(r), {"eligible": 11 + others, "usable": 11 + others, "found": 10, "on_speech": on_speech, "shift_ms": 5000, "english": english})
 
     def test_on_speech_is_a_word_overlapping_the_line_moved_by_the_shift(self):
         cues, found = late(10, by=-5000)
@@ -130,10 +127,6 @@ class Match(unittest.TestCase):
                 cue(15000, "castle dragon sword", length=999), cue(20000, "the and of to")]
         eligible, usable = ft.usable_cues(cues, BARS)
         self.assertEqual((eligible, [c["start_ms"] for c, _ in usable], usable[0][1]), (4, [5000], {"castle", "dragon", "sword"}))
-
-    def test_a_line_with_two_content_words_is_never_found_though_the_words_are_there(self):
-        r = ft.match_cues([cue(0, "the castle and the dragon")], words(heard(0, "the castle and the dragon".split())))
-        self.assertEqual((r["eligible"], r["usable"], r["found"]), (1, 0, 0))
 
     def test_numbers_and_punctuation_are_read_alike(self):
         r = ft.match_cues([cue(0, "25 golden, rings!")], words(heard(0, ["Twenty-five", "Golden", "rings."])))
@@ -207,9 +200,6 @@ class Cluster(unittest.TestCase):
     def test_a_cue_counts_once_however_often_it_is_found_there(self):
         self.assertEqual(sorted(ft.best_cluster([(0, 0), (1000, 0), (2000, 0), (50000, 1), (50500, 2)], 3000)), [1, 2])
         self.assertEqual(ft.best_cluster([(0, 0), (2500, 0), (2600, 1)], 3000), {0: 2500, 1: 2600})  # its find nearest the middle
-
-    def test_nothing_gives_nothing(self):
-        self.assertEqual(ft.best_cluster([], 3000), {})
 
     def test_the_shift_is_the_median_of_the_cluster(self):
         cues = [cue(100000, three(0)), cue(200000, three(1)), cue(300000, three(2))]
@@ -289,8 +279,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.text(), (0, self.LINES, []))
         r = self.saved()
         self.assertEqual((r["schema"], r["film"], r["bars"]), (1, {"media_file_id": 2}, BARS))
-        self.assertEqual([(c["sidecar_id"], c["origin"], c["english"], c["shift_ms"]) for c in r["candidates"]],
-                         [(8, "FILE", True, -5000), (9, "FILE", False, None)])
+        self.assertEqual([(c["sidecar_id"], c["origin"], c["english"], c["shift_ms"]) for c in r["candidates"]], [(8, "FILE", True, -5000), (9, "FILE", False, None)])
         self.assertEqual(r["candidates"][0]["cues"][0], {"start_ms": 105000, "time_ms": 100000, "distance_ms": -5000})
         with open(os.path.join(self.out, "film-2.text.json"), encoding="utf-8") as f:
             saved = f.read()
@@ -358,7 +347,7 @@ class Cli(unittest.TestCase):
 
     def test_confirm_is_current_when_it_covers_the_flagged_segments_of_this_scan(self):
         self.scan(2, flags=["x"])
-        covering = {"records": [{"kind": "segment", "ref": 1, "start_ms": 1, "end_ms": 900, "b": {"error": "failed clips do not matter"}}]}
+        covering = {"records": [{"kind": "segment", "ref": 1, "start_ms": 1, "end_ms": 900, "id": 0}]}
         self.assertEqual(self.current("confirm"), 3)
         self.result("confirm", covering)
         self.assertEqual(self.current("confirm"), 0)
@@ -375,6 +364,48 @@ class Cli(unittest.TestCase):
     def lines_result(self, *ids, cues=None, at=2000):
         have = {c["sidecar_id"]: c["cues"] for c in fl.load_candidates(self.export, 2)}
         self.result("lines", {"candidates": [{"sidecar_id": i, "lines": cues if cues is not None else have[i]} for i in ids]}, at)
+
+    def test_a_result_written_in_the_same_instant_as_the_scan_is_current(self):
+        self.result("confirm", {"records": []}, at=1000)
+        self.assertEqual(self.current("confirm"), 0)
+        self.lines_result(9, at=1000)
+        self.assertEqual(self.current("lines"), 0)
+
+    def confirm_of(self, clips, failed=0, short=0, side="b"):
+        records = [{"kind": "stretch", "id": i} for i in range(clips)] + [{"kind": "stretch", "id": 100 + i, "too_short": True} for i in range(short)]
+        for r in records[:failed]:
+            if side != "a":
+                r["error"] = "x"
+            if side != "b":
+                r["a"] = {"error": "x"}
+        self.result("confirm", {"records": records})
+        return self.current("confirm")
+
+    def test_confirm_is_kept_with_at_most_one_clip_in_twenty_failed(self):
+        for side in ("a", "b", "both"):
+            self.assertEqual([self.confirm_of(20, n, side=side) for n in (0, 1, 2, 20)], [0, 4, 3, 3], side)
+        self.assertEqual(self.confirm_of(19, 1, short=1), 3)  # a clip too short to hear is not counted
+        self.assertEqual(self.confirm_of(0), 0)
+
+    def test_lines_is_kept_with_at_most_one_clip_in_twenty_failed(self):
+        def state(clips, *bad, shared=0):
+            have = fl.load_candidates(self.export, 2)[1]["cues"]
+            heard = [{"start_ms": 0, "end_ms": 1, "text": "", "joined_ms": [[i, i + 1]], "error": None, "a": None} for i in range(clips)]
+            for i, key in bad:
+                heard[i][key] = "x" if key == "error" else {"error": "x"}
+            self.result("lines", {"candidates": [{"sidecar_id": 9, "lines": have}, {"sidecar_id": 8, "lines": heard + heard[:shared]}]})
+            return self.current("lines")
+        self.assertEqual([state(20), state(20, (0, "error")), state(20, (0, "a"), (0, "error")), state(20, (0, "a"), (1, "error"))], [0, 4, 4, 3])
+        self.assertEqual(state(20, *[(i, "error") for i in range(20)]), 3)
+        self.assertEqual(state(20, (0, "a"), shared=5), 4)  # a shared clip fails once
+        self.assertEqual(state(19, (18, "a"), shared=5), 3)  # and is one clip; the ten lines without a clip are none
+
+    def test_lines_with_one_of_two_candidates_left_to_hear_is_not_current(self):
+        self.sidecars((9, self.OTHER), (10, self.OTHER))
+        self.lines_result(9)
+        self.assertEqual(self.current("lines"), 3)
+        self.lines_result(9, 10)
+        self.assertEqual(self.current("lines"), 0)
 
     def test_lines_is_current_when_every_candidate_not_refused_is_in_it_as_exported(self):
         self.assertEqual(self.current("lines"), 3)

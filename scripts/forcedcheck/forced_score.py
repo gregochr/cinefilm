@@ -5,7 +5,7 @@ film-<id>.confirm.json and, when there are, film-<id>.lines.json and film-<id>.t
     forced_score.py score --out-dir O [--film-id N ...] [--bars FILE.json]      writes O/film-<id>.score.json
 
 Without --film-id it takes every film in O that has a confirm result. It gives no verdict on a film: ranking the candidates and
-deciding (step 7) are not here. A candidate the text match (step 5) refused is shown as refused, scored or not. The score JSON holds every window, run, line and candidate verdict with times (keep it
+deciding (step 7) are not here. A candidate the text match (step 5) refused is shown as refused, scored or not. A lines or text result older than the scan is ignored. The score JSON holds every window, run, line and candidate verdict with times (keep it
 private); the printed lines, each starting `film <id> score`, hold no path, title or subtitle text.
 
 A segment's time is its span where the scan found speech (the VAD's pad taken off), or all of its span when that is nothing:
@@ -245,8 +245,10 @@ def score_film(fid, scan, confirm, lines, bars, text=None):
             for name, time, others in (("foreign", foreign, foreign_others), ("doubtful", doubtful, doubtful_others))}
     matched = [] if text is None else text["candidates"]
     refused = [{k: c[k] for k in ("sidecar_id", "origin", "shift_ms")} for c in matched if c["english"]]
+    heard = [] if lines is None else [c.get("sidecar_id") for c in lines["candidates"]]
+    unheard = [{k: c[k] for k in ("sidecar_id", "origin")} for c in matched if not c["english"] and c["sidecar_id"] not in heard]
     return {"schema": 1, "film": {"media_file_id": fid}, "bars": bars, "windows": windows,
-            "text_refused": refused, "text_candidates": None if text is None else len(matched),
+            "text_refused": refused, "text_unheard": unheard, "text_candidates": None if text is None else len(matched),
             "window_counts": {v: sum(1 for w in windows if w["verdict"] == v) for v in WINDOW_VERDICTS}, "past_clip_segments": past,
             "foreign_runs": runs["foreign"], "doubtful_runs": runs["doubtful"], "foreign_ms": total(foreign), "doubtful_ms": total(doubtful),
             "long_foreign_runs": sum(1 for r in runs["foreign"] if r["end_ms"] - r["start_ms"] >= bars["long_run_ms"]),
@@ -271,10 +273,11 @@ def result_lines(r):
     refused = {x["sidecar_id"]: x for x in r["text_refused"]}
     scored = [x["sidecar_id"] for x in r["candidates"] or []]
     out += ["%s candidate %s (%s): %s" % (head, x["sidecar_id"], x["origin"], refused_text(x)) for x in r["text_refused"] if x["sidecar_id"] not in scored]
+    out += ["%s candidate %s (%s): not heard yet (run 'lines --film-id %d')" % (head, x["sidecar_id"], x["origin"], r["film"]["media_file_id"]) for x in r["text_unheard"]]
     if r["candidates"] is None:
         if r["text_candidates"] == 0:
             return out + ["%s: no candidate subtitle to score" % head]
-        if r["text_candidates"] is not None and r["text_candidates"] == len(refused):
+        if r["text_candidates"] is not None:  # each is named above
             return out
         return out + ["%s: no lines result, so no candidate is scored (run 'lines --film-id %d' first)" % (head, r["film"]["media_file_id"])]
     for x in r["candidates"]:
@@ -302,10 +305,15 @@ def confirm_covers(scan, confirm):
     return flagged == [(r["ref"], r["start_ms"], r["end_ms"]) for r in confirm["records"] if r["kind"] == "segment"]
 
 
+def not_older_than_scan(path, out_dir, fid):
+    """Whether the result at path exists and was not written before the film's scan."""
+    return os.path.exists(path) and os.stat(path).st_mtime_ns >= os.stat(os.path.join(out_dir, "film-%d.json" % fid)).st_mtime_ns
+
+
 def load_text(out_dir, fid):
     """The text match's result, or None when there is none or the scan has been redone since."""
     path = os.path.join(out_dir, "film-%d.text.json" % fid)
-    if not os.path.exists(path) or os.stat(path).st_mtime_ns < os.stat(os.path.join(out_dir, "film-%d.json" % fid)).st_mtime_ns:
+    if not not_older_than_scan(path, out_dir, fid):
         return None
     try:
         return fc.read_json(path, "text")
@@ -326,7 +334,7 @@ def load_film(out_dir, fid):
     if not confirm_covers(scan, confirm):
         raise fc.KitError("the confirm result does not cover the scan's flagged segments: run confirm again")
     path = os.path.join(out_dir, "film-%d.lines.json" % fid)
-    if not os.path.exists(path):
+    if not not_older_than_scan(path, out_dir, fid):
         return scan, confirm, None
     try:
         return scan, confirm, fc.read_json(path, "lines")
