@@ -4,7 +4,7 @@ bench-mac-requirements.lock (faster-whisper 1.2.1, large-v3, int8, CPU, 2 thread
 
     forced_check.py resolve --export D --film-id N --media-root R      the local path of a film, or why it cannot be used
     forced_check.py scan --export D (--film-id N | --sidecar S) --media-root R --model-dir M --lid-model F --out-dir O
-                         [--stretches FILE] [--cue-lines] [--pause-file F]       writes O/film-<id>.json
+                         [--stretches FILE] [--cue-lines] [--no-clips] [--pause-file F]       writes O/film-<id>.json
     forced_check.py report --export D --out-dir O [--require-gates]    cost lines and the K-check gates
     forced_check.py confirm --part b|a|merge --export D (--film-id N | --sidecar S) --out-dir O [...]    K1a-2, below
 
@@ -319,10 +319,12 @@ def versions(names, get=None):
 def cost_line(r):
     c, segs = r["costs"], r["segments"]
     status = "INCOMPLETE (%d scan chunk(s) failed): " % len(r.get("scan_errors") or []) if r.get("incomplete") else ""
-    return ("film %s: %sscan %.0f s wall (%.0f s cpu), %d windows, %.1f s per window; clips %.0f s wall, %d passes, %.1f s per pass; "
+    clips = "clip pass not run (confirm does it)" if r.get("clip_pass_skipped") else "clips %.0f s wall, %d passes, %.1f s per pass" % (
+        c["clips"]["wall_seconds"], c["clip_passes"], c["clip_wall_per_pass"] or 0)
+    return ("film %s: %sscan %.0f s wall (%.0f s cpu), %d windows, %.1f s per window; %s; "
             "decode %.0f s; peak RSS %d MB; %d of %d segments flagged" % (
                 r["film"]["media_file_id"], status, c["scan"]["wall_seconds"], c["scan"]["cpu_seconds"], c["scan_windows"], c["scan_wall_per_window"] or 0,
-                c["clips"]["wall_seconds"], c["clip_passes"], c["clip_wall_per_pass"] or 0, c["decode"]["wall_seconds"],
+                clips, c["decode"]["wall_seconds"],
                 c["peak_rss_kb"] // 1024, sum(1 for s in segs if s["flags"]), len(segs)))
 
 
@@ -336,9 +338,10 @@ def safe_clip(engine, start_ms, end_ms):
     return row
 
 
-def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda m: None):
+def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda m: None, clip_flagged=True):
     """Scan the film in 10-minute chunks, flag, then B's clip pass on every flagged segment, on the K-check stretches and
-    on the K-check cues' own clips. The engine is Engine or a stand-in with scan_chunk, clip_pass, duration_ms."""
+    on the K-check cues' own clips. Without clip_flagged the flagged segments get no clip pass (the confirm step does one of its
+    own) and the result says so. The engine is Engine or a stand-in with scan_chunk, clip_pass, duration_ms."""
     dur = row.get("duration_ms") or engine.duration_ms()
     windows, segments, errors, speech = [], [], [], []
     for start in range(0, dur, CHUNK_MS):
@@ -363,7 +366,7 @@ def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda 
         speech.extend(sp)
         log("scanned to %d s: %d windows, %d segments, %d ends clamped" % (
             end // 1000, len(windows), len(segments), sum(1 for x in segments if x["clamped_end_ms"] is not None)))
-    clips = [dict(safe_clip(engine, s["start_ms"], s["end_ms"]), segment=i) for i, s in enumerate(segments) if s["flags"]]
+    clips = [dict(safe_clip(engine, s["start_ms"], s["end_ms"]), segment=i) for i, s in enumerate(segments) if clip_flagged and s["flags"]]
     kc = {}
     if stretches is not None:
         kc["stretches"] = [safe_clip(engine, x["start_ms"], x["end_ms"]) for x in stretches]
@@ -372,7 +375,8 @@ def run_film(engine, predict, row, meter, stretches=None, cues=None, log=lambda 
     n_passes = len(clips) + len(kc.get("stretches", [])) + len(kc.get("lines", []))
     import resource
     rss = bench.peak_rss_kb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
-    return {"schema": 1, "film": {k: row.get(k) for k in ("media_file_id", "edition_id", "server_path", "size_bytes", "duration_ms", "files_in_edition")},
+    skipped = {} if clip_flagged else {"clip_pass_skipped": True}
+    return {**skipped, "schema": 1, "film": {k: row.get(k) for k in ("media_file_id", "edition_id", "server_path", "size_bytes", "duration_ms", "files_in_edition")},
             "stream": engine.stream_info(), "model": MODEL, "text_model": TEXT_MODEL, "settings": SETTINGS,
             "versions": versions(["faster-whisper", "ctranslate2", "av", "numpy", "fasttext-predict", "onnxruntime"]),
             "windows": windows, "segments": segments, "speech": speech, "clips": clips,
@@ -556,7 +560,8 @@ def cmd_scan(a):
     pause = a.pause_file
     meter = Meter(bench.Pauser(exists=lambda: bool(pause) and os.path.exists(pause)))
     engine = Engine(local, a.model_dir, meter)
-    result = run_film(engine, load_text_predict(a.lid_model), row, meter, stretches, cues, log=lambda m: print(m, file=sys.stderr, flush=True))
+    result = run_film(engine, load_text_predict(a.lid_model), row, meter, stretches, cues, log=lambda m: print(m, file=sys.stderr, flush=True),
+                      clip_flagged=not a.no_clips)
     os.makedirs(a.out_dir, exist_ok=True)
     write_json(os.path.join(a.out_dir, "film-%s.json" % row["media_file_id"]), result)
     print(cost_line(result))
@@ -565,7 +570,7 @@ def cmd_scan(a):
 
 def cmd_report(a):
     every = sorted(n for n in os.listdir(a.out_dir) if n.startswith("film-") and n.endswith(".json")) if os.path.isdir(a.out_dir) else []
-    names = [n for n in every if not n.endswith((".confirm.json", ".lines.json", ".score.json"))]
+    names = [n for n in every if not n.endswith((".confirm.json", ".lines.json", ".score.json", ".text.json"))]
     for n in names:
         with open(os.path.join(a.out_dir, n), encoding="utf-8") as f:
             print(cost_line(json.load(f)))
@@ -945,6 +950,7 @@ def parser():
     p.add_argument("--out-dir", required=True)
     p.add_argument("--stretches")
     p.add_argument("--cue-lines", action="store_true")
+    p.add_argument("--no-clips", action="store_true")
     p.add_argument("--pause-file")
     p = sub.add_parser("smoke")
     p.add_argument("--part", choices=("a", "b"), required=True)

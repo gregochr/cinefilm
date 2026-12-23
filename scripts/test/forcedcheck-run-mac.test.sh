@@ -62,6 +62,7 @@ STUB
 cat > "$BIN/df" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$STUB_LOG/df.calls"
+[ -n "${STUB_DF_LOW_AFTER:-}" ] && [ "$(wc -l < "$STUB_LOG/df.calls")" -gt "$STUB_DF_LOW_AFTER" ] && STUB_DF_KB=5000000
 echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 echo "/dev/disk9 100000000 1000 ${STUB_DF_KB:-20000000} 10% /Volumes/x"
 STUB
@@ -116,6 +117,12 @@ STUB
 cat > "$SRC/venvpython" <<'STUB'
 #!/bin/bash
 echo "python $*" >> "$STUB_LOG/python.calls"
+# The text match and the queue's questions are the real module; with STUB_QUEUE the models' steps write real-looking results.
+case "$*" in
+    *forced_text.py*) exec python3 -B "$@" ;;
+    *" resolve "* | *" smoke "*) ;;
+    *) [ -n "${STUB_QUEUE:-}" ] && exec python3 -B "$STUB_SRC/queue_stub.py" "$@" ;;
+esac
 case "$*" in
     *" resolve "*) exec python3 -B "$@" ;;
     *" --part check "*) [ -n "${STUB_REAL_CHECK:-}" ] && exec python3 -B "$@" ;;
@@ -148,12 +155,13 @@ fresh() { rm -rf "$VOL" "$LOG" "$FAKEHOME"; mkdir -p "$LOG" "$FAKEHOME" "$VOL"; 
 
 echo "== arguments"
 fresh
-assert_contains "no arguments: the usage is printed" "$(run)" "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | summary | score [--film-id N]"
+assert_contains "no arguments: the usage is printed" "$(run)" "usage: run-mac.sh setup | kcheck | scan --film-id N | confirm [--film-id N] | lines [--film-id N] | queue | summary | score [--film-id N]"
 assert_eq "no arguments is refused" 1 "$(run > /dev/null; echo $?)"
 assert_contains "an unknown subcommand is refused" "$(run nonsense)" "usage:"
 assert_contains "scan needs a film id" "$(go scan)" "usage:"
 assert_contains "the film id must be a number" "$(go scan --film-id x)" "usage:"
 assert_contains "kcheck takes no film id" "$(go kcheck --film-id 1)" "usage:"
+assert_contains "nor does queue: it takes the whole export" "$(go queue --film-id 1)" "usage:"
 assert_contains "an unknown flag is refused" "$(go kcheck --nonsense)" "usage:"
 assert_contains "a flag without its value is refused" "$(run kcheck --home)" "usage:"
 mkdir -p "$TMP/empty"
@@ -441,7 +449,7 @@ assert_file_missing "released when the run ends" "$LOCK"
 
 /bin/sleep 600 &
 LIVE=$!
-for cmd in setup kcheck "scan --film-id 1" confirm lines; do
+for cmd in setup kcheck "scan --film-id 1" confirm lines queue; do
     fresh
     hold "$LIVE"
     echo '{}' > "$W/out/film-1.json"
@@ -607,6 +615,253 @@ done
 assert_contains "the confirm step's lock is among run-mac.sh's staged files" "$(kit_files run-mac.sh)" "bench-mac-a-requirements.lock"
 assert_contains "and the docs' line names it" "$(doc_files run-mac.sh)" "bench-mac-a-requirements.lock"
 assert_contains "the scoring step is among run-mac.sh's staged files" "$(kit_files run-mac.sh)" "forced_score.py"
+assert_contains "and the text match" "$(kit_files run-mac.sh)" "forced_text.py"
+
+echo "== queue"
+# Three films in the order 2, 3, 1: film 2 has a translation (199), film 3 no candidate, film 1 only its own English (144).
+QEXPORT="$TMP/qexport"
+mkdir -p "$QEXPORT/cues"
+cat > "$QEXPORT/films.jsonl" <<'EOF'
+{"media_file_id": 2, "server_path": "/media/Marigold.mkv", "size_bytes": 5, "duration_ms": 60000}
+{"media_file_id": 3, "server_path": "/media/Third.mkv", "size_bytes": 5, "duration_ms": 60000}
+{"media_file_id": 1, "server_path": "/media/Shrek.mkv", "size_bytes": 5, "duration_ms": 60000}
+EOF
+cat > "$QEXPORT/sidecars.jsonl" <<'EOF'
+{"sidecar_id": 144, "media_file_id": 1, "offset_ms": 0, "origin": "FILE"}
+{"sidecar_id": 199, "media_file_id": 2, "offset_ms": 0, "origin": "FILE"}
+EOF
+i=0
+: > "$QEXPORT/cues/144.srt"
+: > "$QEXPORT/cues/199.srt"
+for c in a b c d e f g h i j; do
+    printf '%d\n00:00:%02d,000 --> 00:00:%02d,000\ncastle%s dragon%s sword%s\n\n' $((i + 1)) $((10 + i * 4)) $((12 + i * 4)) "$c" "$c" "$c" >> "$QEXPORT/cues/144.srt"
+    printf '%d\n00:00:%02d,000 --> 00:00:%02d,000\nriver%s forest%s bridge%s\n\n' $((i + 1)) $((10 + i * 4)) $((12 + i * 4)) "$c" "$c" "$c" >> "$QEXPORT/cues/199.srt"
+    i=$((i + 1))
+done
+cat > "$SRC/queue_stub.py" <<'EOF'
+import json
+import os
+import signal
+import sys
+import time
+
+args = sys.argv[1:]  # -B <code>/<script> <cmd> ...
+code, cmd = os.path.dirname(args[1]), args[2]
+
+def opt(name):
+    return args[args.index(name) + 1]
+
+fid, out = int(opt("--film-id")), opt("--out-dir")
+step = "scan" if cmd == "scan" else "%s-%s" % (cmd, opt("--part"))
+tag = "%s:%d" % (step, fid)
+env = os.environ
+with open(os.path.join(env["STUB_LOG"], "queue.calls"), "a") as f:
+    f.write(tag + (" skip" if "--skip-text-english" in args else "") + "\n")
+if tag == env.get("STUB_HANG"):
+    if env.get("STUB_STUBBORN"):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    with open(os.path.join(env["STUB_LOG"], "hang.tmp"), "w") as f:
+        f.write(str(os.getpid()))
+    os.replace(os.path.join(env["STUB_LOG"], "hang.tmp"), os.path.join(env["STUB_LOG"], "hang.pid"))
+    time.sleep(30)
+if tag in env.get("STUB_FAIL", "").split():
+    sys.exit(3)
+if tag in env.get("STUB_NOWRITE", "").split():
+    sys.exit(0)
+
+def save(name, obj):
+    with open(os.path.join(out, name), "w") as f:
+        json.dump(obj, f)
+
+if step == "scan":
+    said = [[w + c, 5000 + i * 4000 + n * 300, 5200 + i * 4000 + n * 300, 0.9] for i, c in enumerate("abcdefghij") for n, w in enumerate(("castle", "dragon", "sword"))]
+    bad = tag in env.get("STUB_INCOMPLETE", "").split()
+    segments = [{"start_ms": 0, "end_ms": 60000, "flags": [], "words": said if fid == 1 else []}, {"start_ms": 100, "end_ms": 900, "flags": ["x"], "words": []}]
+    save("film-%d.json" % fid, {"incomplete": bad, "film": {"media_file_id": fid, "size_bytes": 5}, "speech": [], "segments": segments})
+    sys.exit(1 if bad or tag in env.get("STUB_LATE_FAIL", "").split() else 0)
+if step == "confirm-merge":
+    bad = int(env.get("STUB_BAD_CLIPS", "0")) if fid == 2 else 0
+    records = [{"kind": "stretch", "id": i, "error": "x" if i < bad else None} for i in range(1, 20)]
+    save("film-%d.confirm.json" % fid, {"records": records + [{"kind": "segment", "id": 0, "ref": 1, "start_ms": 100, "end_ms": 900, "error": "x" if bad else None}]})
+    sys.exit(int(env.get("STUB_MERGE_RC", "0")))
+if step == "lines-merge":
+    sys.path.append(code)
+    import forced_lines as fl
+    candidates = fl.load_candidates(opt("--export"), fid)
+    save("film-%d.lines.json" % fid, {"candidates": [{"sidecar_id": c["sidecar_id"], "lines": c["cues"]} for c in candidates]})
+    sys.exit(int(env.get("STUB_MERGE_RC", "0")))
+EOF
+third() { echo film > "$MEDIA/Third.mkv"; }
+q() { STUB_QUEUE=1 go queue --export "$QEXPORT"; }
+qcalls() { if [ -f "$LOG/queue.calls" ]; then tr '\n' ' ' < "$LOG/queue.calls" | sed 's/ $//'; fi; }
+# film_calls ID: the model steps of one film as run.
+film_calls() { qcalls | grep -o "[a-z-]*:$1" | tr '\n' ' ' | sed "s/:$1//g; s/ $//"; }
+again() { : > "$LOG/queue.calls"; : > "$LOG/python.calls"; }
+ALL="scan confirm-b confirm-a confirm-merge"
+LINES_RUN="lines-b lines-a lines-merge"
+
+fresh
+third
+out="$(q)"
+rc=$?
+assert_eq "a clean queue exits 0" 0 "$rc"
+assert_eq "every film in file order; lines only where a candidate is left to hear" \
+    "scan:2 confirm-b:2 confirm-a:2 confirm-merge:2 lines-b:2 skip lines-a:2 skip lines-merge:2 skip scan:3 confirm-b:3 confirm-a:3 confirm-merge:3 scan:1 confirm-b:1 confirm-a:1 confirm-merge:1" "$(qcalls)"
+assert_contains "the final line" "$out" "queue: 3 films: 3 done, 0 failed"
+assert_not_contains "with no list of failures" "$out" "0 failed ("
+assert_contains "progress names the film and step" "$out" "queue: film 1 of 3 (2): scan"
+assert_contains "and confirm" "$out" "queue: film 3 of 3 (1): confirm"
+assert_contains "and lines" "$out" "queue: film 1 of 3 (2): lines"
+assert_file_exists "the scan's log is the film's" "$W/out/scan-film-2.log"
+assert_contains "the text line is printed" "$out" "film 1 text candidate 144 (FILE): 10 eligible, 10 usable, 10 found of 10 on speech (100%), shift -5.0 s: refused"
+assert_contains "a film with every candidate refused runs no lines" "$out" "queue: film 3 of 3 (1): no candidate left to hear, no lines step"
+assert_contains "nor one with no candidate" "$out" "film 3 text: no candidate subtitle in the export"
+assert_file_has "the queue's scan has no clip pass, and is niced" "$LOG/nice.calls" "-n 19 $W/venv/bin/python -B $W/code/forced_check.py scan --export $QEXPORT --media-root $MEDIA --model-dir $W/models/large-v3 --lid-model $W/models/lid176/lid.176.ftz --out-dir $W/out --pause-file $W/out/.pause --film-id 2 --no-clips"
+assert_file_has "lines is told to skip the film's English" "$LOG/nice.calls" "forced_lines.py lines --part b --export $QEXPORT --media-root $MEDIA --model-dir $W/models/large-v3 --out-dir $W/out --pause-file $W/out/.pause --film-id 2 --skip-text-english"
+assert_eq "the smoke check runs once, A then B" "a b" "$(smokes)"
+assert_eq "the watcher's file and the lock are gone" "no" "$([ -e "$W/run.lock" ] || [ -e "$W/out/.pause" ] && echo yes || echo no)"
+assert_file_exists "the text module is staged" "$W/code/forced_text.py"
+assert_contains "summary prints the text lines too" "$(go summary)" "film 2 text candidate 199 (FILE)"
+
+again
+out="$(q)"
+assert_eq "a second queue runs no model step" "" "$(qcalls)"
+assert_contains "it says what it skips: scan" "$out" "queue: film 1 of 3 (2): scan already done, skipped"
+assert_contains "confirm" "$out" "queue: film 2 of 3 (3): confirm already done, skipped"
+assert_contains "and lines" "$out" "queue: film 1 of 3 (2): lines already done, skipped"
+assert_eq "the text match runs again, on each film" 3 "$(count "$LOG/python.calls" "forced_text.py text ")"
+assert_contains "all done" "$out" "queue: 3 films: 3 done, 0 failed"
+
+sed -i.bak 's/"incomplete": false/"incomplete": true/' "$W/out/film-2.json"
+again
+q > /dev/null
+assert_eq "an incomplete scan is redone, and with it that film's later steps only" \
+    "scan:2 confirm-b:2 confirm-a:2 confirm-merge:2 lines-b:2 skip lines-a:2 skip lines-merge:2 skip" "$(qcalls)"
+/bin/sleep 0.1
+touch "$W/out/film-2.json"
+again
+q > /dev/null
+assert_eq "a scan redone since (newer than its results) redoes them" "confirm-b:2 confirm-a:2 confirm-merge:2 lines-b:2 skip lines-a:2 skip lines-merge:2 skip" "$(qcalls)"
+
+echo "== queue: failures"
+fresh
+rm -f "$MEDIA/Third.mkv"
+out="$(q)"
+rc=$?
+assert_eq "a film with no file fails the queue's exit" 1 "$rc"
+assert_eq "and runs nothing" "" "$(film_calls 3)"
+assert_eq "the film before it is done in full" "$ALL $LINES_RUN" "$(film_calls 2)"
+assert_eq "and so is the one after" "$ALL" "$(film_calls 1)"
+assert_contains "it is named" "$out" "queue: film 2 of 3 (3): FAILED (see above); going on"
+assert_contains "and counted" "$out" "queue: 3 films: 2 done, 1 failed (3)"
+fresh
+third
+out="$(STUB_FAIL="confirm-b:2 confirm-b:1" q)"
+assert_contains "every failed film is listed" "$out" "queue: 3 films: 1 done, 2 failed (2, 1)"
+for fault in "STUB_FAIL=scan:2|scan" "STUB_INCOMPLETE=scan:2|scan" "STUB_NOWRITE=scan:2|scan" "STUB_LATE_FAIL=scan:2|scan" "STUB_FAIL=confirm-b:2|scan confirm-b" \
+    "STUB_FAIL=confirm-a:2|scan confirm-b confirm-a" "STUB_NOWRITE=confirm-merge:2|$ALL" "STUB_FAIL=lines-b:2|$ALL lines-b" "STUB_NOWRITE=lines-merge:2|$ALL $LINES_RUN"; do
+    fresh
+    third
+    out="$(export "${fault%%|*}"; q)"
+    rc=$?
+    assert_eq "${fault%%|*}: the queue exits 1" 1 "$rc"
+    assert_eq "${fault%%|*}: the film stops at the failed step" "${fault#*|}" "$(film_calls 2)"
+    assert_eq "${fault%%|*}: the others run in full" "$ALL|$ALL" "$(film_calls 3)|$(film_calls 1)"
+    assert_contains "${fault%%|*}: only that film failed" "$out" "queue: 3 films: 2 done, 1 failed (2)"
+done
+fresh
+third
+mv "$QEXPORT/cues/199.srt" "$TMP/199.srt.kept"
+out="$(q)"
+assert_contains "a failed text match fails its film" "$out" "queue: 3 films: 2 done, 1 failed (2)"
+assert_eq "with no lines step" "$ALL" "$(film_calls 2)"
+mv "$TMP/199.srt.kept" "$QEXPORT/cues/199.srt"
+fresh
+third
+out="$(STUB_MERGE_RC=1 q)"
+rc=$?
+assert_eq "failed clips in a written result do not stop the film's later steps" "$ALL $LINES_RUN" "$(film_calls 2)"
+assert_contains "they are noted" "$out" "queue: film 1 of 3 (2): confirm reported a failure but wrote its result"
+assert_contains "for lines too" "$out" "queue: film 1 of 3 (2): lines reported a failure but wrote its result"
+assert_eq "and the films count as done" 0 "$rc"
+
+fresh
+third
+out="$(STUB_DF_LOW_AFTER=2 q)"
+rc=$?
+assert_eq "a full disk stops the queue" 1 "$rc"
+assert_contains "saying where and why" "$out" "queue: stopped before film 2 of 3 (3): not enough free disk (above); 1 done, 0 failed"
+assert_eq "no later film is started" "" "$(film_calls 3)$(film_calls 1)"
+assert_file_missing "and the lock is released" "$W/run.lock"
+
+fresh
+third
+cp "$QEXPORT/films.jsonl" "$TMP/goodfilms"
+printf '{"media_file_id": "2; x"}\n' >> "$QEXPORT/films.jsonl"
+out="$(q)"
+rc=$?
+assert_eq "a bad film id refuses the export" 1 "$rc"
+assert_contains "cleanly" "$out" "queue: the export cannot be used (see above); nothing was started"
+assert_eq "with nothing run" "" "$(qcalls)"
+cp "$TMP/goodfilms" "$QEXPORT/films.jsonl"
+
+fresh
+third
+out="$(STUB_BAD_CLIPS=1 STUB_MERGE_RC=1 q)"
+assert_eq "one clip in twenty failed: the film is done" 0 "$?"
+assert_contains "and named" "$out" "queue: films with some failed clips: 2"
+assert_contains "and counted as done" "$out" "queue: 3 films: 3 done, 0 failed"
+out="$(q)"
+assert_contains "and named again when resumed" "$out" "queue: films with some failed clips: 2"
+assert_not_contains "a clean film is not" "$(fresh; third; q)" "some failed clips"
+fresh
+third
+out="$(STUB_BAD_CLIPS=2 STUB_MERGE_RC=0 q)"
+assert_eq "two in twenty fail the queue" 1 "$?"
+assert_contains "counting that film as failed" "$out" "queue: 3 films: 2 done, 1 failed (2)"
+assert_not_contains "and not as partly failed" "$out" "some failed clips"
+again
+q > /dev/null
+assert_eq "the next queue redoes the step and goes on" "confirm-b confirm-a confirm-merge $LINES_RUN" "$(film_calls 2)"
+
+touch "$W/out/film-2.json" "$W/out/film-2.score.json"
+STUB_FAIL=lines-b:2 q > /dev/null
+assert_file_missing "a failed step leaves no old result behind" "$W/out/film-2.lines.json"
+assert_file_missing "nor an old score" "$W/out/film-2.score.json"
+
+echo "== queue: stop"
+# stop_queue: a queue hung in film 3's scan, a second run tried beside it, then TERM to the PID in its lock.
+stop_queue() {
+    fresh
+    third
+    STUB_HANG=scan:3 q > "$TMP/queue.out" &
+    qp=$!
+    n=0
+    while [ ! -f "$LOG/hang.pid" ] && [ "$n" -lt 200 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+    hung="$(cat "$LOG/hang.pid" 2> /dev/null)"
+    cp "$LOG/queue.calls" "$TMP/calls.before"
+    second="$(q)"
+    second_rc=$?
+    kill "-${SIG:-TERM}" "$(head -n 1 "$W/run.lock/holder")"
+    wait "$qp"
+    stopped_rc=$?
+}
+for stubborn in "" 1 hup; do
+    what="a step" SIG=TERM
+    [ "$stubborn" != 1 ] || what="a step that ignores TERM"
+    [ "$stubborn" != hup ] || { what="a hangup" SIG=HUP stubborn=""; }
+    STUB_STUBBORN="$stubborn" stop_queue
+    assert_eq "$what: the queue was in film 3's scan" "scan:3" "$(tail -n 1 "$TMP/calls.before")"
+    assert_eq "$what: a second run is refused while the queue runs" 1 "$second_rc"
+    assert_contains "$what: naming the holder" "$second" "another run holds this home"
+    assert_eq "$what: $SIG to the holder stops the queue" 130 "$stopped_rc"
+    assert_eq "$what: its process is gone too" no "$(kill -0 "$hung" 2> /dev/null && echo yes || echo no)"
+    assert_eq "$what: no later step or film runs" "$(cat "$TMP/calls.before")" "$(cat "$LOG/queue.calls")"
+    assert_file_missing "$what: the lock is released" "$W/run.lock"
+    assert_file_missing "$what: and the pause file" "$W/out/.pause"
+    assert_not_contains "$what: no final count is printed" "$(cat "$TMP/queue.out")" "queue: 3 films:"
+    kill -KILL "$hung" 2> /dev/null
+done
 
 echo "== bash 3.2"
 for f in run-mac.sh mac-lib.sh export.sh; do

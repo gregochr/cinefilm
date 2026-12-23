@@ -15,6 +15,7 @@ WATCH=0
 # run-mac.sh's lock directory while this process holds it, and its takeover guard while it has one; cleanup removes both.
 RUN_LOCK=""
 RUN_TAKEOVER=""
+STEP_GROUP="" # the process group of run-mac.sh queue's current film, so that stop ends it too
 
 die() { echo "$MAC_NAME: $*" >&2; exit 1; }
 
@@ -44,7 +45,20 @@ cleanup() {
     [[ -n "$RUN_TAKEOVER" ]] && rmdir "$RUN_TAKEOVER" 2> /dev/null
     RUN_TAKEOVER=""
 }
-stop() { cleanup; exit 130; }
+# A step run in the foreground ends before its signal is handled; the queue's film is a group of its own, ended here, and gone before the lock is released.
+end_step() {
+    local tries=0
+    [[ -n "$STEP_GROUP" ]] || return 0
+    kill -TERM -- "-$STEP_GROUP" 2> /dev/null
+    while kill -0 -- "-$STEP_GROUP" 2> /dev/null; do
+        wait "$STEP_GROUP" 2> /dev/null
+        tries=$((tries + 1))
+        [[ "$tries" -lt 20 ]] || { kill -KILL -- "-$STEP_GROUP" 2> /dev/null; break; }
+        sleep 1
+    done
+    STEP_GROUP=""
+}
+stop() { end_step; cleanup; exit 130; }
 
 # While an ffmpeg runs, the python waits at its next clip or batch.
 start_watcher() {

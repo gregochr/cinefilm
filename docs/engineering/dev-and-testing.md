@@ -575,7 +575,7 @@ with the checkout, copy the scripts to workhorse:
 
 ```bash
 bash scripts/forcedcheck/export.sh kcheck
-scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/forced_lines.py scripts/forcedcheck/forced_score.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/forcedcheck/bench-mac-a-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
+scp scripts/forcedcheck/run-mac.sh scripts/forcedcheck/mac-lib.sh scripts/forcedcheck/bench-models.sh scripts/forcedcheck/forced_check.py scripts/forcedcheck/forced_lines.py scripts/forcedcheck/forced_score.py scripts/forcedcheck/forced_text.py scripts/forcedcheck/bench.py scripts/forcedcheck/bench-mac-requirements.lock scripts/forcedcheck/bench-mac-a-requirements.lock scripts/linecheck/line_check.py scripts/speechmap/speech_map.py <workhorse>:"/Volumes/MediaBackup/forced-check/"
 ```
 
 Then on workhorse (the export lands in `/Volumes/MediaBackup/forced-check/export`; the first run downloads the 3.1 GB model
@@ -599,7 +599,7 @@ results are `<home>/mac/out/film-<media file id>.json` (they hold film paths and
 `run-mac.sh scan --film-id N` runs one exported film; `run-mac.sh setup` only fetches the Python, wheels and models
 (both venvs and all three models).
 
-**One run per home.** `setup`, `kcheck`, `scan`, `confirm` and `lines` hold `<home>/mac/run.lock` while they work: a second run on
+**One run per home.** `setup`, `kcheck`, `scan`, `confirm`, `lines` and `queue` hold `<home>/mac/run.lock` while they work: a second run on
 the same home refuses and names the first one's PID. A lock whose PID is gone is taken over with a note. If that PID now
 belongs to something that is not `run-mac.sh` (after a restart, say), remove the directory. `summary` and `score` take no lock, and while a run
 holds it they use the code that run staged. A run
@@ -614,8 +614,8 @@ from `bench-mac-a-requirements.lock`: top language, p, p(en)) and **B** language
 language-detection step, no decoding: top language, p, p(en), top 5), with the full transcript only for the K-check
 lines. Each record says which pass ran. It never rescans and never skips anything: the would-skip projection is a print.
 `run-mac.sh setup` or the first `confirm` installs the second venv and fetches A's model (about 1 G more disk). A is
-SpeechBrain 1.0.3: 1.1.2 needs torch 2.7.1 or newer, which Intel macOS does not have. `setup` and every `confirm` and `lines`
-then run a **smoke check** before any long work: A loads the classifier and classifies 2 s of a synthetic tone, B loads
+SpeechBrain 1.0.3: 1.1.2 needs torch 2.7.1 or newer, which Intel macOS does not have. `setup` and every `confirm`, `lines`
+and `queue` then run a **smoke check** before any long work: A loads the classifier and classifies 2 s of a synthetic tone, B loads
 large-v3 and detects the language of 2 s of silence. It prints `A smoke: OK (<language>, <seconds> s)` and
 `B smoke: OK (...)`, or the error and `cannot run ... nothing was started`, so a broken runtime costs a minute or two
 (the first A load is slower, about 100 s cold) and not a night. The language printed is meaningless for a tone.
@@ -670,8 +670,10 @@ end.
 
 ### The scoring step (K1b-2): runs, line verdicts and candidate scores, no model
 
-`score` reads each film's saved `film-<id>.json`, `film-<id>.confirm.json` and, when there is one, `film-<id>.lines.json`,
-and works out the plan's steps 4 and 6 and step 2's runs. It loads no model, reads no audio, uses no network and takes
+`score` reads each film's saved `film-<id>.json`, `film-<id>.confirm.json` and, when there are, `film-<id>.lines.json` and
+`film-<id>.text.json` (the text match, below: a candidate it refused is printed as refused, with its shift, and one not
+refused that has no lines as not heard yet), and works out the plan's steps 4 and 6 and step 2's runs. A lines or text
+result older than the scan is ignored; failed clips are counted. It loads no model or audio, uses no network and takes
 seconds. Copy the scripts with the `scp` line above first.
 
 ```bash
@@ -709,6 +711,36 @@ mac/venv/bin/python -B mac/code/forced_score.py score --out-dir mac/out --bars F
 **Paste back** the lines that start with `film <id> score`: windows by verdict, foreign and doubtful seconds and runs,
 and per candidate its sidecar id, origin, line counts, coverage, uncovered runs and best shift. They hold no path, title
 or subtitle text.
+
+### The text match and the overnight queue (K1c)
+
+The text match asks, with no model, whether a candidate's words turn up in the scan's own unflagged segments, all moved by
+about the same amount. A cue is usable when eligible with 3 or more distinct words outside K0's stop words, and found where
+a stretch of transcript no more than 2 s longer than it holds three quarters of them (never fewer than 3). At least 10 cues
+found within 3 s of one shift, and half the usable cues on transcribed speech at that shift, make it the film's English:
+refused. The bars are `BARS` in `forced_text.py`; the result, `<home>/mac/out/film-<id>.text.json`, holds no subtitle text.
+
+`queue` takes each film of the export's `films.jsonl` in order: the scan without its clip pass, `confirm`, the text match,
+and `lines` on the candidates not refused (`lines --skip-text-english`, which names those left out; none left, no lines
+step). Copy the scripts and the export (`export.sh --edition <id> ...` for the films wanted) as above, then:
+
+```bash
+cd "/Volumes/MediaBackup/forced-check"
+nohup caffeinate -i bash ./run-mac.sh queue --home "/Volumes/MediaBackup/forced-check" > queue.log 2>&1 &
+tail -f queue.log                                     # Ctrl-C stops the tail, not the run
+kill "$(head -n 1 mac/run.lock/holder)"               # stops the queue and the step it is in
+```
+
+- **Resume:** run `queue` again. A scan is kept when complete and of the exported file (its size); a confirm or lines result
+  when no older than the scan, with at most 5% of its clips failed, and covering the flagged segments, or every candidate
+  not refused with its cues as exported now. The text match always runs. Delete a kept result's file to redo it.
+- **A film that fails** (media missing or of another size, a step that wrote no result, or one with more than 5% of its
+  clips failed) is reported and skipped from there on; films with fewer failed clips are named in
+  `queue: films with some failed clips: ...`. The last line is `queue: N films: X done, Y failed (ids)`; exit 1 if any
+  failed. The queue stops before a film when `--home`'s volume has under 10 G free.
+
+**Paste back** the lines of `queue.log` that start with `queue:` or `film`: progress, each step's cost, and per candidate
+`film <id> text candidate ...` (eligible, usable, found, on speech, shift, refused or not); `summary` prints these too.
 
 ## Review before every push (Codex runs only on the PR)
 
