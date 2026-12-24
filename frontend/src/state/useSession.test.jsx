@@ -5,7 +5,7 @@ import { installStorage } from '../test/storage.js';
 import { identityEpoch } from './identity.js';
 import { beginRequest, commit, lookup } from './resourceCache.js';
 import { SEARCH_INDEX_STORAGE_KEY } from './searchIndex.js';
-import { STATUS_RETRY_MS, useSession } from './useSession.js';
+import { STATUS_RETRY_MS, STATUS_TIMEOUT_MS, useSession } from './useSession.js';
 
 const OWNER = { authenticated: true, name: 'owner', role: 'OWNER' };
 const FRIEND = { authenticated: true, name: 'friend', role: 'VIEWER' };
@@ -223,7 +223,33 @@ describe('useSession: another person signing in', () => {
     expect(announced).toHaveBeenCalledTimes(1);
   });
 
-  it('drops what was cached when who was there before was never learned, without leaving', async () => {
+  it('treats a sign-in as somebody else when who was there before was never learned', async () => {
+    installStorage();
+    serve({ status: () => new Response(null, { status: 502 }), post: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    act(() => window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT)));
+    const before = identityEpoch();
+    await signIn(result, 'friend');
+    expect(identityEpoch()).toBe(before + 1);
+    expect(result.current.person).toBe(1);
+  });
+
+  it('counts a 401 that follows a failed question as never learned', async () => {
+    vi.useFakeTimers();
+    installStorage();
+    const status = vi
+      .fn()
+      .mockReturnValueOnce(new Response(null, { status: 502 }))
+      .mockImplementation(nobody);
+    serve({ status, post: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    await act(() => vi.advanceTimersByTimeAsync(STATUS_RETRY_MS[0]));
+    expect(result.current.expired).toBe(true);
+    await signIn(result, 'friend');
+    expect(result.current.person).toBe(1);
+  });
+
+  it('stays on the page asked for when the server first said nobody was signed in', async () => {
     const storage = installStorage();
     serve({ status: nobody, post: () => json(FRIEND) });
     const { result } = renderHook(() => useSession());
@@ -234,5 +260,44 @@ describe('useSession: another person signing in', () => {
     expect(lookup('home')).toBeNull();
     expect(storage.getItem(SEARCH_INDEX_STORAGE_KEY)).toBeNull();
     expect(result.current.person).toBe(0);
+  });
+});
+
+describe('useSession: a dead link', () => {
+  // Answers only by being aborted, as a fetch on a dead link does until something gives up.
+  const hanging = (signals) => (_url, init) =>
+    new Promise((_, reject) => {
+      signals.push(init.signal);
+      init.signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+    });
+
+  it('gives up on a question that never answers and asks again', async () => {
+    vi.useFakeTimers();
+    const signals = [];
+    vi.stubGlobal('fetch', vi.fn(hanging(signals)));
+    const { result, unmount } = renderHook(() => useSession());
+    await act(() => vi.advanceTimersByTimeAsync(STATUS_TIMEOUT_MS - 1));
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(signals[0].aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(STATUS_RETRY_MS[0]));
+    expect(signals).toHaveLength(2);
+    expect(result.current.role).toBeNull();
+    unmount();
+    expect(signals[1].aborted).toBe(true);
+  });
+
+  it('asks at once when told the link is back, and not again once answered', async () => {
+    const status = vi.fn(() => new Response(null, { status: 502 }));
+    serve({ status });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    status.mockImplementation(() => json(OWNER));
+    await act(async () => result.current.askAgain());
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(result.current.role).toBe('OWNER');
+    await act(async () => result.current.askAgain());
+    expect(status).toHaveBeenCalledTimes(2);
   });
 });

@@ -80,10 +80,18 @@ describe('a viewer and Admin', () => {
   });
 });
 
+/** Lets the player's resume seek land, then plays on to `seconds`. */
+function playAt(video, seconds) {
+  fireEvent.loadedMetadata(video);
+  fireEvent.timeUpdate(video);
+  video.currentTime = seconds;
+  fireEvent.timeUpdate(video);
+}
+
 describe('someone else signing in in the same tab', () => {
   async function signInOnCard(name) {
     const card = await screen.findByRole('dialog', { name: 'Signed out' });
-    await userEvent.type(within(card).getByLabelText('Name'), name);
+    if (name) await userEvent.type(within(card).getByLabelText('Name'), name);
     await userEvent.type(within(card).getByLabelText('Password'), 'words');
     await userEvent.click(within(card).getByRole('button', { name: 'Sign in' }));
   }
@@ -103,6 +111,46 @@ describe('someone else signing in in the same tab', () => {
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/home')).toHaveLength(1);
   });
 
+  it('reads Home again for the new person when Home was the page', async () => {
+    installStorage();
+    const theirs = structuredClone(fixtures.home);
+    theirs.hero.title = 'Alien';
+    let signedIn = false;
+    const fetchMock = installFetch((method, url) => {
+      if (method === 'POST' && url === '/api/session') {
+        signedIn = true;
+        return respond(friend);
+      }
+      return signedIn && url === '/api/home' ? respond(theirs) : null;
+    });
+    renderApp('/');
+    await screen.findByRole('region', { name: 'Resume Heat' });
+    act(() => announceSignedOut());
+    await signInOnCard('friend');
+    expect(await screen.findByRole('region', { name: 'Resume Alien' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Resume Heat' })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/home')).toHaveLength(2);
+  });
+
+  it('brings no card back for a slow write of the old session that fails late', async () => {
+    installStorage();
+    let release;
+    installFetch((method, url) => {
+      if (url.endsWith('/progress')) return new Promise((resolve) => (release = resolve));
+      return null;
+    });
+    renderApp('/films/1/play?edition=11');
+    const video = await screen.findByTestId('player-video');
+    await waitFor(() => expect(video).toHaveAttribute('src'));
+    playAt(video, 900);
+    act(() => window.dispatchEvent(new Event('pagehide')));
+    act(() => announceSignedOut());
+    await signInOnCard('');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await act(async () => release(respond(null, 401)));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('writes no position of the person before when their film was playing', async () => {
     installStorage();
     const fetchMock = installFetch((method, url) =>
@@ -111,15 +159,25 @@ describe('someone else signing in in the same tab', () => {
     renderApp('/films/1/play?edition=11', { showLocation: true });
     const video = await screen.findByTestId('player-video');
     await waitFor(() => expect(video).toHaveAttribute('src'));
-    fireEvent.loadedMetadata(video);
-    video.currentTime = 900;
-    fireEvent.timeUpdate(video);
+    playAt(video, 900);
+    const progress = () => fetchMock.mock.calls.filter(([url]) => url.endsWith('/progress'));
+    // It is a film that writes: leaving the page now sends the position.
+    act(() => window.dispatchEvent(new Event('pagehide')));
+    expect(progress().length).toBeGreaterThan(0);
     act(() => announceSignedOut());
-    const before = fetchMock.mock.calls.length;
+    // Moved on since the last write, so leaving the player would have something new to send.
+    video.currentTime = 950;
+    fireEvent.timeUpdate(video);
     await signInOnCard('friend');
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/));
     await screen.findByRole('region', { name: 'Resume Heat' });
-    const after = fetchMock.mock.calls.slice(before);
-    expect(after.filter(([url]) => /\/progress$|playback-health/.test(url))).toEqual([]);
+    act(() => window.dispatchEvent(new Event('pagehide')));
+    // Everything sent since the sign-in itself, the old player's leaving included.
+    const signedInAt = fetchMock.mock.calls.findIndex(
+      ([url, init]) => url === '/api/session' && init.method === 'POST',
+    );
+    const since = fetchMock.mock.calls.slice(signedInAt);
+    expect(signedInAt).toBeGreaterThan(0);
+    expect(since.filter(([url]) => /\/progress$|playback-health/.test(url))).toEqual([]);
   });
 });

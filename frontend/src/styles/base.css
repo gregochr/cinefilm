@@ -171,6 +171,24 @@ p {
   border-radius: 4px;
   padding: 1px 6px;
 }
+.header__signout {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--cf-line);
+  background: transparent;
+  color: var(--cf-text-muted);
+  font-size: var(--cf-size-ui);
+  font-weight: 500;
+  cursor: pointer;
+}
+.header__problem {
+  flex-basis: 100%;
+  text-align: right;
+  color: var(--cf-text-2);
+  font-size: 13px;
+}
 .header__settings {
   width: 44px;
   height: 44px;

@@ -222,3 +222,26 @@ describe('api client: failed responses', () => {
     expect(new ApiError(503).body).toBeNull();
   });
 });
+
+describe('a 401 from the session before', () => {
+  it('is not an expiry after a sign-in; one sent after it is', async () => {
+    let release;
+    const fetchMock = vi.fn(async (url) => {
+      if (url === '/api/session') return new Response('{}', { status: 200 });
+      return fetchMock.mock.calls.length === 1
+        ? new Promise((resolve) => (release = resolve))
+        : new Response(null, { status: 401 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const expired = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    const slow = put('/api/editions/11/progress', { positionMs: 1 });
+    await post('/api/session', { name: '', password: 'x' });
+    release(new Response(null, { status: 401 }));
+    await expect(slow).rejects.toMatchObject({ status: 401 });
+    expect(expired).not.toHaveBeenCalled();
+    await expect(get('/api/home')).rejects.toMatchObject({ status: 401 });
+    expect(expired).toHaveBeenCalledTimes(1);
+    window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  });
+});

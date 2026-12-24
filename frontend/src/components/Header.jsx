@@ -1,13 +1,36 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { useIsOwner } from '../state/identity.js';
+import { OWNER, VIEWER, useRole } from '../state/identity.js';
+import { useSignOut } from '../state/useSignOut.js';
 import { SettingsIcon } from './icons.jsx';
 import LogoMark from './LogoMark.jsx';
 import SearchBox from './SearchBox.jsx';
 
+/** A viewer has no Admin, where the owner signs out, so theirs is here. */
+function ViewerSignOut() {
+  const { signingOut, error, signOut } = useSignOut();
+  return (
+    <>
+      <button
+        type="button"
+        className="header__signout"
+        aria-disabled={signingOut || undefined}
+        onClick={signOut}
+      >
+        Sign out
+      </button>
+      {error ? (
+        <p className="header__problem" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 export default function Header() {
   const { pathname } = useLocation();
   const showSearch = !pathname.startsWith('/library');
-  const owner = useIsOwner();
+  const role = useRole();
 
   return (
     <header className="header">
@@ -25,11 +48,12 @@ export default function Header() {
       </nav>
       <div className="header__spacer" />
       {showSearch ? <SearchBox /> : null}
-      {owner ? (
+      {role === OWNER ? (
         <Link to="/admin" className="header__settings" aria-label="Admin">
           <SettingsIcon />
         </Link>
       ) : null}
+      {role === VIEWER ? <ViewerSignOut /> : null}
     </header>
   );
 }

@@ -24,6 +24,7 @@ import LibraryFilms from './screens/LibraryFilms.jsx';
 import Person from './screens/Person.jsx';
 import Player from './screens/Player.jsx';
 import { useResourceCacheLifecycle } from './components/useResourceCacheLifecycle.js';
+import { useSessionLifecycle } from './components/useSessionLifecycle.js';
 import { OWNER, RoleContext, useRole } from './state/identity.js';
 import { useSession } from './state/useSession.js';
 
@@ -75,6 +76,7 @@ function useLeavingForHome(person) {
 export default function App({ initialIdentity }) {
   const session = useSession(initialIdentity);
   useResourceCacheLifecycle();
+  useSessionLifecycle(session);
   const leaving = useLeavingForHome(session.person);
   const routes = (
     <Routes>
