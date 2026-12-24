@@ -1,12 +1,12 @@
 package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TestIngress;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.library.ScanService;
@@ -151,7 +151,7 @@ class RouteSecurityDriftTest {
         List<String> protectedRoutes = apiRoutes().stream().filter(r -> !SESSION_ROUTES.contains(r)).toList();
 
         for (String route : protectedRoutes) {
-            int status = mvc.perform(request(route).with(user("owner").roles("OWNER"))).andReturn()
+            int status = mvc.perform(request(route).with(SignedIn.owner())).andReturn()
                 .getResponse().getStatus();
             assertThat(status).as(route).isNotIn(401, 403);
         }
@@ -163,7 +163,7 @@ class RouteSecurityDriftTest {
         assertThat(protectedRoutes).isNotEmpty();
 
         for (String route : protectedRoutes) {
-            mvc.perform(request(route).with(user("owner").roles("OWNER")).header(TestIngress.HEADER, "wrong"))
+            mvc.perform(request(route).with(SignedIn.owner()).header(TestIngress.HEADER, "wrong"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("Authentication required"));
         }
@@ -184,7 +184,7 @@ class RouteSecurityDriftTest {
         for (String route : mutating) {
             String[] parts = route.split(" ", 2);
             mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(parts[0]),
-                    parts[1].replaceAll("\\{[^}]+}", "1")).with(user("owner").roles("OWNER"))
+                    parts[1].replaceAll("\\{[^}]+}", "1")).with(SignedIn.owner())
                     .contentType("application/json").content("{}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));

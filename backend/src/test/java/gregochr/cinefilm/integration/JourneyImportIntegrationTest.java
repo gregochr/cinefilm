@@ -3,10 +3,10 @@ package gregochr.cinefilm.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doThrow;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.health.PlaybackHealth;
 import gregochr.cinefilm.health.PlaybackHealthRepository;
 import gregochr.cinefilm.journey.DeviceRepository;
@@ -72,7 +72,7 @@ class JourneyImportIntegrationTest extends IntegrationTestBase {
     }
 
     private ResultActions post(ObjectNode body) throws Exception {
-        return mvc.perform(MockMvcRequestBuilders.post("/api/admin/journeys").with(user("owner").roles("OWNER"))
+        return mvc.perform(MockMvcRequestBuilders.post("/api/admin/journeys").with(SignedIn.owner())
             .header("X-CineFilm", "1").contentType("application/json").content(JSON.writeValueAsString(body)));
     }
 

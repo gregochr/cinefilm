@@ -1,13 +1,13 @@
 package gregochr.cinefilm.subtitle;
 
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.NotFoundException;
@@ -41,7 +41,7 @@ class SubtitleControllerTest {
         Path vtt = Files.writeString(dir.resolve("7-3.vtt"), "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nCafé\n");
         when(service.vtt(7L, 3)).thenReturn(vtt);
 
-        mvc.perform(get("/api/media-files/{id}/subtitles/{index}.vtt", 7, 3).with(user("owner")))
+        mvc.perform(get("/api/media-files/{id}/subtitles/{index}.vtt", 7, 3).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "text/vtt;charset=UTF-8"))
             .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-cache, private"))
@@ -52,14 +52,14 @@ class SubtitleControllerTest {
     void anUnknownStreamIs404WithTheServiceMessage() throws Exception {
         when(service.vtt(7L, 9)).thenThrow(new NotFoundException("No such subtitle stream"));
 
-        mvc.perform(get("/api/media-files/{id}/subtitles/{index}.vtt", 7, 9).with(user("owner")))
+        mvc.perform(get("/api/media-files/{id}/subtitles/{index}.vtt", 7, 9).with(SignedIn.owner()))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("No such subtitle stream"));
     }
 
     @Test
     void aNonNumericStreamIndexIs400() throws Exception {
-        mvc.perform(get("/api/media-files/{id}/subtitles/{index}.vtt", 7, "abc").with(user("owner")))
+        mvc.perform(get("/api/media-files/{id}/subtitles/{index}.vtt", 7, "abc").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
     }

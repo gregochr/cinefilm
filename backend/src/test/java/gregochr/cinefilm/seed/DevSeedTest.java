@@ -4,11 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.collection.FilmCollectionRepository;
 import gregochr.cinefilm.film.CreditsMarkerSource;
@@ -47,12 +47,12 @@ class DevSeedTest {
     private DevSeed seed;
 
     private MvcResult json(String url) throws Exception {
-        return mvc.perform(get(url).with(user("owner"))).andExpect(status().isOk()).andReturn();
+        return mvc.perform(get(url).with(SignedIn.owner())).andExpect(status().isOk()).andReturn();
     }
 
     @Test
     void homeHasContentInEveryRow() throws Exception {
-        mvc.perform(get("/api/home").with(user("owner")))
+        mvc.perform(get("/api/home").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.hero.title").value("Heat"))
             .andExpect(jsonPath("$.hero.progress.positionMs").value(3_871_000))
@@ -66,7 +66,7 @@ class DevSeedTest {
 
     @Test
     void libraryHasAtLeastFiveFilmsFromTheNineteenSeventies() throws Exception {
-        mvc.perform(get("/api/films").param("decade", "1970").with(user("owner")))
+        mvc.perform(get("/api/films").param("decade", "1970").with(SignedIn.owner()))
             .andExpect(jsonPath("$.total", greaterThanOrEqualTo(5)));
         assertThat(films.count()).isGreaterThanOrEqualTo(24);
     }
@@ -87,7 +87,7 @@ class DevSeedTest {
         assertThat(list).contains("Blade Runner");
         long brId = films.findAll().stream().filter(f -> f.getTitle().equals("Blade Runner")).findFirst()
             .orElseThrow().getId();
-        mvc.perform(get("/api/films/{id}", brId).with(user("owner")))
+        mvc.perform(get("/api/films/{id}", brId).with(SignedIn.owner()))
             .andExpect(jsonPath("$.editions", hasSize(3)))
             .andExpect(jsonPath("$.editions[*].name", hasItem("The Final Cut")))
             .andExpect(jsonPath("$.editions[*].name", hasItem("Director\u2019s Cut")))
@@ -97,7 +97,7 @@ class DevSeedTest {
 
         long heatId = films.findAll().stream().filter(f -> f.getTitle().equals("Heat")).findFirst()
             .orElseThrow().getId();
-        mvc.perform(get("/api/films/{id}", heatId).with(user("owner")))
+        mvc.perform(get("/api/films/{id}", heatId).with(SignedIn.owner()))
             .andExpect(jsonPath("$.director").value("Michael Mann"))
             .andExpect(jsonPath("$.editions[0].audioStreams[*].title", hasItem("Commentary \u2014 Michael Mann")))
             .andExpect(jsonPath("$.editions[0].subtitleStreams", hasSize(2)))
@@ -107,11 +107,11 @@ class DevSeedTest {
 
     @Test
     void personAndCollectionPagesWork() throws Exception {
-        mvc.perform(get("/api/films").param("q", "de niro").with(user("owner")))
+        mvc.perform(get("/api/films").param("q", "de niro").with(SignedIn.owner()))
             .andExpect(jsonPath("$.total").value(2));
         long alienCollection = collections.findAll().stream().filter(c -> c.getName().equals("Alien"))
             .findFirst().orElseThrow().getId();
-        mvc.perform(get("/api/collections/{id}", alienCollection).with(user("owner")))
+        mvc.perform(get("/api/collections/{id}", alienCollection).with(SignedIn.owner()))
             .andExpect(jsonPath("$.parts", hasSize(4)))
             .andExpect(jsonPath("$.parts[2].owned").value(false));
     }

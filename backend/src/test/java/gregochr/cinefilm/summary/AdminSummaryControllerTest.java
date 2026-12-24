@@ -1,12 +1,12 @@
 package gregochr.cinefilm.summary;
 
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.health.HealthDtos.PlaybackCounts;
@@ -41,7 +41,7 @@ class AdminSummaryControllerTest {
             List.of(new PlayingNow("3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b", 11, "Blade Runner",
                 "Mozilla/5.0 (Macintosh)", true, "home", "720p"))));
 
-        mvc.perform(get("/api/admin/summary").with(user("owner")))
+        mvc.perform(get("/api/admin/summary").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(content().json("""
                 {"todo":{"pickFilm":3,"severalFiles":2,"fullMissing":7,"forcedQuestion":11},
@@ -61,7 +61,7 @@ class AdminSummaryControllerTest {
             List.of(new PlayingNow("3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b", 11, "Blade Runner",
                 "Mozilla/5.0 (Macintosh)", null, "home", "720p"))));
 
-        mvc.perform(get("/api/admin/summary").with(user("owner")))
+        mvc.perform(get("/api/admin/summary").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.playingNow[0].touch").value((Object) null))
             .andExpect(jsonPath("$.playingNow[0].device").value("Mozilla/5.0 (Macintosh)"));
@@ -72,7 +72,7 @@ class AdminSummaryControllerTest {
         when(summaries.summary()).thenReturn(new AdminSummary(new Todo(0, 0, 0, 0), 0, 0, new Library(0, null, null),
             new PlaybackCounts(0, 0), List.of()));
 
-        mvc.perform(get("/api/admin/summary").with(user("owner")))
+        mvc.perform(get("/api/admin/summary").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.library.lastScanFinishedAt").value((Object) null))
             .andExpect(jsonPath("$.playingNow").isEmpty());
@@ -90,7 +90,7 @@ class AdminSummaryControllerTest {
         when(summaries.summary()).thenReturn(new AdminSummary(new Todo(0, 0, 0, 0), 5, 0, new Library(0, null, null),
             new PlaybackCounts(0, 0), List.of()));
 
-        mvc.perform(get("/api/admin/summary").with(user("owner")))
+        mvc.perform(get("/api/admin/summary").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.subtitlesUnresolved").value(5));
     }

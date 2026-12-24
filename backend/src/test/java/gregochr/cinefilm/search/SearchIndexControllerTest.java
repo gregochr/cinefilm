@@ -1,12 +1,12 @@
 package gregochr.cinefilm.search;
 
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +41,7 @@ class SearchIndexControllerTest {
     }
 
     private static MockHttpServletRequestBuilder signedIn() {
-        return get("/api/search-index").with(user("owner"));
+        return get("/api/search-index").with(SignedIn.owner());
     }
 
     @Test

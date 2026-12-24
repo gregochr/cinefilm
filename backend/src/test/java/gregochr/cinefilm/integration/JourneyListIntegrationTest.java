@@ -9,10 +9,10 @@ import static gregochr.cinefilm.journey.JourneyTestData.playback;
 import static gregochr.cinefilm.journey.JourneyTestData.sample;
 import static gregochr.cinefilm.journey.JourneyTestData.trainRun;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.health.PlaybackHealthRepository;
 import gregochr.cinefilm.journey.Journey;
 import gregochr.cinefilm.journey.JourneyModemRepository;
@@ -78,7 +78,7 @@ class JourneyListIntegrationTest extends IntegrationTestBase {
 
     private ResultActions deleteJourney(Long id) throws Exception {
         return mvc.perform(MockMvcRequestBuilders.delete("/api/admin/journeys/" + id)
-            .with(user("owner").roles("OWNER")).header("X-CineFilm", "1"));
+            .with(SignedIn.owner()).header("X-CineFilm", "1"));
     }
 
     @Test
@@ -98,7 +98,7 @@ class JourneyListIntegrationTest extends IntegrationTestBase {
         Long with = journeyWithRows(1_000L, null);
         journeys.saveAndFlush(journey(2_000L, 1, null));
 
-        mvc.perform(MockMvcRequestBuilders.get("/api/admin/journeys").with(user("owner").roles("OWNER")))
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/journeys").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.journeys.length()").value(2))
             .andExpect(jsonPath("$.journeys[0].samples").value(0))

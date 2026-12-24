@@ -4,13 +4,13 @@ import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.home.HomeDtos.Home;
@@ -45,7 +45,7 @@ class HomeControllerTest {
 
     @Test
     void homeReturnsWhatTheServiceAssembled() throws Exception {
-        mvc.perform(get("/api/home").with(user("owner")))
+        mvc.perform(get("/api/home").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.hero").doesNotExist())
             .andExpect(jsonPath("$.weeklyTheme.title").value("This week: the 1990s"))
@@ -56,7 +56,7 @@ class HomeControllerTest {
 
     @Test
     void a200CarriesAWeakEtagAndExactlyNoCachePrivate() throws Exception {
-        mvc.perform(get("/api/home").with(user("owner")))
+        mvc.perform(get("/api/home").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(header().string("ETag", matchesPattern("W/\"[0-9a-f]{16}\"")))
@@ -67,10 +67,10 @@ class HomeControllerTest {
 
     @Test
     void aMatchingIfNoneMatchIsA304WithNoBodyAndTheSameHeaders() throws Exception {
-        String etag = mvc.perform(get("/api/home").with(user("owner")))
+        String etag = mvc.perform(get("/api/home").with(SignedIn.owner()))
             .andReturn().getResponse().getHeader("ETag");
 
-        mvc.perform(get("/api/home").with(user("owner")).header("If-None-Match", etag))
+        mvc.perform(get("/api/home").with(SignedIn.owner()).header("If-None-Match", etag))
             .andExpect(status().isNotModified())
             .andExpect(header().string("ETag", etag))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -81,7 +81,7 @@ class HomeControllerTest {
 
     @Test
     void aDifferentIfNoneMatchGetsTheBody() throws Exception {
-        mvc.perform(get("/api/home").with(user("owner")).header("If-None-Match", "W/\"fedcba9876543210\""))
+        mvc.perform(get("/api/home").with(SignedIn.owner()).header("If-None-Match", "W/\"fedcba9876543210\""))
             .andExpect(status().isOk())
             .andExpect(content().string(not(emptyString())));
     }

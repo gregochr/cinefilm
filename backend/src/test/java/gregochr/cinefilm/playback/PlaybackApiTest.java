@@ -8,11 +8,11 @@ import static gregochr.cinefilm.TestData.film;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.ApiTestBase;
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreference;
@@ -141,7 +141,7 @@ class PlaybackApiTest extends ApiTestBase {
     @Test
     void progressWithoutTheHeaderIsForbidden() throws Exception {
         mvc.perform(MockMvcRequestBuilders.put(progressUrl(withMarker)).contentType("application/json")
-                .with(user("owner")).content("{\"positionMs\":1}"))
+                .with(SignedIn.owner()).content("{\"positionMs\":1}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
     }
@@ -184,7 +184,7 @@ class PlaybackApiTest extends ApiTestBase {
     void watchedWithoutTheHeaderIsForbidden() throws Exception {
         mvc.perform(MockMvcRequestBuilders
                 .post("/api/editions/" + withMarker.getId() + "/watched").contentType("application/json")
-                .with(user("owner")).content("{\"watched\":true}"))
+                .with(SignedIn.owner()).content("{\"watched\":true}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
     }
@@ -289,7 +289,7 @@ class PlaybackApiTest extends ApiTestBase {
         mvc.perform(put("/api/editions/777777/playback-state")
                 .content("{\"positionMs\":0,\"watched\":false,\"hiddenFromContinueWatching\":false}"))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No such edition"));
-        mvc.perform(MockMvcRequestBuilders.put(url).contentType("application/json").with(user("owner"))
+        mvc.perform(MockMvcRequestBuilders.put(url).contentType("application/json").with(SignedIn.owner())
                 .content("{\"positionMs\":0}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
@@ -376,7 +376,7 @@ class PlaybackApiTest extends ApiTestBase {
     void preferencesWithoutTheHeaderIsForbidden() throws Exception {
         mvc.perform(MockMvcRequestBuilders.put("/api/films/{id}/preferences", film.getId())
                 .contentType("application/json")
-                .with(user("owner")).content("{}"))
+                .with(SignedIn.owner()).content("{}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
     }

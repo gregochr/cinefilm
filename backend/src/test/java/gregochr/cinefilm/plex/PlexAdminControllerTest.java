@@ -5,12 +5,12 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.ConflictException;
@@ -47,7 +47,7 @@ class PlexAdminControllerTest {
     void getReturnsTheStatusWithTheWholeReport() throws Exception {
         when(imports.status()).thenReturn(IDLE);
 
-        mvc.perform(get("/api/admin/plex").with(user("owner")))
+        mvc.perform(get("/api/admin/plex").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.configured").value(true))
             .andExpect(jsonPath("$.reachable").value(true))
@@ -83,7 +83,7 @@ class PlexAdminControllerTest {
         when(imports.status()).thenReturn(new PlexImportStatus(true, true, true, new PlexProgress(3, 10, "Heat"),
             null));
 
-        mvc.perform(get("/api/admin/plex").with(user("owner")))
+        mvc.perform(get("/api/admin/plex").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.running").value(true))
             .andExpect(jsonPath("$.progress.processed").value(3))
@@ -96,7 +96,7 @@ class PlexAdminControllerTest {
     void postStartsTheImportAndAnswers202WithTheStatus() throws Exception {
         when(imports.status()).thenReturn(new PlexImportStatus(true, true, true, new PlexProgress(0, 0, null), null));
 
-        mvc.perform(post("/api/admin/plex/import").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/plex/import").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isAccepted())
             .andExpect(jsonPath("$.running").value(true));
 
@@ -107,7 +107,7 @@ class PlexAdminControllerTest {
     void postWhileAScanOrImportRunsIs409() throws Exception {
         doThrow(new ConflictException("A scan or import is already running")).when(imports).start();
 
-        mvc.perform(post("/api/admin/plex/import").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/plex/import").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("A scan or import is already running"));
     }
@@ -116,7 +116,7 @@ class PlexAdminControllerTest {
     void postBeforeAnyScanIs409() throws Exception {
         doThrow(new ConflictException("Run a library scan first")).when(imports).start();
 
-        mvc.perform(post("/api/admin/plex/import").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/plex/import").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("Run a library scan first"));
     }
@@ -125,14 +125,14 @@ class PlexAdminControllerTest {
     void postWithPlexNotConfiguredIs404() throws Exception {
         doThrow(new NotFoundException("Plex is not configured")).when(imports).start();
 
-        mvc.perform(post("/api/admin/plex/import").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/plex/import").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("Plex is not configured"));
     }
 
     @Test
     void postWithoutTheCsrfHeaderIs403AndNeverStartsAnImport() throws Exception {
-        mvc.perform(post("/api/admin/plex/import").with(user("owner")))
+        mvc.perform(post("/api/admin/plex/import").with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 

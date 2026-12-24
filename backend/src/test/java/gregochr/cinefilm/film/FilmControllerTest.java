@@ -6,13 +6,13 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.NotFoundException;
@@ -56,7 +56,7 @@ class FilmControllerTest {
     void everyQueryParameterReachesTheServiceInItsOwnSlot() throws Exception {
         when(service.list(new LibraryQuery("heat", "year", "Crime", 1990, "unwatched"))).thenReturn(emptyList());
 
-        mvc.perform(get("/api/films").with(user("owner"))
+        mvc.perform(get("/api/films").with(SignedIn.owner())
                 .param("q", "heat").param("sort", "year").param("genre", "Crime")
                 .param("decade", "1990").param("show", "unwatched"))
             .andExpect(status().isOk())
@@ -67,7 +67,7 @@ class FilmControllerTest {
     void noParametersMeansTheUnfilteredQuery() throws Exception {
         when(service.list(LibraryQuery.all())).thenReturn(emptyList());
 
-        mvc.perform(get("/api/films").with(user("owner"))).andExpect(status().isOk());
+        mvc.perform(get("/api/films").with(SignedIn.owner())).andExpect(status().isOk());
 
         verify(service).list(LibraryQuery.all());
     }
@@ -76,7 +76,7 @@ class FilmControllerTest {
     void theListCarriesAWeakEtagAndExactlyNoCachePrivate() throws Exception {
         when(service.list(LibraryQuery.all())).thenReturn(emptyList());
 
-        mvc.perform(get("/api/films").with(user("owner")))
+        mvc.perform(get("/api/films").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string("ETag", matchesPattern("W/\"[0-9a-f]{16}\"")))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -87,10 +87,10 @@ class FilmControllerTest {
     @Test
     void theListIsA304ForItsOwnEtagWithNoBodyAndTheSameHeaders() throws Exception {
         when(service.list(LibraryQuery.all())).thenReturn(emptyList());
-        String etag = mvc.perform(get("/api/films").with(user("owner")))
+        String etag = mvc.perform(get("/api/films").with(SignedIn.owner()))
             .andReturn().getResponse().getHeader("ETag");
 
-        mvc.perform(get("/api/films").with(user("owner")).header("If-None-Match", etag))
+        mvc.perform(get("/api/films").with(SignedIn.owner()).header("If-None-Match", etag))
             .andExpect(status().isNotModified())
             .andExpect(header().string("ETag", etag))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -103,7 +103,7 @@ class FilmControllerTest {
     void theListGetsTheBodyForADifferentEtag() throws Exception {
         when(service.list(LibraryQuery.all())).thenReturn(emptyList());
 
-        mvc.perform(get("/api/films").with(user("owner")).header("If-None-Match", OTHER_TAG))
+        mvc.perform(get("/api/films").with(SignedIn.owner()).header("If-None-Match", OTHER_TAG))
             .andExpect(status().isOk())
             .andExpect(content().string(not(emptyString())));
     }
@@ -112,7 +112,7 @@ class FilmControllerTest {
     void detailCarriesAWeakEtagAndExactlyNoCachePrivate() throws Exception {
         heat();
 
-        mvc.perform(get("/api/films/{id}", 7).with(user("owner")))
+        mvc.perform(get("/api/films/{id}", 7).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.title").value("Heat"))
             .andExpect(header().string("ETag", matchesPattern("W/\"[0-9a-f]{16}\"")))
@@ -124,10 +124,10 @@ class FilmControllerTest {
     @Test
     void detailIsA304ForItsOwnEtagWithNoBodyAndTheSameHeaders() throws Exception {
         heat();
-        String etag = mvc.perform(get("/api/films/{id}", 7).with(user("owner")))
+        String etag = mvc.perform(get("/api/films/{id}", 7).with(SignedIn.owner()))
             .andReturn().getResponse().getHeader("ETag");
 
-        mvc.perform(get("/api/films/{id}", 7).with(user("owner")).header("If-None-Match", etag))
+        mvc.perform(get("/api/films/{id}", 7).with(SignedIn.owner()).header("If-None-Match", etag))
             .andExpect(status().isNotModified())
             .andExpect(header().string("ETag", etag))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -140,7 +140,7 @@ class FilmControllerTest {
     void detailGetsTheBodyForADifferentEtag() throws Exception {
         heat();
 
-        mvc.perform(get("/api/films/{id}", 7).with(user("owner")).header("If-None-Match", OTHER_TAG))
+        mvc.perform(get("/api/films/{id}", 7).with(SignedIn.owner()).header("If-None-Match", OTHER_TAG))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.title").value("Heat"));
     }
@@ -149,7 +149,7 @@ class FilmControllerTest {
     void detailPassesThePathIdToTheServiceAndAMissingFilmIs404WithNoEtagAndNoStore() throws Exception {
         when(service.detail(7L)).thenThrow(new NotFoundException("No such film"));
 
-        mvc.perform(get("/api/films/{id}", 7).with(user("owner")))
+        mvc.perform(get("/api/films/{id}", 7).with(SignedIn.owner()))
             .andExpect(status().isNotFound())
             .andExpect(header().doesNotExist("ETag"))
             .andExpect(header().string("Cache-Control", containsString("no-store")))
@@ -158,7 +158,7 @@ class FilmControllerTest {
 
     @Test
     void aNonNumericIdIsABadRequestWithTheGenericError() throws Exception {
-        mvc.perform(get("/api/films/abc").with(user("owner")))
+        mvc.perform(get("/api/films/abc").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
     }

@@ -5,12 +5,12 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.ConflictException;
@@ -54,7 +54,7 @@ class AdminControllerTest {
     void getScanWithRatingsNeverRefreshedAndNoKeyReportsNullAndDisabled() throws Exception {
         when(admin.status()).thenReturn(IDLE);
 
-        mvc.perform(get("/api/admin/scan").with(user("owner")))
+        mvc.perform(get("/api/admin/scan").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.ratingsLastRefreshedAt").value((Object) null))
             .andExpect(jsonPath("$.ratingsRunning").value(false))
@@ -65,7 +65,7 @@ class AdminControllerTest {
     void postRatingsRefreshStartsAForcedRefreshAndAnswers202WithTheStatus() throws Exception {
         when(admin.status()).thenReturn(IDLE);
 
-        mvc.perform(post("/api/admin/ratings/refresh").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/ratings/refresh").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isAccepted())
             .andExpect(jsonPath("$.folder").value("/media"));
 
@@ -76,7 +76,7 @@ class AdminControllerTest {
     void postRatingsRefreshWhileOneRunsIs409WithTheMessage() throws Exception {
         doThrow(new ConflictException("A ratings refresh is already running")).when(ratings).startForced();
 
-        mvc.perform(post("/api/admin/ratings/refresh").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/ratings/refresh").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("A ratings refresh is already running"));
     }
@@ -85,14 +85,14 @@ class AdminControllerTest {
     void postRatingsRefreshWithoutAKeyIs404WithTheMessage() throws Exception {
         doThrow(new NotFoundException("Ratings need an OMDb API key")).when(ratings).startForced();
 
-        mvc.perform(post("/api/admin/ratings/refresh").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/ratings/refresh").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("Ratings need an OMDb API key"));
     }
 
     @Test
     void postRatingsRefreshWithoutTheCsrfHeaderIs403AndNeverStartsARefresh() throws Exception {
-        mvc.perform(post("/api/admin/ratings/refresh").with(user("owner")))
+        mvc.perform(post("/api/admin/ratings/refresh").with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 
@@ -114,7 +114,7 @@ class AdminControllerTest {
             new CountsDto(5, 1, 2, 3, 4, 6, 7, 8), NOW, true, true, NOW.minusSeconds(60), true, true, true,
             NOW.minusSeconds(30)));
 
-        mvc.perform(get("/api/admin/scan").with(user("owner")))
+        mvc.perform(get("/api/admin/scan").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.ratingsLastRefreshedAt").value("2024-03-31T23:30:00Z"))
             .andExpect(jsonPath("$.ratingsRunning").value(true))
@@ -144,7 +144,7 @@ class AdminControllerTest {
         when(admin.groupingReport()).thenReturn(new AdminDtos.GroupingReport(List.of(
             new AdminDtos.GroupingChangeDto(NOW, "join", "Joined 2 files"))));
 
-        mvc.perform(get("/api/admin/grouping-report").with(user("owner")))
+        mvc.perform(get("/api/admin/grouping-report").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].happenedAt").value("2024-03-31T23:30:00Z"))
             .andExpect(jsonPath("$.items[0].kind").value("join"))
@@ -160,7 +160,7 @@ class AdminControllerTest {
     void postScanStartsAnAdminScanAndAnswers202WithTheStatus() throws Exception {
         when(admin.status()).thenReturn(IDLE);
 
-        mvc.perform(post("/api/admin/scan").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/scan").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isAccepted())
             .andExpect(jsonPath("$.folder").value("/media"));
 
@@ -171,14 +171,14 @@ class AdminControllerTest {
     void postScanWhileOneIsRunningIs409WithTheMessage() throws Exception {
         doThrow(new ScanAlreadyRunningException()).when(scans).start("admin");
 
-        mvc.perform(post("/api/admin/scan").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/scan").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("A scan is already running"));
     }
 
     @Test
     void postScanWithoutTheCsrfHeaderIs403AndNeverStartsAScan() throws Exception {
-        mvc.perform(post("/api/admin/scan").with(user("owner")))
+        mvc.perform(post("/api/admin/scan").with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 
@@ -203,7 +203,7 @@ class AdminControllerTest {
             "2 possible matches", List.of("Dune.m4v"),
             List.of(new CandidateDto(841, "Dune", 1984, 136, "/p.jpg", 72)), true, false))));
 
-        mvc.perform(get("/api/admin/attention").with(user("owner")))
+        mvc.perform(get("/api/admin/attention").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].kind").value("needs-match"))
             .andExpect(jsonPath("$.items[0].filmId").value(9))

@@ -3,7 +3,6 @@ package gregochr.cinefilm.subtitle;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -52,14 +52,14 @@ class SubtitleAdminControllerTest {
     private SubtitleAdminService service;
 
     private static MockHttpServletRequestBuilder signedIn(MockHttpServletRequestBuilder builder) {
-        return builder.with(user("owner")).header("X-CineFilm", "1").contentType("application/json");
+        return builder.with(SignedIn.owner()).header("X-CineFilm", "1").contentType("application/json");
     }
 
     @Test
     void listReturnsEveryFileWithItsShape() throws Exception {
         when(service.list()).thenReturn(List.of(DTO));
 
-        mvc.perform(get("/api/admin/subtitles").with(user("owner")))
+        mvc.perform(get("/api/admin/subtitles").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].id").value(5))
@@ -87,7 +87,7 @@ class SubtitleAdminControllerTest {
     void cuesReturnsTheOffsetAndTheCues() throws Exception {
         when(service.cues(5L)).thenReturn(new CuesDto(1500, List.of(new CueDto(11_500, 13_500, "Hello"))));
 
-        mvc.perform(get("/api/admin/subtitles/5/cues").with(user("owner")))
+        mvc.perform(get("/api/admin/subtitles/5/cues").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.offsetMs").value(1500))
             .andExpect(jsonPath("$.cues[0].startMs").value(11_500))
@@ -99,7 +99,7 @@ class SubtitleAdminControllerTest {
     void cuesOfAnUnknownFileIs404WithTheMessage() throws Exception {
         when(service.cues(9L)).thenThrow(new NotFoundException("No such subtitle"));
 
-        mvc.perform(get("/api/admin/subtitles/9/cues").with(user("owner")))
+        mvc.perform(get("/api/admin/subtitles/9/cues").with(SignedIn.owner()))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("No such subtitle"));
     }
@@ -202,7 +202,7 @@ class SubtitleAdminControllerTest {
             null, null, null, null, null, null, null);
         when(service.list()).thenReturn(List.of(download, DTO));
 
-        mvc.perform(get("/api/admin/subtitles").with(user("owner")))
+        mvc.perform(get("/api/admin/subtitles").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].origin").value("OPENSUBTITLES"))
             .andExpect(jsonPath("$[0].release").value("Taken.2008.BluRay"))
@@ -225,7 +225,7 @@ class SubtitleAdminControllerTest {
             null, null, null, null, null, null, null);
         when(service.list()).thenReturn(List.of(replaced));
 
-        mvc.perform(get("/api/admin/subtitles").with(user("owner")))
+        mvc.perform(get("/api/admin/subtitles").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].replacedByDownload").value(true));
     }
@@ -273,7 +273,7 @@ class SubtitleAdminControllerTest {
             .andExpect(jsonPath("$.drift.percent").value(4))
             .andExpect(jsonPath("$.drift.corrected").value(false))
             .andExpect(jsonPath("$.drift.reason").value("UNDONE"));
-        mvc.perform(get("/api/admin/subtitles").with(user("owner")))
+        mvc.perform(get("/api/admin/subtitles").with(SignedIn.owner()))
             .andExpect(jsonPath("$[0].drift.reason").value("UNDONE"))
             .andExpect(jsonPath("$[1].drift").value((Object) null));
         verify(service).driftUndo(8L);
@@ -359,7 +359,7 @@ class SubtitleAdminControllerTest {
             put("/api/admin/subtitles/5/retime"),
             post("/api/admin/subtitles/5/verify"), delete("/api/admin/subtitles/5/verify"),
             delete("/api/admin/subtitles/5"))) {
-            mvc.perform(request.with(user("owner")).contentType("application/json").content("{}"))
+            mvc.perform(request.with(SignedIn.owner()).contentType("application/json").content("{}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
         }
@@ -377,7 +377,7 @@ class SubtitleAdminControllerTest {
             null, null, null, null, null, null, null);
         when(service.list()).thenReturn(List.of(checked, DTO));
 
-        mvc.perform(get("/api/admin/subtitles").with(user("owner")))
+        mvc.perform(get("/api/admin/subtitles").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].check.verdict").value("CHECK"))
             .andExpect(jsonPath("$[0].check.reasons[0]").value("OpenSubtitles has 41 lines, this file has 12"))
@@ -410,7 +410,7 @@ class SubtitleAdminControllerTest {
             null, null, null, null, null, null, null);
         when(service.list()).thenReturn(List.of(fitted, checked, DTO));
 
-        mvc.perform(get("/api/admin/subtitles").with(user("owner")))
+        mvc.perform(get("/api/admin/subtitles").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].offsetSource").value("AUTO"))
             .andExpect(jsonPath("$[0].alignment.verdict").value("ALIGNED"))

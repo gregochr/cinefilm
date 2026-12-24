@@ -15,10 +15,10 @@ import static gregochr.cinefilm.journey.JourneyTestData.modemSample;
 import static gregochr.cinefilm.journey.JourneyTestData.sample;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
@@ -121,7 +121,7 @@ class JourneyTablesIntegrationTest extends IntegrationTestBase {
 
     private void send(ObjectNode body) throws Exception {
         mvc.perform(MockMvcRequestBuilders.put("/api/playback-health/" + ID)
-                .with(user("owner").roles("OWNER")).header("X-CineFilm", "1")
+                .with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content(text(body)))
             .andExpect(status().isNoContent());
     }
@@ -211,7 +211,7 @@ class JourneyTablesIntegrationTest extends IntegrationTestBase {
         assertThat(health.linkedToJourney(recordId)).isTrue();
         // A report made now is still playing; the delete waits until it has been quiet.
         mvc.perform(MockMvcRequestBuilders.delete("/api/admin/playback-health/" + ID)
-                .with(user("owner").roles("OWNER")).header("X-CineFilm", "1"))
+                .with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("Still playing"));
         assertThat(health.findByPlaybackId(ID)).isPresent();
@@ -220,7 +220,7 @@ class JourneyTablesIntegrationTest extends IntegrationTestBase {
         health.saveAndFlush(quiet);
 
         mvc.perform(MockMvcRequestBuilders.delete("/api/admin/playback-health/" + ID)
-                .with(user("owner").roles("OWNER")).header("X-CineFilm", "1"))
+                .with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNoContent());
 
         assertThat(health.findByPlaybackId(ID)).isEmpty();

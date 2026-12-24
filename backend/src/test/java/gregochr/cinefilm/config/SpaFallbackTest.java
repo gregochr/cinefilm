@@ -2,7 +2,6 @@ package gregochr.cinefilm.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
@@ -10,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -64,7 +64,7 @@ class SpaFallbackTest {
 
     @Test
     void anUnknownApiPathIsNeverTheAppShellForASignedInCaller() throws Exception {
-        String body = mvc.perform(get("/api/nope").with(user("owner")))
+        String body = mvc.perform(get("/api/nope").with(SignedIn.owner()))
             .andExpect(status().isNotFound())
             .andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain(SHELL);

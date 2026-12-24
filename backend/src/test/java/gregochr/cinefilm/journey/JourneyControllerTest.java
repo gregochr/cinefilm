@@ -3,7 +3,6 @@ package gregochr.cinefilm.journey;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -54,7 +54,7 @@ class JourneyControllerTest {
     private JourneyService journeys;
 
     private static MockHttpServletRequestBuilder signedIn(String body) {
-        return post(URL).with(user("owner")).header("X-CineFilm", "1").contentType(JSON).content(body);
+        return post(URL).with(SignedIn.owner()).header("X-CineFilm", "1").contentType(JSON).content(body);
     }
 
     @Test
@@ -106,7 +106,7 @@ class JourneyControllerTest {
         String body = "{\"sourceFile\":\"Café 北京\"}";
         when(imports.importFile(body)).thenReturn(new Result(List.of()));
 
-        mvc.perform(post(URL).with(user("owner")).header("X-CineFilm", "1").contentType(JSON)
+        mvc.perform(post(URL).with(SignedIn.owner()).header("X-CineFilm", "1").contentType(JSON)
                 .content(body.getBytes(StandardCharsets.UTF_8)))
             .andExpect(status().isCreated());
 
@@ -152,13 +152,13 @@ class JourneyControllerTest {
 
     @Test
     void theMissingCsrfHeaderIsA403() throws Exception {
-        mvc.perform(post(URL).with(user("owner")).contentType(JSON).content(BODY))
+        mvc.perform(post(URL).with(SignedIn.owner()).contentType(JSON).content(BODY))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
     }
 
     private static MockHttpServletRequestBuilder deleteOne() {
-        return delete(URL + "/5").with(user("owner")).header("X-CineFilm", "1");
+        return delete(URL + "/5").with(SignedIn.owner()).header("X-CineFilm", "1");
     }
 
     @Test
@@ -172,7 +172,7 @@ class JourneyControllerTest {
             new Entry(12L, 1_780_000_000_000L, 0, null, null, null, 3, null, Instant.parse("2026-09-22T08:00:00Z"),
                 null, 0, null, null, 0, null))));
 
-        mvc.perform(get(URL).with(user("owner")))
+        mvc.perform(get(URL).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith(JSON))
             .andExpect(content().json("""
@@ -215,7 +215,7 @@ class JourneyControllerTest {
 
     @Test
     void aDeleteWithoutTheCsrfHeaderIsA403() throws Exception {
-        mvc.perform(delete(URL + "/5").with(user("owner")))
+        mvc.perform(delete(URL + "/5").with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
     }

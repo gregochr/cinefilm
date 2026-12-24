@@ -5,13 +5,13 @@ import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.NotFoundException;
@@ -44,7 +44,7 @@ class PersonControllerTest {
     void thePathIdSelectsThePersonPage() throws Exception {
         welles();
 
-        mvc.perform(get("/api/people/{id}", 3).with(user("owner")))
+        mvc.perform(get("/api/people/{id}", 3).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(3))
             .andExpect(jsonPath("$.name").value("Orson Welles"))
@@ -55,7 +55,7 @@ class PersonControllerTest {
     void a200CarriesAWeakEtagAndExactlyNoCachePrivate() throws Exception {
         welles();
 
-        mvc.perform(get("/api/people/{id}", 3).with(user("owner")))
+        mvc.perform(get("/api/people/{id}", 3).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string("ETag", matchesPattern("W/\"[0-9a-f]{16}\"")))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -66,10 +66,10 @@ class PersonControllerTest {
     @Test
     void aMatchingIfNoneMatchIsA304WithNoBodyAndTheSameHeaders() throws Exception {
         welles();
-        String etag = mvc.perform(get("/api/people/{id}", 3).with(user("owner")))
+        String etag = mvc.perform(get("/api/people/{id}", 3).with(SignedIn.owner()))
             .andReturn().getResponse().getHeader("ETag");
 
-        mvc.perform(get("/api/people/{id}", 3).with(user("owner")).header("If-None-Match", etag))
+        mvc.perform(get("/api/people/{id}", 3).with(SignedIn.owner()).header("If-None-Match", etag))
             .andExpect(status().isNotModified())
             .andExpect(header().string("ETag", etag))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -82,7 +82,7 @@ class PersonControllerTest {
     void aDifferentIfNoneMatchGetsTheBody() throws Exception {
         welles();
 
-        mvc.perform(get("/api/people/{id}", 3).with(user("owner")).header("If-None-Match", "W/\"fedcba9876543210\""))
+        mvc.perform(get("/api/people/{id}", 3).with(SignedIn.owner()).header("If-None-Match", "W/\"fedcba9876543210\""))
             .andExpect(status().isOk())
             .andExpect(content().string(not(emptyString())));
     }
@@ -91,7 +91,7 @@ class PersonControllerTest {
     void anUnknownPersonIsA404WithTheServiceMessageNoEtagAndNoStore() throws Exception {
         when(service.get(424_242L)).thenThrow(new NotFoundException("No such person"));
 
-        mvc.perform(get("/api/people/{id}", 424_242).with(user("owner")))
+        mvc.perform(get("/api/people/{id}", 424_242).with(SignedIn.owner()))
             .andExpect(status().isNotFound())
             .andExpect(header().doesNotExist("ETag"))
             .andExpect(header().string("Cache-Control", containsString("no-store")))

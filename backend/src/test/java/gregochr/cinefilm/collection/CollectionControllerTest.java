@@ -5,13 +5,13 @@ import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.collection.CollectionDtos.CollectionCard;
@@ -54,7 +54,7 @@ class CollectionControllerTest {
     void aMissingPartIsShownWithItsTitleYearAndPosterAndNoFilm() throws Exception {
         alienPage();
 
-        mvc.perform(get("/api/collections/{id}", 4).with(user("owner")))
+        mvc.perform(get("/api/collections/{id}", 4).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.name").value("Alien"))
             .andExpect(jsonPath("$.parts[0].owned").value(false))
@@ -67,7 +67,7 @@ class CollectionControllerTest {
     void theListCarriesTheFilmCountAndTheCards() throws Exception {
         aList();
 
-        mvc.perform(get("/api/collections").with(user("owner")))
+        mvc.perform(get("/api/collections").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.filmCount").value(24))
             .andExpect(jsonPath("$.collections[0].name").value("Alien"))
@@ -81,7 +81,7 @@ class CollectionControllerTest {
     void theListCarriesAWeakEtagAndExactlyNoCachePrivate() throws Exception {
         aList();
 
-        mvc.perform(get("/api/collections").with(user("owner")))
+        mvc.perform(get("/api/collections").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string("ETag", matchesPattern("W/\"[0-9a-f]{16}\"")))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -92,10 +92,10 @@ class CollectionControllerTest {
     @Test
     void theListIsA304ForItsOwnEtagWithNoBodyAndTheSameHeaders() throws Exception {
         aList();
-        String etag = mvc.perform(get("/api/collections").with(user("owner")))
+        String etag = mvc.perform(get("/api/collections").with(SignedIn.owner()))
             .andReturn().getResponse().getHeader("ETag");
 
-        mvc.perform(get("/api/collections").with(user("owner")).header("If-None-Match", etag))
+        mvc.perform(get("/api/collections").with(SignedIn.owner()).header("If-None-Match", etag))
             .andExpect(status().isNotModified())
             .andExpect(header().string("ETag", etag))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -108,7 +108,7 @@ class CollectionControllerTest {
     void theListGetsTheBodyForADifferentEtag() throws Exception {
         aList();
 
-        mvc.perform(get("/api/collections").with(user("owner")).header("If-None-Match", "W/\"fedcba9876543210\""))
+        mvc.perform(get("/api/collections").with(SignedIn.owner()).header("If-None-Match", "W/\"fedcba9876543210\""))
             .andExpect(status().isOk())
             .andExpect(content().string(not(emptyString())));
     }
@@ -117,7 +117,7 @@ class CollectionControllerTest {
     void aPageCarriesAWeakEtagAndExactlyNoCachePrivate() throws Exception {
         alienPage();
 
-        mvc.perform(get("/api/collections/{id}", 4).with(user("owner")))
+        mvc.perform(get("/api/collections/{id}", 4).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string("ETag", matchesPattern("W/\"[0-9a-f]{16}\"")))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -128,10 +128,10 @@ class CollectionControllerTest {
     @Test
     void aPageIsA304ForItsOwnEtagWithNoBodyAndTheSameHeaders() throws Exception {
         alienPage();
-        String etag = mvc.perform(get("/api/collections/{id}", 4).with(user("owner")))
+        String etag = mvc.perform(get("/api/collections/{id}", 4).with(SignedIn.owner()))
             .andReturn().getResponse().getHeader("ETag");
 
-        mvc.perform(get("/api/collections/{id}", 4).with(user("owner")).header("If-None-Match", etag))
+        mvc.perform(get("/api/collections/{id}", 4).with(SignedIn.owner()).header("If-None-Match", etag))
             .andExpect(status().isNotModified())
             .andExpect(header().string("ETag", etag))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
@@ -144,7 +144,7 @@ class CollectionControllerTest {
     void aPageGetsTheBodyForADifferentEtag() throws Exception {
         alienPage();
 
-        mvc.perform(get("/api/collections/{id}", 4).with(user("owner"))
+        mvc.perform(get("/api/collections/{id}", 4).with(SignedIn.owner())
                 .header("If-None-Match", "W/\"fedcba9876543210\""))
             .andExpect(status().isOk())
             .andExpect(content().string(not(emptyString())));
@@ -159,7 +159,7 @@ class CollectionControllerTest {
     void anUnknownCollectionIsA404WithTheServiceMessageNoEtagAndNoStore() throws Exception {
         when(service.get(31337L)).thenThrow(new NotFoundException("No such collection"));
 
-        mvc.perform(get("/api/collections/{id}", 31337).with(user("owner")))
+        mvc.perform(get("/api/collections/{id}", 31337).with(SignedIn.owner()))
             .andExpect(status().isNotFound())
             .andExpect(header().doesNotExist("ETag"))
             .andExpect(header().string("Cache-Control", containsString("no-store")))

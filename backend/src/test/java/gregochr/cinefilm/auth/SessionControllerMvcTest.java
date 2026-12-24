@@ -1,13 +1,13 @@
 package gregochr.cinefilm.auth;
 
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TestIngress;
 import gregochr.cinefilm.TrustedIngress;
 import org.junit.jupiter.api.Test;
@@ -40,7 +40,7 @@ class SessionControllerMvcTest {
 
     @Test
     void statusIs200WhenSignedIn() throws Exception {
-        mvc.perform(get("/api/session").with(user("owner")))
+        mvc.perform(get("/api/session").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.authenticated").value(true));
     }
@@ -66,13 +66,13 @@ class SessionControllerMvcTest {
 
     @Test
     void signOutWithoutTheCineFilmHeaderIsForbidden() throws Exception {
-        mvc.perform(delete("/api/session").with(user("owner")))
+        mvc.perform(delete("/api/session").with(SignedIn.owner()))
             .andExpect(status().isForbidden());
     }
 
     @Test
     void aTrustedSignOutIs200() throws Exception {
-        mvc.perform(delete("/api/session").header("X-CineFilm", "1").with(user("owner")))
+        mvc.perform(delete("/api/session").header("X-CineFilm", "1").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.authenticated").value(false));
     }
@@ -80,7 +80,7 @@ class SessionControllerMvcTest {
     @Test
     void aPublicSignOutIs401() throws Exception {
         mvc.perform(delete("/api/session").header("X-CineFilm", "1").header(TestIngress.HEADER, "wrong")
-                .with(user("owner")))
+                .with(SignedIn.owner()))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.authenticated").value(false));
     }
@@ -107,7 +107,7 @@ class SessionControllerMvcTest {
 
     @Test
     void aPublicRequestSeesAnOwnerSessionAsSignedOut() throws Exception {
-        mvc.perform(get("/api/session").with(user("owner")).header(TestIngress.HEADER, "wrong"))
+        mvc.perform(get("/api/session").with(SignedIn.owner()).header(TestIngress.HEADER, "wrong"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.authenticated").value(false));
     }

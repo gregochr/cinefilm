@@ -2,13 +2,13 @@ package gregochr.cinefilm.journey;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import java.util.List;
@@ -43,7 +43,7 @@ class LinkMapControllerTest {
     void theMapHasExactlyPointsAndStretchesAndIsNeverCached() throws Exception {
         when(linkMaps.linkMap(null)).thenReturn(map());
 
-        mvc.perform(get(URL).with(user("owner")))
+        mvc.perform(get(URL).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(content().contentTypeCompatibleWith("application/json"))
@@ -60,7 +60,7 @@ class LinkMapControllerTest {
     void excludeJourneyReachesTheService() throws Exception {
         when(linkMaps.linkMap(7L)).thenReturn(new LinkMap(List.of()));
 
-        mvc.perform(get(URL).param("excludeJourney", "7").with(user("owner")))
+        mvc.perform(get(URL).param("excludeJourney", "7").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.tracks.length()").value(0));
 
@@ -69,7 +69,7 @@ class LinkMapControllerTest {
 
     @Test
     void anExcludeJourneyThatIsNotANumberIsA400() throws Exception {
-        mvc.perform(get(URL).param("excludeJourney", "abc").with(user("owner")))
+        mvc.perform(get(URL).param("excludeJourney", "abc").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
     }

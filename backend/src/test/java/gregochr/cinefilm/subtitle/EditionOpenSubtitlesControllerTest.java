@@ -2,12 +2,12 @@ package gregochr.cinefilm.subtitle;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -49,7 +49,7 @@ class EditionOpenSubtitlesControllerTest {
     private EditionOpenSubtitlesService service;
 
     private static MockHttpServletRequestBuilder signedIn(MockHttpServletRequestBuilder builder) {
-        return builder.with(user("owner")).header("X-CineFilm", "1").contentType("application/json");
+        return builder.with(SignedIn.owner()).header("X-CineFilm", "1").contentType("application/json");
     }
 
     @Test
@@ -59,7 +59,7 @@ class EditionOpenSubtitlesControllerTest {
                 "2020-01-02T03:04:05Z"),
             new ResultDto(5011, "Taken", null, null, 0, false, true, null))));
 
-        mvc.perform(get(SEARCH).param("kind", "forced").with(user("owner")))
+        mvc.perform(get(SEARCH).param("kind", "forced").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.editionId").value(40))
             .andExpect(jsonPath("$.kind").value("forced"))
@@ -84,7 +84,7 @@ class EditionOpenSubtitlesControllerTest {
     void theSearchNeedsNoCsrfHeader() throws Exception {
         when(service.search(40L, "full")).thenReturn(new SearchDto(40L, "full", "tt0936501", 3, List.of()));
 
-        mvc.perform(get(SEARCH).param("kind", "full").with(user("owner")))
+        mvc.perform(get(SEARCH).param("kind", "full").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.kind").value("full"))
             .andExpect(jsonPath("$.results.length()").value(0));
@@ -94,7 +94,7 @@ class EditionOpenSubtitlesControllerTest {
     void theSearchPassesAMissingKindOnAsNullAndTheBadKindIs400() throws Exception {
         when(service.search(40L, null)).thenThrow(new BadRequestException("The kind must be full or forced"));
 
-        mvc.perform(get(SEARCH).with(user("owner")))
+        mvc.perform(get(SEARCH).with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("The kind must be full or forced"));
         verify(service).search(40L, null);
@@ -104,7 +104,7 @@ class EditionOpenSubtitlesControllerTest {
     void anInvalidKindIs400() throws Exception {
         when(service.search(40L, "both")).thenThrow(new BadRequestException("The kind must be full or forced"));
 
-        mvc.perform(get(SEARCH).param("kind", "both").with(user("owner")))
+        mvc.perform(get(SEARCH).param("kind", "both").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("The kind must be full or forced"));
     }
@@ -114,7 +114,7 @@ class EditionOpenSubtitlesControllerTest {
         when(service.search(40L, "forced")).thenThrow(new BadRequestException(
             "This film has no IMDb id, so OpenSubtitles cannot be searched. Fix its match first."));
 
-        mvc.perform(get(SEARCH).param("kind", "forced").with(user("owner")))
+        mvc.perform(get(SEARCH).param("kind", "forced").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value(
                 "This film has no IMDb id, so OpenSubtitles cannot be searched. Fix its match first."));
@@ -125,7 +125,7 @@ class EditionOpenSubtitlesControllerTest {
         when(service.search(40L, "forced")).thenThrow(new NotFoundException("No such edition"));
         when(service.download(40L, REQUEST)).thenThrow(new NotFoundException("No such edition"));
 
-        mvc.perform(get(SEARCH).param("kind", "forced").with(user("owner")))
+        mvc.perform(get(SEARCH).param("kind", "forced").with(SignedIn.owner()))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("No such edition"));
         mvc.perform(signedIn(post(DOWNLOAD)).content(BODY))
@@ -139,7 +139,7 @@ class EditionOpenSubtitlesControllerTest {
         when(service.download(40L, REQUEST))
             .thenThrow(new ServiceUnavailableException("OpenSubtitles downloads are not set up"));
 
-        mvc.perform(get(SEARCH).param("kind", "forced").with(user("owner")))
+        mvc.perform(get(SEARCH).param("kind", "forced").with(SignedIn.owner()))
             .andExpect(status().isServiceUnavailable())
             .andExpect(jsonPath("$.error").value("OpenSubtitles is not set up"));
         mvc.perform(signedIn(post(DOWNLOAD)).content(BODY))
@@ -152,7 +152,7 @@ class EditionOpenSubtitlesControllerTest {
         when(service.search(40L, "forced")).thenThrow(new OpenSubtitlesUnavailableException("secret url"));
         when(service.download(40L, REQUEST)).thenThrow(new OpenSubtitlesUnavailableException("secret url"));
 
-        mvc.perform(get(SEARCH).param("kind", "forced").with(user("owner")))
+        mvc.perform(get(SEARCH).param("kind", "forced").with(SignedIn.owner()))
             .andExpect(status().isServiceUnavailable())
             .andExpect(jsonPath("$.error").value("OpenSubtitles is not answering. Try again in a few minutes."));
         mvc.perform(signedIn(post(DOWNLOAD)).content(BODY))
@@ -234,7 +234,7 @@ class EditionOpenSubtitlesControllerTest {
         when(service.download(40L, REQUEST))
             .thenThrow(new ConflictException("This edition has no original file to attach subtitles to."));
 
-        mvc.perform(get(SEARCH).param("kind", "forced").with(user("owner")))
+        mvc.perform(get(SEARCH).param("kind", "forced").with(SignedIn.owner()))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("This edition has no original file to attach subtitles to."));
         mvc.perform(signedIn(post(DOWNLOAD)).content(BODY))
@@ -288,7 +288,7 @@ class EditionOpenSubtitlesControllerTest {
         mvc.perform(signedIn(post("/api/admin/editions/abc/opensubtitles/download")).content(BODY))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
-        mvc.perform(get("/api/admin/editions/abc/opensubtitles").param("kind", "full").with(user("owner")))
+        mvc.perform(get("/api/admin/editions/abc/opensubtitles").param("kind", "full").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
     }
@@ -304,7 +304,7 @@ class EditionOpenSubtitlesControllerTest {
 
     @Test
     void theDownloadWithoutTheCsrfHeaderIs403() throws Exception {
-        mvc.perform(post(DOWNLOAD).with(user("owner")).contentType("application/json").content(BODY))
+        mvc.perform(post(DOWNLOAD).with(SignedIn.owner()).contentType("application/json").content(BODY))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
     }

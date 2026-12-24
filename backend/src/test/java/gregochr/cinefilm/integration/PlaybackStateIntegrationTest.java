@@ -6,9 +6,9 @@ import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.file;
 import static gregochr.cinefilm.TestData.film;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
@@ -55,7 +55,7 @@ class PlaybackStateIntegrationTest extends IntegrationTestBase {
     private void send(boolean post, String path, String body) throws Exception {
         String url = "/api/editions/" + editionId + path;
         var request = post ? MockMvcRequestBuilders.post(url) : MockMvcRequestBuilders.put(url);
-        mvc.perform(request.with(user("owner").roles("OWNER")).header("X-CineFilm", "1")
+        mvc.perform(request.with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content(body))
             .andExpect(status().isOk());
     }
