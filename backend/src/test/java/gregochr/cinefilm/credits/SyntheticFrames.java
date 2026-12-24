@@ -9,7 +9,7 @@ import java.util.Random;
  * a starfield, a letterboxed night scene and plain pictures. Text is rows of 3-pixel-wide blocks 5 pixels apart, four
  * rows tall.
  */
-final class SyntheticFrames {
+public final class SyntheticFrames {
 
     static final int W = 160;
     static final int H = 90;
@@ -68,12 +68,12 @@ final class SyntheticFrames {
         return new Canvas(W, H, luma).frame();
     }
 
-    static GreyFrame black() {
+    public static GreyFrame black() {
         return fill(0);
     }
 
     /** A mid-tone picture: the film itself. */
-    static GreyFrame picture() {
+    public static GreyFrame picture() {
         return fill(128);
     }
 
@@ -93,13 +93,17 @@ final class SyntheticFrames {
     }
 
     /** A static card of white text on black; each variant 0 to 4 has its lines in different places. */
-    static GreyFrame card(int variant) {
-        return new Canvas(W, H, 0)
-            .line(4 + 6 * variant, 10 + 2 * variant, TEXT)
-            .line(32 + 4 * variant, 10 + 2 * variant, TEXT)
-            .line(60 - 3 * variant, 10 + 2 * variant, TEXT)
-            .line(80 - 4 * variant, 10 + 2 * variant, TEXT)
-            .frame();
+    public static GreyFrame card(int variant) {
+        Canvas canvas = new Canvas(W, H, 0);
+        cardLines(canvas, variant, TEXT);
+        return canvas.frame();
+    }
+
+    private static void cardLines(Canvas canvas, int variant, int luma) {
+        canvas.line(4 + 6 * variant, 10 + 2 * variant, luma)
+            .line(32 + 4 * variant, 10 + 2 * variant, luma)
+            .line(60 - 3 * variant, 10 + 2 * variant, luma)
+            .line(80 - 4 * variant, 10 + 2 * variant, luma);
     }
 
     /** A sparse card: two short lines (about 1.3% bright); each variant 0 to 2 puts them in other places. */
@@ -124,7 +128,12 @@ final class SyntheticFrames {
     }
 
     /** One frame of a crawl: lines rise {@code shift} pixels a frame; every line has its own width. */
-    static GreyFrame crawl(int index, int shift) {
+    public static GreyFrame crawl(int index, int shift) {
+        return crawl(index, shift, TEXT);
+    }
+
+    /** As {@link #crawl(int, int)}, with the text at the given luma. */
+    static GreyFrame crawl(int index, int shift, int luma) {
         Canvas canvas = new Canvas(W, H, 0);
         for (int k = 0; k < 400; k++) {
             int top = 12 * k + 8 - index * shift;
@@ -132,10 +141,34 @@ final class SyntheticFrames {
                 break;
             }
             if (top + 4 > 0) {
-                canvas.line(top, blocksOfLine(k), TEXT);
+                canvas.line(top, blocksOfLine(k), luma);
             }
         }
         return canvas.frame();
+    }
+
+    /**
+     * A crawl of identical lines 12 rows apart rising 3 rows a frame, so a shift of 15 lines up with the lines too.
+     * A small static mark at row 40 adds the same mismatch to every shift, and a one-row dot near the bottom adds
+     * one only the smaller shifts compare: shift 15 then has the smaller error, but shift 3 is within 10% of it.
+     */
+    static GreyFrame aliasingCrawl(int index) {
+        return aliasingCrawl(index, 4, 2, 10);
+    }
+
+    /** As {@link #aliasingCrawl(int)}, with the static mark {@code markWidth} by {@code markHeight}, the dot wider. */
+    static GreyFrame aliasingCrawl(int index, int markWidth, int markHeight, int dotWidth) {
+        Canvas canvas = new Canvas(W, H, 0);
+        for (int k = 0; k < 400; k++) {
+            int top = 12 * k + 8 - index * 3;
+            if (top >= H) {
+                break;
+            }
+            if (top + 4 > 0) {
+                canvas.line(top, 10, TEXT);
+            }
+        }
+        return canvas.rect(100, 40, markWidth, markHeight, TEXT).rect(100, 84, dotWidth, 1, TEXT).frame();
     }
 
     /** The phase 1 crawl: as {@link #crawl}, but line widths of 6 to 15 blocks that repeat every ten lines. */
@@ -387,6 +420,19 @@ final class SyntheticFrames {
         return canvas.frame();
     }
 
+    /**
+     * A card change that fades over {@code fadeFrames} frames: card {@code from} dims and card {@code to} brightens in
+     * equal steps, the frame {@code step} of the way (1 to {@code fadeFrames - 1}) through.
+     */
+    static GreyFrame cardFade(int from, int to, int step, int fadeFrames) {
+        int fromLuma = TEXT * (fadeFrames - step) / fadeFrames;
+        int toLuma = TEXT * step / fadeFrames;
+        Canvas canvas = new Canvas(W, H, 0);
+        cardLines(canvas, from, fromLuma);
+        cardLines(canvas, to, toLuma);
+        return canvas.frame();
+    }
+
     /** Builds a list of dense frames, two a second. */
     static final class DenseBuilder {
         private final List<GreyFrame> frames = new ArrayList<>();
@@ -401,6 +447,18 @@ final class SyntheticFrames {
         DenseBuilder crawl(int count, int shift) {
             for (int i = 0; i < count; i++) {
                 frames.add(SyntheticFrames.crawl(i, shift));
+            }
+            return this;
+        }
+
+        /** Cards 0 to {@code cards - 1}, each shown for {@code each} frames, then fading to the next over 3 frames. */
+        DenseBuilder fadingCards(int cards, int each) {
+            for (int c = 0; c < cards; c++) {
+                add(card(c), each);
+                if (c + 1 < cards) {
+                    frames.add(cardFade(c, c + 1, 1, 3));
+                    frames.add(cardFade(c, c + 1, 2, 3));
+                }
             }
             return this;
         }

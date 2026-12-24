@@ -1,0 +1,3 @@
+### Fixed — song-lyric files are no longer played as forced subtitles
+
+Some OpenSubtitles "forced" downloads are really the words of a song (Shrek's is "All Star", line by line), and they showed over an English film. A download where at least half the cues are lyric cues (every line starts or ends with a music note) is now refused: it never plays and is not chosen, and the downloader moves on to the next candidate. The reason reads "Not used: it is song lyrics, not forced subtitles". A download the owner picked or checked still plays, files beside the film and full subtitles are untouched, and existing downloads are covered at once (the rule is read from the stored cues, with no migration).

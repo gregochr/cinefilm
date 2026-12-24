@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Logger;
@@ -139,6 +140,12 @@ class DriftCheckServiceTest {
         rowIs();
         when(editions.findWithFilesByIdIn(Set.of(EDITION_ID))).thenReturn(List.of(edition));
         when(rates.forEdition(EDITION_ID)).thenReturn(25.0);
+    }
+
+    /** The row, its edition and its one present file are there; neither the rate nor the map is asked for. */
+    private void upToTheEdition() {
+        rowIs();
+        when(editions.findWithFilesByIdIn(Set.of(EDITION_ID))).thenReturn(List.of(edition));
     }
 
     private void everythingIsThere() {
@@ -361,25 +368,137 @@ class DriftCheckServiceTest {
         assertThat(savedResult().getOffsetMs()).isEqualTo(5_000);
     }
 
-    @Test
-    void aRowRetimedByItsStatedKIsMeasuredFromTheOriginalTimesThatK() {
-        everythingIsThere();
+    /** A row retimed for its frame rate (stated 23.976 on a 25 fps film: played k K) that carries a stored flag. */
+    private DriftCheck retimedRowWithAFlag() {
         row.setTimedFps(23.976);
         row.setRetime(RetimeChoice.AUTO);
         row.setOriginalCuesText(cuesText());
         row.setCuesText(CueScaler.scale(cuesText(), K));
         row.setRetimedBy(K);
-        // Foreign speech where the already-retimed cues, scaled once more, would sit: a flag at played k = K.
-        map.setStretches(stretchesAt(K * K));
+        row.setDriftK(K);
+        row.setDriftPlayedK(K);
+        DriftCheck stored = resultMatchingTheRow(true);
+        stored.setPlayedK(K);
+        return stored;
+    }
+
+    @Test
+    void aRowRetimedByItsStatedKIsNotMeasuredAndItsFlagItsPlayedKAndItsResultGo() {
+        everythingIsThere();
+        DriftCheck stored = retimedRowWithAFlag();
+        when(results.findBySidecarId(5L)).thenReturn(Optional.of(stored));
+
+        assertThat(service.check(5L)).isEqualTo(Outcome.CLEARED);
+
+        assertThat(row.getDriftK()).isNull();
+        assertThat(row.getDriftPlayedK()).isNull();
+        verify(sidecars).save(row);
+        verify(results).delete(stored);
+        verify(results, never()).save(stored);
+        assertThat(row.getRetimedBy()).isEqualTo(K);
+        assertThat(row.getDrift()).isNull();
+    }
+
+    @Test
+    void anUndoneRowRetimedByItsStatedKLosesItsFlagAndKeepsTheUndo() {
+        everythingIsThere();
+        DriftCheck stored = retimedRowWithAFlag();
+        row.setDrift(DriftChoice.OFF);
+        when(results.findBySidecarId(5L)).thenReturn(Optional.of(stored));
+
+        assertThat(service.check(5L)).isEqualTo(Outcome.CLEARED);
+
+        assertThat(row.getDriftK()).isNull();
+        assertThat(row.getDriftPlayedK()).isNull();
+        assertThat(row.getDrift()).isEqualTo(DriftChoice.OFF);
+        verify(sidecars).save(row);
+        verify(results).delete(stored);
+    }
+
+    @Test
+    void aRowRetimedByItsStatedKThatIsNotFlaggedIsSkippedAndItsStrayResultGoes() {
+        everythingIsThere();
+        row.setTimedFps(23.976);
+        row.setRetime(RetimeChoice.AUTO);
+        row.setRetimedBy(K);
+        DriftCheck stray = resultMatchingTheRow(false);
+        when(results.findBySidecarId(5L)).thenReturn(Optional.of(stray));
+
+        assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);
+
+        verify(results).delete(stray);
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void aRowRetimedByItsStatedKWithNothingStoredIsSkippedUntouched() {
+        everythingIsThere();
+        row.setTimedFps(23.976);
+        row.setRetime(RetimeChoice.AUTO);
         when(results.findBySidecarId(5L)).thenReturn(Optional.empty());
 
-        Outcome outcome = service.check(5L);
+        assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);
 
-        assertThat(outcome).isEqualTo(Outcome.FLAGGED);
-        DriftCheck result = savedResult();
-        assertThat(result.getPlayedK()).isEqualTo(K);
-        assertThat(result.getCuesHash()).isEqualTo(JsonEtag.etag(cuesText().getBytes(StandardCharsets.UTF_8)));
+        verify(results).findBySidecarId(5L);
+        verifyNoMoreInteractions(results);
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void aRetimedRowWithNoMapKeepsItsFlag() {
+        upToTheEdition();
+        retimedRowWithAFlag();
+        when(speechMaps.currentMap(FILE_ID)).thenReturn(Optional.empty());
+
+        assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);
+
+        assertThat(row.getDriftK()).isEqualTo(K);
         assertThat(row.getDriftPlayedK()).isEqualTo(K);
+        verifyNoInteractions(results);
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void aRetimedRowWhoseRetimeIsNotDecidedYetKeepsItsFlag() {
+        everythingIsThere();
+        retimedRowWithAFlag();
+        row.setRetime(null);
+
+        assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);
+
+        assertThat(row.getDriftK()).isEqualTo(K);
+        assertThat(row.getDriftPlayedK()).isEqualTo(K);
+        verifyNoInteractions(results);
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void aRowOnAnEditionThatIsNotMeasuredKeepsItsFlag() {
+        rowIs();
+        retimedRowWithAFlag();
+        when(editions.findWithFilesByIdIn(Set.of(EDITION_ID))).thenReturn(List.of());
+
+        assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);
+
+        assertThat(row.getDriftK()).isEqualTo(K);
+        verifyNoInteractions(results);
+        verify(sidecars, never()).save(row);
+    }
+
+    @Test
+    void aFlaggedRowAtItsOriginalSpeedIsFlaggedAsBefore() {
+        everythingIsThere();
+        map.setStretches(stretchesAt(K));
+        when(results.findBySidecarId(5L)).thenReturn(Optional.empty());
+
+        assertThat(service.check(5L)).isEqualTo(Outcome.FLAGGED);
+
+        assertThat(row.getDriftK()).isEqualTo(SLOW);
+        assertThat(row.getDriftPlayedK()).isEqualTo(1.0);
+        verify(sidecars).save(row);
+        savedResult();
+        verify(results).findBySidecarId(5L);
+        verifyNoMoreInteractions(results);
     }
 
     @Test
@@ -395,13 +514,26 @@ class DriftCheckServiceTest {
     }
 
     @Test
+    void aRowAtItsOriginalSpeedThatKeepsTheOriginalCuesIsMeasuredFromThem() {
+        everythingIsThere();
+        row.setRetime(RetimeChoice.OFF);
+        row.setOriginalCuesText(cuesText());
+        row.setCuesText(SrtParser.format(cues().subList(0, 9)));
+        when(results.findBySidecarId(5L)).thenReturn(Optional.empty());
+
+        assertThat(service.check(5L)).isEqualTo(Outcome.MEASURED);
+
+        assertThat(savedResult().getCuesHash()).isEqualTo(JsonEtag.etag(cuesText().getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
     void anUndecidedRowWithAStatedKOtherThanOneIsNotMeasured() {
-        upToTheRate();
+        everythingIsThere();
         row.setTimedFps(23.976);
 
         assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);
 
-        verifyNoInteractions(speechMaps, results);
+        verifyNoInteractions(results);
     }
 
     @Test
@@ -430,20 +562,8 @@ class DriftCheckServiceTest {
     }
 
     @Test
-    void aRowThatDoesNotYetPlayAtItsPlayedKIsLeftAlone() {
-        upToTheRate();
-        // Decided and stated for 23.976 on a 25 fps film, but the retime has not rewritten it yet.
-        row.setTimedFps(23.976);
-        row.setRetime(RetimeChoice.AUTO);
-
-        assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);
-
-        verifyNoInteractions(speechMaps, results);
-    }
-
-    @Test
-    void aRowAlreadyCorrectedForItsFlagIsNotMeasured() {
-        upToTheRate();
+    void aRowAlreadyCorrectedForItsFlagIsNotMeasuredAndKeepsItsFlag() {
+        everythingIsThere();
         row.setRetime(RetimeChoice.AUTO);
         row.setDriftK(SLOW);
         row.setDriftPlayedK(1.0);
@@ -452,17 +572,25 @@ class DriftCheckServiceTest {
 
         assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);
 
-        verifyNoInteractions(speechMaps, results);
+        assertThat(row.getDriftK()).isEqualTo(SLOW);
+        assertThat(row.getDriftPlayedK()).isEqualTo(1.0);
+        verifyNoInteractions(results);
+        verify(sidecars, never()).save(row);
     }
 
     @Test
-    void anUndoneFlagIsNeverMeasuredAgain() {
-        rowIs();
+    void anUndoneFlagIsNeverMeasuredAgainAndKeepsItsFlagAtItsOriginalSpeed() {
+        everythingIsThere();
         row.setDrift(DriftChoice.OFF);
+        row.setDriftK(SLOW);
+        row.setDriftPlayedK(1.0);
 
         assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);
 
-        verifyNoInteractions(editions, rates, speechMaps, results);
+        assertThat(row.getDriftK()).isEqualTo(SLOW);
+        assertThat(row.getDriftPlayedK()).isEqualTo(1.0);
+        verifyNoInteractions(results);
+        verify(sidecars, never()).save(row);
     }
 
     @Test
@@ -565,9 +693,7 @@ class DriftCheckServiceTest {
 
     @Test
     void aFilmWithNoCurrentMapIsNotMeasured() {
-        rowIs();
-        when(editions.findWithFilesByIdIn(Set.of(EDITION_ID))).thenReturn(List.of(edition));
-        when(rates.forEdition(EDITION_ID)).thenReturn(25.0);
+        upToTheEdition();
         when(speechMaps.currentMap(FILE_ID)).thenReturn(Optional.empty());
 
         assertThat(service.check(5L)).isEqualTo(Outcome.SKIPPED);

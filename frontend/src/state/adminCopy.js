@@ -727,22 +727,32 @@ export const settingsPage = {
 
 /**
  * The drift check's line under a forced download and its Undo (drift plan, D3b). The reasons are the server's codes
- * (`SubtitleDtos.DriftDto`); all words are "planner, D3b" except "your timing", which is the plan's own.
+ * (`SubtitleDtos.DriftDto`); the words are the owner's of 2026-12-16 (he did not understand "plays 4% slow").
  */
 // Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const driftCheck = {
-  corrected: 'corrected',
-  notCorrected: 'not corrected',
-  reasons: {
-    REPORT_ONLY: 'report only',
-    RETIME_OFF: 'retime off',
-    FITS_AS_IS: 'fits as it is',
-    YOUR_TIMING: 'your timing',
-    UNDONE: 'you undid it',
-    PENDING: 'corrected at the next retime',
+  source: 'owner 2026-12-16',
+  direction: {
+    SLOW: { corrected: 'drifted late', open: 'drift late' },
+    FAST: { corrected: 'drifted early', open: 'drift early' },
   },
-  direction: { SLOW: 'slow', FAST: 'fast' },
-  line: (percent, direction, ending) => `Drift check: plays ${percent}% ${direction}, ${ending}`,
+  reasons: {
+    REPORT_ONLY: 'not fixed yet, as the drift check only reports',
+    PENDING: 'not fixed yet: it will be at the next daily retime',
+    RETIME_OFF: 'not fixed: you turned retiming off for this file',
+    FITS_AS_IS: 'not fixed: you said it fits as it is',
+    YOUR_TIMING: 'not fixed: you set this file’s timing yourself',
+    UNDONE: 'not fixed: you undid the fix',
+  },
+  notFixed: 'not fixed',
+  fixed: 'CineFilm has fixed their timing',
+  by: {
+    none: '',
+    under: ' (less than a minute by the end)',
+    one: ' (about 1 minute by the end)',
+    many: (n) => ` (about ${n} minutes by the end)`,
+  },
+  line: (words, by, ending) => `Subtitles ${words}${by}; ${ending}.`,
   undo: {
     label: 'Undo',
     hint: 'Turns the drift check off for this file: it won’t be corrected now or later.',

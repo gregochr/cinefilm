@@ -615,7 +615,7 @@ public class ForcedDownloadService {
             return refusal.get();
         }
         Film film = edition.getFilm();
-        if (!DownloadPlan.promotable(reference, kind,
+        if (!DownloadPlan.promotableWhenChosen(reference, kind,
             Facts.of(film.getOriginalLanguage(), film.getSpokenLanguages(), filmEditions))) {
             return ChosenOutcome.UNUSABLE;
         }

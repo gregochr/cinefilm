@@ -1,7 +1,6 @@
 package gregochr.cinefilm.credits;
 
 import gregochr.cinefilm.credits.CreditsDetectionRepository.Stored;
-import gregochr.cinefilm.credits.CreditsFrameReader.TimedFrame;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.MediaFile;
@@ -161,18 +160,7 @@ public class CreditsDetectionService {
         List<Long> cues = cachedCueStarts(due);
         CreditsFrameReader.Job job = reader.open(file, due.durationMs(), checkpoint);
         try {
-            ActiveArea area = ActiveArea.of(job.activeAreaFrames());
-            List<TimedFrame> coarse = job.coarseFrames();
-            int peak = PeakLuma.of(coarse.stream().map(TimedFrame::frame).toList(), area);
-            List<CoarseSample> samples = coarse.stream()
-                .map(c -> new CoarseSample(c.offsetMs(), FrameFeatures.measure(c.frame(), area, peak).frameClass()))
-                .toList();
-            CoarseOutcome outcome = CreditsFinder.findCandidate(samples, due.durationMs());
-            if (outcome instanceof CoarseOutcome.Rejected rejected) {
-                return rejected.result();
-            }
-            CoarseOutcome.Candidate candidate = (CoarseOutcome.Candidate) outcome;
-            return CreditsFinder.refine(candidate, job.denseFrames(candidate.startMs()), area, peak, cues);
+            return CreditsAnalysis.run(job, due.durationMs(), cues, CreditsRules.DEFAULTS).result();
         } finally {
             job.close();
         }

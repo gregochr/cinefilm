@@ -28,8 +28,7 @@ final class DriftLine {
             return null;
         }
         boolean undone = row.getDrift() == DriftChoice.OFF;
-        // A row shows as corrected only while its flag still applies: DriftRule.corrected alone is true for a target of
-        // exactly 1 whenever retimed_by is null, whatever the owner has done since.
+        // A row shows as corrected only while its flag still applies.
         if (!undone && !applies(row, film)) {
             return null;
         }

@@ -377,7 +377,7 @@ class CreditsApplyTest {
         assertThat(CreditsApply.apply(ONE_PART, FILE, null, null, null, null)).isEqualTo(NONE);
     }
 
-    // ---- the six deny rules, each beside its not-denied twin ----
+    // ---- the deny rules (rule 2, the test split's hash side, is retired), each beside its not-denied twin ----
 
     @Test
     void aListThatNamesNoPartOfTheEditionDeniesNothing() {
@@ -392,12 +392,18 @@ class CreditsApplyTest {
     }
 
     @Test
-    void ruleTwoAFilmWhoseUnitKeyHashesToTestEvenWhenNothingIsListed() {
+    void ruleTwoIsRetiredSoAFilmWhoseUnitKeyHashesToTestGetsAutoWhenNothingIsListed() {
         UnitInputs testFilm = new UnitInputs(null, null, 75L, "Film", 2000);
 
-        assertThat(auto(inputs(true, true, EMPTY_LIST, testFilm, found(5_000_000, CRAWL)))).isEqualTo(NONE);
-        assertThat(auto(inputs(true, true, EMPTY_LIST, new UnitInputs(null, null, 14L, "Film", 2000),
-            found(5_000_000, CRAWL)))).isEqualTo(AUTO_5_020);
+        assertThat(auto(inputs(true, true, EMPTY_LIST, testFilm, found(5_000_000, CRAWL)))).isEqualTo(AUTO_5_020);
+    }
+
+    @Test
+    void aListedFilmIsStillDeniedWhenItsUnitKeyHashesToTest() {
+        UnitInputs testFilm = new UnitInputs(null, null, 75L, "Film", 2000);
+        DenyList list = new DenyList(Set.of(FILM), Set.of(), Set.of(), Set.of());
+
+        assertThat(auto(inputs(true, true, list, testFilm, found(5_000_000, CRAWL)))).isEqualTo(NONE);
     }
 
     @Test

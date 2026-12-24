@@ -319,8 +319,9 @@ class RateComparisonTest {
         uncorrected.setDriftPlayedK(1.0);
         uncorrected.setDriftK(0.5);
         SubtitleSidecar file = new SubtitleSidecar();
+        file.setRetimedBy(0.959);
         file.setDriftPlayedK(1.0);
-        file.setDriftK(1.0);
+        file.setDriftK(0.959);
 
         assertThat(Side.of(download).driftFixed()).isTrue();
         assertThat(Side.of(uncorrected).driftFixed()).isFalse();

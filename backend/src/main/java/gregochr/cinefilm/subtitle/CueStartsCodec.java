@@ -9,7 +9,7 @@ import java.util.List;
  * a few tens of KB. Plain text (not a {@code bigint[]}) so the same column works on PostgreSQL and on the H2 the tests
  * run on, with no custom Hibernate type. Pure.
  */
-final class CueStartsCodec {
+public final class CueStartsCodec {
 
     private CueStartsCodec() {
     }
@@ -38,7 +38,7 @@ final class CueStartsCodec {
      * @return the starts in ascending order
      * @throws IllegalArgumentException when the text is not a comma-separated list of whole numbers
      */
-    static List<Long> decode(String text) {
+    public static List<Long> decode(String text) {
         List<Long> starts = new ArrayList<>();
         if (text.isEmpty()) {
             return starts;

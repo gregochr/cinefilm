@@ -1,0 +1,3 @@
+### Added — the forced-check confirm step: language ID of every flagged clip without a rescan
+
+`run-mac.sh confirm` reads a film's saved scan and, for every flagged segment and the K-check stretches and lines, runs VoxLingua107 (A, on PyTorch 2.2.2 in a venv of its own, hash-locked) and Whisper large-v3's language detection alone (B, no decoding; a transcript only on the K-check lines), writes `film-<id>.confirm.json`, and prints each model's cost and a would-skip projection (nothing is skipped). The plan records the 2026-12-21 K-check rerun (all three pass) and drops the ONNX path for A. Owner-run tool only; nothing in the app changes.

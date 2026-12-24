@@ -330,6 +330,101 @@ Then a release, the parity check and the `report` run, then the owner's ears on 
   - Patriots Day (212): 0.079 → 0.294, flagged **as played at 0.959**: it is already retimed for its frame rate
     (`retime` AUTO), so the flag asks for 0.959 × 0.959 ≈ 0.920 in all. No single frame-rate step gives that, so
     it is heard first. If it plays right as it is, the flag is heard wrong and the switch stays at `report`.
+- **Patriots Day, heard by the owner (2026-12-15): the flag is wrong.** The app pitch is spoken, and subtitled in
+  the picture, at 18:42; the download's line shows at 19:01, 19 s late. The flag would have moved it to 18:14, 28 s
+  early. The download is out, but by about 1.7% or a fixed 19 s (another release, likely), not by a frame-rate step.
+  By the rule above, **the switch stays at `report`**. The film's foreign lines are burned in, so the owner marks it
+  Not needed. The amendment below is the owner's answer.
+
+## Amendment 1: flag only files at their original speed (owner, 2026-12-15)
+
+**What changes.** The check measures a download only while it plays at its original speed (played k exactly 1:
+retime OFF or OFF_FITS, or a stated k of 1). A download the stated-rate retime has scaled is not measured, and a
+flag already stored on one no longer counts. So a flag can only move a file one frame-rate step from the speed its
+author made it at. It can never stack a second step on a retime, which is what Patriots Day's did (0.959 × 0.959).
+
+**This sets the pre-registered stop aside, by the owner's decision.** "The switch" says that a flag heard wrong
+stops it at `report`, and G2 kept retimed files in scope ("A flag on a file the server retimed is checked the same
+way"). Narrowing what is flagged after a flag has failed is an override of that rule, not an answer within it,
+as decision 5 overrode G1. The rule is fitted to one heard failure.
+
+**The evidence, honestly counted.**
+- **Not new evidence:**
+  - The four files heard in step 2 (Bridge of Spies, The Brutalist, Conclave, Krampus) were the run's required known
+    answers.
+  - Bridge of Spies and The Brutalist are step 1's design data, which step 2 does not count.
+- **New, out-of-sample evidence:** the run's four other flags. One (Patriots Day, the only flag on a retimed file)
+  was heard wrong. Three are not yet heard.
+- **So the bar for `auto` is those three new files**, all heard right. It is not "7 of 7".
+
+**What it costs.**
+- **Files with a wrong stated rate.** A download whose stated rate is wrong (labelled 23.976 but made for 25, say) is
+  retimed by the stated-rate rule. The check could have caught that with a flag back to 1, and no longer can. None
+  appeared in the run. Those files keep the Fix panel's "Don't retime", as today.
+- **How many files drop out:** the run did not report how many of the 148 measured downloads are retimed. D4's PR
+  description gives the owner a read-only query that counts them.
+- **Undone rows on retimed files.** An undone flag on a retimed row loses its Fix panel line ("you undid it"), and
+  pressing Undo there again answers 400 instead of succeeding. Neither matters (Undo is for live flags), but D4
+  states and tests both.
+
+**Build: D4, one PR (about 500 lines with tests).**
+- `DriftRule.target` is null when `drift_played_k` is not exactly 1.0, so a stored flag on a retimed row stops
+  counting everywhere a flag is read:
+  - the Fix panel line;
+  - the retime's fix;
+  - the Undo route's refusal;
+  - the comparisons.
+
+  It holds from the release, before the next run.
+- The target is then always `drift_k`, never 1, so the "flag that undoes the stated k" design goes, with its code:
+  - the snap to 1 in `target`;
+  - the `target == 1.0` side of `corrected` (a corrected row is one whose `retimed_by` equals the target);
+  - DriftLine's comment about it.
+
+  The whole-project coverage floor would fail on the dead branches otherwise. Tests built on flags at a played k
+  other than 1 are rewritten or removed, in these classes:
+  - `DriftRuleTest`, including `aFlagThatUndoesTheStatedKHasATargetOfExactlyOne`;
+  - `DriftLineTest`;
+  - `SubtitleRetimeServiceUnitTest`;
+  - `SubtitleAdminServiceUnitTest`;
+  - `DriftCheckServiceTest`;
+  - `DriftCheckRepositoryTest`;
+  - `DriftCheckIntegrationTest`;
+  - any other that uses one.
+- **`DriftCheckService` clears only on the one new reason.** After the existing checks (edition, file, map, a
+  decided row), and before the Undo skip, a row whose played k is non-null and not 1.0 is not measured. On that row
+  only, the service clears `drift_k` and `drift_played_k`, keeps `drift`, and deletes the download's
+  `drift_check` row. A row skipped for any other reason keeps its flag. In particular, a row the drift fix has
+  corrected is not playing at its played k, so it is skipped as today and not cleared. Clearing it would restore it,
+  and the next run would flag it again.
+- **Rows left untouched:** a row already corrected under `auto`. Its played k is 1: `drift_played_k` is written only
+  by the check, and the drift fix is not a stated-rate retime. None exist yet, because the switch never left
+  `report`.
+- **Tests:**
+  - the rule at played k 1, 0.959 and 1.0427;
+  - Patriots Day's case: played 0.959 with flag 0.959 gives no target, no line, no fix, and a 400 on Undo;
+  - the check clearing a retimed row while keeping `drift`, including an undone one;
+  - the check not clearing a corrected row, nor one skipped for another reason;
+  - an unretimed row flagged as before.
+
+*As built (D4):* `DriftRule.target` returns `drift_k` only when `drift_played_k` is exactly 1.0 and is null otherwise; the
+snap to 1, the `target == 1.0` side of `corrected` (now: `retimed_by` equals the target) and DriftLine's comment on
+it are gone, and the retime's `retimed && corrected` test lost its `retimed`. `DriftCheckService` now looks up the
+map before the played k, then clears `drift_k`, `drift_played_k` and the `drift_check` row of a row whose played k is
+non-null and not 1.0 (outcome `CLEARED` when a flag went, else `SKIPPED`), and only after that skips an undone row
+and one that does not play at its played k. The Undo skip moved below the new test, so an undone retimed row is
+cleared too and keeps `drift`; an undone row at played k 1 keeps its flag as before.
+
+**Order before `auto`.**
+1. The owner hears the three new flags (The Second Best Exotic Marigold Hotel, The Martian, Captain Phillips), as in
+   step 2. Their played k is 1, so they are flagged the same under either rule, and the hearing can come before D4.
+2. D4 is merged and released. This must come before `auto`: on v0.14.0, Patriots Day's stored flag still passes the
+   retime's test, and `auto` would rewrite it to the 18:14 the owner heard as wrong. Its "Not needed" stops it
+   playing, but not the rewrite.
+3. If all three are heard right, the owner may set `auto`. One heard wrong keeps `report` and ends the automatic fix.
+   Any new flag on a later run is heard before `auto` is set, as decision 8 says.
+
+**Heard (owner, 2026-12-16): all three right.** The Martian: the meeting is spoken at about 1:20:42; the file shows it at 1:24:09. The Second Best Exotic Marigold Hotel: the haggling is spoken at 58:36; the file shows it at 1:01:06. Captain Phillips: "My name is Nemo" is spoken at 1:20:42; the file shows it at 1:24:07. Each is the flag's 4% (0.959), so step 1 is done.
 
 ## Decisions taken in this plan
 
@@ -346,6 +441,9 @@ Then a release, the parity check and the `report` run, then the owner's ears on 
 7. **The owner's timing wins:** origin `FILE` files are not measured (the retime's rule, kept), and a download
    whose offset or verification the owner set is flagged but not rewritten.
 8. **`report` before `auto`,** for one full run, so the server's first flags are checked against the measured ones.
+9. **Original speed only (owner, 2026-12-15),** after Patriots Day's flag was heard wrong: Amendment 1. The owner
+   overrides the pre-registered stop on a wrong flag, as decision 5 overrode G1, by narrowing what is flagged. The bar
+   for `auto` is the three new flags not yet heard, all heard right, with D4 released first.
 
 ## Open questions for the owner
 

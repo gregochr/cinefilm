@@ -18,10 +18,46 @@ public record FrameFeatures(double darkShare, double brightShare, boolean textLi
      * @param frame the frame
      * @param area the picture rectangle to measure in
      * @param peak the window's peak luma ({@link PeakLuma})
+     * @param rules the thresholds
      * @return the features
      */
-    public static FrameFeatures measure(GreyFrame frame, ActiveArea area, int peak) {
-        double darkLimit = Math.max(CreditsTuning.DARK_MIN_LUMA, CreditsTuning.DARK_FRACTION * peak);
+    public static FrameFeatures measure(GreyFrame frame, ActiveArea area, int peak, CreditsRules rules) {
+        return explain(frame, area, peak, rules).features();
+    }
+
+    /**
+     * The features and the sub-measures {@code textLike} was decided from.
+     *
+     * @param features what {@link #measure} returns
+     * @param textLimit the luma the bright and sharp limits were taken from (the window's peak, or the frame's own
+     *     percentile when it is mostly dark)
+     * @param brightPixels the pixels above the bright limit
+     * @param textPixels the bright pixels in thin, sharp runs of text rows, inside the central width
+     * @param bandTextPixels the part of {@code textPixels} in the bottom (subtitle) band
+     * @param textRows the rows with enough thin, sharp runs
+     * @param sharpRuns the thin runs with sharp edges, in every row
+     * @param subtitles whether the text was mostly in the subtitle band
+     */
+    public record Explained(FrameFeatures features, int textLimit, long brightPixels, long textPixels,
+                            long bandTextPixels, int textRows, int sharpRuns, boolean subtitles) {
+
+        /** The frame's class under {@code rules}. */
+        public FrameClass frameClass(CreditsRules rules) {
+            return features.frameClass(rules);
+        }
+    }
+
+    /**
+     * Measures a frame and keeps the sub-measures. {@link #measure} is this, less the sub-measures: one code path.
+     *
+     * @param frame the frame
+     * @param area the picture rectangle to measure in
+     * @param peak the window's peak luma ({@link PeakLuma})
+     * @param rules the thresholds
+     * @return the features and what they were decided from
+     */
+    public static Explained explain(GreyFrame frame, ActiveArea area, int peak, CreditsRules rules) {
+        double darkLimit = Math.max(rules.darkMinLuma(), rules.darkFraction() * peak);
         int top = area.top();
         int bottom = area.top() + area.height();
         int left = area.left();
@@ -39,20 +75,22 @@ public record FrameFeatures(double darkShare, double brightShare, boolean textLi
         }
         double pixels = (double) area.width() * area.height();
         double darkShare = dark / pixels;
-        int textLimit = darkShare >= CreditsTuning.TEXT_DARK_SHARE
-            ? Math.max(peak / 2, Math.min(peak, percentile(histogram, area.width() * (long) area.height())))
+        int textLimit = darkShare >= rules.textDarkShare()
+            ? Math.max(peak / 2, Math.min(peak, percentile(histogram, area.width() * (long) area.height(), rules)))
             : peak;
-        double brightLimit = CreditsTuning.BRIGHT_FRACTION * textLimit;
-        double sharpLimit = CreditsTuning.SHARP_EDGE_FRACTION * textLimit;
-        int thinMax = Math.max(CreditsTuning.THIN_RUN_MIN_PX,
-            (int) (area.width() * CreditsTuning.THIN_RUN_WIDTH_FRACTION));
-        int margin = (int) (area.width() * CreditsTuning.CENTRAL_MARGIN_FRACTION);
+        double brightLimit = rules.brightFraction() * textLimit;
+        double sharpLimit = rules.sharpEdgeFraction() * textLimit;
+        int thinMax = Math.max(rules.thinRunMinPx(),
+            (int) (area.width() * rules.thinRunWidthFraction()));
+        int margin = (int) (area.width() * rules.centralMarginFraction());
         int centralFrom = left + margin;
         int centralTo = right - margin;
-        int bandFrom = top + (int) (CreditsTuning.SUBTITLE_BAND_START * area.height());
+        int bandFrom = top + (int) (rules.subtitleBandStart() * area.height());
         long bright = 0;
         long text = 0;
         long bandText = 0;
+        int textRows = 0;
+        int sharpRuns = 0;
         for (int y = top; y < bottom; y++) {
             int rowRuns = 0;
             long rowText = 0;
@@ -72,24 +110,27 @@ public record FrameFeatures(double darkShare, double brightShare, boolean textLi
                     && frame.luma(start - 1, y) <= sharpLimit && frame.luma(x, y) <= sharpLimit;
                 if (thin && sharp) {
                     rowRuns++;
+                    sharpRuns++;
                     rowText += Math.max(0, Math.min(x, centralTo) - Math.max(start, centralFrom));
                 }
             }
-            if (rowRuns >= CreditsTuning.MIN_RUNS_PER_TEXT_ROW) {
+            if (rowRuns >= rules.minRunsPerTextRow()) {
+                textRows++;
                 text += rowText;
                 if (y >= bandFrom) {
                     bandText += rowText;
                 }
             }
         }
-        boolean subtitles = text > 0 && (double) bandText / text >= CreditsTuning.SUBTITLE_MIN_SHARE;
-        boolean textLike = bright > 0 && text >= CreditsTuning.TEXT_LIKE_SHARE * bright && !subtitles;
-        return new FrameFeatures(darkShare, bright / pixels, textLike);
+        boolean subtitles = text > 0 && (double) bandText / text >= rules.subtitleMinShare();
+        boolean textLike = bright > 0 && text >= rules.textLikeShare() * bright && !subtitles;
+        return new Explained(new FrameFeatures(darkShare, bright / pixels, textLike), textLimit, bright, text,
+            bandText, textRows, sharpRuns, subtitles);
     }
 
     /** The smallest luma at which the histogram reaches the frame's text-limit percentile (as {@link PeakLuma}). */
-    private static int percentile(long[] histogram, long total) {
-        long target = (long) Math.ceil(total * CreditsTuning.TEXT_LIMIT_PERCENTILE);
+    private static int percentile(long[] histogram, long total, CreditsRules rules) {
+        long target = (long) Math.ceil(total * rules.textLimitPercentile());
         long seen = 0;
         int value = 0;
         while (value < 255) {
@@ -107,16 +148,17 @@ public record FrameFeatures(double darkShare, double brightShare, boolean textLi
      * text-like) so a sparse card, a name or two on black, is text and not black. Then black (dark share 0.98 or
      * more); otherwise picture.
      *
+     * @param rules the thresholds
      * @return the class
      */
-    public FrameClass frameClass() {
-        if (darkShare >= CreditsTuning.TEXT_DARK_SHARE
-            && brightShare >= CreditsTuning.TEXT_BRIGHT_MIN
-            && brightShare <= CreditsTuning.TEXT_BRIGHT_MAX
+    public FrameClass frameClass(CreditsRules rules) {
+        if (darkShare >= rules.textDarkShare()
+            && brightShare >= rules.textBrightMin()
+            && brightShare <= rules.textBrightMax()
             && textLike) {
             return FrameClass.TEXT_ON_DARK;
         }
-        if (darkShare >= CreditsTuning.BLACK_DARK_SHARE) {
+        if (darkShare >= rules.blackDarkShare()) {
             return FrameClass.BLACK;
         }
         return FrameClass.PICTURE;

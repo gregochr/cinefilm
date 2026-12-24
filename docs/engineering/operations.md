@@ -21,7 +21,7 @@ avoids goldenhour's). Backups, backup verification and the daily health workflow
 | Runner | second GitHub runner `~/actions-runner-cinefilm`, label `cinefilm-prod`, service |
 | State files | `~/cinefilm/.deployed-version`, `~/cinefilm/.previous-version` (written by the deploy scripts) |
 
-RAM is 15 GiB and the root disk is 98 G with only about 5.8 G free (94% used). Host ports in use: 22 53 80 5050 5432
+RAM is 15 GiB and the root disk is 98 G with 29 G free, 69% used (2026-12-19, after pruning). Host ports in use: 22 53 80 5050 5432
 5433 8081-8087 9000 (8086 is vbgone's frontend, hence CineFilm on 8090). Port 80 belongs to goldenhour: nothing of CineFilm's ever binds it
 (Caddy has no redirect listener and uses the DNS challenge). 443 on the tailnet addresses is Caddy's; `tailscale serve`
 moves to 8443 (Custom domain). RAM is not a constraint: the container is capped at `mem_limit: 2g` with the heap pinned
@@ -30,8 +30,8 @@ warning in the host setup below.
 
 ## One-time host setup (owner, on dockermacmini unless stated)
 
-> **WARNING: free disk space before the first deploy.** The root disk is 94% full (about 5.8 G free) and the image
-> pull plus Postgres need room. Free space first with `docker image prune -a` and `docker builder prune`. Do **not**
+> **WARNING: free disk space before the first deploy.** The root disk was 94% full (5.8 G free) before the
+> 2026-12-19 pruning (29 G free, 69% used) and the image pull plus Postgres need room. Free space first with `docker image prune -a` and `docker builder prune`. Do **not**
 > run `docker volume prune`: it could delete other projects' data (goldenhour's volumes).
 
 ### 1. Check what Tailscale already serves, and the Docker group
@@ -646,7 +646,9 @@ file, the candidates list, the query results) stays on the server or the planner
 
 ### The deny file
 
-The planner writes it from the manifest and L1's labels (the plan's "The test split"). The owner puts it on the
+The planner writes it. Since 2026-12-17 (the test split's hold lifted, `credits-3c-auto-plan.md` decisions) it holds
+only the editions a stills look left unclear, by `edition` and `file` entries; before that it was written from the
+manifest and L1's labels (the plan's "The test split"). The owner puts it on the
 server and **recreates the container after every replacement** with `--force-recreate` (the file is read only by a
 pass, a start-up pass runs on every recreate, and a plain `up -d` does not recreate when only the file's contents
 changed).
@@ -754,6 +756,150 @@ fingerprints to be equal (both describe the same copy of the file). Columns: `me
 file and the edition it belongs to), `v2_start_file_ms` (version 2's start), `plex_start_file_ms` (Plex's start),
 `v2_early_by_ms` (Plex's minus version 2's, always above 15,000). No test-side id may be in the list; the query
 produces rows only for the ids it is given.
+
+### Credits replay
+
+`credits.learn.CreditsReplayMain` runs the real analysis (`CreditsAnalysis.run`, the code path of
+`CreditsDetectionService.detect`; cue starts come from `--cues` when given and are off otherwise) on **banked**
+frames (see "Credits frame bank" below) and scores
+the verdicts against labels, so a rule change can be measured on a few hundred films in seconds. It runs **on the
+Mac** from the built jar: no Docker, no database, no network, no ffmpeg, no film files. Build the jar from the repository root, copy the bank directory off the server, and make the truth file, a CSV with the
+header `media_file_id,first_credit_ms` (`first_credit_ms` is where the credits really start, to the nearest 20 seconds;
+**empty means the film has no credits**). Keep both outside the repository.
+
+```bash
+(cd backend && ./mvnw clean package -DskipTests)
+java -Xmx1g -Dloader.main=gregochr.cinefilm.credits.learn.CreditsReplayMain \
+  -cp backend/target/cinefilm-0.1.0-SNAPSHOT.jar org.springframework.boot.loader.launch.PropertiesLauncher \
+  --bank ~/credits-bank/bank-<UTC> --truth ~/credits-bank/truth.csv --out ~/credits-bank/out \
+  --cues ~/credits-bank/cues.jsonl
+```
+
+**Cue starts.** The product hands the analysis the cue starts of the film's English subtitle track (read once and
+cached in the database, `embedded_cue_starts`); when dialogue runs on past the start it turns a `FOUND` into
+`UNSURE`. The bank tool has no database, so export them on the host and copy the file over (the rows are the ones
+the server holds now; the product uses a row only while the file's fingerprint still matches):
+
+```bash
+docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -At -c "SELECT json_build_object('media_file_id', e.media_file_id, 'starts_text', e.starts_text) FROM embedded_cue_starts e WHERE e.status = 'USABLE' AND e.media_file_id IN (101,102,103)" > ~/cues.jsonl
+```
+
+Without `--cues` the dialogue check is off and the summary says so.
+
+- **A found result is scored as the product would apply it:** a crawl always; a card result only with `--cards`
+  (the product's switch); and only when `CreditsApply`'s own step 3 accepts it (the marker is at least 60% into the
+  film and 60 s before its end). One that is refused scores as not found and its `reason` starts with `gated:`. The
+  deny list is not applied, and every film is treated as a single file.
+- **`--only`** (optional) is the media file ids to replay, comma separated, in the order given, none twice; each needs
+  a truth row and a bank. Without it, every banked film with a truth row is replayed, in id order. **`--explain`** (optional) also
+  writes the explain tool's JSON per film, `<media_file_id>.json`.
+- **`--set NAME=VALUE`** (optional, repeatable, each name once) runs the analysis with one tuning value changed from the
+  product's (`CRAWL_MATCH_MAX_ERROR=0.3`, `MIN_RUN_MS=90000`: the constant names of `CreditsRules`). An unknown name or a
+  bad number exits 1 with the usage line. The run writes `tuning.txt` (every value in force, one `NAME=VALUE` per line)
+  beside `replay.csv` and its summary prints the values that differ from the product's, or `tuning: defaults`.
+- **Each film** gets one outcome: `ON_TIME` (found, from 20 s before the truth to 30 s after it), `LATE` (found more than
+  30 s after), `IN_STORY` (found more than 20 s before the truth, or found on a film with no credits), `MISSED` (not
+  found, on a film that has credits), `NONE_OK` (not found, no credits), `NOT_BANKED` (the analysis asked for dense
+  frames outside the bank's dense run, which starts 10 s before the coarse window unless the export said otherwise) and
+  `ERROR` (the bank could not be read). A verdict of `UNSURE` counts as not found.
+- **It writes** `<out>/replay-<UTC time>/replay.csv` (`media_file_id,verdict,offset_ms,truth_ms,outcome,delta_ms,kind,reason`;
+  `delta_ms` is the start minus the truth, for a film scored as found and with credits; `kind` is `CRAWL` or `CARD`) and prints a line per film, then the count of
+  each outcome and the ids found in the story. Exit 0 when it ran; 1 on a bad flag (with a usage line), an unreadable
+  or malformed file, or a run directory that exists.
+- **Truth is yours:** keep the truth file and the output out of the repository, like the banks.
+
+### Credits frame bank
+
+Tuning a detection rule means running the real analysis on a few hundred labelled films, and decoding a film's frames
+on the server takes about two minutes. `credits.learn.CreditsBankMain` decodes them **once** into a bank per film;
+copy the banks to the Mac and replay the analysis on them in seconds. It is a throwaway container like the explain
+tool below (no database, no network, media read-only) and changes nothing. The export is the explain tool's (one JSON
+line per file: `media_file_id`, `path`, `duration_ms`, the **production** duration) plus an optional `bank_from_ms`,
+where the dense run starts when it should start later than the default (10 seconds before the coarse window, the
+earliest a candidate's range can start):
+
+```bash
+docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -At -c "SELECT json_build_object('media_file_id', m.id, 'path', m.path, 'duration_ms', coalesce(nullif(m.video_duration_ms,0), m.duration_ms)) FROM media_file m WHERE m.id IN (101,102,103)" > ~/bank-files.jsonl
+```
+
+Make the output directory once (the image runs as uid 1001):
+
+```bash
+sudo mkdir -p ~/cinefilm-data/cache/credits-bank-out && sudo chown 1001:1001 ~/cinefilm-data/cache/credits-bank-out
+```
+
+```bash
+export CINEFILM_VERSION=$(cat ~/cinefilm/.deployed-version)
+docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint nice \
+  -v /mnt/workhorse-films:/media:ro -v ~/bank-files.jsonl:/in/bank-files.jsonl:ro \
+  -v ~/cinefilm-data/cache/credits-bank-out:/out \
+  ghcr.io/gregochr/cinefilm:${CINEFILM_VERSION} -n 19 java -Xmx512m \
+  -Dloader.main=gregochr.cinefilm.credits.learn.CreditsBankMain \
+  -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher \
+  --export /in/bank-files.jsonl --only 101,102,103 --out /out
+```
+
+- **`--only`** (required) is the media file ids to bank, comma separated; every id must be in the export.
+  `--media` defaults to `/media`.
+- **It writes** one directory of its own, `/out/bank-<UTC time>/`, never reusing one, with `<media_file_id>.bank.gz`
+  per film: the five active-area frames, the coarse frames with their offsets, and dense frames at two a second from
+  the dense run's start to the end of the file, each with its offset. They are the frames the production reader
+  decodes (480 pixels wide, 8-bit grey), the dense ones from consecutive 5 minute decodes through the reader's own
+  dense code path, so a candidate's range is answered with the offsets production gives it. A film that cannot be
+  read gets `<media_file_id>.error.json` (`{"media_file_id":..,"error":"<type>: <message>"}`, no media file named)
+  and the run goes on.
+- **It prints** `[i/n] <id> <frames> <MB> <seconds> s` per film and `done, N banked, F failed`. Exit 0 when it ran;
+  1 on a bad flag (with a usage line), an unreadable export, an id the export lacks or a run directory that exists.
+- **The banks are library data** (frames of the films themselves): copy them to the Mac and keep them out of the
+  repository.
+
+### Credits explain tool
+
+A microscope for the detector: `credits.learn.CreditsExplainMain` runs the detector's own steps (the code path of
+`CreditsDetectionService.detect`, with no cue starts) on chosen files and writes every measurement they make, so the
+rules can be tuned from real films. It changes nothing: no database, no network, nothing under `/media` is written.
+It needs an export file of JSON lines, one per file, with at least `media_file_id`, `path` (the stored
+`media_file.path`, relative to the media root) and `duration_ms`; other fields are ignored. Make it on the host from
+the live database, with the **production** duration (`MediaFile.timelineDurationMs()`, which is what the detection pass
+hands the detector: the video stream's duration when it is above 0, otherwise the container's):
+
+```bash
+docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -At -c "SELECT json_build_object('media_file_id', m.id, 'path', m.path, 'duration_ms', coalesce(nullif(m.video_duration_ms,0), m.duration_ms)) FROM media_file m WHERE m.id IN (101,102,103)" > ~/explain-files.jsonl
+```
+
+Make the output directory once (the image runs as uid 1001):
+
+```bash
+sudo mkdir -p ~/cinefilm-data/cache/credits-explain-out && sudo chown 1001:1001 ~/cinefilm-data/cache/credits-explain-out
+```
+
+```bash
+export CINEFILM_VERSION=$(cat ~/cinefilm/.deployed-version)
+docker run --rm --network none --cpus 1 --cpu-shares 2 --memory 1g --entrypoint nice \
+  -v /mnt/workhorse-films:/media:ro -v ~/explain-files.jsonl:/in/explain-files.jsonl:ro \
+  -v ~/cinefilm-data/cache/credits-explain-out:/out \
+  ghcr.io/gregochr/cinefilm:${CINEFILM_VERSION} -n 19 java -Xmx512m \
+  -Dloader.main=gregochr.cinefilm.credits.learn.CreditsExplainMain \
+  -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher \
+  --export /in/explain-files.jsonl --only 101,102,103 --out /out
+```
+
+- **`--only`** (required) is the media file ids to explain, comma separated; every id must be in the export.
+  `--media` defaults to `/media`.
+- **`--set NAME=VALUE`** (optional, repeatable, each name once) explains the file under one tuning value changed from
+  the product's, as in "Credits replay" (the names are the constants of `CreditsRules`). It needs a released image
+  that holds it; an unknown name or a bad number exits 1 with the usage line.
+- **It writes** one directory of its own, `/out/explain-<UTC time>/`, never reusing one, with `<media_file_id>.json`
+  per file: the verdict, offset and reasons; the active area and peak; every coarse sample (offset, class, dark
+  and bright share, text-like and the sub-measures it was decided from); the finder's candidate (the last
+  credits-like sample, the run's first sample before and after leading cards are dropped, span, text time, outcome);
+  and the refinement (every dense frame's measures, the first text frame, each motion window tried with its crawl and
+  cards measures, the chosen start and the leading-black step). A file that cannot be read gets
+  `{"media_file_id":..,"error":"<type>: <message>"}` and the run goes on.
+- **It prints** `[i/n] <id> <verdict> <seconds> s` per file and `done, N explained, F failed`. Exit 0 when it ran;
+  1 on a bad flag (with a usage line), an unreadable export, an id the export lacks or a run directory that exists.
+- **The output is library data** (measures only, no title; an error line never names a media file; at most it
+  names the tool's own temporary frame directory): copy it to the Mac and keep it out of the repository.
 
 ### The sheet tool's command
 
