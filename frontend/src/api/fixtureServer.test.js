@@ -19,8 +19,9 @@ const titles = (list) => list.films.map((f) => f.title);
 
 describe('fixture server', () => {
   it('answers the session endpoints', async () => {
-    expect(await call('GET', '/api/session')).toEqual({ authenticated: true });
-    expect(await call('POST', '/api/session', { password: 'x' })).toEqual({ ok: true });
+    const owner = { authenticated: true, name: 'owner', role: 'OWNER' };
+    expect(await call('GET', '/api/session')).toEqual(owner);
+    expect(await call('POST', '/api/session', { name: '', password: 'x' })).toEqual(owner);
   });
 
   it('takes 80 ms to answer, like a (fast) network', async () => {

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { announceLibraryChanged } from '../api/client.js';
 import { editionsApi, filmsApi } from '../api/resources.js';
+import { identityEpoch } from './identity.js';
 import { PROGRESS_INTERVAL_MS } from '../player/resume.js';
 
 /** A failed report is retried after 2 s, then 4 s, 8 s … never more than 30 s apart. */
@@ -16,6 +17,8 @@ export const RETRY_MAX_MS = 30000;
  */
 export function usePlayback({ filmId, editionId, playing, getPositionMs }) {
   const getRef = useRef(getPositionMs);
+  // Whose viewing this is: after somebody else signs in, this position is not theirs and is not written.
+  const [viewer] = useState(identityEpoch);
   const lastReported = useRef(null);
   const failures = useRef(0);
   const retryTimer = useRef(null);
@@ -36,7 +39,9 @@ export function usePlayback({ filmId, editionId, playing, getPositionMs }) {
     clearTimeout(retryTimer.current);
     // Progress writes are serialised: each is sent only after the one before has settled, so the server
     // receives them in the order they were asked for and an older position can never land after a newer one.
-    const sending = queue.current.then(() => editionsApi.reportProgress(editionId, positionMs));
+    const sending = queue.current.then(() =>
+      viewer === identityEpoch() ? editionsApi.reportProgress(editionId, positionMs) : null,
+    );
     queue.current = sending.then(
       () => null,
       () => null,
@@ -62,7 +67,7 @@ export function usePlayback({ filmId, editionId, playing, getPositionMs }) {
       if (!closed.current) retryTimer.current = setTimeout(() => void report(), delay);
       return null;
     }
-  }, [editionId]);
+  }, [editionId, viewer]);
 
   useEffect(() => {
     if (!playing) return undefined;

@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFetch, respond } from '../test/mockApi.jsx';
+import { changeIdentity } from './identity.js';
 import { RETRY_BASE_MS, RETRY_MAX_MS, usePlayback } from './usePlayback.js';
 
 beforeEach(() => vi.useFakeTimers());
@@ -26,6 +27,17 @@ const puts = (fetchMock) =>
   fetchMock.mock.calls.filter((c) => c[1].method === 'PUT' && c[0].endsWith('/progress'));
 
 describe('usePlayback reporting', () => {
+  it('writes no position, on demand or on leaving, once somebody else has signed in', async () => {
+    const fetchMock = installFetch();
+    const { result, unmount } = setup();
+    changeIdentity();
+    await act(async () => {
+      await result.current.report();
+      unmount();
+    });
+    expect(puts(fetchMock)).toEqual([]);
+  });
+
   it('does not report the same position twice', async () => {
     const fetchMock = installFetch();
     const { result } = setup();

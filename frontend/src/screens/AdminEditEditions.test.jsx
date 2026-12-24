@@ -150,9 +150,10 @@ describe('Admin: Edit editions', () => {
     act(() => {
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
     });
-    const password = await screen.findByLabelText('Password');
-    await waitFor(() => expect(password).toHaveFocus());
-    await userEvent.type(password, 'secret');
+    const name = await screen.findByLabelText('Name');
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.tab();
+    await userEvent.type(screen.getByLabelText('Password'), 'secret');
     await userEvent.tab();
     expect(screen.getByRole('button', { name: 'Sign in' })).toHaveFocus();
     await userEvent.keyboard('{Escape}');

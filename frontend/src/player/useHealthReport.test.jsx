@@ -8,6 +8,7 @@ import {
   newPlaybackId,
   useHealthReport,
 } from './useHealthReport.js';
+import { changeIdentity } from '../state/identity.js';
 
 const ID = '0b9ab1a4-6d5e-4f3c-8a21-3c1f2d4e5a60';
 const URL = `/api/playback-health/${ID}`;
@@ -61,6 +62,25 @@ describe('the viewing id', () => {
     const { result } = mount({ makeId: () => null });
     expect(result.current.id).toBeNull();
     expect(() => result.current.playing()).not.toThrow();
+  });
+});
+
+describe('another person signing in', () => {
+  it('sends nothing more of this viewing, not even on leaving', async () => {
+    const fetchMock = stubFetch();
+    const { result, unmount } = mount();
+    await act(async () => {
+      result.current.playing();
+      await advance(100);
+    });
+    const sent = fetchMock.mock.calls.length;
+    changeIdentity();
+    act(() => result.current.waiting());
+    await act(async () => {
+      await advance(REPORT_INTERVAL_MS * 2);
+    });
+    unmount();
+    expect(fetchMock.mock.calls.length).toBe(sent);
   });
 });
 

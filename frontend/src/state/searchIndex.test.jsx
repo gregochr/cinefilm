@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installStorage } from '../test/storage.js';
 import {
   SEARCH_INDEX_STORAGE_KEY,
+  dropSearchIndex,
   forgetSearchIndex,
   getSnapshot,
   isValidEtag,
@@ -247,6 +248,25 @@ describe('the search index store', () => {
       await revalidate();
     });
     expect(getSnapshot().status).toBe('ready');
+  });
+
+  it('holds nothing and sends no ETag once somebody else has signed in', async () => {
+    const fetchMock = queueFetch(
+      () => json(RAW, E1),
+      () => json(RAW_2, E2),
+    );
+    startSearchIndex();
+    await waitFor(() => expect(getSnapshot().status).toBe('ready'));
+
+    act(() => dropSearchIndex());
+
+    expect(getSnapshot()).toEqual({ index: null, status: 'loading' });
+    expect(storage.getItem(SEARCH_INDEX_STORAGE_KEY)).toBeNull();
+    await act(async () => {
+      await revalidate();
+    });
+    expect(sent(fetchMock, 1)).toBeUndefined();
+    expect(getSnapshot().index.films).toHaveLength(1);
   });
 
   it('keeps what it holds when a revalidation fails', async () => {

@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installFetch, respond } from '../test/mockApi.jsx';
+import { changeIdentity } from '../state/identity.js';
 import { usePageExitReport } from './exitReport.js';
 
 afterEach(() => {
@@ -75,5 +76,14 @@ describe('usePageExitReport', () => {
     renderHook(() => usePageExitReport({ editionId: 11, getPositionMs: () => 5000 }));
     expect(() => window.dispatchEvent(new Event('pagehide'))).not.toThrow();
     await Promise.resolve();
+  });
+
+  it('writes nothing once somebody else has signed in', () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderHook(() => usePageExitReport({ editionId: 11, getPositionMs: () => 61000 }));
+    changeIdentity();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

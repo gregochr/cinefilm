@@ -42,7 +42,7 @@ const keyOf = (r) => `${r.method} ${r.url}`;
 
 async function openPlayer(options) {
   const served = serve(options);
-  renderApp('/films/1/play?edition=11');
+  renderApp('/films/1/play?edition=11', { identity: options?.identity });
   const video = await screen.findByTestId('player-video');
   await waitFor(() => expect(video).toHaveAttribute('src'));
   fireEvent.loadedMetadata(video);
@@ -102,6 +102,23 @@ describe('the player’s "Subtitles are wrong"', () => {
   });
 
   describe('is not offered', () => {
+    it('to a viewer, whose player asks Admin nothing', async () => {
+      const { requests } = await openPlayer({
+        mutate: (f) => fullOn(f),
+        answer: (method, url) =>
+          url === '/api/session'
+            ? respond({ authenticated: true, name: 'friend', role: 'VIEWER' })
+            : null,
+        identity: { name: 'friend', role: 'VIEWER' },
+      });
+
+      await openPanel();
+
+      expect(subtitlesMenu()).toBeInTheDocument();
+      expect(wrongAction()).not.toBeInTheDocument();
+      expect(requests.filter((r) => r.url.startsWith('/api/admin'))).toEqual([]);
+    });
+
     it('for the owner’s own full file', async () => {
       await openPlayer({
         mutate: (f) => {

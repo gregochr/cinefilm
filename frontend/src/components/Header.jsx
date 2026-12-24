@@ -1,4 +1,5 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import { useIsOwner } from '../state/identity.js';
 import { SettingsIcon } from './icons.jsx';
 import LogoMark from './LogoMark.jsx';
 import SearchBox from './SearchBox.jsx';
@@ -6,6 +7,7 @@ import SearchBox from './SearchBox.jsx';
 export default function Header() {
   const { pathname } = useLocation();
   const showSearch = !pathname.startsWith('/library');
+  const owner = useIsOwner();
 
   return (
     <header className="header">
@@ -23,9 +25,11 @@ export default function Header() {
       </nav>
       <div className="header__spacer" />
       {showSearch ? <SearchBox /> : null}
-      <Link to="/admin" className="header__settings" aria-label="Admin">
-        <SettingsIcon />
-      </Link>
+      {owner ? (
+        <Link to="/admin" className="header__settings" aria-label="Admin">
+          <SettingsIcon />
+        </Link>
+      ) : null}
     </header>
   );
 }

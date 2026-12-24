@@ -204,6 +204,13 @@ export function forgetSearchIndex() {
   pending = false;
 }
 
+/** Somebody else signed in: forget the stored copy, the ETag and what is held, so nothing of theirs shows. */
+export function dropSearchIndex() {
+  forgetSearchIndex();
+  etag = null;
+  publish(INITIAL);
+}
+
 /**
  * Loads the index (the stored copy at once, then the server). Only the first call does anything; it returns true
  * when it started the load, false when the store was already started.

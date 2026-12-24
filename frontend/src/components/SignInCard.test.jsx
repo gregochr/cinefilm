@@ -26,9 +26,16 @@ describe('SignInCard', () => {
     expect(within(dialog).getByText('CineFilm')).toBeVisible();
   });
 
-  it('focuses the password field when it appears', () => {
+  it('asks for a name above the password and focuses it', () => {
     setup();
-    expect(screen.getByLabelText('Password')).toHaveFocus();
+    const name = screen.getByLabelText('Name');
+    expect(name).toHaveFocus();
+    expect(name).toHaveAttribute('autocomplete', 'username');
+    expect(name).toHaveAttribute('autocapitalize', 'none');
+    expect(name).toHaveAttribute('spellcheck', 'false');
+    expect(name.compareDocumentPosition(screen.getByLabelText('Password'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it('keeps Sign in disabled until a password is typed', async () => {
@@ -45,29 +52,39 @@ describe('SignInCard', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
   });
 
-  it('submits the typed password on Enter and then empties the field', async () => {
+  it('submits a blank name as an empty string, on Enter, and then empties the password', async () => {
     const { onSignIn } = setup();
     const field = screen.getByLabelText('Password');
     await userEvent.type(field, 'changeme{Enter}');
-    expect(onSignIn).toHaveBeenCalledWith('changeme');
+    expect(onSignIn).toHaveBeenCalledWith('', 'changeme');
     await vi.waitFor(() => expect(field).toHaveValue(''));
   });
 
-  it('keeps the password when the sign-in fails so it can be corrected', async () => {
+  it('submits the typed name with the password', async () => {
+    const { onSignIn } = setup();
+    await userEvent.type(screen.getByLabelText('Name'), 'friend');
+    await userEvent.type(screen.getByLabelText('Password'), 'five words{Enter}');
+    expect(onSignIn).toHaveBeenCalledWith('friend', 'five words');
+  });
+
+  it('keeps both values when the sign-in fails so they can be corrected', async () => {
     const onSignIn = vi.fn().mockResolvedValue(false);
-    render(<SignInCard onSignIn={onSignIn} error="That password didn't work. Try again." />);
-    const field = screen.getByLabelText('Password');
-    await userEvent.type(field, 'wrong');
+    render(<SignInCard onSignIn={onSignIn} />);
+    await userEvent.type(screen.getByLabelText('Name'), 'friend');
+    await userEvent.type(screen.getByLabelText('Password'), 'wrong');
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(onSignIn).toHaveBeenCalledWith('wrong');
-    expect(field).toHaveValue('wrong');
+    expect(onSignIn).toHaveBeenCalledWith('friend', 'wrong');
+    expect(screen.getByLabelText('Name')).toHaveValue('friend');
+    expect(screen.getByLabelText('Password')).toHaveValue('wrong');
   });
 
   it('announces an error as an alert and shows none otherwise', () => {
     const { unmount } = render(
-      <SignInCard onSignIn={vi.fn()} error="That password didn't work. Try again." />,
+      <SignInCard onSignIn={vi.fn()} error="That name and password didn't work. Try again." />,
     );
-    expect(screen.getByRole('alert')).toHaveTextContent("That password didn't work. Try again.");
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "That name and password didn't work. Try again.",
+    );
     unmount();
     render(<SignInCard onSignIn={vi.fn()} error={null} />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -76,9 +93,7 @@ describe('SignInCard', () => {
   it('shows the signed-out copy for the signed-out reason', () => {
     setup({ reason: 'signed-out' });
     const dialog = screen.getByRole('dialog', { name: 'Signed out' });
-    expect(dialog).toHaveTextContent(
-      'You’ve signed out of CineFilm. Enter the password to sign back in.',
-    );
+    expect(dialog).toHaveTextContent('You’ve signed out of CineFilm. Sign in to come back.');
     expect(dialog).not.toHaveTextContent('while you were away');
   });
 });

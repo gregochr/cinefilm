@@ -68,6 +68,9 @@ export const fixtures = {
   session,
 };
 
+/** What `/api/session` answers by default: the owner, so the Admin tests see Admin. */
+export const owner = { authenticated: true, name: 'owner', role: 'OWNER' };
+
 const json = (data, status = 200) =>
   new Response(data === null ? null : JSON.stringify(data), {
     status,
@@ -224,7 +227,7 @@ export function defaultRoute(method, url, init = {}) {
   if (/^\/api\/admin\/transcoding\/sessions\//.test(path)) return json(null, 204);
   if (/^\/api\/playback-health\/[^/]+$/.test(path)) return json(null, 204);
   if (path === '/api/admin/journeys' && method === 'GET') return json({ journeys: [] });
-  if (path === '/api/session') return json({ authenticated: true });
+  if (path === '/api/session') return json(owner);
   return json(null, 404);
 }
 
@@ -246,10 +249,14 @@ function LocationProbe() {
   return <p data-testid="location">{`${pathname}${search}${hash}`}</p>;
 }
 
-export function renderApp(path = '/', { showLocation = false } = {}) {
+/** `identity` is who the app already knows it is: the owner, so a screen is there at once. `null`: it has to ask. */
+export function renderApp(
+  path = '/',
+  { showLocation = false, identity = { name: owner.name, role: owner.role } } = {},
+) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <App />
+      <App initialIdentity={identity} />
       {showLocation ? <LocationProbe /> : null}
     </MemoryRouter>,
   );

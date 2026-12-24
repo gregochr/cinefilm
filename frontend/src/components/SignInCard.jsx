@@ -4,6 +4,7 @@ import LogoMark from './LogoMark.jsx';
 
 /** The §5 "signed out while you were away" card, shown over whatever the user was doing. */
 export default function SignInCard({ reason = 'expired', error, submitting, onSignIn }) {
+  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const field = useRef(null);
   useEffect(() => {
@@ -12,7 +13,7 @@ export default function SignInCard({ reason = 'expired', error, submitting, onSi
 
   const submit = (event) => {
     event.preventDefault();
-    onSignIn(password).then((ok) => {
+    onSignIn(name, password).then((ok) => {
       if (ok) setPassword('');
     });
   };
@@ -28,9 +29,7 @@ export default function SignInCard({ reason = 'expired', error, submitting, onSi
           Signed out
         </h2>
         {reason === 'signed-out' ? (
-          <p className="signin__text">
-            You&rsquo;ve signed out of CineFilm. Enter the password to sign back in.
-          </p>
+          <p className="signin__text">You&rsquo;ve signed out of CineFilm. Sign in to come back.</p>
         ) : (
           <p className="signin__text">
             You&rsquo;ve been signed out while you were away. Sign in again and you&rsquo;ll be back
@@ -38,9 +37,21 @@ export default function SignInCard({ reason = 'expired', error, submitting, onSi
           </p>
         )}
         <label className="field">
-          <span className="field__label">Password</span>
+          <span className="field__label">Name</span>
           <input
             ref={field}
+            type="text"
+            className="signin__input"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span className="field__label">Password</span>
+          <input
             type="password"
             className="signin__input"
             autoComplete="current-password"

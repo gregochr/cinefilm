@@ -87,7 +87,7 @@ export const healthApi = {
 
 export const sessionApi = {
   status: (options) => get('/api/session', options),
-  signIn: (password) => post('/api/session', { password }),
+  signIn: (name, password) => post('/api/session', { name, password }),
   signOut: () => del('/api/session'),
 };
 

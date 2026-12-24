@@ -97,11 +97,11 @@ describe('API resources', () => {
     const last = stubFetch();
     await sessionApi.status();
     expect(last()).toMatchObject({ path: '/api/session', method: 'GET' });
-    await sessionApi.signIn('changeme');
+    await sessionApi.signIn('friend', 'changeme');
     expect(last()).toEqual({
       path: '/api/session',
       method: 'POST',
-      body: { password: 'changeme' },
+      body: { name: 'friend', password: 'changeme' },
     });
     await sessionApi.signOut();
     expect(last()).toMatchObject({ path: '/api/session', method: 'DELETE' });

@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { installFetch, renderApp, respond, owner } from '../test/mockApi.jsx';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -215,7 +215,7 @@ describe('Session expiry', () => {
     const fetchMock = installFetch((method, url) => {
       if (method === 'POST' && url === '/api/session') {
         signedIn = true;
-        return respond({ authenticated: true });
+        return respond(owner);
       }
       if (!signedIn && url.startsWith('/api/films/6')) return respond(null, 401);
       return null;

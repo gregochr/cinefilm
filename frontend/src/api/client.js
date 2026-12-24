@@ -34,6 +34,11 @@ export function announceSignedIn() {
   emit(SIGNED_IN_EVENT);
 }
 
+/** The server says nobody is signed in, without a 401 to say it. */
+export function announceSessionExpired() {
+  emit(SESSION_EXPIRED_EVENT);
+}
+
 /** The user signed out on purpose: the same event as an expiry, with the reason attached. */
 export function announceSignedOut() {
   emit(SESSION_EXPIRED_EVENT, { reason: 'signed-out' });

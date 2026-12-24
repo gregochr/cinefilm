@@ -165,7 +165,7 @@ describe('api client request shape', () => {
     try {
       const pending = get('/api/session');
       await vi.advanceTimersByTimeAsync(100);
-      expect(await pending).toEqual({ authenticated: true });
+      expect(await pending).toEqual({ authenticated: true, name: 'owner', role: 'OWNER' });
     } finally {
       vi.useRealTimers();
     }

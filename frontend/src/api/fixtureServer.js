@@ -947,7 +947,11 @@ export async function handle(method, path, body) {
   const url = new URL(path, 'https://fixtures.local');
   const route = url.pathname;
   let match;
-  if (route === '/api/session') return method === 'GET' ? { authenticated: true } : { ok: true };
+  if (route === '/api/session') {
+    return method === 'DELETE'
+      ? { ok: true }
+      : { authenticated: true, name: 'owner', role: 'OWNER' };
+  }
   if (route === '/api/home') return liveHome();
   if (route === '/api/admin/scan') return adminScan;
   if (route === '/api/admin/attention') return adminAttention;

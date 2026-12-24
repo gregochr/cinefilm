@@ -30,6 +30,7 @@ import {
 import { displayName } from '../state/collections.js';
 import { useFilm, useFilmActions } from '../state/useFilms.js';
 import { subtitleFix } from '../state/subtitleFixCopy.js';
+import { useIsOwner } from '../state/identity.js';
 import { useToast } from '../state/useToast.js';
 
 function qualityOptions(edition) {
@@ -80,6 +81,8 @@ export default function FilmDetail() {
   const [editing, setEditing] = useState(null);
   const [fixing, setFixing] = useState(null);
   const toast = useToast();
+  // Editing editions and fixing subtitles call Admin: nobody else is offered them.
+  const owner = useIsOwner();
 
   if (loading && !film) return <DetailSkeleton />;
   if (error && !film) return <ErrorState onRetry={reload} />;
@@ -118,7 +121,7 @@ export default function FilmDetail() {
   );
 
   // The quiet entry beside the Subtitles field: it opens the film's subtitle files (`FilmSubtitlesFix`).
-  const fixButton = (
+  const fixButton = owner ? (
     <Button
       key="fix"
       className="settings__fix"
@@ -128,7 +131,7 @@ export default function FilmDetail() {
     >
       {subtitleFix.entry.label}
     </Button>
-  );
+  ) : null;
 
   const pickEdition = (editionId) => {
     setPickedEdition(editionId);
@@ -238,9 +241,11 @@ export default function FilmDetail() {
                 {/* Keyed arrays in both branches: "Fix…" is the same element when the film gains or loses its
                     subtitles while the dialog is open, so the focus the dialog gives back is not lost. */}
                 {[
-                  <Link key="admin" to="/admin" className="settings__link">
-                    Find subtitles in Admin
-                  </Link>,
+                  owner ? (
+                    <Link key="admin" to="/admin" className="settings__link">
+                      Find subtitles in Admin
+                    </Link>
+                  ) : null,
                   fixButton,
                 ]}
               </Picker>
@@ -313,14 +318,16 @@ export default function FilmDetail() {
             </div>
           </div>
           <p className="detail__file">{fileLine(edition)}</p>
-          <div className="detail__edit">
-            <Button onClick={(event) => setEditing({ opener: event.currentTarget })}>
-              Edit editions…
-            </Button>
-          </div>
+          {owner ? (
+            <div className="detail__edit">
+              <Button onClick={(event) => setEditing({ opener: event.currentTarget })}>
+                Edit editions…
+              </Button>
+            </div>
+          ) : null}
         </div>
       </div>
-      {editing ? (
+      {owner && editing ? (
         <EditEditions
           film={{ id: film.id, title: film.title, year: film.year }}
           opener={editing.opener}
@@ -335,7 +342,7 @@ export default function FilmDetail() {
           }}
         />
       ) : null}
-      {fixing ? (
+      {owner && fixing ? (
         <FilmSubtitlesFix
           film={{
             id: film.id,

@@ -2,14 +2,17 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { OWNER, RoleContext, VIEWER } from '../state/identity.js';
 import { EmptyLibrary, ErrorState, NoResults } from './StateMessages.jsx';
 
 describe('EmptyLibrary', () => {
   it("invites the user to import from Plex or scan a folder, both leading to Admin's Scan now", () => {
     render(
-      <MemoryRouter>
-        <EmptyLibrary />
-      </MemoryRouter>,
+      <RoleContext.Provider value={OWNER}>
+        <MemoryRouter>
+          <EmptyLibrary />
+        </MemoryRouter>
+      </RoleContext.Provider>,
     );
     expect(screen.getByRole('heading', { name: 'The house lights are up' })).toBeInTheDocument();
     expect(screen.getByTestId('logo-mark')).toHaveAttribute('width', '64');
@@ -21,6 +24,19 @@ describe('EmptyLibrary', () => {
       'href',
       '/admin/library#scan',
     );
+  });
+
+  it('tells a viewer only that there is nothing yet, with nothing leading to Admin', () => {
+    render(
+      <RoleContext.Provider value={VIEWER}>
+        <MemoryRouter>
+          <EmptyLibrary />
+        </MemoryRouter>
+      </RoleContext.Provider>,
+    );
+    expect(screen.getByRole('heading', { name: 'The house lights are up' })).toBeInTheDocument();
+    expect(screen.getByText('Nothing in the library yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 });
 

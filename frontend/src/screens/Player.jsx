@@ -68,6 +68,7 @@ import { NO_SWAPS, fileTrackKey, swapTracks, trackModes } from '../state/subtitl
 import { useSubtitleTiming } from '../state/useSubtitleTiming.js';
 import { useSubtitleWrong } from '../state/useSubtitleWrong.js';
 import { useHealthReport } from '../player/useHealthReport.js';
+import { useIsOwner } from '../state/identity.js';
 import { useEnvironment } from '../player/useEnvironment.js';
 import { useLookahead } from '../player/useLookahead.js';
 
@@ -466,6 +467,8 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     fullSubtitle,
   });
   const wrongSubtitles = useSubtitleWrong({ kind: downloadKind });
+  // "Subtitles are wrong" and Earlier / Later change the file through Admin: only the owner is offered them.
+  const owner = useIsOwner();
   // The subtitle file on screen, owner's or downloaded: it is the one the timing buttons change. Its rows are the ids
   // the film showed for it (one per part).
   const fileKind = shownFileKind({
@@ -927,7 +930,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
               onAudio={chooseAudio}
               onSubtitle={chooseSubtitle}
               timing={{
-                available: timing.available,
+                available: owner && timing.available,
                 offsets: shownOffsets,
                 atZero: inSync(shownOffsets) && inSync(timing.offsets),
                 atEarliest:
@@ -943,7 +946,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
                 onReset: timing.reset,
               }}
               wrong={{
-                available: downloadKind !== null,
+                available: owner && downloadKind !== null,
                 busy: wrongSubtitles.busy,
                 problem: wrongSubtitles.problem,
                 onWrong: reportWrong,

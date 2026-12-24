@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { OWNER, RoleContext, VIEWER } from '../state/identity.js';
 import Header from './Header.jsx';
 
 function Where() {
@@ -9,15 +10,26 @@ function Where() {
   return <output aria-label="Location">{`${pathname}${search}`}</output>;
 }
 
-const renderHeader = (path = '/') =>
+const renderHeader = (path = '/', role = OWNER) =>
   render(
-    <MemoryRouter initialEntries={[path]}>
-      <Header />
-      <Where />
-    </MemoryRouter>,
+    <RoleContext.Provider value={role}>
+      <MemoryRouter initialEntries={[path]}>
+        <Header />
+        <Where />
+      </MemoryRouter>
+    </RoleContext.Provider>,
   );
 
 describe('Header', () => {
+  it.each([
+    ['a viewer', VIEWER],
+    ['somebody not yet known', null],
+  ])('offers %s no Admin link', (_, role) => {
+    renderHeader('/', role);
+    expect(screen.getByRole('link', { name: 'Library' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
+  });
+
   it('has the wordmark, primary navigation and the settings icon', () => {
     renderHeader('/');
     expect(screen.getByRole('link', { name: 'CineFilm — Home' })).toHaveAttribute('href', '/');
