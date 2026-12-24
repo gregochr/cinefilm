@@ -41,7 +41,7 @@ fi
 
 # The Caddy proxy (cinefilm-proxy) needs these three; compose would stop on the missing one anyway, but name it here
 # before anything is dumped or pulled (operations.md, Custom domain). Values are never printed.
-for key in CLOUDFLARE_API_TOKEN CINEFILM_TAILNET_IPV4 CINEFILM_TAILNET_IPV6; do
+for key in CLOUDFLARE_API_TOKEN CINEFILM_TAILNET_IPV4 CINEFILM_TAILNET_IPV6 CINEFILM_INGRESS_SECRET; do
     if ! grep -Eq "^${key}=." "${DEPLOY_HOME}/.env"; then
         echo "ERROR: ${key} is not set in ${DEPLOY_HOME}/.env (the proxy needs it): see operations.md, Custom domain." >&2
         exit 4
@@ -56,6 +56,17 @@ if ! token_is_wellformed "$cf_token"; then
     exit 4
 fi
 unset cf_token
+# The trusted-ingress secret (the proxy adds it, the app compares it: second-user-plan.md): the same discipline, since
+# Caddy substitutes it into the Caddyfile, so a stray character would be Caddyfile syntax. The smoke sends it on
+# /actuator/info, so it is exported (never printed).
+ingress_secret="$(sed -n 's/^CINEFILM_INGRESS_SECRET=//p' "${DEPLOY_HOME}/.env" | tail -n 1)"
+if ! ingress_secret_is_wellformed "$ingress_secret"; then
+    unset ingress_secret
+    echo "ERROR: CINEFILM_INGRESS_SECRET in ${DEPLOY_HOME}/.env is malformed (expected 32 or more letters and digits, no spaces, quotes or symbols): see operations.md, Trusted ingress." >&2
+    exit 4
+fi
+export CINEFILM_INGRESS_SECRET="$ingress_secret"
+unset ingress_secret
 # The smoke also probes the app through the proxy. CINEFILM_DOMAIN is optional in .env (compose defaults it).
 proxy_domain="$(sed -n 's/^CINEFILM_DOMAIN=//p' "${DEPLOY_HOME}/.env" | tail -n 1 | tr -d "\"' \r")"
 export SMOKE_PROXY_URL="https://${proxy_domain:-cinefilm.chrisjgregory.dev}"

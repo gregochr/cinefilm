@@ -41,6 +41,17 @@ token_is_wellformed() {
     [[ "${#t}" -ge 40 ]] && [[ "${#t}" -le 200 ]]
 }
 
+# ingress_secret_is_wellformed VALUE: 0 when it is 32 to 200 characters of A-Z a-z 0-9 only. Same rule as the proxy's
+# entrypoint (32+; Caddy substitutes {$VAR} before parsing the Caddyfile, so a stray character would be Caddyfile syntax)
+# and the app's prod start-up check (32+). Never prints the value.
+ingress_secret_is_wellformed() {
+    local s="${1:-}"
+    case "$s" in
+        *[!A-Za-z0-9]*) return 1 ;;
+    esac
+    [[ "${#s}" -ge 32 ]] && [[ "${#s}" -le 200 ]]
+}
+
 # rollback_decision SMOKE_EXIT ENFORCE: prints "rollback", "report-only" or "none".
 # Exit-code contract of the smoke and deploy checks: 0 passed, 1 the release is broken, 3 inconclusive or
 # infrastructure, 4 the smoke is misconfigured. ONLY 1 can roll back, and only when ENFORCE is exactly "true".

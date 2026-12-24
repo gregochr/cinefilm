@@ -445,6 +445,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           CINEFILM_TAILNET_IPV4: 100.64.0.1
           CINEFILM_TAILNET_IPV6: fd7a:115c:a1e0::1
+          CINEFILM_INGRESS_SECRET: TestOnlyIngressSecretNotARealOne0123456789
         run: |
           set -euo pipefail
           touch deploy/.env
@@ -531,6 +532,18 @@ jobs:
           grep -q 'CLOUDFLARE_API_TOKEN is malformed' "$RUNNER_TEMP/entrypoint.out"
           # An explicit if, not `! grep`: under set -e a bare `!` never aborts the step, so that check could not fail.
           if grep -q 'AAAAAAAAAA' "$RUNNER_TEMP/entrypoint.out"; then echo "the entrypoint printed the token"; exit 1; fi
+          # The same for the trusted-ingress secret (with a good token, so only the secret can be refused): a value with a
+          # space and an unset one each stop the entrypoint, name the variable, and never print the value.
+          good_token=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          if docker run --rm -e "CLOUDFLARE_API_TOKEN=$good_token" -e "CINEFILM_INGRESS_SECRET=SpacedSecretValue0123456789 abcdefghijkl" cinefilm-caddy:ci > "$RUNNER_TEMP/secret-bad.out" 2>&1; then
+            echo "the entrypoint accepted a malformed secret"; exit 1
+          fi
+          grep -q 'CINEFILM_INGRESS_SECRET is malformed' "$RUNNER_TEMP/secret-bad.out"
+          if grep -q 'SpacedSecretValue' "$RUNNER_TEMP/secret-bad.out"; then echo "the entrypoint printed the secret"; exit 1; fi
+          if docker run --rm -e "CLOUDFLARE_API_TOKEN=$good_token" cinefilm-caddy:ci > "$RUNNER_TEMP/secret-unset.out" 2>&1; then
+            echo "the entrypoint started without a secret"; exit 1
+          fi
+          grep -q 'CINEFILM_INGRESS_SECRET is malformed' "$RUNNER_TEMP/secret-unset.out"
           # The baked-in Caddyfile parses and provisions with placeholder values (no network, nothing is bound or issued; the module only
           # checks that the token looks like a Cloudflare one, 40 characters, hence the placeholder's shape).
           docker run --rm \
@@ -538,7 +551,11 @@ jobs:
             -e CINEFILM_TAILNET_IPV4=100.64.0.1 \
             -e CINEFILM_TAILNET_IPV6=fd7a:115c:a1e0::1 \
             -e CLOUDFLARE_API_TOKEN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
+            -e CINEFILM_INGRESS_SECRET=TestOnlyIngressSecretNotARealOne0123456789 \
             --entrypoint caddy cinefilm-caddy:ci validate --config /etc/caddy/Caddyfile
+          # Real requests: the image runs against a stub upstream (the tailnet site on tls internal at 127.0.0.2) and the
+          # recovery site, the funnel 403, the secret replacement and the log filters are checked by exit code.
+          bash scripts/check-caddy-proxy.sh cinefilm-caddy:ci
 
       - name: Documentation-only change — suite skipped
         if: needs.changes.outputs.docs_only == 'true'
