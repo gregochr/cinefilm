@@ -32,8 +32,8 @@ services:
       - ./.env
     environment:
       SPRING_PROFILES_ACTIVE: prod
-      # The proxy adds this secret as X-CineFilm-Trusted; the app starts checking it in the next release
-      # (second-user-plan.md). Passed by name here as well as through env_file so a missing value stops compose.
+      # The proxy adds this secret as X-CineFilm-Trusted; a request without it is public (second-user-plan.md). Passed
+      # by name here as well as through env_file so a missing value stops compose, and the prod profile refuses < 32.
       CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?set CINEFILM_INGRESS_SECRET in ~/cinefilm/.env (32 or more letters and numbers)}"
       CINEFILM_DB_URL: jdbc:postgresql://cinefilm-db:5432/cinefilm
       TZ: Europe/London
@@ -50,8 +50,7 @@ services:
     # 512 MB heap + one ffmpeg ladder; revisit from Admin > Transcoding if the host swaps.
     mem_limit: 2g
     # Published on loopback only; cinefilm-proxy (below) is the way in, and its recovery site (127.0.0.1:8097, through
-    # `ssh -L`) the way in when the domain fails. Nothing else may be served or funnelled to 8090 (operations.md)
-    # (the `tailscale serve` :8443 fallback stays until the next release retires it).
+    # `ssh -L`) the way in when the domain fails. Nothing else may be served or funnelled to 8090 (operations.md).
     ports:
       - "127.0.0.1:8090:8080"
     volumes:

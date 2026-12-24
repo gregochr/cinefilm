@@ -3,6 +3,8 @@ package gregochr.cinefilm.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import gregochr.cinefilm.TestIngress;
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.transcode.SessionService;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -28,6 +30,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+@TrustedIngress
 class CompressionTest {
 
     private static final String PLAYLIST = "#EXTM3U\n#EXT-X-VERSION:3\n"
@@ -111,7 +114,8 @@ class CompressionTest {
     }
 
     private HttpResponse<byte[]> fetch(String path, String acceptEncoding, String cookie) throws Exception {
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .header(TestIngress.HEADER, TestIngress.SECRET);
         if (acceptEncoding != null) {
             request.header("Accept-Encoding", acceptEncoding);
         }
@@ -125,6 +129,7 @@ class CompressionTest {
     private String signIn() throws Exception {
         HttpResponse<String> response = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(
                 "http://localhost:" + port + "/api/session"))
+            .header(TestIngress.HEADER, TestIngress.SECRET)
             .header("Content-Type", "application/json")
             .header("X-CineFilm", "1")
             .POST(HttpRequest.BodyPublishers.ofString("{\"password\":\"sesame\"}")).build(),

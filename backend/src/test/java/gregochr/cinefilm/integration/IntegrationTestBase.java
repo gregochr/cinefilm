@@ -1,5 +1,6 @@
 package gregochr.cinefilm.integration;
 
+import gregochr.cinefilm.TrustedIngress;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -49,6 +50,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest
 @ActiveProfiles({"test", "integration-test"})
 @Testcontainers
+@TrustedIngress
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 public abstract class IntegrationTestBase {
 

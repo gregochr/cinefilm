@@ -106,6 +106,7 @@ assert_eq "the Caddyfile has exactly two sites" "2" "$(grep -cE '^https?://.* \{
 # Compose passes the secret by name, guarded, to the proxy and the app (not the whole .env to the proxy).
 assert_file_has "the proxy's secret is guarded" "$PROXY" 'CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?'
 assert_file_has "the app's secret is guarded" "$APP" 'CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?'
+assert_file_has "the app runs the prod profile that refuses to start without it" "$APP" 'SPRING_PROFILES_ACTIVE: prod'
 has_not "no 8443 fallback is left in the compose file" "$COMPOSE" 'serve --https=8443'
 
 # Pins: exact versions, no floating tags.

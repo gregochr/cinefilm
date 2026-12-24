@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
@@ -42,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @WebMvcTest(PlaybackHealthController.class)
 @Import(SecurityConfig.class)
+@TrustedIngress
 class PlaybackHealthControllerTest {
 
     private static final String JSON = "application/json";

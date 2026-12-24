@@ -49,7 +49,8 @@ public class SessionController {
     @PostMapping("/api/session")
     ResponseEntity<Status> signIn(@RequestBody Login body, HttpServletRequest request,
                                   HttpServletResponse response) {
-        if (!passwords.matches(body.password())) {
+        // There are no other users yet: from outside the owner's proxy nobody can sign in.
+        if (!IngressFilter.isTrusted(request) || !passwords.matches(body.password())) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new Status(false));
         }
         if (request.getSession(false) != null) {
@@ -64,12 +65,16 @@ public class SessionController {
     }
 
     @DeleteMapping("/api/session")
-    Status signOut(HttpServletRequest request) {
+    ResponseEntity<Status> signOut(HttpServletRequest request) {
+        // A public request must not be able to end the owner's session (a replayed cookie, a forged request).
+        if (!IngressFilter.isTrusted(request)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new Status(false));
+        }
         HttpSession session = request.getSession(false);
         if (session != null) {
             session.invalidate();
         }
         SecurityContextHolder.clearContext();
-        return new Status(false);
+        return ResponseEntity.ok(new Status(false));
     }
 }
