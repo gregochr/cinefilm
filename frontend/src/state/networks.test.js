@@ -311,4 +311,28 @@ describe('whose answers they are', () => {
     vi.stubGlobal('localStorage', { ...storage, [method]: refuse });
     expect(() => holdNetworks(friend)).not.toThrow();
   });
+
+  it('stores nothing while the holder could not be recorded, until a later call records one', () => {
+    holdNetworks(owner);
+    vi.stubGlobal('localStorage', {
+      ...storage,
+      setItem: (key, value) => (key === HOLDER_KEY ? refuse() : storage.setItem(key, value)),
+    });
+    holdNetworks(friend);
+    expect(rememberAnswer('AS1 A', 'train')).toBe(false);
+    expect(rememberedNetworks()).toEqual([]);
+    vi.stubGlobal('localStorage', storage);
+    holdNetworks(friend);
+    expect(rememberAnswer('AS1 A', 'train')).toBe(true);
+  });
+
+  it('goes on storing for the person already on record when storage takes no more', () => {
+    holdNetworks(friend);
+    vi.stubGlobal('localStorage', {
+      ...storage,
+      setItem: (key, value) => (key === HOLDER_KEY ? refuse() : storage.setItem(key, value)),
+    });
+    holdNetworks(friend);
+    expect(rememberAnswer('AS1 A', 'train')).toBe(true);
+  });
 });

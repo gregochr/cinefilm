@@ -315,6 +315,53 @@ describe('useSession: whose network answers are kept', () => {
   });
 });
 
+describe('useSession: a full storage', () => {
+  // Storage that takes no holder while `full(storage)` says so; everything else works.
+  function installFull(full) {
+    const storage = installStorage();
+    const { setItem } = storage;
+    storage.setItem = (key, value) => {
+      if (key === HOLDER_KEY && full(storage)) throw new Error('full');
+      setItem(key, value);
+    };
+    return storage;
+  }
+
+  it('records whose the answers are once the search index has made room', async () => {
+    const storage = installFull((s) => s.getItem(SEARCH_INDEX_STORAGE_KEY) !== null);
+    serve({ post: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.role).toBe('OWNER'));
+    storage.setItem(SEARCH_INDEX_STORAGE_KEY, '{}');
+    await signIn(result, 'friend');
+    expect(storage.getItem(HOLDER_KEY)).toBe('VIEWER:friend');
+    expect(rememberAnswer('AS1 A', 'train')).toBe(true);
+  });
+
+  it('stores no answer of a friend whose sign-in could not be recorded, so the owner sees none', async () => {
+    let full = false;
+    installFull(() => full);
+    let who = FRIEND;
+    serve({ post: () => json(who) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.role).toBe('OWNER'));
+    full = true;
+    await signIn(result, 'friend');
+    expect(rememberAnswer('AS1 A', 'train')).toBe(false);
+    who = OWNER;
+    await signIn(result, 'owner');
+    expect(recallAnswer('AS1 A')).toBeNull();
+  });
+
+  it('stores no answer of a viewer the status answer named but storage could not record', async () => {
+    installFull(() => true);
+    serve({ status: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.role).toBe('VIEWER'));
+    expect(rememberAnswer('AS1 A', 'train')).toBe(false);
+  });
+});
+
 describe('useSession: a dead link', () => {
   // Answers only by being aborted, as a fetch on a dead link does until something gives up.
   const hanging = (signals) => (_url, init) =>

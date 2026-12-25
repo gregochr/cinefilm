@@ -15,6 +15,10 @@ const validOperator = (value) =>
   typeof value === 'string' && value.length >= 1 && value.length <= MAX_OPERATOR_LENGTH;
 const validEnvironment = (value) => ANSWERS.includes(value);
 
+// True from a `holdNetworks` that could not record its person until one that can: the holder on record may be
+// somebody else, so nothing is stored.
+let unheld = false;
+
 // The stored list, oldest answer first. Whatever cannot be read, or is not shaped as written, counts as absent;
 // a repeated operator keeps its last answer, in the place of that last answer.
 function read() {
@@ -34,6 +38,7 @@ function read() {
 }
 
 function write(list) {
+  if (unheld) return false;
   try {
     globalThis.localStorage.setItem(NETWORKS_KEY, JSON.stringify(list));
     return true;
@@ -74,17 +79,25 @@ export function forgetNetwork(operator) {
 /**
  * Makes the remembered answers `identity`'s (`{ name, role }`): another person's are cleared first, and the holder is
  * recorded only once the clear has succeeded. With no holder stored (data from before viewers) they are the owner's.
- * Never throws.
+ * Never throws. If storage refuses any of it, nothing more is stored until a later call succeeds.
  */
 export function holdNetworks({ name, role }) {
+  unheld = true;
   try {
     const storage = globalThis.localStorage;
     const holder = `${role}:${name}`;
     const held = storage.getItem(HOLDER_KEY);
     const theirs = held === null ? role === OWNER : held === holder;
     if (!theirs) storage.removeItem(NETWORKS_KEY);
-    storage.setItem(HOLDER_KEY, holder);
+    // Already on record: a full storage cannot then count against the same person.
+    if (held !== holder) storage.setItem(HOLDER_KEY, holder);
+    unheld = false;
   } catch {
     // Storage refuses: nothing more can be done, and nobody is stopped from signing in.
   }
+}
+
+/** Lifts the refusal a failed `holdNetworks` left. For tests; a page starts without it. */
+export function resetNetworksForTests() {
+  unheld = false;
 }

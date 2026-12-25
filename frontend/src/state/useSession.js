@@ -152,13 +152,14 @@ export function useSession(initialIdentity = null) {
         const previous = known.current;
         const next = readIdentity(answer);
         known.current = next;
-        // Before anything of theirs mounts or hears of the sign-in: the network answers kept here may be another's.
-        holdNetworks(next);
-        setIdentity(next);
         const same = samePerson(previous, next);
         // The browse cache is already empty: a sign-in is a change like any other (`resourceCache.js`). The search index,
         // stored copy included, is kept only when it is known to be this person's.
         if (!same) dropSearchIndex();
+        // Before anything of theirs mounts or hears of the sign-in: the network answers kept here may be another's.
+        // After the drop above, which frees the room a full storage needs to record whose they are.
+        holdNetworks(next);
+        setIdentity(next);
         signedIn();
         if (previous !== NOBODY && !same) leave();
         else announceSignedIn();
