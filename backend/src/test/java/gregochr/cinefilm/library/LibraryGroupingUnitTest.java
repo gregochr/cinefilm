@@ -153,6 +153,7 @@ class LibraryGroupingUnitTest {
         stubSplit(elf, moved);
         FilmPreference shared = new FilmPreference(elf.getId());
         shared.setDefaultEditionId(moved.getId());
+        shared.setDefaultEditionChosen(true);
         when(preferences.findById(elf.getId())).thenReturn(Optional.of(shared));
         when(editions.findById(moved.getId())).thenReturn(Optional.of(moved));
         UserFilmChoice owner = new UserFilmChoice(1L, elf.getId());
@@ -166,6 +167,7 @@ class LibraryGroupingUnitTest {
         grouping.repair(true);
 
         assertThat(shared.getDefaultEditionId()).isNull();
+        assertThat(shared.isDefaultEditionChosen()).as("the choice went with the edition").isFalse();
         assertThat(owner.getLastEditionId()).isNull();
         assertThat(viewer.getLastEditionId()).isEqualTo(elf.getEditions().get(0).getId());
         assertThat(viewer.getAudioStreamId()).isNull();

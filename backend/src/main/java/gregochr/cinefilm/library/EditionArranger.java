@@ -1,6 +1,5 @@
 package gregochr.cinefilm.library;
 
-import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.FieldError;
@@ -33,6 +32,7 @@ import gregochr.cinefilm.library.EditionDtos.SuggestionDto;
 import gregochr.cinefilm.library.EditionSuggester.SuggestFile;
 import gregochr.cinefilm.library.EditionSuggester.Suggestion;
 import gregochr.cinefilm.library.FileNameParser.ParsedName;
+import gregochr.cinefilm.library.StateFolding.State;
 import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
 import gregochr.cinefilm.search.LibraryChanged;
@@ -45,6 +45,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -59,9 +60,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * one transaction. It follows the {@link EditionJoin} rules for moving files: bulk updates that keep every file's id
  * (and so its streams and keyframe index), the persistence context reloaded after each, the emptied editions' playback
  * state and then the editions deleted by id, and the remembered choices repointed. An edition the owner keeps (its id
- * is in the request) keeps its resume position and watched state, clamped to its new runtime, whatever it is renamed
- * to; a new edition starts fresh; an edition left with no files goes with its state. Files marked Not this film each
- * become a film of their own that needs a match.
+ * is in the request) keeps each user's resume position and watched state, clamped to its new runtime, whatever it is
+ * renamed to; a new edition starts fresh; an edition left with no files goes with its state. Each user's state is
+ * carried on its own ({@link StateCarry}); a user with no row on any of the film's editions gets none. Files marked
+ * Not this film each become a film of their own that needs a match.
  */
 @Service
 public class EditionArranger {
@@ -168,7 +170,7 @@ public class EditionArranger {
         Map<Long, Long> timelineMs = new HashMap<>();
         Set<Long> leavingAudio = new HashSet<>();
         Set<String> leavingSubtitles = new HashSet<>();
-        List<StateCarry.Old> olds = new ArrayList<>();
+        Map<Long, StateCarry.Old> olds = new LinkedHashMap<>(); // by edition, with no user's state
         for (Edition edition : film.getEditions()) {
             List<Long> ids = new ArrayList<>();
             List<Long> durations = new ArrayList<>();
@@ -180,14 +182,14 @@ public class EditionArranger {
                 durations.add(file.timelineDurationMs());
             }
             filesBefore.put(edition.getId(), ids);
-            olds.add(new StateCarry.Old(ids, durations,
-                states.findById(EditionJoin.ownerKey(edition.getId())).map(EditionJoin::stateOf).orElse(null),
-                edition.getCreditsMarkerMs(), edition.getCreditsMarkerSource()));
+            olds.put(edition.getId(), new StateCarry.Old(ids, durations, null, edition.getCreditsMarkerMs(),
+                edition.getCreditsMarkerSource()));
         }
         List<FieldError> errors = EditionRules.validate(request, originals.keySet());
         if (!errors.isEmpty()) {
             throw new FieldErrorsException(errors);
         }
+        Map<Long, List<StateCarry.Old>> oldsByUser = oldsByUser(olds);
         List<Long> notThis = request.notThisFilm() == null ? List.of() : request.notThisFilm();
         Set<Long> kept = keptEditionIds(film, request);
         Set<Long> emptied = new LinkedHashSet<>(filesBefore.keySet());
@@ -228,12 +230,17 @@ public class EditionArranger {
             partOf.put(notThis.get(i), 1);
             moves.computeIfAbsent(newEditionIds.get(i), k -> new ArrayList<>()).add(notThis.get(i));
         }
-        Map<Long, List<StateCarry.Piece>> pieces = StateCarry.split(olds, targetOfFile);
-        Set<Long> uncarried = StateCarry.uncarried(olds, targetOfFile);
+        // The marker is the edition's, so it is carried once; each user's state is carried on its own.
+        Carry markers = Carry.of(List.copyOf(olds.values()), targetOfFile);
+        Map<Long, Carry> byUser = new TreeMap<>();
+        oldsByUser.forEach((userId, own) -> byUser.put(userId, Carry.of(own, targetOfFile)));
+        Set<Long> markerUncarried = new HashSet<>(markers.uncarried());
+        byUser.values().forEach(c -> markerUncarried.addAll(c.uncarried()));
         moves.forEach((target, ids) -> files.moveToEdition(ids, editions.getReferenceById(target)));
 
         List<Long> touched = new ArrayList<>(targets);
         touched.addAll(newEditionIds);
+        Map<Long, Map<Long, PlaybackState>> rows = EditionJoin.rowsByEdition(states, touched);
         for (int i = 0; i < touched.size(); i++) {
             String name = i < editionCount ? request.editions().get(i).name().strip() : ORIGINAL;
             Long id = touched.get(i);
@@ -241,16 +248,23 @@ public class EditionArranger {
             // An edition with exactly the files it had, in the order it had them, keeps its state row and marker as
             // they are (a rename, a new default, or nothing changed): folding would reset a watched edition's
             // position.
-            boolean carry = i < editionCount && !uncarried.contains(id) && !order.equals(filesBefore.get(id));
-            StateCarry.Result carried = carry ? StateCarry.land(pieces.getOrDefault(id, List.of()), order,
-                timelineMs) : null;
-            settle(id, name, partOf, filesBefore.get(id), carried);
+            boolean changed = i < editionCount && !order.equals(filesBefore.get(id));
+            StateCarry.Result marker = changed && !markerUncarried.contains(id)
+                ? markers.land(id, order, timelineMs) : null;
+            Map<Long, StateCarry.Result> carried = new HashMap<>();
+            byUser.forEach((userId, carry) -> {
+                if (changed && !carry.uncarried().contains(id)) {
+                    carried.put(userId, carry.land(id, order, timelineMs));
+                }
+            });
+            long runtime = settle(id, name, partOf, filesBefore.get(id), marker);
+            settleStates(id, runtime, byUser.keySet(), rows.getOrDefault(id, Map.of()), carried);
         }
         for (Long editionId : emptied) {
             dropRenditions(editionId);
         }
         if (!emptied.isEmpty()) {
-            // Every user's state of an emptied edition goes; only the owner's was carried above (U2c carries each's).
+            // Every user's state of an emptied edition goes: what of it lives on was carried above.
             states.deleteLegacyByEditionIds(emptied);
             states.deleteByEditionIds(emptied);
             editions.deleteByIds(emptied);
@@ -329,13 +343,36 @@ public class EditionArranger {
         return films.saveAndFlush(film);
     }
 
+    /** What the old editions, holding one user's state (or none), hand to the new ones. */
+    private record Carry(Map<Long, List<StateCarry.Piece>> pieces, Set<Long> uncarried) {
+
+        static Carry of(List<StateCarry.Old> olds, Map<Long, Long> targetOfFile) {
+            return new Carry(StateCarry.split(olds, targetOfFile), StateCarry.uncarried(olds, targetOfFile));
+        }
+
+        /** What one new edition ends up with, or null when a file of it has no known duration. */
+        StateCarry.Result land(Long editionId, List<Long> order, Map<Long, Long> timelineMs) {
+            return StateCarry.land(pieces.getOrDefault(editionId, List.of()), order, timelineMs);
+        }
+    }
+
+    /** The old editions as each user with a row on any of them had them, read with one query before anything moves. */
+    private Map<Long, List<StateCarry.Old>> oldsByUser(Map<Long, StateCarry.Old> olds) {
+        Map<Long, Map<Long, PlaybackState>> rows = EditionJoin.rowsByEdition(states, olds.keySet());
+        Map<Long, List<StateCarry.Old>> byUser = new TreeMap<>();
+        rows.values().forEach(ofEdition -> ofEdition.keySet().forEach(userId -> byUser.computeIfAbsent(userId,
+            user -> olds.entrySet().stream()
+                .map(e -> e.getValue().withState(EditionJoin.stateOf(rows, e.getKey(), user))).toList())));
+        return byUser;
+    }
+
     /**
-     * Names the edition, numbers its parts and recomputes its runtime. Its state and credits marker are the ones
-     * carried from the old editions ({@link StateCarry}); when a file has no known duration nothing can be carried, so
-     * the resume position is only clamped to the new runtime and the marker is cleared if the files changed.
+     * Names the edition, numbers its parts and recomputes its runtime. Its credits marker is the one carried from the
+     * old editions ({@link StateCarry}); when nothing can be carried it is cleared if the files changed. Returns the
+     * new runtime.
      */
-    private void settle(Long editionId, String name, Map<Long, Integer> partOf, List<Long> before,
-                        StateCarry.Result carried) {
+    private long settle(Long editionId, String name, Map<Long, Integer> partOf, List<Long> before,
+                        StateCarry.Result marker) {
         Edition edition = editions.findById(editionId).orElseThrow();
         edition.setName(name);
         edition.setGroupingSource(GroupingSource.OWNER);
@@ -346,25 +383,42 @@ public class EditionArranger {
             }
         }
         edition.recomputeRuntime();
-        if (carried != null) {
-            edition.setCreditsMarkerMs(carried.markerMs());
-            edition.setCreditsMarkerSource(carried.markerSource());
-            if (carried.state() == null) {
-                states.deleteById(EditionJoin.ownerKey(editionId));
-            } else {
-                states.save(EditionJoin.apply(states.findById(EditionJoin.ownerKey(editionId))
-                    .orElseGet(() -> new PlaybackState(AppUser.OWNER_ID, editionId)), carried.state()));
-            }
+        if (marker != null) {
+            edition.setCreditsMarkerMs(marker.markerMs());
+            edition.setCreditsMarkerSource(marker.markerSource());
         } else {
             List<Long> after = edition.originalParts().stream().map(MediaFile::getId).toList();
             if (!after.equals(before == null ? List.of() : before)) {
                 edition.setCreditsMarkerMs(null);
                 edition.setCreditsMarkerSource(null);
             }
-            long runtime = edition.getRuntimeMs();
-            states.findById(EditionJoin.ownerKey(editionId)).ifPresent(state -> clamp(state, runtime));
         }
         editions.save(edition);
+        return edition.getRuntimeMs();
+    }
+
+    /**
+     * Writes each user's state of one edition: the one carried to it, or, when nothing can be carried for that user
+     * (the same files, or a file of no known duration), the one it has, its resume position clamped to the new runtime.
+     */
+    private void settleStates(Long editionId, long runtime, Set<Long> userIds, Map<Long, PlaybackState> rows,
+                              Map<Long, StateCarry.Result> carried) {
+        for (Long userId : userIds) {
+            PlaybackState row = rows.get(userId);
+            StateCarry.Result landed = carried.get(userId);
+            if (landed == null) {
+                if (row != null) {
+                    clamp(row, runtime);
+                }
+                continue;
+            }
+            State state = landed.state();
+            if (state != null) {
+                states.save(EditionJoin.apply(row != null ? row : new PlaybackState(userId, editionId), state));
+            } else if (row != null) {
+                states.deleteById(new PlaybackState.Key(userId, editionId));
+            }
+        }
     }
 
     private void clamp(PlaybackState state, long runtimeMs) {

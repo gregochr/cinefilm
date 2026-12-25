@@ -562,7 +562,7 @@ public class PlexFilmWriter {
         int resumePoints = 0;
         int keptNewer = 0;
         for (Edition edition : paired) {
-            // The Plex history is the owner's.
+            // The Plex history is the owner's own, so only the owner's state is read and written here.
             PlaybackState state = states.findById(new PlaybackState.Key(AppUser.OWNER_ID, edition.getId()))
                 .orElse(null);
             Existing existing = state == null ? null : new Existing(state.getPositionMs(), state.isWatched(),

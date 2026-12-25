@@ -150,9 +150,9 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   rolled-back image knows nothing of them and deletes editions and films after clearing only the old tables.
   Built in U2a-1: the new table also has an index on `edition_id` (the primary key leads with the user). The three
   reads that ask about anyone (`findInProgressEditionIds`, `findLatestLastPlayedAt`,
-  `countInProgressAtOrPastMarker`, which counts an edition once) read every user's rows already. Until U2c, a join or
-  an arrangement folds, splits and clamps the owner's states only: deleting an absorbed or emptied edition takes every
-  user's row for it, and another user's rows on a surviving edition are left as they were.
+  `countInProgressAtOrPastMarker`, which counts an edition once) read every user's rows already. Since U2c a join, a
+  split and an arrangement fold, split, carry and clamp each user's states on their own; deleting an absorbed or emptied
+  edition takes every user's row for it, after what lives on has been carried.
 - **V45 (U2a-2) `film_preference` split**: its shared part stays (`default_edition_id`, `default_edition_chosen`,
   written by the scan and Admin only); the per-user part moves to a new `user_film_choice` (`user_id` with `ON DELETE
   CASCADE`, `film_id`, `last_edition_id`, `quality`, `audio_stream_id`, `subtitle`), copied as user 1; the old columns
@@ -161,7 +161,8 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   Built in U2a-2: the new table has an index on `film_id`; `last_edition_id` and `audio_stream_id` have no foreign key
   (as before: they are moved after the edition is deleted, and a stale edition is ignored on reading). Only rows with a
   choice are copied. Joins, merges, refreshes and Edit editions act on every user's choices, so nothing of this waits
-  for U2c. After a rollback the runbook step carries only films that had no choice yet; a change to an existing one is
+  for U2c. U2c also made the scan's split clear `default_edition_chosen` along with a default it clears, so
+  `refreshDefaults` picks one again. After a rollback the runbook step carries only films that had no choice yet; a change to an existing one is
   lost.
 - **V46 (U3) `playback_health.user_id`** (not null with `DEFAULT 1`, so the previous image's inserts still work;
   `ON DELETE CASCADE`). Journeys link only the

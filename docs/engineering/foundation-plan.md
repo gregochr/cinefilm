@@ -57,8 +57,10 @@ Film 1—n UserFilmChoice n—1 AppUser     one per user: lastEditionId, quality
 - **SubtitleStream:** index, language, forced, title, format.
 - **PlaybackState:** table `user_playback_state` (V44), keyed by user and edition, deleted with either. Every read and
   write is the owner's until the second-user plan's U2b; only the reads that ask whether anyone is part way through or
-  playing (credits detection, `PlaybackGuard`, the credits marker count) see every user's. The pre-V44 table
-  `playback_state` is left for a rolled-back image; the application only deletes its rows before deleting editions.
+  playing (credits detection, `PlaybackGuard`, the credits marker count) see every user's. A join, a split or Edit
+  editions folds, splits, carries and clamps each user's states on their own (a user with none gets none). The pre-V44
+  table `playback_state` is left for a rolled-back image; the application only deletes its rows before deleting
+  editions.
 - **FilmPreference / UserFilmChoice:** `film_preference` holds what every user shares (the default edition, written by
   the scan, the Plex import, Edit editions and the owner's first choice of an edition; a viewer's choice never sets
   it). A person's own choices are in `user_film_choice` (V45), keyed by user and film and deleted with either. Every
@@ -460,8 +462,8 @@ Plan: `library-scan-plan.md`. What the API and the model now carry:
   - `PUT /api/admin/films/{id}/editions` takes `{ editions: [{ id | null, name, default, files: [{ fileId, part |
     null }] }], notThisFilm: [fileId] }` and answers `{ filmId, newFilmIds }` (the unmatched films made for
     `notThisFilm`, in its order). One transaction under the library lock. A kept edition (its `id`) keeps its resume
-    position and watched state (position clamped to the new runtime) whatever it is renamed to; a new edition starts
-    fresh; an edition left with no files is deleted with its state; part numbers, runtimes, `default_edition_chosen`,
+    position and watched state for each user (position clamped to the new runtime) whatever it is renamed to; a new
+    edition starts fresh; an edition left with no files is deleted with its state; part numbers, runtimes, `default_edition_chosen`,
     `grouping_source = OWNER`, `editions_confirmed` are set; every file marked Not this film moves, keeping its id, to
     a new film with `NEEDS_MATCH` (title from the file name; Unmatched with Fix match in Admin); one `split` (when files
     moved out) or `join` line goes to the grouping report. Needs `X-CineFilm`.

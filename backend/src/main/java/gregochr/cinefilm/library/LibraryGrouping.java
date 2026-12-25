@@ -339,7 +339,9 @@ public class LibraryGrouping {
     private void forgetMoved(Long filmId, Set<Long> movedEditions) {
         FilmPreference preference = preferences.findById(filmId).orElse(null);
         if (preference != null && movedEditions.contains(preference.getDefaultEditionId())) {
+            // The chosen edition has left the film, so the choice has too: refreshDefaults picks one again.
             preference.setDefaultEditionId(null);
+            preference.setDefaultEditionChosen(false);
             preferences.save(preference);
         }
         List<UserFilmChoice> remembered = choices.findByFilmId(filmId);

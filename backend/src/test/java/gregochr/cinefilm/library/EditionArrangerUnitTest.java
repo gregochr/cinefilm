@@ -3,11 +3,12 @@ package gregochr.cinefilm.library;
 import static gregochr.cinefilm.TestData.CLOCK;
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
-import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -37,6 +38,7 @@ import gregochr.cinefilm.library.EditionDtos.EditionsView;
 import gregochr.cinefilm.library.EditionDtos.FileRequest;
 import gregochr.cinefilm.library.EditionDtos.SaveRequest;
 import gregochr.cinefilm.library.EditionDtos.SaveResult;
+import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
 import gregochr.cinefilm.search.LibraryChanged;
 import java.util.List;
@@ -131,7 +133,6 @@ class EditionArrangerUnitTest {
     @Test
     void renamingOneEditionWritesItsNameTheChoiceTheFilmAndTheReportAndMovesNothing() {
         when(editions.findById(5L)).thenReturn(Optional.of(edition));
-        when(states.findById(key(5L))).thenReturn(Optional.empty());
         when(preferences.findById(FILM_ID)).thenReturn(Optional.empty());
 
         SaveResult result = arranger.save(FILM_ID, rename(" Cut "));
@@ -194,6 +195,39 @@ class EditionArrangerUnitTest {
         assertThat(viewer.getLastEditionId()).isEqualTo(5L);
         assertThat(viewer.getQuality()).isEqualTo("480p");
         verify(choices).saveAll(List.of(owner, viewer));
+    }
+
+    private static PlaybackState row(long userId, long editionId, long positionMs) {
+        PlaybackState row = new PlaybackState(userId, editionId);
+        row.setPositionMs(positionMs);
+        row.setLastPlayedAt(NOW);
+        return row;
+    }
+
+    @Test
+    void eachUsersStateIsCarriedOnItsOwnWithOneReadBeforeTheMovesAndOneAfter() {
+        Edition other = TestData.edition(film, 6L, "Cut", 100 * MIN, null);
+        MediaFile second = TestData.file(other, "Heat cut.m4v");
+        second.setId(12L);
+        second.setDurationMs(100 * MIN);
+        film.getEditions().get(0).getMediaFiles().get(0).setDurationMs(170 * MIN);
+        when(editions.findById(5L)).thenReturn(Optional.of(edition));
+        when(editions.findById(6L)).thenReturn(Optional.of(other));
+        PlaybackState ownerOnKept = row(1L, 5L, 20 * MIN);
+        when(states.findByEditionIdIn(Set.of(5L, 6L)))
+            .thenReturn(List.of(ownerOnKept, row(2L, 6L, 10 * MIN)));
+        when(states.findByEditionIdIn(List.of(5L))).thenReturn(List.of(ownerOnKept));
+
+        arranger.save(FILM_ID, new SaveRequest(List.of(new EditionRequest(5L, "Original", true,
+            List.of(new FileRequest(11L, 1), new FileRequest(12L, 2)))), null));
+
+        ArgumentCaptor<PlaybackState> saved = ArgumentCaptor.forClass(PlaybackState.class);
+        verify(states, times(2)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+            PlaybackState::getPositionMs).containsExactly(tuple(1L, 5L, 20 * MIN), tuple(2L, 5L, 180 * MIN));
+        assertThat(saved.getAllValues().get(0)).isSameAs(ownerOnKept);
+        verify(states).findByEditionIdIn(Set.of(5L, 6L));
+        verify(states).findByEditionIdIn(List.of(5L));
     }
 
     @Test

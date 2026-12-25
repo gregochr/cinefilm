@@ -4,9 +4,12 @@ import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.auth.AppUser;
+import gregochr.cinefilm.auth.AppUserRepository;
+import gregochr.cinefilm.auth.Role;
 import gregochr.cinefilm.film.AudioStream;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
@@ -70,6 +73,9 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
 
     @Autowired
     private EditionArranger arranger;
+
+    @Autowired
+    private AppUserRepository users;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -143,6 +149,33 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
         assertThat(keyframes.findById(second)).isPresent();
         UserFilmChoice.Key owners = new UserFilmChoice.Key(AppUser.OWNER_ID, one.getId());
         assertThat(choices.findById(owners).orElseThrow().getLastEditionId()).isEqualTo(survivor.getId());
+    }
+
+    @Test
+    void eachUsersProgressIsFoldedOnItsOwnOnPostgres() {
+        Film one = film("Towers", MatchStatus.MATCHED, "Extended", 90, "Towers - pt1.m4v");
+        Film two = film("Towers - pt2", MatchStatus.NEEDS_MATCH, "Extended", 110, "Towers - pt2.m4v");
+        Edition survivor = one.getEditions().get(0);
+        Edition absorbed = two.getEditions().get(0);
+        Long viewer = users.saveAndFlush(new AppUser("Folding viewer", Role.VIEWER, "{bcrypt}hash", null, false, NOW))
+            .getId();
+        try {
+            states.save(TestData.state(absorbed, 25 * MIN, false, MONDAY, null));
+            PlaybackState theirs = new PlaybackState(viewer, survivor.getId());
+            theirs.setWatched(true);
+            theirs.setWatchedAt(MONDAY);
+            theirs.setLastPlayedAt(MONDAY);
+            states.save(theirs);
+
+            join.join(List.of(survivor.getMediaFiles().get(0).getId(), absorbed.getMediaFiles().get(0).getId()));
+
+            assertThat(states.findAll()).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+                PlaybackState::getPositionMs, PlaybackState::isWatched).containsExactlyInAnyOrder(
+                    tuple(AppUser.OWNER_ID, survivor.getId(), 115 * MIN, false),
+                    tuple(viewer, survivor.getId(), 90 * MIN, false));
+        } finally {
+            users.deleteById(viewer);
+        }
     }
 
     @Test

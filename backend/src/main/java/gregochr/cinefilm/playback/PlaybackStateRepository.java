@@ -13,6 +13,9 @@ public interface PlaybackStateRepository extends JpaRepository<PlaybackState, Pl
     /** Every state of one user. */
     List<PlaybackState> findByUserId(Long userId);
 
+    /** Every user's state of the given editions, in one query. */
+    List<PlaybackState> findByEditionIdIn(Collection<Long> editionIds);
+
     /**
      * The editions in progress that have not been removed from Continue watching: a position past 0 and not hidden.
      * Any user's counts: credits detection reads the films somebody is part way through first.

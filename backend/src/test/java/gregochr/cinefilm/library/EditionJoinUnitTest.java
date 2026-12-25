@@ -2,8 +2,9 @@ package gregochr.cinefilm.library;
 
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
-import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -21,7 +22,9 @@ import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
 import gregochr.cinefilm.film.UserFilmChoice;
 import gregochr.cinefilm.film.UserFilmChoiceRepository;
+import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -29,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -80,8 +84,6 @@ class EditionJoinUnitTest {
         when(files.findAllById(List.of(11L, 22L))).thenReturn(List.of(firstFile, secondFile));
         when(editions.findById(1L)).thenReturn(Optional.of(first));
         when(editions.findById(2L)).thenReturn(Optional.of(second));
-        when(states.findById(key(1L))).thenReturn(Optional.empty());
-        when(states.findById(key(2L))).thenReturn(Optional.empty());
         when(preferences.findById(5L)).thenReturn(Optional.empty());
         first.getMediaFiles().add(secondFile);
     }
@@ -126,7 +128,6 @@ class EditionJoinUnitTest {
         secondFile.setPartNumber(2);
         AtomicReference<Edition> created = new AtomicReference<>();
         when(editions.findById(1L)).thenReturn(Optional.of(first));
-        when(states.findById(key(1L))).thenReturn(Optional.empty());
         when(editions.saveAndFlush(org.mockito.ArgumentMatchers.any(Edition.class))).thenAnswer(call -> {
             Edition edition = call.getArgument(0);
             edition.setId(2L);
@@ -158,6 +159,67 @@ class EditionJoinUnitTest {
         assertThat(first.getCreditsMarkerSource()).isNull();
         assertThat(created.getCreditsMarkerMs()).isNull();
         assertThat(created.getCreditsMarkerSource()).isNull();
+    }
+
+    private static PlaybackState row(long userId, long editionId, long positionMs, boolean watched, int daysAgo) {
+        PlaybackState row = new PlaybackState(userId, editionId);
+        row.setPositionMs(positionMs);
+        row.setWatched(watched);
+        row.setWatchedAt(watched ? NOW.minus(Duration.ofDays(daysAgo)) : null);
+        row.setLastPlayedAt(NOW.minus(Duration.ofDays(daysAgo)));
+        return row;
+    }
+
+    private List<PlaybackState> saved(int times) {
+        ArgumentCaptor<PlaybackState> captor = ArgumentCaptor.forClass(PlaybackState.class);
+        verify(states, times(times)).save(captor.capture());
+        return captor.getAllValues();
+    }
+
+    @Test
+    void joinFoldsEachUsersRowsOnTheirOwnAndGivesNothingToAUserWithNone() {
+        stubJoinLookups();
+        PlaybackState ownerFirst = row(1L, 1L, 30 * MIN, false, 3);
+        PlaybackState ownerSecond = row(1L, 2L, 10 * MIN, false, 2);
+        PlaybackState watchedFirstPart = row(2L, 1L, 0, true, 5);
+        PlaybackState watchedLastPart = row(3L, 2L, 0, true, 1);
+        watchedLastPart.setHiddenFromContinueWatching(true);
+        watchedLastPart.setHiddenAt(NOW);
+        when(states.findByEditionIdIn(List.of(1L, 2L)))
+            .thenReturn(List.of(watchedLastPart, ownerSecond, watchedFirstPart, ownerFirst));
+        when(states.findByEditionIdIn(List.of(1L))).thenReturn(List.of(ownerFirst, watchedFirstPart));
+
+        join.join(List.of(11L, 22L));
+
+        List<PlaybackState> saved = saved(3);
+        assertThat(saved).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+            PlaybackState::getPositionMs, PlaybackState::isWatched, PlaybackState::isHiddenFromContinueWatching)
+            .containsExactly(tuple(1L, 1L, 100 * MIN, false, false), tuple(2L, 1L, 90 * MIN, false, false),
+                tuple(3L, 1L, 0L, true, true));
+        assertThat(saved.get(0)).as("a user's row on the survivor is updated, not replaced").isSameAs(ownerFirst);
+        assertThat(saved.get(2).getHiddenAt()).isEqualTo(NOW);
+        verify(states).deleteByEditionIds(Set.of(2L));
+    }
+
+    @Test
+    void unfoldSplitsEachUsersRowOnItsOwn() {
+        PlaybackState inPartTwo = row(1L, 1L, 100 * MIN, false, 1);
+        PlaybackState inPartOne = row(2L, 1L, 30 * MIN, false, 2);
+        inPartOne.setHiddenFromContinueWatching(true);
+        PlaybackState watched = row(3L, 1L, 0, true, 3);
+        PlaybackState pastTheEnd = row(4L, 1L, 500 * MIN, false, 4);
+        when(states.findByEditionIdIn(List.of(1L)))
+            .thenReturn(List.of(inPartTwo, inPartOne, watched, pastTheEnd));
+
+        unfoldTwoParts(null, null);
+
+        assertThat(saved(4)).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+            PlaybackState::getPositionMs, PlaybackState::isWatched, PlaybackState::isHiddenFromContinueWatching)
+            .containsExactly(tuple(1L, 2L, 10 * MIN, false, false), tuple(2L, 1L, 30 * MIN, false, true),
+                tuple(3L, 2L, 0L, true, false), tuple(4L, 2L, 110 * MIN, false, false));
+        verify(states).deleteById(new PlaybackState.Key(1L, 1L));
+        verify(states).deleteById(new PlaybackState.Key(3L, 1L));
+        verify(states).deleteById(new PlaybackState.Key(4L, 1L));
     }
 
     private static UserFilmChoice choice(long userId, Long editionId, Long audioStreamId, String subtitle) {
