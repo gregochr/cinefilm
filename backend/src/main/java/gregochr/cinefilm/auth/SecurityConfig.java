@@ -26,6 +26,7 @@ import org.springframework.security.web.context.SecurityContextHolderFilter;
 /**
  * Session authentication: 401 JSON for unauthenticated API calls, no redirects, no login page. Every request is first
  * marked trusted or public ({@link IngressFilter}); on a public request the owner's session counts for nothing.
+ * Then a viewer's sign-in is checked again ({@link SessionCheckFilter}).
  *
  * <p>Deny by default: every {@code /api/**} route is the owner's alone unless it is on the viewer allowlist below,
  * which names exact patterns. {@code RouteSecurityDriftTest} keeps its own copy and fails when they differ.
@@ -70,7 +71,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, IngressPolicy ingress) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, IngressPolicy ingress, ViewerCheck viewers)
+        throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable)
             .formLogin(AbstractHttpConfigurer::disable)
@@ -80,6 +82,7 @@ public class SecurityConfig {
             .headers(Customizer.withDefaults())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
             .addFilterAfter(new IngressFilter(ingress), SecurityContextHolderFilter.class)
+            .addFilterAfter(new SessionCheckFilter(viewers), IngressFilter.class)
             .addFilterBefore(new CsrfHeaderFilter(), UsernamePasswordAuthenticationFilter.class)
             .authorizeHttpRequests(auth -> auth
                 // The full commit: only through the owner's proxy. /actuator/health stays open (no details).

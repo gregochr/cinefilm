@@ -1,7 +1,10 @@
 package gregochr.cinefilm.auth;
 
+import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -12,7 +15,8 @@ import org.springframework.stereotype.Service;
  * checked against the stored bcrypt hash.
  *
  * <p>So that the time taken tells nothing about which names exist, an unknown name, a viewer who may not sign in and
- * the owner's name on a public request each cost one bcrypt check too, against {@link #DUMMY_HASH}.
+ * the owner's name on a public request each cost one bcrypt check too, against a hash of bytes nobody knows, made
+ * anew at each start.
  */
 @Service
 public class SignInService {
@@ -23,13 +27,14 @@ public class SignInService {
     /** The longest password that is looked at. */
     static final int MAX_PASSWORD_LENGTH = 200;
 
-    /** A real bcrypt hash that belongs to no account, at the cost the encoder uses for real ones. */
-    static final String DUMMY_HASH = "{bcrypt}$2a$10$LDGzIYOeYN9EFGqcjFm/Ou43eIWLFiMxutFaIGYIdT2c.wHhP5EbC";
+    private static final int DUMMY_PASSWORD_BYTES = 32;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final PasswordChecker ownerPassword;
     private final AppUserRepository users;
     private final PasswordEncoder encoder;
     private final Clock clock;
+    private final String dummyHash;
 
     /** Creates the service. */
     public SignInService(PasswordChecker ownerPassword, AppUserRepository users, PasswordEncoder encoder,
@@ -38,6 +43,9 @@ public class SignInService {
         this.users = users;
         this.encoder = encoder;
         this.clock = clock;
+        byte[] unknown = new byte[DUMMY_PASSWORD_BYTES];
+        RANDOM.nextBytes(unknown);
+        this.dummyHash = encoder.encode(Base64.getEncoder().encodeToString(unknown));
     }
 
     /**
@@ -46,13 +54,12 @@ public class SignInService {
      * @param name     the name as sent; null or blank means the owner
      * @param password the password as sent; may be null
      * @param trusted  whether the request came through the owner's proxy
-     * @return the new sign-in, or empty when it is refused (every refusal looks the same to the caller)
      */
-    Optional<SignedInUser> signIn(String name, String password, boolean trusted) {
+    SignInResult signIn(String name, String password, boolean trusted) {
         // Refused on the input alone, whatever the accounts hold, so no check is owed.
         if (password == null || password.isBlank() || password.length() > MAX_PASSWORD_LENGTH
             || name != null && (name.length() > MAX_NAME_LENGTH || hasControlCharacter(name.strip()))) {
-            return Optional.empty();
+            return new SignInResult.Refused();
         }
         if (name == null || name.isBlank() || AppUser.OWNER_NAME.equals(AppUser.keyOf(name))) {
             return owner(password, trusted);
@@ -65,28 +72,39 @@ public class SignInService {
         return name.chars().anyMatch(Character::isISOControl);
     }
 
-    private Optional<SignedInUser> owner(String password, boolean trusted) {
+    private SignInResult owner(String password, boolean trusted) {
         if (!trusted) {
-            encoder.matches(password, DUMMY_HASH);
-            return Optional.empty();
+            encoder.matches(password, dummyHash);
+            return new SignInResult.Refused();
         }
         if (!ownerPassword.matches(password)) {
-            return Optional.empty();
+            return new SignInResult.Refused();
         }
-        return Optional.of(new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, clock.instant()));
+        return new SignInResult.SignedIn(
+            new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, clock.instant()), null);
     }
 
-    private Optional<SignedInUser> viewer(String nameKey, String password) {
+    private SignInResult viewer(String nameKey, String password) {
         Instant now = clock.instant();
         Optional<AppUser> allowed = users.findByNameKey(nameKey).filter(user -> maySignIn(user, now));
-        boolean matches = encoder.matches(password, allowed.map(AppUser::getPasswordHash).orElse(DUMMY_HASH));
-        return allowed.filter(user -> matches)
-            .map(user -> new SignedInUser(user.getId(), user.getName(), user.getRole(), now));
+        boolean matches = encoder.matches(password, allowed.map(AppUser::getPasswordHash).orElse(dummyHash));
+        if (allowed.isEmpty() || !matches) {
+            return new SignInResult.Refused();
+        }
+        AppUser user = allowed.get();
+        return new SignInResult.SignedIn(new SignedInUser(user.getId(), user.getName(), user.getRole(), now),
+            sessionLimit(user.getAccessUntil(), now));
+    }
+
+    private static Duration sessionLimit(Instant accessUntil, Instant now) {
+        if (accessUntil == null || !accessUntil.isBefore(now.plus(ViewerCheck.LIFETIME))) {
+            return ViewerCheck.LIFETIME;
+        }
+        return Duration.between(now, accessUntil);
     }
 
     // Only a viewer signs in by a stored hash: the owner's password is never one.
     private static boolean maySignIn(AppUser user, Instant now) {
-        return user.getRole() == Role.VIEWER && user.getPasswordHash() != null && !user.isDisabled()
-            && (user.getAccessUntil() == null || now.isBefore(user.getAccessUntil()));
+        return user.getRole() == Role.VIEWER && user.getPasswordHash() != null && user.mayUseAt(now);
     }
 }

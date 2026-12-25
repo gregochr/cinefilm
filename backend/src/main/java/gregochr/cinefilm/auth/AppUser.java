@@ -68,6 +68,11 @@ public class AppUser {
         this.createdAt = createdAt;
     }
 
+    /** Whether the user is neither disabled nor, at {@code when}, past the end of their access. */
+    boolean mayUseAt(Instant when) {
+        return !disabled && (accessUntil == null || when.isBefore(accessUntil));
+    }
+
     /** The form of a name it is stored unique under and looked up by: trimmed, in lower case. */
     static String keyOf(String name) {
         return name.strip().toLowerCase(Locale.ROOT);

@@ -1,11 +1,13 @@
 package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.auth.SessionController.Status;
-import java.util.Optional;
+import java.time.Duration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,6 +38,9 @@ class SessionControllerTest {
 
     @Mock
     private SignInService signIns;
+
+    @Mock
+    private SignInRegistry registry;
 
     @InjectMocks
     private SessionController controller;
@@ -110,32 +115,48 @@ class SessionControllerTest {
     @Test
     void theSignInRuleIsToldTheRequestCameThroughTheProxy() throws Exception {
         MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
-        when(signIns.signIn(null, "sesame", true)).thenReturn(Optional.of(OWNER));
+        when(signIns.signIn(null, "sesame", true))
+            .thenReturn(new SignInResult.SignedIn(OWNER, null));
 
         ResponseEntity<Status> response = controller.signIn(login(null), request, new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isEqualTo(new Status(true, "owner", Role.OWNER));
         assertThat(SecurityContextHolder.getContext().getAuthentication().getName()).isEqualTo("owner");
+        // The owner's session keeps the container's default idle limit.
+        assertThat(request.getSession(false).getMaxInactiveInterval()).isZero();
+        verify(registry).register(OWNER, request.getSession(false));
     }
 
     @Test
     void aRequestTheIngressFilterNeverSawIsPublicAndARefusalMakesNoSession() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        when(signIns.signIn(null, "sesame", false)).thenReturn(Optional.empty());
+        when(signIns.signIn(null, "sesame", false)).thenReturn(new SignInResult.Refused());
 
         ResponseEntity<Status> response = controller.signIn(login(null), request, new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getBody()).isEqualTo(new Status(false, null, null));
         assertThat(request.getSession(false)).isNull();
+        verifyNoInteractions(registry);
+    }
+
+    @Test
+    void aViewersSessionIsGivenTheTimeLeftRoundedUpToAWholeSecond() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        when(signIns.signIn("viewer", "sesame", false))
+            .thenReturn(new SignInResult.SignedIn(VIEWER, Duration.ofMillis(500)));
+
+        controller.signIn(login("viewer"), request, new MockHttpServletResponse());
+
+        assertThat(request.getSession(false).getMaxInactiveInterval()).isEqualTo(1);
     }
 
     @Test
     void aRefusedSignInLeavesTheExistingSessionAlone() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpSession session = (MockHttpSession) request.getSession(true);
-        when(signIns.signIn("viewer", "sesame", false)).thenReturn(Optional.empty());
+        when(signIns.signIn("viewer", "sesame", false)).thenReturn(new SignInResult.Refused());
 
         controller.signIn(login("viewer"), request, new MockHttpServletResponse());
 
@@ -147,7 +168,8 @@ class SessionControllerTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpSession old = (MockHttpSession) request.getSession(true);
         old.setAttribute("leftOver", "theOwners");
-        when(signIns.signIn("viewer", "sesame", false)).thenReturn(Optional.of(VIEWER));
+        when(signIns.signIn("viewer", "sesame", false))
+            .thenReturn(new SignInResult.SignedIn(VIEWER, Duration.ofDays(7)));
 
         controller.signIn(login("viewer"), request, new MockHttpServletResponse());
 
@@ -156,6 +178,8 @@ class SessionControllerTest {
         SecurityContext saved = (SecurityContext) request.getSession(false)
             .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
         assertThat(saved.getAuthentication().getPrincipal()).isEqualTo(VIEWER);
+        assertThat(request.getSession(false).getMaxInactiveInterval()).isEqualTo(604_800);
+        verify(registry).register(VIEWER, request.getSession(false));
     }
 
     @Test
