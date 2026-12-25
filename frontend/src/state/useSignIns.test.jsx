@@ -1,9 +1,13 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ADMIN_TIMEOUT_MS } from '../api/timeout.js';
 import { respond } from '../test/mockApi.jsx';
 import { useSignIns } from './useSignIns.js';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const row = (n) => ({ at: `row ${n}`, outcome: 'REFUSED', address: null, userAgent: null });
 const numbers = (rows) => rows.map((r) => Number(r.at.slice(4)));
@@ -94,6 +98,23 @@ describe('useSignIns', () => {
     expect(spy).toHaveBeenCalledTimes(2);
     expect(result.current.rows).toHaveLength(20);
     expect(result.current.busy).toBe(false);
+  });
+
+  it('gives up on a read that stalls, so that asking again works', async () => {
+    const { spy } = serve(50);
+    const result = await opened();
+    vi.useFakeTimers();
+    // Both pages that "more" reads.
+    spy.mockImplementationOnce(() => new Promise(() => {}));
+    spy.mockImplementationOnce(() => new Promise(() => {}));
+    act(() => result.current.more());
+    await act(() => vi.advanceTimersByTimeAsync(ADMIN_TIMEOUT_MS));
+    expect(result.current).toMatchObject({ busy: false, error: { name: 'RequestTimeout' } });
+    expect(spy.mock.calls.at(-1)[1].signal.aborted).toBe(true);
+
+    vi.useRealTimers();
+    await more(result, 40);
+    expect(result.current.error).toBeNull();
   });
 
   it('drops an answer that a newer read has overtaken, and aborts on leaving', async () => {

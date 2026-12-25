@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { viewersApi } from '../api/resources.js';
+import { withTimeout } from '../api/timeout.js';
 
 export const SIGN_IN_PAGE = 20;
 
@@ -16,7 +17,8 @@ const EMPTY = { rows: null, end: 0, total: 0, busy: true, error: null, note: nul
  * shown row was on again, with the next one, and carries on from that row: nothing is repeated or skipped. When the row
  * is not there any more (20 or more new ones, or it has been trimmed) the list starts again from the newest and says
  * so (`note` is `restarted`); `newer` says rows have arrived above the ones shown. `refresh` reads from the top; a
- * changed `signedIn` count does too.
+ * changed `signedIn` count does too. A read with no answer in time (a link can stall without failing) is aborted and
+ * counts as failed, so that it can be asked again.
  */
 export function useSignIns(id, signedIn) {
   const [state, setState] = useState(EMPTY);
@@ -30,12 +32,16 @@ export function useSignIns(id, signedIn) {
     request.current = controller;
     setState((s) => ({ ...s, busy: true, error: null }));
     try {
-      const next = await work(controller.signal);
+      const next = await withTimeout((late) => {
+        late.addEventListener('abort', () => controller.abort());
+        return work(controller.signal);
+      });
       if (controller.signal.aborted) return;
       read.current = next;
       setState(next);
     } catch (error) {
-      if (!controller.signal.aborted) setState((s) => ({ ...s, busy: false, error }));
+      // The newest read's failure only: one given up for time is aborted too, and must still be told.
+      if (request.current === controller) setState((s) => ({ ...s, busy: false, error }));
     } finally {
       if (request.current === controller) request.current = null;
     }
