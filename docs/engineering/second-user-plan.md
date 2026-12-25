@@ -409,5 +409,5 @@ to a newer release is unchanged, and so are the exit codes. A rollback cannot tu
 - A film that was playing when the sign-in ran out plays on after signing in again, however many requests were refused
   in between. A paused film stays paused.
 - The remembered "train" and "away" answers belong to one person on a shared browser. They are cleared when somebody else
-  signs in. Accepted: an answer read before the app knows who is signed in, or saved by a second open tab; and a new
-  viewer given a removed viewer's name counts as the same person.
+  signs in. Accepted: an answer read or saved before the app knows who is signed in, or saved by a second open tab;
+  and a new viewer given a removed viewer's name counts as the same person.
