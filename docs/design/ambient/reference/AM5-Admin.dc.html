@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin — To do</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;family=Big+Shoulders+Display:wght@600;800;900&amp;family=Hanken+Grotesk:wght@400;500;600;700;800&amp;family=Schibsted+Grotesk:wght@400;500;600;700;800;900&amp;display=swap">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+a{text-decoration:none;color:inherit}
+button{font:inherit;cursor:pointer}
+
+.mrow{display:flex;flex-wrap:wrap;column-gap:18px}
+.pa{position:relative;overflow:hidden;aspect-ratio:2/3;width:100%}
+.pa .m{position:absolute}
+.pa .t{position:absolute;left:9%;right:9%;bottom:7%;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:13px;line-height:1.05;letter-spacing:-.01em;color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.35)}
+.bd{position:relative;overflow:hidden}
+
+.C{font-family:'Archivo',system-ui,sans-serif;font-stretch:100%;background:#0B0B0C;color:#fff;min-height:100%}
+.C .x{font-stretch:125%}
+.C .bar{max-width:1320px;margin:0 auto;padding:0 40px;height:80px;display:flex;align-items:center;gap:28px;position:relative;z-index:2}
+.C .wm{font-stretch:125%;font-weight:800;font-size:24px;letter-spacing:-.02em;display:flex;align-items:center;gap:10px}
+.C .wm i{width:22px;height:16px;border:3px solid #fff;border-radius:4px;display:inline-block}
+.C nav{display:flex;gap:6px;padding:4px;border-radius:12px;background:rgba(0,0,0,.28)}
+.C nav a{height:40px;padding:0 16px;display:flex;align-items:center;border-radius:9px;font-weight:600;font-size:15px;color:rgba(255,255,255,.78)}
+.C nav a[aria-current]{background:rgba(255,255,255,.18);color:#fff}
+.C .ico{margin-left:auto;display:flex;gap:6px}
+.C .ico a{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:rgba(0,0,0,.28)}
+.C .hero{position:relative;margin-top:-80px}
+.C .hc{position:absolute;inset:0;max-width:1320px;margin:0 auto;padding:0 40px 64px;display:flex;flex-direction:column;justify-content:flex-end}
+.C h1{font-stretch:125%;font-weight:800;font-size:76px;line-height:.95;letter-spacing:-.035em;margin:0 0 14px;max-width:820px}
+.C .meta{font-size:17px;color:rgba(255,255,255,.78)}
+.C .prog{height:4px;background:rgba(255,255,255,.24);border-radius:2px;max-width:380px;margin:22px 0 8px}
+.C .prog i{display:block;height:100%;background:#fff;border-radius:2px}
+.C .btns{display:flex;gap:12px;margin-top:24px}
+.C .b{height:52px;padding:0 24px;border:0;background:rgba(255,255,255,.16);color:#fff;font-weight:700;font-size:16px;border-radius:12px;display:inline-flex;align-items:center;gap:10px;backdrop-filter:blur(8px)}
+.C .b.p{background:#fff;color:#0B0B0C}
+.C .foc{box-shadow:0 0 0 3px #0B0B0C,0 0 0 6px #fff}
+.C .wrap{max-width:1320px;margin:0 auto;padding:0 40px}
+.C .sec{padding:40px 0 8px}
+.C .sh{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:16px}
+.C h2{font-stretch:125%;font-weight:700;font-size:26px;letter-spacing:-.02em;margin:0}
+.C .sh a{font-size:15px;font-weight:600;color:rgba(255,255,255,.7)}
+.C .sub{font-stretch:100%;font-size:15px;font-weight:500;color:rgba(255,255,255,.6);margin-left:14px}
+.C .row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
+.C .row4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.C .ft{font-size:15px;font-weight:600;margin-top:10px}
+.C .fm{font-size:14px;color:rgba(255,255,255,.62);margin-top:2px}
+.C .lift{transform:scale(1.04);box-shadow:0 0 0 3px #0B0B0C,0 0 0 6px #fff,0 18px 40px rgba(0,0,0,.6)}
+.C .kit{margin-top:48px;background:#141416;padding:36px 0 48px}
+.C .kg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);gap:28px}
+.C .kl{font-stretch:125%;font-weight:700;font-size:18px;margin-bottom:12px}
+.C .chip{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;background:rgba(255,255,255,.1);font-size:13px;font-weight:600;color:rgba(255,255,255,.86)}
+.C .chip.me{background:#fff;color:#0B0B0C}
+.C .lr{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:14px;align-items:center;background:rgba(255,255,255,.06);padding:12px 14px;border-radius:12px;margin-bottom:8px}
+
+html,body{background:#0B0B0C}
+.C .lbl{font-size:15px;font-weight:600;color:rgba(255,255,255,.66)}
+.C .rt{display:inline-flex;align-items:baseline;gap:6px;height:30px;padding:0 12px;border-radius:8px;background:rgba(255,255,255,.12);font-size:14px;font-weight:600;align-items:center}
+.C .rt b{font-weight:800}
+.C .rt .s{color:rgba(255,255,255,.72);font-weight:500}
+.C .card{background:rgba(255,255,255,.06);border-radius:14px}
+.C .ed{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;padding:18px 20px;border-radius:14px;background:rgba(255,255,255,.06);min-height:88px;align-items:center;text-align:left;color:#fff;border:0;width:100%}
+.C .ed.on{background:rgba(255,255,255,.14);box-shadow:0 0 0 2px #fff}
+.C .ed .n{font-stretch:125%;font-weight:700;font-size:19px}
+.C .ed .d{font-size:15px;color:rgba(255,255,255,.7)}
+.C .tag{justify-self:end;font-size:13px;font-weight:700;height:26px;padding:0 10px;border-radius:7px;background:#fff;color:#0B0B0C;display:inline-flex;align-items:center}
+.C .qb{height:44px;padding:0 14px;border-radius:10px;background:transparent;border:0;color:rgba(255,255,255,.86);font-weight:600;font-size:15px;display:inline-flex;align-items:center;gap:8px}
+.C .ib{width:48px;height:48px;border-radius:12px;background:rgba(255,255,255,.12);border:0;color:#fff;display:grid;place-items:center}
+.C .tn{font-variant-numeric:tabular-nums}
+.C h3{font-stretch:125%;font-weight:700;font-size:20px;letter-spacing:-.01em;margin:0}
+.C .chipf{height:44px;padding:0 16px;border-radius:10px;background:rgba(255,255,255,.08);border:0;color:#fff;font-weight:600;font-size:15px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.C .chipf.on{background:#fff;color:#0B0B0C}
+.C .back{display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 16px 0 10px;border-radius:12px;background:rgba(0,0,0,.34);backdrop-filter:blur(8px);color:#fff;font-weight:600;font-size:15px;border:0}
+.C .sk{background:rgba(255,255,255,.08);border-radius:10px}
+
+</style>
+</helmet>
+<div class="C"><header class="bar"><a href="#" class="wm" aria-label="CineFilm, home"><i></i>CineFilm</a><nav aria-label="Main"><a href="#">Home</a><a href="#">Library</a><a href="#">Collections</a></nav><div class="ico"><a href="#" aria-label="Search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></a><a href="#" aria-label="Admin" aria-current="page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg></a></div></header>
+<div class="wrap" style="display:grid;grid-template-columns:240px minmax(0,1fr);gap:48px;padding-top:24px;padding-bottom:64px">
+<nav aria-label="Admin" style="display:flex;flex-direction:column;gap:4px;background:none;padding:0"><div style="font-stretch:125%;font-weight:800;font-size:28px;margin:0 0 18px 16px">Admin</div><a href="#" style="display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-radius:10px;font-weight:600;background:rgba(255,255,255,.14);box-shadow:inset 3px 0 0 #fff" aria-current="page">To do<span>9</span></a><a href="#" style="display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-radius:10px;font-weight:600;color:rgba(255,255,255,.72)">Subtitles<span>6</span></a><a href="#" style="display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-radius:10px;font-weight:600;color:rgba(255,255,255,.72)">Library<span></span></a><a href="#" style="display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-radius:10px;font-weight:600;color:rgba(255,255,255,.72)">Christmas films<span></span></a><a href="#" style="display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-radius:10px;font-weight:600;color:rgba(255,255,255,.72)">Playback<span></span></a><a href="#" style="display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-radius:10px;font-weight:600;color:rgba(255,255,255,.72)">Settings<span></span></a></nav>
+<main style="display:flex;flex-direction:column;gap:20px;min-width:0">
+<div><h1 style="font-size:44px;margin:0">To do</h1><p style="font-size:17px;color:rgba(255,255,255,.78);margin:10px 0 8px">Only what CineFilm can’t sort out by itself. When this is empty, there’s nothing to do.</p></div>
+<section class="card" style="overflow:hidden"><div style="display:flex;align-items:baseline;gap:12px;padding:20px 20px 8px"><h3>Pick the right film</h3><span class="lbl">3 files</span></div><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:18px;padding:14px 20px;align-items:center"><div style="width:48px;aspect-ratio:2/3;border-radius:6px;background:rgba(255,255,255,.08);flex:none"></div><div><div style="font-weight:700;font-size:16px">Unknown film</div><div class="fm" style="margin-top:4px">warrior.2011.1080p.mkv, added 13 Nov</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><button class="b" style="height:48px">Find the film…</button><span class="fm" style="margin:0">Search TMDB and choose it</span></div></div><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:18px;padding:14px 20px;align-items:center"><div style="width:48px;flex:none;border-radius:6px;overflow:hidden"><div class="pa" style="border-radius:6px;background:#0B1119;"><div class="m" style="left:0;right:0;top:18%;height:4%;background:#22374F;opacity:0.9"></div><div class="m" style="left:0;right:0;top:29%;height:4%;background:#22374F;opacity:0.72"></div><div class="m" style="left:0;right:0;top:40%;height:4%;background:#22374F;opacity:0.54"></div><div class="m" style="left:0;right:0;top:51%;height:4%;background:#22374F;opacity:0.36"></div><div class="t" style="">Heat</div></div></div><div><div style="font-weight:700;font-size:16px">Is this Heat, 1995?</div><div class="fm" style="margin-top:4px">Heat (1995) DC.m4v, an 82% match</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><button class="b" style="height:48px">Yes, it’s Heat</button><span class="fm" style="margin:0">Fetches its poster and details</span></div></div><a href="#" style="display:flex;align-items:center;height:52px;padding:0 20px;font-weight:600;color:rgba(255,255,255,.8);background:rgba(255,255,255,.03)">Show all 3</a></section><section class="card" style="overflow:hidden"><div style="display:flex;align-items:baseline;gap:12px;padding:20px 20px 8px"><h3>Sort out several files</h3><span class="lbl">2 films</span></div><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:18px;padding:14px 20px;align-items:center"><div style="width:48px;flex:none;border-radius:6px;overflow:hidden"><div class="pa" style="border-radius:6px;background:#1E2418;"><div class="m" style="left:-10%;right:-10%;top:34%;bottom:0;background:#7C8C62;clip-path:polygon(0 100%,38% 18%,52% 40%,70% 6%,100% 100%)"></div><div class="t" style="">The Two Towers</div></div></div><div><div style="font-weight:700;font-size:16px">The Lord of the Rings: The Two Towers</div><div class="fm" style="margin-top:4px">3 files: looks like Extended in 2 parts, plus Theatrical</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><button class="b" style="height:48px">Sort out editions…</button></div></div><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:18px;padding:14px 20px;align-items:center"><div style="width:48px;flex:none;border-radius:6px;overflow:hidden"><div class="pa" style="border-radius:6px;background:#1B0B0B;"><div class="m" style="left:0;right:0;top:18%;height:4%;background:#9B2D2D;opacity:0.9"></div><div class="m" style="left:0;right:0;top:29%;height:4%;background:#9B2D2D;opacity:0.72"></div><div class="m" style="left:0;right:0;top:40%;height:4%;background:#9B2D2D;opacity:0.54"></div><div class="m" style="left:0;right:0;top:51%;height:4%;background:#9B2D2D;opacity:0.36"></div><div class="t" style="">Rocky</div></div></div><div><div style="font-weight:700;font-size:16px">Rocky IV</div><div class="fm" style="margin-top:4px">2 files with runtimes 1h 31m and 1h 44m, which may be different films</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><button class="b" style="height:48px">Sort out editions…</button></div></div></section><section class="card" style="overflow:hidden"><div style="display:flex;align-items:baseline;gap:12px;padding:20px 20px 8px"><h3>English subtitles missing</h3><span class="lbl">4 films</span></div><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:18px;padding:14px 20px;align-items:center"><div style="width:48px;flex:none;border-radius:6px;overflow:hidden"><div class="pa" style="border-radius:6px;background:#2E6B3A;"><div class="m" style="width:60%;aspect-ratio:1;border-radius:50%;left:20%;top:18%;border:10px solid #C9412F"></div><div class="t" style="">Amélie</div></div></div><div><div style="font-weight:700;font-size:16px">Amélie</div><div class="fm" style="margin-top:4px">Spoken in French; none found automatically</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><button class="b" style="height:48px">Find English subtitles…</button></div></div><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:18px;padding:14px 20px;align-items:center"><div style="width:48px;flex:none;border-radius:6px;overflow:hidden"><div class="pa" style="border-radius:6px;background:#121610;"><div class="m" style="left:0;right:0;top:18%;height:4%;background:#5B6B45;opacity:0.9"></div><div class="m" style="left:0;right:0;top:29%;height:4%;background:#5B6B45;opacity:0.72"></div><div class="m" style="left:0;right:0;top:40%;height:4%;background:#5B6B45;opacity:0.54"></div><div class="m" style="left:0;right:0;top:51%;height:4%;background:#5B6B45;opacity:0.36"></div><div class="t" style="">Parasite</div></div></div><div><div style="font-weight:700;font-size:16px">Parasite</div><div class="fm" style="margin-top:4px">Spoken in Korean; the only file found is 6 minutes short</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><button class="b" style="height:48px">Find English subtitles…</button></div></div><a href="#" style="display:flex;align-items:center;height:52px;padding:0 20px;font-weight:600;color:rgba(255,255,255,.8);background:rgba(255,255,255,.03)">Show all 4</a></section></main></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

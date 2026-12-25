@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Film detail — phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;family=Big+Shoulders+Display:wght@600;800;900&amp;family=Hanken+Grotesk:wght@400;500;600;700;800&amp;family=Schibsted+Grotesk:wght@400;500;600;700;800;900&amp;display=swap">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+a{text-decoration:none;color:inherit}
+button{font:inherit;cursor:pointer}
+
+.mrow{display:flex;flex-wrap:wrap;column-gap:18px}
+.pa{position:relative;overflow:hidden;aspect-ratio:2/3;width:100%}
+.pa .m{position:absolute}
+.pa .t{position:absolute;left:9%;right:9%;bottom:7%;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:13px;line-height:1.05;letter-spacing:-.01em;color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.35)}
+.bd{position:relative;overflow:hidden}
+
+.C{font-family:'Archivo',system-ui,sans-serif;font-stretch:100%;background:#0B0B0C;color:#fff;min-height:100%}
+.C .x{font-stretch:125%}
+.C .bar{max-width:1320px;margin:0 auto;padding:0 40px;height:80px;display:flex;align-items:center;gap:28px;position:relative;z-index:2}
+.C .wm{font-stretch:125%;font-weight:800;font-size:24px;letter-spacing:-.02em;display:flex;align-items:center;gap:10px}
+.C .wm i{width:22px;height:16px;border:3px solid #fff;border-radius:4px;display:inline-block}
+.C nav{display:flex;gap:6px;padding:4px;border-radius:12px;background:rgba(0,0,0,.28)}
+.C nav a{height:40px;padding:0 16px;display:flex;align-items:center;border-radius:9px;font-weight:600;font-size:15px;color:rgba(255,255,255,.78)}
+.C nav a[aria-current]{background:rgba(255,255,255,.18);color:#fff}
+.C .ico{margin-left:auto;display:flex;gap:6px}
+.C .ico a{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:rgba(0,0,0,.28)}
+.C .hero{position:relative;margin-top:-80px}
+.C .hc{position:absolute;inset:0;max-width:1320px;margin:0 auto;padding:0 40px 64px;display:flex;flex-direction:column;justify-content:flex-end}
+.C h1{font-stretch:125%;font-weight:800;font-size:76px;line-height:.95;letter-spacing:-.035em;margin:0 0 14px;max-width:820px}
+.C .meta{font-size:17px;color:rgba(255,255,255,.78)}
+.C .prog{height:4px;background:rgba(255,255,255,.24);border-radius:2px;max-width:380px;margin:22px 0 8px}
+.C .prog i{display:block;height:100%;background:#fff;border-radius:2px}
+.C .btns{display:flex;gap:12px;margin-top:24px}
+.C .b{height:52px;padding:0 24px;border:0;background:rgba(255,255,255,.16);color:#fff;font-weight:700;font-size:16px;border-radius:12px;display:inline-flex;align-items:center;gap:10px;backdrop-filter:blur(8px)}
+.C .b.p{background:#fff;color:#0B0B0C}
+.C .foc{box-shadow:0 0 0 3px #0B0B0C,0 0 0 6px #fff}
+.C .wrap{max-width:1320px;margin:0 auto;padding:0 40px}
+.C .sec{padding:40px 0 8px}
+.C .sh{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:16px}
+.C h2{font-stretch:125%;font-weight:700;font-size:26px;letter-spacing:-.02em;margin:0}
+.C .sh a{font-size:15px;font-weight:600;color:rgba(255,255,255,.7)}
+.C .sub{font-stretch:100%;font-size:15px;font-weight:500;color:rgba(255,255,255,.6);margin-left:14px}
+.C .row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
+.C .row4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.C .ft{font-size:15px;font-weight:600;margin-top:10px}
+.C .fm{font-size:14px;color:rgba(255,255,255,.62);margin-top:2px}
+.C .lift{transform:scale(1.04);box-shadow:0 0 0 3px #0B0B0C,0 0 0 6px #fff,0 18px 40px rgba(0,0,0,.6)}
+.C .kit{margin-top:48px;background:#141416;padding:36px 0 48px}
+.C .kg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);gap:28px}
+.C .kl{font-stretch:125%;font-weight:700;font-size:18px;margin-bottom:12px}
+.C .chip{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;background:rgba(255,255,255,.1);font-size:13px;font-weight:600;color:rgba(255,255,255,.86)}
+.C .chip.me{background:#fff;color:#0B0B0C}
+.C .lr{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:14px;align-items:center;background:rgba(255,255,255,.06);padding:12px 14px;border-radius:12px;margin-bottom:8px}
+
+html,body{background:#0B0B0C}
+.C .lbl{font-size:15px;font-weight:600;color:rgba(255,255,255,.66)}
+.C .rt{display:inline-flex;align-items:baseline;gap:6px;height:30px;padding:0 12px;border-radius:8px;background:rgba(255,255,255,.12);font-size:14px;font-weight:600;align-items:center}
+.C .rt b{font-weight:800}
+.C .rt .s{color:rgba(255,255,255,.72);font-weight:500}
+.C .card{background:rgba(255,255,255,.06);border-radius:14px}
+.C .ed{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;padding:18px 20px;border-radius:14px;background:rgba(255,255,255,.06);min-height:88px;align-items:center;text-align:left;color:#fff;border:0;width:100%}
+.C .ed.on{background:rgba(255,255,255,.14);box-shadow:0 0 0 2px #fff}
+.C .ed .n{font-stretch:125%;font-weight:700;font-size:19px}
+.C .ed .d{font-size:15px;color:rgba(255,255,255,.7)}
+.C .tag{justify-self:end;font-size:13px;font-weight:700;height:26px;padding:0 10px;border-radius:7px;background:#fff;color:#0B0B0C;display:inline-flex;align-items:center}
+.C .qb{height:44px;padding:0 14px;border-radius:10px;background:transparent;border:0;color:rgba(255,255,255,.86);font-weight:600;font-size:15px;display:inline-flex;align-items:center;gap:8px}
+.C .ib{width:48px;height:48px;border-radius:12px;background:rgba(255,255,255,.12);border:0;color:#fff;display:grid;place-items:center}
+.C .tn{font-variant-numeric:tabular-nums}
+.C h3{font-stretch:125%;font-weight:700;font-size:20px;letter-spacing:-.01em;margin:0}
+.C .chipf{height:44px;padding:0 16px;border-radius:10px;background:rgba(255,255,255,.08);border:0;color:#fff;font-weight:600;font-size:15px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.C .chipf.on{background:#fff;color:#0B0B0C}
+.C .back{display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 16px 0 10px;border-radius:12px;background:rgba(0,0,0,.34);backdrop-filter:blur(8px);color:#fff;font-weight:600;font-size:15px;border:0}
+.C .sk{background:rgba(255,255,255,.08);border-radius:10px}
+
+</style>
+</helmet>
+<div class="C" style="width:390px;min-height:1600px;overflow:hidden;background:linear-gradient(180deg,#1E2418 0px,#0B0B0C 900px)"><header class="bar" style="padding:0 8px 0 12px;height:64px;gap:12px"><a href="#" class="back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Home</a><div class="ico"><a href="#" aria-label="Search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></a><a href="#" aria-label="Admin"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg></a></div></header>
+<section class="hero" style="margin-top:-64px"><div class="bd" style="height:400px;background:linear-gradient(180deg,#A9B38C 0%,#7C8C62 40%,#3E4A30 70%,#1E2418 100%)"><div style="position:absolute;left:-5%;right:-5%;bottom:0;height:58%;background:#2C3522;clip-path:polygon(0 70%,14% 40%,26% 58%,40% 20%,52% 46%,63% 8%,76% 42%,88% 26%,100% 50%,100% 100%,0 100%)"></div><div style="position:absolute;left:-5%;right:-5%;bottom:0;height:34%;background:#1B2215;clip-path:polygon(0 60%,18% 30%,34% 55%,50% 25%,70% 60%,85% 35%,100% 55%,100% 100%,0 100%)"></div><div style="position:absolute;inset:0;background:linear-gradient(0deg,#141812 4%,rgba(20,24,18,0) 60%)"></div></div></section>
+<div style="padding:4px 16px 40px;display:flex;flex-direction:column;gap:24px">
+<div><h1 style="font-size:34px;margin:0 0 10px">The Lord of the Rings: The Two Towers</h1><div class="meta mrow"><span>2002</span><span>Peter Jackson</span></div><div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><span class="rt"><span class="s">IMDb</span><b>8.8</b></span><span class="rt"><span class="s">Rotten Tomatoes</span><b>95%</b></span></div></div>
+<div><div class="prog" style="margin:0 0 8px;max-width:none"><i style="width:38%"></i></div><div class="meta">Part 2 of the Extended Edition: 1h 30m left</div>
+<div style="display:flex;flex-direction:column;gap:10px;margin-top:16px"><button class="b p" style="justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" fill="currentColor"></path></svg>Resume part 2</button><button class="b" style="justify-content:center">Play from the start</button></div></div>
+<fieldset style="border:0;margin:0;padding:0"><legend class="lbl" style="margin-bottom:12px;padding:0">Edition</legend>
+<div style="display:grid;grid-template-columns:1fr;gap:12px">
+<button class="ed on" aria-pressed="true"><span class="n">Extended Edition</span><span class="tag">Default</span><span class="d">2 parts, 3h 55m in all</span><span class="d" style="text-align:right">Part 2: 1h 30m left</span></button>
+<button class="ed" aria-pressed="false"><span class="n">Theatrical</span><span></span><span class="d">2h 59m</span><span class="d" style="text-align:right">Not started</span></button>
+</div></fieldset>
+<div><h3 style="margin-bottom:8px">Story</h3><p style="font-size:16px;line-height:1.6;color:rgba(255,255,255,.86);margin:0">The fellowship is broken. Frodo and Sam head for Mordor with a guide they can’t trust, while Aragorn, Legolas and Gimli ride to the defence of Rohan.</p></div>
+</div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1600}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>
