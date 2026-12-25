@@ -10,6 +10,8 @@
 #        deploy/docker-compose.yml), BACKUP_DIR (/home/gregochr/cinefilm-backups)
 #
 # Order: guards -> pre-release pg_dump -> pull -> up -d -> wait healthy -> smoke -> rollback decision.
+# Coming from a release at or below LAST_VERSION_WITHOUT_INGRESS (release-lib.sh), `up -d cinefilm` runs before the
+# full `up -d`, so the new proxy (with its public site) never stands in front of the old app.
 # Exit:  0 deployed and verified; 1 broken release (rolled back => see auto-rollback.sh exit); 3 inconclusive or
 #        infrastructure (pull failed, ...); 4 smoke misconfigured; 2 manual action needed after a failed rollback.
 # This script never writes under /mnt/workhorse-films: the media mount is only ever probed with `mountpoint` and `ls`.
@@ -112,8 +114,17 @@ if [[ -n "$PREVIOUS" ]] && [[ "$PREVIOUS" != "$VERSION" ]]; then
 fi
 
 # ---- Everything from here on is AFTER the pull: only these steps can cause a rollback. ----
+# up_release: starts the release. A failed app start leaves the proxy as it was. Runs as an `if` condition, where
+# `set -e` is off, hence the explicit return.
+up_release() {
+    if [[ -n "$PREVIOUS" ]] && version_needs_public_site_shut "$PREVIOUS"; then
+        dc up -d cinefilm || return 1
+    fi
+    dc up -d
+}
+
 check_rc=0
-if dc up -d; then
+if up_release; then
     echo "$VERSION" > "${DEPLOY_HOME}/.deployed-version"
     if ! wait_healthy cinefilm 180; then
         check_rc=1
