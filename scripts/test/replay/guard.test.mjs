@@ -95,6 +95,10 @@ const WRITES = [
   ['adminApi.downloadOpenSubtitles', 'POST', '/api/admin/editions/:editionId/opensubtitles/download', HELD],
   ['viewersApi.create', 'POST', '/api/admin/people', HELD],
   ['viewersApi.newPassword', 'POST', '/api/admin/people/:id/password', HELD],
+  ['viewersApi.disable', 'POST', '/api/admin/people/:id/disable', HELD],
+  ['viewersApi.enable', 'POST', '/api/admin/people/:id/enable', HELD],
+  ['viewersApi.setAccessUntil', 'PUT', '/api/admin/people/:id/access-until', HELD],
+  ['viewersApi.remove', 'DELETE', '/api/admin/people/:id', HELD],
   ['settingsApi.update', 'PUT', '/api/admin/settings', HELD],
 ];
 

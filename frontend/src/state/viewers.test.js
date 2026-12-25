@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client.js';
-import { dayText, endOfDay, viewerLine, writeFailure } from './viewers.js';
+import { dateValue, dayText, endOfDay, viewerLine, writeFailure } from './viewers.js';
 
 const NOW = new Date(2026, 11, 25, 12).getTime();
 const viewer = (over) => ({
@@ -49,6 +49,7 @@ describe('writeFailure', () => {
       expect(writeFailure(error, 'password', 'Robin').message).toContain(
         'Robin’s password may have',
       );
+      expect(writeFailure(error, 'remove', 'Robin').message).toContain('Robin may or may not');
       expect(writeFailure(error, 'disable', 'Robin').message).toContain('where things stand');
     },
   );
@@ -63,11 +64,14 @@ describe('dates, in London', () => {
     ['2027-01-03', '2027-01-03T23:59:59.999Z'],
   ])('reads %s as the last moment of that day here', (day, instant) => {
     expect(endOfDay(day)).toBe(instant);
+    expect(dateValue(instant)).toBe(day);
     expect(endOfDay('')).toBeNull();
   });
 
   it('shows an instant late on a summer evening (UTC) as the next day', () => {
+    expect(dateValue('2027-07-03T23:30:00Z')).toBe('2027-07-04');
     expect(dayText('2027-07-03T23:30:00Z')).toBe('4 July 2027');
+    expect(dateValue(null)).toBe('');
   });
 });
 

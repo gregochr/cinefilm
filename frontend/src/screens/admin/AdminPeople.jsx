@@ -61,10 +61,36 @@ export default function AdminPeople({ now = Date.now() }) {
     show(outcome.value);
   };
 
+  const toggle = (person) =>
+    write(person.id, person.disabled ? 'enable' : 'disable', person.name, (signal) =>
+      viewersApi[person.disabled ? 'enable' : 'disable'](person.id, { signal }),
+    );
+
+  const until = async (person, accessUntil) => {
+    const outcome = await write(person.id, 'until', person.name, (signal) =>
+      viewersApi.setAccessUntil(person.id, accessUntil, { signal }),
+    );
+    if (outcome?.ok) setOpened(null);
+  };
+
+  const remove = async (person) => {
+    const outcome = await write(person.id, 'remove', person.name, (signal) =>
+      viewersApi.remove(person.id, { signal }),
+    );
+    // Armed before the list being read can arrive: a row that has gone takes its buttons with it.
+    if (outcome?.ok || outcome?.failure.kind === 'lost') armFocusFallback();
+    if (!outcome?.ok) return;
+    setOpened(null);
+    showToast(copy.removed(person.name));
+  };
+
   const { busy, failure } = writes;
   // A lost answer is said above the list when its row is not there to say it: gone, or its panel closed.
   const saidInRow =
-    failure && people?.some((person) => person.id === failure.id) && opened?.id === failure.id;
+    failure &&
+    people?.some((person) => person.id === failure.id) &&
+    (['disable', 'enable'].includes(failure.action) ||
+      (opened?.id === failure.id && opened.kind === failure.action));
   const stray = failure?.kind === 'lost' && failure.action !== 'add' && !saidInRow;
   let list;
   if (people === null) {
@@ -90,10 +116,14 @@ export default function AdminPeople({ now = Date.now() }) {
                 now={now}
                 open={opened?.id === person.id ? opened.kind : null}
                 busy={busy !== null}
+                action={busy?.id === person.id ? busy.action : null}
                 failure={failure?.id === person.id ? failure : null}
                 onOpen={(kind) => open({ id: person.id, kind })}
                 onClose={() => open(null)}
                 onPassword={() => newPassword(person)}
+                onToggle={() => toggle(person)}
+                onUntil={(accessUntil) => until(person, accessUntil)}
+                onRemove={() => remove(person)}
               />
             ))}
           </ul>

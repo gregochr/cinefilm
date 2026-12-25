@@ -21,24 +21,32 @@ const viewer = (id, name, over) => ({
 
 /** A stand-in for the People routes; `answers['METHOD path']` replaces one answer. */
 function server(people = [viewer(2, 'Robin'), viewer(3, 'Sam')], answers = {}) {
-  const state = { people: [...people], sent: [] };
+  const state = { people: [...people], sent: [], signals: [] };
   installFetch((method, url, init) => {
     const path = new URL(url, 'http://test.local').pathname;
     if (!path.startsWith('/api/admin/people')) return null;
     const body = init.body ? JSON.parse(init.body) : undefined;
     if (method !== 'GET') state.sent.push([method, path, body]);
-    if (method === 'POST') state.signal = init.signal;
+    if (method !== 'GET') state.signals.push(init.signal);
     const own = answers[`${method} ${path}`];
     if (own) return own(state);
     const id = Number(path.split('/')[4]);
     const found = state.people.find((p) => p.id === id);
     if (method === 'GET') return respond({ people: state.people });
+    if (method === 'DELETE') {
+      state.people = state.people.filter((p) => p !== found);
+      return respond(null, 204);
+    }
     if (path === '/api/admin/people') {
       const person = viewer(9, body.name);
       state.people.push(person);
       return respond({ person, password: PASSWORD }, 201);
     }
-    return respond({ person: found, password: PASSWORD });
+    if (path.endsWith('/password')) return respond({ person: found, password: PASSWORD });
+    if (path.endsWith('/disable')) found.disabled = true;
+    else if (path.endsWith('/enable')) found.disabled = false;
+    else found.accessUntil = body.accessUntil;
+    return respond(found);
   });
   return state;
 }
@@ -93,7 +101,7 @@ describe('AdminPeople', () => {
     expect(state.sent).toEqual([
       ['POST', '/api/admin/people', { name: 'Alex', accessUntil: null }],
     ]);
-    expect(state.signal).toBeDefined(); // what a timeout aborts
+    expect(state.signals).not.toContain(undefined); // what a timeout aborts
     expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(PASSWORD);
 
     await userEvent.click(button('Done'));
@@ -154,7 +162,7 @@ describe('AdminPeople', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Password for Robin' })).toBeInTheDocument();
     expect(state.sent).toEqual([['POST', '/api/admin/people/2/password', undefined]]);
-    expect(state.signal).toBeDefined();
+    expect(state.signals).not.toContain(undefined);
     await userEvent.click(button('Done'));
     await waitFor(() => expect(button('New password… Robin')).toHaveFocus());
   });
@@ -167,6 +175,103 @@ describe('AdminPeople', () => {
     await userEvent.click(button('Make a new password'));
     expect(await screen.findByRole('alert')).toHaveTextContent('password may have changed');
     expect(button('Make a new password')).toBeInTheDocument();
+  });
+
+  it('sends one write at a time across viewers', async () => {
+    let release;
+    const state = server(undefined, {
+      'POST /api/admin/people/2/disable': () =>
+        new Promise((resolve) => (release = () => resolve(respond(viewer(2, 'Robin'))))),
+    });
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('Sign out and disable Robin'));
+    await userEvent.click(button('Sign out and disable Sam'));
+    await userEvent.click(button('Add viewer'));
+    expect(state.sent).toHaveLength(1);
+    release();
+    await waitFor(() =>
+      expect(button('Sign out and disable Robin')).not.toHaveAttribute('aria-disabled'),
+    );
+  });
+
+  it('disables and enables, reading the list each time', async () => {
+    const state = server();
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('Sign out and disable Robin'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Enable Robin' }));
+    expect(
+      await screen.findByRole('button', { name: 'Sign out and disable Robin' }),
+    ).toBeInTheDocument();
+    expect(state.sent.map((s) => s[1])).toEqual([
+      '/api/admin/people/2/disable',
+      '/api/admin/people/2/enable',
+    ]);
+    expect(state.signals).not.toContain(undefined);
+  });
+
+  it('saves when access ends and closes the date', async () => {
+    const state = server();
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('Access ends… Robin'));
+    await userEvent.type(screen.getByLabelText('Last day of access'), '2099-01-03');
+    await userEvent.click(button('Save date'));
+
+    expect(await screen.findByText(/Access ends 3 January 2099/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Last day of access')).not.toBeInTheDocument();
+    expect(state.sent[0]).toEqual([
+      'PUT',
+      '/api/admin/people/2/access-until',
+      { accessUntil: new Date(2099, 0, 3, 23, 59, 59, 999).toISOString() },
+    ]);
+    expect(state.signals).not.toContain(undefined);
+  });
+
+  it('removes a viewer, says so and puts focus on the title', async () => {
+    const state = server();
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('Remove… Robin'));
+    await userEvent.click(button('Remove Robin'));
+
+    expect(await screen.findByText('Robin removed')).toBeInTheDocument();
+    await waitFor(() => expect(heading('Robin')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: 'People' })).toHaveFocus();
+    expect(state.sent).toEqual([['DELETE', '/api/admin/people/2', undefined]]);
+    expect(state.signals).not.toContain(undefined);
+  });
+
+  it('tells of a viewer removed elsewhere and reads the list again', async () => {
+    server(undefined, {
+      'POST /api/admin/people/2/disable': (state) => {
+        state.people = state.people.filter((p) => p.id !== 2);
+        return respond({ error: 'No such person' }, 404);
+      },
+    });
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('Sign out and disable Robin'));
+    expect(await screen.findByText('That viewer has already been removed.')).toBeInTheDocument();
+    await waitFor(() => expect(heading('Robin')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: 'People' })).toHaveFocus();
+  });
+
+  it('says a lost removal above the list once its row has gone, with focus on the title', async () => {
+    server(undefined, {
+      'DELETE /api/admin/people/2': (state) => {
+        state.people = state.people.filter((p) => p.id !== 2);
+        return respond(null, 502);
+      },
+    });
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('Remove… Robin'));
+    await userEvent.click(button('Remove Robin'));
+    await waitFor(() => expect(heading('Robin')).not.toBeInTheDocument());
+    expect(screen.getByRole('alert')).toHaveTextContent('Robin may or may not have been removed');
+    expect(screen.getByRole('heading', { level: 1, name: 'People' })).toHaveFocus();
   });
 
   it('forgets a refusal when the panel is opened again', async () => {
@@ -183,22 +288,6 @@ describe('AdminPeople', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('tells of a viewer removed elsewhere, reads the list again and focuses the title', async () => {
-    server(undefined, {
-      'POST /api/admin/people/2/password': (state) => {
-        state.people = state.people.filter((p) => p.id !== 2);
-        return respond({ error: 'No such person' }, 404);
-      },
-    });
-    renderApp('/admin/people');
-    await ready();
-    await userEvent.click(button('New password… Robin'));
-    await userEvent.click(button('Make a new password'));
-    expect(await screen.findByText('That viewer has already been removed.')).toBeInTheDocument();
-    await waitFor(() => expect(heading('Robin')).not.toBeInTheDocument());
-    expect(screen.getByRole('heading', { level: 1, name: 'People' })).toHaveFocus();
-  });
-
   it('keeps the rows, with a banner, when reading again after a write fails', async () => {
     let reads = 0;
     server(undefined, {
@@ -207,8 +296,7 @@ describe('AdminPeople', () => {
     });
     renderApp('/admin/people');
     await ready();
-    await addName('Alex');
-    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await userEvent.click(button('Sign out and disable Robin'));
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent('Couldn’t load the viewers.');
     expect(within(banner).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
@@ -216,10 +304,10 @@ describe('AdminPeople', () => {
   });
 
   it('a 401 on a write brings the sign-in card and no error of its own', async () => {
-    server(undefined, { 'POST /api/admin/people': () => respond(null, 401) });
+    server(undefined, { 'POST /api/admin/people/2/disable': () => respond(null, 401) });
     renderApp('/admin/people');
     await ready();
-    await addName('Alex');
+    await userEvent.click(button('Sign out and disable Robin'));
     expect(await screen.findByRole('dialog', { name: 'Signed out' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
