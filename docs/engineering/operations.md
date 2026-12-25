@@ -549,7 +549,7 @@ It checks you are on a clean `main`, fast-forwards it if it is only behind `orig
 refuses a `main` that is ahead of or diverged from `origin/main`. Then it tags, pushes the tag and watches the **Deploy** workflow:
 CI (reused, includes `Docker — image builds`), build and push to GHCR, then on dockermacmini `scripts/deploy.sh`:
 
-1. guards (never to v0.15.12 or older while something newer is recorded or its proxy is there, or when it cannot tell: "Roll back" below; a database must exist at `$CINEFILM_DATA_DIR/postgres`, default `/home/gregochr/cinefilm-data`, once something was deployed before);
+1. guards (never to v0.15.12 or older while a release after it is recorded or its proxy is there, or when it cannot tell: "Roll back" below; a database must exist at `$CINEFILM_DATA_DIR/postgres`, default `/home/gregochr/cinefilm-data`, once something was deployed before);
 2. `pg_dump` (starting `cinefilm-db` first if it is stopped on an existing deployment; skipped only on a genuine first deploy) of the live database into `cinefilm-backups/pre-release/<version>-<timestamp>.dump` (a failed dump stops the deploy);
 3. pull the app and proxy images, `docker compose up -d` (the app first, the proxy and the rest only if it started), wait for the app container to be healthy;
 4. smoke on `http://127.0.0.1:8090`: `/actuator/health` 200 UP, `/` serves the SPA, `/api/home` is 401 JSON, `/actuator/info` reports the tagged commit (sent with `X-CineFilm-Trusted`, from `CINEFILM_INGRESS_SECRET`, which `deploy.sh` reads from `.env` and never prints: the app refuses `/actuator/info` to any request without it); then `/` and `/api/home` again through `https://cinefilm.chrisjgregory.dev` (exit 3, never a rollback, if only those fail);
@@ -584,8 +584,8 @@ newer release opens the public site again, new app first. Rolling back to a rele
 
 **Never go back by deploying an old release**: no "Re-run jobs" on an old tag's Deploy run on GitHub, and no
 `deploy.sh <old version>` from an old checkout. Those run the old scripts, which know nothing of the public site. The
-current `deploy.sh` refuses v0.15.12 or older when `.deployed-version` or the `cinefilm-proxy` container names a newer
-release, or when it cannot tell.
+current `deploy.sh` refuses v0.15.12 or older when `.deployed-version` or the `cinefilm-proxy` container names a
+release after v0.15.12, or when it cannot tell.
 
 While one of those releases runs, Admin's playback list shows the viewers' films among the owner's: that release knows
 only one person.

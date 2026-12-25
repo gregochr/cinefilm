@@ -389,11 +389,12 @@ found the following. Three PRs, sharing no source files.
 **F1. A rollback never leaves an old release behind the public site** (scripts and runbook). v0.15.12 and older have
 no ingress check, and `auto-rollback.sh` changed only the app, so the new proxy would have served an old app through
 Funnel. For such a target the script now closes the public site before the app is changed: the proxy goes onto the
-target's image (no listener on 8750), confirmed with `docker inspect`; else it is stopped, confirmed; else nothing is
-changed and it exits 2. `deploy.sh` always starts the app first and the proxy only if that worked, and refuses such a
-release while anything newer is recorded or its proxy is there, or when it cannot tell (going back is the rollback
-script's job). A verified rollback that changed the proxy also warns when the proxy is not healthy. Rolling back to a
-newer release is unchanged, and so are the exit codes. A rollback cannot turn Funnel off itself (`sudo`).
+target's image (no listener on 8750), confirmed with `docker inspect`; else it is stopped, confirmed; else the app is
+not changed and it exits 2. `deploy.sh` always starts the app first and the proxy only if that worked, and refuses
+such a release while a release after v0.15.12 is recorded or its proxy is there, or when it cannot tell (going back is
+the rollback script's job). A verified rollback that changed the proxy also warns when the proxy is not healthy.
+Rolling back to a newer release is unchanged, and so are the exit codes. A rollback cannot turn Funnel off itself
+(`sudo`).
 
 **F2. Backend limits.**
 
