@@ -129,7 +129,10 @@ public class PlaybackHealthController {
         return health.one(playbackId);
     }
 
-    /** Deletes one playback's record: 204; 404 {@code No such playback}; 400 {@code Invalid request} for a bad id. */
+    /**
+     * Deletes one playback record of the owner's: 204; 404 {@code No such playback}; 400 {@code Invalid request} for a
+     * bad id.
+     */
     @DeleteMapping("/api/admin/playback-health/{playbackId}")
     ResponseEntity<Void> delete(@PathVariable String playbackId) {
         health.delete(playbackId);

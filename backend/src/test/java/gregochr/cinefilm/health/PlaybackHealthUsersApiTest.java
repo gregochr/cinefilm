@@ -17,6 +17,9 @@ import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.Film;
 import jakarta.persistence.EntityManager;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -123,7 +126,70 @@ class PlaybackHealthUsersApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.sessions[0].playbackId").value(OWNERS))
             .andExpect(jsonPath("$.sessions[0].parts.length()").value(1));
         mvc.perform(get("/api/admin/summary")).andExpect(jsonPath("$.playback.films").value(1));
-        mvc.perform(get("/api/admin/playback-health/{id}", VIEWERS)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/admin/playback-health/{id}", VIEWERS)).andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error").value("No such playback"));
+    }
+
+    /** A record written straight to the table, last reported {@code age} seconds before {@code NOW}. */
+    private static Object[] row(String id, long user, long age) {
+        Timestamp at = Timestamp.from(NOW.minusSeconds(age));
+        return new Object[] {id, user, at, at};
+    }
+
+    private void insert(List<Object[]> rows) {
+        jdbc.batchUpdate("INSERT INTO playback_health (playback_id, user_id, started_at, updated_at, edition_id, "
+            + "film_id, film_title, seq, summary) VALUES (?, ?, ?, ?, 1, 1, 'Blade Runner', 1, '{}')", rows);
+    }
+
+    private static String numbered(int i) {
+        return String.format("00000000-0000-4000-8000-%012d", i);
+    }
+
+    @Test
+    void theViewersCapTrimsOnlyTheViewersOldest() throws Exception {
+        List<Object[]> rows = new ArrayList<>();
+        rows.add(row(OWNERS, 1L, 1_000_000));
+        for (int i = 0; i < PlaybackHealthService.MAX_ROWS; i++) {
+            rows.add(row(numbered(i), viewer, 500_000 - i));
+        }
+        insert(rows);
+
+        mvc.perform(asViewer(VIEWERS, report(4))).andExpect(status().isNoContent());
+
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(health.findByPlaybackId(OWNERS)).isPresent();
+        assertThat(health.findByPlaybackId(numbered(0))).isEmpty();
+        assertThat(health.findByPlaybackId(numbered(1))).isPresent();
+        assertThat(health.countByUserId(viewer)).isEqualTo(2_000);
+    }
+
+    @Test
+    void theConditionalReplaceLeavesAnotherUsersRecordAlone() throws Exception {
+        mvc.perform(asOwner(OWNERS, report(4))).andExpect(status().isNoContent());
+        String summary = stored(OWNERS).getSummary();
+
+        int changed = health.replaceIfNewer(OWNERS, viewer, 9, "{}", NOW,
+            new HealthFigures(0, 0, 0, null, false, null, "person"));
+
+        assertThat(changed).isZero();
+        assertThat(stored(OWNERS).getSeq()).isEqualTo(4);
+        assertThat(stored(OWNERS).getSummary()).isEqualTo(summary);
+    }
+
+    @Test
+    void adminCannotDeleteAViewersRecordQuietOrStillPlaying() throws Exception {
+        mvc.perform(asViewer(VIEWERS, report(4))).andExpect(status().isNoContent());
+        List<Object[]> quiet = new ArrayList<>();
+        quiet.add(row(numbered(0), viewer, 1_000));
+        insert(quiet);
+
+        for (String id : List.of(VIEWERS, numbered(0))) {
+            mvc.perform(authed(MockMvcRequestBuilders.delete("/api/admin/playback-health/{id}", id)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("No such playback"));
+            assertThat(stored(id).getUserId()).isEqualTo(viewer);
+        }
     }
 
     @Test

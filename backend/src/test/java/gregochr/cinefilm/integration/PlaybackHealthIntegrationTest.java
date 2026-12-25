@@ -153,6 +153,18 @@ class PlaybackHealthIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void theConditionalUpdateChangesNothingForAnotherUsersRecord() {
+        health.saveAndFlush(row(ID, 4, "{\"v\":4}"));
+
+        int changed = inNewTransaction(() -> health.replaceIfNewer(ID, 2L, 5, "{\"v\":5}", NOW, FIGURES));
+
+        assertThat(changed).isZero();
+        PlaybackHealth stored = health.findByPlaybackId(ID).orElseThrow();
+        assertThat(stored.getSeq()).isEqualTo(4);
+        assertThat(stored.getSummary()).isEqualTo("{\"v\":4}");
+    }
+
+    @Test
     void aNullStartupTimeIsWrittenByTheConditionalUpdate() {
         health.saveAndFlush(row(ID, 1, "{}"));
 

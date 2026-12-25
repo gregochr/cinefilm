@@ -50,8 +50,8 @@ import tools.jackson.databind.node.ObjectNode;
  * Stores and serves the health reports of viewings. A report is client-supplied: it is read as text, bounded, parsed
  * into a typed report, checked by {@link HealthRules} and stored as the server's own serialisation, never as the
  * client's text. A record is the signed-in user's who first reported it: only that user can replace it. What Admin
- * reads back (the lists, the chart, the counts, one record) is the owner's records only; "playing now" is everybody's,
- * as it carries Admin's Stop.
+ * reads back (the lists, the chart, the counts, one record) and what it deletes is the owner's records only;
+ * "playing now" is everybody's, as it carries Admin's Stop.
  */
 @Service
 public class PlaybackHealthService {
@@ -381,10 +381,11 @@ public class PlaybackHealthService {
     }
 
     /**
-     * Deletes the record of one playback (one part of a viewing, not the whole viewing). Its link to a journey goes
-     * with it. A malformed id is a 400 {@code Invalid request}; an id with no record, a 404 {@code No such playback};
-     * a playback that reported within {@link #PLAYING_WINDOW} (the boundary included, as "playing now" counts it) is
-     * a 409 {@code Still playing}, because the player's next report would put the record back.
+     * Deletes the owner's record of one playback (one part of a viewing, not the whole viewing). Its link to a journey
+     * goes with it. A malformed id is a 400 {@code Invalid request}; an id with no record of the owner's, a 404
+     * {@code No such playback}; a playback that reported within {@link #PLAYING_WINDOW} (the boundary included, as
+     * "playing now" counts it) is a 409 {@code Still playing}, because the player's next report would put the record
+     * back.
      */
     @Transactional
     public void delete(String playbackId) {
@@ -393,8 +394,9 @@ public class PlaybackHealthService {
         }
         // One conditional statement, so a report that lands between a check and the delete is never deleted.
         Instant cutoff = clock.instant().minus(PLAYING_WINDOW);
-        if (repository.deleteQuietByPlaybackId(playbackId, cutoff) == 0) {
-            if (repository.findByPlaybackId(playbackId).isPresent()) {
+        if (repository.deleteQuietByPlaybackId(playbackId, AppUser.OWNER_ID, cutoff) == 0) {
+            if (repository.findByPlaybackId(playbackId).filter(found -> found.getUserId() == AppUser.OWNER_ID)
+                .isPresent()) {
                 throw new ConflictException("Still playing");
             }
             throw notFound();

@@ -703,16 +703,16 @@ class PlaybackHealthServiceTest {
 
     @Test
     void deleteRemovesTheRecordWhenTheConditionalDeleteTookIt() {
-        when(repository.deleteQuietByPlaybackId(ID, PLAYING_CUTOFF)).thenReturn(1);
+        when(repository.deleteQuietByPlaybackId(ID, 1L, PLAYING_CUTOFF)).thenReturn(1);
 
         service.delete(ID);
 
-        verify(repository).deleteQuietByPlaybackId(ID, PLAYING_CUTOFF);
+        verify(repository).deleteQuietByPlaybackId(ID, 1L, PLAYING_CUTOFF);
     }
 
     @Test
     void deleteIsStillPlayingWhenNothingWasDeletedButTheRecordIsThere() {
-        when(repository.deleteQuietByPlaybackId(ID, PLAYING_CUTOFF)).thenReturn(0);
+        when(repository.deleteQuietByPlaybackId(ID, 1L, PLAYING_CUTOFF)).thenReturn(0);
         when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(stored(1, ID, compactExample())));
 
         assertThatThrownBy(() -> service.delete(ID))
@@ -722,10 +722,22 @@ class PlaybackHealthServiceTest {
 
     @Test
     void deleteIsNotFoundWhenNothingWasDeletedAndThereIsNoRecord() {
-        when(repository.deleteQuietByPlaybackId(OTHER_ID, PLAYING_CUTOFF)).thenReturn(0);
+        when(repository.deleteQuietByPlaybackId(OTHER_ID, 1L, PLAYING_CUTOFF)).thenReturn(0);
         when(repository.findByPlaybackId(OTHER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.delete(OTHER_ID))
+            .isExactlyInstanceOf(NotFoundException.class)
+            .hasMessage("No such playback");
+    }
+
+    @Test
+    void deleteOfAnotherUsersRecordIsNotFoundNotStillPlaying() {
+        PlaybackHealth viewers = stored(1, ID, compactExample());
+        viewers.setUserId(2L);
+        when(repository.deleteQuietByPlaybackId(ID, 1L, PLAYING_CUTOFF)).thenReturn(0);
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(viewers));
+
+        assertThatThrownBy(() -> service.delete(ID))
             .isExactlyInstanceOf(NotFoundException.class)
             .hasMessage("No such playback");
     }
