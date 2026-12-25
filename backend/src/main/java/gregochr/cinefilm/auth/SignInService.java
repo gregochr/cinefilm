@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.function.Function;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -16,7 +17,7 @@ import org.springframework.stereotype.Service;
  *
  * <p>So that the time taken tells nothing about which names exist, an unknown name, a viewer who may not sign in and
  * the owner's name on a public request each cost one bcrypt check too, against a hash of bytes nobody knows, made
- * anew at each start.
+ * anew at each start. {@link LoginThrottle} is asked before any password is checked.
  */
 @Service
 public class SignInService {
@@ -33,15 +34,17 @@ public class SignInService {
     private final PasswordChecker ownerPassword;
     private final AppUserRepository users;
     private final PasswordEncoder encoder;
+    private final LoginThrottle throttle;
     private final Clock clock;
     private final String dummyHash;
 
     /** Creates the service. */
     public SignInService(PasswordChecker ownerPassword, AppUserRepository users, PasswordEncoder encoder,
-                         Clock clock) {
+                         LoginThrottle throttle, Clock clock) {
         this.ownerPassword = ownerPassword;
         this.users = users;
         this.encoder = encoder;
+        this.throttle = throttle;
         this.clock = clock;
         byte[] unknown = new byte[DUMMY_PASSWORD_BYTES];
         RANDOM.nextBytes(unknown);
@@ -54,17 +57,19 @@ public class SignInService {
      * @param name     the name as sent; null or blank means the owner
      * @param password the password as sent; may be null
      * @param trusted  whether the request came through the owner's proxy
+     * @param address  the client's address
      */
-    SignInResult signIn(String name, String password, boolean trusted) {
-        // Refused on the input alone, whatever the accounts hold, so no check is owed.
+    SignInResult signIn(String name, String password, boolean trusted, String address) {
+        // Refused on the input alone, whatever the accounts and the counts hold: no password is tried, so no check is
+        // owed and nothing is counted.
         if (password == null || password.isBlank() || password.length() > MAX_PASSWORD_LENGTH
             || name != null && (name.length() > MAX_NAME_LENGTH || hasControlCharacter(name.strip()))) {
             return new SignInResult.Refused();
         }
         if (name == null || name.isBlank() || AppUser.OWNER_NAME.equals(AppUser.keyOf(name))) {
-            return owner(password, trusted);
+            return owner(password, trusted, address);
         }
-        return viewer(AppUser.keyOf(name), password);
+        return viewer(AppUser.keyOf(name), password, trusted, address);
     }
 
     // No account's name holds one, and PostgreSQL refuses a NUL in a query (a 500).
@@ -72,28 +77,49 @@ public class SignInService {
         return name.chars().anyMatch(Character::isISOControl);
     }
 
-    private SignInResult owner(String password, boolean trusted) {
-        if (!trusted) {
-            encoder.matches(password, dummyHash);
-            return new SignInResult.Refused();
-        }
-        if (!ownerPassword.matches(password)) {
-            return new SignInResult.Refused();
-        }
-        return new SignInResult.SignedIn(
-            new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, clock.instant()), null);
+    private SignInResult owner(String password, boolean trusted, String address) {
+        var attempt = new LoginThrottle.Attempt(AppUser.OWNER_NAME, address, trusted, true, !trusted);
+        return throttled(attempt, turn -> {
+            if (!trusted) {
+                encoder.matches(password, dummyHash);
+                return new SignInResult.Refused();
+            }
+            if (!ownerPassword.matches(password)) {
+                return new SignInResult.Refused();
+            }
+            turn.succeeded();
+            return new SignInResult.SignedIn(
+                new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, clock.instant()), null);
+        });
     }
 
-    private SignInResult viewer(String nameKey, String password) {
+    private SignInResult viewer(String nameKey, String password, boolean trusted, String address) {
         Instant now = clock.instant();
-        Optional<AppUser> allowed = users.findByNameKey(nameKey).filter(user -> maySignIn(user, now));
-        boolean matches = encoder.matches(password, allowed.map(AppUser::getPasswordHash).orElse(dummyHash));
-        if (allowed.isEmpty() || !matches) {
-            return new SignInResult.Refused();
+        Optional<AppUser> named = users.findByNameKey(nameKey);
+        var attempt = new LoginThrottle.Attempt(nameKey, address, trusted, named.isPresent(), true);
+        return throttled(attempt, turn -> {
+            Optional<AppUser> allowed = named.filter(user -> maySignIn(user, now));
+            boolean matches = encoder.matches(password, allowed.map(AppUser::getPasswordHash).orElse(dummyHash));
+            if (allowed.isEmpty() || !matches) {
+                return new SignInResult.Refused();
+            }
+            turn.succeeded();
+            AppUser user = allowed.get();
+            return new SignInResult.SignedIn(new SignedInUser(user.getId(), user.getName(), user.getRole(), now),
+                sessionLimit(user.getAccessUntil(), now));
+        });
+    }
+
+    // Asks the throttle first: a try that must wait has no password looked at.
+    private SignInResult throttled(LoginThrottle.Attempt attempt,
+                                   Function<LoginThrottle.Turn, SignInResult> check) {
+        LoginThrottle.Turn turn = throttle.admit(attempt);
+        try {
+            Optional<Duration> wait = turn.retryAfter();
+            return wait.isPresent() ? new SignInResult.Delayed(wait.get()) : check.apply(turn);
+        } finally {
+            turn.release();
         }
-        AppUser user = allowed.get();
-        return new SignInResult.SignedIn(new SignedInUser(user.getId(), user.getName(), user.getRole(), now),
-            sessionLimit(user.getAccessUntil(), now));
     }
 
     private static Duration sessionLimit(Instant accessUntil, Instant now) {

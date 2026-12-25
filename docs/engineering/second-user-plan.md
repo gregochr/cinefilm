@@ -204,6 +204,11 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   willing to spend 20 failures an hour; it is not removed (a shared mobile address can also put a stranger on the
   friend's own address). Both counts live in the same bounded map; the global cap on unknown names and the
   4-at-once bcrypt limit are unchanged.
+  **Settled in U1b:** a failure counts for an hour, and the wait runs from the latest one. An admitted try is counted
+  before its password is checked and struck off if right, so tries sent together cannot slip past. A try refused on
+  its input alone (blank, over-long) tests no password and is not counted. The global cap is 100 failures an hour
+  across names with no account (public and trusted apart), which also keeps a flood of made-up names from pushing a
+  real name's count out of the 1,000. That cap is visible: once spent, a made-up name answers 429 and a real one 401.
 - **What a viewer may call (deny by default).** An allowlist in `SecurityConfig`, built into the existing
   `RouteSecurityDriftTest` so every mapped endpoint must be owner-only or on it. It includes `GET` on the catalogue
   (films, people, collections, search, `search-index`, home, artwork, stills, subtitle files), `GET

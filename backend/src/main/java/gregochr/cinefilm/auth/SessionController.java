@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.time.Duration;
 import java.util.Optional;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContext;
@@ -62,7 +63,11 @@ public class SessionController {
     @PostMapping("/api/session")
     ResponseEntity<Status> signIn(@RequestBody Login body, HttpServletRequest request,
                                   HttpServletResponse response) {
-        SignInResult result = signIns.signIn(body.name(), body.password(), IngressFilter.isTrusted(request));
+        SignInResult result = signIns.signIn(body.name(), body.password(), IngressFilter.isTrusted(request),
+            request.getRemoteAddr());
+        if (result instanceof SignInResult.Delayed delayed) {
+            return tooMany(delayed.retryAfter());
+        }
         if (!(result instanceof SignInResult.SignedIn signedIn)) {
             return refused();
         }
@@ -107,7 +112,13 @@ public class SessionController {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Status.signedOut());
     }
 
-    // Rounded up: a limit of 0 would mean no limit at all.
+    private static ResponseEntity<Status> tooMany(Duration wait) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header(HttpHeaders.RETRY_AFTER, Long.toString(wholeSeconds(wait)))
+            .body(Status.signedOut());
+    }
+
+    // Rounded up, so a wait is never told as shorter than it is (and never as 0).
     private static long wholeSeconds(Duration duration) {
         return duration.plusNanos(999_999_999).toSeconds();
     }
