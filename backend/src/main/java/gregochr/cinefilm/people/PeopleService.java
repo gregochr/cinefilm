@@ -26,7 +26,8 @@ import org.springframework.transaction.support.TransactionOperations;
  *
  * <p>Ending someone's access is done in this order. The account is changed and committed first, raising its sign-in
  * version where sign-ins must stop counting, so that from then on the per-request check refuses them, a sign-in still
- * being made included. Only then are their live sign-ins and streaming sessions ended.
+ * being made included. Only then are their live sign-ins and streaming sessions ended, and only those from before
+ * that version: a later change may have let them in again by then.
  */
 @Service
 public class PeopleService {
@@ -84,14 +85,14 @@ public class PeopleService {
         String password = ViewerPasswords.generate();
         String hash = hash(password);
         AppUser viewer = change(id, user -> user.replacePassword(hash));
-        endEverything(id);
+        endOlder(viewer);
         return new NewPassword(person(viewer), password);
     }
 
     /** Signs a viewer out everywhere and refuses them until {@link #enable(long)}. */
     public Person disable(long id) {
         AppUser viewer = change(id, AppUser::disable);
-        endEverything(id);
+        endOlder(viewer);
         return person(viewer);
     }
 
@@ -108,11 +109,14 @@ public class PeopleService {
      */
     public Person setAccessUntil(long id, Instant accessUntil) {
         requireFuture(accessUntil);
-        Instant now = clock.instant();
         boolean[] revived = new boolean[1];
-        AppUser viewer = change(id, user -> revived[0] = user.changeAccessUntil(accessUntil, now));
+        AppUser viewer = change(id, user -> {
+            // Both again with the account locked: waiting for it can take past either end.
+            requireFuture(accessUntil);
+            revived[0] = user.changeAccessUntil(accessUntil, clock.instant());
+        });
         if (revived[0]) {
-            endEverything(id);
+            endOlder(viewer);
         }
         return person(viewer);
     }
@@ -126,9 +130,10 @@ public class PeopleService {
         });
     }
 
-    private void endEverything(long id) {
-        signIns.endAll(id);
-        sessions.endUser(id);
+    // Everything made before the version the account now has; what was made under it stands.
+    private void endOlder(AppUser changed) {
+        signIns.endOlder(changed.getId(), changed.getSignInVersion());
+        sessions.endUser(changed.getId(), changed.getSignInVersion());
     }
 
     // The canonical form is what a typed password is turned into before it is checked.

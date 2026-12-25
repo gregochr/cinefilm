@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,7 +36,7 @@ public class SignInRegistry implements HttpSessionListener, HttpSessionIdListene
                 .anyMatch(live -> live.userId() == user.userId() && live.version() > user.signInVersion())) {
                 ended = List.of(session);
             } else {
-                ended = user.role() == Role.VIEWER ? take(user.userId()) : List.of();
+                ended = user.role() == Role.VIEWER ? take(user.userId(), Long.MAX_VALUE) : List.of();
                 sessions.put(session.getId(),
                     new Live(user.userId(), user.signedInAt(), user.signInVersion(), session));
             }
@@ -43,11 +44,14 @@ public class SignInRegistry implements HttpSessionListener, HttpSessionIdListene
         ended.forEach(SignInRegistry::end);
     }
 
-    /** Ends every session of a user. */
-    public void endAll(long userId) {
+    /**
+     * Ends the sessions of a user made before their sign-in version reached {@code version}. One made since, by a
+     * sign-in that the change asking for this did not revoke, is left alone.
+     */
+    public void endOlder(long userId, long version) {
         List<HttpSession> theirs;
         synchronized (this) {
-            theirs = take(userId);
+            theirs = take(userId, version);
         }
         theirs.forEach(SignInRegistry::end);
     }
@@ -64,13 +68,11 @@ public class SignInRegistry implements HttpSessionListener, HttpSessionIdListene
         return sessions.values().stream().filter(live -> live.userId() == userId).count();
     }
 
-    // Removes a user's entries and hands back their sessions. The caller holds the lock.
-    private List<HttpSession> take(long userId) {
-        List<HttpSession> taken = sessions.values().stream()
-            .filter(live -> live.userId() == userId)
-            .map(Live::session)
-            .toList();
-        sessions.values().removeIf(live -> live.userId() == userId);
+    // Removes a user's entries below a version and hands back their sessions. The caller holds the lock.
+    private List<HttpSession> take(long userId, long below) {
+        Predicate<Live> theirs = live -> live.userId() == userId && live.version() < below;
+        List<HttpSession> taken = sessions.values().stream().filter(theirs).map(Live::session).toList();
+        sessions.values().removeIf(theirs);
         return taken;
     }
 

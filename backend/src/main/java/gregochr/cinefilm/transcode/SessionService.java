@@ -86,12 +86,18 @@ public class SessionService {
         this.indexWait = indexWait;
     }
 
+    /** As the four-argument form, under sign-in version 0: the first, which any ending of access counts as older. */
+    public SessionCreated create(long userId, long editionId, CreateRequest request) {
+        return create(userId, editionId, request, 0);
+    }
+
     /**
      * Creates a playback session for an edition.
      *
      * @param userId the signed-in user, whose session it will be
      * @param editionId the edition
      * @param request the request body
+     * @param signInVersion the account's sign-in version under which the asking sign-in was made
      * @return the session
      * @throws NotFoundException when the edition has no playable original
      * @throws BadRequestException when the quality, audio stream, start position, probe or playback id is invalid
@@ -101,7 +107,7 @@ public class SessionService {
      * @throws SegmentNotReadyException when a split film's later parts are still being indexed (retry shortly)
      * @throws ServiceUnavailableException when a viewer asks and only the owner's sessions could make room
      */
-    public SessionCreated create(long userId, long editionId, CreateRequest request) {
+    public SessionCreated create(long userId, long editionId, CreateRequest request, long signInVersion) {
         String playbackId = request.playbackId();
         if (playbackId != null && !PLAYBACK_ID.matcher(playbackId).matches()) {
             throw new BadRequestException("Invalid playbackId");
@@ -170,7 +176,7 @@ public class SessionService {
         }
         SessionSpec spec = new SessionSpec(editionId, source.filmTitle(), partSources, cuts, width,
             smallest.getHeight(), encoded, start, pinned, cuts.segmentAt(startMs), hardwareDecode,
-            playbackId, userId);
+            playbackId, userId, signInVersion);
         SessionView created;
         try {
             created = manager.create(spec);

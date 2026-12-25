@@ -906,7 +906,7 @@ class SessionManagerTest {
         SessionSpec base = spec(7, 0);
         return new SessionSpec(base.editionId(), base.filmTitle(), base.parts(), base.cuts(), base.width(),
             base.height(), base.rungs(), base.startRung(), base.pinned(), base.startSegment(),
-            base.hardwareDecode(), playbackId, 1L);
+            base.hardwareDecode(), playbackId, 1L, base.signInVersion());
     }
 
     @Test
@@ -956,7 +956,7 @@ class SessionManagerTest {
         String other = "c1000000-0000-4000-8000-000000000002";
         List<SessionSpec.PartSource> parts = List.of(new SessionSpec.PartSource(SOURCE, 1, 25.0));
         String otherId = manager.create(new SessionSpec(8, "Alien", parts, CUTS, 1920, 1080, RUNGS, RUNGS.get(0),
-            null, 0, true, other, 1L)).id();
+            null, 0, true, other, 1L, 0)).id();
         manager.start();
         clock.advance(EXPIRY);
         scheduler.task.run();

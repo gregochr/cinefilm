@@ -30,7 +30,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    session's role and the account's `sign_in_version` it was made under; else the session ends and the request is
    signed out. A failed check refuses the request. **Ending access is immediate:** a password reset or a disabling
    raises the version before anything else, so a sign-in still being made with the old password or account state never
-   works; then the viewer's live sign-ins and streaming sessions (live and remembered) are ended. A streaming session
+   works; then the viewer's live sign-ins and streaming sessions (live and remembered) from before that version are ended, so a
+   late clean-up never ends what a newer change let in. A streaming session
    being made at that moment is asked about again once it exists. One limit: bytes of a direct-play response
    already being sent are not cut off (every new request is refused). The owner
    keeps the 30-day idle session, with no check. **One live sign-in per viewer:** the newest wins and is never

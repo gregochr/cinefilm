@@ -121,7 +121,7 @@ class HlsSessionPauseTest {
 
     private static SessionSpec spec() {
         return new SessionSpec(7, "Heat", List.of(new SessionSpec.PartSource(SOURCE, 1, 25.0)), CUTS, 1920, 1080,
-            RUNGS, RUNGS.get(0), null, 0, true, PLAYBACK, 1L);
+            RUNGS, RUNGS.get(0), null, 0, true, PLAYBACK, 1L, 0);
     }
 
     private String path(String route) {

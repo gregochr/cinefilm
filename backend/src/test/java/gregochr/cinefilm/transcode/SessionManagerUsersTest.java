@@ -49,9 +49,13 @@ class SessionManagerUsersTest {
 
     /** Creates a session and moves the clock on a second, so "least recently used" is never a tie. */
     private String create(long user, long edition) {
+        return create(user, edition, 0);
+    }
+
+    private String create(long user, long edition, long signInVersion) {
         String id = manager.create(new SessionSpec(edition, "Heat",
             List.of(new SessionSpec.PartSource(Path.of("/library/Heat.m4v"), 0, 25.0)), CUTS, 1920, 1080, RUNGS,
-            RUNGS.get(0), null, 0, true, null, user)).id();
+            RUNGS.get(0), null, 0, true, null, user, signInVersion)).id();
         clock.advance(SECOND);
         return id;
     }
@@ -383,12 +387,27 @@ class SessionManagerUsersTest {
         String owners = create(OWNER, 7);
         String friends = create(FRIEND, 8);
 
-        manager.endUser(FRIEND);
+        manager.endUser(FRIEND, 1);
 
         assertThat(live()).containsExactly(owners);
         assertNoSuch(friends, FRIEND);
         assertNoSuch(quietFriends, FRIEND);
         assertThat(manager.userOf(quietFriends)).isEmpty();
         assertThat(manager.userOf(quietOthers)).hasValue(OTHER);
+    }
+
+    @Test
+    void endingAUserLeavesTheSessionsOfASignInTheChangeDidNotRevoke() {
+        String older = create(FRIEND, 7, 1);
+        quiet();
+        String rememberedSince = create(FRIEND, 8, 2);
+        quiet();
+        String newer = create(FRIEND, 9, 2);
+
+        manager.endUser(FRIEND, 2);
+
+        assertThat(live()).containsExactly(newer);
+        assertThat(manager.userOf(older)).isEmpty();
+        assertThat(manager.userOf(rememberedSince)).hasValue(FRIEND);
     }
 }

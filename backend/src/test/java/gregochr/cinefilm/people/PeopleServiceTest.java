@@ -8,7 +8,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.AppUserRepository;
 import gregochr.cinefilm.auth.Role;
@@ -20,8 +19,11 @@ import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.people.PeopleDtos.NewPassword;
 import gregochr.cinefilm.people.PeopleDtos.Person;
 import gregochr.cinefilm.transcode.SessionManager;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -60,12 +62,66 @@ class PeopleServiceTest {
 
     private final Commits transactions = new Commits();
 
+    // Moved on by a test that makes a change wait for the account's lock.
+    private Instant now = NOW;
+
     private PeopleService people;
 
     @BeforeEach
     void create() {
         people = new PeopleService(users, encoder, signIns, sessions,
-            transactions, TestData.CLOCK);
+            transactions, new TestClock());
+    }
+
+    private final class TestClock extends Clock {
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+    }
+
+    // The account's lock is had only after this much later.
+    private AppUser foundAfterWaiting(Duration wait, Instant accessUntil) {
+        AppUser user = viewer(accessUntil, false);
+        when(users.findForUpdate(7)).thenAnswer(call -> {
+            now = now.plus(wait);
+            return Optional.of(user);
+        });
+        return user;
+    }
+
+    @Test
+    void anEndThatPassesWhileWaitingForTheAccountCountsAsPassedSoNothingOldComesBack() {
+        AppUser user = foundAfterWaiting(Duration.ofSeconds(2), NOW.plusSeconds(1));
+        when(users.save(user)).thenReturn(user);
+
+        people.setAccessUntil(7, NOW.plus(Duration.ofDays(1)));
+
+        assertThat(user.getSignInVersion()).isEqualTo(1);
+        verify(signIns).endOlder(7, 1);
+        verify(sessions).endUser(7, 1);
+    }
+
+    @Test
+    void anAskedForEndThatPassesWhileWaitingForTheAccountIsRefusedAndNothingChanges() {
+        AppUser user = foundAfterWaiting(Duration.ofSeconds(2), null);
+
+        assertThatThrownBy(() -> people.setAccessUntil(7, NOW.plusSeconds(1))).isInstanceOf(BadRequestException.class)
+            .hasMessage("accessUntil must be in the future");
+
+        assertThat(user.getAccessUntil()).isNull();
+        assertThat(transactions.committed).isZero();
     }
 
     private static AppUser viewer(Instant accessUntil, boolean disabled) {
@@ -180,8 +236,8 @@ class PeopleServiceTest {
 
         assertThat(person.disabled()).isTrue();
         assertThat(user.getSignInVersion()).isEqualTo(1);
-        verify(signIns).endAll(7);
-        verify(sessions).endUser(7);
+        verify(signIns).endOlder(7, 1);
+        verify(sessions).endUser(7, 1);
     }
 
     @Test
@@ -210,8 +266,8 @@ class PeopleServiceTest {
         assertThat(people.setAccessUntil(7, null).accessUntil()).isNull();
 
         assertThat(user.getSignInVersion()).isEqualTo(1);
-        verify(signIns).endAll(7);
-        verify(sessions).endUser(7);
+        verify(signIns).endOlder(7, 1);
+        verify(sessions).endUser(7, 1);
     }
 
     @Test
@@ -240,8 +296,8 @@ class PeopleServiceTest {
     // What had been committed, and whether a change was still open, when each ending was asked for.
     private List<String> endings() {
         List<String> ended = new ArrayList<>();
-        doAnswer(call -> ended.add("sign-ins " + transactions.state())).when(signIns).endAll(7);
-        doAnswer(call -> ended.add("sessions " + transactions.state())).when(sessions).endUser(7);
+        doAnswer(call -> ended.add("sign-ins " + transactions.state())).when(signIns).endOlder(7, 1);
+        doAnswer(call -> ended.add("sessions " + transactions.state())).when(sessions).endUser(7, 1);
         return ended;
     }
 

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -78,7 +79,7 @@ class HlsSessionControllerTest {
 
     @Test
     void createReturns201WithTheSessionTheClientNeeds() throws Exception {
-        when(service.create(1L, 40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L)))
+        when(service.create(1L, 40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L), 0L))
             .thenReturn(new SessionCreated(ID,
             "/api/sessions/" + ID + "/master.m3u8", "720p",
             List.of(new RenditionDto("original", 1080, 24_000_000, true), new RenditionDto("720p", 720, 2_500_000,
@@ -100,7 +101,7 @@ class HlsSessionControllerTest {
 
     @Test
     void createOptionalFieldsMayBeOmitted() throws Exception {
-        when(service.create(1L, 40L, TestSessions.createRequest(null, null, "original", null)))
+        when(service.create(1L, 40L, TestSessions.createRequest(null, null, "original", null), 0L))
             .thenReturn(new SessionCreated(ID,
             "/api/sessions/" + ID + "/master.m3u8", "original", List.of()));
 
@@ -112,7 +113,7 @@ class HlsSessionControllerTest {
 
     @Test
     void createForASplitFilmWhoseLaterPartsAreStillBeingIndexedIs503WithRetryAfterOne() throws Exception {
-        when(service.create(1L, 41L, TestSessions.createRequest(null, null, "auto", null)))
+        when(service.create(1L, 41L, TestSessions.createRequest(null, null, "auto", null), 0L))
             .thenThrow(new SegmentNotReadyException("The film is still being prepared"));
 
         mvc.perform(post("/api/editions/41/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
@@ -124,11 +125,11 @@ class HlsSessionControllerTest {
 
     @Test
     void createMapsTheServiceErrorsToTheirStatusesWithTheExactMessage() throws Exception {
-        when(service.create(1L, 1L, TestSessions.createRequest(null, null, "bogus", null)))
+        when(service.create(1L, 1L, TestSessions.createRequest(null, null, "bogus", null), 0L))
             .thenThrow(new BadRequestException("Invalid quality"));
-        when(service.create(1L, 2L, TestSessions.createRequest(null, null, "auto", null)))
+        when(service.create(1L, 2L, TestSessions.createRequest(null, null, "auto", null), 0L))
             .thenThrow(new ConflictException("Transcoding is unavailable"));
-        when(service.create(1L, 3L, TestSessions.createRequest(null, null, "auto", null)))
+        when(service.create(1L, 3L, TestSessions.createRequest(null, null, "auto", null), 0L))
             .thenThrow(new NotFoundException("No such edition"));
 
         mvc.perform(post("/api/editions/1/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
@@ -239,7 +240,7 @@ class HlsSessionControllerTest {
     void createPassesTheViewingsPlaybackIdOn() throws Exception {
         String playback = "c1000000-0000-4000-8000-000000000001";
         CreateRequest named = new CreateRequest(null, null, "auto", null, playback);
-        when(service.create(1L, 40L, named)).thenReturn(new SessionCreated(
+        when(service.create(1L, 40L, named, 0L)).thenReturn(new SessionCreated(
             ID, "/api/sessions/" + ID + "/master.m3u8", "original", List.of()));
 
         mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
@@ -251,7 +252,7 @@ class HlsSessionControllerTest {
     @Test
     void createForAPlaybackStoppedFromAdminIs410NotA404OrANewSession() throws Exception {
         String playback = "c1000000-0000-4000-8000-000000000001";
-        when(service.create(1L, 40L, new CreateRequest(null, null, "auto", null, playback)))
+        when(service.create(1L, 40L, new CreateRequest(null, null, "auto", null, playback), 0L))
             .thenThrow(new GoneException("Playback was stopped from Admin"));
 
         mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
@@ -315,7 +316,7 @@ class HlsSessionControllerTest {
     @Test
     void everyRouteHandsTheServiceTheSignedInUsersId() throws Exception {
         CreateRequest request = TestSessions.createRequest(null, null, "auto", null);
-        when(service.create(7L, 40L, request)).thenReturn(new SessionCreated(ID, "/m", "720p", List.of()));
+        when(service.create(7L, 40L, request, 0L)).thenReturn(new SessionCreated(ID, "/m", "720p", List.of()));
         when(service.master(7L, ID)).thenReturn("#EXTM3U\n");
         when(service.media(7L, ID, "720p")).thenReturn("#EXTM3U\n");
         Path segment = Files.write(dir.resolve("seg-0.ts"), new byte[] {0x47});
@@ -337,8 +338,20 @@ class HlsSessionControllerTest {
     }
 
     @Test
+    void theSessionIsMadeUnderTheSignInsVersion() throws Exception {
+        SignedInUser third = new SignedInUser(7, "viewer", Role.VIEWER, TestData.NOW, 3);
+        when(viewers.stillStands(third)).thenReturn(true);
+        when(service.create(7L, 40L, TestSessions.createRequest(null, null, "auto", null), 3L))
+            .thenReturn(new SessionCreated(ID, "/m", "720p", List.of()));
+
+        mvc.perform(post("/api/editions/40/sessions").with(authentication(third.toAuthentication()))
+                .header("X-CineFilm", "1").contentType("application/json").content("{\"quality\":\"auto\"}"))
+            .andExpect(status().isCreated());
+    }
+
+    @Test
     void aViewerWithNoRoomIsA503WithTheMessage() throws Exception {
-        when(service.create(7L, 40L, TestSessions.createRequest(null, null, "auto", null)))
+        when(service.create(7L, 40L, TestSessions.createRequest(null, null, "auto", null), 0L))
             .thenThrow(new ServiceUnavailableException("The server is busy with other viewings"));
 
         mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer(7)).header("X-CineFilm", "1")
@@ -352,7 +365,7 @@ class HlsSessionControllerTest {
     void aSessionMadeForASignInThatEndedMeanwhileIsEndedAndTheAnswerIs401() throws Exception {
         // Stands when the request arrives, and no longer once the session has been made.
         when(viewers.stillStands(VIEWER)).thenReturn(true, false);
-        when(service.create(2L, 40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L))).thenReturn(MADE);
+        when(service.create(2L, 40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L), 0L)).thenReturn(MADE);
 
         mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer()).header("X-CineFilm", "1")
                 .contentType("application/json").content(BODY))
@@ -365,7 +378,7 @@ class HlsSessionControllerTest {
     @Test
     void aSignInThatCannotBeCheckedAfterwardsLeavesNoSessionBehind() throws Exception {
         when(viewers.stillStands(VIEWER)).thenReturn(true).thenThrow(new DataAccessResourceFailureException("away"));
-        when(service.create(2L, 40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L))).thenReturn(MADE);
+        when(service.create(2L, 40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L), 0L)).thenReturn(MADE);
 
         assertThatThrownBy(() -> mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer())
             .header("X-CineFilm", "1").contentType("application/json").content(BODY)))

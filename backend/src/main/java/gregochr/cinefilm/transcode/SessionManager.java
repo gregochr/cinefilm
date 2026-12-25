@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -306,15 +307,17 @@ public class SessionManager {
     }
 
     /**
-     * Ends every session of a user, live or remembered, as {@link #end(String)}: for a user whose access has ended.
+     * Ends a user's sessions, live or remembered, as {@link #end(String)}, that were made by a sign-in from before
+     * their sign-in version reached {@code version}: for access that has ended.
      *
      * @param userId the user
+     * @param version the account's sign-in version since the change
      */
-    public void endUser(long userId) {
+    public void endUser(long userId, long version) {
+        Predicate<SessionSpec> older = spec -> spec.userId() == userId && spec.signInVersion() < version;
         synchronized (lock) {
-            remembered.values().removeIf(quiet -> quiet.spec().userId() == userId);
-            sessions.values().stream().filter(session -> session.spec.userId() == userId).toList()
-                .forEach(this::destroy);
+            remembered.values().removeIf(quiet -> older.test(quiet.spec()));
+            sessions.values().stream().filter(session -> older.test(session.spec)).toList().forEach(this::destroy);
         }
     }
 

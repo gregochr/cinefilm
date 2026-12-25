@@ -58,17 +58,29 @@ class SignInRegistryTest {
     }
 
     @Test
-    void endAllEndsEverySessionOfThatUserAlone() {
+    void endingEveryVersionEndsEverySessionOfThatUserAlone() {
         MockHttpSession first = register(OWNER);
         MockHttpSession second = register(OWNER);
         MockHttpSession viewer = register(VIEWER);
 
-        registry.endAll(1);
+        registry.endOlder(1, Long.MAX_VALUE);
 
         assertThat(first.isInvalid()).isTrue();
         assertThat(second.isInvalid()).isTrue();
         assertThat(viewer.isInvalid()).isFalse();
         assertThat(registry.liveSessions(1)).isZero();
+    }
+
+    @Test
+    void endingBelowAVersionLeavesTheSessionsMadeSince() {
+        MockHttpSession older = register(new SignedInUser(1, "owner", Role.OWNER, TestData.NOW, 1));
+        MockHttpSession atIt = register(new SignedInUser(1, "owner", Role.OWNER, TestData.NOW, 2));
+
+        registry.endOlder(1, 2);
+
+        assertThat(older.isInvalid()).isTrue();
+        assertThat(atIt.isInvalid()).isFalse();
+        assertThat(registry.liveSessions(1)).isEqualTo(1);
     }
 
     @Test

@@ -9,6 +9,7 @@ import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.AppUserRepository;
 import gregochr.cinefilm.auth.Role;
+import gregochr.cinefilm.auth.SignInRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -59,6 +60,9 @@ class PeopleInFlightTest {
 
     @MockitoSpyBean
     private PasswordEncoder encoder;
+
+    @MockitoSpyBean
+    private SignInRegistry registry;
 
     @Autowired
     private PlatformTransactionManager transactions;
@@ -138,6 +142,35 @@ class PeopleInFlightTest {
         String cookie = cookieOf(signingIn.get(30, TimeUnit.SECONDS));
 
         assertThat(status(cookie)).isEqualTo(401);
+    }
+
+    @Test
+    void aDisablingThatEndsSessionsLateLeavesTheSignInMadeSinceTheViewerWasEnabled() throws Exception {
+        PeopleDtos.NewPassword made = people.create("In flight", null);
+        long viewer = made.person().id();
+        String before = cookieOf(send(signIn(made.password(), "203.0.113.62")));
+        CountDownLatch committed = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        doAnswer(call -> {
+            committed.countDown();
+            await(goOn);
+            return call.callRealMethod();
+        }).when(registry).endOlder(viewer, 1);
+        String after;
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            Future<?> disabling = threads.submit(() -> people.disable(viewer));
+            try {
+                await(committed);
+                people.enable(viewer);
+                after = cookieOf(send(signIn(made.password(), "203.0.113.63")));
+            } finally {
+                goOn.countDown();
+            }
+            disabling.get(10, TimeUnit.SECONDS);
+        }
+
+        assertThat(status(after)).isEqualTo(200);
+        assertThat(status(before)).isEqualTo(401);
     }
 
     @Test
