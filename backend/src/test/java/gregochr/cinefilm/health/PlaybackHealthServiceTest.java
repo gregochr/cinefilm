@@ -1,5 +1,6 @@
 package gregochr.cinefilm.health;
 
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static gregochr.cinefilm.TestData.CLOCK;
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
@@ -21,6 +22,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import gregochr.cinefilm.health.HealthDtos.PlayingNow;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
@@ -32,6 +34,7 @@ import gregochr.cinefilm.health.HealthDtos.ChartRow;
 import gregochr.cinefilm.health.HealthDtos.PlaybackList;
 import gregochr.cinefilm.health.HealthDtos.PlaybackPage;
 import gregochr.cinefilm.health.HealthDtos.PlaybackRow;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -109,9 +112,9 @@ class PlaybackHealthServiceTest {
     @Test
     void theFirstReportOfAViewingSavesEveryFieldOfTheRow() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
 
-        service.report(ID, compactExample());
+        service.report(1L, ID, compactExample());
 
         PlaybackHealth row = saved();
         assertThat(row.getPlaybackId()).isEqualTo(ID);
@@ -127,9 +130,9 @@ class PlaybackHealthServiceTest {
     @Test
     void theFirstReportAlsoSavesTheFigureColumnsFromTheReport() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
 
-        service.report(ID, compactExample());
+        service.report(1L, ID, compactExample());
 
         PlaybackHealth row = saved();
         assertThat(row.getWatchedMs()).isEqualTo(171_000);
@@ -143,11 +146,11 @@ class PlaybackHealthServiceTest {
     @Test
     void startedAtIsTheClockMinusTheElapsedTimeOfTheReport() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
         ObjectNode body = example();
         body.put("elapsedMs", 0);
 
-        service.report(ID, text(body));
+        service.report(1L, ID, text(body));
 
         assertThat(saved().getStartedAt()).isEqualTo(NOW);
     }
@@ -156,11 +159,11 @@ class PlaybackHealthServiceTest {
     @ValueSource(booleans = {true, false})
     void theTouchHintOfTheClientIsKeptInTheStoredSummary(boolean touch) {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
         ObjectNode body = example();
         client(body).put("touch", touch);
 
-        service.report(ID, text(body));
+        service.report(1L, ID, text(body));
 
         assertThat(JSON.readTree(saved().getSummary()).get("client").get("touch").asBoolean()).isEqualTo(touch);
     }
@@ -168,9 +171,9 @@ class PlaybackHealthServiceTest {
     @Test
     void aReportWithoutTheTouchHintIsStoredAsBeforeAndIsStillValid() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
 
-        service.report(ID, compactExample());
+        service.report(1L, ID, compactExample());
 
         assertThat(JSON.readTree(saved().getSummary()).get("client").has("touch")).isFalse();
     }
@@ -181,7 +184,7 @@ class PlaybackHealthServiceTest {
         ObjectNode body = example();
         client(body).set("touch", JSON.readTree(json));
 
-        assertThatThrownBy(() -> service.report(ID, text(body)))
+        assertThatThrownBy(() -> service.report(1L, ID, text(body)))
             .isExactlyInstanceOf(BadRequestException.class)
             .hasMessage("Invalid health report");
     }
@@ -189,11 +192,11 @@ class PlaybackHealthServiceTest {
     @Test
     void aTouchHintSentAsTheTextTrueIsCoercedAndStoredAsABoolean() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
         ObjectNode body = example();
         client(body).put("touch", "true");
 
-        service.report(ID, text(body));
+        service.report(1L, ID, text(body));
 
         assertThat(JSON.readTree(saved().getSummary()).get("client").get("touch").isBoolean()).isTrue();
         assertThat(JSON.readTree(saved().getSummary()).get("client").get("touch").asBoolean()).isTrue();
@@ -202,7 +205,7 @@ class PlaybackHealthServiceTest {
     @Test
     void theRungCountersOfTheReportAreKeptInTheStoredSummary() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
         ObjectNode body = example();
         body.put("rebanksStarted", 3);
         body.put("rebanksDone", 2);
@@ -214,7 +217,7 @@ class PlaybackHealthServiceTest {
         body.put("releaseAheadMinS", 110);
         body.put("depthReducedByHls", 2);
 
-        service.report(ID, text(body));
+        service.report(1L, ID, text(body));
 
         var summary = JSON.readTree(saved().getSummary());
         assertThat(summary.get("rebanksStarted").asLong()).isEqualTo(3);
@@ -231,7 +234,7 @@ class PlaybackHealthServiceTest {
     @Test
     void theLookaheadRecordIsKeptInTheStoredSummaryAndNothingElseOfAStretch() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
         ObjectNode body = example();
         body.put("lookaheadMinutes", 14);
         body.put("bankRungChanges", 2);
@@ -239,7 +242,7 @@ class PlaybackHealthServiceTest {
         body.putArray("lookaheadStretches").addObject().put("needS", 900).put("aheadS", 300).put("rung", "480p")
             .put("lat", 1.5);
 
-        service.report(ID, text(body));
+        service.report(1L, ID, text(body));
 
         var summary = JSON.readTree(saved().getSummary());
         assertThat(summary.get("lookaheadMinutes").asLong()).isEqualTo(14);
@@ -255,9 +258,9 @@ class PlaybackHealthServiceTest {
     @Test
     void aReportWithoutTheLookaheadRecordIsStoredAsBefore() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
 
-        service.report(ID, compactExample());
+        service.report(1L, ID, compactExample());
 
         var summary = JSON.readTree(saved().getSummary());
         assertThat(summary.has("lookaheadMinutes")).isFalse();
@@ -269,13 +272,13 @@ class PlaybackHealthServiceTest {
     @Test
     void theGearCountersAndTheEighthMinuteFigureAreKeptInTheStoredSummary() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
         ObjectNode body = example();
         body.put("safetyDrops", 3);
         body.put("forcedSafety", 1);
         ((ArrayNode) body.withArray("minutes").get(0)).add(0).add(0).add(1200);
 
-        service.report(ID, text(body));
+        service.report(1L, ID, text(body));
 
         var summary = JSON.readTree(saved().getSummary());
         assertThat(summary.get("safetyDrops").asLong()).isEqualTo(3);
@@ -286,9 +289,9 @@ class PlaybackHealthServiceTest {
     @Test
     void aReportWithoutTheGearCountersIsStoredAsBeforeAndIsStillValid() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
 
-        service.report(ID, compactExample());
+        service.report(1L, ID, compactExample());
 
         var summary = JSON.readTree(saved().getSummary());
         assertThat(summary.has("safetyDrops")).isFalse();
@@ -298,9 +301,9 @@ class PlaybackHealthServiceTest {
     @Test
     void aReportWithoutTheRungCountersIsStoredAsBeforeAndIsStillValid() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
 
-        service.report(ID, compactExample());
+        service.report(1L, ID, compactExample());
 
         var summary = JSON.readTree(saved().getSummary());
         assertThat(summary.has("rebanksStarted")).isFalse();
@@ -317,12 +320,12 @@ class PlaybackHealthServiceTest {
     @Test
     void theStoredSummaryIsTheServersOwnSerialisationNotTheClientsText() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
         ObjectNode body = example();
         body.put("somethingNew", "a field of a later release");
         String clientsText = "  " + text(body).replace(",", " , ") + "  ";
 
-        service.report(ID, clientsText);
+        service.report(1L, ID, clientsText);
 
         String summary = saved().getSummary();
         assertThat(summary).isEqualTo(compactExample());
@@ -331,7 +334,7 @@ class PlaybackHealthServiceTest {
 
     @Test
     void anUnknownEditionIsNotFound() {
-        assertThatThrownBy(() -> service.report(ID, compactExample()))
+        assertThatThrownBy(() -> service.report(1L, ID, compactExample()))
             .isExactlyInstanceOf(NotFoundException.class)
             .hasMessage("No such edition");
     }
@@ -339,18 +342,18 @@ class PlaybackHealthServiceTest {
     @Test
     void aReportBelowTheCapDeletesNothing() {
         knownEdition();
-        when(repository.count()).thenReturn(2_000L);
+        when(repository.countByUserId(1L)).thenReturn(2_000L);
 
-        assertThatCode(() -> service.report(ID, compactExample())).doesNotThrowAnyException();
+        assertThatCode(() -> service.report(1L, ID, compactExample())).doesNotThrowAnyException();
     }
 
     @Test
     void aReportThatTakesTheTableOneOverTheCapDeletesTheOldestRow() {
         knownEdition();
-        when(repository.count()).thenReturn(2_001L);
-        when(repository.oldestIds(PageRequest.of(0, 1))).thenReturn(List.of(5L));
+        when(repository.countByUserId(1L)).thenReturn(2_001L);
+        when(repository.oldestIds(1L, PageRequest.of(0, 1))).thenReturn(List.of(5L));
 
-        service.report(ID, compactExample());
+        service.report(1L, ID, compactExample());
 
         verify(repository).deleteAllByIdInBatch(List.of(5L));
     }
@@ -358,10 +361,10 @@ class PlaybackHealthServiceTest {
     @Test
     void aReportThatTakesTheTableSeveralOverTheCapDeletesExactlyTheExcess() {
         knownEdition();
-        when(repository.count()).thenReturn(2_003L);
-        when(repository.oldestIds(PageRequest.of(0, 3))).thenReturn(List.of(5L, 6L, 9L));
+        when(repository.countByUserId(1L)).thenReturn(2_003L);
+        when(repository.oldestIds(1L, PageRequest.of(0, 3))).thenReturn(List.of(5L, 6L, 9L));
 
-        service.report(ID, compactExample());
+        service.report(1L, ID, compactExample());
 
         verify(repository).deleteAllByIdInBatch(List.of(5L, 6L, 9L));
     }
@@ -373,19 +376,19 @@ class PlaybackHealthServiceTest {
         when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(stored(1, ID, "{}")));
         ObjectNode body = example();
         body.put("seq", 9);
-        when(repository.replaceIfNewer(ID, 9, text(body), NOW, HealthFigures.of(HealthSamples.report(body))))
+        when(repository.replaceIfNewer(ID, 1L, 9, text(body), NOW, HealthFigures.of(HealthSamples.report(body))))
             .thenReturn(1);
 
-        assertThatCode(() -> service.report(ID, text(body))).doesNotThrowAnyException();
+        assertThatCode(() -> service.report(1L, ID, text(body))).doesNotThrowAnyException();
     }
 
     @Test
     void aReportThatIsNotNewerChangesNothingAndIsNotAnError() {
         when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(stored(1, ID, "{}")));
-        when(repository.replaceIfNewer(ID, 4, compactExample(), NOW,
+        when(repository.replaceIfNewer(ID, 1L, 4, compactExample(), NOW,
             HealthFigures.of(HealthSamples.report(example())))).thenReturn(0);
 
-        assertThatCode(() -> service.report(ID, compactExample())).doesNotThrowAnyException();
+        assertThatCode(() -> service.report(1L, ID, compactExample())).doesNotThrowAnyException();
     }
 
     @Test
@@ -394,7 +397,7 @@ class PlaybackHealthServiceTest {
         ObjectNode body = example();
         body.put("editionId", EDITION_ID + 1);
 
-        assertThatThrownBy(() -> service.report(ID, text(body)))
+        assertThatThrownBy(() -> service.report(1L, ID, text(body)))
             .isExactlyInstanceOf(BadRequestException.class)
             .hasMessage("Invalid health report");
     }
@@ -412,10 +415,11 @@ class PlaybackHealthServiceTest {
         body.put("timeouts", 0);
         body.remove("startupMs");
 
-        service.report(ID, text(body));
+        service.report(1L, ID, text(body));
 
         HealthFigures expected = new HealthFigures(200_000, 0, 9_400, null, false, "train", "person");
-        verify(repository).replaceIfNewer(ID, 9, JSON.writeValueAsString(HealthSamples.report(body)), NOW, expected);
+        verify(repository).replaceIfNewer(ID, 1L, 9, JSON.writeValueAsString(HealthSamples.report(body)), NOW,
+            expected);
     }
 
     // report: the id
@@ -432,14 +436,14 @@ class PlaybackHealthServiceTest {
         "",
         "1"})
     void anIdThatIsNotALowerCaseUuidIsRefused(String id) {
-        assertThatThrownBy(() -> service.report(id, compactExample()))
+        assertThatThrownBy(() -> service.report(1L, id, compactExample()))
             .isExactlyInstanceOf(BadRequestException.class)
             .hasMessage("Invalid health report");
     }
 
     @Test
     void noIdAtAllIsRefused() {
-        assertThatThrownBy(() -> service.report(null, compactExample()))
+        assertThatThrownBy(() -> service.report(1L, null, compactExample()))
             .isExactlyInstanceOf(BadRequestException.class)
             .hasMessage("Invalid health report");
     }
@@ -449,11 +453,11 @@ class PlaybackHealthServiceTest {
     @Test
     void aBodyOfExactlyTwentyThousandCharactersIsAccepted() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
         String body = compactExample() + " ".repeat(20_000 - compactExample().length());
         assertThat(body).hasSize(20_000);
 
-        service.report(ID, body);
+        service.report(1L, ID, body);
 
         assertThat(saved().getSummary()).isEqualTo(compactExample());
     }
@@ -463,14 +467,14 @@ class PlaybackHealthServiceTest {
         String body = compactExample() + " ".repeat(20_001 - compactExample().length());
         assertThat(body).hasSize(20_001);
 
-        assertThatThrownBy(() -> service.report(ID, body))
+        assertThatThrownBy(() -> service.report(1L, ID, body))
             .isExactlyInstanceOf(BadRequestException.class)
             .hasMessage("Invalid health report");
     }
 
     @Test
     void noBodyIsRefused() {
-        assertThatThrownBy(() -> service.report(ID, null))
+        assertThatThrownBy(() -> service.report(1L, ID, null))
             .isExactlyInstanceOf(BadRequestException.class)
             .hasMessage("Invalid health report");
     }
@@ -479,7 +483,7 @@ class PlaybackHealthServiceTest {
     @ValueSource(strings = {"", "not json", "{", "null", "[]", "5", "\"text\"", "{}", "{\"seq\":\"abc\"}",
         "{\"seq\":4,\"minutes\":5}", "{\"seq\":4,\"client\":[]}"})
     void aBodyThatIsNotAReportIsRefused(String body) {
-        assertThatThrownBy(() -> service.report(ID, body))
+        assertThatThrownBy(() -> service.report(1L, ID, body))
             .isExactlyInstanceOf(BadRequestException.class)
             .hasMessage("Invalid health report");
     }
@@ -489,7 +493,7 @@ class PlaybackHealthServiceTest {
         ObjectNode body = example();
         body.put("environment", "plane");
 
-        assertThatThrownBy(() -> service.report(ID, text(body)))
+        assertThatThrownBy(() -> service.report(1L, ID, text(body)))
             .isExactlyInstanceOf(BadRequestException.class)
             .hasMessage("Invalid health report");
     }
@@ -512,10 +516,10 @@ class PlaybackHealthServiceTest {
     @Test
     void aReportWhoseSerialisationIsExactlySixteenThousandCharactersIsStored() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
         ObjectNode body = reportOfSerialisedLength(16_000);
 
-        service.report(ID, text(body));
+        service.report(1L, ID, text(body));
 
         assertThat(saved().getSummary()).hasSize(16_000).isEqualTo(text(body));
     }
@@ -524,7 +528,7 @@ class PlaybackHealthServiceTest {
     void aReportWhoseSerialisationIsSixteenThousandAndOneCharactersIsRefused() {
         ObjectNode body = reportOfSerialisedLength(16_001);
 
-        assertThatThrownBy(() -> service.report(ID, text(body)))
+        assertThatThrownBy(() -> service.report(1L, ID, text(body)))
             .isExactlyInstanceOf(BadRequestException.class)
             .hasMessage("Invalid health report");
     }
@@ -534,7 +538,7 @@ class PlaybackHealthServiceTest {
     @Test
     void recentReturnsTheRowsWithTheirFilmAndTimesAndTheReportWithoutMinutes() {
         PlaybackHealth row = stored(1, ID, compactExample());
-        when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(row));
+        when(repository.findTop20ByUserIdOrderByUpdatedAtDescIdDesc(1L)).thenReturn(List.of(row));
 
         PlaybackList list = service.recent();
 
@@ -554,7 +558,7 @@ class PlaybackHealthServiceTest {
 
     @Test
     void recentLeavesOutARowWhoseSummaryCannotBeReadAndKeepsTheOrderOfTheRest() {
-        when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(
+        when(repository.findTop20ByUserIdOrderByUpdatedAtDescIdDesc(1L)).thenReturn(List.of(
             stored(3, "00000000-0000-4000-8000-000000000003", compactExample()),
             stored(2, "00000000-0000-4000-8000-000000000002", "not json"),
             stored(4, "00000000-0000-4000-8000-000000000004", "[1,2]"),
@@ -656,7 +660,7 @@ class PlaybackHealthServiceTest {
         PlaybackHealth other = part(3, third, start.plusSeconds(100_000), start.plusSeconds(100_600), 90_000, 0,
             example());
         chartRows(List.of(a, b, other));
-        when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(other, b, a));
+        when(repository.findTop20ByUserIdOrderByUpdatedAtDescIdDesc(1L)).thenReturn(List.of(other, b, a));
 
         List<PlaybackRow> rows = service.recent().playbacks();
 
@@ -688,7 +692,7 @@ class PlaybackHealthServiceTest {
         PlaybackHealth a = part(1, ID, start, start.plusSeconds(600), 100_000, 0, first);
         PlaybackHealth b = part(2, OTHER_ID, start.plusSeconds(602), start.plusSeconds(1_200), 90_000, 0, second);
         chartRows(List.of(a, b));
-        when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(b, a));
+        when(repository.findTop20ByUserIdOrderByUpdatedAtDescIdDesc(1L)).thenReturn(List.of(b, a));
 
         assertThat(service.recent().playbacks()).extracting(PlaybackRow::viewingId).containsExactly(ID, ID);
     }
@@ -699,16 +703,16 @@ class PlaybackHealthServiceTest {
 
     @Test
     void deleteRemovesTheRecordWhenTheConditionalDeleteTookIt() {
-        when(repository.deleteQuietByPlaybackId(ID, PLAYING_CUTOFF)).thenReturn(1);
+        when(repository.deleteQuietByPlaybackId(ID, 1L, PLAYING_CUTOFF)).thenReturn(1);
 
         service.delete(ID);
 
-        verify(repository).deleteQuietByPlaybackId(ID, PLAYING_CUTOFF);
+        verify(repository).deleteQuietByPlaybackId(ID, 1L, PLAYING_CUTOFF);
     }
 
     @Test
     void deleteIsStillPlayingWhenNothingWasDeletedButTheRecordIsThere() {
-        when(repository.deleteQuietByPlaybackId(ID, PLAYING_CUTOFF)).thenReturn(0);
+        when(repository.deleteQuietByPlaybackId(ID, 1L, PLAYING_CUTOFF)).thenReturn(0);
         when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(stored(1, ID, compactExample())));
 
         assertThatThrownBy(() -> service.delete(ID))
@@ -718,7 +722,7 @@ class PlaybackHealthServiceTest {
 
     @Test
     void deleteIsNotFoundWhenNothingWasDeletedAndThereIsNoRecord() {
-        when(repository.deleteQuietByPlaybackId(OTHER_ID, PLAYING_CUTOFF)).thenReturn(0);
+        when(repository.deleteQuietByPlaybackId(OTHER_ID, 1L, PLAYING_CUTOFF)).thenReturn(0);
         when(repository.findByPlaybackId(OTHER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.delete(OTHER_ID))
@@ -727,8 +731,21 @@ class PlaybackHealthServiceTest {
     }
 
     @Test
+    void deleteOfAnotherUsersRecordIsNotFoundNotStillPlaying() {
+        PlaybackHealth viewers = stored(1, ID, compactExample());
+        viewers.setUserId(2L);
+        when(repository.deleteQuietByPlaybackId(ID, 1L, PLAYING_CUTOFF)).thenReturn(0);
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(viewers));
+
+        assertThatThrownBy(() -> service.delete(ID))
+            .isExactlyInstanceOf(NotFoundException.class)
+            .hasMessage("No such playback");
+    }
+
+    @Test
     void aRowCreatedAfterTheJoinWasReadNamesItselfAsItsViewing() {
-        when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(stored(1, ID, compactExample())));
+        when(repository.findTop20ByUserIdOrderByUpdatedAtDescIdDesc(1L)).thenReturn(List.of(stored(1, ID,
+            compactExample())));
         chartRows(List.of());
 
         assertThat(service.recent().playbacks()).extracting(PlaybackRow::viewingId).containsExactly(ID);
@@ -1060,9 +1077,9 @@ class PlaybackHealthServiceTest {
     @Test
     void theFirstReportOfAHeadlessClientIsStoredAsARobot() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
 
-        service.report(ID, text(headless()));
+        service.report(1L, ID, text(headless()));
 
         assertThat(saved().getSource()).isEqualTo("robot");
     }
@@ -1070,9 +1087,9 @@ class PlaybackHealthServiceTest {
     @Test
     void theFirstReportOfAnOrdinaryBrowserIsStoredAsAPerson() {
         knownEdition();
-        when(repository.count()).thenReturn(1L);
+        when(repository.countByUserId(1L)).thenReturn(1L);
 
-        service.report(ID, compactExample());
+        service.report(1L, ID, compactExample());
 
         assertThat(saved().getSource()).isEqualTo("person");
     }
@@ -1083,9 +1100,9 @@ class PlaybackHealthServiceTest {
         ObjectNode body = headless();
         body.put("seq", 9);
 
-        service.report(ID, text(body));
+        service.report(1L, ID, text(body));
 
-        verify(repository).replaceIfNewer(ID, 9, JSON.writeValueAsString(HealthSamples.report(body)), NOW,
+        verify(repository).replaceIfNewer(ID, 1L, 9, JSON.writeValueAsString(HealthSamples.report(body)), NOW,
             HealthFigures.of(HealthSamples.report(body)));
         assertThat(HealthFigures.of(HealthSamples.report(body)).source()).isEqualTo("robot");
     }
@@ -1094,7 +1111,7 @@ class PlaybackHealthServiceTest {
     void recentOneAndQueryCarryTheStoredSourceOfARow() {
         PlaybackHealth row = stored(1, ID, compactExample());
         row.setSource("robot");
-        when(repository.findTop20ByOrderByUpdatedAtDescIdDesc()).thenReturn(List.of(row));
+        when(repository.findTop20ByUserIdOrderByUpdatedAtDescIdDesc(1L)).thenReturn(List.of(row));
         when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(row));
         answers(PageRequest.of(0, 20, NEWEST_FIRST), List.of(row), 1);
         chartRows(List.of(row));
@@ -1139,5 +1156,67 @@ class PlaybackHealthServiceTest {
         chartRows(List.of(robot, person));
 
         assertThat(service.playbackCounts().films()).isEqualTo(1);
+    }
+
+    // whose record
+
+    @Test
+    void aViewersFirstReportIsStampedWithTheViewerAndTrimsOnlyTheViewersRecords() {
+        knownEdition();
+        when(repository.countByUserId(2L)).thenReturn(2_001L);
+        when(repository.oldestIds(2L, PageRequest.of(0, 1))).thenReturn(List.of(5L));
+
+        service.report(2L, ID, compactExample());
+
+        assertThat(saved().getUserId()).isEqualTo(2L);
+        verify(repository).deleteAllByIdInBatch(List.of(5L));
+    }
+
+    @Test
+    void aReportForAnotherUsersRecordIsNotFoundAndChangesNothing() {
+        PlaybackHealth owners = stored(1, ID, compactExample());
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(owners));
+
+        assertThatThrownBy(() -> service.report(2L, ID, compactExample()))
+            .isInstanceOf(NotFoundException.class).hasMessage("No such playback");
+
+        verify(repository).findByPlaybackId(ID);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void theOwnerCannotReplaceAViewersRecordEither() {
+        PlaybackHealth viewers = stored(1, ID, compactExample());
+        viewers.setUserId(2L);
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(viewers));
+
+        assertThatThrownBy(() -> service.report(1L, ID, compactExample()))
+            .isInstanceOf(NotFoundException.class).hasMessage("No such playback");
+
+        verify(repository).findByPlaybackId(ID);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void oneViewersRecordIsNotFoundForAdmin() {
+        PlaybackHealth viewers = stored(1, ID, compactExample());
+        viewers.setUserId(2L);
+        when(repository.findByPlaybackId(ID)).thenReturn(Optional.of(viewers));
+
+        assertThatThrownBy(() -> service.one(ID)).isInstanceOf(NotFoundException.class)
+            .hasMessage("No such playback");
+    }
+
+    @Test
+    void playingNowListsBothPeopleOnTheSameEditionAndOneRowForEachOfThem() {
+        PlaybackHealth owners = stored(3, ID, compactExample());
+        PlaybackHealth viewers = stored(2, OTHER_ID, compactExample());
+        viewers.setUserId(2L);
+        PlaybackHealth reload = stored(1, "7a1b2c3d-0000-4000-8000-0123456789ab", compactExample());
+        reload.setUserId(2L);
+        when(repository.updatedSince(NOW.minus(Duration.ofMinutes(2)), PageRequest.ofSize(200)))
+            .thenReturn(List.of(owners, viewers, reload));
+
+        assertThat(service.playingNow()).extracting(PlayingNow::playbackId).containsExactly(ID, OTHER_ID);
     }
 }

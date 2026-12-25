@@ -395,8 +395,8 @@ class JourneyImportServiceTest {
         Instant firstTo = Instant.ofEpochMilli(RUN + 120_000).plus(MARGIN);
         Instant secondFrom = Instant.ofEpochMilli(RUN + 150_000).minus(MARGIN);
         Instant secondTo = Instant.ofEpochMilli(RUN + 180_000).plus(MARGIN);
-        when(playbacks.idsOverlapping(firstFrom, firstTo, TWO_HUNDRED)).thenReturn(List.of(5L, 6L));
-        when(playbacks.idsOverlapping(secondFrom, secondTo, TWO_HUNDRED)).thenReturn(List.of(6L));
+        when(playbacks.idsOverlapping(1L, firstFrom, firstTo, TWO_HUNDRED)).thenReturn(List.of(5L, 6L));
+        when(playbacks.idsOverlapping(1L, secondFrom, secondTo, TWO_HUNDRED)).thenReturn(List.of(6L));
 
         Result result = store(example());
 
@@ -410,9 +410,9 @@ class JourneyImportServiceTest {
     void theAnswerHasEachJourneysIdSegmentUnitSampleCountFirstAndLastTimeAndLinkCount() {
         journeysGetIds();
         deviceExists(7L);
-        when(playbacks.idsOverlapping(Instant.ofEpochMilli(RUN + 30_000).minus(MARGIN),
+        when(playbacks.idsOverlapping(1L, Instant.ofEpochMilli(RUN + 30_000).minus(MARGIN),
             Instant.ofEpochMilli(RUN + 120_000).plus(MARGIN), TWO_HUNDRED)).thenReturn(List.of());
-        when(playbacks.idsOverlapping(Instant.ofEpochMilli(RUN + 150_000).minus(MARGIN),
+        when(playbacks.idsOverlapping(1L, Instant.ofEpochMilli(RUN + 150_000).minus(MARGIN),
             Instant.ofEpochMilli(RUN + 180_000).plus(MARGIN), TWO_HUNDRED)).thenReturn(List.of(8L));
 
         Result result = store(example());

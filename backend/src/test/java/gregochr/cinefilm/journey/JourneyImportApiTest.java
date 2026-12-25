@@ -95,6 +95,23 @@ class JourneyImportApiTest extends ApiTestBase {
             .containsExactlyInAnyOrder(overlapping.getId(), noEnvironment.getId());
     }
 
+    @Test
+    void aViewersRecordIsNeverLinkedToAJourney() throws Exception {
+        PlaybackHealth owners = playback("00000000-0000-4000-8000-000000000001", RUN + 60_000, RUN + 100_000,
+            "train");
+        PlaybackHealth viewers = JourneyTestData.playback("00000000-0000-4000-8000-000000000002");
+        viewers.setUserId(createViewer());
+        viewers.setStartedAt(Instant.ofEpochMilli(RUN + 60_000));
+        viewers.setUpdatedAt(Instant.ofEpochMilli(RUN + 100_000));
+        viewers.setEnvironment("train");
+        playbacks.saveAndFlush(viewers);
+
+        post(example());
+
+        readBack();
+        assertThat(links.findAll()).extracting(JourneyPlayback::getPlaybackHealthId).containsOnly(owners.getId());
+    }
+
     @ParameterizedTest
     @CsvSource({"-1,false", "0,true", "1,true"})
     void aRecordIsLinkedWhenItEndsAtOrAfterTheWindowStartToTheMillisecond(long endsAtMs, boolean linked) {
@@ -102,7 +119,7 @@ class JourneyImportApiTest extends ApiTestBase {
         PlaybackHealth record = playback("00000000-0000-4000-8000-000000000005", from - 3_600_000,
             from + endsAtMs, "train");
 
-        assertThat(playbacks.idsOverlapping(Instant.ofEpochMilli(from), Instant.ofEpochMilli(from + 3_600_000),
+        assertThat(playbacks.idsOverlapping(1L, Instant.ofEpochMilli(from), Instant.ofEpochMilli(from + 3_600_000),
             PageRequest.of(0, 200)).contains(record.getId())).isEqualTo(linked);
     }
 
@@ -113,7 +130,7 @@ class JourneyImportApiTest extends ApiTestBase {
         PlaybackHealth record = playback("00000000-0000-4000-8000-000000000006", to + startsAtMs,
             to + 3_600_000, "train");
 
-        assertThat(playbacks.idsOverlapping(Instant.ofEpochMilli(RUN), Instant.ofEpochMilli(to),
+        assertThat(playbacks.idsOverlapping(1L, Instant.ofEpochMilli(RUN), Instant.ofEpochMilli(to),
             PageRequest.of(0, 200)).contains(record.getId())).isEqualTo(linked);
     }
 

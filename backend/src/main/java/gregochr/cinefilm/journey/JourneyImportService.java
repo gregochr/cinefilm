@@ -1,5 +1,6 @@
 package gregochr.cinefilm.journey;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.health.PlaybackHealthRepository;
@@ -21,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Stores one train-feed logger file as journeys (plan: {@code journey-data-plan.md}, decisions 3 to 5): checks every
  * value, makes a journey for each stretch on one train unit, stores the samples and modems, and links the journeys to
- * the playback records watched on the way. One file is one transaction: whatever fails, nothing is stored.
+ * the owner's playback records watched on the way. One file is one transaction: whatever fails, nothing is stored.
  */
 @Service
 public class JourneyImportService {
@@ -271,8 +272,8 @@ public class JourneyImportService {
             List<Sample> inOrder = segments.get(i).samples;
             Instant from = Instant.ofEpochMilli(inOrder.getFirst().at());
             Instant to = Instant.ofEpochMilli(inOrder.getLast().at());
-            List<Long> ids = playbacks.idsOverlapping(from.minus(LINK_MARGIN), to.plus(LINK_MARGIN),
-                PageRequest.of(0, MAX_LINKS));
+            List<Long> ids = playbacks.idsOverlapping(AppUser.OWNER_ID, from.minus(LINK_MARGIN),
+                to.plus(LINK_MARGIN), PageRequest.of(0, MAX_LINKS));
             for (Long id : ids) {
                 JourneyPlayback link = new JourneyPlayback();
                 link.setJourneyId(journey.getId());
