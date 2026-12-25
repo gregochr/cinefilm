@@ -11,6 +11,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -60,13 +61,16 @@ public class SessionController {
     private final SignInService signIns;
     private final SignInRegistry registry;
     private final JsonMapper mapper;
+    private final ApplicationEventPublisher events;
     private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
-    /** Creates the controller over the sign-in rule, the live sessions and the JSON mapper. */
-    public SessionController(SignInService signIns, SignInRegistry registry, JsonMapper mapper) {
+    /** Creates the controller over the sign-in rule, the live sessions, the JSON mapper and the events. */
+    public SessionController(SignInService signIns, SignInRegistry registry, JsonMapper mapper,
+                             ApplicationEventPublisher events) {
         this.signIns = signIns;
         this.registry = registry;
         this.mapper = mapper;
+        this.events = events;
     }
 
     @GetMapping("/api/session")
@@ -112,7 +116,8 @@ public class SessionController {
     ResponseEntity<Status> signOut(HttpServletRequest request) {
         // A public request must not be able to end the owner's session (a replayed cookie, a forged request); a
         // viewer may sign out from anywhere. IngressFilter has already dropped an owner's sign-in from such a request.
-        if (!IngressFilter.isTrusted(request) && current().isEmpty()) {
+        Optional<SignedInUser> user = current();
+        if (!IngressFilter.isTrusted(request) && user.isEmpty()) {
             return refused();
         }
         HttpSession session = request.getSession(false);
@@ -120,6 +125,7 @@ public class SessionController {
             SignInRegistry.end(session);
         }
         SecurityContextHolder.clearContext();
+        user.ifPresent(signedIn -> SignInEnded.publish(events, signedIn));
         return ResponseEntity.ok(Status.signedOut());
     }
 

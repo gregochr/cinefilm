@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -71,8 +72,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, IngressPolicy ingress, ViewerCheck viewers)
-        throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, IngressPolicy ingress, ViewerCheck viewers,
+                                            ApplicationEventPublisher events) throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable)
             .formLogin(AbstractHttpConfigurer::disable)
@@ -82,7 +83,7 @@ public class SecurityConfig {
             .headers(Customizer.withDefaults())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
             .addFilterAfter(new IngressFilter(ingress), SecurityContextHolderFilter.class)
-            .addFilterAfter(new SessionCheckFilter(viewers), IngressFilter.class)
+            .addFilterAfter(new SessionCheckFilter(viewers, events), IngressFilter.class)
             .addFilterBefore(new CsrfHeaderFilter(), UsernamePasswordAuthenticationFilter.class)
             .authorizeHttpRequests(auth -> auth
                 // The full commit: only through the owner's proxy. /actuator/health stays open (no details).

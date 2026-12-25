@@ -18,6 +18,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -46,6 +47,9 @@ class SessionControllerTest {
 
     @Mock
     private SignInRegistry registry;
+
+    @Mock
+    private ApplicationEventPublisher events;
 
     @Spy
     private JsonMapper mapper = JsonMapper.builder().build();
@@ -266,6 +270,7 @@ class SessionControllerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getBody()).isEqualTo(new Status(false, null, null));
         assertThat(session.isInvalid()).isFalse();
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -279,6 +284,17 @@ class SessionControllerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(session.isInvalid()).isTrue();
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(events).publishEvent((Object) new SignInEnded(2, 1));
+    }
+
+    @Test
+    void theOwnersSignOutAnnouncesNothing() throws Exception {
+        MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
+        SecurityContextHolder.getContext().setAuthentication(OWNER.toAuthentication());
+
+        controller.signOut(request);
+
+        verifyNoInteractions(events);
     }
 
     @Test
