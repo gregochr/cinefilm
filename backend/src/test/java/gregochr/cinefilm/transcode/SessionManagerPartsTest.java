@@ -159,8 +159,8 @@ class SessionManagerPartsTest {
         transcoder.lastListener().onExit(0, "");
         assertThat(transcoder.plans).hasSize(2);
 
-        assertThat(manager.segment(session, "original", 59)).isEqualTo(seg("original", 59));
-        assertThat(manager.segment(session, "720p", 58)).isEqualTo(seg("720p", 58));
+        assertThat(manager.segment(session, 1L, "original", 59)).isEqualTo(seg("original", 59));
+        assertThat(manager.segment(session, 1L, "720p", 58)).isEqualTo(seg("720p", 58));
 
         assertThat(transcoder.plans).hasSize(2);
         assertThat(transcoder.encoders.get(1).stops).isZero();
@@ -173,11 +173,12 @@ class SessionManagerPartsTest {
         write("original", 55, 59);
         write("original", B_FIRST, B_FIRST); // from an earlier run: says nothing about part 0's last segment
 
-        assertThatThrownBy(() -> manager.segment(session, "original", 59)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(session, 1L, "original", 59))
+            .isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(waiter.timeouts).hasSize(1);
         assertThat(transcoder.plans).hasSize(1);
-        assertThat(manager.segment(session, "original", 58)).isEqualTo(seg("original", 58));
+        assertThat(manager.segment(session, 1L, "original", 58)).isEqualTo(seg("original", 58));
     }
 
     @Test
@@ -195,7 +196,8 @@ class SessionManagerPartsTest {
         String session = create(0);
         writeAll(0, 55);
 
-        assertThatThrownBy(() -> manager.segment(session, "original", 62)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(session, 1L, "original", 62))
+            .isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(transcoder.plans).hasSize(1);
         assertThat(transcoder.encoders.get(0).stops).isZero();
@@ -211,7 +213,7 @@ class SessionManagerPartsTest {
             writeAll(B_FIRST, 63);
         };
 
-        assertThat(manager.segment(session, "original", 62)).isEqualTo(seg("original", 62));
+        assertThat(manager.segment(session, 1L, "original", 62)).isEqualTo(seg("original", 62));
 
         assertThat(transcoder.plans).hasSize(2);
         assertThat(plan(1).startNumber()).isEqualTo(B_FIRST);
@@ -222,7 +224,8 @@ class SessionManagerPartsTest {
         String session = create(0);
         writeAll(0, 20);
 
-        assertThatThrownBy(() -> manager.segment(session, "original", 90)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(session, 1L, "original", 90))
+            .isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(transcoder.encoders.get(0).stops).isEqualTo(1);
         assertThat(transcoder.plans).hasSize(2);
@@ -239,7 +242,7 @@ class SessionManagerPartsTest {
         String session = createThreeParts(0);
         writeAll(0, 10);
 
-        assertThatThrownBy(() -> manager.segment(session, "original", 150))
+        assertThatThrownBy(() -> manager.segment(session, 1L, "original", 150))
             .isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(transcoder.encoders.get(0).stops).isEqualTo(1);
@@ -260,7 +263,7 @@ class SessionManagerPartsTest {
         assertThat(plan(1).padAudio()).isTrue();
         assertThat(plan(1).partStartMs()).isEqualTo(240_000);
         writeAll(B_FIRST, B_LAST);
-        manager.segment(session, "original", 100); // the player has caught up with the next join
+        manager.segment(session, 1L, "original", 100); // the player has caught up with the next join
 
         transcoder.lastListener().onExit(0, "");
 
@@ -277,7 +280,8 @@ class SessionManagerPartsTest {
         writeAll(100, 105);
         writeAll(B_FIRST, 110);
 
-        assertThatThrownBy(() -> manager.segment(session, "original", 10)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(session, 1L, "original", 10))
+            .isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(transcoder.plans).hasSize(2);
         TranscodePlan restarted = plan(1);
@@ -294,7 +298,7 @@ class SessionManagerPartsTest {
         transcoder.lastListener().onExit(0, "");
         writeAll(B_FIRST, 90);
 
-        assertThatThrownBy(() -> manager.segment(session, "original", 105))
+        assertThatThrownBy(() -> manager.segment(session, 1L, "original", 105))
             .isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(plan(2).startNumber()).isEqualTo(105);
@@ -315,7 +319,8 @@ class SessionManagerPartsTest {
         assertThat(files.existing).doesNotContain(seg("original", 59), seg("720p", 59));
         assertThat(files.existing).contains(seg("original", 58), seg("original", B_FIRST), seg("720p", 70));
         // The killed run never finished part 0, so its last segment is gone and is made again on request.
-        assertThatThrownBy(() -> manager.segment(session, "original", 59)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(session, 1L, "original", 59))
+            .isInstanceOf(SegmentNotReadyException.class);
         assertThat(plan(1).startSegment()).isEqualTo(59);
         assertThat(plan(1).source()).isEqualTo(PART_A);
     }
@@ -349,7 +354,8 @@ class SessionManagerPartsTest {
 
         assertThat(transcoder.plans).hasSize(1); // part 1 starts 240 s ahead of the player, more than 180 s
 
-        assertThat(manager.segment(session, "original", 20)).isEqualTo(seg("original", 20)); // 160 s behind the join
+        assertThat(manager.segment(session, 1L, "original", 20)).isEqualTo(seg("original",
+            20)); // 160 s behind the join
         manager.sweep();
 
         assertThat(transcoder.plans).hasSize(2);
@@ -362,11 +368,11 @@ class SessionManagerPartsTest {
         writeAll(0, 59);
         transcoder.lastListener().onExit(0, "");
 
-        manager.segment(session, "original", 14); // the join is 184 s away: too far
+        manager.segment(session, 1L, "original", 14); // the join is 184 s away: too far
         manager.sweep();
         assertThat(transcoder.plans).hasSize(1);
 
-        manager.segment(session, "original", 15); // exactly 180 s away
+        manager.segment(session, 1L, "original", 15); // exactly 180 s away
         manager.sweep();
         assertThat(transcoder.plans).hasSize(2);
     }
@@ -391,7 +397,7 @@ class SessionManagerPartsTest {
         clock.advance(IDLE);
         manager.sweep(); // idle: the run is stopped
         assertThat(transcoder.encoders.get(0).stops).isEqualTo(1);
-        manager.segment(session, "original", 31); // the player is back, and 31 is still on disk
+        manager.segment(session, 1L, "original", 31); // the player is back, and 31 is still on disk
 
         manager.sweep();
 
@@ -429,13 +435,13 @@ class SessionManagerPartsTest {
         String session = create(100);
         write("original", 100, 119);
 
-        assertThat(manager.segment(session, "original", 118)).isEqualTo(seg("original", 118));
-        assertThatThrownBy(() -> manager.segment(session, "original", 119))
+        assertThat(manager.segment(session, 1L, "original", 118)).isEqualTo(seg("original", 118));
+        assertThatThrownBy(() -> manager.segment(session, 1L, "original", 119))
             .isInstanceOf(SegmentNotReadyException.class);
 
         transcoder.lastListener().onExit(0, "");
 
-        assertThat(manager.segment(session, "original", 119)).isEqualTo(seg("original", 119));
+        assertThat(manager.segment(session, 1L, "original", 119)).isEqualTo(seg("original", 119));
         assertThat(transcoder.plans).hasSize(1);
     }
 
@@ -446,7 +452,7 @@ class SessionManagerPartsTest {
         transcoder.lastListener().onExit(0, "");
         write("original", 100, 100);
 
-        assertThatThrownBy(() -> manager.segment(session, "original", 100))
+        assertThatThrownBy(() -> manager.segment(session, 1L, "original", 100))
             .isInstanceOf(SegmentNotReadyException.class);
     }
 
@@ -471,7 +477,7 @@ class SessionManagerPartsTest {
         assertThat(stamps.reads).containsExactly(PART_A, PART_B);
         expire();
 
-        manager.view(session);
+        manager.view(session, 1L);
 
         assertThat(stamps.reads).containsExactly(PART_A, PART_B, PART_A, PART_B);
     }
@@ -481,7 +487,7 @@ class SessionManagerPartsTest {
         String session = create(30); // 120 s before the join: within the 180 s look-ahead
         expire();
 
-        manager.view(session);
+        manager.view(session, 1L);
         manager.sweep();
 
         assertThat(transcoder.plans).hasSize(1);
@@ -494,7 +500,7 @@ class SessionManagerPartsTest {
         expire();
         waiter.whileWaiting = () -> writeAll(75, 76);
 
-        assertThat(manager.segment(session, "original", 75)).isEqualTo(seg("original", 75));
+        assertThat(manager.segment(session, 1L, "original", 75)).isEqualTo(seg("original", 75));
 
         assertThat(transcoder.plans).hasSize(2);
         TranscodePlan restarted = plan(1);
@@ -512,7 +518,7 @@ class SessionManagerPartsTest {
         expire();
         stamps.overrides.put(PART_B, new FileStamps.Stamp(1001, 5000));
 
-        assertThatThrownBy(() -> manager.view(session)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.view(session, 1L)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
 
         assertThat(transcoder.plans).hasSize(1);
@@ -525,11 +531,11 @@ class SessionManagerPartsTest {
         expire();
         stamps.unreadable.add(PART_A);
 
-        assertThatThrownBy(() -> manager.view(session)).isInstanceOf(SegmentNotReadyException.class)
+        assertThatThrownBy(() -> manager.view(session, 1L)).isInstanceOf(SegmentNotReadyException.class)
             .hasMessage("The film's file cannot be read right now");
 
         stamps.unreadable.clear();
-        assertThat(manager.view(session).id()).isEqualTo(session);
+        assertThat(manager.view(session, 1L).id()).isEqualTo(session);
     }
 
     @Test
@@ -539,12 +545,12 @@ class SessionManagerPartsTest {
         stamps.unreadable.add(PART_A);
         stamps.overrides.put(PART_B, new FileStamps.Stamp(1000, 5001));
 
-        assertThatThrownBy(() -> manager.view(session)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.view(session, 1L)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
 
         stamps.unreadable.clear();
         stamps.overrides.clear();
-        assertThatThrownBy(() -> manager.view(session)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.view(session, 1L)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
     }
 
@@ -555,7 +561,7 @@ class SessionManagerPartsTest {
         stamps.missing.add(PART_A);
         stamps.unreadable.add(PART_B);
 
-        assertThatThrownBy(() -> manager.view(session)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.view(session, 1L)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
     }
 }

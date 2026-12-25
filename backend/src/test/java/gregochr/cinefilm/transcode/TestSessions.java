@@ -29,7 +29,7 @@ public final class TestSessions {
                                    int height, List<Rung> rungs, Rung startRung, String pinned, int startSegment,
                                    boolean hardwareDecode) {
         return new SessionSpec(editionId, filmTitle, parts, cuts, width, height, rungs, startRung, pinned,
-            startSegment, hardwareDecode, null);
+            startSegment, hardwareDecode, null, 1L);
     }
 
     /** A film in one piece whose viewing is not named. */
@@ -37,6 +37,6 @@ public final class TestSessions {
                                    Double fps, int width, int height, List<Rung> rungs, Rung startRung,
                                    String pinned, int startSegment, boolean hardwareDecode) {
         return new SessionSpec(editionId, filmTitle, List.of(new PartSource(source, audioIndex, fps)), cuts, width,
-            height, rungs, startRung, pinned, startSegment, hardwareDecode, null);
+            height, rungs, startRung, pinned, startSegment, hardwareDecode, null, 1L);
     }
 }

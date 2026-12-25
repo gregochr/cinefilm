@@ -1,5 +1,6 @@
 package gregochr.cinefilm.transcode;
 
+import gregochr.cinefilm.auth.SignedInUser;
 import gregochr.cinefilm.transcode.SessionDtos.CreateRequest;
 import gregochr.cinefilm.transcode.SessionDtos.SessionCreated;
 import java.util.Map;
@@ -10,6 +11,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,7 +21,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Adaptive-streaming sessions: create, the playlists and segments, and end. Every route needs the session cookie. */
+/**
+ * Adaptive-streaming sessions: create, the playlists and segments, and end. Every route needs the session cookie, and
+ * a session is its maker's: anyone else is answered as for a session that does not exist.
+ */
 @RestController
 public class HlsSessionController {
 
@@ -35,31 +40,33 @@ public class HlsSessionController {
 
     @PostMapping("/api/editions/{id}/sessions")
     @ResponseStatus(HttpStatus.CREATED)
-    SessionCreated create(@PathVariable Long id, @RequestBody CreateRequest request) {
-        return service.create(id, request);
+    SessionCreated create(@AuthenticationPrincipal SignedInUser user, @PathVariable Long id,
+                          @RequestBody CreateRequest request) {
+        return service.create(user.userId(), id, request);
     }
 
     @GetMapping("/api/sessions/{id}/master.m3u8")
-    ResponseEntity<String> master(@PathVariable String id) {
-        return playlist(service.master(id));
+    ResponseEntity<String> master(@AuthenticationPrincipal SignedInUser user, @PathVariable String id) {
+        return playlist(service.master(user.userId(), id));
     }
 
     @GetMapping("/api/sessions/{id}/{rung}/index.m3u8")
-    ResponseEntity<String> media(@PathVariable String id, @PathVariable String rung) {
-        return playlist(service.media(id, rung));
+    ResponseEntity<String> media(@AuthenticationPrincipal SignedInUser user, @PathVariable String id,
+                                 @PathVariable String rung) {
+        return playlist(service.media(user.userId(), id, rung));
     }
 
     @GetMapping("/api/sessions/{id}/{rung}/{file}")
-    ResponseEntity<Resource> segment(@PathVariable String id, @PathVariable String rung,
-                                     @PathVariable String file) {
+    ResponseEntity<Resource> segment(@AuthenticationPrincipal SignedInUser user, @PathVariable String id,
+                                     @PathVariable String rung, @PathVariable String file) {
         return ResponseEntity.ok().contentType(SEGMENT).cacheControl(CacheControl.noStore())
-            .body(new FileSystemResource(service.segment(id, rung, file)));
+            .body(new FileSystemResource(service.segment(user.userId(), id, rung, file)));
     }
 
     @DeleteMapping("/api/sessions/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void end(@PathVariable String id) {
-        service.end(id);
+    void end(@AuthenticationPrincipal SignedInUser user, @PathVariable String id) {
+        service.end(user.userId(), id);
     }
 
     private static ResponseEntity<String> playlist(String text) {

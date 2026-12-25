@@ -11,6 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.auth.AppUser;
+import gregochr.cinefilm.auth.Role;
+import gregochr.cinefilm.auth.SignedInUser;
 import gregochr.cinefilm.config.ApiExceptionHandler;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.transcode.FileStamps.Stamp;
@@ -29,11 +33,14 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -77,6 +84,11 @@ class HlsSessionPauseTest {
     private Path hls;
     private int counter;
 
+    @AfterEach
+    void signOut() {
+        SecurityContextHolder.clearContext();
+    }
+
     @BeforeEach
     void aSessionWithAFullBufferAndAnEncoderThatHasStopped() {
         hls = root.resolve("hls");
@@ -98,14 +110,17 @@ class HlsSessionPauseTest {
         when(indexes.ensureIndexed(file)).thenReturn(new KeyframeIndexService.Index(CUTS, 25.0));
         SessionService service = new SessionService(sources, indexes, transcoder, manager,
             new StoppedPlaybacks(clock));
+        SecurityContextHolder.getContext().setAuthentication(
+            new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, TestData.NOW).toAuthentication());
         mvc = MockMvcBuilders.standaloneSetup(new HlsSessionController(service),
                 new TranscodingAdminController(transcoder, mock(IndexJob.class), manager, service))
-            .setControllerAdvice(new ApiExceptionHandler()).build();
+            .setControllerAdvice(new ApiExceptionHandler())
+            .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();
     }
 
     private static SessionSpec spec() {
         return new SessionSpec(7, "Heat", List.of(new SessionSpec.PartSource(SOURCE, 1, 25.0)), CUTS, 1920, 1080,
-            RUNGS, RUNGS.get(0), null, 0, true, PLAYBACK);
+            RUNGS, RUNGS.get(0), null, 0, true, PLAYBACK, 1L);
     }
 
     private String path(String route) {
@@ -287,5 +302,30 @@ class HlsSessionPauseTest {
 
         assertAllRoutesAre404();
         assertNoEncoderRestarted();
+    }
+
+    private static void signIn(long userId, Role role) {
+        SecurityContextHolder.getContext().setAuthentication(
+            new SignedInUser(userId, "person", role, TestData.NOW).toAuthentication());
+    }
+
+    @Test
+    void anotherPersonIsAnsweredAsForNoSessionAndCannotEndIt() throws Exception {
+        signIn(2L, Role.VIEWER);
+        assertAllRoutesAre404();
+        mvc.perform(delete("/api/sessions/" + id)).andExpect(status().isNoContent());
+        assertNoEncoderRestarted();
+
+        signIn(AppUser.OWNER_ID, Role.OWNER);
+        mvc.perform(get(path(MASTER))).andExpect(status().isOk());
+    }
+
+    @Test
+    void afterAdminsStopAnotherPersonStillGetsThe404AndTheSessionsOwnUserThe410() throws Exception {
+        mvc.perform(delete("/api/admin/transcoding/sessions/" + id)).andExpect(status().isNoContent());
+
+        assertAllRoutesAreGone();
+        signIn(2L, Role.VIEWER);
+        assertAllRoutesAre404();
     }
 }

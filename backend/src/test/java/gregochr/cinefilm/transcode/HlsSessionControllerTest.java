@@ -20,6 +20,7 @@ import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.GoneException;
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.config.ServiceUnavailableException;
 import gregochr.cinefilm.transcode.SessionDtos.CreateRequest;
 import gregochr.cinefilm.transcode.SessionDtos.RenditionDto;
 import gregochr.cinefilm.transcode.SessionDtos.SessionCreated;
@@ -55,7 +56,7 @@ class HlsSessionControllerTest {
 
     @Test
     void createReturns201WithTheSessionTheClientNeeds() throws Exception {
-        when(service.create(40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L)))
+        when(service.create(1L, 40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L)))
             .thenReturn(new SessionCreated(ID,
             "/api/sessions/" + ID + "/master.m3u8", "720p",
             List.of(new RenditionDto("original", 1080, 24_000_000, true), new RenditionDto("720p", 720, 2_500_000,
@@ -77,7 +78,7 @@ class HlsSessionControllerTest {
 
     @Test
     void createOptionalFieldsMayBeOmitted() throws Exception {
-        when(service.create(40L, TestSessions.createRequest(null, null, "original", null)))
+        when(service.create(1L, 40L, TestSessions.createRequest(null, null, "original", null)))
             .thenReturn(new SessionCreated(ID,
             "/api/sessions/" + ID + "/master.m3u8", "original", List.of()));
 
@@ -89,7 +90,7 @@ class HlsSessionControllerTest {
 
     @Test
     void createForASplitFilmWhoseLaterPartsAreStillBeingIndexedIs503WithRetryAfterOne() throws Exception {
-        when(service.create(41L, TestSessions.createRequest(null, null, "auto", null)))
+        when(service.create(1L, 41L, TestSessions.createRequest(null, null, "auto", null)))
             .thenThrow(new SegmentNotReadyException("The film is still being prepared"));
 
         mvc.perform(post("/api/editions/41/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
@@ -101,11 +102,11 @@ class HlsSessionControllerTest {
 
     @Test
     void createMapsTheServiceErrorsToTheirStatusesWithTheExactMessage() throws Exception {
-        when(service.create(1L, TestSessions.createRequest(null, null, "bogus", null)))
+        when(service.create(1L, 1L, TestSessions.createRequest(null, null, "bogus", null)))
             .thenThrow(new BadRequestException("Invalid quality"));
-        when(service.create(2L, TestSessions.createRequest(null, null, "auto", null)))
+        when(service.create(1L, 2L, TestSessions.createRequest(null, null, "auto", null)))
             .thenThrow(new ConflictException("Transcoding is unavailable"));
-        when(service.create(3L, TestSessions.createRequest(null, null, "auto", null)))
+        when(service.create(1L, 3L, TestSessions.createRequest(null, null, "auto", null)))
             .thenThrow(new NotFoundException("No such edition"));
 
         mvc.perform(post("/api/editions/1/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
@@ -145,7 +146,7 @@ class HlsSessionControllerTest {
 
     @Test
     void theMasterPlaylistIsServedAsHlsAndNeverCached() throws Exception {
-        when(service.master(ID)).thenReturn("#EXTM3U\n");
+        when(service.master(1L, ID)).thenReturn("#EXTM3U\n");
 
         mvc.perform(get("/api/sessions/" + ID + "/master.m3u8").with(SignedIn.owner()))
             .andExpect(status().isOk())
@@ -156,7 +157,7 @@ class HlsSessionControllerTest {
 
     @Test
     void theMediaPlaylistIsServedAsHlsAndNeverCached() throws Exception {
-        when(service.media(ID, "720p")).thenReturn("#EXTM3U\n#EXT-X-ENDLIST\n");
+        when(service.media(1L, ID, "720p")).thenReturn("#EXTM3U\n#EXT-X-ENDLIST\n");
 
         mvc.perform(get("/api/sessions/" + ID + "/720p/index.m3u8").with(SignedIn.owner()))
             .andExpect(status().isOk())
@@ -168,7 +169,7 @@ class HlsSessionControllerTest {
     @Test
     void aSegmentIsServedWithItsLengthAsMpegTsAndNeverCached() throws Exception {
         Path segment = Files.write(dir.resolve("seg-3.ts"), new byte[] {0x47, 1, 2, 3, 4});
-        when(service.segment(ID, "original", "seg-3.ts")).thenReturn(segment);
+        when(service.segment(1L, ID, "original", "seg-3.ts")).thenReturn(segment);
 
         mvc.perform(get("/api/sessions/" + ID + "/original/seg-3.ts").with(SignedIn.owner()))
             .andExpect(status().isOk())
@@ -180,7 +181,7 @@ class HlsSessionControllerTest {
 
     @Test
     void aSegmentNotReadyIs503WithRetryAfterOneAndNeverA404() throws Exception {
-        when(service.segment(ID, "original", "seg-3.ts")).thenThrow(new SegmentNotReadyException());
+        when(service.segment(1L, ID, "original", "seg-3.ts")).thenThrow(new SegmentNotReadyException());
 
         mvc.perform(get("/api/sessions/" + ID + "/original/seg-3.ts").with(SignedIn.owner()))
             .andExpect(status().isServiceUnavailable())
@@ -190,7 +191,7 @@ class HlsSessionControllerTest {
 
     @Test
     void aFailedSessionIs503WithoutRetryAfter() throws Exception {
-        when(service.segment(ID, "original", "seg-3.ts")).thenThrow(new SessionUnavailableException());
+        when(service.segment(1L, ID, "original", "seg-3.ts")).thenThrow(new SessionUnavailableException());
 
         mvc.perform(get("/api/sessions/" + ID + "/original/seg-3.ts").with(SignedIn.owner()))
             .andExpect(status().isServiceUnavailable())
@@ -200,9 +201,9 @@ class HlsSessionControllerTest {
 
     @Test
     void anUnknownSessionOrSegmentIs404() throws Exception {
-        when(service.master(ID)).thenThrow(new NotFoundException("No such session"));
-        when(service.media(ID, "720p")).thenThrow(new NotFoundException("No such session"));
-        when(service.segment(ID, "720p", "seg-1000000.ts")).thenThrow(new NotFoundException("No such segment"));
+        when(service.master(1L, ID)).thenThrow(new NotFoundException("No such session"));
+        when(service.media(1L, ID, "720p")).thenThrow(new NotFoundException("No such session"));
+        when(service.segment(1L, ID, "720p", "seg-1000000.ts")).thenThrow(new NotFoundException("No such segment"));
 
         mvc.perform(get("/api/sessions/" + ID + "/master.m3u8").with(SignedIn.owner()))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No such session"));
@@ -215,7 +216,8 @@ class HlsSessionControllerTest {
     @Test
     void createPassesTheViewingsPlaybackIdOn() throws Exception {
         String playback = "c1000000-0000-4000-8000-000000000001";
-        when(service.create(40L, new CreateRequest(null, null, "auto", null, playback))).thenReturn(new SessionCreated(
+        CreateRequest named = new CreateRequest(null, null, "auto", null, playback);
+        when(service.create(1L, 40L, named)).thenReturn(new SessionCreated(
             ID, "/api/sessions/" + ID + "/master.m3u8", "original", List.of()));
 
         mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
@@ -227,7 +229,7 @@ class HlsSessionControllerTest {
     @Test
     void createForAPlaybackStoppedFromAdminIs410NotA404OrANewSession() throws Exception {
         String playback = "c1000000-0000-4000-8000-000000000001";
-        when(service.create(40L, new CreateRequest(null, null, "auto", null, playback)))
+        when(service.create(1L, 40L, new CreateRequest(null, null, "auto", null, playback)))
             .thenThrow(new GoneException("Playback was stopped from Admin"));
 
         mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
@@ -238,9 +240,10 @@ class HlsSessionControllerTest {
 
     @Test
     void thePlaylistsAndSegmentsOfASessionStoppedFromAdminAre410() throws Exception {
-        when(service.master(ID)).thenThrow(new GoneException("Playback was stopped from Admin"));
-        when(service.media(ID, "720p")).thenThrow(new GoneException("Playback was stopped from Admin"));
-        when(service.segment(ID, "720p", "seg-1.ts")).thenThrow(new GoneException("Playback was stopped from Admin"));
+        when(service.master(1L, ID)).thenThrow(new GoneException("Playback was stopped from Admin"));
+        when(service.media(1L, ID, "720p")).thenThrow(new GoneException("Playback was stopped from Admin"));
+        when(service.segment(1L, ID, "720p",
+            "seg-1.ts")).thenThrow(new GoneException("Playback was stopped from Admin"));
 
         for (String url : List.of("/api/sessions/" + ID + "/master.m3u8", "/api/sessions/" + ID + "/720p/index.m3u8",
             "/api/sessions/" + ID + "/720p/seg-1.ts")) {
@@ -266,7 +269,7 @@ class HlsSessionControllerTest {
         mvc.perform(delete("/api/sessions/" + ID).with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNoContent());
 
-        verify(service).end(ID);
+        verify(service).end(1L, ID);
     }
 
     @Test
@@ -276,14 +279,49 @@ class HlsSessionControllerTest {
         mvc.perform(delete("/api/sessions/" + ID).with(SignedIn.owner()))
             .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 
-        verify(service, never()).end(ID);
+        verify(service, never()).end(1L, ID);
     }
 
     @Test
     void deleteOfAMalformedIdIs404() throws Exception {
-        doThrow(new NotFoundException("No such session")).when(service).end("x");
+        doThrow(new NotFoundException("No such session")).when(service).end(1L, "x");
 
         mvc.perform(delete("/api/sessions/x").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No such session"));
+    }
+
+    @Test
+    void everyRouteHandsTheServiceTheSignedInUsersId() throws Exception {
+        CreateRequest request = TestSessions.createRequest(null, null, "auto", null);
+        when(service.create(7L, 40L, request)).thenReturn(new SessionCreated(ID, "/m", "720p", List.of()));
+        when(service.master(7L, ID)).thenReturn("#EXTM3U\n");
+        when(service.media(7L, ID, "720p")).thenReturn("#EXTM3U\n");
+        Path segment = Files.write(dir.resolve("seg-0.ts"), new byte[] {0x47});
+        when(service.segment(7L, ID, "720p", "seg-0.ts")).thenReturn(segment);
+
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer(7)).header("X-CineFilm", "1")
+                .contentType("application/json").content("{\"quality\":\"auto\"}"))
+            .andExpect(status().isCreated());
+        mvc.perform(get("/api/sessions/" + ID + "/master.m3u8").with(SignedIn.viewer(7)))
+            .andExpect(status().isOk());
+        mvc.perform(get("/api/sessions/" + ID + "/720p/index.m3u8").with(SignedIn.viewer(7)))
+            .andExpect(status().isOk());
+        mvc.perform(get("/api/sessions/" + ID + "/720p/seg-0.ts").with(SignedIn.viewer(7)))
+            .andExpect(status().isOk());
+        mvc.perform(delete("/api/sessions/" + ID).with(SignedIn.viewer(7)).header("X-CineFilm", "1"))
+            .andExpect(status().isNoContent());
+
+        verify(service).end(7L, ID);
+    }
+
+    @Test
+    void aViewerWithNoRoomIsA503WithTheMessage() throws Exception {
+        when(service.create(7L, 40L, TestSessions.createRequest(null, null, "auto", null)))
+            .thenThrow(new ServiceUnavailableException("The server is busy with other viewings"));
+
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer(7)).header("X-CineFilm", "1")
+                .contentType("application/json").content("{\"quality\":\"auto\"}"))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.error").value("The server is busy with other viewings"));
     }
 }

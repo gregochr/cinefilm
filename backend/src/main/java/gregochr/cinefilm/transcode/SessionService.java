@@ -4,6 +4,7 @@ import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.GoneException;
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.config.ServiceUnavailableException;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.transcode.SessionDtos.CreateRequest;
 import gregochr.cinefilm.transcode.SessionDtos.RenditionDto;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutionException;
@@ -87,6 +89,7 @@ public class SessionService {
     /**
      * Creates a playback session for an edition.
      *
+     * @param userId the signed-in user, whose session it will be
      * @param editionId the edition
      * @param request the request body
      * @return the session
@@ -96,8 +99,9 @@ public class SessionService {
      * @throws ConflictException when the film cannot be streamed adaptively (the client direct-plays instead; a split
      *     film cannot be direct-played, so for it the client shows that it cannot be played)
      * @throws SegmentNotReadyException when a split film's later parts are still being indexed (retry shortly)
+     * @throws ServiceUnavailableException when a viewer asks and only the owner's sessions could make room
      */
-    public SessionCreated create(long editionId, CreateRequest request) {
+    public SessionCreated create(long userId, long editionId, CreateRequest request) {
         String playbackId = request.playbackId();
         if (playbackId != null && !PLAYBACK_ID.matcher(playbackId).matches()) {
             throw new BadRequestException("Invalid playbackId");
@@ -166,7 +170,7 @@ public class SessionService {
         }
         SessionSpec spec = new SessionSpec(editionId, source.filmTitle(), partSources, cuts, width,
             smallest.getHeight(), encoded, start, pinned, cuts.segmentAt(startMs), hardwareDecode,
-            playbackId);
+            playbackId, userId);
         SessionView created;
         try {
             created = manager.create(spec);
@@ -182,15 +186,15 @@ public class SessionService {
             ladder.stream().map(r -> new RenditionDto(r.id(), r.height(), r.videoBitrate(), r.copy())).toList());
     }
 
-    /** The master playlist of a session. */
-    public String master(String id) {
-        SessionView view = manager.view(liveId(id));
+    /** The master playlist of one of the user's sessions. */
+    public String master(long userId, String id) {
+        SessionView view = manager.view(liveId(userId, id), userId);
         return PlaylistWriter.master(view.rungs(), view.startRung(), view.pinned(), view.width(), view.height());
     }
 
-    /** The media playlist of one rung of a session. */
-    public String media(String id, String rung) {
-        SessionView view = manager.view(liveId(id));
+    /** The media playlist of one rung of one of the user's sessions. */
+    public String media(long userId, String id, String rung) {
+        SessionView view = manager.view(liveId(userId, id), userId);
         if (!RUNG.matcher(rung).matches() || view.rungs().stream().noneMatch(r -> r.id().equals(rung))) {
             throw new NotFoundException("No such rung");
         }
@@ -198,18 +202,18 @@ public class SessionService {
     }
 
     /** The file of a segment, once it is complete (see {@link SessionManager#segment}). */
-    public Path segment(String id, String rung, String file) {
-        String sessionId = liveId(id);
+    public Path segment(long userId, String id, String rung, String file) {
+        String sessionId = liveId(userId, id);
         Matcher matcher = SEGMENT.matcher(file);
         if (!RUNG.matcher(rung).matches() || !matcher.matches()) {
             throw new NotFoundException("No such segment");
         }
-        return manager.segment(sessionId, rung, Integer.parseInt(matcher.group(1)));
+        return manager.segment(sessionId, userId, rung, Integer.parseInt(matcher.group(1)));
     }
 
-    /** Ends a session; ending one that is already gone is fine. */
-    public void end(String id) {
-        manager.end(sessionId(id));
+    /** Ends the user's session; one that is already gone, or is another user's, is left alone without an error. */
+    public void end(long userId, String id) {
+        manager.end(sessionId(id), userId);
     }
 
     /**
@@ -230,20 +234,19 @@ public class SessionService {
             throw new BadRequestException("Invalid playbackId");
         }
         String playbackId = manager.playbackId(sessionId).orElse(viewing);
-        stopped.record(sessionId, playbackId);
+        OptionalLong user = manager.userOf(sessionId);
+        stopped.record(sessionId, playbackId, user.isPresent() ? user.getAsLong() : null);
         manager.end(sessionId);
         if (playbackId != null) {
             // The viewing's other sessions (the player's newer one) are stopped too: they answer 410, not 404.
-            for (String ended : manager.endViewing(playbackId)) {
-                stopped.record(ended, playbackId);
-            }
+            manager.endViewing(playbackId).forEach((ended, userId) -> stopped.record(ended, playbackId, userId));
         }
     }
 
-    /** A pattern-checked session id for a playlist or segment request; 410 when Admin stopped the session. */
-    private String liveId(String id) {
+    /** A pattern-checked session id for a playlist or segment request; 410 when Admin stopped the user's session. */
+    private String liveId(long userId, String id) {
         String sessionId = sessionId(id);
-        if (stopped.sessionStopped(sessionId)) {
+        if (stopped.sessionStopped(sessionId, userId)) {
             throw new GoneException(STOPPED_MESSAGE);
         }
         return sessionId;

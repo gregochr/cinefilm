@@ -1,6 +1,8 @@
 package gregochr.cinefilm.transcode;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.config.ServiceUnavailableException;
 import gregochr.cinefilm.transcode.TranscodeSession.Run;
 import gregochr.cinefilm.transcode.TranscodeSession.Status;
 import jakarta.annotation.PostConstruct;
@@ -13,11 +15,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -36,6 +38,10 @@ import org.springframework.stereotype.Component;
  * remembered: its spec, its files' size and modification time and a little bookkeeping stay in memory, and its next
  * request rebuilds it under the same id (see {@link #revive}), so a paused film's player keeps its playlists and its
  * buffer. Every other ending (ended, replaced, pushed out at the cap, unavailable) is final.
+ * A session belongs to the user who made it: nobody else can read, seek, keep alive, rebuild or end it (they are
+ * answered as for a session that does not exist; Admin's Stop reaches anyone's). A new or rebuilt session replaces
+ * only its own user's, a viewer has at most one live session, and a viewer never pushes the owner's out: not at the
+ * cap, not from the remembered list and not while {@code hls/} is over its cap.
  * State changes happen under one lock; waiting for a segment happens outside it, on the caller's virtual thread.
  * Time comes from the injected clock, periodic upkeep from the injected scheduler, and file questions from
  * {@link SegmentFiles}, so the whole thing runs in tests without a process, a disk or a sleep.
@@ -136,25 +142,27 @@ public class SessionManager {
     }
 
     /**
-     * Creates a session and starts its encoder at the first segment. A session for the same edition is replaced; at
-     * the cap the least recently used one is, and a remembered (quiet) session of the same edition is forgotten.
+     * Creates a session and starts its encoder at the first segment. The same user's session for the same edition is
+     * replaced (a viewer's every session), and at the cap the least recently used one is pushed out (for a viewer, the
+     * least recently used of the viewers'); the same user's remembered (quiet) session of the edition is forgotten.
      *
      * @param spec the validated session
      * @return the new session
+     * @throws ServiceUnavailableException when a viewer asks for room that only the owner's sessions could give
      * @throws SessionStartException when the encoder cannot be started
      */
     public SessionView create(SessionSpec spec) {
         List<FileStamps.Stamp> read = readStamps(spec);
         synchronized (lock) {
-            remembered.values().removeIf(r -> r.spec().editionId() == spec.editionId());
-            for (TranscodeSession older : List.copyOf(sessions.values())) {
-                if (older.spec.editionId() == spec.editionId()) {
-                    destroy(older);
-                }
-            }
-            while (sessions.size() >= MAX_SESSIONS) {
-                destroy(sessions.values().stream().min(Comparator.comparing(s -> s.lastRequest)).orElseThrow());
-            }
+            long user = spec.userId();
+            List<TranscodeSession> replaced = sessions.values().stream()
+                .filter(s -> s.spec.userId() == user
+                    && (!isOwner(user) || s.spec.editionId() == spec.editionId()))
+                .toList();
+            requireRoom(user, replaced);
+            remembered.values().removeIf(r -> r.spec().userId() == user && r.spec().editionId() == spec.editionId());
+            replaced.forEach(this::destroy);
+            makeRoom(user);
             String id = ids.get().toString();
             TranscodeSession session = new TranscodeSession(id, spec, hlsRoot.resolve(id), clock.instant(), read);
             try {
@@ -168,28 +176,55 @@ public class SessionManager {
         }
     }
 
+    private static boolean isOwner(long userId) {
+        return userId == AppUser.OWNER_ID;
+    }
+
+    /**
+     * Refuses a viewer when the cap is reached and, once {@code leaving} are gone, only the owner's sessions could
+     * go: nothing is changed. The owner is never refused.
+     */
+    private void requireRoom(long userId, List<TranscodeSession> leaving) {
+        // One leaving session is room enough: there are never more than the cap.
+        if (!isOwner(userId) && leaving.isEmpty() && sessions.size() >= MAX_SESSIONS
+            && sessions.values().stream().allMatch(s -> isOwner(s.spec.userId()))) {
+            throw new ServiceUnavailableException("The server is busy with other viewings");
+        }
+    }
+
+    /** Pushes out the least recently used sessions until there is room; a viewer's never pushes out the owner's. */
+    private void makeRoom(long userId) {
+        while (sessions.size() >= MAX_SESSIONS) {
+            destroy(sessions.values().stream()
+                .filter(s -> isOwner(userId) || !isOwner(s.spec.userId()))
+                .min(Comparator.comparing(s -> s.lastRequest)).orElseThrow());
+        }
+    }
+
     /**
      * A session's description for the playlist endpoints; counts as a request. A session that went quiet is rebuilt
      * first (without starting an encoder).
      *
      * @param id the session id
+     * @param userId the user asking
      * @return the session
      * @throws NotFoundException when the session is neither live nor rebuildable (never created, ended, replaced,
-     *     pushed out, too old or its file changed)
+     *     pushed out, too old or its file changed), or is another user's
      * @throws SegmentNotReadyException when the session must be rebuilt and its file cannot be read right now (503)
+     * @throws ServiceUnavailableException when a viewer's session cannot be rebuilt for want of room (503)
      */
-    public SessionView view(String id) {
+    public SessionView view(String id, long userId) {
         try {
-            return viewLive(id);
+            return viewLive(id, userId);
         } catch (NotLive e) {
-            revive(id);
-            return viewLive(id);
+            revive(id, userId);
+            return viewLive(id, userId);
         }
     }
 
-    private SessionView viewLive(String id) {
+    private SessionView viewLive(String id, long userId) {
         synchronized (lock) {
-            return view(require(id));
+            return view(require(id, userId));
         }
     }
 
@@ -199,29 +234,31 @@ public class SessionManager {
      * wait counts from the request's arrival, so a slow rebuild leaves less of {@link #WAIT_MAX}.
      *
      * @param id the session id
+     * @param userId the user asking
      * @param rungId one of the session's rung ids
      * @param n the segment number
      * @return the segment file inside the session's folder
-     * @throws NotFoundException when the session is neither live nor rebuildable, or the rung or segment does not
-     *     exist
+     * @throws NotFoundException when the session is neither live nor rebuildable or is another user's, or the rung or
+     *     segment does not exist
      * @throws SegmentNotReadyException when it was not made within {@link #WAIT_MAX}, or the session must be rebuilt
      *     and its file cannot be read right now (503)
      * @throws SessionUnavailableException when the encoder failed twice
+     * @throws ServiceUnavailableException when a viewer's session cannot be rebuilt for want of room (503)
      */
-    public Path segment(String id, String rungId, int n) {
+    public Path segment(String id, long userId, String rungId, int n) {
         Instant arrived = clock.instant();
         try {
-            return segmentLive(id, rungId, n, arrived);
+            return segmentLive(id, userId, rungId, n, arrived);
         } catch (NotLive e) {
-            revive(id);
-            return segmentLive(id, rungId, n, arrived);
+            revive(id, userId);
+            return segmentLive(id, userId, rungId, n, arrived);
         }
     }
 
-    private Path segmentLive(String id, String rungId, int n, Instant arrived) {
+    private Path segmentLive(String id, long userId, String rungId, int n, Instant arrived) {
         TranscodeSession session;
         synchronized (lock) {
-            session = require(id);
+            session = require(id, userId);
             if (session.spec.rungs().stream().noneMatch(rung -> rung.id().equals(rungId))
                 || n < 0 || n >= session.spec.cuts().segmentCount()) {
                 throw new NotFoundException("No such segment");
@@ -253,8 +290,8 @@ public class SessionManager {
     }
 
     /**
-     * Ends a session for good: its encoder is stopped and its folder deleted, and it is forgotten if it was only
-     * remembered. Ending an unknown session does nothing.
+     * Ends a session for good, whoever's it is (Admin's Stop): its encoder is stopped and its folder deleted, and it
+     * is forgotten if it was only remembered. Ending an unknown session does nothing.
      */
     public void end(String id) {
         synchronized (lock) {
@@ -263,6 +300,37 @@ public class SessionManager {
             if (session != null) {
                 destroy(session);
             }
+        }
+    }
+
+    /**
+     * Ends the user's own session as {@link #end(String)}; another user's is left alone, as an unknown one is.
+     *
+     * @param id the session id
+     * @param userId the user asking
+     */
+    public void end(String id, long userId) {
+        synchronized (lock) {
+            if (userOf(id).orElse(userId) == userId) {
+                end(id);
+            }
+        }
+    }
+
+    /**
+     * The user a live or remembered session belongs to; empty when it is unknown.
+     *
+     * @param id the session id
+     * @return the user's id
+     */
+    public OptionalLong userOf(String id) {
+        synchronized (lock) {
+            TranscodeSession live = sessions.get(id);
+            if (live != null) {
+                return OptionalLong.of(live.spec.userId());
+            }
+            Remembered quiet = remembered.get(id);
+            return quiet == null ? OptionalLong.empty() : OptionalLong.of(quiet.spec().userId());
         }
     }
 
@@ -289,21 +357,22 @@ public class SessionManager {
      * viewing is untouched.
      *
      * @param playbackId the viewing's id
-     * @return the ids of the sessions that were ended, live and remembered, so the caller can say they were stopped
+     * @return the sessions that were ended, live and remembered, each with its user's id, so the caller can say they
+     *     were stopped
      */
-    public List<String> endViewing(String playbackId) {
+    public Map<String, Long> endViewing(String playbackId) {
         synchronized (lock) {
-            List<String> ended = new ArrayList<>();
+            Map<String, Long> ended = new LinkedHashMap<>();
             remembered.entrySet().removeIf(quiet -> {
                 boolean mine = playbackId.equals(quiet.getValue().spec().playbackId());
                 if (mine) {
-                    ended.add(quiet.getKey());
+                    ended.put(quiet.getKey(), quiet.getValue().spec().userId());
                 }
                 return mine;
             });
             for (TranscodeSession session : List.copyOf(sessions.values())) {
                 if (playbackId.equals(session.spec.playbackId())) {
-                    ended.add(session.id);
+                    ended.put(session.id, session.spec.userId());
                     destroy(session);
                 }
             }
@@ -368,18 +437,37 @@ public class SessionManager {
         deleteBehind(session);
     }
 
+    /**
+     * Expires idle sessions while {@code hls/} is over its cap, the viewers' first. The owner's go only while the
+     * cap is passed without the viewers' files, so what a viewer writes never pushes the owner's out.
+     */
     private void evictIdle(long total) {
+        if (total <= settings.hlsCapBytes()) {
+            return;
+        }
         Instant now = clock.instant();
+        Map<String, Long> viewers = new LinkedHashMap<>();
+        for (TranscodeSession session : sessions.values()) {
+            if (!isOwner(session.spec.userId())) {
+                viewers.put(session.id, files.size(session.dir));
+            }
+        }
+        long theirs = viewers.values().stream().mapToLong(Long::longValue).sum();
         long remaining = total;
         List<TranscodeSession> idle = sessions.values().stream()
             .filter(s -> Duration.between(s.lastRequest, now).compareTo(settings.idleStop()) >= 0)
-            .sorted(Comparator.comparing(s -> s.lastRequest))
+            .sorted(Comparator.<TranscodeSession, Boolean>comparing(s -> isOwner(s.spec.userId()))
+                .thenComparing(s -> s.lastRequest))
             .toList();
         for (TranscodeSession session : idle) {
-            if (remaining <= settings.hlsCapBytes()) {
+            boolean owners = isOwner(session.spec.userId());
+            // A viewer's turn ends at the cap, and then no owner's session passes it either.
+            if (remaining - (owners ? theirs : 0) <= settings.hlsCapBytes()) {
                 return;
             }
-            remaining -= files.size(session.dir);
+            long size = files.size(session.dir);
+            remaining -= size;
+            theirs -= owners ? 0 : size;
             expire(session);
         }
     }
@@ -403,10 +491,14 @@ public class SessionManager {
             session.lastRung, speed, ahead, session.startedAt, session.unavailable, session.spec.playbackId());
     }
 
-    private TranscodeSession require(String id) {
+    /** The user's live session, counted as a request; another user's is not found and nothing is touched. */
+    private TranscodeSession require(String id, long userId) {
         TranscodeSession session = sessions.get(id);
         if (session == null) {
             throw new NotLive();
+        }
+        if (session.spec.userId() != userId) {
+            throw new NotFoundException("No such session");
         }
         session.lastRequest = clock.instant();
         return session;
@@ -561,9 +653,9 @@ public class SessionManager {
         remembered.put(session.id, new Remembered(session.id, session.dir, session.spec, session.stamps,
             session.startedAt, session.lastRequest, session.playhead, session.lastRung));
         while (remembered.size() > MAX_REMEMBERED) {
-            Iterator<Remembered> eldest = remembered.values().iterator();
-            eldest.next();
-            eldest.remove();
+            // The eldest viewer's goes before the owner's: a viewer's sessions never crowd the owner's out.
+            remembered.remove(remembered.values().stream().filter(r -> !isOwner(r.spec().userId()))
+                .findFirst().orElseGet(() -> remembered.values().iterator().next()).id());
         }
     }
 
@@ -585,16 +677,17 @@ public class SessionManager {
      * id string, folder and spec are the remembered record's. The files are read outside the lock (the share can be
      * slow), then everything is decided again under it. Returns when the id is live; throws {@link NotFoundException}
      * when it is not rebuildable and {@link SegmentNotReadyException} when a file cannot be read just now. Package
-     * private so a test can show the step that finds the id already live (a request that rebuilt it first).
+     * private so a test can show the step that finds the id already live (a request that rebuilt it first). Another
+     * user's record is not found and left as it is; a viewer's rebuild follows the rules of {@link #create}.
      */
-    void revive(String id) {
+    void revive(String id, long userId) {
         Remembered first;
         synchronized (lock) {
             if (sessions.containsKey(id)) {
                 return;
             }
             first = remembered.get(id);
-            if (first == null) {
+            if (first == null || first.spec().userId() != userId) {
                 throw new NotFoundException("No such session");
             }
             if (tooOld(first, clock.instant())) {
@@ -632,10 +725,12 @@ public class SessionManager {
             if (unreadable) {
                 throw new SegmentNotReadyException("The film's file cannot be read right now");
             }
+            List<TranscodeSession> replaced = isOwner(userId) ? List.of()
+                : sessions.values().stream().filter(s -> s.spec.userId() == userId).toList();
+            requireRoom(userId, replaced);
             remembered.remove(id);
-            while (sessions.size() >= MAX_SESSIONS) {
-                destroy(sessions.values().stream().min(Comparator.comparing(s -> s.lastRequest)).orElseThrow());
-            }
+            replaced.forEach(this::destroy);
+            makeRoom(userId);
             files.deleteTree(r.dir());
             sessions.put(r.id(), TranscodeSession.rebuilt(r.id(), r.spec(), r.dir(), r.startedAt(), now, r.stamps(),
                 r.lastRung(), r.playhead()));

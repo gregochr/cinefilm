@@ -262,7 +262,7 @@ class FilmMapperTest {
             null, null, cuts, 1, 1));
         SessionService service = new SessionService(sources, indexes, transcoder, manager,
             new gregochr.cinefilm.transcode.StoppedPlaybacks(TestData.CLOCK));
-        return service.create(10L,
+        return service.create(1L, 10L,
             TestSessions.createRequest(null, null, "auto", null)).renditions().stream()
             .map(RenditionDto::id).toList();
     }
