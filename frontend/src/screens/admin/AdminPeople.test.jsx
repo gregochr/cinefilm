@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.jsx';
 import { announceSignedOut } from '../../api/client.js';
 import { installFetch, owner, renderApp, respond } from '../../test/mockApi.jsx';
+import { applyMediaRules } from '../../test/mediaRules.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -71,11 +72,22 @@ describe('AdminPeople', () => {
     expect(heading('Sam')).toBeInTheDocument();
   });
 
-  it('says what a viewer is when there are none', async () => {
-    server([]);
-    renderApp('/admin/people');
-    expect(await screen.findByText('No viewers yet.')).toBeInTheDocument();
-    expect(screen.getByText(/A viewer is someone else who can sign in/)).toBeInTheDocument();
+  it.each([
+    ['(max-width: 600px)', 'a phone'],
+    ['(min-width: 601px)', 'a wide screen'],
+  ])('with none, says what a viewer is once under %s (%s)', async (query) => {
+    const remove = applyMediaRules(query);
+    try {
+      server([]);
+      renderApp('/admin/people');
+      await screen.findByText('No viewers yet.');
+      const shown = screen
+        .getAllByText(/A viewer is someone else/)
+        .filter((element) => getComputedStyle(element).display !== 'none');
+      expect(shown).toHaveLength(1);
+    } finally {
+      remove();
+    }
   });
 
   it('offers a retry when the list cannot be read', async () => {

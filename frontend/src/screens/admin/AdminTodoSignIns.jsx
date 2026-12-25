@@ -9,7 +9,7 @@ export default function AdminTodoSignIns({ tries }) {
         <h2 id="admin-todo-signins" className="admin__todo-heading">
           {copy.todoTitle}
         </h2>
-        <p className="admin__todo-why">{copy.todoLine(tries)}</p>
+        <p className="admin__todo-line">{copy.todoLine(tries)}</p>
         <Link to="/admin/people" className="admin__strip-link">
           {copy.todoLink}
         </Link>

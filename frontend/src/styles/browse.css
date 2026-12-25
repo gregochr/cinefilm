@@ -2601,3 +2601,8 @@
   font-family: var(--cf-font-mono);
   font-size: 12px;
 }
+@media (min-width: 601px) {
+  .people__what {
+    display: none;
+  }
+}

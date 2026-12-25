@@ -108,7 +108,11 @@ export default function AdminPeople({ now = Date.now() }) {
       <>
         {error ? <AdminErrorBanner onRetry={reload}>{copy.loadError}</AdminErrorBanner> : null}
         {people.length === 0 ? (
-          <p className="admin__text">{copy.empty}</p>
+          <>
+            <p className="admin__text">{copy.empty}</p>
+            {/* A phone hides the lead above, so the empty page says it here. */}
+            <p className="admin__text people__what">{copy.lead}</p>
+          </>
         ) : (
           <ul className="people__list">
             {people.map((person) => (
