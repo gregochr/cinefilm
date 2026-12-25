@@ -503,10 +503,11 @@ signing in on a second device signs the first one out.
 **If something looks wrong** (tries you do not recognise, a viewer's password gone astray):
 
 1. Turn the way in off (above) if in doubt.
-2. Admin → People: "Sign out and disable" the viewer, or "New password…" (which also signs them out), or "Remove…"
-   (their progress and history go with them). Each viewer's "Sign-ins" shows when and from which address they signed
-   in or were refused; "Other refused tries" holds what matches no viewer.
-3. `docker logs --since 24h cinefilm-proxy 2>&1 | grep Tailscale-Funnel-Request` shows what came through Funnel, with
+2. Admin → People: "Sign out and disable" the viewer, or "New password…" (which also signs them out).
+3. Read the lists there before removing anybody, because "Remove…" deletes the viewer's list with their progress and
+   history. Each viewer's "Sign-ins" shows when and from which address they signed in or were refused; "Other refused
+   tries" holds what matches no viewer, and every time a source was made to wait, whoever's name it tried.
+4. `docker logs --since 24h cinefilm-proxy 2>&1 | grep Tailscale-Funnel-Request` shows what came through Funnel, with
    the client's address in `X-Forwarded-For` (the log keeps only the last 30 MB, and video fills it quickly).
 
 **Roll back to `tailscale serve` on 443 (and remove the proxy).** Stop the proxy first (it frees 443), then give the
