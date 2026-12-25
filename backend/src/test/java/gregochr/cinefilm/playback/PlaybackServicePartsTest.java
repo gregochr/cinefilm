@@ -66,6 +66,8 @@ class PlaybackServicePartsTest {
 
     private void known() {
         when(editions.findById(EDITION_ID)).thenReturn(Optional.of(split));
+        when(states.findForUpdate(AppUser.OWNER_ID, EDITION_ID))
+            .thenReturn(Optional.of(new PlaybackState(AppUser.OWNER_ID, EDITION_ID)));
     }
 
     private MediaFile part(String path, int number, long id, long durationMs, long videoDurationMs) {

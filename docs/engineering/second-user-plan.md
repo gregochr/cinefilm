@@ -306,8 +306,11 @@ and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --http
   its Javadoc; the other memos checked. In both `user_film_choice` and `user_playback_state`, two simultaneous first
   writes for one user and film (or edition) must not give a 500 or lose a field, and two concurrent updates must not
   overwrite each other's fields.
-  Built: the controllers pass the session's user id down; the search index is memoised per user, at most 8, all dropped
-  together by any invalidation. The simultaneous writes are a PR of their own.
+  Built: the controllers pass the session's user id down; a request's write reads the row `FOR UPDATE`, and only when
+  there is none makes it with `ON CONFLICT DO NOTHING` (H2 in PostgreSQL mode has it too) and reads it again; the
+  owner's shared default is made the same way, and locked before the choice row, the order library changes write them
+  in. Only requests take turns this way: library changes and the Plex import still read without a lock, as before. The
+  search index is memoised per user, at most 8, all dropped together by any invalidation.
 - **U2c library folds per user (backend).** `EditionJoin`/`EditionArranger` fold, split and clamp each user's states
   separately, with two-user tests.
 - **U3 records and sessions (backend, V46).** `playback_health.user_id` and the other-user refusal, journeys and

@@ -18,6 +18,7 @@ import gregochr.cinefilm.transcode.Ladder;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,21 +67,27 @@ public class PreferencesService {
      */
     @Transactional
     public Preferences update(long userId, Long filmId, PlaybackDtos.PreferencesRequest request) {
-        Film film = films.findById(filmId).orElseThrow(() -> new NotFoundException("No such film"));
-        UserFilmChoice stored = choiceOf(userId, filmId);
+        Film film = films.findById(filmId).orElseThrow(PreferencesService::noSuchFilm);
         Long chosenEditionId = null;
         if (request.editionId() != null) {
-            Edition edition = film.getEditions().stream()
+            chosenEditionId = film.getEditions().stream()
                 .filter(e -> e.getId().equals(request.editionId())).findFirst()
-                .orElseThrow(() -> new BadRequestException("Edition does not belong to this film"));
-            chosenEditionId = edition.getId();
+                .orElseThrow(() -> new BadRequestException("Edition does not belong to this film")).getId();
+        }
+        String quality = request.quality() == null ? null : request.quality().toLowerCase(Locale.ROOT);
+        if (quality != null && !QUALITIES.contains(quality)) {
+            throw new BadRequestException("quality must be one of " + QUALITIES);
+        }
+        // The shared row is locked before the user's: library changes write the two in that order.
+        // The owner is user 1 (the V43 migration), and only the owner's choice may set what everybody opens on.
+        if (chosenEditionId != null && userId == AppUser.OWNER_ID) {
+            makeDefaultIfNone(filmId, chosenEditionId);
+        }
+        UserFilmChoice stored = lockedChoice(userId, filmId);
+        if (chosenEditionId != null) {
             stored.setLastEditionId(chosenEditionId);
         }
-        if (request.quality() != null) {
-            String quality = request.quality().toLowerCase(Locale.ROOT);
-            if (!QUALITIES.contains(quality)) {
-                throw new BadRequestException("quality must be one of " + QUALITIES);
-            }
+        if (quality != null) {
             stored.setQuality(quality);
         }
         if (request.audioStreamId() != null) {
@@ -90,32 +97,48 @@ public class PreferencesService {
             stored.setSubtitle(request.subtitle());
         }
         choices.save(stored);
-        // The owner is user 1 (the V43 migration), and only the owner's choice may set what everybody opens on.
-        if (chosenEditionId != null && userId == AppUser.OWNER_ID) {
-            makeDefaultIfNone(filmId, chosenEditionId);
-        }
         return resolve(userId, film);
     }
 
     /** Remembers the edition a user last played of a film. */
     @Transactional
     public void rememberLastEdition(long userId, Long filmId, Long editionId) {
-        UserFilmChoice stored = choiceOf(userId, filmId);
+        UserFilmChoice stored = lockedChoice(userId, filmId);
         stored.setLastEditionId(editionId);
         choices.save(stored);
     }
 
-    private UserFilmChoice choiceOf(long userId, Long filmId) {
-        return choices.findById(new UserFilmChoice.Key(userId, filmId))
-            .orElseGet(() -> new UserFilmChoice(userId, filmId));
+    // The user's row, locked until the write commits, and made first if this is their first choice.
+    private UserFilmChoice lockedChoice(long userId, Long filmId) {
+        return choices.findForUpdate(userId, filmId).or(() -> {
+            insertUnlessGone(() -> choices.insertIfAbsent(userId, filmId));
+            return choices.findForUpdate(userId, filmId);
+        }).orElseThrow(PreferencesService::noSuchFilm);
     }
 
     private void makeDefaultIfNone(Long filmId, Long editionId) {
-        FilmPreference shared = preferences.findById(filmId).orElseGet(() -> new FilmPreference(filmId));
+        FilmPreference shared = preferences.findForUpdate(filmId).or(() -> {
+            insertUnlessGone(() -> preferences.insertIfAbsent(filmId));
+            return preferences.findForUpdate(filmId);
+        }).orElseThrow(PreferencesService::noSuchFilm);
         if (shared.getDefaultEditionId() == null) {
             shared.setDefaultEditionId(editionId);
             preferences.save(shared);
         }
+    }
+
+    // If the film is deleted under us the database refuses the insert (its foreign key, which ON CONFLICT does not
+    // cover), or the row is gone again before it can be locked: either way there is no such film.
+    private static void insertUnlessGone(Runnable insert) {
+        try {
+            insert.run();
+        } catch (DataIntegrityViolationException e) {
+            throw noSuchFilm();
+        }
+    }
+
+    private static NotFoundException noSuchFilm() {
+        return new NotFoundException("No such film");
     }
 
     private static Edition firstValid(Film film, Long... ids) {

@@ -7,9 +7,9 @@ import static gregochr.cinefilm.TestData.file;
 import static gregochr.cinefilm.TestData.film;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.auth.AppUser;
@@ -33,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
 class PreferencesServiceTest {
@@ -78,7 +79,17 @@ class PreferencesServiceTest {
     }
 
     private void existingChoice(UserFilmChoice mine) {
-        when(choices.findById(new UserFilmChoice.Key(mine.getUserId(), FILM_ID))).thenReturn(Optional.of(mine));
+        when(choices.findForUpdate(mine.getUserId(), FILM_ID)).thenReturn(Optional.of(mine));
+    }
+
+    /** The owner has chosen nothing yet: the row is not there, is made, empty, and is then read. */
+    private void newChoice() {
+        when(choices.findForUpdate(AppUser.OWNER_ID, FILM_ID))
+            .thenReturn(Optional.empty()).thenReturn(Optional.of(own()));
+    }
+
+    private void sharedRow(FilmPreference shared) {
+        when(stored.findForUpdate(FILM_ID)).thenReturn(Optional.of(shared));
     }
 
     private UserFilmChoice savedChoices() {
@@ -229,14 +240,15 @@ class PreferencesServiceTest {
             null)))
             .isInstanceOf(BadRequestException.class)
             .hasMessage("Edition does not belong to this film");
-        verify(choices).findById(new UserFilmChoice.Key(AppUser.OWNER_ID, FILM_ID));
-        verifyNoMoreInteractions(choices, stored);
+        verifyNoInteractions(choices, stored);
     }
 
     @Test
     void theOwnerChoosingAnEditionRemembersItAndMakesItTheDefaultWhenThereIsNone() {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
 
+        newChoice();
+        sharedRow(new FilmPreference(FILM_ID));
         service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(THEATRICAL, null, null, null));
 
         assertThat(savedChoices().getLastEditionId()).isEqualTo(THEATRICAL);
@@ -250,8 +262,9 @@ class PreferencesServiceTest {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
         FilmPreference shared = new FilmPreference(FILM_ID);
         shared.setDefaultEditionChosen(true);
-        when(stored.findById(FILM_ID)).thenReturn(Optional.of(shared));
+        sharedRow(shared);
 
+        newChoice();
         service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(FINAL_CUT, null, null, null));
 
         assertThat(savedShared().getDefaultEditionId()).isEqualTo(FINAL_CUT);
@@ -262,14 +275,13 @@ class PreferencesServiceTest {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
         FilmPreference shared = new FilmPreference(FILM_ID);
         shared.setDefaultEditionId(THEATRICAL);
-        when(stored.findById(FILM_ID)).thenReturn(Optional.of(shared));
+        sharedRow(shared);
 
+        newChoice();
         service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(FINAL_CUT, null, null, null));
 
         assertThat(savedChoices().getLastEditionId()).isEqualTo(FINAL_CUT);
         assertThat(shared.getDefaultEditionId()).isEqualTo(THEATRICAL);
-        verify(stored).findById(FILM_ID);
-        verifyNoMoreInteractions(stored);
     }
 
     @Test
@@ -292,6 +304,7 @@ class PreferencesServiceTest {
     void anUpdateWithoutAnEditionLeavesTheSharedPartAlone() {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
 
+        newChoice();
         service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(null, "720p", null, null));
 
         verifyNoInteractions(stored);
@@ -325,14 +338,14 @@ class PreferencesServiceTest {
             null)))
             .isInstanceOf(BadRequestException.class)
             .hasMessage("quality must be one of [auto, original, 1080p, 720p, 480p, 360p, 352p, 240p]");
-        verify(choices).findById(new UserFilmChoice.Key(AppUser.OWNER_ID, FILM_ID));
-        verifyNoMoreInteractions(choices, stored);
+        verifyNoInteractions(choices, stored);
     }
 
     @Test
     void audioAndSubtitleChoicesAreStored() {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
 
+        newChoice();
         service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(null, null, COMMENTARY_ID, "12"));
 
         UserFilmChoice saved = savedChoices();
@@ -362,6 +375,7 @@ class PreferencesServiceTest {
 
     @Test
     void rememberingAnEditionCreatesTheOwnersChoicesWhenThereAreNone() {
+        newChoice();
         service.rememberLastEdition(AppUser.OWNER_ID, FILM_ID, THEATRICAL);
 
         UserFilmChoice saved = savedChoices();
@@ -384,8 +398,10 @@ class PreferencesServiceTest {
         assertThat(saved.getQuality()).isEqualTo("1080p");
     }
 
+    // making and locking the rows
+
     @Test
-    void theRowReadAndSavedIsTheAskingUsers() {
+    void aChoiceRowAlreadyThereIsTheOneWrittenTo() {
         UserFilmChoice theirs = new UserFilmChoice(VIEWER, FILM_ID);
         existingChoice(theirs);
 
@@ -393,5 +409,76 @@ class PreferencesServiceTest {
 
         assertThat(savedChoices()).isSameAs(theirs);
         assertThat(theirs.getLastEditionId()).isEqualTo(THEATRICAL);
+    }
+
+    @Test
+    void aMissingChoiceRowIsMadeForTheAskingUserThenLocked() {
+        UserFilmChoice made = new UserFilmChoice(VIEWER, FILM_ID);
+        when(choices.findForUpdate(VIEWER, FILM_ID)).thenReturn(Optional.empty()).thenReturn(Optional.of(made));
+
+        service.rememberLastEdition(VIEWER, FILM_ID, THEATRICAL);
+
+        verify(choices).insertIfAbsent(VIEWER, FILM_ID);
+        assertThat(savedChoices()).isSameAs(made);
+    }
+
+    @Test
+    void aFilmDeletedBeforeTheChoiceRowIsMadeIsNotFound() {
+        doThrow(new DataIntegrityViolationException("foreign key")).when(choices).insertIfAbsent(VIEWER, FILM_ID);
+
+        assertThatThrownBy(() -> service.rememberLastEdition(VIEWER, FILM_ID, THEATRICAL))
+            .isInstanceOf(NotFoundException.class)
+            .hasMessage("No such film");
+
+        verify(choices).insertIfAbsent(VIEWER, FILM_ID);
+    }
+
+    @Test
+    void aChoiceRowGoneAgainBeforeItIsLockedIsNotFound() {
+        assertThatThrownBy(() -> service.rememberLastEdition(VIEWER, FILM_ID, THEATRICAL))
+            .isInstanceOf(NotFoundException.class)
+            .hasMessage("No such film");
+
+        verify(choices).insertIfAbsent(VIEWER, FILM_ID);
+    }
+
+    @Test
+    void aMissingSharedRowIsMadeThenLocked() {
+        when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
+        when(stored.findForUpdate(FILM_ID))
+            .thenReturn(Optional.empty()).thenReturn(Optional.of(new FilmPreference(FILM_ID)));
+        newChoice();
+
+        service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(THEATRICAL, null, null, null));
+
+        verify(stored).insertIfAbsent(FILM_ID);
+        assertThat(savedShared().getDefaultEditionId()).isEqualTo(THEATRICAL);
+    }
+
+    @Test
+    void aFilmDeletedBeforeTheSharedRowIsMadeIsNotFoundBeforeAnyChoiceIsTouched() {
+        when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
+        doThrow(new DataIntegrityViolationException("foreign key")).when(stored).insertIfAbsent(FILM_ID);
+
+        assertThatThrownBy(() -> service.update(AppUser.OWNER_ID, FILM_ID,
+            new PreferencesRequest(THEATRICAL, null, null, null)))
+            .isInstanceOf(NotFoundException.class)
+            .hasMessage("No such film");
+
+        verify(stored).insertIfAbsent(FILM_ID);
+        verifyNoInteractions(choices);
+    }
+
+    @Test
+    void aSharedRowGoneAgainBeforeItIsLockedIsNotFound() {
+        when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
+
+        assertThatThrownBy(() -> service.update(AppUser.OWNER_ID, FILM_ID,
+            new PreferencesRequest(THEATRICAL, null, null, null)))
+            .isInstanceOf(NotFoundException.class)
+            .hasMessage("No such film");
+
+        verify(stored).insertIfAbsent(FILM_ID);
+        verifyNoInteractions(choices);
     }
 }
