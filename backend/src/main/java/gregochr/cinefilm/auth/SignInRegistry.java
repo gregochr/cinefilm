@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpSessionEvent;
 import jakarta.servlet.http.HttpSessionIdListener;
 import jakarta.servlet.http.HttpSessionListener;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +12,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * The live signed-in sessions, by user. A viewer has one at a time: a new sign-in ends the older one (and is never
- * refused). The owner may have any number. The container keeps it current as sessions end or change their id.
+ * refused). The one exception is a sign-in that was overtaken while it was being made (made with a password or
+ * account state that has been replaced since): it is ended itself and leaves the newer one alone. The owner may have
+ * any number. The container keeps it current as sessions end or change their id.
  *
  * <p>Sessions are always ended outside this object's lock: the container holds a session's own lock while it tells the
  * listeners it is going, so ending one while holding this lock could deadlock.
@@ -19,19 +22,25 @@ import org.springframework.stereotype.Component;
 @Component
 public class SignInRegistry implements HttpSessionListener, HttpSessionIdListener {
 
-    private record Live(long userId, HttpSession session) {
+    private record Live(long userId, Instant signedInAt, long version, HttpSession session) {
     }
 
     private final Map<String, Live> sessions = new HashMap<>();
 
     /** Records a new sign-in; a viewer's older sessions end. */
     void register(SignedInUser user, HttpSession session) {
-        List<HttpSession> older;
+        List<HttpSession> ended;
         synchronized (this) {
-            older = user.role() == Role.VIEWER ? take(user.userId()) : List.of();
-            sessions.put(session.getId(), new Live(user.userId(), session));
+            if (sessions.values().stream()
+                .anyMatch(live -> live.userId() == user.userId() && live.version() > user.signInVersion())) {
+                ended = List.of(session);
+            } else {
+                ended = user.role() == Role.VIEWER ? take(user.userId()) : List.of();
+                sessions.put(session.getId(),
+                    new Live(user.userId(), user.signedInAt(), user.signInVersion(), session));
+            }
         }
-        older.forEach(SignInRegistry::end);
+        ended.forEach(SignInRegistry::end);
     }
 
     /** Ends every session of a user. */
@@ -41,6 +50,13 @@ public class SignInRegistry implements HttpSessionListener, HttpSessionIdListene
             theirs = take(userId);
         }
         theirs.forEach(SignInRegistry::end);
+    }
+
+    /** Whether a viewer has a session that would still pass the per-request check at {@code now}. */
+    public synchronized boolean isSignedIn(AppUser user, Instant now) {
+        return user.mayUseAt(now) && sessions.values().stream()
+            .anyMatch(live -> live.userId() == user.getId() && live.version() == user.getSignInVersion()
+                && now.isBefore(live.signedInAt().plus(ViewerCheck.LIFETIME)));
     }
 
     /** How many live sessions a user has. */

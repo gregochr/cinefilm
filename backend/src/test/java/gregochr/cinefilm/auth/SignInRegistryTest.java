@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import gregochr.cinefilm.TestData;
 import jakarta.servlet.http.HttpSessionEvent;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -14,6 +16,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /** One session for a viewer, any number for the owner, kept current as sessions end and change their id. */
 class SignInRegistryTest {
@@ -130,5 +133,45 @@ class SignInRegistryTest {
             assertThat(sessions).filteredOn(session -> !session.isInvalid()).hasSize(1);
             assertThat(registry.liveSessions(7)).isEqualTo(1);
         }
+    }
+
+    private static AppUser stored(long version, boolean disabled) {
+        AppUser user = new AppUser("viewer", Role.VIEWER, "{bcrypt}x", null, disabled, TestData.NOW);
+        ReflectionTestUtils.setField(user, "id", 7L);
+        ReflectionTestUtils.setField(user, "signInVersion", version);
+        return user;
+    }
+
+    @Test
+    void aSignInOvertakenWhileItWasBeingMadeIsEndedAndLeavesTheNewerOne() {
+        MockHttpSession newer = register(new SignedInUser(7, "viewer", Role.VIEWER, TestData.NOW, 2));
+
+        MockHttpSession stale = register(new SignedInUser(7, "viewer", Role.VIEWER, TestData.NOW, 1));
+
+        assertThat(stale.isInvalid()).isTrue();
+        assertThat(newer.isInvalid()).isFalse();
+        assertThat(registry.liveSessions(7)).isEqualTo(1);
+    }
+
+    @Test
+    void aViewerIsSignedInWhileASessionOfTheirPresentVersionIsUnderSevenDaysOld() {
+        register(VIEWER);
+        Instant week = TestData.NOW.plus(Duration.ofDays(7));
+
+        assertThat(registry.isSignedIn(stored(0, false), week.minusMillis(1))).isTrue();
+        assertThat(registry.isSignedIn(stored(0, false), week)).isFalse();
+    }
+
+    @Test
+    void aViewerWithNoStandingSessionIsNotSignedIn() {
+        assertThat(registry.isSignedIn(stored(0, false), TestData.NOW)).isFalse();
+        register(VIEWER);
+
+        assertThat(registry.isSignedIn(stored(1, false), TestData.NOW)).isFalse();
+        assertThat(registry.isSignedIn(stored(0, true), TestData.NOW)).isFalse();
+        register(OTHER);
+        AppUser third = stored(0, false);
+        ReflectionTestUtils.setField(third, "id", 9L);
+        assertThat(registry.isSignedIn(third, TestData.NOW)).isFalse();
     }
 }

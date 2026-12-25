@@ -205,7 +205,7 @@ In phase 1 `qualities` lists only `auto` and `original` as available; lower qual
 
 The owner's password is `CINEFILM_PASSWORD` (dev fallback `changeme`, logged as a warning); viewers are rows of
 `app_user` with a bcrypt hash (`SECURITY.md` rule 1; no way to create one exists yet). The session's principal is the
-user id, name, role and sign-in time. A viewer may call only `SecurityConfig`'s allowlist, has one live sign-in, and it
+user id, name, role, sign-in time and the account's `sign_in_version` (V47) as read with the password. A viewer may call only `SecurityConfig`'s allowlist, has one live sign-in, and it
 lasts seven days at most however much it is used; every request re-checks it. Wrong passwords are slowed (429,
 `SECURITY.md` rule 1). Spring Security, form-less:
 `POST /api/session` sets an HTTP-only, `SameSite=Lax`, `Secure`-when-HTTPS session cookie with a long idle timeout

@@ -16,9 +16,15 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
  * @param name       the user's name
  * @param role       what the user may do
  * @param signedInAt when this sign-in was made
+ * @param signInVersion the account's {@link AppUser#getSignInVersion()} as read with the password that was checked
  */
-public record SignedInUser(long userId, String name, Role role, Instant signedInAt)
+public record SignedInUser(long userId, String name, Role role, Instant signedInAt, long signInVersion)
     implements AuthenticatedPrincipal, Serializable {
+
+    /** A sign-in to an account that has never had its sign-ins ended (version 0), and the owner's. */
+    public SignedInUser(long userId, String name, Role role, Instant signedInAt) {
+        this(userId, name, role, signedInAt, 0);
+    }
 
     @Override
     public String getName() {

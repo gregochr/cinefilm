@@ -1,6 +1,7 @@
 package gregochr.cinefilm.health;
 
 import gregochr.cinefilm.auth.SignedInUser;
+import gregochr.cinefilm.auth.ViewerCheck;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.health.HealthDtos.ChartList;
 import gregochr.cinefilm.health.HealthDtos.PlaybackRow;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.function.Function;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,9 +36,12 @@ public class PlaybackHealthController {
 
     private final PlaybackHealthService health;
 
-    /** Creates the controller over the health service. */
-    public PlaybackHealthController(PlaybackHealthService health) {
+    private final ViewerCheck viewers;
+
+    /** Creates the controller over the health service and the sign-in check. */
+    public PlaybackHealthController(PlaybackHealthService health, ViewerCheck viewers) {
         this.health = health;
+        this.viewers = viewers;
     }
 
     /**
@@ -57,9 +62,21 @@ public class PlaybackHealthController {
             // insert fails on the unique playback id. Its transaction has rolled back and the winner's row is now
             // there, so asking once more takes the update path, where the higher seq wins. A second failure is a
             // different problem and propagates. When the winner is another user, this second ask is answered 404.
-            health.report(user.userId(), playbackId, body);
+            retry(user, playbackId, body);
         }
         return ResponseEntity.noContent().build();
+    }
+
+    // A user removed while the report was on its way has no row for it to belong to: signed out, not a server error.
+    private void retry(SignedInUser user, String playbackId, String body) {
+        try {
+            health.report(user.userId(), playbackId, body);
+        } catch (DataIntegrityViolationException e) {
+            if (viewers.stillStands(user)) {
+                throw e;
+            }
+            throw new AuthenticationCredentialsNotFoundException("The sign-in has ended");
+        }
     }
 
     /**

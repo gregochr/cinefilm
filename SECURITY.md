@@ -18,7 +18,7 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
 1. **Authentication.** Two kinds of account (`app_user`). The **owner** (user 1, no stored hash) signs in with a
    blank name or `owner`, with the password from `CINEFILM_PASSWORD`, compared in constant time, and only on a trusted
    request (rule 6). A **viewer** signs in by name, from anywhere, against a bcrypt hash (`DelegatingPasswordEncoder`),
-   while not disabled and before `access_until`. No way to create a viewer exists yet; when one does, the server
+   while not disabled and before `access_until`. Dashes, spaces and capitals are not part of a generated password. No way to create a viewer exists yet; when one does, the server
    generates the password. A refused password is always the same 401 `{authenticated:false}`, and an unknown name, a
    viewer who may not sign in and the owner's name on a public request each cost one bcrypt check against a hash of
    random bytes made at start-up, so timing tells nothing; a blank password, an over-long name or password, or a
@@ -26,7 +26,9 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    makes a new session. No password is ever logged. Spring Boot's default user is switched off.
    **A viewer's sign-in is checked on every request** (`SessionCheckFilter`, on every dispatch): under seven days old
    (use does not extend it), and the user still exists, is not disabled, is before `access_until` and has the
-   session's role; else the session ends and the request is signed out. A failed check refuses the request. The owner
+   session's role and the account's `sign_in_version` it was made under; else the session ends and the request is
+   signed out. A failed check refuses the request. A change of that version therefore also beats a sign-in still being
+   made. A streaming session is asked about again once it exists, and ended if the sign-in no longer stands. The owner
    keeps the 30-day idle session, with no check. **One live sign-in per viewer:** the newest wins and is never
    refused (`SignInRegistry`).
    **Wrong passwords** (`LoginThrottle`, in memory, cleared by a restart) are counted by source, never by name: the

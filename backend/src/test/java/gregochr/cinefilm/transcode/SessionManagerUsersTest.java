@@ -374,4 +374,21 @@ class SessionManagerUsersTest {
 
         assertThat(live()).containsExactly(friends);
     }
+
+    @Test
+    void endingAUserEndsTheirLiveAndRememberedSessionsAndNobodyElses() {
+        String quietFriends = create(FRIEND, 7);
+        String quietOthers = create(OTHER, 7);
+        quiet();
+        String owners = create(OWNER, 7);
+        String friends = create(FRIEND, 8);
+
+        manager.endUser(FRIEND);
+
+        assertThat(live()).containsExactly(owners);
+        assertNoSuch(friends, FRIEND);
+        assertNoSuch(quietFriends, FRIEND);
+        assertThat(manager.userOf(quietFriends)).isEmpty();
+        assertThat(manager.userOf(quietOthers)).hasValue(OTHER);
+    }
 }

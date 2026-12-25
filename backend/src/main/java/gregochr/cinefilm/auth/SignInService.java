@@ -102,12 +102,14 @@ public class SignInService {
     private SignInResult viewer(String nameKey, String password) {
         Instant now = clock.instant();
         Optional<AppUser> allowed = users.findByNameKey(nameKey).filter(user -> maySignIn(user, now));
-        boolean matches = encoder.matches(password, allowed.map(AppUser::getPasswordHash).orElse(dummyHash));
+        boolean matches = encoder.matches(ViewerPasswords.canonical(password),
+            allowed.map(AppUser::getPasswordHash).orElse(dummyHash));
         if (allowed.isEmpty() || !matches) {
             return new SignInResult.Refused();
         }
         AppUser user = allowed.get();
-        return new SignInResult.SignedIn(new SignedInUser(user.getId(), user.getName(), user.getRole(), now),
+        return new SignInResult.SignedIn(new SignedInUser(user.getId(), user.getName(), user.getRole(), now,
+            user.getSignInVersion()),
             sessionLimit(user.getAccessUntil(), now));
     }
 

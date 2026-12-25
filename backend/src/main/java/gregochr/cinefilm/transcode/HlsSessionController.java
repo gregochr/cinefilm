@@ -1,6 +1,7 @@
 package gregochr.cinefilm.transcode;
 
 import gregochr.cinefilm.auth.SignedInUser;
+import gregochr.cinefilm.auth.ViewerCheck;
 import gregochr.cinefilm.transcode.SessionDtos.CreateRequest;
 import gregochr.cinefilm.transcode.SessionDtos.SessionCreated;
 import java.util.Map;
@@ -11,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -33,16 +35,33 @@ public class HlsSessionController {
 
     private final SessionService service;
 
-    /** Creates the controller over the session service. */
-    public HlsSessionController(SessionService service) {
+    private final ViewerCheck viewers;
+
+    /** Creates the controller over the session service and the sign-in check. */
+    public HlsSessionController(SessionService service, ViewerCheck viewers) {
         this.service = service;
+        this.viewers = viewers;
     }
 
     @PostMapping("/api/editions/{id}/sessions")
     @ResponseStatus(HttpStatus.CREATED)
     SessionCreated create(@AuthenticationPrincipal SignedInUser user, @PathVariable Long id,
                           @RequestBody CreateRequest request) {
-        return service.create(user.userId(), id, request);
+        SessionCreated created = service.create(user.userId(), id, request);
+        // Making a session can take seconds, and the maker's access may have ended meanwhile, after their sessions
+        // were ended. Asked again now that it exists: one of the two always sees it.
+        boolean stands = false;
+        try {
+            stands = viewers.stillStands(user);
+        } finally {
+            if (!stands) {
+                service.end(user.userId(), created.sessionId());
+            }
+        }
+        if (!stands) {
+            throw new AuthenticationCredentialsNotFoundException("The sign-in has ended");
+        }
+        return created;
     }
 
     @GetMapping("/api/sessions/{id}/master.m3u8")

@@ -376,4 +376,18 @@ class SignInServiceTest {
 
         assertThat(service.signIn("nobody", "é".repeat(200), false, FROM)).isEqualTo(REFUSED);
     }
+
+    @Test
+    void aGeneratedPasswordTypedWithOtherCaseAndSpacesIsCheckedInItsStoredForm() {
+        SignInService service = service();
+        AppUser user = stored(null);
+        user.replacePassword(HASH);
+        when(users.findByNameKey("viewer one")).thenReturn(Optional.of(user));
+        admits(false, true);
+        when(encoder.matches("abcdefghijkmnpqr", HASH)).thenReturn(true);
+
+        assertThat(service.signIn("viewer one", " ABCD efgh\u2013ijkm-NPQR ", false, FROM))
+            .isEqualTo(new SignInResult.SignedIn(new SignedInUser(7, "Viewer One", Role.VIEWER, NOW, 1),
+                Duration.ofDays(7)));
+    }
 }

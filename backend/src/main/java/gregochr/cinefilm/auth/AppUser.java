@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.util.Locale;
 import lombok.AccessLevel;
@@ -51,6 +52,10 @@ public class AppUser {
     @Column(nullable = false)
     private Instant createdAt;
 
+    /** Raised whenever the sign-ins made so far must stop counting; a sign-in carries the value it was made under. */
+    @Column(nullable = false)
+    private long signInVersion;
+
     /**
      * Creates a user; the lower-case key that keeps names unique is taken from the name.
      *
@@ -68,13 +73,50 @@ public class AppUser {
         this.createdAt = createdAt;
     }
 
+    /** Replaces the password hash; every sign-in made so far stops counting. */
+    public void replacePassword(String hash) {
+        this.passwordHash = hash;
+        this.signInVersion++;
+    }
+
+    /** Refuses the user from now on; every sign-in made so far stops counting. */
+    public void disable() {
+        this.disabled = true;
+        this.signInVersion++;
+    }
+
+    /** Lets the user sign in again. Sign-ins from before the disabling stay ended. */
+    public void enable() {
+        this.disabled = false;
+    }
+
+    /**
+     * Sets when the user's access ends, or with null that it does not.
+     *
+     * @param until the new end
+     * @param now the time now
+     * @return true when access had already ended, so the sign-ins made before are ended rather than revived
+     */
+    public boolean changeAccessUntil(Instant until, Instant now) {
+        boolean hadEnded = accessUntil != null && !now.isBefore(accessUntil);
+        this.accessUntil = until;
+        if (hadEnded) {
+            this.signInVersion++;
+        }
+        return hadEnded;
+    }
+
     /** Whether the user is neither disabled nor, at {@code when}, past the end of their access. */
-    boolean mayUseAt(Instant when) {
+    public boolean mayUseAt(Instant when) {
         return !disabled && (accessUntil == null || when.isBefore(accessUntil));
     }
 
-    /** The form of a name it is stored unique under and looked up by: trimmed, in lower case. */
-    static String keyOf(String name) {
-        return name.strip().toLowerCase(Locale.ROOT);
+    /**
+     * The form of a name it is stored unique under and looked up by: composed (NFC), with a typographic apostrophe
+     * (which a phone's keyboard types) made a plain one, trimmed, in lower case.
+     */
+    public static String keyOf(String name) {
+        return Normalizer.normalize(name, Normalizer.Form.NFC).replace('\u2019', '\'').strip()
+            .toLowerCase(Locale.ROOT);
     }
 }
