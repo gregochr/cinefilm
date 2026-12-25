@@ -11,7 +11,9 @@ describe('AdminTodoSignIns', () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole('heading', { name: 'Refused sign-in tries' })).toBeInTheDocument();
-    expect(screen.getByText('12 refused tries in the last 24 hours.')).toBeInTheDocument();
+    expect(
+      screen.getByText('12 refused tries at your viewers’ names in the last 24 hours.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'See sign-ins →' })).toHaveAttribute(
       'href',
       '/admin/people',

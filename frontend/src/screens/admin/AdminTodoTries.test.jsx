@@ -23,13 +23,13 @@ function serve(todo) {
 const rail = () => screen.getByRole('navigation', { name: 'Admin sections' });
 
 describe('To do and refused sign-in tries', () => {
-  it('lists them, counts them and does not say there is nothing to do', async () => {
+  it('lists them, counts them as one thing and does not say there is nothing to do', async () => {
     serve({ ...none, signInTries: 12 });
     expect(
       await screen.findByRole('heading', { name: 'Refused sign-in tries' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('12 things need you')).toBeInTheDocument();
-    expect(within(rail()).getByRole('link', { name: 'To do, 12 things' })).toBeInTheDocument();
+    expect(screen.getByText('1 thing needs you')).toBeInTheDocument();
+    expect(within(rail()).getByRole('link', { name: 'To do, 1 thing' })).toBeInTheDocument();
     expect(screen.queryByText('Nothing to do.')).not.toBeInTheDocument();
   });
 

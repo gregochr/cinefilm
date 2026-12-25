@@ -83,6 +83,9 @@ export function useSignIns(id, signedIn) {
         seen.add(key);
         return true;
       });
+      // Rows above the last one shown push it down. The total alone misses them once the server's cap holds it still.
+      const moved = (from - 1) * SIGN_IN_PAGE + at > end - 1;
+      const newer = moved || b.total > first || read.current.note === 'newer';
       return {
         rows: [...rows, ...older],
         end: (from - 1) * SIGN_IN_PAGE + window.length,
@@ -90,7 +93,7 @@ export function useSignIns(id, signedIn) {
         total: b.total,
         busy: false,
         error: null,
-        note: b.total > first ? 'newer' : null,
+        note: newer ? 'newer' : null,
       };
     });
   }, [run, page, top]);

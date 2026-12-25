@@ -126,7 +126,11 @@ export default function AdminPeople({ now = Date.now() }) {
                 onToggle={() => toggle(person)}
                 onUntil={(accessUntil) => until(person, accessUntil)}
                 onRemove={() => remove(person)}
-                onGone={reload}
+                onGone={() => {
+                  armFocusFallback();
+                  showToast(copy.gone);
+                  reload();
+                }}
               />
             ))}
           </ul>

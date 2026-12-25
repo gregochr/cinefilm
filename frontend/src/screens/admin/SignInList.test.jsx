@@ -49,6 +49,9 @@ describe('SignInList', () => {
     expect(refused).toHaveTextContent('Unknown device · Address not recorded');
     expect(waiting).toHaveTextContent('Made to wait');
     expect(screen.getByRole('list', { name: 'Sign-ins: Robin' })).toBeInTheDocument();
+    expect(screen.getByText(/^Up to 90 days, newest first\./)).toHaveTextContent(
+      'After very many tries, the oldest go sooner.',
+    );
   });
 
   it('shows a stranger’s text as text, cut at 300 characters', async () => {
@@ -73,6 +76,8 @@ describe('SignInList', () => {
     api.serve([event(), event({ outcome: 'REFUSED' })]);
     await userEvent.click(screen.getByRole('button', { name: 'Show more: Robin' }));
     expect(await items()).toHaveLength(2);
+    // That was the last: its button has gone, and the focus is not left on the page body.
+    expect(screen.getByRole('button', { name: 'Show the newest: Robin' })).toHaveFocus();
 
     api.serve([]);
     await userEvent.click(screen.getByRole('button', { name: 'Show the newest: Robin' }));
