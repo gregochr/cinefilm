@@ -6,7 +6,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -14,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -58,7 +58,7 @@ class PlaybackHealthControllerTest {
     private PlaybackHealthService health;
 
     private static MockHttpServletRequestBuilder signedIn(MockHttpServletRequestBuilder request) {
-        return request.with(user("owner")).header("X-CineFilm", "1");
+        return request.with(SignedIn.owner()).header("X-CineFilm", "1");
     }
 
     // PUT
@@ -148,7 +148,7 @@ class PlaybackHealthControllerTest {
 
     @Test
     void theMissingCsrfHeaderIsA403() throws Exception {
-        mvc.perform(put("/api/playback-health/{id}", ID).with(user("owner")).contentType(JSON).content(BODY))
+        mvc.perform(put("/api/playback-health/{id}", ID).with(SignedIn.owner()).contentType(JSON).content(BODY))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
     }
@@ -278,7 +278,7 @@ class PlaybackHealthControllerTest {
 
     @Test
     void deleteWithoutTheCsrfHeaderIsA403AndTheServiceIsNotAsked() throws Exception {
-        mvc.perform(delete("/api/admin/playback-health/{id}", ID).with(user("owner")))
+        mvc.perform(delete("/api/admin/playback-health/{id}", ID).with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 

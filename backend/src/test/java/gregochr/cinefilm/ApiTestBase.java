@@ -1,6 +1,5 @@
 package gregochr.cinefilm;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
 import gregochr.cinefilm.collection.FilmCollectionRepository;
 import gregochr.cinefilm.film.CreditRepository;
@@ -49,7 +48,7 @@ public abstract class ApiTestBase {
     protected FilmPreferenceRepository preferences;
 
     protected static MockHttpServletRequestBuilder authed(MockHttpServletRequestBuilder builder) {
-        return builder.with(user("owner").roles("OWNER")).header("X-CineFilm", "1");
+        return builder.with(SignedIn.owner()).header("X-CineFilm", "1");
     }
 
     protected static MockHttpServletRequestBuilder get(String url, Object... vars) {

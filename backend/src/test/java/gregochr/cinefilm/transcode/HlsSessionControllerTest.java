@@ -5,7 +5,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -14,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -61,7 +61,7 @@ class HlsSessionControllerTest {
             List.of(new RenditionDto("original", 1080, 24_000_000, true), new RenditionDto("720p", 720, 2_500_000,
                 false))));
 
-        mvc.perform(post("/api/editions/40/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content(BODY))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.sessionId").value(ID))
@@ -81,7 +81,7 @@ class HlsSessionControllerTest {
             .thenReturn(new SessionCreated(ID,
             "/api/sessions/" + ID + "/master.m3u8", "original", List.of()));
 
-        mvc.perform(post("/api/editions/40/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"quality\":\"original\"}"))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.startRung").value("original"));
@@ -92,7 +92,7 @@ class HlsSessionControllerTest {
         when(service.create(41L, TestSessions.createRequest(null, null, "auto", null)))
             .thenThrow(new SegmentNotReadyException("The film is still being prepared"));
 
-        mvc.perform(post("/api/editions/41/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/41/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"quality\":\"auto\"}"))
             .andExpect(status().isServiceUnavailable())
             .andExpect(header().string("Retry-After", "1"))
@@ -108,23 +108,23 @@ class HlsSessionControllerTest {
         when(service.create(3L, TestSessions.createRequest(null, null, "auto", null)))
             .thenThrow(new NotFoundException("No such edition"));
 
-        mvc.perform(post("/api/editions/1/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/1/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"quality\":\"bogus\"}"))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("Invalid quality"));
-        mvc.perform(post("/api/editions/2/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/2/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"quality\":\"auto\"}"))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("Transcoding is unavailable"));
-        mvc.perform(post("/api/editions/3/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/3/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"quality\":\"auto\"}"))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No such edition"));
     }
 
     @Test
     void createWithAMalformedBodyOrIdIs400() throws Exception {
-        mvc.perform(post("/api/editions/40/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("not json"))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("Invalid request"));
-        mvc.perform(post("/api/editions/abc/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/abc/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content(BODY))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("Invalid request"));
 
@@ -136,7 +136,7 @@ class HlsSessionControllerTest {
         mvc.perform(post("/api/editions/40/sessions").header("X-CineFilm", "1").contentType("application/json")
                 .content(BODY))
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error").value("Authentication required"));
-        mvc.perform(post("/api/editions/40/sessions").with(user("owner")).contentType("application/json")
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).contentType("application/json")
                 .content(BODY))
             .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 
@@ -147,7 +147,7 @@ class HlsSessionControllerTest {
     void theMasterPlaylistIsServedAsHlsAndNeverCached() throws Exception {
         when(service.master(ID)).thenReturn("#EXTM3U\n");
 
-        mvc.perform(get("/api/sessions/" + ID + "/master.m3u8").with(user("owner")))
+        mvc.perform(get("/api/sessions/" + ID + "/master.m3u8").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Type", "application/vnd.apple.mpegurl"))
             .andExpect(header().string("Cache-Control", "no-store"))
@@ -158,7 +158,7 @@ class HlsSessionControllerTest {
     void theMediaPlaylistIsServedAsHlsAndNeverCached() throws Exception {
         when(service.media(ID, "720p")).thenReturn("#EXTM3U\n#EXT-X-ENDLIST\n");
 
-        mvc.perform(get("/api/sessions/" + ID + "/720p/index.m3u8").with(user("owner")))
+        mvc.perform(get("/api/sessions/" + ID + "/720p/index.m3u8").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Type", "application/vnd.apple.mpegurl"))
             .andExpect(header().string("Cache-Control", "no-store"))
@@ -170,7 +170,7 @@ class HlsSessionControllerTest {
         Path segment = Files.write(dir.resolve("seg-3.ts"), new byte[] {0x47, 1, 2, 3, 4});
         when(service.segment(ID, "original", "seg-3.ts")).thenReturn(segment);
 
-        mvc.perform(get("/api/sessions/" + ID + "/original/seg-3.ts").with(user("owner")))
+        mvc.perform(get("/api/sessions/" + ID + "/original/seg-3.ts").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Type", "video/mp2t"))
             .andExpect(header().string("Cache-Control", "no-store"))
@@ -182,7 +182,7 @@ class HlsSessionControllerTest {
     void aSegmentNotReadyIs503WithRetryAfterOneAndNeverA404() throws Exception {
         when(service.segment(ID, "original", "seg-3.ts")).thenThrow(new SegmentNotReadyException());
 
-        mvc.perform(get("/api/sessions/" + ID + "/original/seg-3.ts").with(user("owner")))
+        mvc.perform(get("/api/sessions/" + ID + "/original/seg-3.ts").with(SignedIn.owner()))
             .andExpect(status().isServiceUnavailable())
             .andExpect(header().string("Retry-After", "1"))
             .andExpect(jsonPath("$.error").value("The segment is not ready yet"));
@@ -192,7 +192,7 @@ class HlsSessionControllerTest {
     void aFailedSessionIs503WithoutRetryAfter() throws Exception {
         when(service.segment(ID, "original", "seg-3.ts")).thenThrow(new SessionUnavailableException());
 
-        mvc.perform(get("/api/sessions/" + ID + "/original/seg-3.ts").with(user("owner")))
+        mvc.perform(get("/api/sessions/" + ID + "/original/seg-3.ts").with(SignedIn.owner()))
             .andExpect(status().isServiceUnavailable())
             .andExpect(header().doesNotExist("Retry-After"))
             .andExpect(jsonPath("$.error").value("Transcoding failed for this session"));
@@ -204,11 +204,11 @@ class HlsSessionControllerTest {
         when(service.media(ID, "720p")).thenThrow(new NotFoundException("No such session"));
         when(service.segment(ID, "720p", "seg-1000000.ts")).thenThrow(new NotFoundException("No such segment"));
 
-        mvc.perform(get("/api/sessions/" + ID + "/master.m3u8").with(user("owner")))
+        mvc.perform(get("/api/sessions/" + ID + "/master.m3u8").with(SignedIn.owner()))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No such session"));
-        mvc.perform(get("/api/sessions/" + ID + "/720p/index.m3u8").with(user("owner")))
+        mvc.perform(get("/api/sessions/" + ID + "/720p/index.m3u8").with(SignedIn.owner()))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No such session"));
-        mvc.perform(get("/api/sessions/" + ID + "/720p/seg-1000000.ts").with(user("owner")))
+        mvc.perform(get("/api/sessions/" + ID + "/720p/seg-1000000.ts").with(SignedIn.owner()))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No such segment"));
     }
 
@@ -218,7 +218,7 @@ class HlsSessionControllerTest {
         when(service.create(40L, new CreateRequest(null, null, "auto", null, playback))).thenReturn(new SessionCreated(
             ID, "/api/sessions/" + ID + "/master.m3u8", "original", List.of()));
 
-        mvc.perform(post("/api/editions/40/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"quality\":\"auto\",\"playbackId\":\"" + playback + "\"}"))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.sessionId").value(ID));
@@ -230,7 +230,7 @@ class HlsSessionControllerTest {
         when(service.create(40L, new CreateRequest(null, null, "auto", null, playback)))
             .thenThrow(new GoneException("Playback was stopped from Admin"));
 
-        mvc.perform(post("/api/editions/40/sessions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"quality\":\"auto\",\"playbackId\":\"" + playback + "\"}"))
             .andExpect(status().isGone())
             .andExpect(jsonPath("$.error").value("Playback was stopped from Admin"));
@@ -244,7 +244,7 @@ class HlsSessionControllerTest {
 
         for (String url : List.of("/api/sessions/" + ID + "/master.m3u8", "/api/sessions/" + ID + "/720p/index.m3u8",
             "/api/sessions/" + ID + "/720p/seg-1.ts")) {
-            mvc.perform(get(url).with(user("owner")))
+            mvc.perform(get(url).with(SignedIn.owner()))
                 .andExpect(status().isGone())
                 .andExpect(jsonPath("$.error").value("Playback was stopped from Admin"));
         }
@@ -263,7 +263,7 @@ class HlsSessionControllerTest {
 
     @Test
     void deleteEndsTheSessionAndAnswers204() throws Exception {
-        mvc.perform(delete("/api/sessions/" + ID).with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(delete("/api/sessions/" + ID).with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNoContent());
 
         verify(service).end(ID);
@@ -273,7 +273,7 @@ class HlsSessionControllerTest {
     void deleteNeedsTheSignInAndTheCsrfHeader() throws Exception {
         mvc.perform(delete("/api/sessions/" + ID).header("X-CineFilm", "1"))
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error").value("Authentication required"));
-        mvc.perform(delete("/api/sessions/" + ID).with(user("owner")))
+        mvc.perform(delete("/api/sessions/" + ID).with(SignedIn.owner()))
             .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 
         verify(service, never()).end(ID);
@@ -283,7 +283,7 @@ class HlsSessionControllerTest {
     void deleteOfAMalformedIdIs404() throws Exception {
         doThrow(new NotFoundException("No such session")).when(service).end("x");
 
-        mvc.perform(delete("/api/sessions/x").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(delete("/api/sessions/x").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No such session"));
     }
 }

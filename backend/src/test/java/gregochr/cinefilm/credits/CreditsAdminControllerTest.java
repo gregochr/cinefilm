@@ -4,13 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -63,7 +63,7 @@ class CreditsAdminControllerTest {
         when(candidates.candidates()).thenReturn(List.of(new CreditsAdminDtos.AutoCandidate(11, 5, 21, "Dir/a.m4v",
             5_000_000L, CreditsApply.AutoKind.CARD, 5_100_000L, 5_120_000L, true)));
 
-        String body = mvc.perform(get(CANDIDATES).with(user("owner")))
+        String body = mvc.perform(get(CANDIDATES).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].editionId").value(11))
@@ -85,7 +85,7 @@ class CreditsAdminControllerTest {
     void autoCandidatesWithNoDenyListIs409WithTheServicesText() throws Exception {
         when(candidates.candidates()).thenThrow(new ConflictException("No deny list"));
 
-        mvc.perform(get(CANDIDATES).with(user("owner")))
+        mvc.perform(get(CANDIDATES).with(SignedIn.owner()))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("No deny list"));
     }
@@ -94,7 +94,7 @@ class CreditsAdminControllerTest {
     void autoCandidatesIsAGetSoItNeedsNoCsrfHeaderButSignedOutIs401() throws Exception {
         when(candidates.candidates()).thenReturn(List.of());
 
-        mvc.perform(get(CANDIDATES).with(user("owner"))).andExpect(status().isOk());
+        mvc.perform(get(CANDIDATES).with(SignedIn.owner())).andExpect(status().isOk());
         mvc.perform(get(CANDIDATES))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error").value("Authentication required"));
@@ -104,7 +104,7 @@ class CreditsAdminControllerTest {
     void noParametersAsksForTheFirstPageOfNeedsALookWithTwentyFiveRows() throws Exception {
         when(credits.list(CreditsFilter.NONE, 0, 25)).thenReturn(LIST);
 
-        mvc.perform(get("/api/admin/credits").with(user("owner")))
+        mvc.perform(get("/api/admin/credits").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.total").value(4));
     }
@@ -113,7 +113,7 @@ class CreditsAdminControllerTest {
     void theParametersReachTheService() throws Exception {
         when(credits.list(CreditsFilter.OWNER, 3, 100)).thenReturn(LIST);
 
-        mvc.perform(get("/api/admin/credits?filter=owner&page=3&size=100").with(user("owner")))
+        mvc.perform(get("/api/admin/credits?filter=owner&page=3&size=100").with(SignedIn.owner()))
             .andExpect(status().isOk());
 
         verify(credits).list(CreditsFilter.OWNER, 3, 100);
@@ -123,7 +123,7 @@ class CreditsAdminControllerTest {
     void theAutoFilterReachesTheService() throws Exception {
         when(credits.list(CreditsFilter.AUTO, 0, 25)).thenReturn(LIST);
 
-        mvc.perform(get("/api/admin/credits?filter=auto").with(user("owner"))).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/credits?filter=auto").with(SignedIn.owner())).andExpect(status().isOk());
 
         verify(credits).list(CreditsFilter.AUTO, 0, 25);
     }
@@ -132,7 +132,7 @@ class CreditsAdminControllerTest {
     void theAnswerUsesTheFieldNamesTheScreenReads() throws Exception {
         when(credits.list(CreditsFilter.NONE, 0, 25)).thenReturn(LIST);
 
-        mvc.perform(get("/api/admin/credits").with(user("owner")))
+        mvc.perform(get("/api/admin/credits").with(SignedIn.owner()))
             .andExpect(jsonPath("$.counts.none").value(4))
             .andExpect(jsonPath("$.counts.plex").value(3))
             .andExpect(jsonPath("$.counts.auto").value(1))
@@ -157,7 +157,7 @@ class CreditsAdminControllerTest {
     void theAnswerHoldsNoFieldOutsideThePlansList() throws Exception {
         when(credits.list(CreditsFilter.NONE, 0, 25)).thenReturn(LIST);
 
-        String body = mvc.perform(get("/api/admin/credits").with(user("owner"))).andReturn().getResponse()
+        String body = mvc.perform(get("/api/admin/credits").with(SignedIn.owner())).andReturn().getResponse()
             .getContentAsString();
 
         JsonNode json = JsonMapper.builder().build().readTree(body);
@@ -176,7 +176,7 @@ class CreditsAdminControllerTest {
     @ValueSource(strings = {"filter=", "filter=None", "filter=all,plex", "page=-1", "page=", "page=x",
         "page=1.5", "page=99999999999", "page=21474837&size=100", "size=0", "size=101", "size=-5", "size=", "size=ten"})
     void aParameterThatIsPresentButInvalidIs400(String query) throws Exception {
-        mvc.perform(get("/api/admin/credits?" + query).with(user("owner")))
+        mvc.perform(get("/api/admin/credits?" + query).with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
 
@@ -187,7 +187,7 @@ class CreditsAdminControllerTest {
     void thePageAtTheLastOffsetAnIntCanHoldIsAccepted() throws Exception {
         when(credits.list(CreditsFilter.NONE, 21_474_836, 100)).thenReturn(LIST);
 
-        mvc.perform(get("/api/admin/credits?page=21474836&size=100").with(user("owner")))
+        mvc.perform(get("/api/admin/credits?page=21474836&size=100").with(SignedIn.owner()))
             .andExpect(status().isOk());
     }
 
@@ -195,7 +195,7 @@ class CreditsAdminControllerTest {
     void aRepeatedParameterTakesItsFirstValue() throws Exception {
         when(credits.list(CreditsFilter.PLEX, 0, 25)).thenReturn(LIST);
 
-        mvc.perform(get("/api/admin/credits?filter=plex&filter=bogus").with(user("owner")))
+        mvc.perform(get("/api/admin/credits?filter=plex&filter=bogus").with(SignedIn.owner()))
             .andExpect(status().isOk());
     }
 
@@ -211,7 +211,7 @@ class CreditsAdminControllerTest {
     private static final String PATH = "/api/admin/editions/11/credits";
 
     private static MockHttpServletRequestBuilder putBody(String body) {
-        return put(PATH).with(user("owner")).header("X-CineFilm", "1").contentType("application/json").content(body);
+        return put(PATH).with(SignedIn.owner()).header("X-CineFilm", "1").contentType("application/json").content(body);
     }
 
     @Test
@@ -255,14 +255,14 @@ class CreditsAdminControllerTest {
     void aMissingBodyReachesTheServiceAsAMissingTime() throws Exception {
         when(credits.set(11, null)).thenThrow(new BadRequestException("Invalid request"));
 
-        mvc.perform(put(PATH).with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(put(PATH).with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
     }
 
     @Test
     void aNonNumericEditionIdIs400() throws Exception {
-        mvc.perform(delete("/api/admin/editions/abc/credits").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(delete("/api/admin/editions/abc/credits").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
     }
@@ -293,7 +293,7 @@ class CreditsAdminControllerTest {
     void deleteClearsAndAnswersTheRow() throws Exception {
         when(credits.clear(11)).thenReturn(ROW);
 
-        mvc.perform(delete(PATH).with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(delete(PATH).with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.editionId").value(11))
             .andExpect(jsonPath("$.source").value("PLEX"));
@@ -307,10 +307,10 @@ class CreditsAdminControllerTest {
         when(credits.clear(13))
             .thenThrow(new ConflictException("Plex credits are being imported; try again in a moment"));
 
-        mvc.perform(delete("/api/admin/editions/12/credits").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(delete("/api/admin/editions/12/credits").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("No such edition"));
-        mvc.perform(delete("/api/admin/editions/13/credits").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(delete("/api/admin/editions/13/credits").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("Plex credits are being imported; try again in a moment"));
     }
@@ -328,10 +328,10 @@ class CreditsAdminControllerTest {
 
     @Test
     void bothWritesWithoutTheCsrfHeaderAreRefused() throws Exception {
-        mvc.perform(put(PATH).with(user("owner")).contentType("application/json").content("{\"markerMs\":6720000}"))
+        mvc.perform(put(PATH).with(SignedIn.owner()).contentType("application/json").content("{\"markerMs\":6720000}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
-        mvc.perform(delete(PATH).with(user("owner")))
+        mvc.perform(delete(PATH).with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
     }

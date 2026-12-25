@@ -3,12 +3,12 @@ package gregochr.cinefilm.playback;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -44,7 +44,7 @@ class PlaybackControllerTest {
     private PreferencesService preferences;
 
     private static MockHttpServletRequestBuilder signedIn(MockHttpServletRequestBuilder request) {
-        return request.with(user("owner")).header("X-CineFilm", "1").contentType(JSON);
+        return request.with(SignedIn.owner()).header("X-CineFilm", "1").contentType(JSON);
     }
 
     @Test
@@ -131,11 +131,11 @@ class PlaybackControllerTest {
 
     @Test
     void theNewEndpointsNeedTheCsrfHeaderAndASession() throws Exception {
-        mvc.perform(put("/api/editions/{id}/continue-watching", 6).with(user("owner")).contentType(JSON)
+        mvc.perform(put("/api/editions/{id}/continue-watching", 6).with(SignedIn.owner()).contentType(JSON)
                 .content("{\"hidden\":true}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
-        mvc.perform(put("/api/editions/{id}/playback-state", 6).with(user("owner")).contentType(JSON)
+        mvc.perform(put("/api/editions/{id}/playback-state", 6).with(SignedIn.owner()).contentType(JSON)
                 .content("{\"positionMs\":0}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
@@ -166,7 +166,7 @@ class PlaybackControllerTest {
 
     @Test
     void aMutatingCallWithoutTheCsrfHeaderIsForbiddenAndNeverReachesTheService() throws Exception {
-        mvc.perform(put("/api/editions/{id}/progress", 5).with(user("owner")).contentType(JSON)
+        mvc.perform(put("/api/editions/{id}/progress", 5).with(SignedIn.owner()).contentType(JSON)
                 .content("{\"positionMs\":1}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));

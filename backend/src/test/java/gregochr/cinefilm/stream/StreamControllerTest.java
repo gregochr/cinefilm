@@ -2,12 +2,12 @@ package gregochr.cinefilm.stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.NotFoundException;
@@ -41,7 +41,7 @@ class StreamControllerTest {
         Path video = Files.writeString(dir.resolve("heat.mp4"), "0123456789");
         when(service.originalPath(5L)).thenReturn(video);
 
-        var result = mvc.perform(get("/api/editions/{id}/stream", 5).with(user("owner")))
+        var result = mvc.perform(get("/api/editions/{id}/stream", 5).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "video/mp4"))
             .andExpect(header().string(HttpHeaders.ACCEPT_RANGES, "bytes"))
@@ -55,7 +55,7 @@ class StreamControllerTest {
         Path video = Files.writeString(dir.resolve("heat.mkv"), "0123456789");
         when(service.originalPath(5L)).thenReturn(video);
 
-        var result = mvc.perform(get("/api/editions/{id}/stream", 5).with(user("owner"))
+        var result = mvc.perform(get("/api/editions/{id}/stream", 5).with(SignedIn.owner())
                 .header(HttpHeaders.RANGE, "bytes=2-4"))
             .andExpect(status().isPartialContent())
             .andExpect(header().string(HttpHeaders.CONTENT_RANGE, "bytes 2-4/10"))
@@ -69,7 +69,7 @@ class StreamControllerTest {
         Path blob = Files.writeString(dir.resolve("movie.zzzunknown"), "bytes");
         when(service.originalPath(5L)).thenReturn(blob);
 
-        mvc.perform(get("/api/editions/{id}/stream", 5).with(user("owner")))
+        mvc.perform(get("/api/editions/{id}/stream", 5).with(SignedIn.owner()))
             .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/octet-stream"));
     }
 
@@ -77,7 +77,7 @@ class StreamControllerTest {
     void aMissingFileIsA404WithTheServiceMessage() throws Exception {
         when(service.originalPath(5L)).thenThrow(new NotFoundException("Media file is not available"));
 
-        mvc.perform(get("/api/editions/{id}/stream", 5).with(user("owner")))
+        mvc.perform(get("/api/editions/{id}/stream", 5).with(SignedIn.owner()))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("Media file is not available"));
     }

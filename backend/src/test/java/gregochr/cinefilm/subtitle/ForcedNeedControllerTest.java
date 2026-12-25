@@ -2,12 +2,12 @@ package gregochr.cinefilm.subtitle;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -43,14 +43,14 @@ class ForcedNeedControllerTest {
     private ForcedNeedService service;
 
     private static MockHttpServletRequestBuilder signedIn(MockHttpServletRequestBuilder builder) {
-        return builder.with(user("owner")).header("X-CineFilm", "1").contentType("application/json");
+        return builder.with(SignedIn.owner()).header("X-CineFilm", "1").contentType("application/json");
     }
 
     @Test
     void theListReturnsEveryFilmWithItsShapeAndTheCounts() throws Exception {
         when(service.list()).thenReturn(new NeedListDto(List.of(TAKEN), new CountsDto(1, 0, 2, 3, 4, 5, 6)));
 
-        mvc.perform(get("/api/admin/forced-subtitles/films").with(user("owner")))
+        mvc.perform(get("/api/admin/forced-subtitles/films").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.films.length()").value(1))
             .andExpect(jsonPath("$.films[0].filmId").value(7))
@@ -141,7 +141,7 @@ class ForcedNeedControllerTest {
 
     @Test
     void theChangeWithoutTheCsrfHeaderIs403() throws Exception {
-        mvc.perform(put("/api/admin/films/7/forced-need").with(user("owner"))
+        mvc.perform(put("/api/admin/films/7/forced-need").with(SignedIn.owner())
                 .contentType("application/json").content("{\"choice\":\"NEEDED\"}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));

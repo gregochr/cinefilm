@@ -3,9 +3,9 @@ package gregochr.cinefilm.integration;
 import static gregochr.cinefilm.journey.JourneyTestData.journey;
 import static gregochr.cinefilm.journey.JourneyTestData.sample;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.journey.JourneyRepository;
 import gregochr.cinefilm.journey.JourneySample;
 import gregochr.cinefilm.journey.JourneySampleRepository;
@@ -88,13 +88,13 @@ class JourneyTrainIntegrationTest extends IntegrationTestBase {
 
     private ResultActions give(Long journeyId, String uid) throws Exception {
         return mvc.perform(MockMvcRequestBuilders.put("/api/admin/journeys/" + journeyId + "/train")
-            .with(user("owner").roles("OWNER")).header("X-CineFilm", "1").contentType("application/json")
+            .with(SignedIn.owner()).header("X-CineFilm", "1").contentType("application/json")
             .content(file(uid)));
     }
 
     private ResultActions takeAway(Long journeyId) throws Exception {
         return mvc.perform(MockMvcRequestBuilders.delete("/api/admin/journeys/" + journeyId + "/train")
-            .with(user("owner").roles("OWNER")).header("X-CineFilm", "1"));
+            .with(SignedIn.owner()).header("X-CineFilm", "1"));
     }
 
     @Test

@@ -4,12 +4,12 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.ConflictException;
@@ -44,7 +44,7 @@ class FixMatchControllerTest {
                 List.of("Edward Woodward")))));
 
         mvc.perform(get("/api/admin/films/7/match").param("query", "The Wicker Man").param("year", "1973")
-                .with(user("owner")))
+                .with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.fileRuntimeMs").value(5_580_000))
             .andExpect(jsonPath("$.suggestedTmdbId").value(16307))
@@ -59,7 +59,7 @@ class FixMatchControllerTest {
     void searchWithNoYearAsksWithNull() throws Exception {
         when(fixMatch.search(7L, "Dune", null)).thenReturn(new MatchSearchDto(null, null, null, List.of()));
 
-        mvc.perform(get("/api/admin/films/7/match").param("query", "Dune").with(user("owner")))
+        mvc.perform(get("/api/admin/films/7/match").param("query", "Dune").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.results.length()").value(0))
             .andExpect(jsonPath("$.fileRuntimeMs").value(org.hamcrest.Matchers.nullValue()))
@@ -72,7 +72,7 @@ class FixMatchControllerTest {
         when(fixMatch.search(7L, "Dune", null))
             .thenThrow(new ServiceUnavailableException("TMDB is not available right now", null));
 
-        mvc.perform(get("/api/admin/films/7/match").param("query", "Dune").with(user("owner")))
+        mvc.perform(get("/api/admin/films/7/match").param("query", "Dune").with(SignedIn.owner()))
             .andExpect(status().isServiceUnavailable())
             .andExpect(jsonPath("$.error").value("TMDB is not available right now"));
     }
@@ -81,7 +81,7 @@ class FixMatchControllerTest {
     void applyPassesTheTmdbIdAndReturnsWhatHappened() throws Exception {
         when(fixMatch.apply(7L, 16307L)).thenReturn(new MatchApplied(3L, true));
 
-        mvc.perform(post("/api/admin/films/7/match").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(post("/api/admin/films/7/match").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"tmdbId\":16307}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.filmId").value(3))
@@ -97,7 +97,7 @@ class FixMatchControllerTest {
 
         for (int i = 1; i <= 3; i++) {
             int expected = new int[] {409, 404, 503}[i - 1];
-            mvc.perform(post("/api/admin/films/7/match").with(user("owner")).header("X-CineFilm", "1")
+            mvc.perform(post("/api/admin/films/7/match").with(SignedIn.owner()).header("X-CineFilm", "1")
                     .contentType("application/json").content("{\"tmdbId\":" + i + "}"))
                 .andExpect(status().is(expected));
         }
@@ -108,7 +108,7 @@ class FixMatchControllerTest {
         mvc.perform(post("/api/admin/films/7/match").header("X-CineFilm", "1").contentType("application/json")
                 .content("{\"tmdbId\":1}"))
             .andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/admin/films/7/match").with(user("owner")).contentType("application/json")
+        mvc.perform(post("/api/admin/films/7/match").with(SignedIn.owner()).contentType("application/json")
                 .content("{\"tmdbId\":1}"))
             .andExpect(status().isForbidden());
     }
@@ -120,7 +120,7 @@ class FixMatchControllerTest {
 
     @Test
     void leaveUnmatchedAnswers204AndPassesTheId() throws Exception {
-        mvc.perform(post("/api/admin/films/7/leave-unmatched").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/films/7/leave-unmatched").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNoContent());
         verify(fixMatch).leaveUnmatched(7L);
     }
@@ -131,11 +131,11 @@ class FixMatchControllerTest {
         doThrow(new ConflictException("A scan is running")).when(fixMatch).leaveUnmatched(8L);
         doThrow(new ConflictException("This film is not waiting for a match")).when(fixMatch).leaveUnmatched(9L);
 
-        mvc.perform(post("/api/admin/films/7/leave-unmatched").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/films/7/leave-unmatched").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No film 7"));
-        mvc.perform(post("/api/admin/films/8/leave-unmatched").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/films/8/leave-unmatched").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("A scan is running"));
-        mvc.perform(post("/api/admin/films/9/leave-unmatched").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/films/9/leave-unmatched").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("This film is not waiting for a match"));
     }
@@ -144,7 +144,7 @@ class FixMatchControllerTest {
     void leaveUnmatchedSignedOutIs401AndWithoutTheHeaderIs403() throws Exception {
         mvc.perform(post("/api/admin/films/7/leave-unmatched").header("X-CineFilm", "1"))
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error").value("Authentication required"));
-        mvc.perform(post("/api/admin/films/7/leave-unmatched").with(user("owner")))
+        mvc.perform(post("/api/admin/films/7/leave-unmatched").with(SignedIn.owner()))
             .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
         verifyNoInteractions(fixMatch);
     }
@@ -154,7 +154,7 @@ class FixMatchControllerTest {
         when(fixMatch.leftUnmatched()).thenReturn(List.of(new AdminDtos.LeftUnmatchedDto(7L, "Home video", 1999),
             new AdminDtos.LeftUnmatchedDto(8L, "Untitled", null)));
 
-        mvc.perform(get("/api/admin/films/left-unmatched").with(user("owner")))
+        mvc.perform(get("/api/admin/films/left-unmatched").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(2))
             .andExpect(jsonPath("$[0].id").value(7))
@@ -172,7 +172,7 @@ class FixMatchControllerTest {
 
     @Test
     void putBackAnswers204AndPassesTheId() throws Exception {
-        mvc.perform(post("/api/admin/films/7/put-back").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/films/7/put-back").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNoContent());
         verify(fixMatch).putBack(7L);
     }
@@ -183,11 +183,11 @@ class FixMatchControllerTest {
         doThrow(new ConflictException("A scan is running")).when(fixMatch).putBack(8L);
         doThrow(new ConflictException("This film is not left unmatched")).when(fixMatch).putBack(9L);
 
-        mvc.perform(post("/api/admin/films/7/put-back").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/films/7/put-back").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No film 7"));
-        mvc.perform(post("/api/admin/films/8/put-back").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/films/8/put-back").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("A scan is running"));
-        mvc.perform(post("/api/admin/films/9/put-back").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/films/9/put-back").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("This film is not left unmatched"));
     }
 
@@ -195,7 +195,7 @@ class FixMatchControllerTest {
     void putBackSignedOutIs401AndWithoutTheHeaderIs403() throws Exception {
         mvc.perform(post("/api/admin/films/7/put-back").header("X-CineFilm", "1"))
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error").value("Authentication required"));
-        mvc.perform(post("/api/admin/films/7/put-back").with(user("owner")))
+        mvc.perform(post("/api/admin/films/7/put-back").with(SignedIn.owner()))
             .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
         verifyNoInteractions(fixMatch);
     }

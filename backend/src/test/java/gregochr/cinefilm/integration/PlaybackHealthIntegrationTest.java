@@ -9,9 +9,9 @@ import static gregochr.cinefilm.health.HealthSamples.example;
 import static gregochr.cinefilm.health.HealthSamples.text;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
@@ -201,7 +201,7 @@ class PlaybackHealthIntegrationTest extends IntegrationTestBase {
 
     private void send(ObjectNode body) throws Exception {
         mvc.perform(MockMvcRequestBuilders.put("/api/playback-health/" + ID)
-                .with(user("owner").roles("OWNER")).header("X-CineFilm", "1")
+                .with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content(text(body)))
             .andExpect(status().isNoContent());
     }

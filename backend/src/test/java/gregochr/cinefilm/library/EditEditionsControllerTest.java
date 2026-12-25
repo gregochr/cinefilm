@@ -4,12 +4,12 @@ import static gregochr.cinefilm.TestData.NOW;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.ConflictException;
@@ -63,7 +63,7 @@ class EditEditionsControllerTest {
             new SuggestionDto("Runtimes match", List.of(new ArrangedEdition(5L, "Original",
                 List.of(new ArrangedFile(1L, null)))), List.of(9L), "Original")));
 
-        mvc.perform(get("/api/admin/films/7/editions").with(user("owner")))
+        mvc.perform(get("/api/admin/films/7/editions").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.files[0].id").value(1))
             .andExpect(jsonPath("$.files[0].fileName").value("Heat.m4v"))
@@ -92,7 +92,7 @@ class EditEditionsControllerTest {
     void anUnknownFilmIs404() throws Exception {
         when(arranger.view(7L)).thenThrow(new NotFoundException("No film 7"));
 
-        mvc.perform(get("/api/admin/films/7/editions").with(user("owner")))
+        mvc.perform(get("/api/admin/films/7/editions").with(SignedIn.owner()))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("No film 7"));
     }
@@ -105,7 +105,7 @@ class EditEditionsControllerTest {
             new EditionRequest(null, "Theatrical", false, List.of(new FileRequest(3L, null)))), List.of(4L));
         when(arranger.save(7L, expected)).thenReturn(new SaveResult(7L, List.of(31L)));
 
-        mvc.perform(put("/api/admin/films/7/editions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/films/7/editions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content(BODY))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.filmId").value(7))
@@ -119,7 +119,7 @@ class EditEditionsControllerTest {
             new FieldError("editions", "Keep at least one file with this film."),
             new FieldError("default", "Choose a default edition."))));
 
-        mvc.perform(put("/api/admin/films/7/editions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/films/7/editions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"editions\":[],\"notThisFilm\":[]}"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Keep at least one file with this film."))
@@ -134,7 +134,7 @@ class EditEditionsControllerTest {
         when(arranger.save(7L, new SaveRequest(List.of(), List.of()))).thenThrow(
             new ConflictException("A scan is running"));
 
-        mvc.perform(put("/api/admin/films/7/editions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/films/7/editions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"editions\":[],\"notThisFilm\":[]}"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("A scan is running"));
@@ -142,7 +142,7 @@ class EditEditionsControllerTest {
 
     @Test
     void aMalformedBodyIs400() throws Exception {
-        mvc.perform(put("/api/admin/films/7/editions").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/films/7/editions").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"editions\":\"nope\"}"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
@@ -155,7 +155,7 @@ class EditEditionsControllerTest {
         mvc.perform(put("/api/admin/films/7/editions").header("X-CineFilm", "1").contentType("application/json")
                 .content(BODY))
             .andExpect(status().isUnauthorized());
-        mvc.perform(put("/api/admin/films/7/editions").with(user("owner")).contentType("application/json")
+        mvc.perform(put("/api/admin/films/7/editions").with(SignedIn.owner()).contentType("application/json")
                 .content(BODY))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));

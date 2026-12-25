@@ -5,12 +5,12 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.ConflictException;
@@ -42,7 +42,7 @@ class CreditsDatasetControllerTest {
     void getAnswersTheWholeStatus() throws Exception {
         when(job.status()).thenReturn(WAITING);
 
-        mvc.perform(get("/api/admin/credits/dataset").with(user("owner")))
+        mvc.perform(get("/api/admin/credits/dataset").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.enabled").value(true))
             .andExpect(jsonPath("$.state").value("WAITING"))
@@ -66,7 +66,7 @@ class CreditsDatasetControllerTest {
     void startAnswers202WithTheStatus() throws Exception {
         when(job.start()).thenReturn(WAITING);
 
-        mvc.perform(post("/api/admin/credits/dataset/start").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/credits/dataset/start").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isAccepted())
             .andExpect(jsonPath("$.state").value("WAITING"))
             .andExpect(jsonPath("$.targets").value(850));
@@ -76,7 +76,7 @@ class CreditsDatasetControllerTest {
     void startWhenTheJobIsOffIs404InTheUsualErrorShape() throws Exception {
         when(job.start()).thenThrow(new NotFoundException("The dataset job is off"));
 
-        mvc.perform(post("/api/admin/credits/dataset/start").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/credits/dataset/start").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("The dataset job is off"));
     }
@@ -85,7 +85,7 @@ class CreditsDatasetControllerTest {
     void startWhileRunningIs409InTheUsualErrorShape() throws Exception {
         doThrow(new ConflictException("The dataset job is already running")).when(job).start();
 
-        mvc.perform(post("/api/admin/credits/dataset/start").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/credits/dataset/start").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("The dataset job is already running"));
     }
@@ -95,7 +95,7 @@ class CreditsDatasetControllerTest {
         when(job.stop()).thenReturn(new DatasetStatus(true, State.STOPPED, null, 850, 0, 4, 0, 0, 846, null, 0, null,
             15_000_000_000L, NOW, NOW, null));
 
-        mvc.perform(post("/api/admin/credits/dataset/stop").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/credits/dataset/stop").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isAccepted())
             .andExpect(jsonPath("$.state").value("STOPPED"))
             .andExpect(jsonPath("$.waitingFor").doesNotExist())
@@ -123,10 +123,10 @@ class CreditsDatasetControllerTest {
 
     @Test
     void bothPostsWithoutTheCsrfHeaderAre403AndNeverReachTheJob() throws Exception {
-        mvc.perform(post("/api/admin/credits/dataset/start").with(user("owner")))
+        mvc.perform(post("/api/admin/credits/dataset/start").with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
-        mvc.perform(post("/api/admin/credits/dataset/stop").with(user("owner")))
+        mvc.perform(post("/api/admin/credits/dataset/stop").with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 

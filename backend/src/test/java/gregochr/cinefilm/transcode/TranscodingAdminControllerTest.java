@@ -4,12 +4,12 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -57,7 +57,7 @@ class TranscodingAdminControllerTest {
             TestSessions.sessionRow("6b0f1c1e-6a52-4d5e-9a4c-0a7d3c1f2b11", "Alien", 12, "original", null, 0,
                 Instant.parse("2026-11-09T19:05:00Z"), true)));
 
-        mvc.perform(get("/api/admin/transcoding").with(user("owner")))
+        mvc.perform(get("/api/admin/transcoding").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.encoder").value("vaapi"))
             .andExpect(jsonPath("$.index.indexed").value(412))
@@ -83,11 +83,11 @@ class TranscodingAdminControllerTest {
         when(manager.sessions()).thenReturn(List.of());
 
         when(transcoder.mode()).thenReturn(EncoderMode.SOFTWARE);
-        mvc.perform(get("/api/admin/transcoding").with(user("owner")))
+        mvc.perform(get("/api/admin/transcoding").with(SignedIn.owner()))
             .andExpect(jsonPath("$.encoder").value("software")).andExpect(jsonPath("$.sessions").isEmpty());
 
         when(transcoder.mode()).thenReturn(EncoderMode.UNAVAILABLE);
-        mvc.perform(get("/api/admin/transcoding").with(user("owner")))
+        mvc.perform(get("/api/admin/transcoding").with(SignedIn.owner()))
             .andExpect(jsonPath("$.encoder").value("unavailable"));
     }
 
@@ -99,7 +99,7 @@ class TranscodingAdminControllerTest {
 
     @Test
     void stopEndsTheSessionAndAnswers204() throws Exception {
-        mvc.perform(delete("/api/admin/transcoding/sessions/" + ID).with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(delete("/api/admin/transcoding/sessions/" + ID).with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNoContent());
 
         verify(sessions).stopFromAdmin(ID, null);
@@ -110,7 +110,7 @@ class TranscodingAdminControllerTest {
         String playback = "c1000000-0000-4000-8000-000000000001";
 
         mvc.perform(delete("/api/admin/transcoding/sessions/" + ID).param("playbackId", playback)
-                .with(user("owner")).header("X-CineFilm", "1"))
+                .with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNoContent());
 
         verify(sessions).stopFromAdmin(ID, playback);
@@ -121,7 +121,7 @@ class TranscodingAdminControllerTest {
         doThrow(new BadRequestException("Invalid playbackId")).when(sessions).stopFromAdmin(ID, "nope");
 
         mvc.perform(delete("/api/admin/transcoding/sessions/" + ID).param("playbackId", "nope")
-                .with(user("owner")).header("X-CineFilm", "1"))
+                .with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("Invalid playbackId"));
     }
 
@@ -129,7 +129,7 @@ class TranscodingAdminControllerTest {
     void stopNeedsTheSignInAndTheCsrfHeader() throws Exception {
         mvc.perform(delete("/api/admin/transcoding/sessions/" + ID).header("X-CineFilm", "1"))
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error").value("Authentication required"));
-        mvc.perform(delete("/api/admin/transcoding/sessions/" + ID).with(user("owner")))
+        mvc.perform(delete("/api/admin/transcoding/sessions/" + ID).with(SignedIn.owner()))
             .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 
         mvc.perform(delete("/api/admin/transcoding/sessions/" + ID)
@@ -143,7 +143,7 @@ class TranscodingAdminControllerTest {
     void stopOfAMalformedIdIs404() throws Exception {
         doThrow(new NotFoundException("No such session")).when(sessions).stopFromAdmin("x", null);
 
-        mvc.perform(delete("/api/admin/transcoding/sessions/x").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(delete("/api/admin/transcoding/sessions/x").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("No such session"));
     }
 }

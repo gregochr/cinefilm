@@ -5,12 +5,12 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.ConflictException;
@@ -48,7 +48,7 @@ class PlexCreditsControllerTest {
     void getReturnsTheStatusWithTheWholeReport() throws Exception {
         when(imports.status()).thenReturn(IDLE);
 
-        mvc.perform(get("/api/admin/plex/credits").with(user("owner")))
+        mvc.perform(get("/api/admin/plex/credits").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.running").value(false))
             .andExpect(jsonPath("$.progress").doesNotExist())
@@ -68,7 +68,7 @@ class PlexCreditsControllerTest {
     void getWhileRunningCarriesProgress() throws Exception {
         when(imports.status()).thenReturn(new PlexCreditsStatus(true, new PlexCreditsProgress(3, 10), null));
 
-        mvc.perform(get("/api/admin/plex/credits").with(user("owner")))
+        mvc.perform(get("/api/admin/plex/credits").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.running").value(true))
             .andExpect(jsonPath("$.progress.processed").value(3))
@@ -80,7 +80,7 @@ class PlexCreditsControllerTest {
     void postStartsTheImportAndAnswers202WithTheStatus() throws Exception {
         when(imports.status()).thenReturn(new PlexCreditsStatus(true, new PlexCreditsProgress(0, 0), null));
 
-        mvc.perform(post("/api/admin/plex/credits/import").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/plex/credits/import").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isAccepted())
             .andExpect(jsonPath("$.running").value(true));
 
@@ -91,7 +91,7 @@ class PlexCreditsControllerTest {
     void postWhileOneRunsIs409() throws Exception {
         doThrow(new ConflictException("A credits import is already running.")).when(imports).start();
 
-        mvc.perform(post("/api/admin/plex/credits/import").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/plex/credits/import").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("A credits import is already running."));
     }
@@ -100,7 +100,7 @@ class PlexCreditsControllerTest {
     void postWhileThePlexImportRunsIs409WithItsOwnReason() throws Exception {
         doThrow(new ConflictException("Import credits after the Plex import finishes.")).when(imports).start();
 
-        mvc.perform(post("/api/admin/plex/credits/import").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/plex/credits/import").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("Import credits after the Plex import finishes."));
     }
@@ -109,14 +109,14 @@ class PlexCreditsControllerTest {
     void postWithPlexNotConfiguredIs404() throws Exception {
         doThrow(new NotFoundException("Plex is not configured")).when(imports).start();
 
-        mvc.perform(post("/api/admin/plex/credits/import").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(post("/api/admin/plex/credits/import").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("Plex is not configured"));
     }
 
     @Test
     void postWithoutTheCsrfHeaderIs403AndNeverStartsAnImport() throws Exception {
-        mvc.perform(post("/api/admin/plex/credits/import").with(user("owner")))
+        mvc.perform(post("/api/admin/plex/credits/import").with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
 

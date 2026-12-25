@@ -2,12 +2,12 @@ package gregochr.cinefilm.still;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -36,7 +36,7 @@ class StillControllerTest {
     void servesTheJpegWithAPrivateDayLongCache() throws Exception {
         when(service.still(5L, 12_345L)).thenReturn(new byte[] {(byte) 0xFF, (byte) 0xD8, 9});
 
-        var result = mvc.perform(get("/api/editions/{id}/still", 5).param("atMs", "12345").with(user("owner")))
+        var result = mvc.perform(get("/api/editions/{id}/still", 5).param("atMs", "12345").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/jpeg"))
             .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=86400, private"))
@@ -49,14 +49,14 @@ class StillControllerTest {
     void aMissingTimeIsPassedOnAsNullSoTheServiceAnswers400() throws Exception {
         when(service.still(5L, null)).thenThrow(new BadRequestException("atMs is required"));
 
-        mvc.perform(get("/api/editions/{id}/still", 5).with(user("owner")))
+        mvc.perform(get("/api/editions/{id}/still", 5).with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("atMs is required"));
     }
 
     @Test
     void aNonNumericTimeIs400() throws Exception {
-        mvc.perform(get("/api/editions/{id}/still", 5).param("atMs", "soon").with(user("owner")))
+        mvc.perform(get("/api/editions/{id}/still", 5).param("atMs", "soon").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
     }
@@ -69,7 +69,7 @@ class StillControllerTest {
 
         for (var expected : new Object[][] {{5, 400, "out of range"}, {6, 404, "No such edition"}, {7, 503, "busy"}}) {
             mvc.perform(get("/api/editions/{id}/still", expected[0]).param("atMs", "1")
-                    .header(HttpHeaders.ACCEPT, "image/jpeg").with(user("owner")))
+                    .header(HttpHeaders.ACCEPT, "image/jpeg").with(SignedIn.owner()))
                 .andExpect(status().is((Integer) expected[1]))
                 .andExpect(jsonPath("$.error").value((String) expected[2]));
         }

@@ -5,11 +5,11 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
@@ -56,7 +56,7 @@ class LibraryQueriesIntegrationTest extends IntegrationTestBase {
 
     private ResultActions get(String url, String... params) throws Exception {
         MockHttpServletRequestBuilder request = MockMvcRequestBuilders.get(url)
-            .with(user("owner").roles("OWNER")).header("X-CineFilm", "1");
+            .with(SignedIn.owner()).header("X-CineFilm", "1");
         for (int i = 0; i < params.length; i += 2) {
             request.param(params[i], params[i + 1]);
         }

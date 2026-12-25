@@ -4,10 +4,10 @@ import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.edition;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.film.AudioStream;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FullNeedChoice;
@@ -282,7 +282,7 @@ class FullNeedApiTest extends SubtitleTestBase {
                 .contentType("application/json").content("{}"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error").value("Authentication required"));
-        mvc.perform(MockMvcRequestBuilders.put("/api/admin/films/1/full-need").with(user("owner").roles("OWNER"))
+        mvc.perform(MockMvcRequestBuilders.put("/api/admin/films/1/full-need").with(SignedIn.owner())
                 .contentType("application/json").content("{}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));

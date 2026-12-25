@@ -2,12 +2,12 @@ package gregochr.cinefilm.christmas;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.christmas.ChristmasDtos.ChristmasView;
@@ -55,7 +55,7 @@ class ChristmasControllerTest {
     void getReturnsTheWholeScreen() throws Exception {
         when(christmas.view()).thenReturn(VIEW);
 
-        mvc.perform(get("/api/admin/christmas").with(user("owner")))
+        mvc.perform(get("/api/admin/christmas").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.week.start").value("2026-12-14"))
             .andExpect(jsonPath("$.week.end").value("2026-12-20"))
@@ -89,7 +89,7 @@ class ChristmasControllerTest {
     void putPassesTheTmdbIdAndChoiceAndAnswersTheScreen() throws Exception {
         when(christmas.choose(11L, ChristmasChoice.EXCLUDE)).thenReturn(VIEW);
 
-        mvc.perform(put("/api/admin/christmas/11").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/christmas/11").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"choice\":\"EXCLUDE\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.leftOut[0].filmId").value(3));
@@ -100,7 +100,7 @@ class ChristmasControllerTest {
     void aNullChoicePassesNullToForgetTheOverride() throws Exception {
         when(christmas.choose(11L, null)).thenReturn(VIEW);
 
-        mvc.perform(put("/api/admin/christmas/11").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/christmas/11").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"choice\":null}"))
             .andExpect(status().isOk());
         verify(christmas).choose(11L, null);
@@ -108,7 +108,7 @@ class ChristmasControllerTest {
 
     @Test
     void anUnknownChoiceIs400() throws Exception {
-        mvc.perform(put("/api/admin/christmas/11").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/christmas/11").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"choice\":\"MAYBE\"}"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
@@ -116,7 +116,7 @@ class ChristmasControllerTest {
 
     @Test
     void aNonNumericTmdbIdIs400() throws Exception {
-        mvc.perform(put("/api/admin/christmas/abc").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/christmas/abc").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"choice\":\"INCLUDE\"}"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
@@ -127,7 +127,7 @@ class ChristmasControllerTest {
         when(christmas.choose(99L, ChristmasChoice.INCLUDE))
             .thenThrow(new NotFoundException("No film with TMDB id 99"));
 
-        mvc.perform(put("/api/admin/christmas/99").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/christmas/99").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"choice\":\"INCLUDE\"}"))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("No film with TMDB id 99"));
@@ -138,7 +138,7 @@ class ChristmasControllerTest {
         when(christmas.choose(11L, ChristmasChoice.INCLUDE))
             .thenThrow(new ConflictException(ChristmasFilms.SCAN_RUNNING));
 
-        mvc.perform(put("/api/admin/christmas/11").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/christmas/11").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"choice\":\"INCLUDE\"}"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("A scan is running — try again when it finishes"));
@@ -150,7 +150,7 @@ class ChristmasControllerTest {
                 .content("{\"choice\":\"INCLUDE\"}"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error").value("Authentication required"));
-        mvc.perform(put("/api/admin/christmas/11").with(user("owner")).contentType("application/json")
+        mvc.perform(put("/api/admin/christmas/11").with(SignedIn.owner()).contentType("application/json")
                 .content("{\"choice\":\"INCLUDE\"}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
@@ -161,7 +161,7 @@ class ChristmasControllerTest {
         when(christmas.states(List.of(1L, 2L, 3L))).thenReturn(List.of(new FilmState(1L, 11L, State.IN_KEYWORD),
             new FilmState(2L, null, State.NO_TMDB_ID)));
 
-        mvc.perform(get("/api/admin/christmas/states").param("filmIds", "1,2,3").with(user("owner")))
+        mvc.perform(get("/api/admin/christmas/states").param("filmIds", "1,2,3").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(2))
             .andExpect(jsonPath("$[0].filmId").value(1))
@@ -175,7 +175,7 @@ class ChristmasControllerTest {
     void statesWithNoIdsAsksForNone() throws Exception {
         when(christmas.states(List.of())).thenReturn(List.of());
 
-        mvc.perform(get("/api/admin/christmas/states").with(user("owner")))
+        mvc.perform(get("/api/admin/christmas/states").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(0));
     }
@@ -184,14 +184,14 @@ class ChristmasControllerTest {
     void statesAboveTheCapIs400() throws Exception {
         when(christmas.states(List.of(1L))).thenThrow(new BadRequestException("Ask for at most 50 films at a time"));
 
-        mvc.perform(get("/api/admin/christmas/states").param("filmIds", "1").with(user("owner")))
+        mvc.perform(get("/api/admin/christmas/states").param("filmIds", "1").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Ask for at most 50 films at a time"));
     }
 
     @Test
     void statesWithANonNumericIdIs400() throws Exception {
-        mvc.perform(get("/api/admin/christmas/states").param("filmIds", "1,x").with(user("owner")))
+        mvc.perform(get("/api/admin/christmas/states").param("filmIds", "1,x").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
     }

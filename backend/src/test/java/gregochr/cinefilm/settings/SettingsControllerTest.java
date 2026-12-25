@@ -2,12 +2,12 @@ package gregochr.cinefilm.settings;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -34,7 +34,7 @@ class SettingsControllerTest {
     void getReturnsTheMinimumAndTheCount() throws Exception {
         when(settings.current()).thenReturn(new Settings(5, 91));
 
-        mvc.perform(get("/api/admin/settings").with(user("owner")))
+        mvc.perform(get("/api/admin/settings").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.continueWatchingMinMinutes").value(5))
             .andExpect(jsonPath("$.inProgressCount").value(91));
@@ -44,7 +44,7 @@ class SettingsControllerTest {
     void putPassesTheMinimumToTheServiceAndReturnsTheRecomputedCount() throws Exception {
         when(settings.update(10)).thenReturn(new Settings(10, 40));
 
-        mvc.perform(put("/api/admin/settings").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/settings").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"continueWatchingMinMinutes\":10}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.continueWatchingMinMinutes").value(10))
@@ -56,7 +56,7 @@ class SettingsControllerTest {
     void putWithAnOutOfRangeValueAnswers400WithTheServiceMessage() throws Exception {
         when(settings.update(31)).thenThrow(new BadRequestException("continueWatchingMinMinutes out of range"));
 
-        mvc.perform(put("/api/admin/settings").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/settings").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"continueWatchingMinMinutes\":31}"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("continueWatchingMinMinutes out of range"));
@@ -74,7 +74,7 @@ class SettingsControllerTest {
 
     @Test
     void putWithoutTheCsrfHeaderIsRefused() throws Exception {
-        mvc.perform(put("/api/admin/settings").with(user("owner")).contentType("application/json")
+        mvc.perform(put("/api/admin/settings").with(SignedIn.owner()).contentType("application/json")
                 .content("{\"continueWatchingMinMinutes\":10}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));

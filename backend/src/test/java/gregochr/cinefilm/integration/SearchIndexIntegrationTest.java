@@ -9,11 +9,11 @@ import static gregochr.cinefilm.TestData.film;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.film.CreditRole;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
@@ -70,7 +70,7 @@ class SearchIndexIntegrationTest extends IntegrationTestBase {
     }
 
     private ResultActions index(String ifNoneMatch) throws Exception {
-        var request = MockMvcRequestBuilders.get("/api/search-index").with(user("owner").roles("OWNER"));
+        var request = MockMvcRequestBuilders.get("/api/search-index").with(SignedIn.owner());
         if (ifNoneMatch != null) {
             request = request.header("If-None-Match", ifNoneMatch);
         }
@@ -96,7 +96,7 @@ class SearchIndexIntegrationTest extends IntegrationTestBase {
         String before = index(null).andReturn().getResponse().getHeader("ETag");
 
         mvc.perform(MockMvcRequestBuilders.put("/api/editions/" + editionId + "/progress")
-                .with(user("owner").roles("OWNER")).header("X-CineFilm", "1")
+                .with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"positionMs\":" + 20 * MIN + "}"))
             .andExpect(status().isOk());
 

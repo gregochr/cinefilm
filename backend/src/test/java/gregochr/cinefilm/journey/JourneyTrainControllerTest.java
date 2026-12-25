@@ -3,13 +3,13 @@ package gregochr.cinefilm.journey;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
@@ -42,11 +42,11 @@ class JourneyTrainControllerTest {
     private JourneyTrainService trains;
 
     private static MockHttpServletRequestBuilder give(String body) {
-        return put(URL).with(user("owner")).header("X-CineFilm", "1").contentType(JSON).content(body);
+        return put(URL).with(SignedIn.owner()).header("X-CineFilm", "1").contentType(JSON).content(body);
     }
 
     private static MockHttpServletRequestBuilder takeAway() {
-        return delete(URL).with(user("owner")).header("X-CineFilm", "1");
+        return delete(URL).with(SignedIn.owner()).header("X-CineFilm", "1");
     }
 
     @Test
@@ -146,11 +146,11 @@ class JourneyTrainControllerTest {
 
     @Test
     void anIdThatIsNotANumberIsA400OnBothRoutes() throws Exception {
-        mvc.perform(put("/api/admin/journeys/abc/train").with(user("owner")).header("X-CineFilm", "1")
+        mvc.perform(put("/api/admin/journeys/abc/train").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType(JSON).content(BODY))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
-        mvc.perform(delete("/api/admin/journeys/abc/train").with(user("owner")).header("X-CineFilm", "1"))
+        mvc.perform(delete("/api/admin/journeys/abc/train").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error").value("Invalid request"));
     }
@@ -167,10 +167,10 @@ class JourneyTrainControllerTest {
 
     @Test
     void theMissingCsrfHeaderIsA403OnBothRoutes() throws Exception {
-        mvc.perform(put(URL).with(user("owner")).contentType(JSON).content(BODY))
+        mvc.perform(put(URL).with(SignedIn.owner()).contentType(JSON).content(BODY))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
-        mvc.perform(delete(URL).with(user("owner")))
+        mvc.perform(delete(URL).with(SignedIn.owner()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
     }
