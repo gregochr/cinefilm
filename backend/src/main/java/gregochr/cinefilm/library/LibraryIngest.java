@@ -373,10 +373,11 @@ public class LibraryIngest {
     private void mergePreferences(Long fromFilmId, Long toFilmId) {
         FilmPreference source = preferences.findById(fromFilmId).orElse(null);
         if (source != null) {
-            if (!preferences.existsById(toFilmId)) {
-                FilmPreference moved = new FilmPreference(toFilmId);
-                moved.setDefaultEditionId(source.getDefaultEditionId());
-                preferences.save(moved);
+            FilmPreference target = preferences.findById(toFilmId).orElseGet(() -> new FilmPreference(toFilmId));
+            if (target.getDefaultEditionId() == null) {
+                target.setDefaultEditionId(source.getDefaultEditionId());
+                target.setDefaultEditionChosen(source.isDefaultEditionChosen());
+                preferences.save(target);
             }
             preferences.delete(source);
         }

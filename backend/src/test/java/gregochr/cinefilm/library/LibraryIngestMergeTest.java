@@ -109,6 +109,25 @@ class LibraryIngestMergeTest extends ApiTestBase {
     }
 
     @Test
+    void aSurvivorWithNoDefaultTakesTheMergedOneAndThatTheOwnerChoseIt() {
+        Film from = film("From", "From.m4v");
+        Film to = film("To", "To.m4v");
+        preferences.save(new FilmPreference(to.getId()));
+        FilmPreference chosen = new FilmPreference(from.getId());
+        chosen.setDefaultEditionId(from.getEditions().get(0).getId());
+        chosen.setDefaultEditionChosen(true);
+        preferences.save(chosen);
+
+        ingest.merge(from.getId(), to.getId());
+
+        em.flush();
+        em.clear();
+        FilmPreference kept = preferences.findById(to.getId()).orElseThrow();
+        assertThat(kept.getDefaultEditionId()).isEqualTo(chosen.getDefaultEditionId());
+        assertThat(kept.isDefaultEditionChosen()).isTrue();
+    }
+
+    @Test
     void theOwnersForcedNeedChoiceMovesToTheSurvivorWhenItHasNone() {
         Film from = film("From", "From.m4v");
         from.setForcedNeedOwner(ForcedNeedChoice.NEEDED);

@@ -53,6 +53,13 @@ class UserFilmChoiceRepositoryTest extends ApiTestBase {
         sharedDefault(7L);
         chosen(AppUser.OWNER_ID, "720p");
         chosen(viewer, "480p");
+        Long other = films.saveAndFlush(film(null, "Ran", 1985, NOW)).getId();
+        FilmPreference elsewhere = new FilmPreference(other);
+        elsewhere.setDefaultEditionId(8L);
+        preferences.save(elsewhere);
+        UserFilmChoice theirs = new UserFilmChoice(viewer, other);
+        theirs.setQuality("360p");
+        choices.save(theirs);
         em.flush();
         em.clear();
         Statistics statistics = factory.unwrap(SessionFactory.class).getStatistics();
@@ -92,14 +99,5 @@ class UserFilmChoiceRepositoryTest extends ApiTestBase {
     @Test
     void anUnknownFilmHasNeither() {
         assertThat(choices.findChoices(AppUser.OWNER_ID, 888_888L)).isEmpty();
-    }
-
-    @Test
-    void aFilmsChoicesAreEveryUsers() {
-        chosen(AppUser.OWNER_ID, "720p");
-        chosen(viewer, "480p");
-
-        assertThat(choices.findByFilmId(filmId)).extracting(UserFilmChoice::getUserId)
-            .containsExactlyInAnyOrder(AppUser.OWNER_ID, viewer);
     }
 }

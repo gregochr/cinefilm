@@ -161,6 +161,7 @@ class LibraryIngestUnitTest {
         FilmPreference shared = new FilmPreference(1L);
         shared.setDefaultEditionId(10L);
         when(preferences.findById(1L)).thenReturn(Optional.of(shared));
+        when(preferences.findById(2L)).thenReturn(Optional.empty());
         UserFilmChoice owner = choice(1L, "720p");
         UserFilmChoice viewer = choice(2L, "480p");
         when(choices.findByFilmId(1L)).thenReturn(List.of(owner, viewer));
