@@ -1,7 +1,8 @@
 -- Watch progress per user (docs/engineering/second-user-plan.md, U2a-1). Expand-only: a new table. playback_state is
 -- left exactly as it is, its foreign key to edition included, because the previous image must still start and work
--- after a rollback; it misses only what was played since. A later contract migration (U7) drops it. Until then the
--- application deletes its rows by edition before deleting editions.
+-- after a rollback. That image misses what was watched since, and has stale rows where editions were joined or edited
+-- since; what it records itself is carried forward only by the step in operations.md ("Roll back"). A later contract
+-- migration (U7) drops the old table. Until then the application deletes its rows by edition before deleting editions.
 --
 -- Deleting a user, or an edition, takes the rows with it: a rolled-back image knows nothing of this table.
 CREATE TABLE user_playback_state (

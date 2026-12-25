@@ -457,6 +457,35 @@ update film set match_status = 'NEEDS_MATCH' where match_status = 'LEFT_UNMATCHE
 
 (The films reappear in To do under "Need a match".) Any later release that adds an enum value adds its line here.
 
+**Watch progress: after rolling back past V44 (`user_playback_state`), copy it over before deploying forward again.**
+Only when the image rolled back to is from before V44, the automatic rollback included. That image reads and writes the
+old table `playback_state`, and V44 copied it once: without this step, what was watched during the rollback is not
+shown by the next release. (The rolled-back image also shows old positions on editions joined or edited since V44.)
+Stop the app, run the statement, then release the fix:
+
+```bash
+cd ~/cinefilm
+docker compose stop cinefilm
+docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO user_playback_state (user_id, edition_id, position_ms, watched, watched_at, last_played_at,
+    hidden_from_continue_watching, hidden_at)
+SELECT 1, edition_id, position_ms, watched, watched_at, last_played_at, hidden_from_continue_watching, hidden_at
+FROM playback_state
+WHERE GREATEST(last_played_at, watched_at, hidden_at)
+    > (SELECT installed_on AT TIME ZONE 'Europe/London' FROM flyway_schema_history WHERE version = '44')
+ON CONFLICT (user_id, edition_id) DO UPDATE SET position_ms = EXCLUDED.position_ms, watched = EXCLUDED.watched,
+    watched_at = EXCLUDED.watched_at, last_played_at = EXCLUDED.last_played_at,
+    hidden_from_continue_watching = EXCLUDED.hidden_from_continue_watching, hidden_at = EXCLUDED.hidden_at
+WHERE GREATEST(EXCLUDED.last_played_at, EXCLUDED.watched_at, EXCLUDED.hidden_at)
+    > COALESCE(GREATEST(user_playback_state.last_played_at, user_playback_state.watched_at,
+        user_playback_state.hidden_at), '-infinity');
+SQL
+```
+
+Each edition keeps whichever row changed last, and only rows changed since V44 was applied are taken, so nothing undone
+on the new release comes back from the old copy. Its limit: unwatching or un-hiding during the rollback leaves no newer
+time, so those are not carried over.
+
 **Subtitle retime: restore the cues before rolling back the image.** With `cinefilm.subtitles.retime` on, the retime job
 rewrites downloaded subtitles' stored cues onto the film's timeline (`docs/engineering/subtitle-frame-rate-plan.md`).
 **An image rollback alone leaves the rewritten cues in place**, and the older image does not know they were rewritten.
