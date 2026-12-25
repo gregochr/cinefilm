@@ -86,7 +86,8 @@ PREVIOUS="$(cat "${DEPLOY_HOME}/.deployed-version" 2>/dev/null || true)"
 
 # Guard: a plain `up -d` to a release that cannot guard the public site could put the old app behind a proxy that has
 # it. .deployed-version is written only after a full `up`, so the proxy container is asked too.
-# refuse_unguarded_target: returns 1, saying why, when VERSION is such a release and something newer may be running.
+# refuse_unguarded_target: returns 1, saying why, when VERSION is such a release and a release after
+# LAST_VERSION_WITHOUT_INGRESS may be running, or it cannot tell.
 refuse_unguarded_target() {
     local why="" image="" tag state
     local unknown="docker cannot say what the cinefilm-proxy container runs, so what is running is unknown"

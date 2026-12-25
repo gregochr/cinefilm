@@ -267,8 +267,19 @@ assert_eq "up fails + report-only: exit 1" "1" "$RC"
 assert_file_lacks "up fails, report-only: no rollback" "$STUB/calls.log" "--force-recreate"
 
 # --- the app always starts before the full up, so a new proxy never fronts an old app --------------------------------
-APP_FIRST='up -d cinefilm \['
-FULL_UP='compose.* up -d \['
+# changing_calls: every docker call of the whole run that is not in the read-only list below (so an unknown one shows
+# up), in order, without compose's fixed options.
+# shellcheck disable=SC2016  # $POSTGRES_USER is literal text in the log
+changing_calls() {
+    grep '^docker ' "$STUB/calls.log" \
+        | grep -v -e '^docker inspect ' -e '^docker ps ' -e '^docker logs ' \
+            -e '^docker exec cinefilm-db sh -c pg_dump -U "\$POSTGRES_USER" -d cinefilm -Fc \[V=' \
+            -e "^docker run --rm -v ${DATA}/postgres:/d:ro alpine test -f /d/PG_VERSION \\[V=" \
+        | sed -e "s|^docker compose --project-directory $DH -f $DH/docker-compose.yml --env-file $DH/.env |compose |"
+}
+PULL='compose pull cinefilm cinefilm-proxy [V=v0.16.0]'
+APP_UP_CALL='compose up -d cinefilm [V=v0.16.0]'
+FULL_UP_CALL='compose up -d [V=v0.16.0]'
 # scenario NAME: the world before deploying v0.16.0.
 scenario() {
     new_world
@@ -284,18 +295,19 @@ for sc in "from v0.15.12" "from v0.15.13" "missing file" "file names a newer rel
     scenario "$sc"
     run_deploy v0.16.0 SMOKE_ENFORCE=true
     assert_eq "${sc}: deploys" "0" "$RC"
-    a="$(line_of "$APP_FIRST")"; u="$(line_of "$FULL_UP")"
-    if [ "$a" -gt 0 ] && [ "$a" -lt "$u" ]; then ok "${sc}: the app is started before the full up"; else bad "${sc}: order app=$a full=$u"; fi
+    assert_eq "${sc}: pull, then the app, then the full up, and nothing else changes anything" \
+        "$PULL"$'\n'"$APP_UP_CALL"$'\n'"$FULL_UP_CALL" "$(changing_calls)"
 
     scenario "$sc"; echo v0.16.0 > "$STUB/fail_up"
+    before="$(cat "$STUB/proxy_image" 2>/dev/null || echo none)"
+    status_before="$(cat "$STUB/proxy_status" 2>/dev/null || echo none)"
     run_deploy v0.16.0
     assert_eq "${sc}, app start fails, report-only: exit 1" "1" "$RC"
     assert_contains "${sc}, app start fails: reported as a failed up" "$OUT" "docker compose up failed"
-    assert_file_has "${sc}, app start fails: it was tried" "$STUB/calls.log" "up -d cinefilm [V=v0.16.0]"
-    assert_file_lacks "${sc}, app start fails: no full up" "$STUB/calls.log" "up -d [V="
-    # Nothing at all after the failed app start: whatever it was, it could only touch the proxy (or worse).
-    assert_contains "${sc}, app start fails: it is the last compose call" "$(grep '^docker compose' "$STUB/calls.log" | tail -n 1)" \
-        "up -d cinefilm [V=v0.16.0]"
+    assert_eq "${sc}, app start fails: pull, then the app start, and nothing else changes anything" \
+        "$PULL"$'\n'"$APP_UP_CALL" "$(changing_calls)"
+    assert_eq "${sc}, app start fails: the proxy image is unchanged" "$before" "$(cat "$STUB/proxy_image" 2>/dev/null || echo none)"
+    assert_eq "${sc}, app start fails: the proxy status is unchanged" "$status_before" "$(cat "$STUB/proxy_status" 2>/dev/null || echo none)"
 done
 
 new_world; deployed v0.15.12; echo v0.16.0 > "$STUB/fail_up"
