@@ -260,4 +260,9 @@ export const viewersApi = {
   list: (options) => get('/api/admin/people', options),
   create: (viewer) => post('/api/admin/people', viewer),
   newPassword: (id) => post(`/api/admin/people/${pathSegment(id)}/password`),
+  disable: (id) => post(`/api/admin/people/${pathSegment(id)}/disable`),
+  enable: (id) => post(`/api/admin/people/${pathSegment(id)}/enable`),
+  setAccessUntil: (id, accessUntil) =>
+    put(`/api/admin/people/${pathSegment(id)}/access-until`, { accessUntil }),
+  remove: (id) => del(`/api/admin/people/${pathSegment(id)}`),
 };

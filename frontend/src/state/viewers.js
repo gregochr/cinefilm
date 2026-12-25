@@ -17,7 +17,20 @@ export const peopleCopy = {
   listName: 'the viewers',
   loadError: 'Couldn’t load the viewers.',
   empty: 'No viewers yet.',
+  disable: 'Sign out and disable',
+  disabling: 'Disabling…',
+  enable: 'Enable',
+  enabling: 'Enabling…',
+  disabledNote:
+    'Signed out and refused until you enable them. A film already playing in its original file can run to its end.',
+  untilOpen: 'Access ends…',
+  untilLabel: 'Last day of access',
+  untilSave: 'Save date',
+  untilClear: 'No end date',
+  cancel: 'Cancel',
+  saving: 'Saving…',
   gone: 'That viewer has already been removed.',
+  removed: (name) => `${name} removed`,
   passwordOpen: 'New password…',
   passwordWords: (name) => ({
     group: `New password for ${name}`,
@@ -25,6 +38,14 @@ export const peopleCopy = {
     confirm: 'Make a new password',
     busy: 'Making…',
     keep: 'Keep the old one',
+  }),
+  removeOpen: 'Remove…',
+  removeWords: (name) => ({
+    group: `Remove ${name}`,
+    sentence: `Remove ${name}? Their progress, choices and history are deleted and can’t be brought back. A film already playing in its original file can run to its end.`,
+    confirm: `Remove ${name}`,
+    busy: 'Removing…',
+    keep: 'Keep them',
   }),
 };
 
@@ -45,6 +66,7 @@ const LOST = {
     `The answer didn’t arrive, so ${name} may or may not have been added. If they are in the list, use “New password” to get one you can read.`,
   password: (name) =>
     `The answer didn’t arrive, so ${name}’s password may have changed. Make a new password again to get one you can read.`,
+  remove: (name) => `The answer didn’t arrive, so ${name} may or may not have been removed.`,
   other: () =>
     'The answer didn’t arrive. This page has been read again to show where things stand.',
 };
@@ -74,6 +96,14 @@ export function endOfDay(value) {
   const [year, month, day] = value.split('-').map(Number);
   const end = new Date(year, month - 1, day, 23, 59, 59, 999);
   return end.toISOString();
+}
+
+/** An instant as the local date a date input shows, or '' for none. */
+export function dateValue(instant) {
+  if (!instant) return '';
+  const d = new Date(instant);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
 /** "3 January 2027", in local time. */

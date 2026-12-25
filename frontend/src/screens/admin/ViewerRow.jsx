@@ -1,45 +1,176 @@
-import { peopleCopy as copy, viewerLine } from '../../state/viewers.js';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button } from '../../components/Button.jsx';
+import { dateValue, endOfDay, peopleCopy as copy, viewerLine } from '../../state/viewers.js';
 import RowConfirm from './RowConfirm.jsx';
 
 /** The id of a row's button, for the page to put focus back on it. */
 export const viewerButtonId = (kind, id) => `admin-viewer-${kind}-${id}`;
 
+/** "Access ends…" and the date it opens. Focus goes to the date on opening and back to the button on closing. */
+function AccessEditor({ person, open, busy, problem, onOpen, onClose, onSave }) {
+  const [value, setValue] = useState('');
+  const [half, setHalf] = useState(false);
+  const inputRef = useRef(null);
+  const openRef = useRef(null);
+  const inputId = useId();
+  const hintId = useId();
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) inputRef.current.focus();
+    else if (!open && wasOpen.current && document.activeElement === document.body) {
+      openRef.current.focus();
+    }
+    wasOpen.current = open;
+  }, [open]);
+
+  if (!open) {
+    return (
+      <Button
+        ref={openRef}
+        aria-label={`${copy.untilOpen} ${person.name}`}
+        aria-disabled={busy || undefined}
+        onClick={() => {
+          if (busy) return;
+          setValue(dateValue(person.accessUntil));
+          setHalf(false);
+          onOpen();
+        }}
+      >
+        {copy.untilOpen}
+      </Button>
+    );
+  }
+  const save = (until) => {
+    if (!busy) onSave(until);
+  };
+  return (
+    // Escape is a shortcut for "Cancel", pressed inside the form, which is itself no control.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <form
+      className="people__until"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        // A date half typed reads as empty.
+        if (inputRef.current.validity.badInput) {
+          setHalf(true);
+          inputRef.current.focus();
+        } else if (value) save(endOfDay(value));
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !busy) onClose();
+      }}
+    >
+      <label htmlFor={inputId}>{copy.untilLabel}</label>
+      <input
+        id={inputId}
+        ref={inputRef}
+        className="signin__input"
+        type="date"
+        max="9999-12-31"
+        aria-describedby={hintId}
+        aria-invalid={half ? 'true' : undefined}
+        value={value}
+        onChange={(event) => {
+          setHalf(false);
+          setValue(event.target.value);
+        }}
+      />
+      <p id={hintId} className="admin__set-hint">
+        {copy.untilHint}
+      </p>
+      {half || problem ? (
+        <p className="admin__todo-problem" role="alert">
+          {half ? copy.halfDate : problem}
+        </p>
+      ) : null}
+      <div className="admin__actions admin__actions--wrap">
+        <Button type="submit" aria-disabled={busy || !value || undefined}>
+          {busy ? copy.saving : copy.untilSave}
+        </Button>
+        {person.accessUntil ? (
+          <Button aria-disabled={busy || undefined} onClick={() => save(null)}>
+            {copy.untilClear}
+          </Button>
+        ) : null}
+        <Button aria-disabled={busy || undefined} onClick={busy ? undefined : onClose}>
+          {copy.cancel}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /**
- * One viewer. The page owns whether the new password's confirmation is open (`open`), the write in flight (`busy`, any
- * viewer's) and a failure of this viewer's.
+ * One viewer and what can be done to them. The page owns which panel is open (`open`: `password`, `until`, `remove` or
+ * null), the write in flight (`busy`, any viewer's; `action`, this viewer's) and a failure of this viewer's.
  */
 export default function ViewerRow({
   person,
   now,
   open,
   busy,
+  action,
   failure,
   onOpen,
   onClose,
   onPassword,
+  onToggle,
+  onUntil,
+  onRemove,
 }) {
+  const problemFor = (kind) => (failure?.action === kind ? failure.message : null);
+  const toggling = action === 'disable' || action === 'enable';
+  let toggleText = person.disabled ? copy.enable : copy.disable;
+  if (toggling) toggleText = person.disabled ? copy.enabling : copy.disabling;
+  const confirm = (kind, label, words, onConfirm) => (
+    <RowConfirm
+      opener={{
+        id: viewerButtonId(kind, person.id),
+        className: 'people__opener',
+        label,
+        name: `${label} ${person.name}`,
+      }}
+      confirmClassName="people__confirm"
+      words={words}
+      open={open === kind}
+      busy={busy}
+      problem={problemFor(kind)}
+      onOpen={() => onOpen(kind)}
+      onKeep={onClose}
+      onConfirm={onConfirm}
+    />
+  );
   return (
     <li className="people__row">
       <h3 className="people__name">{person.name}</h3>
       <p className="admin__todo-line">{viewerLine(person, now)}</p>
+      {person.disabled ? <p className="admin__todo-line">{copy.disabledNote}</p> : null}
       <div className="people__actions">
-        <RowConfirm
-          opener={{
-            id: viewerButtonId('password', person.id),
-            className: 'people__opener',
-            label: copy.passwordOpen,
-            name: `${copy.passwordOpen} ${person.name}`,
-          }}
-          confirmClassName="people__confirm"
-          words={copy.passwordWords(person.name)}
-          open={open === 'password'}
+        {confirm('password', copy.passwordOpen, copy.passwordWords(person.name), onPassword)}
+        <Button
+          aria-label={`${toggleText} ${person.name}`}
+          aria-disabled={busy || undefined}
+          onClick={busy ? undefined : onToggle}
+        >
+          {toggleText}
+        </Button>
+        <AccessEditor
+          person={person}
+          open={open === 'until'}
           busy={busy}
-          problem={failure?.action === 'password' ? failure.message : null}
-          onOpen={() => onOpen('password')}
-          onKeep={onClose}
-          onConfirm={onPassword}
+          problem={problemFor('until')}
+          onOpen={() => onOpen('until')}
+          onClose={onClose}
+          onSave={onUntil}
         />
+        {confirm('remove', copy.removeOpen, copy.removeWords(person.name), onRemove)}
       </div>
+      {problemFor('disable') || problemFor('enable') ? (
+        <p className="admin__todo-problem" role="alert">
+          {failure.message}
+        </p>
+      ) : null}
     </li>
   );
 }
