@@ -8,6 +8,7 @@ import {
 import { sessionApi } from '../api/resources.js';
 import { withTimeout } from '../api/timeout.js';
 import { changeIdentity, readIdentity } from './identity.js';
+import { holdNetworks } from './networks.js';
 import { dropSearchIndex } from './searchIndex.js';
 
 /** The pauses before asking again who is signed in when the question got no usable answer; the last one repeats. */
@@ -88,6 +89,7 @@ export function useSession(initialIdentity = null) {
         return;
       }
       known.current = readIdentity(answer);
+      holdNetworks(known.current);
       setIdentity(known.current);
     };
 
@@ -150,6 +152,8 @@ export function useSession(initialIdentity = null) {
         const previous = known.current;
         const next = readIdentity(answer);
         known.current = next;
+        // Before anything of theirs mounts or hears of the sign-in: the network answers kept here may be another's.
+        holdNetworks(next);
         setIdentity(next);
         const same = samePerson(previous, next);
         // The browse cache is already empty: a sign-in is a change like any other (`resourceCache.js`). The search index,

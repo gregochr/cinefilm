@@ -1,8 +1,11 @@
 // What this browser remembers about the networks it has been asked about: the answer to "Where are you watching?"
-// for each network operator, in localStorage. Storage can be blocked or full, so every access is guarded and a
-// failure just means nothing is remembered. No JSX, no component.
+// for each network operator, in localStorage. The answers belong to one person at a time. Storage can be blocked or
+// full, so every access is guarded and a failure just means nothing is remembered. No JSX, no component.
+
+import { OWNER } from './identity.js';
 
 export const NETWORKS_KEY = 'cinefilm.networks';
+export const HOLDER_KEY = 'cinefilm.networks.holder';
 export const MAX_NETWORKS = 50;
 
 const MAX_OPERATOR_LENGTH = 100;
@@ -66,4 +69,22 @@ export function forgetNetwork(operator) {
   const list = read();
   const left = list.filter((entry) => entry.operator !== operator);
   return write(left) ? left : list;
+}
+
+/**
+ * Makes the remembered answers `identity`'s (`{ name, role }`): another person's are cleared first, and the holder is
+ * recorded only once the clear has succeeded. With no holder stored (data from before viewers) they are the owner's.
+ * Never throws.
+ */
+export function holdNetworks({ name, role }) {
+  try {
+    const storage = globalThis.localStorage;
+    const holder = `${role}:${name}`;
+    const held = storage.getItem(HOLDER_KEY);
+    const theirs = held === null ? role === OWNER : held === holder;
+    if (!theirs) storage.removeItem(NETWORKS_KEY);
+    storage.setItem(HOLDER_KEY, holder);
+  } catch {
+    // Storage refuses: nothing more can be done, and nobody is stopped from signing in.
+  }
 }
