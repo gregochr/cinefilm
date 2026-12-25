@@ -1,0 +1,175 @@
+package gregochr.cinefilm.people;
+
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import gregochr.cinefilm.SignedIn;
+import gregochr.cinefilm.TrustedIngress;
+import gregochr.cinefilm.auth.SecurityConfig;
+import gregochr.cinefilm.config.BadRequestException;
+import gregochr.cinefilm.config.ConflictException;
+import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.people.PeopleDtos.NewPassword;
+import gregochr.cinefilm.people.PeopleDtos.People;
+import gregochr.cinefilm.people.PeopleDtos.Person;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+
+@WebMvcTest(PeopleController.class)
+@Import(SecurityConfig.class)
+@TrustedIngress
+class PeopleControllerTest {
+
+    private static final Instant MADE = Instant.parse("2024-03-30T02:00:00Z");
+    private static final Person PERSON = new Person(7, "A viewer", MADE, false, null, true);
+    private static final String PERSON_JSON = """
+        {"id":7,"name":"A viewer","createdAt":"2024-03-30T02:00:00Z","disabled":false,"accessUntil":null,
+         "signedIn":true}""";
+
+    @Autowired
+    private MockMvc mvc;
+
+    @MockitoBean
+    private PeopleService people;
+
+    @Test
+    void theListHasExactlyTheShapeThePageReads() throws Exception {
+        when(people.list()).thenReturn(new People(List.of(PERSON)));
+
+        mvc.perform(get("/api/admin/people").with(SignedIn.owner()))
+            .andExpect(status().isOk())
+            .andExpect(content().json("{\"people\":[" + PERSON_JSON + "]}", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void creatingAnswers201WithThePasswordThatNothingMayStore() throws Exception {
+        Instant until = Instant.parse("2024-06-01T00:00:00Z");
+        when(people.create("A viewer", until)).thenReturn(new NewPassword(PERSON, "abcd-efgh-ijkm-npqr"));
+
+        mvc.perform(post("/api/admin/people").with(SignedIn.owner()).header("X-CineFilm", "1")
+                .contentType("application/json")
+                .content("{\"name\":\"A viewer\",\"accessUntil\":\"2024-06-01T00:00:00Z\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(content().json("{\"person\":" + PERSON_JSON + ",\"password\":\"abcd-efgh-ijkm-npqr\"}",
+                JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void aResetAnswersTheNewPasswordThatNothingMayStore() throws Exception {
+        when(people.resetPassword(7)).thenReturn(new NewPassword(PERSON, "abcd-efgh-ijkm-npqr"));
+
+        mvc.perform(post("/api/admin/people/7/password").with(SignedIn.owner()).header("X-CineFilm", "1"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.password").value("abcd-efgh-ijkm-npqr"));
+    }
+
+    @Test
+    void disableAndEnableAnswerThePerson() throws Exception {
+        when(people.disable(7)).thenReturn(PERSON);
+        when(people.enable(7)).thenReturn(PERSON);
+
+        mvc.perform(post("/api/admin/people/7/disable").with(SignedIn.owner()).header("X-CineFilm", "1"))
+            .andExpect(status().isOk())
+            .andExpect(content().json(PERSON_JSON, JsonCompareMode.STRICT));
+        mvc.perform(post("/api/admin/people/7/enable").with(SignedIn.owner()).header("X-CineFilm", "1"))
+            .andExpect(status().isOk())
+            .andExpect(content().json(PERSON_JSON, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void anEndOfAccessIsSetOrWithNullCleared() throws Exception {
+        Instant until = Instant.parse("2024-06-01T00:00:00Z");
+        when(people.setAccessUntil(7, until)).thenReturn(PERSON);
+        when(people.setAccessUntil(7, null)).thenReturn(PERSON);
+
+        mvc.perform(put("/api/admin/people/7/access-until").with(SignedIn.owner()).header("X-CineFilm", "1")
+                .contentType("application/json").content("{\"accessUntil\":\"2024-06-01T00:00:00Z\"}"))
+            .andExpect(status().isOk());
+        mvc.perform(put("/api/admin/people/7/access-until").with(SignedIn.owner()).header("X-CineFilm", "1")
+                .contentType("application/json").content("{\"accessUntil\":null}"))
+            .andExpect(status().isOk());
+
+        verify(people).setAccessUntil(7, until);
+        verify(people).setAccessUntil(7, null);
+    }
+
+    @Test
+    void theServicesRefusalsKeepTheirStatusAndWords() throws Exception {
+        when(people.create("owner", null)).thenThrow(new BadRequestException("That name is reserved"));
+        when(people.create("A viewer", null)).thenThrow(new ConflictException("That name is taken"));
+        doThrow(new NotFoundException("No such person")).when(people).disable(1);
+
+        mvc.perform(post("/api/admin/people").with(SignedIn.owner()).header("X-CineFilm", "1")
+                .contentType("application/json").content("{\"name\":\"owner\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("That name is reserved"));
+        mvc.perform(post("/api/admin/people").with(SignedIn.owner()).header("X-CineFilm", "1")
+                .contentType("application/json").content("{\"name\":\"A viewer\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error").value("That name is taken"));
+        mvc.perform(post("/api/admin/people/1/disable").with(SignedIn.owner()).header("X-CineFilm", "1"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error").value("No such person"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POST,/api/admin/people,not json", "PUT,/api/admin/people/7/access-until,{\"accessUntil\":\"June\"}",
+        "POST,/api/admin/people/seven/disable,{}"})
+    void aMalformedRequestIs400(String method, String path, String body) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path).with(SignedIn.owner())
+                .header("X-CineFilm", "1").contentType("application/json").content(body))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Invalid request"));
+
+        verifyNoInteractions(people);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GET,/api/admin/people", "POST,/api/admin/people", "POST,/api/admin/people/7/password",
+        "POST,/api/admin/people/7/disable", "POST,/api/admin/people/7/enable",
+        "PUT,/api/admin/people/7/access-until"})
+    void everyRouteRefusesASignedOutCallerAndAViewer(String method, String path) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path).header("X-CineFilm", "1"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("Authentication required"));
+        mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path).with(SignedIn.viewer())
+                .header("X-CineFilm", "1"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error").value("Not allowed"));
+
+        verifyNoInteractions(people);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POST,/api/admin/people", "POST,/api/admin/people/7/password", "POST,/api/admin/people/7/disable",
+        "POST,/api/admin/people/7/enable", "PUT,/api/admin/people/7/access-until"})
+    void everyChangeNeedsTheCineFilmHeader(String method, String path) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path).with(SignedIn.owner()))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
+
+        verifyNoInteractions(people);
+    }
+}

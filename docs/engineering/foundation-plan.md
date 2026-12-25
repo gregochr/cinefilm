@@ -204,8 +204,8 @@ In phase 1 `qualities` lists only `auto` and `original` as available; lower qual
 ## Auth (the owner and viewers)
 
 The owner's password is `CINEFILM_PASSWORD` (dev fallback `changeme`, logged as a warning); viewers are rows of
-`app_user` with a bcrypt hash (`SECURITY.md` rule 1; no way to create one exists yet). The session's principal is the
-user id, name, role, sign-in time and the account's `sign_in_version` (V47) as read with the password. A viewer may call only `SecurityConfig`'s allowlist, has one live sign-in, and it
+`app_user` with a bcrypt hash, made by the owner ("People API" below; `SECURITY.md` rule 1). The session's principal is
+the user id, name, role, sign-in time and the account's `sign_in_version` (V47) as read with the password. A viewer may call only `SecurityConfig`'s allowlist, has one live sign-in, and it
 lasts seven days at most however much it is used; every request re-checks it. Wrong passwords are slowed (429,
 `SECURITY.md` rule 1). Spring Security, form-less:
 `POST /api/session` sets an HTTP-only, `SameSite=Lax`, `Secure`-when-HTTPS session cookie with a long idle timeout
@@ -220,6 +220,27 @@ trusted only when the header equals the secret (constant time); any other reques
 is refused (401), an owner's session counts for nothing (401), a viewer's sign-in and session still work and
 `/actuator/info` is refused; the static SPA and `/actuator/health` still answer. The `prod` profile refuses to start without the secret. In the dev profile only, a
 bare loopback request (no forwarding header, judged by the socket peer) counts as trusted.
+
+## People API (the owner and viewers; `second-user-plan.md`, U5a)
+
+Owner only (401 signed out or public; 403 `Not allowed` to a viewer); every change needs `X-CineFilm`. A `Person` is
+`{ id, name, createdAt, disabled, accessUntil, signedIn }` (`accessUntil` an ISO instant or null; `signedIn` true while a
+sign-in of theirs would still pass the per-request check). No route ever returns a password hash. `{id}` must be a
+viewer's: an unknown id, and the owner's (1), are 404 `No such person`; a non-number is 400 `Invalid request`.
+
+| Route | Contract |
+|---|---|
+| `GET /api/admin/people` | `{ people: [Person] }`: every viewer, by name; never the owner |
+| `POST /api/admin/people` body `{ name, accessUntil? }` | 201 `{ person, password }`, `Cache-Control: no-store`. The name is composed (NFC) and trimmed: 1 to 40 characters of letters, digits, spaces and `. ' - _` (a typographic apostrophe counts as `'`), at least one letter or digit; 400 `A name is required`, `A name is at most 40 characters`, `A name may use letters, numbers, spaces and . ' - _` or `That name is reserved` (`owner` in any case); 409 `That name is taken` (whatever the case). `accessUntil`, when given, is after now and before the year 10000, else 400 `accessUntil must be in the future`. `password` is made by the server, `xxxx-xxxx-xxxx-xxxx` from 32 characters (80 bits), and is in this answer only: nobody can choose or read one later |
+| `POST /api/admin/people/{id}/password` | 200 `{ person, password }` as above (`no-store`): a new password; the old one and every sign-in end |
+| `POST /api/admin/people/{id}/disable` | 200 `Person`: signed out everywhere (streaming sessions ended) and refused until enabled |
+| `POST /api/admin/people/{id}/enable` | 200 `Person`: may sign in again; nothing from before comes back |
+| `PUT /api/admin/people/{id}/access-until` body `{ accessUntil: instant\|null }` | 200 `Person`: sets or (null, or left out) clears the end; the same range rule. Re-opening access that had already ended brings back no earlier sign-in |
+
+A viewer's sign-in ignores dashes, spaces and capitals in a password of the generated shape; anything else is checked as
+typed. A request whose viewer's access ends while it runs is refused: a new streaming session is ended and answered
+401. A response already being sent (a direct-play
+range) is not cut off, and one open-ended range can be the rest of the film.
 
 ## Seed data (dev profile only)
 
