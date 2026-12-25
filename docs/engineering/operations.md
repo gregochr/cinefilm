@@ -532,19 +532,55 @@ cat .deployed-version .previous-version
 The script lives in the repo, so run it from any checkout of the tag (`git clone`/`git archive`); it needs only
 `docker` and the files in `~/cinefilm`.
 
-**Plan B: restore data (only if a migration or the app damaged data).** Stop the app, restore a dump, start the
-previous version:
+**Plan B: restore data (only if a migration or the app damaged data).** Restore a dump into a new, empty database, swap
+it in only if the whole restore succeeded, then start the previous version. Do not restore over the live database
+(`pg_restore --clean`): it drops only what the dump knows, so a table added since (`user_playback_state`) stops the old
+ones being dropped and the restore is left half done. Nothing may be deploying at the same time.
+
+The disk needs room for two copies of the database. Check, and pick the dump:
 
 ```bash
 cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version) &&
+docker exec cinefilm-db sh -c 'psql -U "$POSTGRES_USER" -d cinefilm -Atc "SELECT pg_size_pretty(pg_database_size(current_database()))"' ; df -h /home/gregochr
 ls -lt /home/gregochr/cinefilm-backups/pre-release/
+```
+
+Then, with the chosen file:
+
+```bash
 docker compose stop cinefilm &&
-docker exec -i cinefilm-db sh -c 'pg_restore -U "$POSTGRES_USER" -d cinefilm --clean --if-exists' \
+docker exec cinefilm-db sh -c 'createdb -U "$POSTGRES_USER" cinefilm_restore' &&
+docker exec -i cinefilm-db sh -c 'pg_restore -U "$POSTGRES_USER" -d cinefilm_restore --exit-on-error' \
   < /home/gregochr/cinefilm-backups/pre-release/<file>.dump &&
+docker exec cinefilm-db sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -1 \
+  -c "ALTER DATABASE cinefilm RENAME TO cinefilm_damaged" -c "ALTER DATABASE cinefilm_restore RENAME TO cinefilm"' &&
 export CINEFILM_VERSION=$(cat .previous-version) && docker compose up -d
 ```
 
-This **discards everything written since that dump** (watch history included): a human decision.
+This **discards everything written since that dump** (watch history included): a human decision. The `.txt` beside a
+dump names the version that was running when it was taken: for a dump older than the latest, check that
+`.previous-version` is the one you want.
+
+**If it stops before the swap**, `cinefilm` is untouched and the app is stopped. A failed rename changes nothing either:
+`database "cinefilm" is being accessed by other users` means something is still connected (close any `psql`). Drop the
+new database, then run the block again:
+
+```bash
+docker exec cinefilm-db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists cinefilm_restore'
+```
+
+To give up and start the app on the untouched database instead:
+`export CINEFILM_VERSION=$(cat .deployed-version) && docker compose up -d`.
+
+**Once happy**, drop the old copy. Until then it takes disk space, no backup includes it (the pre-release dump takes
+only `cinefilm`), and a second Plan B cannot swap while a `cinefilm_damaged` exists:
+
+```bash
+docker exec cinefilm-db sh -c 'dropdb -U "$POSTGRES_USER" cinefilm_damaged'
+```
+
+After restoring a dump from before V44, do not run the watch progress statement above: V44 runs again with the next
+release and copies the rows itself.
 
 ## Everyday commands
 
