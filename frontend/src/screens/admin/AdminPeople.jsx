@@ -62,20 +62,20 @@ export default function AdminPeople({ now = Date.now() }) {
   };
 
   const toggle = (person) =>
-    write(person.id, person.disabled ? 'enable' : 'disable', person.name, () =>
-      person.disabled ? viewersApi.enable(person.id) : viewersApi.disable(person.id),
+    write(person.id, person.disabled ? 'enable' : 'disable', person.name, (signal) =>
+      viewersApi[person.disabled ? 'enable' : 'disable'](person.id, { signal }),
     );
 
   const until = async (person, accessUntil) => {
-    const outcome = await write(person.id, 'until', person.name, () =>
-      viewersApi.setAccessUntil(person.id, accessUntil),
+    const outcome = await write(person.id, 'until', person.name, (signal) =>
+      viewersApi.setAccessUntil(person.id, accessUntil, { signal }),
     );
     if (outcome?.ok) setOpened(null);
   };
 
   const remove = async (person) => {
-    const outcome = await write(person.id, 'remove', person.name, () =>
-      viewersApi.remove(person.id),
+    const outcome = await write(person.id, 'remove', person.name, (signal) =>
+      viewersApi.remove(person.id, { signal }),
     );
     // Armed before the list being read can arrive: a row that has gone takes its buttons with it.
     if (outcome?.ok || outcome?.failure.kind === 'lost') armFocusFallback();

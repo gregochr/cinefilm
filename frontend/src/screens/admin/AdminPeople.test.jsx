@@ -21,13 +21,13 @@ const viewer = (id, name, over) => ({
 
 /** A stand-in for the People routes; `answers['METHOD path']` replaces one answer. */
 function server(people = [viewer(2, 'Robin'), viewer(3, 'Sam')], answers = {}) {
-  const state = { people: [...people], sent: [] };
+  const state = { people: [...people], sent: [], signals: [] };
   installFetch((method, url, init) => {
     const path = new URL(url, 'http://test.local').pathname;
     if (!path.startsWith('/api/admin/people')) return null;
     const body = init.body ? JSON.parse(init.body) : undefined;
     if (method !== 'GET') state.sent.push([method, path, body]);
-    if (method === 'POST') state.signal = init.signal;
+    if (method !== 'GET') state.signals.push(init.signal);
     const own = answers[`${method} ${path}`];
     if (own) return own(state);
     const id = Number(path.split('/')[4]);
@@ -101,7 +101,7 @@ describe('AdminPeople', () => {
     expect(state.sent).toEqual([
       ['POST', '/api/admin/people', { name: 'Alex', accessUntil: null }],
     ]);
-    expect(state.signal).toBeDefined(); // what a timeout aborts
+    expect(state.signals).not.toContain(undefined); // what a timeout aborts
     expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(PASSWORD);
 
     await userEvent.click(button('Done'));
@@ -162,7 +162,7 @@ describe('AdminPeople', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Password for Robin' })).toBeInTheDocument();
     expect(state.sent).toEqual([['POST', '/api/admin/people/2/password', undefined]]);
-    expect(state.signal).toBeDefined();
+    expect(state.signals).not.toContain(undefined);
     await userEvent.click(button('Done'));
     await waitFor(() => expect(button('New password… Robin')).toHaveFocus());
   });
@@ -208,6 +208,7 @@ describe('AdminPeople', () => {
       '/api/admin/people/2/disable',
       '/api/admin/people/2/enable',
     ]);
+    expect(state.signals).not.toContain(undefined);
   });
 
   it('saves when access ends and closes the date', async () => {
@@ -225,6 +226,7 @@ describe('AdminPeople', () => {
       '/api/admin/people/2/access-until',
       { accessUntil: new Date(2099, 0, 3, 23, 59, 59, 999).toISOString() },
     ]);
+    expect(state.signals).not.toContain(undefined);
   });
 
   it('removes a viewer, says so and puts focus on the title', async () => {
@@ -238,6 +240,7 @@ describe('AdminPeople', () => {
     await waitFor(() => expect(heading('Robin')).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { level: 1, name: 'People' })).toHaveFocus();
     expect(state.sent).toEqual([['DELETE', '/api/admin/people/2', undefined]]);
+    expect(state.signals).not.toContain(undefined);
   });
 
   it('tells of a viewer removed elsewhere and reads the list again', async () => {
