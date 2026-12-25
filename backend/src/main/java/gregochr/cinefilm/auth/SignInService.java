@@ -18,9 +18,10 @@ import org.springframework.stereotype.Service;
  * the owner's name on a public request each cost one bcrypt check too, against a hash of bytes nobody knows, made
  * anew at each start. {@link LoginThrottle} is asked before any account is looked up or any password checked.
  *
- * <p>What came of a try is logged ({@link SignInLog}) after the password check, and after its turn at the throttle is
- * given back: a viewer's sign-in, a refused password, and the start of a lockout. The owner's sign-ins, a try refused
- * on its input alone and one refused while the checks were busy are not.
+ * <p>What came of a try is handed to the log ({@link SignInLog}, which writes it later, so that no answer waits)
+ * after the password check, and after its turn at the throttle is given back: a viewer's sign-in, a refused password,
+ * and the start of a lockout. The owner's sign-ins, a try refused on its input alone and one refused while the checks
+ * were busy are not.
  */
 @Service
 public class SignInService {

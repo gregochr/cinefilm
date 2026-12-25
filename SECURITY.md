@@ -61,8 +61,10 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    lockout, with the client address and user agent (length-capped, control characters removed, shown as text only).
    **What was typed as a name is never stored.** A stranger cannot fill the table or slow sign-in with it: tries refused
    on their input, by a busy check or during a lockout add no row (one per lockout), rows that are no viewer's are
-   capped at 1,000 and each viewer's sign-ins and refusals at 200 each, so refusals never push out a sign-in. A log
-   that cannot be written changes no sign-in.
+   capped at 1,000 and each viewer's sign-ins and refusals at 200 each, so refusals never push out a sign-in. No
+   answer waits for the log: one background writer takes events from a queue of 100, so writing costs a name that exists
+   no more than one that does not, and a database that cannot be written changes no sign-in. **Limit:** an event that
+   finds the queue full or the database failing is lost (a warning, at most one a minute, nothing the client sent).
    **Not yet built** (`second-user-plan.md`, U6): the public way in. Every `/api/**` route
    except `GET/POST/DELETE /api/session` requires the session; `RouteSecurityDriftTest` must keep proving that. 401s
    are JSON, never a redirect. No new unauthenticated route without an explicit note in the PR. The dev fallback

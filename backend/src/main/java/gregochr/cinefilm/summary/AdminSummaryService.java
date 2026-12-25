@@ -1,7 +1,6 @@
 package gregochr.cinefilm.summary;
 
 import gregochr.cinefilm.auth.SignInLog;
-import gregochr.cinefilm.auth.SignInOutcome;
 import gregochr.cinefilm.health.PlaybackHealthService;
 import gregochr.cinefilm.library.AdminDtos.LastScanDto;
 import gregochr.cinefilm.library.AdminService;
@@ -57,8 +56,7 @@ public class AdminSummaryService {
         long fullMissing = fullNeed.unresolvedCount();
         long forcedQuestion = forcedNeed.unresolvedCount();
         LastScanDto last = library.lastScan();
-        long signInTries = AdminTodoRules.signInTries(signIns.recent(SignInOutcome.REFUSED),
-            signIns.recent(SignInOutcome.LOCKED_OUT));
+        long signInTries = AdminTodoRules.signInTries(signIns.refusedViewerTries());
         return new AdminSummary(new Todo(library.needsMatch(), library.severalFiles(), fullMissing, forcedQuestion,
             signInTries),
             fullMissing + forcedQuestion, sessions.sessions().size(),
