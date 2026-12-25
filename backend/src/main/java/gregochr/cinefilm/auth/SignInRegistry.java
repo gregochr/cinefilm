@@ -1,0 +1,82 @@
+package gregochr.cinefilm.auth;
+
+import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpSessionEvent;
+import jakarta.servlet.http.HttpSessionIdListener;
+import jakarta.servlet.http.HttpSessionListener;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Component;
+
+/**
+ * The live signed-in sessions, by user. A viewer has one at a time: a new sign-in ends the older one (and is never
+ * refused). The owner may have any number. The container keeps it current as sessions end or change their id.
+ *
+ * <p>Sessions are always ended outside this object's lock: the container holds a session's own lock while it tells the
+ * listeners it is going, so ending one while holding this lock could deadlock.
+ */
+@Component
+public class SignInRegistry implements HttpSessionListener, HttpSessionIdListener {
+
+    private record Live(long userId, HttpSession session) {
+    }
+
+    private final Map<String, Live> sessions = new HashMap<>();
+
+    /** Records a new sign-in; a viewer's older sessions end. */
+    void register(SignedInUser user, HttpSession session) {
+        List<HttpSession> older;
+        synchronized (this) {
+            older = user.role() == Role.VIEWER ? take(user.userId()) : List.of();
+            sessions.put(session.getId(), new Live(user.userId(), session));
+        }
+        older.forEach(SignInRegistry::end);
+    }
+
+    /** Ends every session of a user. */
+    public void endAll(long userId) {
+        List<HttpSession> theirs;
+        synchronized (this) {
+            theirs = take(userId);
+        }
+        theirs.forEach(SignInRegistry::end);
+    }
+
+    /** How many live sessions a user has. */
+    synchronized long liveSessions(long userId) {
+        return sessions.values().stream().filter(live -> live.userId() == userId).count();
+    }
+
+    // Removes a user's entries and hands back their sessions. The caller holds the lock.
+    private List<HttpSession> take(long userId) {
+        List<HttpSession> taken = sessions.values().stream()
+            .filter(live -> live.userId() == userId)
+            .map(Live::session)
+            .toList();
+        sessions.values().removeIf(live -> live.userId() == userId);
+        return taken;
+    }
+
+    /** Ends a session; one that has already ended is left as it is. */
+    static void end(HttpSession session) {
+        try {
+            session.invalidate();
+        } catch (IllegalStateException alreadyEnded) {
+            // Another request, or the idle timeout, got there first.
+        }
+    }
+
+    @Override
+    public synchronized void sessionDestroyed(HttpSessionEvent event) {
+        sessions.remove(event.getSession().getId());
+    }
+
+    @Override
+    public synchronized void sessionIdChanged(HttpSessionEvent event, String oldSessionId) {
+        Live live = sessions.remove(oldSessionId);
+        if (live != null) {
+            sessions.put(event.getSession().getId(), live);
+        }
+    }
+}

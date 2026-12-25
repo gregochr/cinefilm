@@ -12,7 +12,7 @@ import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.TestIngress;
 import gregochr.cinefilm.TrustedIngress;
-import java.util.Optional;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** The session routes through the real security chain: 401, the missing CSRF header, and the public request. */
 @WebMvcTest(SessionController.class)
-@Import(SecurityConfig.class)
+@Import({SecurityConfig.class, SignInRegistry.class})
 @TrustedIngress
 class SessionControllerMvcTest {
 
@@ -56,7 +56,7 @@ class SessionControllerMvcTest {
 
     @Test
     void aRefusedSignInIs401WithNothingElse() throws Exception {
-        when(signIns.signIn("viewer", "nope", true)).thenReturn(Optional.empty());
+        when(signIns.signIn("viewer", "nope", true)).thenReturn(new SignInResult.Refused());
 
         mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
                 .content("{\"name\":\"viewer\",\"password\":\"nope\"}"))
@@ -66,7 +66,8 @@ class SessionControllerMvcTest {
 
     @Test
     void aSignInAnswersWithTheNameAndRole() throws Exception {
-        when(signIns.signIn("viewer", "sesame", true)).thenReturn(Optional.of(viewer()));
+        when(signIns.signIn("viewer", "sesame", true))
+            .thenReturn(new SignInResult.SignedIn(viewer(), Duration.ofDays(7)));
 
         mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
                 .content("{\"name\":\"viewer\",\"password\":\"sesame\"}"))
@@ -77,7 +78,7 @@ class SessionControllerMvcTest {
 
     @Test
     void theSignInRuleIsToldWhenARequestIsPublic() throws Exception {
-        when(signIns.signIn(null, "sesame", false)).thenReturn(Optional.empty());
+        when(signIns.signIn(null, "sesame", false)).thenReturn(new SignInResult.Refused());
 
         mvc.perform(post("/api/session").header("X-CineFilm", "1").header(TestIngress.HEADER, "wrong")
                 .contentType(JSON).content("{\"password\":\"sesame\"}"))

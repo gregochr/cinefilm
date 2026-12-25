@@ -1,12 +1,14 @@
 package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.SignedIn;
+import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.TestIngress;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.library.ScanService;
@@ -15,6 +17,7 @@ import gregochr.cinefilm.plex.PlexImportService;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -23,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -54,6 +58,15 @@ class RouteSecurityDriftTest {
     /** The signed-in sweep calls POST /api/admin/plex/credits/import: no real import from a security test. */
     @MockitoBean
     private PlexCreditsImportService plexCreditsImports;
+
+    /** The sweeps sign in a viewer who has no row, so the per-request check is told that one sign-in stands. */
+    @MockitoSpyBean
+    private ViewerCheck viewers;
+
+    @BeforeEach
+    void theViewersSignInStands() {
+        doReturn(true).when(viewers).stillStands(new SignedInUser(2, "viewer", Role.VIEWER, TestData.NOW));
+    }
 
     /** Routes that may be called signed out: sign in, check status, sign out. */
     private static final Set<String> SESSION_ROUTES = Set.of(

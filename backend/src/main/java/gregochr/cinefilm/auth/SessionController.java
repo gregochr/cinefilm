@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.time.Duration;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -44,11 +45,13 @@ public class SessionController {
     }
 
     private final SignInService signIns;
+    private final SignInRegistry registry;
     private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
-    /** Creates the controller over the sign-in rule. */
-    public SessionController(SignInService signIns) {
+    /** Creates the controller over the sign-in rule and the live sessions. */
+    public SessionController(SignInService signIns, SignInRegistry registry) {
         this.signIns = signIns;
+        this.registry = registry;
     }
 
     @GetMapping("/api/session")
@@ -59,20 +62,26 @@ public class SessionController {
     @PostMapping("/api/session")
     ResponseEntity<Status> signIn(@RequestBody Login body, HttpServletRequest request,
                                   HttpServletResponse response) {
-        Optional<SignedInUser> user = signIns.signIn(body.name(), body.password(), IngressFilter.isTrusted(request));
-        if (user.isEmpty()) {
+        SignInResult result = signIns.signIn(body.name(), body.password(), IngressFilter.isTrusted(request));
+        if (!(result instanceof SignInResult.SignedIn signedIn)) {
             return refused();
         }
         // A new session: nothing the old one held, whoever's it was, carries over.
         HttpSession old = request.getSession(false);
         if (old != null) {
-            old.invalidate();
+            SignInRegistry.end(old);
         }
         SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(user.get().toAuthentication());
+        context.setAuthentication(signedIn.user().toAuthentication());
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, request, response);
-        return ResponseEntity.ok(Status.of(user.get()));
+        HttpSession session = request.getSession(false);
+        if (signedIn.sessionLimit() != null) {
+            session.setMaxInactiveInterval((int) wholeSeconds(signedIn.sessionLimit()));
+        }
+        // Last: from here another sign-in of the same viewer may end this session at any moment.
+        registry.register(signedIn.user(), session);
+        return ResponseEntity.ok(Status.of(signedIn.user()));
     }
 
     @DeleteMapping("/api/session")
@@ -84,7 +93,7 @@ public class SessionController {
         }
         HttpSession session = request.getSession(false);
         if (session != null) {
-            session.invalidate();
+            SignInRegistry.end(session);
         }
         SecurityContextHolder.clearContext();
         return ResponseEntity.ok(Status.signedOut());
@@ -96,5 +105,10 @@ public class SessionController {
 
     private static ResponseEntity<Status> refused() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Status.signedOut());
+    }
+
+    // Rounded up: a limit of 0 would mean no limit at all.
+    private static long wholeSeconds(Duration duration) {
+        return duration.plusNanos(999_999_999).toSeconds();
     }
 }
