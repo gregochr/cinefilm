@@ -31,11 +31,12 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    refused (`SignInRegistry`).
    **Wrong passwords** (`LoginThrottle`, in memory, cleared by a restart) are counted by source, never by name: the
    client address (a public IPv6 one by its /64), public and trusted apart. After 5 failures a source waits 1 s, 2 s,
-   4 s … up to a minute, answered 429 (`Retry-After`) before anything is looked up. At most 4 password hashes run at
-   once, public tries 3 of them and one public address 1. **Limits:** many addresses can guess in parallel, bounded by
-   three hashes at once (the generated password is what defeats that), and can keep those three busy, so such a flood
-   can stop a viewer signing in (not the owner, and not a viewer already signed in). People behind one shared address
-   share its count.
+   4 s … up to a minute, answered 429 (`Retry-After`) before anything is looked up; a success takes back only its own
+   try. At most 4 password hashes run at once, one to a source, public tries 3 of them. The server makes viewers'
+   passwords, with at least 80 bits of randomness, never chosen by hand. **Limits:** many addresses can guess in
+   parallel, and one IPv6 customer can own thousands of /64s, so many addresses can be one person; they can keep the
+   three checks busy, so a viewer cannot sign in (the owner, and a viewer already signed in, are unaffected). A
+   stranger behind a viewer's own address (carrier NAT, shared Wi-Fi) can keep them out for as long as they persist.
    **What a viewer may call is deny by default:** the exact allowlist in
    `SecurityConfig` (the catalogue, artwork, stills, subtitles and streams, their own playback writes and
    `/api/session`); every other `/api/**` route is the owner's (403 `Not allowed` to a viewer), and a new route is the

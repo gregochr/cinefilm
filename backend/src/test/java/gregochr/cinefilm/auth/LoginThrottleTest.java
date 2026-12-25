@@ -67,19 +67,92 @@ class LoginThrottleTest {
         }
     }
 
+    /** A try with the right password, which must be let through. */
+    private void succeed(String address, boolean trusted) {
+        LoginThrottle.Turn turn = throttle.admit(address, trusted, true);
+        assertThat(turn.retryAfter()).isEmpty();
+        turn.succeeded();
+        turn.release();
+    }
+
     @Test
-    void aSuccessClearsTheSourcesCount() {
-        failPatiently(HERE, 8);
-        advance(seconds(8));
+    void aSuccessTakesBackOnlyItsOwnTry() {
+        for (int i = 0; i < 4; i++) {
+            fail(HERE);
+        }
 
-        LoginThrottle.Turn right = throttle.admit(HERE, false, true);
-        right.succeeded();
-        right.release();
+        succeed(HERE, false);
 
-        assertThat(throttle.counted()).isZero();
+        assertThat(fail(HERE)).isEmpty();
+        assertThat(fail(HERE)).contains(seconds(1));
+    }
+
+    @Test
+    void aSuccessLeavesTheLatestFailureWhenItWas() {
+        failPatiently(HERE, 4);
+        advance(Duration.ofMinutes(59));
+
+        succeed(HERE, false);
+        assertThat(throttle.counted()).isEqualTo(1);
+        advance(Duration.ofMinutes(1));
+
+        // An hour after the fourth failure, not after the success.
         for (int i = 0; i < 5; i++) {
             assertThat(fail(HERE)).isEmpty();
         }
+    }
+
+    @Test
+    void aSourceThatOnlyEverSucceedsIsNotCounted() {
+        succeed(HERE, false);
+
+        assertThat(throttle.counted()).isZero();
+    }
+
+    @Test
+    void someoneWhoMistypesFiveTimesGetsInAfterTheWaitAndIsHeldNoLongerNextTime() {
+        failPatiently(HERE, 5);
+        assertThat(fail(HERE)).contains(seconds(1));
+        advance(seconds(1));
+
+        succeed(HERE, false);
+
+        assertThat(fail(HERE)).isEmpty();
+        assertThat(fail(HERE)).contains(seconds(2));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    void ofTwoTriesInFlightOneRightAndOneWrongExactlyOneFailureIsLeft(boolean rightWasFirst) {
+        // Trusted owner tries cost no hash, so two of one source's can be in flight.
+        LoginThrottle.Turn first = throttle.admit(HERE, true, false);
+        advance(Duration.ofMillis(1));
+        LoginThrottle.Turn second = throttle.admit(HERE, true, false);
+
+        (rightWasFirst ? first : second).succeeded();
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(fail(HERE, true)).isEmpty();
+        }
+        assertThat(fail(HERE, true)).contains(seconds(1));
+    }
+
+    @Test
+    void aSuccessAfterTheCountHasGoneTakesBackNothing() {
+        LoginThrottle.Turn slow = throttle.admit(HERE, false, true);
+        advance(Duration.ofHours(1));
+        fail(THERE);
+
+        slow.succeeded();
+
+        assertThat(throttle.counted()).isEqualTo(1);
+    }
+
+    @Test
+    void theWaitStaysAtAMinuteHoweverManyFailures() {
+        failPatiently(HERE, 80);
+
+        assertThat(fail(HERE)).contains(seconds(60));
     }
 
     @Test
@@ -245,12 +318,16 @@ class LoginThrottleTest {
     }
 
     @Test
-    void trustedTriesMayHoldAllFourFromOneSource() {
-        for (int i = 0; i < 4; i++) {
-            assertThat(throttle.admit(HERE, true, true).retryAfter()).isEmpty();
-        }
+    void oneTrustedSourceHasOneHashCheckRunningToo() {
+        LoginThrottle.Turn running = throttle.admit(HERE, true, true);
 
         assertThat(throttle.admit(HERE, true, true).retryAfter()).contains(seconds(1));
+        // The owner's own tries cost no hash, and another device has its own.
+        assertThat(throttle.admit(HERE, true, false).retryAfter()).isEmpty();
+        assertThat(throttle.admit(THERE, true, true).retryAfter()).isEmpty();
+
+        running.release();
+        assertThat(throttle.admit(HERE, true, true).retryAfter()).isEmpty();
     }
 
     @Test

@@ -18,10 +18,11 @@ import org.springframework.stereotype.Component;
  * try came through the owner's proxy. Names are never counted, so nothing a stranger sends can hold up a name: it is
  * the generated password that defeats guessing from many addresses.
  *
- * <p>Each admitted try is counted as a failure when it is admitted and the count is dropped if it succeeds. After
+ * <p>Each try is counted as a failure when it is admitted, and a success takes back only that try: otherwise anyone
+ * with a password of their own could guess at another's and sign in now and then to start again. After
  * {@value #FREE_FAILURES} failures a source waits 1 s, 2 s, 4 s … up to a minute after its latest one, and its count
- * is forgotten an hour after that one. At most {@value #HASH_PERMITS} hash checks run at once, of which public tries
- * may hold {@value #PUBLIC_HASH_PERMITS} and one public source one.
+ * is forgotten an hour after that one. At most {@value #HASH_PERMITS} hash checks run at once, one to a source, and
+ * public tries may hold {@value #PUBLIC_HASH_PERMITS}.
  *
  * <p>At most {@value #MAX_SOURCES} sources are counted. When another is needed, the one with the fewest failures goes
  * (of equals, the one whose latest failure is oldest), never the one just written.
@@ -38,7 +39,7 @@ public class LoginThrottle {
     /** What a try is told when no hash check is free for it. */
     static final Duration BUSY_WAIT = Duration.ofSeconds(1);
 
-    // Past this many doublings the wait is the longest one anyway.
+    // Past this many doublings the wait is the longest one anyway, and a longer shift would overflow.
     private static final int DOUBLINGS = 6;
     private static final int IPV6_NETWORK_BYTES = 8;
 
@@ -48,7 +49,7 @@ public class LoginThrottle {
         /** How long to wait, when the try is refused; empty when it may go ahead. */
         Optional<Duration> retryAfter();
 
-        /** The password was right: forget this source's failures. */
+        /** The password was right: this try was not a failure. */
         void succeeded();
 
         /** Gives back what the try held. */
@@ -68,9 +69,8 @@ public class LoginThrottle {
 
     private final Clock clock;
     private final Map<Source, Count> counts = new HashMap<>();
-    /** The public sources with a hash check running. */
+    /** The sources with a hash check running. */
     private final Set<Source> inFlight = new HashSet<>();
-    private int hashing;
 
     /** Creates an empty throttle. */
     public LoginThrottle(Clock clock) {
@@ -96,24 +96,21 @@ public class LoginThrottle {
             return refused(wait);
         }
         if (hashes) {
-            if (hashing == HASH_PERMITS
-                || !trusted && (inFlight.size() == PUBLIC_HASH_PERMITS || inFlight.contains(source))) {
+            if (inFlight.size() == HASH_PERMITS || inFlight.contains(source)
+                || !trusted && inFlight.stream().filter(held -> !held.trusted()).count() == PUBLIC_HASH_PERMITS) {
                 return refused(BUSY_WAIT);
             }
-            hashing++;
-            if (!trusted) {
-                inFlight.add(source);
-            }
+            inFlight.add(source);
         }
-        counts.merge(source, new Count(1, now),
-            (old, first) -> new Count(Math.min(old.failures() + 1, FREE_FAILURES + DOUBLINGS), now));
+        Count before = counts.get(source);
+        counts.merge(source, new Count(1, now), (old, first) -> new Count(old.failures() + 1, now));
         if (counts.size() > MAX_SOURCES) {
             counts.entrySet().stream()
                 .filter(entry -> !entry.getKey().equals(source))
                 .min(WEAKEST)
                 .ifPresent(entry -> counts.remove(entry.getKey()));
         }
-        return admitted(source, hashes);
+        return admitted(source, before, now, hashes);
     }
 
     /** How many sources are being counted. */
@@ -121,12 +118,19 @@ public class LoginThrottle {
         return counts.size();
     }
 
-    private synchronized void forget(Source source) {
-        counts.remove(source);
+    // The try admitted at that time, over the count as it was before it, turned out to be no failure. The latest
+    // failure goes back to what it was unless another has been counted since.
+    private synchronized void takeBack(Source source, Count before, Instant admitted) {
+        counts.computeIfPresent(source, (key, count) -> {
+            if (count.failures() == 1) {
+                return null;
+            }
+            boolean latestIsOwn = before != null && count.latest().equals(admitted);
+            return new Count(count.failures() - 1, latestIsOwn ? before.latest() : count.latest());
+        });
     }
 
     private synchronized void free(Source source) {
-        hashing--;
         inFlight.remove(source);
     }
 
@@ -146,7 +150,7 @@ public class LoginThrottle {
         if (count == null || count.failures() < FREE_FAILURES) {
             return Duration.ZERO;
         }
-        Duration wait = Duration.ofSeconds(1L << count.failures() - FREE_FAILURES);
+        Duration wait = Duration.ofSeconds(1L << Math.min(count.failures() - FREE_FAILURES, DOUBLINGS));
         return Duration.between(now, count.latest().plus(wait.compareTo(MAX_WAIT) > 0 ? MAX_WAIT : wait));
     }
 
@@ -169,7 +173,7 @@ public class LoginThrottle {
         };
     }
 
-    private Turn admitted(Source source, boolean holdsPermit) {
+    private Turn admitted(Source source, Count before, Instant at, boolean holdsPermit) {
         return new Turn() {
             private boolean held = holdsPermit;
 
@@ -180,7 +184,7 @@ public class LoginThrottle {
 
             @Override
             public void succeeded() {
-                forget(source);
+                takeBack(source, before, at);
             }
 
             @Override

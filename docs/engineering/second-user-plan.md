@@ -66,7 +66,7 @@ request's headers), the probes from the laptop on the phone's 4G hotspot with Ta
 
 What that settles in the sections below: the tailnet site refuses any request carrying `Tailscale-Funnel-Request`;
 the recovery site stays (Funnel always adds headers it refuses); the client address is verified, so the backoff
-counts per name and address; and the public Caddy site sets `Host` and `X-Forwarded-Host` itself (U6).
+counts per address; and the public Caddy site sets `Host` and `X-Forwarded-Host` itself (U6).
 
 ## Where the request came from (fails closed)
 
@@ -176,7 +176,8 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   also answers `name` and `role`. The replay stand-in's `/api/session` gains both, and the train viewer's `readAnswer`
   (`scripts/replay/viewer.mjs`, which today accepts only `{authenticated}`) accepts the extra keys while still
   requiring a boolean `authenticated` (U1a-1, with its tests and the Shell suite). Viewers are created in Admin: the
-  server makes the password (five random words from a fixed word list, about 60 bits), shows it once, stores only its
+  server makes the password (16 random characters from a 32-character alphabet without look-alikes, shown in four
+  groups: 80 bits), shows it once, stores only its
   hash; the owner sends it to the friend. "Reset password" makes a new one and ends the viewer's sign-in.
 - **The principal.** A sign-in stores the user id and sign-in time in the session's authentication (a small principal
   record, not a bare name). Tests build it through one shared test helper; the 33 `@WebMvcTest` slices get
@@ -195,12 +196,13 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   count per source: trusted or public, and the client address (`request.getRemoteAddr()` behind Tomcat's remote-IP
   handling; a public IPv6 address by its /64, an IPv4-mapped one as IPv4, anything unreadable as one source). After 5
   failures each further try waits twice as long (1 s, 2 s, 4 s …, capped at 1 minute), refused with 429 before any
-  look-up or hashing; a success clears the source's count, and a count goes an hour after its latest failure. At most
-  1,000 sources: the fewest failures goes first, oldest on ties. At most 4 hashes run at once, public tries 3 of them
-  and one public source 1; a try refused for that is 429, `Retry-After: 1`, and not counted. Every name, the owner's on
-  a public request included, gets the same answers. **Limits:** many addresses can guess in parallel, bounded by three
-  hashes at once, and can keep those three busy, so such a flood can stop a viewer signing in (not the owner, and not a
-  viewer already signed in). People behind one shared address share its count.
+  look-up or hashing; a success takes back only its own try, and a count goes an hour after its latest failure. At most
+  1,000 sources: the fewest failures goes first, oldest on ties. At most 4 hashes run at once, one to a source, public
+  tries 3 of them; a try refused for that is 429, `Retry-After: 1`, and not counted. Every name, the owner's on a public
+  request included, gets the same answers. **Limits:** many addresses can guess in parallel, and one IPv6 customer can
+  own thousands of /64s, so many addresses can be one person; they can keep the three checks busy, so a viewer cannot
+  sign in (the owner, and a viewer already signed in, are unaffected). A stranger behind a viewer's own address (carrier
+  NAT, shared Wi-Fi) can keep them out for as long as they persist.
 - **What a viewer may call (deny by default).** An allowlist in `SecurityConfig`, built into the existing
   `RouteSecurityDriftTest` so every mapped endpoint must be owner-only or on it. It includes `GET` on the catalogue
   (films, people, collections, search, `search-index`, home, artwork, stills, subtitle files), `GET
@@ -307,8 +309,9 @@ and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --http
 - **U4 the card and the viewer's app (frontend).** Built beside the U2s (different files).
 - **U5a People, backend (V47).** Create (password shown once), reset, sign out and disable, delete, access until,
   `sign_in_event` and its list, the to-do. A password reset must also defeat a sign-in already in flight with the old
-  password (ending the user's sessions misses one that is registered just after). The generated password has at least
-  80 bits of randomness and a viewer's password cannot be chosen by hand: the throttle relies on that.
+  password (ending the user's sessions misses one that is registered just after). The generated password is 16 random
+  characters from a 32-character alphabet without look-alikes, shown in four groups (80 bits), and a viewer's password
+  cannot be chosen by hand: the throttle relies on that.
 - **U5b People, frontend.** The People page in Admin.
 - **U6 the way in (deploy + docs).** The public site, rule 6, `operations.md` (the Funnel command, how to turn it off,
   how to add the friend). After the release the owner runs the Funnel command; the planner checks from outside: the

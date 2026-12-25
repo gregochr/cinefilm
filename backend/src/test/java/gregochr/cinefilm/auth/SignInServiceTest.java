@@ -347,6 +347,28 @@ class SignInServiceTest {
         return answers;
     }
 
+    /** Guessing at another name, with a sign-in of one's own now and then, is slowed all the same. */
+    @ParameterizedTest
+    @CsvSource({"true,owner", "false,made up"})
+    void aViewersOwnSignInDoesNotStartTheCountForTheirAddressAgain(boolean trusted, String target) {
+        when(encoder.encode(anyString())).thenReturn(DUMMY);
+        when(users.findByNameKey(anyString())).thenAnswer(call ->
+            "viewer one".equals(call.getArgument(0)) ? Optional.of(stored(null)) : Optional.empty());
+        when(encoder.matches(anyString(), anyString())).thenAnswer(call -> "secret".equals(call.getArgument(0)));
+        MovingClock clock = new MovingClock(NOW);
+        SignInService service = new SignInService(ownerPassword, users, encoder, new LoginThrottle(clock), clock);
+        for (int i = 0; i < 5; i++) {
+            service.signIn(target, "wrong", trusted, FROM);
+        }
+
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(service.signIn("viewer one", "secret", trusted, FROM)).isInstanceOf(SignInResult.SignedIn.class);
+        assertThat(service.signIn(target, "wrong", trusted, FROM)).isEqualTo(REFUSED);
+
+        assertThat(service.signIn(target, "wrong", trusted, FROM))
+            .isEqualTo(new SignInResult.Delayed(Duration.ofSeconds(2)));
+    }
+
     @Test
     void aPasswordPastBcryptsLengthIsRefusedNotAnError() {
         SignInService service = withRealEncoder(users, PasswordEncoderFactories.createDelegatingPasswordEncoder());
