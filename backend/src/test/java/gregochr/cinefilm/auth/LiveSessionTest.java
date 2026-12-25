@@ -25,6 +25,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * A viewer's sessions on a real server, where the container tells the listeners what MockMvc never does. The viewer
@@ -156,13 +157,14 @@ class LiveSessionTest {
     @Test
     void aDisabledViewersNextRequestIs401AndTheirSessionIsGone() throws Exception {
         String cookie = signIn();
-        users.delete(viewer);
-        viewer = users.save(new AppUser("Live Viewer", Role.VIEWER, encoder.encode(PASSWORD), null, true,
-            TestData.NOW));
+        // The same row, so it is the flag that refuses them and not a missing user.
+        ReflectionTestUtils.setField(viewer, "disabled", true);
+        viewer = users.save(viewer);
 
         HttpResponse<String> response = send(request("/api/home").header("Cookie", cookie).build());
 
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.body()).isEqualTo("{\"error\":\"Authentication required\"}");
+        assertThat(registry.liveSessions(viewer.getId())).isZero();
     }
 }

@@ -1,8 +1,10 @@
 package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -76,6 +78,7 @@ class SignInServiceTest {
 
         assertThat(service.signIn(name, "sesame", true)).isEqualTo(owner());
 
+        verify(encoder, never()).matches(any(), any());
         verifyNoInteractions(users);
     }
 
@@ -108,6 +111,7 @@ class SignInServiceTest {
         assertThat(service.signIn(null, password, true)).isEqualTo(REFUSED);
         assertThat(service.signIn("viewer one", password, true)).isEqualTo(REFUSED);
 
+        verify(encoder, never()).matches(any(), any());
         verifyNoInteractions(ownerPassword, users);
     }
 
@@ -118,6 +122,7 @@ class SignInServiceTest {
         assertThat(service.signIn(null, "p".repeat(201), true)).isEqualTo(REFUSED);
         assertThat(service.signIn("n".repeat(101), "secret", true)).isEqualTo(REFUSED);
 
+        verify(encoder, never()).matches(any(), any());
         verifyNoInteractions(ownerPassword, users);
     }
 
@@ -128,6 +133,7 @@ class SignInServiceTest {
 
         assertThat(service.signIn(name, "secret", true)).isEqualTo(REFUSED);
 
+        verify(encoder, never()).matches(any(), any());
         verifyNoInteractions(ownerPassword, users);
     }
 
