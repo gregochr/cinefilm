@@ -272,7 +272,7 @@ assert_file_lacks "up fails, report-only: no rollback" "$STUB/calls.log" "--forc
 # shellcheck disable=SC2016  # $POSTGRES_USER is literal text in the log
 changing_calls() {
     grep '^docker ' "$STUB/calls.log" \
-        | grep -v -e '^docker inspect ' -e '^docker ps ' -e '^docker logs ' \
+        | grep -v -e '^docker inspect ' -e '^docker ps ' \
             -e '^docker exec cinefilm-db sh -c pg_dump -U "\$POSTGRES_USER" -d cinefilm -Fc \[V=' \
             -e "^docker run --rm -v ${DATA}/postgres:/d:ro alpine test -f /d/PG_VERSION \\[V=" \
         | sed -e "s|^docker compose --project-directory $DH -f $DH/docker-compose.yml --env-file $DH/.env |compose |"
@@ -295,7 +295,7 @@ for sc in "from v0.15.12" "from v0.15.13" "missing file" "file names a newer rel
     scenario "$sc"
     run_deploy v0.16.0 SMOKE_ENFORCE=true
     assert_eq "${sc}: deploys" "0" "$RC"
-    assert_eq "${sc}: pull, then the app, then the full up, and nothing else changes anything" \
+    assert_eq "${sc}: pull, then the app, then the full up, and no other docker call changes anything" \
         "$PULL"$'\n'"$APP_UP_CALL"$'\n'"$FULL_UP_CALL" "$(changing_calls)"
 
     scenario "$sc"; echo v0.16.0 > "$STUB/fail_up"
@@ -304,7 +304,7 @@ for sc in "from v0.15.12" "from v0.15.13" "missing file" "file names a newer rel
     run_deploy v0.16.0
     assert_eq "${sc}, app start fails, report-only: exit 1" "1" "$RC"
     assert_contains "${sc}, app start fails: reported as a failed up" "$OUT" "docker compose up failed"
-    assert_eq "${sc}, app start fails: pull, then the app start, and nothing else changes anything" \
+    assert_eq "${sc}, app start fails: pull, then the app start, and no other docker call changes anything" \
         "$PULL"$'\n'"$APP_UP_CALL" "$(changing_calls)"
     assert_eq "${sc}, app start fails: the proxy image is unchanged" "$before" "$(cat "$STUB/proxy_image" 2>/dev/null || echo none)"
     assert_eq "${sc}, app start fails: the proxy status is unchanged" "$status_before" "$(cat "$STUB/proxy_status" 2>/dev/null || echo none)"
