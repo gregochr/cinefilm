@@ -33,6 +33,11 @@ TAILNET="$TMP/tailnet.site"
 RECOVERY="$TMP/recovery.site"
 awk '/^https:\/\//{f=1} f{print} f&&/^}/{exit}' "$CODE" > "$TAILNET"
 awk '/^http:\/\/:8097 \{/{f=1} f{print} f&&/^}/{exit}' "$CODE" > "$RECOVERY"
+# The public site: its block, and the two snippets it imports one of.
+PUBLIC="$TMP/public.site"; OPEN="$TMP/public.open"; SHUT="$TMP/public.shut"
+awk '/^http:\/\/:8750 \{/{f=1} f{print} f&&/^}/{exit}' "$CODE" > "$PUBLIC"
+awk '/^\(cinefilm_public_open\) \{/{f=1} f{print} f&&/^}/{exit}' "$CODE" > "$OPEN"
+awk '/^\(cinefilm_public_shut\) \{/{f=1} f{print} f&&/^}/{exit}' "$CODE" > "$SHUT"
 
 # has_not DESCRIPTION FILE ERE: passes when the file has no line matching the extended regex.
 has_not() {
@@ -97,11 +102,52 @@ for site in "$TAILNET" "$RECOVERY"; do
     assert_file_has "the ${name} log deletes its canonical spelling" "$site" 'request>headers>X-Cinefilm-Trusted delete'
     assert_file_has "the ${name} log still deletes the cookie" "$site" 'request>headers>Cookie delete'
 done
-assert_eq "every site has an access log (two sites, two logs)" "2" "$(grep -c '^\s*log {' "$CODE")"
-assert_eq "every access log and the default logger delete the trusted header" "3" "$(grep -c 'request>headers>X-CineFilm-Trusted delete' "$CODE")"
-assert_eq "...in both spellings" "3" "$(grep -c 'request>headers>X-Cinefilm-Trusted delete' "$CODE")"
+assert_eq "every site has an access log (three sites, three logs)" "3" "$(grep -c '^\s*log {' "$CODE")"
+assert_eq "every access log and the default logger delete the trusted header" "4" "$(grep -c 'request>headers>X-CineFilm-Trusted delete' "$CODE")"
+assert_eq "...in both spellings" "4" "$(grep -c 'request>headers>X-Cinefilm-Trusted delete' "$CODE")"
 assert_file_has "the default logger is configured globally (it logs the upstream request on an aborted stream)" "$CODE" "log default {"
-assert_eq "the Caddyfile has exactly two sites" "2" "$(grep -cE '^https?://.* \{$' "$CODE")"
+assert_eq "the Caddyfile has exactly three sites" "3" "$(grep -cE '^https?://.* \{$' "$CODE")"
+
+# --- The public site (second-user-plan.md, "The public Caddy site (U6)") --------------------------------------------------
+if [ -s "$PUBLIC" ] && [ -s "$OPEN" ] && [ -s "$SHUT" ]; then ok "the public site and both snippets are found"; else bad "public site or a snippet missing"; fi
+assert_eq "the public site has one bind line, 127.0.0.1" "bind 127.0.0.1" "$(grep -E '^\s*bind ' "$PUBLIC" | tr -d '\t')"
+for f in "$PUBLIC" "$OPEN" "$SHUT"; do
+    has_not "$(basename "$f") never has the secret" "$f" 'CINEFILM_INGRESS_SECRET|header_up X-CineFilm-Trusted'
+    has_not "$(basename "$f") has no wildcard or TLS" "$f" '0\.0\.0\.0|\[::\]|^\s*tls\b'
+done
+assert_file_has "the public site is shut unless told otherwise" "$PUBLIC" 'import cinefilm_public_{$CINEFILM_PUBLIC_SITE:shut}'
+assert_eq "shut refuses everything and does nothing else" 'respond "Forbidden" 403' "$(sed '1d;$d' "$SHUT" | tr -d '\t' | grep -v '^$')"
+assert_file_has "the client's secret header is deleted" "$OPEN" 'header_up -X-CineFilm-Trusted'
+assert_file_has "only the loopback peer is trusted for X-Forwarded-For" "$OPEN" 'trusted_proxies 127.0.0.1/32'
+assert_eq "one trusted_proxies line in the whole file" "1" "$(grep -c 'trusted_proxies' "$CODE")"
+has_not "X-Forwarded-For is left to Caddy" "$OPEN" 'header_up [-+>]?X-Forwarded-For'
+assert_file_has "Host is the fixed name" "$OPEN" 'header_up Host {$CINEFILM_PUBLIC_HOST}'
+assert_file_has "X-Forwarded-Host is the fixed name" "$OPEN" 'header_up X-Forwarded-Host {$CINEFILM_PUBLIC_HOST}'
+assert_file_has "X-Forwarded-Proto is https" "$OPEN" 'header_up X-Forwarded-Proto https'
+for gone in X-Forwarded-Port Forwarded X-Real-Ip; do
+    assert_file_has "the public site deletes ${gone}" "$OPEN" "header_up -${gone}"
+done
+assert_file_has "the actuator matcher ignores case and catches semicolons" "$OPEN" '@actuator path_regexp (?i)(;|^/actuator(/|$))'
+awk '/handle @actuator \{/{f=1;next} f&&/^\t\}/{exit} f' "$OPEN" > "$TMP/actuator.handle"
+assert_file_has "the actuator is 404" "$TMP/actuator.handle" 'respond "Not found" 404'
+has_not "the actuator is never proxied" "$TMP/actuator.handle" 'reverse_proxy'
+assert_file_has "the public site answers robots.txt itself" "$OPEN" 'handle /robots.txt {'
+assert_file_has "and disallows everything" "$OPEN" 'Disallow: /'
+assert_eq "one reverse_proxy, to the app" "1" "$(grep -c 'reverse_proxy 127.0.0.1:8090' "$OPEN")"
+assert_file_has "streaming is not buffered on the public site" "$OPEN" 'flush_interval -1'
+has_not "no compression on the public site" "$OPEN" '^\s*encode\b'
+assert_file_has "noindex" "$PUBLIC" '>X-Robots-Tag noindex'
+assert_file_has "HSTS replaces the app's" "$PUBLIC" '>Strict-Transport-Security max-age=31536000'
+has_not "no includeSubDomains or preload" "$PUBLIC" 'includeSubDomains|preload'
+for field in Authorization Proxy-Authorization Cookie X-CineFilm-Trusted X-Cinefilm-Trusted; do
+    assert_file_has "the public log deletes ${field}" "$PUBLIC" "request>headers>${field} delete"
+done
+assert_file_has "the public log deletes Set-Cookie" "$PUBLIC" 'resp_headers>Set-Cookie delete'
+# The public name: passed to the proxy, optional (no ':?' guard, so compose and the deploy start as before without it).
+assert_file_has "the proxy gets the public name, optional" "$PROXY" 'CINEFILM_PUBLIC_HOST: "${CINEFILM_PUBLIC_HOST:-}"'
+has_not "compose never sets the site open or shut itself" "$COMPOSE" 'CINEFILM_PUBLIC_SITE'
+assert_file_has "the example leaves the public name blank" "$REPO/deploy/.env.example" 'CINEFILM_PUBLIC_HOST='
+has_not "the example names no host" "$REPO/deploy/.env.example" '^CINEFILM_PUBLIC_HOST=.'
 
 # Compose passes the secret by name, guarded, to the proxy and the app (not the whole .env to the proxy).
 assert_file_has "the proxy's secret is guarded" "$PROXY" 'CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?'
@@ -131,9 +177,9 @@ has_not "the proxy does not mount the films" "$PROXY" '/media|workhorse'
 assert_file_has "the image runs the entrypoint" "$DOCKERFILE" 'ENTRYPOINT ["/entrypoint.sh"]'
 ENTRY="$REPO/deploy/caddy/entrypoint.sh"
 sed -E 's/^[[:space:]]*#.*$//' "$ENTRY" > "$TMP/entrypoint.code"
-has_not "the entrypoint never traces or echoes the token or the secret" "$TMP/entrypoint.code" 'set -[a-z]*x|(echo|printf)[^|;&]*\$[{(]?(token|CLOUDFLARE_API_TOKEN|secret|CINEFILM_INGRESS_SECRET)'
+has_not "the entrypoint never traces or echoes the token, the secret or the name" "$TMP/entrypoint.code" 'set -[a-z]*x|(echo|printf)[^|;&]*\$[{(]?(token|CLOUDFLARE_API_TOKEN|secret|CINEFILM_INGRESS_SECRET|public_host|CINEFILM_PUBLIC_HOST)'
 mkdir -p "$TMP/bin"
-printf '#!/bin/sh\necho "caddy-started $*"\n' > "$TMP/bin/caddy"
+printf '#!/bin/sh\necho "caddy-started $* site=$CINEFILM_PUBLIC_SITE"\n' > "$TMP/bin/caddy"
 chmod +x "$TMP/bin/caddy"
 
 GOOD40="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn"
@@ -207,5 +253,32 @@ assert_not_contains "a successful start prints no secret" "$OUT" "TestOnlyIngres
 entry_run "${GOOD40} " "$GOODSECRET"
 assert_contains "a bad token is still refused as before" "$OUT" "CLOUDFLARE_API_TOKEN is malformed"
 assert_not_contains "and the secret is not mentioned" "$OUT" "CINEFILM_INGRESS_SECRET"
+
+# The public name: optional; the entrypoint alone decides whether the site is open.
+# public_run NAME|UNSET: the entrypoint with a good token and secret, and an outside attempt to force the site open.
+public_run() {
+    if [ "$1" = UNSET ]; then
+        OUT="$(env -u CINEFILM_PUBLIC_HOST PATH="$TMP/bin:$PATH" CINEFILM_PUBLIC_SITE=open CLOUDFLARE_API_TOKEN="$GOOD40" CINEFILM_INGRESS_SECRET="$GOODSECRET" sh "$ENTRY" 2>&1)"
+    else
+        OUT="$(env PATH="$TMP/bin:$PATH" CINEFILM_PUBLIC_SITE=open CINEFILM_PUBLIC_HOST="$1" CLOUDFLARE_API_TOKEN="$GOOD40" CINEFILM_INGRESS_SECRET="$GOODSECRET" sh "$ENTRY" 2>&1)"
+    fi
+    RC=$?
+}
+public_run UNSET
+assert_eq "no public name: caddy starts" "0" "$RC"
+assert_contains "no public name: the site is shut, whatever the environment said" "$OUT" "site=shut"
+public_run ""
+assert_contains "a blank public name: shut" "$OUT" "site=shut"
+public_run "cinefilm-host.example-net.ts.net"
+assert_contains "a good public name: open" "$OUT" "site=open"
+for bad_name in "Host.example-net.ts.net" "host.example-net.ts.net:10000" "https://host.ts.net" "host.ts.net " "host.ts.net"$'\n' \
+    "host.ts.net"$'\r' '"host.ts.net"' "{host}.ts.net" "host.ts.net {" "a b.ts.net" "films.example.test" "ts.net" ".ts.net" \
+    "-host.ts.net" "host..ts.net" "host-.ts.net" "host.-x.ts.net" "host.ts.net." "$(printf 'a%.0s' $(seq 1 247)).ts.net"; do
+    public_run "$bad_name"
+    label="$(printf '%q' "$bad_name" | cut -c1-40)"
+    if [ "$RC" -ne 0 ]; then ok "entrypoint refuses the public name ${label}"; else bad "entrypoint accepted the public name ${label}"; fi
+    assert_not_contains "no caddy for ${label}" "$OUT" "caddy-started"
+    assert_contains "says which key for ${label}" "$OUT" "CINEFILM_PUBLIC_HOST is malformed"
+done
 
 finish_tests

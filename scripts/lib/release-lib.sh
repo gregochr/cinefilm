@@ -52,6 +52,18 @@ ingress_secret_is_wellformed() {
     [[ "${#s}" -ge 32 ]] && [[ "${#s}" -le 200 ]]
 }
 
+# public_host_is_wellformed VALUE: 0 when it is a lower-case ....ts.net host name (letters, digits, hyphens, dots; 253 at
+# most). Same rule as the proxy's entrypoint, which puts it into the Caddyfile. A blank value is not "well-formed": the
+# caller skips the check when the name is not set.
+public_host_is_wellformed() {
+    local LC_ALL=C h="${1:-}"
+    case "$h" in
+        *[!a-z0-9.-]* | .* | -* | *..* | *.-* | *-.*) return 1 ;;
+        *.ts.net) [[ "${#h}" -le 253 ]] ;;
+        *) return 1 ;;
+    esac
+}
+
 # rollback_decision SMOKE_EXIT ENFORCE: prints "rollback", "report-only" or "none".
 # Exit-code contract of the smoke and deploy checks: 0 passed, 1 the release is broken, 3 inconclusive or
 # infrastructure, 4 the smoke is misconfigured. ONLY 1 can roll back, and only when ENFORCE is exactly "true".
