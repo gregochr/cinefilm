@@ -12,8 +12,10 @@
 # Order: guards -> pre-release pg_dump -> pull -> up -d -> wait healthy -> smoke -> rollback decision.
 # Coming from a release at or below LAST_VERSION_WITHOUT_INGRESS (release-lib.sh), `up -d cinefilm` runs before the
 # full `up -d`, so the new proxy (with its public site) never stands in front of the old app.
+# Refused (exit 4, nothing changed): going from a release newer than LAST_VERSION_WITHOUT_INGRESS to one at or below it;
+# only auto-rollback.sh closes the public site first.
 # Exit:  0 deployed and verified; 1 broken release (rolled back => see auto-rollback.sh exit); 3 inconclusive or
-#        infrastructure (pull failed, ...); 4 smoke misconfigured; 2 manual action needed after a failed rollback.
+#        infrastructure (pull failed, ...); 4 smoke misconfigured or refused before anything changed; 2 manual action needed after a failed rollback.
 # This script never writes under /mnt/workhorse-films: the media mount is only ever probed with `mountpoint` and `ls`.
 
 set -euo pipefail
@@ -80,8 +82,15 @@ fi
 proxy_domain="$(sed -n 's/^CINEFILM_DOMAIN=//p' "${DEPLOY_HOME}/.env" | tail -n 1 | tr -d "\"' \r")"
 export SMOKE_PROXY_URL="https://${proxy_domain:-cinefilm.chrisjgregory.dev}"
 
-mkdir -p "${CINEFILM_DATA_DIR}"/{postgres,logs,cache,artwork,caddy/data,caddy/config} "${BACKUP_DIR}/pre-release"
 PREVIOUS="$(cat "${DEPLOY_HOME}/.deployed-version" 2>/dev/null || true)"
+
+# Guard: a plain `up -d` would put the old app behind the public site of the proxy that is running (or its own).
+if [[ -n "$PREVIOUS" ]] && version_needs_public_site_shut "$VERSION" && ! version_needs_public_site_shut "$PREVIOUS"; then
+    echo "ERROR: ${VERSION} cannot guard the public site and ${PREVIOUS} is running: deploy.sh will not go back to it." >&2
+    echo "       Use scripts/auto-rollback.sh (docs/engineering/operations.md, Roll back)." >&2
+    exit 4
+fi
+mkdir -p "${CINEFILM_DATA_DIR}"/{postgres,logs,cache,artwork,caddy/data,caddy/config} "${BACKUP_DIR}/pre-release"
 
 # Guard: a previous deploy exists, so the Postgres data directory must hold a database. Pointed at an empty
 # directory Postgres silently runs initdb and the app comes up healthy against an EMPTY database.

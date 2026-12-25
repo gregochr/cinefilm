@@ -8,7 +8,8 @@
 # ~/cinefilm-backups/pre-release/ is a human decision (operations.md).
 # For a target at or below LAST_VERSION_WITHOUT_INGRESS (release-lib.sh) it FIRST closes the public site:
 # `cinefilm-proxy` is recreated on the target's image (which has no public site), or failing that stopped; if neither
-# can be confirmed the app is left as it is. For newer targets the proxy is not touched.
+# can be confirmed the app is left as it is. A recreated proxy that is not healthy afterwards is only warned about.
+# For newer targets the proxy is not touched.
 #
 # Exit: 1 rolled back and verified (a rolled-back release is still a failed release), 2 manual action needed.
 
@@ -48,6 +49,9 @@ proxy_state() {
     fi
 }
 
+# Set when this run recreated the proxy (and left it running), so it is looked at again once the app is verified.
+PROXY_RECREATED=false
+
 # shut_public_site: 0 only when it is certain that the running proxy, if any, has no public site. Needs CINEFILM_VERSION
 # to be the target. Older images have no listener on 8750, so the target's own image is the shut state.
 shut_public_site() {
@@ -57,6 +61,7 @@ shut_public_site() {
         && image="$(docker inspect --format '{{.Config.Image}}' cinefilm-proxy 2>/dev/null)" \
         && [[ "$image" = "$want" ]]; then
         echo "ROLLBACK: cinefilm-proxy now runs ${PREVIOUS}, which has no public site."
+        PROXY_RECREATED=true
         return 0
     fi
     echo "ROLLBACK: could not confirm cinefilm-proxy on ${PREVIOUS}: stopping it." >&2
@@ -90,6 +95,10 @@ fi
 echo "$PREVIOUS" > "${DEPLOY_HOME}/.deployed-version"
 
 if wait_healthy cinefilm 180 && EXPECT_COMMIT="" SMOKE_PROXY_URL="" bash "${SMOKE_SCRIPT:-${SCRIPT_DIR}/post-deploy-smoke.sh}"; then
+    # The smoke does not go through the proxy, so a restart loop would otherwise pass unseen. A warning only.
+    if [[ "$PROXY_RECREATED" = true ]] && ! wait_healthy cinefilm-proxy 60; then
+        echo "WARNING: cinefilm-proxy is not healthy: the tailnet site is probably DOWN. See: docker logs cinefilm-proxy" >&2
+    fi
     echo "ROLLBACK: ${PREVIOUS} is running and verified. ${FAILED} remains a FAILED release."
     exit 1
 fi

@@ -8,6 +8,7 @@
 #   proxy_image / proxy_status  the cinefilm-proxy container (no proxy_image file: no such container)
 #   fail_proxy_up    recreating the proxy alone fails            proxy_keeps_image  it "succeeds" on the old image
 #   fail_stop        compose stop fails                          stop_leaves        status the stop leaves behind
+#   proxy_health     the proxy's health status (healthy when the file is absent)
 #   fail_proxy_inspect  docker inspect of the proxy fails        fail_ps_all        docker ps -a fails
 #   unhealthy_versions / smoke_bad_versions   versions (one per line) whose container is unhealthy / fails the smoke
 # `mountpoint` and `ls /mnt/...` are stubs that only log, so the tests can prove the media mount is only ever probed.
@@ -50,6 +51,7 @@ case "$1" in
             case "$*" in
                 *Config.Image*) cat "$STUB/proxy_image" ;;
                 *State.Status*) cat "$STUB/proxy_status" ;;
+                *State.Health*) cat "$STUB/proxy_health" 2>/dev/null || echo healthy ;;
             esac
             exit 0
         fi
@@ -290,6 +292,26 @@ run_deploy v0.16.0 SMOKE_ENFORCE=true
 assert_eq "app start fails from v0.15.12, enforced: rolled back" "1" "$RC"
 assert_file_lacks "and still no full up" "$STUB/calls.log" "up -d [V="
 
+# --- deploy.sh refuses to go back past the ingress filter -------------------------------------------------------------
+new_world; deployed v0.16.0; echo v0.15.13 > "$DH/.previous-version"; echo sentinel > "$DH/docker-compose.yml"
+run_deploy v0.15.12 SMOKE_ENFORCE=true
+assert_eq "v0.16.0 -> v0.15.12 is refused (4)" "4" "$RC"
+assert_contains "refusal names the target" "$OUT" "v0.15.12 cannot guard"
+assert_contains "refusal names what is running" "$OUT" "v0.16.0 is running"
+assert_contains "refusal points to the rollback script" "$OUT" "scripts/auto-rollback.sh"
+assert_file_lacks "refusal: no docker call, so no dump or pull" "$STUB/calls.log" "docker "
+assert_file_missing "refusal: no backup directory" "$BK"
+assert_eq "refusal: .deployed-version untouched" "v0.16.0" "$(cat "$DH/.deployed-version")"
+assert_eq "refusal: .previous-version untouched" "v0.15.13" "$(cat "$DH/.previous-version")"
+assert_eq "refusal: docker-compose.yml untouched" "sentinel" "$(cat "$DH/docker-compose.yml")"
+
+new_world; deployed v0.15.11
+run_deploy v0.15.12
+assert_eq "v0.15.11 -> v0.15.12 (both old) still deploys" "0" "$RC"
+new_world
+run_deploy v0.15.12
+assert_eq "a first deploy of an old release still works" "0" "$RC"
+
 # --- rolling back to a release without the ingress filter closes the public site first ---------------------------------
 PROXY_UP='--force-recreate cinefilm-proxy '
 APP_UP='--force-recreate cinefilm \['
@@ -349,6 +371,25 @@ new_world; deployed v0.15.12; echo v0.16.0 > "$STUB/unhealthy_versions"; touch "
 echo running > "$STUB/stop_leaves"
 run_deploy v0.16.0 SMOKE_ENFORCE=true
 assert_eq "deploy passes the refusal on as exit 2" "2" "$RC"
+
+# a recreated proxy that does not stay healthy is warned about; the exit code is unchanged
+WARN='the tailnet site is probably DOWN'
+new_world; run_rollback v0.15.12 v0.16.0
+assert_not_contains "healthy proxy: no warning" "$OUT" "$WARN"
+h="$(line_of 'inspect --format {{if .State.Health}}.* cinefilm-proxy')"; s="$(line_of '^smoke')"
+if [ "$s" -gt 0 ] && [ "$h" -gt "$s" ]; then ok "the proxy is looked at after the app is verified"; else bad "order smoke=$s health=$h"; fi
+for health in unhealthy starting; do
+    new_world; echo "$health" > "$STUB/proxy_health"; run_rollback v0.15.12 v0.16.0
+    assert_eq "proxy ${health}: still exit 1" "1" "$RC"
+    assert_contains "proxy ${health}: warned" "$OUT" "WARNING: cinefilm-proxy is not healthy: $WARN"
+    assert_contains "proxy ${health}: says where to look" "$OUT" "docker logs cinefilm-proxy"
+done
+new_world; echo unhealthy > "$STUB/proxy_health"; touch "$STUB/fail_proxy_up"; run_rollback v0.15.12 v0.16.0
+assert_eq "proxy stopped on purpose: exit 1" "1" "$RC"
+assert_not_contains "proxy stopped on purpose: no health warning" "$OUT" "$WARN"
+assert_file_lacks "proxy stopped on purpose: no health check" "$STUB/calls.log" ".State.Health}}{{.State.Health.Status}}{{else}}none{{end}} cinefilm-proxy"
+new_world; echo unhealthy > "$STUB/proxy_health"; run_rollback v0.15.13 v0.16.0
+assert_not_contains "newer target: no proxy warning" "$OUT" "$WARN"
 
 # a newer target: the proxy is not touched
 new_world; run_rollback v0.15.13 v0.16.0
