@@ -312,6 +312,47 @@ new_world
 run_deploy v0.15.12
 assert_eq "a first deploy of an old release still works" "0" "$RC"
 
+# proxy_on TAG: the cinefilm-proxy container is on that image tag.
+proxy_on() { echo "ghcr.io/gregochr/cinefilm-caddy:$1" > "$STUB/proxy_image"; }
+# assert_refused LABEL WHY: exit 4 for the reason given, and nothing changed.
+assert_refused() {
+    assert_eq "$1: refused (4)" "4" "$RC"
+    assert_contains "$1: says why" "$OUT" "$2"
+    assert_contains "$1: points to the rollback script" "$OUT" "scripts/auto-rollback.sh"
+    assert_file_lacks "$1: no dump" "$STUB/calls.log" "docker exec"
+    assert_file_lacks "$1: nothing pulled or started" "$STUB/calls.log" "compose"
+    assert_file_missing "$1: no compose file written" "$DH/docker-compose.yml"
+}
+
+# a half-finished v0.15.12 -> v0.16.0: the file is behind what runs
+new_world; deployed v0.15.12; proxy_on v0.16.0; run_deploy v0.15.12
+assert_refused "half-finished deploy" "cinefilm-proxy container is on v0.16.0"
+assert_eq "half-finished deploy: .deployed-version untouched" "v0.15.12" "$(cat "$DH/.deployed-version")"
+new_world; deployed v0.15.12; echo "v0.16.0 " > "$DH/.deployed-version"; rm "$STUB/proxy_image"; run_deploy v0.15.12
+assert_refused "malformed .deployed-version" "does not hold a version"
+new_world; deployed v0.16.0; rm "$DH/.deployed-version"; run_deploy v0.15.12
+assert_refused "missing .deployed-version, newer proxy" "cinefilm-proxy container is on v0.16.0"
+new_world; deployed v0.16.0; rm "$STUB/proxy_image"; run_deploy v0.15.12
+assert_refused "newer .deployed-version, no proxy container" "v0.16.0 is running"
+new_world; deployed v0.15.12; proxy_on latest; run_deploy v0.15.12
+assert_refused "proxy tag that is not a version" "tag is not a version"
+new_world; deployed v0.15.13; run_deploy v0.15.12
+assert_refused "v0.15.13 -> v0.15.12" "v0.15.13 is running"
+new_world; deployed v0.15.12; proxy_on v0.15.13; run_deploy v0.15.12
+assert_refused "proxy on v0.15.13" "cinefilm-proxy container is on v0.15.13"
+
+new_world; deployed v0.15.12; rm "$DH/.deployed-version"; run_deploy v0.15.12
+assert_eq "missing .deployed-version, old proxy: deploys" "0" "$RC"
+new_world; deployed v0.15.12; rm "$STUB/proxy_image"; run_deploy v0.15.11
+assert_eq "old release recorded, no proxy container: deploys" "0" "$RC"
+new_world; deployed v0.15.12; touch "$STUB/fail_proxy_inspect"; run_deploy v0.15.11
+assert_eq "proxy inspect fails: counts as no container" "0" "$RC"
+
+new_world; deployed v0.16.0; run_deploy v0.15.13
+assert_eq "an ordinary downgrade between newer releases still deploys" "0" "$RC"
+assert_file_has "downgrade: the full up" "$STUB/calls.log" "up -d [V=v0.15.13]"
+assert_file_lacks "a newer target: the proxy image is never asked for" "$STUB/calls.log" "Config.Image"
+
 # --- rolling back to a release without the ingress filter closes the public site first ---------------------------------
 PROXY_UP='--force-recreate cinefilm-proxy '
 APP_UP='--force-recreate cinefilm \['

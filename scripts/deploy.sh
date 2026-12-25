@@ -12,8 +12,8 @@
 # Order: guards -> pre-release pg_dump -> pull -> up -d -> wait healthy -> smoke -> rollback decision.
 # Coming from a release at or below LAST_VERSION_WITHOUT_INGRESS (release-lib.sh), `up -d cinefilm` runs before the
 # full `up -d`, so the new proxy (with its public site) never stands in front of the old app.
-# Refused (exit 4, nothing changed): going from a release newer than LAST_VERSION_WITHOUT_INGRESS to one at or below it;
-# only auto-rollback.sh closes the public site first.
+# Refused (exit 4, nothing changed): a VERSION at or below LAST_VERSION_WITHOUT_INGRESS while .deployed-version or the
+# proxy container's image says something newer (or nothing readable); only auto-rollback.sh closes the public site first.
 # Exit:  0 deployed and verified; 1 broken release (rolled back => see auto-rollback.sh exit); 3 inconclusive or
 #        infrastructure (pull failed, ...); 4 smoke misconfigured or refused before anything changed; 2 manual action needed after a failed rollback.
 # This script never writes under /mnt/workhorse-films: the media mount is only ever probed with `mountpoint` and `ls`.
@@ -84,12 +84,31 @@ export SMOKE_PROXY_URL="https://${proxy_domain:-cinefilm.chrisjgregory.dev}"
 
 PREVIOUS="$(cat "${DEPLOY_HOME}/.deployed-version" 2>/dev/null || true)"
 
-# Guard: a plain `up -d` would put the old app behind the public site of the proxy that is running (or its own).
-if [[ -n "$PREVIOUS" ]] && version_needs_public_site_shut "$VERSION" && ! version_needs_public_site_shut "$PREVIOUS"; then
-    echo "ERROR: ${VERSION} cannot guard the public site and ${PREVIOUS} is running: deploy.sh will not go back to it." >&2
+# Guard: a plain `up -d` to a release that cannot guard the public site could put the old app behind a proxy that has
+# it. .deployed-version is written only after a full `up`, so the proxy container is asked too.
+# refuse_unguarded_target: returns 1, saying why, when VERSION is such a release and something newer may be running.
+refuse_unguarded_target() {
+    local why="" image tag
+    version_needs_public_site_shut "$VERSION" || return 0
+    if [[ -n "$PREVIOUS" ]] && ! is_valid_version "$PREVIOUS"; then
+        why="${DEPLOY_HOME}/.deployed-version does not hold a version, so what is running is unknown"
+    elif [[ -n "$PREVIOUS" ]] && ! version_needs_public_site_shut "$PREVIOUS"; then
+        why="${PREVIOUS} is running"
+    # No such container is fine. A docker that cannot answer fails the later steps anyway.
+    elif image="$(docker inspect --format '{{.Config.Image}}' cinefilm-proxy 2>/dev/null)"; then
+        tag="${image##*:}"
+        if ! is_valid_version "$tag"; then
+            why="the cinefilm-proxy container runs an image whose tag is not a version"
+        elif ! version_needs_public_site_shut "$tag"; then
+            why="the cinefilm-proxy container is on ${tag}"
+        fi
+    fi
+    [[ -n "$why" ]] || return 0
+    echo "ERROR: ${VERSION} cannot guard the public site and ${why}: deploy.sh will not go back to it." >&2
     echo "       Use scripts/auto-rollback.sh (docs/engineering/operations.md, Roll back)." >&2
-    exit 4
-fi
+    return 1
+}
+refuse_unguarded_target || exit 4
 mkdir -p "${CINEFILM_DATA_DIR}"/{postgres,logs,cache,artwork,caddy/data,caddy/config} "${BACKUP_DIR}/pre-release"
 
 # Guard: a previous deploy exists, so the Postgres data directory must hold a database. Pointed at an empty
