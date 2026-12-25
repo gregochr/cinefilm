@@ -1,15 +1,21 @@
 package gregochr.cinefilm.people;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 
 import gregochr.cinefilm.TestIngress;
 import gregochr.cinefilm.TrustedIngress;
-import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.AppUserRepository;
 import gregochr.cinefilm.auth.Role;
+import gregochr.cinefilm.RemovalRace;
 import gregochr.cinefilm.auth.SignInRegistry;
+import gregochr.cinefilm.film.FilmRepository;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
+import gregochr.cinefilm.playback.PlaybackService;
+import gregochr.cinefilm.playback.PlaybackStateRepository;
+import gregochr.cinefilm.playback.PreferencesService;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,19 +27,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -65,13 +69,31 @@ class PeopleInFlightTest {
     private SignInRegistry registry;
 
     @Autowired
+    private FilmRepository films;
+
+    @Autowired
+    private PlaybackStateRepository states;
+
+    @Autowired
+    private UserFilmChoiceRepository choices;
+
+    @Autowired
+    private PlaybackService playback;
+
+    @Autowired
+    private PreferencesService choosing;
+
+    @Autowired
     private PlatformTransactionManager transactions;
+
+    @Autowired
+    private BeanFactory beans;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
     @AfterEach
     void removeViewers() {
-        users.findByRoleOrderByNameKey(Role.VIEWER).forEach(users::delete);
+        users.findByRoleOrderByNameKey(Role.VIEWER).forEach(viewer -> people.delete(viewer.getId()));
     }
 
     private HttpRequest.Builder request(String path) {
@@ -115,7 +137,7 @@ class PeopleInFlightTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"POST /password", "POST /disable"})
+    @ValueSource(strings = {"POST /password", "POST /disable", "DELETE "})
     void aSignInOvertakenByTheChangeLeavesNoWorkingSession(String change) throws Exception {
         PeopleDtos.NewPassword made = people.create("In flight", null);
         String owner = ownersCookie();
@@ -135,7 +157,7 @@ class PeopleInFlightTest {
         try {
             assertThat(verified.await(20, TimeUnit.SECONDS)).isTrue();
             assertThat(asOwner(owner, parts[0], "/api/admin/people/" + made.person().id() + parts[1]).statusCode())
-                .isEqualTo(200);
+                .isIn(200, 204);
         } finally {
             changed.countDown();
         }
@@ -188,33 +210,24 @@ class PeopleInFlightTest {
         assertThat(status(cookie)).isEqualTo(401);
     }
 
+    private RemovalRace race() {
+        return new RemovalRace(people, users, films, states, choices, playback, choosing,
+            new TransactionTemplate(transactions), beans);
+    }
+
+    @Test
+    void aViewerRemovedWhileAWriteOfTheirsIsHalfDoneLeavesNothingAndNeitherFails() throws Exception {
+        race().run();
+    }
+
+    @Test
+    void twoRemovalsAtOnceBothSucceed() throws Exception {
+        race().runTwoRemovals();
+    }
+
     @Test
     void twoChangesOfOneAccountTakeTurnsSoThatNeitherIsLost() throws Exception {
-        long viewer = people.create("Changed twice", null).person().id();
-        CountDownLatch disabled = new CountDownLatch(1);
-        CountDownLatch goOn = new CountDownLatch(1);
-        try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
-            Future<?> disabling = threads.submit(() -> new TransactionTemplate(transactions)
-                .executeWithoutResult(status -> {
-                    people.disable(viewer);
-                    disabled.countDown();
-                    await(goOn);
-                }));
-            try {
-                await(disabled);
-                Future<?> resetting = threads.submit(() -> people.resetPassword(viewer));
-                assertThatThrownBy(() -> resetting.get(500, TimeUnit.MILLISECONDS))
-                    .isInstanceOf(TimeoutException.class);
-                goOn.countDown();
-                disabling.get(10, TimeUnit.SECONDS);
-                resetting.get(10, TimeUnit.SECONDS);
-            } finally {
-                goOn.countDown();
-            }
-        }
-        AppUser after = users.findById(viewer).orElseThrow();
-        assertThat(after.isDisabled()).isTrue();
-        assertThat(after.getSignInVersion()).isEqualTo(2);
+        race().runTwoChanges();
     }
 
     private static void await(CountDownLatch latch) {

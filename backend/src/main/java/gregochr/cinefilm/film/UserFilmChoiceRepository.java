@@ -33,4 +33,9 @@ public interface UserFilmChoiceRepository extends JpaRepository<UserFilmChoice, 
         + "left join FilmPreference p on p.filmId = f.id "
         + "left join UserFilmChoice c on c.filmId = f.id and c.userId = :userId where f.id = :filmId")
     Optional<FilmChoices> findChoices(Long userId, Long filmId);
+
+    /** Removes every row of one user, for a user being removed. */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from UserFilmChoice c where c.userId = :userId")
+    void deleteByUserId(long userId);
 }

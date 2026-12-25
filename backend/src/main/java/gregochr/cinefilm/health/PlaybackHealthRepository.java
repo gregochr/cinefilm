@@ -80,4 +80,9 @@ public interface PlaybackHealthRepository
     /** Whether any journey is linked to the record with this row id. */
     @Query("select count(l) > 0 from JourneyPlayback l where l.playbackHealthId = :id")
     boolean linkedToJourney(Long id);
+
+    /** Removes every row of one user, for a user being removed. */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from PlaybackHealth h where h.userId = :userId")
+    void deleteByUserId(long userId);
 }

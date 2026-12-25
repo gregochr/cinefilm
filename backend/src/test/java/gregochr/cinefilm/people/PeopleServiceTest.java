@@ -4,6 +4,7 @@ import static gregochr.cinefilm.TestData.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -16,8 +17,11 @@ import gregochr.cinefilm.auth.ViewerPasswords;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
+import gregochr.cinefilm.health.PlaybackHealthRepository;
 import gregochr.cinefilm.people.PeopleDtos.NewPassword;
 import gregochr.cinefilm.people.PeopleDtos.Person;
+import gregochr.cinefilm.playback.PlaybackStateRepository;
 import gregochr.cinefilm.transcode.SessionManager;
 import java.time.Clock;
 import java.time.Duration;
@@ -37,6 +41,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -44,7 +49,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
 
-/** Making and changing viewers, over mocked accounts, sign-ins and sessions. */
+/** Making, changing and removing viewers, over mocked accounts, sign-ins and sessions. */
 @ExtendWith(MockitoExtension.class)
 class PeopleServiceTest {
 
@@ -60,6 +65,15 @@ class PeopleServiceTest {
     @Mock
     private SessionManager sessions;
 
+    @Mock
+    private PlaybackStateRepository states;
+
+    @Mock
+    private UserFilmChoiceRepository choices;
+
+    @Mock
+    private PlaybackHealthRepository records;
+
     private final Commits transactions = new Commits();
 
     // Moved on by a test that makes a change wait for the account's lock.
@@ -69,7 +83,7 @@ class PeopleServiceTest {
 
     @BeforeEach
     void create() {
-        people = new PeopleService(users, encoder, signIns, sessions,
+        people = new PeopleService(users, encoder, signIns, sessions, states, choices, records,
             transactions, new TestClock());
     }
 
@@ -271,12 +285,50 @@ class PeopleServiceTest {
     }
 
     @Test
+    void removingAViewerDisablesThemEndsEverythingAndThenRemovesAllTheirRows() {
+        AppUser user = saved(null, false);
+        List<String> ended = new ArrayList<>();
+        doAnswer(call -> ended.add("sign-ins " + transactions.state())).when(signIns).endOlder(7, 1);
+        doAnswer(call -> ended.add("sessions " + transactions.state())).when(sessions).endUser(7, 1);
+        doAnswer(call -> ended.add("sign-ins " + transactions.state())).when(signIns).endOlder(7, Long.MAX_VALUE);
+        doAnswer(call -> ended.add("sessions " + transactions.state())).when(sessions).endUser(7, Long.MAX_VALUE);
+
+        people.delete(7);
+
+        assertThat(user.isDisabled()).isTrue();
+        // Once before the rows go, and again once they have, for anything started in between.
+        assertThat(ended).containsExactly("sign-ins after 1 commit", "sessions after 1 commit",
+            "sign-ins after 2 commit", "sessions after 2 commit");
+        verify(states).deleteByUserId(7);
+        verify(choices).deleteByUserId(7);
+        verify(records).deleteByUserId(7);
+        verify(users).deleteAccount(7);
+        assertThat(transactions.committed).isEqualTo(2);
+    }
+
+    @Test
+    void aRemovalTheDatabaseStopsIsTriedAgainAndGivesUpAfterFive() {
+        saved(null, false);
+        CannotAcquireLockException deadlock = new CannotAcquireLockException("deadlock");
+        doThrow(deadlock, deadlock, deadlock, deadlock).doNothing().when(users).deleteAccount(7);
+
+        people.delete(7);
+
+        // The first of the two commits is the disabling; only the fifth try at the rows got through.
+        assertThat(transactions.committed).isEqualTo(2);
+
+        doThrow(deadlock).when(users).deleteAccount(7);
+        assertThatThrownBy(() -> people.delete(7)).isSameAs(deadlock);
+    }
+
+    @Test
     void theOwnerAndAnUnknownIdAreNoSuchPersonToEveryChangeAndNothingElseHappens() {
         AppUser owner = new AppUser("owner", Role.OWNER, null, null, false, NOW);
         when(users.findForUpdate(1)).thenReturn(Optional.of(owner));
         when(users.findForUpdate(99)).thenReturn(Optional.empty());
         List<BiConsumer<PeopleService, Long>> changes = List.of(PeopleService::resetPassword,
-            PeopleService::disable, PeopleService::enable, (service, id) -> service.setAccessUntil(id, null));
+            PeopleService::disable, PeopleService::enable, (service, id) -> service.setAccessUntil(id, null),
+            PeopleService::delete);
         when(encoder.encode(Mockito.anyString())).thenReturn("{bcrypt}unused");
 
         for (BiConsumer<PeopleService, Long> change : changes) {
@@ -290,7 +342,7 @@ class PeopleServiceTest {
         assertThat(owner.isDisabled()).isFalse();
         assertThat(owner.getPasswordHash()).isNull();
         assertThat(transactions.committed).isZero();
-        verifyNoInteractions(signIns, sessions);
+        verifyNoInteractions(signIns, sessions, states, choices, records);
     }
 
     // What had been committed, and whether a change was still open, when each ending was asked for.

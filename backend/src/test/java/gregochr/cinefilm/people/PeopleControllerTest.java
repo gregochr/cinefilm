@@ -4,6 +4,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -116,10 +117,18 @@ class PeopleControllerTest {
     }
 
     @Test
+    void deletingAnswers204() throws Exception {
+        mvc.perform(delete("/api/admin/people/7").with(SignedIn.owner()).header("X-CineFilm", "1"))
+            .andExpect(status().isNoContent());
+
+        verify(people).delete(7);
+    }
+
+    @Test
     void theServicesRefusalsKeepTheirStatusAndWords() throws Exception {
         when(people.create("owner", null)).thenThrow(new BadRequestException("That name is reserved"));
         when(people.create("A viewer", null)).thenThrow(new ConflictException("That name is taken"));
-        doThrow(new NotFoundException("No such person")).when(people).disable(1);
+        doThrow(new NotFoundException("No such person")).when(people).delete(1);
 
         mvc.perform(post("/api/admin/people").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"name\":\"owner\"}"))
@@ -129,7 +138,7 @@ class PeopleControllerTest {
                 .contentType("application/json").content("{\"name\":\"A viewer\"}"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error").value("That name is taken"));
-        mvc.perform(post("/api/admin/people/1/disable").with(SignedIn.owner()).header("X-CineFilm", "1"))
+        mvc.perform(delete("/api/admin/people/1").with(SignedIn.owner()).header("X-CineFilm", "1"))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("No such person"));
     }
@@ -149,7 +158,7 @@ class PeopleControllerTest {
     @ParameterizedTest
     @CsvSource({"GET,/api/admin/people", "POST,/api/admin/people", "POST,/api/admin/people/7/password",
         "POST,/api/admin/people/7/disable", "POST,/api/admin/people/7/enable",
-        "PUT,/api/admin/people/7/access-until"})
+        "PUT,/api/admin/people/7/access-until", "DELETE,/api/admin/people/7"})
     void everyRouteRefusesASignedOutCallerAndAViewer(String method, String path) throws Exception {
         mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path).header("X-CineFilm", "1"))
             .andExpect(status().isUnauthorized())
@@ -164,7 +173,7 @@ class PeopleControllerTest {
 
     @ParameterizedTest
     @CsvSource({"POST,/api/admin/people", "POST,/api/admin/people/7/password", "POST,/api/admin/people/7/disable",
-        "POST,/api/admin/people/7/enable", "PUT,/api/admin/people/7/access-until"})
+        "POST,/api/admin/people/7/enable", "PUT,/api/admin/people/7/access-until", "DELETE,/api/admin/people/7"})
     void everyChangeNeedsTheCineFilmHeader(String method, String path) throws Exception {
         mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path).with(SignedIn.owner()))
             .andExpect(status().isForbidden())

@@ -8,11 +8,13 @@ import gregochr.cinefilm.people.PeopleDtos.Person;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Admin: the viewers. Owner only, as every {@code /api/admin} route is. */
@@ -54,6 +56,12 @@ public class PeopleController {
     @PutMapping("/api/admin/people/{id}/access-until")
     Person setAccessUntil(@PathVariable long id, @RequestBody AccessRequest request) {
         return people.setAccessUntil(id, request.accessUntil());
+    }
+
+    @DeleteMapping("/api/admin/people/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@PathVariable long id) {
+        people.delete(id);
     }
 
     // The one answer that carries a password: nothing keeps a copy of it.

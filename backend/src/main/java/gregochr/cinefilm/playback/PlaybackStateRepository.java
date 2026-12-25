@@ -80,4 +80,9 @@ public interface PlaybackStateRepository extends JpaRepository<PlaybackState, Pl
         + "where e.id in :editionIds and e.creditsMarkerMs is not null and s.positionMs > 0 "
         + "and s.hiddenFromContinueWatching = false and s.positionMs >= e.creditsMarkerMs")
     long countInProgressAtOrPastMarker(Collection<Long> editionIds);
+
+    /** Removes every row of one user, for a user being removed. */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from PlaybackState s where s.userId = :userId")
+    void deleteByUserId(long userId);
 }
