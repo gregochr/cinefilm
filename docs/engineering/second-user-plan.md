@@ -190,8 +190,7 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
 - **Every request re-checks the user** (one filter, U1b): the sign-in is under seven days old, the user exists, is not
   disabled, is before `access_until`, and still has the session's role; otherwise the session is ended and the request
   gets 401. A short cache (seconds) is fine. A viewer session's `maxInactiveInterval` is set to the time left. The
-  cookie keeps today's `Max-Age`; a stale cookie just gets 401. Ending access refuses every new request, but a
-  direct-play response already being sent is not cut off, and one open-ended range can be the rest of the film.
+  cookie keeps today's `Max-Age`; a stale cookie just gets 401.
 - **One live sign-in.** A registry of live sessions by user, kept current through `changeSessionId` and session
   destruction (an `HttpSessionIdListener` and `HttpSessionListener`). A viewer's new sign-in invalidates their older
   session. Sessions stay in memory, as today. MockMvc's sessions fire no listeners, so the registry is proved in a

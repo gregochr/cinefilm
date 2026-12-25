@@ -239,8 +239,7 @@ viewer's: an unknown id, and the owner's (1), are 404 `No such person`; a non-nu
 
 A viewer's sign-in ignores dashes, spaces and capitals in a password of the generated shape; anything else is checked as
 typed. A request whose viewer's access ends while it runs is refused: a new streaming session is ended and answered
-401. A response already being sent (a direct-play
-range) is not cut off, and one open-ended range can be the rest of the film.
+401. A direct-play response already being sent is not cut off, and one open-ended range can be the rest of the film.
 
 ## Seed data (dev profile only)
 
