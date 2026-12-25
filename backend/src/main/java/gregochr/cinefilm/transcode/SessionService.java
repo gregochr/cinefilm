@@ -34,9 +34,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * The playback-session API's rules: validates every request value (bodies against the database, path variables
- * against fixed patterns), builds the ladder, and hands the session manager a fully validated spec. Nothing from a
- * request is ever turned into a file path except a pattern-checked rung id and segment number under the session's
- * own folder.
+ * against fixed patterns), builds the ladder, and hands the session manager a fully validated spec. No request text is
+ * ever turned into a file path: a segment's path is the session's own folder, the id of the session's own rung (the
+ * request's is only compared with it) and a name made from the segment number, parsed to an int.
  */
 @Service
 public class SessionService {

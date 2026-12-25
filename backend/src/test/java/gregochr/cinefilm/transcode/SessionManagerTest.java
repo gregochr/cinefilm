@@ -683,6 +683,18 @@ class SessionManagerTest {
     }
 
     @Test
+    void aSegmentPathIsBuiltFromTheSessionsOwnRungNotTheRequestsText() {
+        String id = create(7, 0);
+        String own = manager.view(id, 1L).rungs().get(0).id();
+        write(1, own, 0, 1);
+        // Equal text in another object, as a request's is.
+        String asked = new String(own.toCharArray());
+
+        assertThat(manager.segment(id, 1L, asked, 0)).isEqualTo(seg(1, own, 0));
+        assertThat(manager.sessions().get(0).rung()).isSameAs(own);
+    }
+
+    @Test
     void aSegmentRequestForAnUnknownSessionRungOrSegmentIs404() {
         String id = create(7, 0);
 

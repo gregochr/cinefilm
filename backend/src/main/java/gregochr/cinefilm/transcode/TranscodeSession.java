@@ -121,7 +121,8 @@ final class TranscodeSession {
         return new TranscodeSession(id, spec, dir, startedAt, now, stamps, lastRung, playhead);
     }
 
-    Path segmentFile(String rungId, int n) {
-        return dir.resolve(rungId).resolve(PlaylistWriter.segmentName(n));
+    /** A segment's file: {@code rung} is one of the session's own, so no request's text can name the folder. */
+    Path segmentFile(Rung rung, int n) {
+        return dir.resolve(rung.id()).resolve(PlaylistWriter.segmentName(n));
     }
 }

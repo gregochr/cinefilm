@@ -257,16 +257,18 @@ public class SessionManager {
 
     private Path segmentLive(String id, long userId, String rungId, int n, Instant arrived) {
         TranscodeSession session;
+        Rung rung;
         synchronized (lock) {
             session = require(id, userId);
-            if (session.spec.rungs().stream().noneMatch(rung -> rung.id().equals(rungId))
-                || n < 0 || n >= session.spec.cuts().segmentCount()) {
+            // The request's string is only compared: the session's own rung is what is carried on.
+            rung = session.spec.rungs().stream().filter(own -> own.id().equals(rungId)).findFirst().orElse(null);
+            if (rung == null || n < 0 || n >= session.spec.cuts().segmentCount()) {
                 throw new NotFoundException("No such segment");
             }
-            session.lastRung = rungId;
+            session.lastRung = rung.id();
             follow(session, n);
-            if (complete(session, rungId, n)) {
-                return session.segmentFile(rungId, n);
+            if (complete(session, rung, n)) {
+                return session.segmentFile(rung, n);
             }
             if (session.unavailable) {
                 throw new SessionUnavailableException();
@@ -274,13 +276,13 @@ public class SessionManager {
             ensureReaching(session, n);
         }
         Duration left = WAIT_MAX.minus(Duration.between(arrived, clock.instant()));
-        waiter.await(() -> settled(session, rungId, n), left.isNegative() ? Duration.ZERO : left);
+        waiter.await(() -> settled(session, rung, n), left.isNegative() ? Duration.ZERO : left);
         synchronized (lock) {
             if (sessions.get(id) != session) {
                 throw new NotFoundException("No such session");
             }
-            if (complete(session, rungId, n)) {
-                return session.segmentFile(rungId, n);
+            if (complete(session, rung, n)) {
+                return session.segmentFile(rung, n);
             }
             if (session.unavailable) {
                 throw new SessionUnavailableException();
@@ -513,8 +515,8 @@ public class SessionManager {
         }
     }
 
-    private boolean complete(TranscodeSession session, String rungId, int n) {
-        if (!files.exists(session.segmentFile(rungId, n))) {
+    private boolean complete(TranscodeSession session, Rung rung, int n) {
+        if (!files.exists(session.segmentFile(rung, n))) {
             return false;
         }
         CutList cuts = session.spec.cuts();
@@ -523,13 +525,13 @@ public class SessionManager {
         if (finishedFrom != null && n >= finishedFrom) {
             return true;
         }
-        return n < cuts.lastSegmentOfPart(part) && files.exists(session.segmentFile(rungId, n + 1));
+        return n < cuts.lastSegmentOfPart(part) && files.exists(session.segmentFile(rung, n + 1));
     }
 
-    private boolean settled(TranscodeSession session, String rungId, int n) {
+    private boolean settled(TranscodeSession session, Rung rung, int n) {
         synchronized (lock) {
             return sessions.get(session.id) != session || session.unavailable || !session.run.running()
-                || complete(session, rungId, n);
+                || complete(session, rung, n);
         }
     }
 
@@ -586,7 +588,7 @@ public class SessionManager {
 
     /** Moves the run's newest-segment mark forward over the files the first rung has written, up to its part's end. */
     private void advance(TranscodeSession session, Run run) {
-        String first = session.spec.rungs().get(0).id();
+        Rung first = session.spec.rungs().get(0);
         int last = run.lastSegment;
         while (run.frontier < last && files.exists(session.segmentFile(first, run.frontier + 1))) {
             run.frontier++;
@@ -620,10 +622,10 @@ public class SessionManager {
         int last = run.lastSegment;
         for (Rung rung : session.spec.rungs()) {
             int n = Math.max(run.startSegment, run.frontier - RUNG_LAG);
-            while (n < last && files.exists(session.segmentFile(rung.id(), n + 1))) {
+            while (n < last && files.exists(session.segmentFile(rung, n + 1))) {
                 n++;
             }
-            files.delete(session.segmentFile(rung.id(), n));
+            files.delete(session.segmentFile(rung, n));
         }
     }
 
@@ -633,7 +635,7 @@ public class SessionManager {
         int below = cuts.segmentAt(Math.max(0, limit));
         for (int n = session.deletedBelow; n < below; n++) {
             for (Rung rung : session.spec.rungs()) {
-                files.delete(session.segmentFile(rung.id(), n));
+                files.delete(session.segmentFile(rung, n));
             }
         }
         session.deletedBelow = Math.max(session.deletedBelow, below);
