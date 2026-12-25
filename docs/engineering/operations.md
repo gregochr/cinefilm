@@ -554,12 +554,16 @@ docker exec -i cinefilm-db sh -c 'pg_restore -U "$POSTGRES_USER" -d cinefilm_res
   < /home/gregochr/cinefilm-backups/pre-release/<file>.dump &&
 docker exec cinefilm-db sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -1 \
   -c "ALTER DATABASE cinefilm RENAME TO cinefilm_damaged" -c "ALTER DATABASE cinefilm_restore RENAME TO cinefilm"' &&
-export CINEFILM_VERSION=$(cat .previous-version) && docker compose up -d
+export CINEFILM_VERSION=$(cat .previous-version) && docker compose up -d &&
+cp .previous-version .deployed-version
 ```
 
 This **discards everything written since that dump** (watch history included): a human decision. The `.txt` beside a
 dump names the version that was running when it was taken: for a dump older than the latest, check that
 `.previous-version` is the one you want.
+
+The last line makes `.deployed-version` name the version now running, as the rollback script does. If only the start
+fails (the swap is done), run the last two lines again.
 
 **If it stops before the swap**, `cinefilm` is untouched and the app is stopped. A failed rename changes nothing either:
 `database "cinefilm" is being accessed by other users` means something is still connected (close any `psql`). Drop the
