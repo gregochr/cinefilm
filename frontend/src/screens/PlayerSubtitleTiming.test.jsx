@@ -66,7 +66,7 @@ const puts = (requests) =>
 
 async function openPlayer(options) {
   const served = serve(options);
-  renderApp('/films/1/play?edition=11');
+  renderApp('/films/1/play?edition=11', { identity: options?.identity });
   const video = await screen.findByTestId('player-video');
   await waitFor(() => expect(video).toHaveAttribute('src'));
   fireEvent.loadedMetadata(video);
@@ -155,6 +155,23 @@ describe('the player’s subtitle timing', () => {
   });
 
   describe('is not offered', () => {
+    it('to a viewer, even over the owner’s own file', async () => {
+      const { requests } = await openPlayer({
+        mutate: fullOn(SIDECAR([70], [500])),
+        answer: (method, url) =>
+          url === '/api/session'
+            ? respond({ authenticated: true, name: 'friend', role: 'VIEWER' })
+            : null,
+        identity: { name: 'friend', role: 'VIEWER' },
+      });
+
+      await openPanel();
+
+      expect(subtitlesMenu()).toBeInTheDocument();
+      expect(timingGroup()).not.toBeInTheDocument();
+      expect(requests.filter((r) => r.url.startsWith('/api/admin'))).toEqual([]);
+    });
+
     it('while an embedded subtitle is chosen, even if the edition has a file', async () => {
       await openPlayer({
         mutate: (f) => {

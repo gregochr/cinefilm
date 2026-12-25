@@ -87,7 +87,7 @@ describe('App session expiry', () => {
     await userEvent.type(within(card).getByLabelText('Password'), 'nope');
     await userEvent.click(within(card).getByRole('button', { name: 'Sign in' }));
     expect(await within(card).findByRole('alert')).toHaveTextContent(
-      "That password didn't work. Try again.",
+      "That name and password didn't work. Try again.",
     );
     expect(screen.getByRole('dialog', { name: 'Signed out' })).toBeInTheDocument();
     expect(within(card).getByLabelText('Password')).toHaveValue('nope');
@@ -106,9 +106,7 @@ describe('App session expiry', () => {
     renderApp('/admin/settings');
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     const card = await screen.findByRole('dialog', { name: 'Signed out' });
-    expect(card).toHaveTextContent(
-      'You’ve signed out of CineFilm. Enter the password to sign back in.',
-    );
+    expect(card).toHaveTextContent('You’ve signed out of CineFilm. Sign in to come back.');
     await act(async () => {
       window.dispatchEvent(new CustomEvent('cinefilm:session-expired'));
     });

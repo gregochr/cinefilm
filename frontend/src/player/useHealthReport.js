@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { healthApi } from '../api/resources.js';
+import { identityEpoch } from '../state/identity.js';
 import { createHealth } from './health.js';
 
 /** After this long without a first frame, the viewing is recorded anyway. */
@@ -171,12 +172,14 @@ export function useHealthReport({
     const { id, counter } = viewing;
     if (!id) return undefined; // no recorder: no timer, no listener, no send
     let closed = false;
+    const viewer = identityEpoch();
     const timed = new Set(); // sends that can be aborted: { controller, timer }
     let graceTimer = null;
     let intervalTimer = null;
 
     const post = async (snapshot, options, entry) => {
       try {
+        if (viewer !== identityEpoch()) return; // somebody else is signed in now: not their record
         await healthApi.report(id, snapshot.report, options);
         viewing.lastOk = Math.max(viewing.lastOk, snapshot.version);
       } catch (error) {

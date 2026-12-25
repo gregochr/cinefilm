@@ -206,7 +206,7 @@ When resuming, the frame at the resume point is shown behind the startup indicat
 | Transcode worker offline | See the quality menu above |
 | Remote on a slow connection | Indicator `480p · Remote · slow`, plus a one-off card per session (decision 11): "You're on a slow connection", then "Playing at 480p to avoid stalls. Auto will step up if things improve." Buttons: OK / Choose quality |
 | A network CineFilm hasn't seen, away from home | A one-off card in the player, in the slow-connection card's place (decision 18): "Where are you watching?", then "CineFilm hasn't seen this network before: Virgin Media Limited. It will remember your answer on this device." Buttons: On a train / Hotel or away / Not now. When the network can't be named: "CineFilm can't tell which network this is, so it will ask again next time." |
-| Session expired while away | Sign-in card: "You've been signed out while you were away. Sign in again and you'll be back where you were." Password field and **Sign in**. After sign-in, return to the exact route and playback position |
+| Session expired while away | Sign-in card: "You've been signed out while you were away. Sign in again and you'll be back where you were." Name field (optional: blank is the owner), Password field and **Sign in**. After sign-in, return to the exact route and playback position; a sign-in by someone else starts at Home instead. A viewer, who has no Admin, has **Sign out** in the header where the owner has the settings icon |
 
 ## 6. Decisions (agreed with Chris, 8 Nov 2026)
 

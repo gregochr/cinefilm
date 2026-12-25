@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fixtures, installFetch, renderApp, respond } from '../../test/mockApi.jsx';
+import { fixtures, installFetch, renderApp, respond, owner } from '../../test/mockApi.jsx';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -254,7 +254,7 @@ describe('End credits list: Set and Clear', () => {
     vi.stubGlobal('fetch', async (url, init = {}) => {
       if (String(url) === '/api/session' && init.method === 'POST') {
         signedIn = JSON.parse(init.body).password === 'right';
-        return respond(signedIn ? { authenticated: true } : null, signedIn ? 200 : 401);
+        return respond(signedIn ? owner : null, signedIn ? 200 : 401);
       }
       if (String(url).includes('/editions/') && !signedIn) return respond(null, 401);
       return route(url, init);

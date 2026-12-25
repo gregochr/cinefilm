@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAutoHide } from '../player/autohide.js';
-import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
+import { fixtures, installFetch, respond, owner } from '../test/mockApi.jsx';
 import { useFilm, useFilms } from './useFilms.js';
 import { useHome } from './useHome.js';
 import { usePlayback } from './usePlayback.js';
@@ -107,7 +107,7 @@ describe('useSession', () => {
     const fetchMock = installFetch((method, url) => {
       if (method === 'POST') {
         signedIn = true;
-        return respond({ authenticated: true });
+        return respond(owner);
       }
       return !signedIn && url === '/api/home' ? respond(null, 401) : null;
     });
@@ -115,13 +115,13 @@ describe('useSession', () => {
     await waitFor(() => expect(result.current.session.expired).toBe(true));
     let ok;
     await act(async () => {
-      ok = await result.current.session.signIn('changeme');
+      ok = await result.current.session.signIn('', 'changeme');
     });
     expect(ok).toBe(true);
     expect(result.current.session.expired).toBe(false);
     const post = fetchMock.mock.calls.find((c) => c[1].method === 'POST');
     expect(post[0]).toBe('/api/session');
-    expect(JSON.parse(post[1].body)).toEqual({ password: 'changeme' });
+    expect(JSON.parse(post[1].body)).toEqual({ name: '', password: 'changeme' });
   });
 
   it('reports a wrong password', async () => {
@@ -129,7 +129,7 @@ describe('useSession', () => {
     const { result } = renderHook(() => useSession());
     let ok;
     await act(async () => {
-      ok = await result.current.signIn('nope');
+      ok = await result.current.signIn('', 'nope');
     });
     expect(ok).toBe(false);
     expect(result.current.error).toMatch(/password/i);

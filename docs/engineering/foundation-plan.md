@@ -187,7 +187,8 @@ The owner's password is `CINEFILM_PASSWORD` (dev fallback `changeme`, logged as 
 user id, name, role and sign-in time. A viewer may call only `SecurityConfig`'s allowlist. Spring Security, form-less:
 `POST /api/session` sets an HTTP-only, `SameSite=Lax`, `Secure`-when-HTTPS session cookie with a long idle timeout
 (30 days, "remember this Mac"). A 401 from any API makes the frontend show the §5 "signed out while you were away"
-card and, after sign-in, return to the same route and playback position. CSRF: the SPA sends a custom header
+card and, after sign-in, return to the same route and playback position. The card asks for a name (blank is the owner)
+and a password; a sign-in by somebody else starts at Home instead, with nothing of the person before kept. CSRF: the SPA sends a custom header
 (`X-CineFilm: 1`) on mutating requests and the backend rejects mutating requests without it.
 
 **Trusted ingress** (`second-user-plan.md`, `SECURITY.md` rule 6): the Caddy proxy adds `X-CineFilm-Trusted:

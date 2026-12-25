@@ -30,8 +30,17 @@ function emit(name, detail) {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(name, { detail }));
 }
 
+// How many sign-ins this tab has seen. A 401 for a request sent before the newest one is about the session that was
+// replaced, not about this one.
+let signIns = 0;
+
 export function announceSignedIn() {
   emit(SIGNED_IN_EVENT);
+}
+
+/** The server says nobody is signed in, without a 401 to say it. */
+export function announceSessionExpired() {
+  emit(SESSION_EXPIRED_EVENT);
 }
 
 /** The user signed out on purpose: the same event as an expiry, with the reason attached. */
@@ -108,11 +117,13 @@ async function perform(method, path, { body, signal, keepalive }) {
     keepalive,
   });
   if (!response.ok) throw new ApiError(response.status, undefined, await failureBody(response));
+  if (method === 'POST' && path === '/api/session') signIns += 1;
   if (response.status === 204) return null;
   return parse(response);
 }
 
 async function send(method, path, { headers, body, signal, keepalive }) {
+  const sentAfter = signIns;
   const response = await fetch(path, {
     method,
     headers,
@@ -122,7 +133,7 @@ async function send(method, path, { headers, body, signal, keepalive }) {
     keepalive: keepalive || undefined,
   });
   if (response.status === 401) {
-    if (!path.startsWith('/api/session')) emit(SESSION_EXPIRED_EVENT);
+    if (!path.startsWith('/api/session') && sentAfter === signIns) emit(SESSION_EXPIRED_EVENT);
     throw new ApiError(401, 'Unauthorised');
   }
   return response;

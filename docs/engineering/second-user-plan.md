@@ -220,7 +220,8 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   other screens that call it (`useSubtitleWrong` in the player; `EditEditions`, `FixMatchPanel` and `SubtitlePicker` on
   the film page; U4's brief lists them all from a grep for `/api/admin` callers). A missing `role` counts as a viewer.
   `frontend/src/api` and `frontend/src/state` stay free of JSX. A change to `resources.js` also runs the Shell suite
-  (`scripts/test/replay/guard.test.mjs`).
+  (`scripts/test/replay/guard.test.mjs`). Accepted limit: a tab already open when someone else signs in in another tab
+  of the same browser keeps the first person's screens until it is reloaded.
 
 ## Small extras that limit the risk (owner: keep all)
 

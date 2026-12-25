@@ -93,10 +93,13 @@ function heat({ direct = true, parts } = {}) {
   return film;
 }
 
+// The latency measurement's requests, apart from the app asking who is signed in.
+const isProbe = (init) => init?.cache === 'no-store';
+
 function serve({ film, create }) {
-  return (method, url) => {
+  return (method, url, init) => {
     if (url === '/api/films/1') return respond(film);
-    if (method === 'GET' && url === '/api/session') {
+    if (url === '/api/session' && isProbe(init)) {
       // The browser's timing of this very request.
       if (latency !== null) {
         FakeObserver.instances.at(-1).queued.push({
@@ -346,7 +349,9 @@ describe('what it does not ask', () => {
     });
     expect(screen.queryByTestId('operator-lookup')).not.toBeInTheDocument();
     noCard();
-    const probes = fetchMock.mock.calls.filter(([url]) => url === '/api/session');
+    const probes = fetchMock.mock.calls.filter(
+      ([url, init]) => url === '/api/session' && isProbe(init),
+    );
     expect(probes).toHaveLength(1);
   });
 });
@@ -503,7 +508,8 @@ describe('a new viewing in the same player', () => {
     const video = await screen.findByTestId('player-video');
     return { fetchMock, video };
   }
-  const roundTrips = (fetchMock) => fetchMock.mock.calls.filter(([url]) => url === '/api/session');
+  const roundTrips = (fetchMock) =>
+    fetchMock.mock.calls.filter(([url, init]) => url === '/api/session' && isProbe(init));
   // Moves to the other edition; resolves with its video once the new viewing has mounted.
   async function openSecond(video) {
     await inAct(() => go('/films/1/play?edition=12'));

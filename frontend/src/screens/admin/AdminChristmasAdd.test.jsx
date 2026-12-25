@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prepareIndex, useSearchIndex } from '../../state/searchIndex.js';
-import { fixtures, installFetch, renderApp, respond } from '../../test/mockApi.jsx';
+import { fixtures, installFetch, renderApp, respond, owner } from '../../test/mockApi.jsx';
 
 vi.mock('../../state/searchIndex.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -682,7 +682,7 @@ describe('Christmas films: adding a film on a phone', () => {
       states: (ids) => (signedIn ? respond(ids.map((id) => STATES[id])) : respond(null, 401)),
       session: (init) => {
         signedIn = JSON.parse(init.body).password === 'right';
-        return respond(signedIn ? { authenticated: true } : null, signedIn ? 200 : 401);
+        return respond(signedIn ? owner : null, signedIn ? 200 : 401);
       },
     });
     renderApp('/admin/christmas');

@@ -343,7 +343,7 @@ Every interactive element added or changed gets, at minimum:
 - status messages are `role="status"` (buffering, toasts, the library count, loading skeletons), errors
   `role="alert"`, the sign-in card `role="dialog"` + `aria-modal`
 - focus is where the handover says: the player on open, the checked menu item when a menu opens, **Mark as
-  watched** on the end card, the password field on the sign-in card, the player again after a menu closes
+  watched** on the end card, the name field on the sign-in card, the player again after a menu closes
 
 Touch-target size and the focus ring are CSS; they are checked in the browser (and by the axe scan in phase 7), not
 in jsdom.

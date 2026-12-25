@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SESSION_EXPIRED_EVENT } from './client.js';
 import { loadLinkMap, readLinkMap } from './linkMap.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -56,6 +57,15 @@ describe('loadLinkMap: the request', () => {
 });
 
 describe('loadLinkMap: failures give []', () => {
+  it('on a viewer’s 403, without saying the session expired', async () => {
+    const expired = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    stubFetch({ error: 'Forbidden' }, 403);
+    expect(await loadLinkMap()).toEqual([]);
+    expect(expired).not.toHaveBeenCalled();
+    window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  });
+
   it('on a 401, and tells the app the session expired like any other call', async () => {
     const listener = vi.fn();
     window.addEventListener('cinefilm:session-expired', listener);

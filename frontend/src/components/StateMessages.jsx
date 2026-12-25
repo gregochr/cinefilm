@@ -1,21 +1,30 @@
+import { useIsOwner } from '../state/identity.js';
 import { Button, ButtonLink } from './Button.jsx';
 import LogoMark from './LogoMark.jsx';
 
 export function EmptyLibrary() {
+  // Filling the library is Admin's work: anyone but the owner is told only that it is empty.
+  const owner = useIsOwner();
   return (
     <div className="state">
       <LogoMark size={64} />
       <h2 className="state__title">The house lights are up</h2>
-      <p className="state__text">
-        Nothing in the library yet. Bring your films, posters and watch history across from Plex, or
-        point CineFilm at a folder.
-      </p>
-      <div className="state__actions">
-        <ButtonLink variant="primary" to="/admin/library#plex-import">
-          Import from Plex
-        </ButtonLink>
-        <ButtonLink to="/admin/library#scan">Scan a folder</ButtonLink>
-      </div>
+      {owner ? (
+        <>
+          <p className="state__text">
+            Nothing in the library yet. Bring your films, posters and watch history across from
+            Plex, or point CineFilm at a folder.
+          </p>
+          <div className="state__actions">
+            <ButtonLink variant="primary" to="/admin/library#plex-import">
+              Import from Plex
+            </ButtonLink>
+            <ButtonLink to="/admin/library#scan">Scan a folder</ButtonLink>
+          </div>
+        </>
+      ) : (
+        <p className="state__text">Nothing in the library yet.</p>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SIGNED_IN_EVENT } from '../../api/client.js';
-import { fixtures, installFetch, renderApp, respond } from '../../test/mockApi.jsx';
+import { fixtures, installFetch, renderApp, respond, owner } from '../../test/mockApi.jsx';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -380,7 +380,7 @@ describe('End credits list: loading and failing', () => {
     const fetchMock = installFetch((method, url, init) => {
       if (method === 'POST' && url === '/api/session') {
         signedIn = JSON.parse(init.body).password === 'right';
-        return respond(signedIn ? { authenticated: true } : null, signedIn ? 200 : 401);
+        return respond(signedIn ? owner : null, signedIn ? 200 : 401);
       }
       if (String(url).startsWith('/api/admin/credits')) {
         return signedIn ? respond(fixtures.adminCredits) : respond(null, 401);
