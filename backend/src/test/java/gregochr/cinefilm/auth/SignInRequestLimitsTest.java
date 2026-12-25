@@ -2,6 +2,7 @@ package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.servlet.MultipartConfigElement;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -16,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.web.multipart.MultipartResolver;
 
 /**
  * A real server, asked as the public proxy site asks it: no trusted header, and {@code X-Forwarded-For} holding the
@@ -112,5 +114,11 @@ class SignInRequestLimitsTest {
     @Test
     void noFilterReadsAFormBodyIntoMemoryAheadOfTheSignInCheck() {
         assertThat(context.containsBean("formContentFilter")).isFalse();
+    }
+
+    @Test
+    void nothingParsesAMultipartBody() {
+        assertThat(context.getBeanNamesForType(MultipartResolver.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(MultipartConfigElement.class)).isEmpty();
     }
 }
