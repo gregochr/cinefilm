@@ -222,7 +222,7 @@ class SessionControllerTest {
     void aBodyAtTheLimitIsRead() throws Exception {
         MockHttpServletRequest request = with(new MockHttpServletRequest(),
             bodyOfLength(SessionController.MAX_BODY_CHARS));
-        when(signIns.signIn("viewer", "sesame", false, "127.0.0.1")).thenReturn(new SignInResult.Refused());
+        when(signIns.signIn("viewer", "sesame", false, "127.0.0.1", null)).thenReturn(new SignInResult.Refused());
 
         ResponseEntity<Status> response = controller.signIn(request, new MockHttpServletResponse());
 
