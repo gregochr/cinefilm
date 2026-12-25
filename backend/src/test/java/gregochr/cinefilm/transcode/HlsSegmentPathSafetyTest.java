@@ -11,6 +11,7 @@ import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.Role;
 import gregochr.cinefilm.auth.SignedInUser;
+import gregochr.cinefilm.auth.ViewerCheck;
 import gregochr.cinefilm.config.ApiExceptionHandler;
 import gregochr.cinefilm.transcode.SessionFakes.FakeFiles;
 import gregochr.cinefilm.transcode.SessionFakes.FakeScheduler;
@@ -87,7 +88,7 @@ class HlsSegmentPathSafetyTest {
             transcoder, manager, new StoppedPlaybacks(TestData.CLOCK));
         SecurityContextHolder.getContext().setAuthentication(
             new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, TestData.NOW).toAuthentication());
-        mvc = MockMvcBuilders.standaloneSetup(new HlsSessionController(service))
+        mvc = MockMvcBuilders.standaloneSetup(new HlsSessionController(service, mock(ViewerCheck.class, call -> true)))
             .setControllerAdvice(new ApiExceptionHandler())
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();
     }

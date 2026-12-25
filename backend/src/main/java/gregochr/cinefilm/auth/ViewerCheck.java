@@ -8,7 +8,9 @@ import org.springframework.stereotype.Component;
 /**
  * Whether a session's sign-in still stands. The owner's always does (the session's own idle timeout is its only end).
  * A viewer's ends seven days after it was made, however much it is used, or sooner: when the user is gone, disabled,
- * past {@code access_until} or no longer has the role. The user is read every time, so nothing is late.
+ * past {@code access_until}, no longer has the role, or has had its sign-ins ended since (a new password, a disabling:
+ * {@link AppUser#getSignInVersion()}, which also beats a sign-in that was still being made at that moment). The user is
+ * read every time, so nothing is late.
  */
 @Component
 public class ViewerCheck {
@@ -33,7 +35,8 @@ public class ViewerCheck {
         Instant now = clock.instant();
         return now.isBefore(signIn.signedInAt().plus(LIFETIME))
             && users.findById(signIn.userId())
-                .filter(user -> user.getRole() == signIn.role() && user.mayUseAt(now))
+                .filter(user -> user.getRole() == signIn.role() && user.mayUseAt(now)
+                    && user.getSignInVersion() == signIn.signInVersion())
                 .isPresent();
     }
 }

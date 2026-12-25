@@ -14,8 +14,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.SignedIn;
+import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
+import gregochr.cinefilm.auth.ViewerCheck;
+import gregochr.cinefilm.auth.SignedInUser;
+import gregochr.cinefilm.auth.Role;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
@@ -30,6 +34,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +61,18 @@ class PlaybackHealthControllerTest {
 
     @MockitoBean
     private PlaybackHealthService health;
+
+    @MockitoBean
+    private ViewerCheck viewers;
+
+    private static final SignedInUser VIEWER = new SignedInUser(2, "viewer", Role.VIEWER, TestData.NOW);
+
+    // The check is a stand-in here, so it is told which sign-ins these tests use still stand.
+    @BeforeEach
+    void theSignInsStand() {
+        when(viewers.stillStands(new SignedInUser(1, "owner", Role.OWNER, TestData.NOW))).thenReturn(true);
+        when(viewers.stillStands(new SignedInUser(7, "viewer", Role.VIEWER, TestData.NOW))).thenReturn(true);
+    }
 
     private static MockHttpServletRequestBuilder signedIn(MockHttpServletRequestBuilder request) {
         return request.with(SignedIn.owner()).header("X-CineFilm", "1");
@@ -565,5 +582,17 @@ class PlaybackHealthControllerTest {
                 .contentType(JSON).content(BODY))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("No such playback"));
+    }
+
+    @Test
+    void aReportWhoseUserWasRemovedOnTheWayIs401NotAServerError() throws Exception {
+        // Stands when the request arrives, gone by the time the second insert has been refused.
+        when(viewers.stillStands(VIEWER)).thenReturn(true, false);
+        doThrow(new DataIntegrityViolationException("no such user")).when(health).report(2L, ID, BODY);
+
+        mvc.perform(put("/api/playback-health/{id}", ID).with(SignedIn.viewer()).header("X-CineFilm", "1")
+                .contentType(JSON).content(BODY))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("Authentication required"));
     }
 }

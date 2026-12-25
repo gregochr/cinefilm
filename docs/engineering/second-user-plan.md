@@ -167,7 +167,10 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
 - **V46 (U3) `playback_health.user_id`** (not null with `DEFAULT 1`, so the previous image's inserts still work;
   `ON DELETE CASCADE`). Journeys link only the
   owner's records.
-- **V47 (U5a) `sign_in_event`**: `user_id` (nullable for unknown names, `ON DELETE CASCADE`), time, outcome, client
+- **V47 (U5a) `app_user.sign_in_version`** (not null, `DEFAULT 0`): carried in the principal and compared on every
+  request; a password reset, a disabling and the re-opening of access that had ended raise it, which is what beats a
+  sign-in still in flight.
+- **V48 (U5a) `sign_in_event`**: `user_id` (nullable for unknown names, `ON DELETE CASCADE`), time, outcome, client
   address (Funnel's `X-Forwarded-For`, which step 0.2 showed the client cannot forge), user agent; kept 90 days. Deleting a viewer removes all their rows by cascade.
 - `server_setting`, the library, subtitles, credits and everything in Admin stay shared, as they are.
 
@@ -316,7 +319,7 @@ and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --http
 - **U3 records and sessions (backend, V46).** `playback_health.user_id` and the other-user refusal, journeys and
   Admin's playback charts the owner's only, the session rules in all three paths.
 - **U4 the card and the viewer's app (frontend).** Built beside the U2s (different files).
-- **U5a People, backend (V47).** Create (password shown once), reset, sign out and disable, delete, access until,
+- **U5a People, backend (V47, V48; three PRs: ending a sign-in for good, managing viewers, the sign-in log).** Create (password shown once), reset, sign out and disable, delete, access until,
   `sign_in_event` and its list, the to-do. A password reset must also defeat a sign-in already in flight with the old
   password (ending the user's sessions misses one that is registered just after). The generated password is 16 random
   characters from a 32-character alphabet without look-alikes, shown in four groups (80 bits), and a viewer's password

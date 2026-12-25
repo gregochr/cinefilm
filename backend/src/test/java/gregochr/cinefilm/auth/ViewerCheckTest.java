@@ -105,4 +105,14 @@ class ViewerCheckTest {
         assertThatThrownBy(() -> check.stillStands(viewer(NOW)))
             .isInstanceOf(DataAccessResourceFailureException.class);
     }
+
+    @Test
+    void aSignInFromBeforeTheAccountsSignInsWereEndedIsRefused() {
+        AppUser user = new AppUser("viewer", Role.VIEWER, "{bcrypt}x", null, false, NOW);
+        user.replacePassword("{bcrypt}y");
+        when(users.findById(7L)).thenReturn(Optional.of(user));
+
+        assertThat(check.stillStands(viewer(NOW))).isFalse();
+        assertThat(check.stillStands(new SignedInUser(7, "viewer", Role.VIEWER, NOW, 1))).isTrue();
+    }
 }

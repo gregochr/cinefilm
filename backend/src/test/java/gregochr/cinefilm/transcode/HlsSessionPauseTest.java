@@ -15,6 +15,7 @@ import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.Role;
 import gregochr.cinefilm.auth.SignedInUser;
+import gregochr.cinefilm.auth.ViewerCheck;
 import gregochr.cinefilm.config.ApiExceptionHandler;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.transcode.FileStamps.Stamp;
@@ -112,7 +113,7 @@ class HlsSessionPauseTest {
             new StoppedPlaybacks(clock));
         SecurityContextHolder.getContext().setAuthentication(
             new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, TestData.NOW).toAuthentication());
-        mvc = MockMvcBuilders.standaloneSetup(new HlsSessionController(service),
+        mvc = MockMvcBuilders.standaloneSetup(new HlsSessionController(service, mock(ViewerCheck.class, call -> true)),
                 new TranscodingAdminController(transcoder, mock(IndexJob.class), manager, service))
             .setControllerAdvice(new ApiExceptionHandler())
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();

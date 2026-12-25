@@ -306,6 +306,19 @@ public class SessionManager {
     }
 
     /**
+     * Ends every session of a user, live or remembered, as {@link #end(String)}: for a user whose access has ended.
+     *
+     * @param userId the user
+     */
+    public void endUser(long userId) {
+        synchronized (lock) {
+            remembered.values().removeIf(quiet -> quiet.spec().userId() == userId);
+            sessions.values().stream().filter(session -> session.spec.userId() == userId).toList()
+                .forEach(this::destroy);
+        }
+    }
+
+    /**
      * Ends the user's own session as {@link #end(String)}; another user's is left alone, as an unknown one is.
      *
      * @param id the session id

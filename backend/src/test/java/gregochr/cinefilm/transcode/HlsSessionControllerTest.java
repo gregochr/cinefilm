@@ -1,5 +1,6 @@
 package gregochr.cinefilm.transcode;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,8 +15,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.SignedIn;
+import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.TrustedIngress;
+import gregochr.cinefilm.auth.Role;
 import gregochr.cinefilm.auth.SecurityConfig;
+import gregochr.cinefilm.auth.SignedInUser;
+import gregochr.cinefilm.auth.ViewerCheck;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.GoneException;
@@ -27,11 +32,13 @@ import gregochr.cinefilm.transcode.SessionDtos.SessionCreated;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -50,6 +57,21 @@ class HlsSessionControllerTest {
 
     @MockitoBean
     private SessionService service;
+
+    @MockitoBean
+    private ViewerCheck viewers;
+
+    private static final SignedInUser VIEWER = new SignedInUser(2, "viewer", Role.VIEWER, TestData.NOW);
+
+    private static final SessionCreated MADE = new SessionCreated(ID, "/api/sessions/" + ID + "/master.m3u8", "720p",
+        List.of());
+
+    // A MockitoBean answers false to a question it was not told of, and the filter asks about viewers too.
+    @BeforeEach
+    void theSignInsStand() {
+        when(viewers.stillStands(new SignedInUser(1, "owner", Role.OWNER, TestData.NOW))).thenReturn(true);
+        when(viewers.stillStands(new SignedInUser(7, "viewer", Role.VIEWER, TestData.NOW))).thenReturn(true);
+    }
 
     private static final String BODY =
         "{\"audioStreamId\":3,\"startMs\":120000,\"quality\":\"auto\",\"probeKbps\":5000}";
@@ -324,5 +346,31 @@ class HlsSessionControllerTest {
             .andExpect(status().isServiceUnavailable())
             .andExpect(header().doesNotExist("Retry-After"))
             .andExpect(jsonPath("$.error").value("The server is busy with other viewings"));
+    }
+
+    @Test
+    void aSessionMadeForASignInThatEndedMeanwhileIsEndedAndTheAnswerIs401() throws Exception {
+        // Stands when the request arrives, and no longer once the session has been made.
+        when(viewers.stillStands(VIEWER)).thenReturn(true, false);
+        when(service.create(2L, 40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L))).thenReturn(MADE);
+
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer()).header("X-CineFilm", "1")
+                .contentType("application/json").content(BODY))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("Authentication required"));
+
+        verify(service).end(2L, ID);
+    }
+
+    @Test
+    void aSignInThatCannotBeCheckedAfterwardsLeavesNoSessionBehind() throws Exception {
+        when(viewers.stillStands(VIEWER)).thenReturn(true).thenThrow(new DataAccessResourceFailureException("away"));
+        when(service.create(2L, 40L, TestSessions.createRequest(3L, 120_000L, "auto", 5000L))).thenReturn(MADE);
+
+        assertThatThrownBy(() -> mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer())
+            .header("X-CineFilm", "1").contentType("application/json").content(BODY)))
+            .hasCauseInstanceOf(DataAccessResourceFailureException.class);
+
+        verify(service).end(2L, ID);
     }
 }
