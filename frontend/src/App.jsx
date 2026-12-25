@@ -11,6 +11,8 @@ import AdminLibraryFiles from './screens/admin/AdminLibraryFiles.jsx';
 import AdminEndCredits from './screens/admin/AdminEndCredits.jsx';
 import AdminJourneys from './screens/admin/AdminJourneys.jsx';
 import { CREDITS_PATH, FILE_LISTS, JOURNEYS_PATH } from './state/adminRoutes.js';
+import AdminPeople from './screens/admin/AdminPeople.jsx';
+import ViewerDesk from './screens/admin/ViewerDesk.jsx';
 import AdminPlayback from './screens/admin/AdminPlayback.jsx';
 import AdminSettings from './screens/admin/AdminSettings.jsx';
 import AdminSubtitles from './screens/admin/AdminSubtitles.jsx';
@@ -112,6 +114,7 @@ export default function App({ initialIdentity }) {
           <Route path="christmas" element={<AdminChristmas />} />
           <Route path="playback" element={<AdminPlayback />} />
           <Route path={JOURNEYS_PATH.replace('/admin/', '')} element={<AdminJourneys />} />
+          <Route path="people" element={<AdminPeople />} />
           <Route path="settings" element={<AdminSettings />} />
         </Route>
         <Route path="*" element={<NotFound />} />
@@ -120,15 +123,17 @@ export default function App({ initialIdentity }) {
   );
   return (
     <RoleContext.Provider value={session.role}>
-      {leaving ? null : routes}
-      {session.expired ? (
-        <SignInCard
-          reason={session.reason}
-          error={session.error}
-          submitting={session.submitting}
-          onSignIn={session.signIn}
-        />
-      ) : null}
+      <ViewerDesk>
+        {leaving ? null : routes}
+        {session.expired ? (
+          <SignInCard
+            reason={session.reason}
+            error={session.error}
+            submitting={session.submitting}
+            onSignIn={session.signIn}
+          />
+        ) : null}
+      </ViewerDesk>
     </RoleContext.Provider>
   );
 }

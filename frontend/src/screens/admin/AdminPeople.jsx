@@ -1,0 +1,129 @@
+import { useState } from 'react';
+import AdminErrorBanner from '../../components/AdminErrorBanner.jsx';
+import { viewersApi } from '../../api/resources.js';
+import { useAdminContext } from '../../state/adminContext.js';
+import { useViewerDesk } from '../../state/viewerDesk.js';
+import { useViewers } from '../../state/useViewers.js';
+import { peopleCopy as copy } from '../../state/viewers.js';
+import AddViewer from './AddViewer.jsx';
+import AdminTodoNotice from './AdminTodoNotice.jsx';
+import SectionTitle from './SectionTitle.jsx';
+import { useFallbackFocus } from './useFallbackFocus.js';
+import ViewerRow, { viewerButtonId } from './ViewerRow.jsx';
+
+/**
+ * People: the owner's viewers. One write runs at a time, and one panel is open at a time. The list is read again after
+ * every write. The writes, and the password one makes, are `ViewerDesk`'s: they outlive this page.
+ */
+export default function AdminPeople({ now = Date.now() }) {
+  const { writes, expectPassword } = useViewerDesk();
+  const { people, loading, error, reload } = useViewers(writes.done);
+  const { showToast, armFocusFallback } = useAdminContext();
+  const [opened, setOpened] = useState(null);
+  useFallbackFocus(people);
+
+  const open = (next) => {
+    writes.clearFailure();
+    setOpened(next);
+  };
+
+  // One write: its outcome, with a viewer who has gone told. Null when nothing was sent.
+  const write = async (id, action, name, send) => {
+    const outcome = await writes.run(id, action, name, send);
+    if (outcome.ignored) return null;
+    if (outcome.failure?.kind === 'gone') {
+      armFocusFallback();
+      setOpened(null);
+      showToast(copy.gone);
+    }
+    return outcome;
+  };
+
+  // True when added; else the field a refusal is about.
+  const add = async (name, accessUntil) => {
+    const show = expectPassword('admin-viewer-add');
+    const outcome = await write('new', 'add', name.trim(), () =>
+      viewersApi.create({ name, accessUntil }),
+    );
+    if (!outcome?.ok) return outcome?.failure.field ?? 'name';
+    setOpened(null);
+    show(outcome.value);
+    return true;
+  };
+
+  const newPassword = async (person) => {
+    const show = expectPassword(viewerButtonId('password', person.id));
+    const outcome = await write(person.id, 'password', person.name, () =>
+      viewersApi.newPassword(person.id),
+    );
+    if (!outcome?.ok) return;
+    setOpened(null);
+    show(outcome.value);
+  };
+
+  const { busy, failure } = writes;
+  // A lost answer is said above the list when its row is not there to say it: gone, or its panel closed.
+  const saidInRow =
+    failure && people?.some((person) => person.id === failure.id) && opened?.id === failure.id;
+  const stray = failure?.kind === 'lost' && failure.action !== 'add' && !saidInRow;
+  let list;
+  if (people === null) {
+    list = (
+      <AdminTodoNotice
+        label={copy.listName}
+        error={error && !loading ? copy.loadError : null}
+        onRetry={reload}
+      />
+    );
+  } else {
+    list = (
+      <>
+        {error ? <AdminErrorBanner onRetry={reload}>{copy.loadError}</AdminErrorBanner> : null}
+        {people.length === 0 ? (
+          <p className="admin__text">{copy.empty}</p>
+        ) : (
+          <ul className="people__list">
+            {people.map((person) => (
+              <ViewerRow
+                key={person.id}
+                person={person}
+                now={now}
+                open={opened?.id === person.id ? opened.kind : null}
+                busy={busy !== null}
+                failure={failure?.id === person.id ? failure : null}
+                onOpen={(kind) => open({ id: person.id, kind })}
+                onClose={() => open(null)}
+                onPassword={() => newPassword(person)}
+              />
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <SectionTitle>{copy.title}</SectionTitle>
+      <p className="admin__lead">{copy.lead}</p>
+      <AddViewer
+        busy={busy !== null}
+        adding={busy?.action === 'add'}
+        failure={failure?.action === 'add' && failure.message ? failure : null}
+        onAdd={add}
+        onEdit={writes.clearFailure}
+      />
+      <section className="admin__card" aria-labelledby="admin-viewers-title">
+        <h2 id="admin-viewers-title" className="admin__title">
+          {copy.listTitle}
+        </h2>
+        {stray ? (
+          <p className="admin__todo-problem" role="alert">
+            {failure.message}
+          </p>
+        ) : null}
+        {list}
+      </section>
+    </>
+  );
+}

@@ -28,6 +28,7 @@ describe('a viewer and Admin', () => {
     '/admin/christmas',
     '/admin/playback',
     '/admin/playback/journeys',
+    '/admin/people',
     '/admin/settings',
   ])('finds nothing at %s and asks Admin nothing', async (path) => {
     const fetchMock = serveViewer();

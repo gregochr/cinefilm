@@ -1,0 +1,282 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { BrowserRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from '../../App.jsx';
+import { announceSignedOut } from '../../api/client.js';
+import { installFetch, owner, renderApp, respond } from '../../test/mockApi.jsx';
+
+afterEach(() => vi.unstubAllGlobals());
+
+const PASSWORD = 'abcd-efgh-jkmn-pqrs';
+const viewer = (id, name, over) => ({
+  id,
+  name,
+  createdAt: '2026-12-01T12:00:00Z',
+  disabled: false,
+  accessUntil: null,
+  signedIn: false,
+  ...over,
+});
+
+/** A stand-in for the People routes; `answers['METHOD path']` replaces one answer. */
+function server(people = [viewer(2, 'Robin'), viewer(3, 'Sam')], answers = {}) {
+  const state = { people: [...people], sent: [] };
+  installFetch((method, url, init) => {
+    const path = new URL(url, 'http://test.local').pathname;
+    if (!path.startsWith('/api/admin/people')) return null;
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    if (method !== 'GET') state.sent.push([method, path, body]);
+    const own = answers[`${method} ${path}`];
+    if (own) return own(state);
+    const id = Number(path.split('/')[4]);
+    const found = state.people.find((p) => p.id === id);
+    if (method === 'GET') return respond({ people: state.people });
+    if (path === '/api/admin/people') {
+      const person = viewer(9, body.name);
+      state.people.push(person);
+      return respond({ person, password: PASSWORD }, 201);
+    }
+    return respond({ person: found, password: PASSWORD });
+  });
+  return state;
+}
+
+const button = (name) => screen.getByRole('button', { name });
+const heading = (name) => screen.queryByRole('heading', { level: 3, name });
+const dialog = () => screen.queryByRole('dialog');
+const ready = () => screen.findByRole('heading', { level: 3, name: 'Robin' });
+const addName = async (name) => {
+  await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), name);
+  await userEvent.click(button('Add viewer'));
+};
+
+describe('AdminPeople', () => {
+  it('shows a skeleton, then the viewers', async () => {
+    server();
+    renderApp('/admin/people');
+    expect(screen.getByRole('status', { name: 'Loading the viewers' })).toBeInTheDocument();
+    expect(await ready()).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'People' })).toBeInTheDocument();
+    expect(heading('Sam')).toBeInTheDocument();
+  });
+
+  it('says what a viewer is when there are none', async () => {
+    server([]);
+    renderApp('/admin/people');
+    expect(await screen.findByText('No viewers yet.')).toBeInTheDocument();
+    expect(screen.getByText(/A viewer is someone else who can sign in/)).toBeInTheDocument();
+  });
+
+  it('offers a retry when the list cannot be read', async () => {
+    let fail = true;
+    server(undefined, {
+      'GET /api/admin/people': (state) =>
+        fail ? respond(null, 500) : respond({ people: state.people }),
+    });
+    renderApp('/admin/people');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the viewers.');
+    fail = false;
+    await userEvent.click(button('Try again'));
+    expect(await ready()).toBeInTheDocument();
+  });
+
+  it('adds a viewer, shows the password once and forgets it on Done', async () => {
+    const state = server();
+    renderApp('/admin/people');
+    await ready();
+    await addName('Alex');
+
+    expect(await screen.findByRole('dialog', { name: 'Password for Alex' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Password' })).toHaveValue(PASSWORD);
+    expect(state.sent).toEqual([
+      ['POST', '/api/admin/people', { name: 'Alex', accessUntil: null }],
+    ]);
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(PASSWORD);
+
+    await userEvent.click(button('Done'));
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    expect(screen.queryByDisplayValue(PASSWORD)).not.toBeInTheDocument();
+    expect(button('Add viewer')).toHaveFocus();
+    expect(await screen.findByRole('heading', { level: 3, name: 'Alex' })).toBeInTheDocument();
+  });
+
+  it('shows a taken name at the field and reads the list again', async () => {
+    server([viewer(2, 'Robin')], {
+      'POST /api/admin/people': (state) => {
+        state.people.push(viewer(9, 'Alex'));
+        return respond({ error: 'That name is taken' }, 409);
+      },
+    });
+    renderApp('/admin/people');
+    await ready();
+    await addName('Alex');
+    expect(await screen.findByRole('alert')).toHaveTextContent('That name is taken');
+    expect(await screen.findByRole('heading', { level: 3, name: 'Alex' })).toBeInTheDocument();
+    expect(dialog()).not.toBeInTheDocument();
+  });
+
+  it('puts the first refused date’s words at the date, and focus on it', async () => {
+    server(undefined, {
+      'POST /api/admin/people': () => respond({ error: 'accessUntil must be in the future' }, 400),
+    });
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.type(screen.getByLabelText('Access ends (optional)'), '2001-01-03');
+    await addName('Alex');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose today or a later date.');
+    expect(screen.getByLabelText('Access ends (optional)')).toHaveFocus();
+  });
+
+  it('when a create’s answer is lost, reads the list again and says how to get a password', async () => {
+    server([viewer(2, 'Robin')], {
+      'POST /api/admin/people': (state) => {
+        state.people.push(viewer(9, 'Alex'));
+        return respond(null, 502);
+      },
+    });
+    renderApp('/admin/people');
+    await ready();
+    await addName('Alex');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Alex may or may not have been');
+    expect(await screen.findByRole('heading', { level: 3, name: 'Alex' })).toBeInTheDocument();
+  });
+
+  it('makes a new password after confirming, and returns focus to its button', async () => {
+    const state = server();
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('New password… Robin'));
+    expect(state.sent).toEqual([]);
+    await userEvent.click(button('Make a new password'));
+
+    expect(await screen.findByRole('dialog', { name: 'Password for Robin' })).toBeInTheDocument();
+    expect(state.sent).toEqual([['POST', '/api/admin/people/2/password', undefined]]);
+    await userEvent.click(button('Done'));
+    await waitFor(() => expect(button('New password… Robin')).toHaveFocus());
+  });
+
+  it('keeps the confirmation open when a new password’s answer is lost', async () => {
+    server(undefined, { 'POST /api/admin/people/2/password': () => respond(null, 500) });
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('New password… Robin'));
+    await userEvent.click(button('Make a new password'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('password may have changed');
+    expect(button('Make a new password')).toBeInTheDocument();
+  });
+
+  it('forgets a refusal when the panel is opened again', async () => {
+    server(undefined, {
+      'POST /api/admin/people/2/password': () => respond({ error: 'No' }, 409),
+    });
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('New password… Robin'));
+    await userEvent.click(button('Make a new password'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No');
+    await userEvent.click(button('Keep the old one'));
+    await userEvent.click(button('New password… Robin'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('tells of a viewer removed elsewhere, reads the list again and focuses the title', async () => {
+    server(undefined, {
+      'POST /api/admin/people/2/password': (state) => {
+        state.people = state.people.filter((p) => p.id !== 2);
+        return respond({ error: 'No such person' }, 404);
+      },
+    });
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('New password… Robin'));
+    await userEvent.click(button('Make a new password'));
+    expect(await screen.findByText('That viewer has already been removed.')).toBeInTheDocument();
+    await waitFor(() => expect(heading('Robin')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: 'People' })).toHaveFocus();
+  });
+
+  it('keeps the rows, with a banner, when reading again after a write fails', async () => {
+    let reads = 0;
+    server(undefined, {
+      'GET /api/admin/people': (state) =>
+        ++reads > 1 ? respond(null, 500) : respond({ people: state.people }),
+    });
+    renderApp('/admin/people');
+    await ready();
+    await addName('Alex');
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    const banner = await screen.findByRole('alert');
+    expect(banner).toHaveTextContent('Couldn’t load the viewers.');
+    expect(within(banner).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(heading('Sam')).toBeInTheDocument();
+  });
+
+  it('a 401 on a write brings the sign-in card and no error of its own', async () => {
+    server(undefined, { 'POST /api/admin/people': () => respond(null, 401) });
+    renderApp('/admin/people');
+    await ready();
+    await addName('Alex');
+    expect(await screen.findByRole('dialog', { name: 'Signed out' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  /** The app on the browser's own history, People reached from Home, so Back has somewhere to go. */
+  async function browse(path = '/admin/people') {
+    window.history.pushState({}, '', '/');
+    window.history.pushState({}, '', path);
+    render(
+      <BrowserRouter>
+        <App initialIdentity={{ name: owner.name, role: owner.role }} />
+      </BrowserRouter>,
+    );
+    await ready();
+  }
+  const back = async () => {
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+  };
+
+  it('keeps the password up through Back, out of the address and history', async () => {
+    server();
+    await browse();
+    await addName('Alex');
+    await screen.findByRole('dialog', { name: 'Password for Alex' });
+    expect(window.location.href).not.toContain(PASSWORD);
+    expect(JSON.stringify(window.history.state)).not.toContain(PASSWORD);
+
+    await back();
+    expect(screen.getByRole('textbox', { name: 'Password' })).toHaveValue(PASSWORD);
+    await userEvent.click(button('Done'));
+    expect(screen.queryByDisplayValue(PASSWORD)).not.toBeInTheDocument();
+  });
+
+  /** A new password for Robin, asked for and then left behind; `answer` sends it. */
+  async function leaveMidRequest() {
+    let answer;
+    server(undefined, {
+      'POST /api/admin/people/2/password': () =>
+        new Promise((resolve) => {
+          answer = () => resolve(respond({ person: viewer(2, 'Robin'), password: PASSWORD }));
+        }),
+    });
+    await browse();
+    await userEvent.click(button('New password… Robin'));
+    await userEvent.click(button('Make a new password'));
+    await back();
+    return () => act(async () => answer());
+  }
+
+  it('shows a password whose answer arrives after the page was left', async () => {
+    const answer = await leaveMidRequest();
+    await answer();
+    expect(await screen.findByRole('dialog', { name: 'Password for Robin' })).toBeInTheDocument();
+  });
+
+  it('shows none once the owner has signed out meanwhile', async () => {
+    const answer = await leaveMidRequest();
+    act(() => announceSignedOut());
+    await answer();
+    expect(screen.queryByDisplayValue(PASSWORD)).not.toBeInTheDocument();
+  });
+});
