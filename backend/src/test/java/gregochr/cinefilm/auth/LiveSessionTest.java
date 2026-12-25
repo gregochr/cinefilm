@@ -129,12 +129,11 @@ class LiveSessionTest {
 
     @Test
     void twoSignInsAtTheSameInstantLeaveExactlyOneAlive() throws Exception {
-        HttpRequest request = signInRequest("Live Viewer", PASSWORD, "203.0.113.50");
-
-        CompletableFuture<HttpResponse<String>> one =
-            client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
-        CompletableFuture<HttpResponse<String>> two =
-            client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        // From two addresses: one public address has only one password check running at a time.
+        CompletableFuture<HttpResponse<String>> one = client.sendAsync(
+            signInRequest("Live Viewer", PASSWORD, "203.0.113.50"), HttpResponse.BodyHandlers.ofString());
+        CompletableFuture<HttpResponse<String>> two = client.sendAsync(
+            signInRequest("Live Viewer", PASSWORD, "203.0.113.51"), HttpResponse.BodyHandlers.ofString());
         String first = cookieOf(one.get(30, TimeUnit.SECONDS));
         String second = cookieOf(two.get(30, TimeUnit.SECONDS));
 

@@ -8,20 +8,17 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
-/** The waits, the counts they come from, what clears them and what bounds them, on a clock the test moves. */
+/** How long each source's next try waits, what is counted, and how many hash checks run at once. */
 class LoginThrottleTest {
 
-    private static final String HERE = "203.0.113.1";
-    private static final String THERE = "198.51.100.2";
+    private static final String HERE = "203.0.113.9";
+    private static final String THERE = "198.51.100.7";
 
     private final MovingClock clock = new MovingClock(TestData.NOW);
 
@@ -31,300 +28,236 @@ class LoginThrottleTest {
         clock.advance(duration);
     }
 
-    private static LoginThrottle.Attempt visitor(String name, String address) {
-        return new LoginThrottle.Attempt(name, address, false, true);
-    }
-
-    private static LoginThrottle.Attempt owner(boolean trusted) {
-        return new LoginThrottle.Attempt("owner", HERE, trusted, !trusted);
-    }
-
-    /** One try with a wrong password: empty when it was checked, else the wait it was given. */
-    private Optional<Duration> fail(LoginThrottle.Attempt attempt) {
-        LoginThrottle.Turn turn = throttle.admit(attempt);
+    /** A try with a wrong password: the wait it was told, or empty when it was let through. */
+    private Optional<Duration> fail(String address, boolean trusted) {
+        LoginThrottle.Turn turn = throttle.admit(address, trusted, true);
         turn.release();
         return turn.retryAfter();
     }
 
-    /** Fails {@code times} times, waiting out whatever is asked first. */
-    private void failPatiently(LoginThrottle.Attempt attempt, int times) {
+    private Optional<Duration> fail(String address) {
+        return fail(address, false);
+    }
+
+    /** Fails {@code times} times, sitting out each wait. */
+    private void failPatiently(String address, int times) {
         for (int i = 0; i < times; i++) {
-            Optional<Duration> wait = fail(attempt);
-            if (wait.isPresent()) {
-                advance(wait.get());
-                assertThat(fail(attempt)).isEmpty();
-            }
+            fail(address).ifPresent(wait -> {
+                advance(wait);
+                assertThat(fail(address)).isEmpty();
+            });
         }
     }
 
+    private static Duration seconds(int seconds) {
+        return Duration.ofSeconds(seconds);
+    }
+
     @Test
-    void fiveFailuresAreFreeAndTheSixthTryWaitsOneSecond() {
+    void afterFiveFailuresEachWaitDoublesUpToAMinute() {
         for (int i = 0; i < 5; i++) {
-            assertThat(fail(visitor("viewer", HERE))).isEmpty();
+            assertThat(fail(HERE)).isEmpty();
         }
-
-        assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofSeconds(1));
-        advance(Duration.ofMillis(999));
-        assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofMillis(1));
-        advance(Duration.ofMillis(1));
-        assertThat(fail(visitor("viewer", HERE))).isEmpty();
+        for (int wait : new int[] {1, 2, 4, 8, 16, 32, 60, 60, 60}) {
+            assertThat(fail(HERE)).contains(seconds(wait));
+            advance(seconds(wait).minusMillis(1));
+            assertThat(fail(HERE)).contains(Duration.ofMillis(1));
+            advance(Duration.ofMillis(1));
+            assertThat(fail(HERE)).isEmpty();
+        }
     }
 
     @Test
-    void eachFailureAfterThatDoublesTheWaitUpToOneMinute() {
+    void aSuccessClearsTheSourcesCount() {
+        failPatiently(HERE, 8);
+        advance(seconds(8));
+
+        LoginThrottle.Turn right = throttle.admit(HERE, false, true);
+        right.succeeded();
+        right.release();
+
+        assertThat(throttle.counted()).isZero();
         for (int i = 0; i < 5; i++) {
-            fail(visitor("viewer", HERE));
+            assertThat(fail(HERE)).isEmpty();
         }
-
-        List<Long> waits = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
-            Duration wait = fail(visitor("viewer", HERE)).orElseThrow();
-            waits.add(wait.toSeconds());
-            advance(wait);
-            assertThat(fail(visitor("viewer", HERE))).isEmpty();
-        }
-
-        assertThat(waits).containsExactly(1L, 2L, 4L, 8L, 16L, 32L, 60L, 60L);
     }
 
     @Test
-    void tryingWhileWaitingDoesNotMakeTheWaitLonger() {
-        failPatiently(visitor("viewer", HERE), 5);
-        for (int i = 0; i < 50; i++) {
-            assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofSeconds(1));
-        }
-
-        advance(Duration.ofSeconds(1));
-
-        assertThat(fail(visitor("viewer", HERE))).isEmpty();
-    }
-
-    @Test
-    void aRightPasswordAfterTheWaitClearsTheCount() {
-        failPatiently(visitor("viewer", HERE), 6);
-        advance(Duration.ofSeconds(2));
-        LoginThrottle.Turn turn = throttle.admit(visitor("viewer", HERE));
-        assertThat(turn.retryAfter()).isEmpty();
-        turn.succeeded();
-        turn.release();
-
-        for (int i = 0; i < 5; i++) {
-            assertThat(fail(visitor("viewer", HERE))).isEmpty();
-        }
-        assertThat(throttle.counted()).isEqualTo(2);
-    }
-
-    @Test
-    void anotherAddressHasItsOwnCountUntilTheNameHasTwentyFailures() {
-        for (int address = 0; address < 4; address++) {
-            for (int i = 0; i < 5; i++) {
-                assertThat(fail(visitor("viewer", "192.0.2." + address))).isEmpty();
-            }
-        }
-
-        assertThat(fail(visitor("viewer", THERE))).contains(Duration.ofSeconds(1));
-        advance(Duration.ofSeconds(1));
-        assertThat(fail(visitor("viewer", THERE))).isEmpty();
-        assertThat(fail(visitor("viewer", "192.0.2.200"))).contains(Duration.ofSeconds(2));
-        assertThat(fail(visitor("another", THERE))).isEmpty();
-    }
-
-    @Test
-    void theWaitForTheNameAlsoStopsAtOneMinute() {
-        for (int i = 0; i < 30; i++) {
-            advance(Duration.ofMinutes(1));
-            assertThat(fail(visitor("viewer", "192.0.2." + i))).isEmpty();
-        }
-
-        assertThat(fail(visitor("viewer", THERE))).contains(Duration.ofMinutes(1));
-    }
-
-    @Test
-    void failuresOlderThanAnHourAreForgotten() {
-        for (int i = 0; i < 5; i++) {
-            fail(visitor("viewer", HERE));
-        }
+    void theCountLastsUntilAnHourAfterTheLatestFailure() {
+        failPatiently(HERE, 5);
         advance(Duration.ofHours(1).minusMillis(1));
-        assertThat(fail(visitor("viewer", HERE))).isEmpty();
+        assertThat(fail(HERE)).isEmpty();
+        assertThat(fail(HERE)).contains(seconds(2));
 
-        // The five from an hour ago go now; the one just made stays.
-        advance(Duration.ofMillis(1));
-        for (int i = 0; i < 4; i++) {
-            assertThat(fail(visitor("viewer", HERE))).isEmpty();
+        advance(Duration.ofHours(1));
+
+        for (int i = 0; i < 5; i++) {
+            assertThat(fail(HERE)).isEmpty();
         }
-        assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofSeconds(1));
     }
 
     @Test
-    void publicFailuresNamingTheOwnerNeverSlowATrustedSignIn() {
-        for (int i = 0; i < 100; i++) {
-            advance(Duration.ofSeconds(61));
-            fail(owner(false));
-        }
-        assertThat(fail(owner(false))).isPresent();
+    void oneSourcesFailuresDelayNoOtherSourceAndPublicOnesDelayNoTrustedTry() {
+        failPatiently(HERE, 12);
 
-        for (int i = 0; i < 5; i++) {
-            assertThat(fail(owner(true))).isEmpty();
-        }
-        assertThat(fail(owner(true))).contains(Duration.ofSeconds(1));
+        assertThat(fail(HERE)).isPresent();
+        assertThat(fail(THERE)).isEmpty();
+        assertThat(fail(HERE, true)).isEmpty();
+        assertThat(fail(THERE, true)).isEmpty();
     }
 
-    @Test
-    void trustedFailuresAreCountedForTheNameWhateverTheAddressAndApartFromPublicOnes() {
+    @ParameterizedTest
+    @CsvSource({
+        // The same source: a public /64, and an IPv4-mapped address as its IPv4 one.
+        "2001:db8:1:2::1, 2001:db8:1:2:ffff:ffff:ffff:fffe, false, true",
+        "::ffff:203.0.113.9, 203.0.113.9, false, true",
+        // Anything that is not an address is one source.
+        "unknown, host.example.com, false, true",
+        // A different source.
+        "2001:db8:1:2::1, 2001:db8:1:3::1, false, false",
+        "203.0.113.9, 203.0.113.8, false, false",
+        "unknown, 203.0.113.9, false, false",
+        // The owner's devices count one by one, though tailnet addresses share a /64.
+        "fd7a:115c:a1e0::1, fd7a:115c:a1e0::2, true, false",
+        "fd7a:115c:a1e0::1, FD7A:115C:A1E0:0:0:0:0:1, true, true"})
+    void addressesAreGroupedBySource(String first, String second, boolean trusted, boolean same) {
         for (int i = 0; i < 5; i++) {
-            fail(new LoginThrottle.Attempt("viewer", "100.64.0." + i, true, true));
+            fail(first, trusted);
         }
 
-        assertThat(fail(new LoginThrottle.Attempt("viewer", THERE, true, true))).isPresent();
-        assertThat(fail(visitor("viewer", THERE))).isEmpty();
+        assertThat(fail(second, trusted).isPresent()).isEqualTo(same);
     }
 
-    /** Fails {@code times} times for each of {@code names} names from one address: two counts a name. */
-    private void flood(String prefix, int names, int times) {
-        for (int i = 0; i < names; i++) {
-            failPatiently(visitor(prefix + i, THERE), times);
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"fe80::1%no-such-interface", "[", "1.2.3.4.5"})
+    void anOddAddressIsCountedWithTheOtherUnreadableOnes(String address) {
+        failPatiently("unknown", 5);
+
+        assertThat(fail(address)).contains(seconds(1));
+    }
+
+    /** {@code times} failures from each of {@code sources} addresses. */
+    private void flood(String prefix, int sources, int times) {
+        for (int i = 0; i < sources; i++) {
+            failPatiently(prefix + i / 250 + "." + i % 250, times);
             assertThat(throttle.counted()).isLessThanOrEqualTo(1000);
         }
     }
 
     @Test
-    void aFloodOfNamesWithFewerFailuresPushesOutNeitherTheViewersCountNorTheMapPastTheLimit() {
-        failPatiently(visitor("viewer", HERE), 8);
-
-        flood("made-up-", 20_000, 1);
-
-        assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofSeconds(8));
+    void theMapHoldsAThousandSourcesAndDropsTheFewestFailuresOldestFirst() {
+        failPatiently(HERE, 5);
+        failPatiently(THERE, 2);
+        advance(Duration.ofMillis(1));
+        flood("10.0.", 998, 2);
         assertThat(throttle.counted()).isEqualTo(1000);
-    }
 
-    @ParameterizedTest
-    @CsvSource({"499,true", "500,false"})
-    void aCountOfFiveIsPushedOutOnlyOnceTheMapIsFullOfCountsAsHigh(int names, boolean kept) {
-        failPatiently(visitor("viewer", HERE), 5);
+        // One more: of the counts of two, the one that failed longest ago goes, and the five stays.
+        fail("10.9.9.9");
 
-        flood("junk-", names, 5);
-
-        assertThat(fail(visitor("viewer", HERE)).isPresent()).isEqualTo(kept);
-    }
-
-    @Test
-    void ofEqualCountsTheOneThatFailedLongestAgoGoesFirst() {
-        failPatiently(visitor("older", HERE), 5);
-        advance(Duration.ofMillis(1));
-        failPatiently(visitor("newer", HERE), 5);
-        advance(Duration.ofMillis(1));
-        flood("junk-", 498, 5);
-
-        // One name more than fits: its two counts take the older name's two places.
-        fail(visitor("last", THERE));
-
-        assertThat(fail(visitor("newer", HERE))).isPresent();
-        assertThat(fail(visitor("older", HERE))).isEmpty();
+        assertThat(throttle.counted()).isEqualTo(1000);
+        assertThat(fail(HERE)).isPresent();
+        for (int i = 0; i < 5; i++) {
+            assertThat(fail(THERE)).isEmpty();
+        }
     }
 
     @Test
-    void theCountsATryHasJustWrittenAreNeverTheOnesPushedOut() {
-        flood("junk-", 500, 6);
+    void theSourceJustWrittenIsNeverTheOneDroppedSoItsCountStillBuilds() {
+        flood("10.0.", 1000, 2);
 
         for (int i = 0; i < 5; i++) {
-            assertThat(fail(visitor("viewer", HERE))).isEmpty();
-            // Its counts are the smallest in the map, and each try leaves them one higher.
-            assertThat(throttle.counted()).isEqualTo(1000);
+            assertThat(fail(HERE)).isEmpty();
         }
 
-        assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofSeconds(1));
+        assertThat(fail(HERE)).contains(seconds(1));
     }
 
     @Test
-    void expiredCountsGoBeforeAnyLiveOneHoweverHighTheyWere() {
-        // Six failures a name costs one second of waiting each, so these are all made in the first nine minutes.
-        flood("old-", 499, 6);
-        advance(Duration.ofMinutes(50));
-        fail(visitor("viewer", HERE));
-        advance(Duration.ofMinutes(10));
+    void expiredSourcesGoBeforeAnyLiveOne() {
+        flood("10.0.", 999, 5);
+        advance(Duration.ofMinutes(59));
+        fail(HERE);
+        advance(Duration.ofMinutes(1));
 
-        for (int i = 0; i < 499; i++) {
-            fail(visitor("fresh-" + i, THERE));
-        }
-        // Exactly the room the 499 expired names held: one more would push out the viewer, the oldest of equals.
-        for (int i = 0; i < 4; i++) {
-            assertThat(fail(visitor("viewer", HERE))).isEmpty();
-        }
+        fail(THERE);
 
-        // The viewer's one failure outlived 499 names' expired counts of 6, so this is the sixth try.
-        assertThat(fail(visitor("viewer", HERE))).isPresent();
-    }
-
-    @ParameterizedTest
-    @CsvSource(value = {"64,true", "63,false"})
-    void onlyTheStartOfAnOverLongAddressIsKept(int shared, boolean sameCount) {
-        String start = "a".repeat(shared);
-        for (int i = 0; i < 5; i++) {
-            fail(visitor("viewer", start + "x".repeat(200)));
-        }
-
-        assertThat(fail(visitor("viewer", start + "y")).isPresent()).isEqualTo(sameCount);
+        assertThat(throttle.counted()).isEqualTo(2);
     }
 
     @Test
-    void aMissingAddressIsCountedToo() {
-        for (int i = 0; i < 5; i++) {
-            fail(visitor("viewer", null));
-        }
+    void aClockSetBackNeverMakesAWaitLongerThanItWas() {
+        failPatiently(HERE, 5);
 
-        assertThat(fail(visitor("viewer", null))).isPresent();
+        advance(Duration.ofDays(-2));
+
+        assertThat(fail(HERE)).contains(seconds(1));
+        advance(seconds(1));
+        assertThat(fail(HERE)).isEmpty();
     }
 
     @Test
-    void onlyFourHashChecksRunAtOnceAndATryTurnedAwayIsNotCounted() {
-        List<LoginThrottle.Turn> held = new ArrayList<>();
-        for (int i = 0; i < 4; i++) {
-            held.add(throttle.admit(visitor("viewer-" + i, HERE)));
-        }
+    void aClockSetForwardOnlyShortensTheWait() {
+        failPatiently(HERE, 11);
 
+        advance(Duration.ofMinutes(5));
+
+        assertThat(fail(HERE)).isEmpty();
+    }
+
+    @Test
+    void onePublicSourceHasOneHashCheckRunningAndTheBusyTryIsNotCounted() {
+        LoginThrottle.Turn running = throttle.admit(HERE, false, true);
         for (int i = 0; i < 10; i++) {
-            assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofSeconds(1));
+            assertThat(throttle.admit(HERE, false, true).retryAfter()).contains(seconds(1));
         }
-        // The owner's password through the proxy costs no hash, so it is never turned away.
-        assertThat(fail(owner(true))).isEmpty();
-        held.get(0).release();
-        held.get(0).release();
-        assertThat(throttle.admit(visitor("viewer", HERE)).retryAfter()).isEmpty();
-        assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofSeconds(1));
+
+        running.release();
+
         for (int i = 0; i < 4; i++) {
-            held.get(1).release();
+            assertThat(fail(HERE)).isEmpty();
         }
-        assertThat(fail(visitor("viewer", HERE))).isEmpty();
+        assertThat(fail(HERE)).contains(seconds(1));
     }
 
     @Test
-    void triesSentAtOnceCannotAllPassBeforeOneIsCounted() throws Exception {
-        failPatiently(visitor("viewer", HERE), 5);
-        advance(Duration.ofSeconds(1));
-        CountDownLatch together = new CountDownLatch(1);
-        try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
-            List<Future<Boolean>> tries = new ArrayList<>();
-            for (int i = 0; i < 4; i++) {
-                tries.add(pool.submit(() -> {
-                    together.await();
-                    return fail(visitor("viewer", HERE)).isEmpty();
-                }));
-            }
-            together.countDown();
-
-            int checked = 0;
-            for (Future<Boolean> attempt : tries) {
-                checked += attempt.get(10, TimeUnit.SECONDS) ? 1 : 0;
-            }
-            assertThat(checked).isEqualTo(1);
+    void publicTriesHoldThreeHashChecksAtMostAndLeaveTheFourthToATrustedOne() {
+        List<LoginThrottle.Turn> running = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            running.add(throttle.admit("192.0.2." + i, false, true));
         }
+        assertThat(running).allSatisfy(turn -> assertThat(turn.retryAfter()).isEmpty());
+        assertThat(throttle.admit(HERE, false, true).retryAfter()).contains(seconds(1));
+
+        LoginThrottle.Turn trusted = throttle.admit(HERE, true, true);
+        assertThat(trusted.retryAfter()).isEmpty();
+        assertThat(throttle.admit(THERE, true, true).retryAfter()).contains(seconds(1));
+        // A check that costs no hash needs no permit.
+        assertThat(throttle.admit(THERE, true, false).retryAfter()).isEmpty();
+
+        trusted.release();
+        assertThat(throttle.admit(HERE, false, true).retryAfter()).contains(seconds(1));
+        running.get(0).release();
+        running.get(0).release();
+        assertThat(throttle.admit(HERE, false, true).retryAfter()).isEmpty();
+        assertThat(throttle.admit(THERE, false, true).retryAfter()).contains(seconds(1));
     }
 
     @Test
-    void aRefusedTryCannotBeMarkedAsSucceeded() {
-        failPatiently(visitor("viewer", HERE), 5);
+    void trustedTriesMayHoldAllFourFromOneSource() {
+        for (int i = 0; i < 4; i++) {
+            assertThat(throttle.admit(HERE, true, true).retryAfter()).isEmpty();
+        }
 
-        LoginThrottle.Turn refused = throttle.admit(visitor("viewer", HERE));
+        assertThat(throttle.admit(HERE, true, true).retryAfter()).contains(seconds(1));
+    }
+
+    @Test
+    void aRefusedTryCannotSucceed() {
+        failPatiently(HERE, 5);
+        LoginThrottle.Turn refused = throttle.admit(HERE, false, true);
+        refused.release();
 
         assertThatThrownBy(refused::succeeded).isInstanceOf(IllegalStateException.class);
     }

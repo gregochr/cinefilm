@@ -122,7 +122,8 @@ class AccountsApiTest extends ApiTestBase {
             signIn(new MockHttpSession(), "Viewer", PASSWORD),
             signIn(new MockHttpSession(), "Other", "not the password"),
             signIn(new MockHttpSession(), "Nobody", PASSWORD))) {
-            mvc.perform(refused)
+            // Failures count by address, and the context is shared, so these come from one of their own.
+            mvc.perform(refused.remoteAddress("192.0.2.31"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().json("{\"authenticated\":false}", JsonCompareMode.STRICT));
         }

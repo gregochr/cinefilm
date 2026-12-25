@@ -1,59 +1,46 @@
 package gregochr.cinefilm.auth;
 
+import java.net.InetAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Deque;
-import java.util.LinkedHashMap;
-import java.util.List;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.Semaphore;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /**
- * Slows down password guessing, in memory (a restart clears it). Each admitted try is counted as a failure when it is
- * admitted and struck off again if it succeeds, so tries sent together cannot all pass before one of them is counted.
+ * Slows one source's password guessing, in memory (a restart clears it). A source is a client address and whether the
+ * try came through the owner's proxy. Names are never counted, so nothing a stranger sends can hold up a name: it is
+ * the generated password that defeats guessing from many addresses.
  *
- * <p>A public try is counted twice: for its name and address, which waits after 5 failures, and for its name whatever
- * the address, which waits after 20. A trusted try is counted for its name alone (after 5), apart from the public
- * ones, so nothing sent from outside slows the owner. The throttle is never told whether a name has an account, so
- * one that has and one that has not are treated alike. At most {@value #HASH_PERMITS} hash checks run at once.
- * Failures are forgotten after an hour.
+ * <p>Each admitted try is counted as a failure when it is admitted and the count is dropped if it succeeds. After
+ * {@value #FREE_FAILURES} failures a source waits 1 s, 2 s, 4 s … up to a minute after its latest one, and its count
+ * is forgotten an hour after that one. At most {@value #HASH_PERMITS} hash checks run at once, of which public tries
+ * may hold {@value #PUBLIC_HASH_PERMITS} and one public source one.
  *
- * <p>At most {@value #MAX_ENTRIES} counts are kept. When another is needed, the one with the fewest failures goes
- * (expired ones have none; of equals, the one whose latest failure is oldest), never one the current try has just
- * written. So pushing out a count of N takes filling the map with counts of N or more.
+ * <p>At most {@value #MAX_SOURCES} sources are counted. When another is needed, the one with the fewest failures goes
+ * (of equals, the one whose latest failure is oldest), never the one just written.
  */
 @Component
 public class LoginThrottle {
 
-    static final int MAX_ENTRIES = 1000;
-    static final int ADDRESS_FREE_FAILURES = 5;
-    static final int NAME_FREE_FAILURES = 20;
+    static final int MAX_SOURCES = 1000;
+    static final int FREE_FAILURES = 5;
     static final int HASH_PERMITS = 4;
-    static final int MAX_ADDRESS_LENGTH = 64;
+    static final int PUBLIC_HASH_PERMITS = 3;
     static final Duration WINDOW = Duration.ofHours(1);
     static final Duration MAX_WAIT = Duration.ofMinutes(1);
-    /** What a try is told when every hash check is busy. */
+    /** What a try is told when no hash check is free for it. */
     static final Duration BUSY_WAIT = Duration.ofSeconds(1);
 
-    // After this many failures past the free ones the wait has reached MAX_WAIT (64 s), so no more need keeping.
+    // Past this many doublings the wait is the longest one anyway.
     private static final int DOUBLINGS = 6;
-
-    /**
-     * One try at signing in.
-     *
-     * @param name    the name's key
-     * @param address the client's address, counted on a public try only
-     * @param trusted whether the try came through the owner's proxy
-     * @param hashes  whether checking it costs a password hash
-     */
-    record Attempt(String name, String address, boolean trusted, boolean hashes) {
-    }
+    private static final int IPV6_NETWORK_BYTES = 8;
 
     /** What the throttle answers a try; release it when the password has been checked. */
     interface Turn {
@@ -61,120 +48,106 @@ public class LoginThrottle {
         /** How long to wait, when the try is refused; empty when it may go ahead. */
         Optional<Duration> retryAfter();
 
-        /** The password was right: forget the failures behind this try, itself included. */
+        /** The password was right: forget this source's failures. */
         void succeeded();
 
         /** Gives back what the try held. */
         void release();
     }
 
-    private record Key(boolean trusted, String name, String address) {
+    private record Source(boolean trusted, String address) {
     }
 
-    private record Count(Key key, int freeFailures) {
+    private record Count(int failures, Instant latest) {
     }
 
-    // The first to go when the map is full: fewest failures, then the oldest latest failure.
-    private static final Comparator<Map.Entry<Key, Deque<Instant>>> WEAKEST =
-        Comparator.<Map.Entry<Key, Deque<Instant>>>comparingInt(entry -> entry.getValue().size())
-            .thenComparing(entry -> entry.getValue().peekLast(), Comparator.nullsFirst(Comparator.naturalOrder()));
+    // The first to go when the map is full.
+    private static final Comparator<Map.Entry<Source, Count>> WEAKEST =
+        Comparator.<Map.Entry<Source, Count>>comparingInt(entry -> entry.getValue().failures())
+            .thenComparing(entry -> entry.getValue().latest());
 
     private final Clock clock;
-    private final Semaphore hashing = new Semaphore(HASH_PERMITS);
-    private final Map<Key, Deque<Instant>> failures = new LinkedHashMap<>();
+    private final Map<Source, Count> counts = new HashMap<>();
+    /** The public sources with a hash check running. */
+    private final Set<Source> inFlight = new HashSet<>();
+    private int hashing;
 
     /** Creates an empty throttle. */
     public LoginThrottle(Clock clock) {
         this.clock = clock;
     }
 
-    /** Refuses the try, or counts it and lets it go ahead. A refused try is not counted. */
-    synchronized Turn admit(Attempt attempt) {
+    /**
+     * Refuses the try, or counts it and lets it go ahead. A refused try is not counted.
+     *
+     * @param address the client's address
+     * @param trusted whether the try came through the owner's proxy
+     * @param hashes  whether checking it costs a password hash
+     */
+    synchronized Turn admit(String address, boolean trusted, boolean hashes) {
         Instant now = clock.instant();
-        List<Count> counts = countsFor(attempt);
-        Duration wait = Duration.ZERO;
-        for (Count count : counts) {
-            wait = longer(wait, waitFor(count, now));
-        }
-        if (!wait.isZero()) {
+        // A clock set back must not leave a source waiting until it catches up.
+        counts.replaceAll((source, count) ->
+            count.latest().isAfter(now) ? new Count(count.failures(), now) : count);
+        counts.values().removeIf(count -> !count.latest().isAfter(now.minus(WINDOW)));
+        Source source = new Source(trusted, sourceOf(address, trusted));
+        Duration wait = waitFor(counts.get(source), now);
+        if (wait.isPositive()) {
             return refused(wait);
         }
-        if (attempt.hashes() && !hashing.tryAcquire()) {
-            return refused(BUSY_WAIT);
-        }
-        for (Count count : counts) {
-            Deque<Instant> times = failures.computeIfAbsent(count.key(), key -> new ArrayDeque<>());
-            times.addLast(now);
-            if (times.size() > count.freeFailures() + DOUBLINGS) {
-                times.removeFirst();
+        if (hashes) {
+            if (hashing == HASH_PERMITS
+                || !trusted && (inFlight.size() == PUBLIC_HASH_PERMITS || inFlight.contains(source))) {
+                return refused(BUSY_WAIT);
+            }
+            hashing++;
+            if (!trusted) {
+                inFlight.add(source);
             }
         }
-        makeRoom(counts, now);
-        return admitted(counts, attempt.hashes());
-    }
-
-    /** How many names and addresses are being counted. */
-    synchronized int counted() {
-        return failures.size();
-    }
-
-    // One pass over at most MAX_ENTRIES + 2 counts for each new one over the limit (at most two a try): a few thousand
-    // cheap steps, far less than the hash check that follows.
-    private void makeRoom(List<Count> written, Instant now) {
-        List<Key> keep = written.stream().map(Count::key).toList();
-        while (failures.size() > MAX_ENTRIES) {
-            failures.values().forEach(times -> expire(times, now));
-            failures.remove(failures.entrySet().stream()
-                .filter(entry -> !keep.contains(entry.getKey()))
+        counts.merge(source, new Count(1, now),
+            (old, first) -> new Count(Math.min(old.failures() + 1, FREE_FAILURES + DOUBLINGS), now));
+        if (counts.size() > MAX_SOURCES) {
+            counts.entrySet().stream()
+                .filter(entry -> !entry.getKey().equals(source))
                 .min(WEAKEST)
-                .orElseThrow()
-                .getKey());
+                .ifPresent(entry -> counts.remove(entry.getKey()));
+        }
+        return admitted(source, hashes);
+    }
+
+    /** How many sources are being counted. */
+    synchronized int counted() {
+        return counts.size();
+    }
+
+    private synchronized void forget(Source source) {
+        counts.remove(source);
+    }
+
+    private synchronized void free(Source source) {
+        hashing--;
+        inFlight.remove(source);
+    }
+
+    // A literal only, never a name to look up. A public IPv6 client counts by its /64, which is the least one is given;
+    // the owner's devices count one by one, as tailnet addresses share a /64. An IPv4-mapped address is read as IPv4.
+    private static String sourceOf(String address, boolean trusted) {
+        try {
+            byte[] bytes = InetAddress.ofLiteral(String.valueOf(address)).getAddress();
+            return HexFormat.of().formatHex(bytes, 0, trusted ? bytes.length : Math.min(bytes.length,
+                IPV6_NETWORK_BYTES));
+        } catch (IllegalArgumentException notAnAddress) {
+            return "";
         }
     }
 
-    private synchronized void forget(List<Count> counts) {
-        counts.forEach(count -> failures.remove(count.key()));
-    }
-
-    private static List<Count> countsFor(Attempt attempt) {
-        List<Count> counts = new ArrayList<>();
-        if (attempt.trusted()) {
-            counts.add(new Count(new Key(true, attempt.name(), null), ADDRESS_FREE_FAILURES));
-        } else {
-            // Forwarding headers can put anything in the address, so what is kept of it is bounded.
-            String address = String.valueOf(attempt.address());
-            String kept = address.substring(0, Math.min(address.length(), MAX_ADDRESS_LENGTH));
-            counts.add(new Count(new Key(false, attempt.name(), kept), ADDRESS_FREE_FAILURES));
-            counts.add(new Count(new Key(false, attempt.name(), null), NAME_FREE_FAILURES));
-        }
-        return counts;
-    }
-
-    // 1 s after the last free failure, doubling with each one after it, up to a minute.
-    private Duration waitFor(Count count, Instant now) {
-        Deque<Instant> times = failures.get(count.key());
-        if (times == null) {
+    private static Duration waitFor(Count count, Instant now) {
+        if (count == null || count.failures() < FREE_FAILURES) {
             return Duration.ZERO;
         }
-        expire(times, now);
-        int past = times.size() - count.freeFailures();
-        if (past < 0) {
-            return Duration.ZERO;
-        }
-        Duration wait = Duration.ofSeconds(1L << past);
-        Instant open = times.getLast().plus(wait.compareTo(MAX_WAIT) > 0 ? MAX_WAIT : wait);
-        return now.isBefore(open) ? Duration.between(now, open) : Duration.ZERO;
-    }
-
-    private static void expire(Deque<Instant> times, Instant now) {
-        Instant oldest = now.minus(WINDOW);
-        while (!times.isEmpty() && !times.getFirst().isAfter(oldest)) {
-            times.removeFirst();
-        }
-    }
-
-    private static Duration longer(Duration one, Duration other) {
-        return one.compareTo(other) >= 0 ? one : other;
+        Duration wait = Duration.ofSeconds(1L << count.failures() - FREE_FAILURES);
+        return Duration.between(now, count.latest().plus(wait.compareTo(MAX_WAIT) > 0 ? MAX_WAIT : wait));
     }
 
     private static Turn refused(Duration wait) {
@@ -196,7 +169,7 @@ public class LoginThrottle {
         };
     }
 
-    private Turn admitted(List<Count> counts, boolean holdsPermit) {
+    private Turn admitted(Source source, boolean holdsPermit) {
         return new Turn() {
             private boolean held = holdsPermit;
 
@@ -207,14 +180,14 @@ public class LoginThrottle {
 
             @Override
             public void succeeded() {
-                forget(counts);
+                forget(source);
             }
 
             @Override
             public void release() {
                 if (held) {
                     held = false;
-                    hashing.release();
+                    free(source);
                 }
             }
         };

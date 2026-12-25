@@ -190,28 +190,17 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   destruction (an `HttpSessionIdListener` and `HttpSessionListener`). A viewer's new sign-in invalidates their older
   session. Sessions stay in memory, as today. MockMvc's sessions fire no listeners, so the registry is proved in a
   `RANDOM_PORT` test like `SessionCookieTest`.
-- **Wrong passwords.** In memory, in a bounded map (at most 1,000 counts; which one goes is below; failures expire
-  after an hour). Per name: after 5 failures each further try waits twice as long (1 s, 2 s, 4 s …, capped at 1
-  minute) and is refused with 429 before any hashing while it waits; a correct password after the wait clears the
-  count. Globally: at most 4 bcrypt checks run at once (the rest get 429). Unknown names get the same answer, at the
-  same counts, and the same timing. A restart clears the counts. **Accepted risk:** someone who knows the
-  friend's name can hold it at the one-minute wait by trying once a minute, so the friend may wait up to a minute.
-  Step 0.2 showed a client address that cannot be forged, so on public requests the backoff above is counted per
-  name and address (`request.getRemoteAddr()` as Tomcat's remote-IP handling resolves it behind the public site, never
-  a hand-parsed `X-Forwarded-For`). Because addresses are cheap to rotate, a second count per name across all
-  addresses stays: after 20 failures in an hour on one name, every try on that name waits as above whatever its
-  address. That ceiling is the only way the one-minute hold comes back, so the accepted risk above narrows to someone
-  willing to spend 20 failures an hour; it is not removed (a shared mobile address can also put a stranger on the
-  friend's own address). Both counts live in the same bounded map; the 4-at-once bcrypt limit is unchanged.
-  **A full map** (U1b): the count with the fewest failures goes, expired ones first, then the one whose latest failure
-  is oldest, never one the current try has just written. It takes the place of a cap on failures for unknown names,
-  which was planned and dropped: once such a cap was spent, a made-up name answered 429 and a real one 401, so it told
-  which names exist. **Limit:** pushing out a count of N takes about 500 × N tries (a public try counts twice), and
-  someone who keeps the map full of counts that high can stop a name's count from building; the generated password
-  (about 60 bits) and the 4-at-once limit are what make the guesses worthless.
-  **Settled in U1b:** a failure counts for an hour, and the wait runs from the latest one. An admitted try is counted
-  before its password is checked and struck off if right, so tries sent together cannot slip past. A try refused on
-  its input alone (blank, over-long) tests no password and is not counted.
+- **Wrong passwords.** Names are never counted: a generated password defeats distributed guessing, and the throttle
+  only has to slow one source and must never let a stranger lock a viewer out. In memory (a restart clears it), one
+  count per source: trusted or public, and the client address (`request.getRemoteAddr()` behind Tomcat's remote-IP
+  handling; a public IPv6 address by its /64, an IPv4-mapped one as IPv4, anything unreadable as one source). After 5
+  failures each further try waits twice as long (1 s, 2 s, 4 s …, capped at 1 minute), refused with 429 before any
+  look-up or hashing; a success clears the source's count, and a count goes an hour after its latest failure. At most
+  1,000 sources: the fewest failures goes first, oldest on ties. At most 4 hashes run at once, public tries 3 of them
+  and one public source 1; a try refused for that is 429, `Retry-After: 1`, and not counted. Every name, the owner's on
+  a public request included, gets the same answers. **Limits:** many addresses can guess in parallel, bounded by three
+  hashes at once, and can keep those three busy, so such a flood can stop a viewer signing in (not the owner, and not a
+  viewer already signed in). People behind one shared address share its count.
 - **What a viewer may call (deny by default).** An allowlist in `SecurityConfig`, built into the existing
   `RouteSecurityDriftTest` so every mapped endpoint must be owner-only or on it. It includes `GET` on the catalogue
   (films, people, collections, search, `search-index`, home, artwork, stills, subtitle files), `GET
@@ -318,11 +307,14 @@ and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --http
 - **U4 the card and the viewer's app (frontend).** Built beside the U2s (different files).
 - **U5a People, backend (V47).** Create (password shown once), reset, sign out and disable, delete, access until,
   `sign_in_event` and its list, the to-do. A password reset must also defeat a sign-in already in flight with the old
-  password (ending the user's sessions misses one that is registered just after).
+  password (ending the user's sessions misses one that is registered just after). The generated password has at least
+  80 bits of randomness and a viewer's password cannot be chosen by hand: the throttle relies on that.
 - **U5b People, frontend.** The People page in Admin.
 - **U6 the way in (deploy + docs).** The public site, rule 6, `operations.md` (the Funnel command, how to turn it off,
   how to add the friend). After the release the owner runs the Funnel command; the planner checks from outside: the
-  card shows, the owner's sign-in is refused there, an owner cookie gets 401, `/api/admin/summary` and
+  card shows, Funnel's client address reaches the app and a forged `X-Forwarded-For` does not (Caddy replaces the
+  header from a proxy it is not told to trust, which would make every public client one source to the throttle), the
+  owner's sign-in is refused there, an owner cookie gets 401, `/api/admin/summary` and
   `/actuator/info` are closed, a deep link loads, a viewer can play a film.
 - **U7 contract (backend).** Drop `playback_state` and `film_preference`'s per-user columns, once no running image
   reads them: built after U6, and released at least one release after the one that carried U2a-2.
