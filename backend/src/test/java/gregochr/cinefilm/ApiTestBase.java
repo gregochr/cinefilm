@@ -9,9 +9,12 @@ import gregochr.cinefilm.film.CreditRepository;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.person.PersonRepository;
 import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -57,6 +60,9 @@ public abstract class ApiTestBase {
     @Autowired
     protected FilmPreferenceRepository preferences;
 
+    @Autowired
+    protected UserFilmChoiceRepository choices;
+
     protected static MockHttpServletRequestBuilder authed(MockHttpServletRequestBuilder builder) {
         return builder.with(SignedIn.owner()).header("X-CineFilm", "1");
     }
@@ -79,6 +85,16 @@ public abstract class ApiTestBase {
 
     protected PlaybackState saveState(PlaybackState state) {
         return states.save(state);
+    }
+
+    /** A new, unsaved row of the owner's choices for a film. */
+    protected static UserFilmChoice ownerChoice(Long filmId) {
+        return new UserFilmChoice(AppUser.OWNER_ID, filmId);
+    }
+
+    /** The owner's stored choices for a film. */
+    protected Optional<UserFilmChoice> findOwnerChoice(Long filmId) {
+        return choices.findById(new UserFilmChoice.Key(AppUser.OWNER_ID, filmId));
     }
 
     /** A second viewer's id (a new row of {@code app_user}). */

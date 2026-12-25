@@ -11,11 +11,15 @@ import static org.mockito.Mockito.when;
 import gregochr.cinefilm.collection.FilmCollectionRepository;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.Film;
+import gregochr.cinefilm.film.FilmPreference;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
 import gregochr.cinefilm.film.MatchStatus;
+import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
 import gregochr.cinefilm.film.Playability;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.library.LibraryScanner.FoundFile;
 import gregochr.cinefilm.person.PersonRepository;
 import gregochr.cinefilm.tmdb.MatchOutcome;
@@ -26,6 +30,7 @@ import gregochr.cinefilm.tmdb.TmdbModels.MovieDetails;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -56,6 +61,9 @@ class LibraryIngestUnitTest {
     private FilmPreferenceRepository preferences;
 
     @Mock
+    private UserFilmChoiceRepository choices;
+
+    @Mock
     private FilmCollectionRepository collections;
 
     @Mock
@@ -68,7 +76,7 @@ class LibraryIngestUnitTest {
 
     @BeforeEach
     void setUp() {
-        ingest = new LibraryIngest(films, editions, files, people, preferences, collections, runs, tmdb,
+        ingest = new LibraryIngest(films, editions, files, people, preferences, choices, collections, runs, tmdb,
             Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -132,5 +140,72 @@ class LibraryIngestUnitTest {
         assertThat(stored.getMatchStatus()).isEqualTo(MatchStatus.MATCHED);
         assertThat(stored.getTmdbId()).isEqualTo(949L);
         assertThat(stored.getMatchCandidates()).isNull();
+    }
+
+    private Film mergedFilm(long id) {
+        Film film = film(id, "Heat", 1995, NOW);
+        when(films.findById(id)).thenReturn(Optional.of(film));
+        return film;
+    }
+
+    private static UserFilmChoice choice(long userId, String quality) {
+        UserFilmChoice choice = new UserFilmChoice(userId, 1L);
+        choice.setQuality(quality);
+        return choice;
+    }
+
+    @Test
+    void aMergeMovesEachUsersChoicesUnlessTheyHaveTheirOwnThereAndTheSharedDefaultLikewise() {
+        mergedFilm(1L);
+        mergedFilm(2L);
+        FilmPreference shared = new FilmPreference(1L);
+        shared.setDefaultEditionId(10L);
+        when(preferences.findById(1L)).thenReturn(Optional.of(shared));
+        UserFilmChoice owner = choice(1L, "720p");
+        UserFilmChoice viewer = choice(2L, "480p");
+        when(choices.findByFilmId(1L)).thenReturn(List.of(owner, viewer));
+        when(choices.existsById(new UserFilmChoice.Key(1L, 2L))).thenReturn(true);
+        when(choices.existsById(new UserFilmChoice.Key(2L, 2L))).thenReturn(false);
+
+        ingest.merge(1L, 2L);
+
+        ArgumentCaptor<UserFilmChoice> moved = ArgumentCaptor.forClass(UserFilmChoice.class);
+        verify(choices).save(moved.capture());
+        assertThat(moved.getValue().getUserId()).isEqualTo(2L);
+        assertThat(moved.getValue().getFilmId()).isEqualTo(2L);
+        assertThat(moved.getValue().getQuality()).isEqualTo("480p");
+        verify(choices).delete(owner);
+        verify(choices).delete(viewer);
+        ArgumentCaptor<FilmPreference> movedDefault = ArgumentCaptor.forClass(FilmPreference.class);
+        verify(preferences).save(movedDefault.capture());
+        assertThat(movedDefault.getValue().getFilmId()).isEqualTo(2L);
+        assertThat(movedDefault.getValue().getDefaultEditionId()).isEqualTo(10L);
+        verify(preferences).delete(shared);
+    }
+
+    @Test
+    void aRefreshThatLosesAStreamClearsEveryUsersChoiceOfItAndKeepsTheRest() {
+        Film film = film(1L, "Heat", 1995, NOW);
+        MediaFile heatFile = file(edition(film, 10L, "Original", 100 * 60_000L, null), "Heat.m4v");
+        heatFile.getAudioStreams().get(0).setId(100L);
+        heatFile.getSubtitleStreams().get(0).setId(300L);
+        when(files.findById(5L)).thenReturn(Optional.of(heatFile));
+        UserFilmChoice owner = choice(1L, "720p");
+        owner.setAudioStreamId(100L);
+        owner.setSubtitle("300");
+        UserFilmChoice viewer = choice(2L, "480p");
+        viewer.setAudioStreamId(999L);
+        viewer.setSubtitle("off");
+        when(choices.findByFilmId(1L)).thenReturn(List.of(owner, viewer));
+
+        ingest.refresh(5L, new FoundFile("Heat.m4v", 11, NOW, NOW, false), Playability.PLAYABLE,
+            new ProbeResult(100 * 60_000L, "mp4", "H.264", 1920, 800, 9_000_000L, List.of(), List.of(),
+                new ProbeResult.Tags(null, null, null, null, null), false, "yuv420p"));
+
+        assertThat(owner.getAudioStreamId()).isNull();
+        assertThat(owner.getSubtitle()).isNull();
+        assertThat(owner.getQuality()).isEqualTo("720p");
+        assertThat(viewer.getAudioStreamId()).isEqualTo(999L);
+        assertThat(viewer.getSubtitle()).isEqualTo("off");
     }
 }

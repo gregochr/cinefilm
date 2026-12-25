@@ -28,6 +28,7 @@ import gregochr.cinefilm.film.GroupingSource;
 import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
+import gregochr.cinefilm.film.UserFilmChoice;
 import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.tmdb.MatchOutcome;
 import gregochr.cinefilm.tmdb.MatchOutcome.Status;
@@ -400,15 +401,15 @@ class LibraryGroupingTest extends ApiTestBase {
         Film pt1 = film("Towers", MatchStatus.MATCHED, 121L, "Original", 90, "Towers - pt1.m4v");
         Film pt2 = film("Towers 2", MatchStatus.PENDING, null, "Original", 110, "Towers - pt2.m4v");
         Long absorbed = pt2.getEditions().get(0).getId();
-        FilmPreference preference = new FilmPreference(pt1.getId());
+        UserFilmChoice preference = ownerChoice(pt1.getId());
         preference.setLastEditionId(absorbed);
-        preferences.save(preference);
+        choices.save(preference);
         reset();
 
         grouping.group();
         reset();
 
-        assertThat(preferences.findById(pt1.getId()).orElseThrow().getLastEditionId())
+        assertThat(findOwnerChoice(pt1.getId()).orElseThrow().getLastEditionId())
             .isEqualTo(pt1.getEditions().get(0).getId());
         assertThat(editions.findById(absorbed)).isEmpty();
     }
@@ -487,10 +488,16 @@ class LibraryGroupingTest extends ApiTestBase {
         films.saveAndFlush(rocky);
         saveState(TestData.state(five, 30 * MIN, false, MONDAY, null));
         FilmPreference preference = new FilmPreference(rocky.getId());
-        preference.setLastEditionId(five.getId());
         preference.setDefaultEditionId(five.getId());
-        preference.setQuality("720p");
         preferences.save(preference);
+        UserFilmChoice own = ownerChoice(rocky.getId());
+        own.setLastEditionId(five.getId());
+        own.setQuality("720p");
+        choices.save(own);
+        Long viewer = createViewer();
+        UserFilmChoice theirs = new UserFilmChoice(viewer, rocky.getId());
+        theirs.setLastEditionId(five.getId());
+        choices.save(theirs);
         Long fiveId = five.getId();
         reset();
 
@@ -510,9 +517,11 @@ class LibraryGroupingTest extends ApiTestBase {
         assertThat(moved.getTmdbId()).isNull();
         assertThat(moved.getEditions()).extracting(Edition::getId).containsExactly(fiveId);
         assertThat(states.findById(key(fiveId)).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
-        FilmPreference after = preferences.findById(rocky.getId()).orElseThrow();
+        assertThat(preferences.findById(rocky.getId()).orElseThrow().getDefaultEditionId()).isNull();
+        assertThat(choices.findById(new UserFilmChoice.Key(viewer, rocky.getId())).orElseThrow().getLastEditionId())
+            .isNull();
+        UserFilmChoice after = findOwnerChoice(rocky.getId()).orElseThrow();
         assertThat(after.getLastEditionId()).isNull();
-        assertThat(after.getDefaultEditionId()).isNull();
         assertThat(after.getQuality()).isEqualTo("720p");
         assertThat(report(GroupingChange.SPLIT)).containsExactly(
             "Moved \"Rocky V\" out of \"Rocky IV\" into films of their own");
@@ -531,16 +540,16 @@ class LibraryGroupingTest extends ApiTestBase {
         Edition five = addEdition(rocky, "Original", 104, "Rocky V.m4v", 1);
         films.saveAndFlush(rocky);
         MediaFile movedFile = five.getMediaFiles().get(0);
-        FilmPreference preference = new FilmPreference(rocky.getId());
+        UserFilmChoice preference = ownerChoice(rocky.getId());
         preference.setAudioStreamId(movedFile.getAudioStreams().get(0).getId());
         preference.setSubtitle(String.valueOf(movedFile.getSubtitleStreams().get(0).getId()));
-        preferences.save(preference);
+        choices.save(preference);
         reset();
 
         grouping.repair(false);
         reset();
 
-        FilmPreference after = preferences.findById(rocky.getId()).orElseThrow();
+        UserFilmChoice after = findOwnerChoice(rocky.getId()).orElseThrow();
         assertThat(after.getAudioStreamId()).isNull();
         assertThat(after.getSubtitle()).isNull();
     }
@@ -551,18 +560,18 @@ class LibraryGroupingTest extends ApiTestBase {
         addEdition(rocky, "Original", 104, "Rocky V.m4v", 1);
         films.saveAndFlush(rocky);
         MediaFile stays = rocky.getEditions().get(0).getMediaFiles().get(0);
-        FilmPreference preference = new FilmPreference(rocky.getId());
+        UserFilmChoice preference = ownerChoice(rocky.getId());
         preference.setAudioStreamId(stays.getAudioStreams().get(1).getId());
         preference.setSubtitle("off");
         preference.setLastEditionId(rocky.getEditions().get(0).getId());
-        preferences.save(preference);
+        choices.save(preference);
         Long audio = preference.getAudioStreamId();
         reset();
 
         grouping.repair(false);
         reset();
 
-        FilmPreference after = preferences.findById(rocky.getId()).orElseThrow();
+        UserFilmChoice after = findOwnerChoice(rocky.getId()).orElseThrow();
         assertThat(after.getAudioStreamId()).isEqualTo(audio);
         assertThat(after.getSubtitle()).isEqualTo("off");
         assertThat(after.getLastEditionId()).isEqualTo(rocky.getEditions().get(0).getId());
@@ -804,7 +813,7 @@ class LibraryGroupingTest extends ApiTestBase {
         doThrow(new IllegalStateException("boom")).when(failing).merge(anyLong(), anyLong());
         EditionJoin failingJoin = mock(EditionJoin.class);
         doThrow(new IllegalArgumentException("boom")).when(failingJoin).join(anyList());
-        LibraryGrouping broken = new LibraryGrouping(films, editions, mediaFiles, preferences, changes,
+        LibraryGrouping broken = new LibraryGrouping(films, editions, mediaFiles, preferences, choices, changes,
             failingJoin, failing, tmdb, transactions, CLOCK);
 
         assertThat(broken.group()).isZero();
@@ -824,7 +833,7 @@ class LibraryGroupingTest extends ApiTestBase {
         reset();
         EditionJoin failingJoin = mock(EditionJoin.class);
         doThrow(new IllegalStateException("boom")).when(failingJoin).unfold(anyLong(), anyList());
-        LibraryGrouping broken = new LibraryGrouping(films, editions, mediaFiles, preferences, changes,
+        LibraryGrouping broken = new LibraryGrouping(films, editions, mediaFiles, preferences, choices, changes,
             failingJoin, ingest, tmdb, transactions, CLOCK);
 
         assertThat(broken.repair(false).done()).isZero();

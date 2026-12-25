@@ -12,11 +12,11 @@ import gregochr.cinefilm.collection.CollectionPart;
 import gregochr.cinefilm.collection.FilmCollection;
 import gregochr.cinefilm.film.AudioStream;
 import gregochr.cinefilm.film.Film;
-import gregochr.cinefilm.film.FilmPreference;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
 import gregochr.cinefilm.film.Playability;
 import gregochr.cinefilm.film.SubtitleStream;
+import gregochr.cinefilm.film.UserFilmChoice;
 import gregochr.cinefilm.library.LibraryScanner.FoundFile;
 import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.tmdb.MatchOutcome;
@@ -99,12 +99,12 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         Long copyFile = add("Heat - HD.m4v", standard());
         Film pending = mediaFiles.findById(copyFile).orElseThrow().getEdition().getFilm();
         Long copyEdition = mediaFiles.findById(copyFile).orElseThrow().getEdition().getId();
-        FilmPreference played = new FilmPreference(pending.getId());
+        UserFilmChoice played = ownerChoice(pending.getId());
         played.setLastEditionId(copyEdition);
         played.setQuality("original");
         played.setSubtitle("off");
         played.setAudioStreamId(7L);
-        preferences.save(played);
+        choices.save(played);
         PlaybackState state = newState(copyEdition);
         state.setPositionMs(99);
         states.save(state);
@@ -114,8 +114,8 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         em.clear();
 
         assertThat(films.findAll()).extracting(Film::getId).containsExactly(keeper);
-        assertThat(preferences.findById(pending.getId())).isEmpty();
-        FilmPreference moved = preferences.findById(keeper).orElseThrow();
+        assertThat(choices.findByFilmId(pending.getId())).isEmpty();
+        UserFilmChoice moved = findOwnerChoice(keeper).orElseThrow();
         assertThat(moved.getLastEditionId()).isEqualTo(copyEdition);
         assertThat(moved.getQuality()).isEqualTo("original");
         assertThat(moved.getSubtitle()).isEqualTo("off");
@@ -128,21 +128,21 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         ingest.addNew(found("Heat.m4v", 10), Playability.PLAYABLE, standard(), new TitleGuess("Heat", 1995),
             matched(heat(null)));
         Long keeper = films.findFirstByTmdbIdOrderByIdAsc(949L).orElseThrow().getId();
-        FilmPreference own = new FilmPreference(keeper);
+        UserFilmChoice own = ownerChoice(keeper);
         own.setQuality("720p");
-        preferences.save(own);
+        choices.save(own);
         Long copyFile = add("Heat - HD.m4v", standard());
         Long pendingId = mediaFiles.findById(copyFile).orElseThrow().getEdition().getFilm().getId();
-        FilmPreference other = new FilmPreference(pendingId);
+        UserFilmChoice other = ownerChoice(pendingId);
         other.setQuality("original");
-        preferences.save(other);
+        choices.save(other);
 
         ingest.applyOutcome(pendingId, matched(heat(null)));
         em.flush();
         em.clear();
 
-        assertThat(preferences.findById(keeper).orElseThrow().getQuality()).isEqualTo("720p");
-        assertThat(preferences.findById(pendingId)).isEmpty();
+        assertThat(findOwnerChoice(keeper).orElseThrow().getQuality()).isEqualTo("720p");
+        assertThat(choices.findByFilmId(pendingId)).isEmpty();
         assertThat(films.count()).isEqualTo(1);
     }
 
@@ -155,10 +155,10 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         Long filmId = before.getEdition().getFilm().getId();
         List<Long> audioIds = before.getAudioStreams().stream().map(AudioStream::getId).toList();
         List<Long> subtitleIds = before.getSubtitleStreams().stream().map(SubtitleStream::getId).toList();
-        FilmPreference choice = new FilmPreference(filmId);
+        UserFilmChoice choice = ownerChoice(filmId);
         choice.setAudioStreamId(audioIds.get(1));
         choice.setSubtitle(String.valueOf(subtitleIds.get(1)));
-        preferences.save(choice);
+        choices.save(choice);
         ProbeResult changed = probe(
             new ProbeResult.Audio[] {new ProbeResult.Audio(1, "English", "Stereo", "AAC", "Renamed", true, true),
                 new ProbeResult.Audio(2, "English", "5.1", "DTS", null, false, false)},
@@ -178,7 +178,7 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         assertThat(second.getLanguage()).isEqualTo("French");
         assertThat(second.isForced()).as("the forced flag is updated in place").isFalse();
         assertThat(second.getFormat()).isEqualTo("subrip");
-        FilmPreference kept = preferences.findById(filmId).orElseThrow();
+        UserFilmChoice kept = findOwnerChoice(filmId).orElseThrow();
         assertThat(kept.getAudioStreamId()).isEqualTo(audioIds.get(1));
         assertThat(kept.getSubtitle()).isEqualTo(String.valueOf(subtitleIds.get(1)));
     }
@@ -191,10 +191,10 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         Long audioTwo = before.getAudioStreams().get(1).getId();
         Long subtitleThree = before.getSubtitleStreams().get(0).getId();
         Long subtitleFour = before.getSubtitleStreams().get(1).getId();
-        FilmPreference choice = new FilmPreference(filmId);
+        UserFilmChoice choice = ownerChoice(filmId);
         choice.setAudioStreamId(audioTwo);
         choice.setSubtitle(String.valueOf(subtitleThree));
-        preferences.save(choice);
+        choices.save(choice);
         ProbeResult fewer = probe(
             new ProbeResult.Audio[] {new ProbeResult.Audio(1, "English", "Stereo", "AAC", null, true, true)},
             new ProbeResult.Subtitle[] {new ProbeResult.Subtitle(4, "English", true, null, "mov_text"),
@@ -206,7 +206,7 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         assertThat(after.getAudioStreams()).extracting(AudioStream::getIndex).containsExactly(1);
         assertThat(after.getSubtitleStreams()).extracting(SubtitleStream::getIndex).containsExactlyInAnyOrder(4, 9);
         assertThat(after.getSubtitleStreams()).extracting(SubtitleStream::getId).contains(subtitleFour);
-        FilmPreference reset = preferences.findById(filmId).orElseThrow();
+        UserFilmChoice reset = findOwnerChoice(filmId).orElseThrow();
         assertThat(reset.getAudioStreamId()).isNull();
         assertThat(reset.getSubtitle()).isNull();
     }
@@ -216,17 +216,17 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         Long id = add("A.m4v", standard());
         MediaFile before = reload(id);
         Long filmId = before.getEdition().getFilm().getId();
-        FilmPreference choice = new FilmPreference(filmId);
+        UserFilmChoice choice = ownerChoice(filmId);
         choice.setAudioStreamId(before.getAudioStreams().get(0).getId());
         choice.setSubtitle("off");
-        preferences.save(choice);
+        choices.save(choice);
 
         ingest.refresh(id, found("A.m4v", 11), Playability.PLAYABLE, probe(
             new ProbeResult.Audio[] {new ProbeResult.Audio(1, "English", "Stereo", "AAC", null, true, true)},
             new ProbeResult.Subtitle[] {}));
         reload(id);
 
-        FilmPreference kept = preferences.findById(filmId).orElseThrow();
+        UserFilmChoice kept = findOwnerChoice(filmId).orElseThrow();
         assertThat(kept.getAudioStreamId()).isEqualTo(before.getAudioStreams().get(0).getId());
         assertThat(kept.getSubtitle()).isEqualTo("off");
     }

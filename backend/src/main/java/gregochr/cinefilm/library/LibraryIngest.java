@@ -21,6 +21,8 @@ import gregochr.cinefilm.film.Playability;
 import gregochr.cinefilm.film.Presence;
 import gregochr.cinefilm.film.SpokenLanguages;
 import gregochr.cinefilm.film.SubtitleStream;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.library.FileNameParser.ParsedName;
 import gregochr.cinefilm.library.LibraryScanner.FoundFile;
 import gregochr.cinefilm.person.Person;
@@ -73,6 +75,7 @@ public class LibraryIngest {
     private final MediaFileRepository files;
     private final PersonRepository people;
     private final FilmPreferenceRepository preferences;
+    private final UserFilmChoiceRepository choices;
     private final FilmCollectionRepository collections;
     private final ScanRunRepository runs;
     private final TmdbApi tmdb;
@@ -81,13 +84,15 @@ public class LibraryIngest {
     /** Creates the ingest over the repositories, TMDB (for collection parts) and the clock (for the stamps). */
     public LibraryIngest(FilmRepository films, EditionRepository editions, MediaFileRepository files,
                          PersonRepository people, FilmPreferenceRepository preferences,
-                         FilmCollectionRepository collections, ScanRunRepository runs, TmdbApi tmdb, Clock clock) {
+                         UserFilmChoiceRepository choices, FilmCollectionRepository collections,
+                         ScanRunRepository runs, TmdbApi tmdb, Clock clock) {
         this.clock = clock;
         this.films = films;
         this.editions = editions;
         this.files = files;
         this.people = people;
         this.preferences = preferences;
+        this.choices = choices;
         this.collections = collections;
         this.runs = runs;
         this.tmdb = tmdb;
@@ -254,14 +259,14 @@ public class LibraryIngest {
         if (probe != null) {
             file.getEdition().recomputeRuntime();
         }
-        preferences.findById(file.getEdition().getFilm().getId()).ifPresent(preference -> {
-            if (removed.audio().contains(preference.getAudioStreamId())) {
-                preference.setAudioStreamId(null);
+        for (UserFilmChoice choice : choices.findByFilmId(file.getEdition().getFilm().getId())) {
+            if (removed.audio().contains(choice.getAudioStreamId())) {
+                choice.setAudioStreamId(null);
             }
-            if (removed.subtitles().contains(preference.getSubtitle())) {
-                preference.setSubtitle(null);
+            if (removed.subtitles().contains(choice.getSubtitle())) {
+                choice.setSubtitle(null);
             }
-        });
+        }
     }
 
     /** A file that had gone missing is back. */
@@ -339,9 +344,10 @@ public class LibraryIngest {
 
     /**
      * Folds one film into another: every edition (with its files, streams and watch state, which follow the edition
-     * id) and the remembered choices (preferences, and the owner's forced-subtitle choice unless the survivor has
-     * one) move to the survivor, then the emptied film is deleted (its credits and genres go with it). Because the
-     * bulk move clears the persistence context, callers must reload the survivor before writing to it.
+     * id) and the remembered choices (the default edition and each user's own, and the owner's forced-subtitle
+     * choice, each unless the survivor has one) move to the survivor, then the emptied film is deleted (its credits
+     * and genres go with it). Because the bulk move clears the persistence context, callers must reload the survivor
+     * before writing to it.
      *
      * @param fromId the film that goes away
      * @param toId the film that keeps everything
@@ -360,24 +366,26 @@ public class LibraryIngest {
     }
 
     /**
-     * The merged-away film's remembered choices move to the film that keeps its editions (the edition ids are
-     * unchanged, so they still point at the right cuts); if that film already has its own, the old ones are dropped.
+     * The merged-away film's remembered choices, the shared default and each user's own, move to the film that keeps
+     * its editions (the edition ids are unchanged, so they still point at the right cuts). Where that film already has
+     * a default, or a user already has choices for it, the old one is dropped.
      */
     private void mergePreferences(Long fromFilmId, Long toFilmId) {
         FilmPreference source = preferences.findById(fromFilmId).orElse(null);
-        if (source == null) {
-            return;
+        if (source != null) {
+            if (!preferences.existsById(toFilmId)) {
+                FilmPreference moved = new FilmPreference(toFilmId);
+                moved.setDefaultEditionId(source.getDefaultEditionId());
+                preferences.save(moved);
+            }
+            preferences.delete(source);
         }
-        if (!preferences.existsById(toFilmId)) {
-            FilmPreference moved = new FilmPreference(toFilmId);
-            moved.setDefaultEditionId(source.getDefaultEditionId());
-            moved.setLastEditionId(source.getLastEditionId());
-            moved.setQuality(source.getQuality());
-            moved.setAudioStreamId(source.getAudioStreamId());
-            moved.setSubtitle(source.getSubtitle());
-            preferences.save(moved);
+        for (UserFilmChoice own : choices.findByFilmId(fromFilmId)) {
+            if (!choices.existsById(new UserFilmChoice.Key(own.getUserId(), toFilmId))) {
+                choices.save(own.onFilm(toFilmId));
+            }
+            choices.delete(own);
         }
-        preferences.delete(source);
     }
 
     private Film newFilm(FoundFile found, ProbeResult probe, TitleGuess guess) {

@@ -18,6 +18,8 @@ import gregochr.cinefilm.film.GroupingSource;
 import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.library.EditionDtos.ArrangedEdition;
 import gregochr.cinefilm.library.EditionDtos.ArrangedFile;
 import gregochr.cinefilm.library.EditionDtos.EditionFileDto;
@@ -73,6 +75,7 @@ public class EditionArranger {
     private final MediaFileRepository files;
     private final PlaybackStateRepository states;
     private final FilmPreferenceRepository preferences;
+    private final UserFilmChoiceRepository choices;
     private final GroupingChangeRepository changes;
     private final EditionJoin join;
     private final LibraryLock lock;
@@ -83,14 +86,15 @@ public class EditionArranger {
     /** Creates the service over the repositories, the join (whose choice-repointing it reuses) and the lock. */
     public EditionArranger(FilmRepository films, EditionRepository editions, MediaFileRepository files,
                            PlaybackStateRepository states, FilmPreferenceRepository preferences,
-                           GroupingChangeRepository changes, EditionJoin join, LibraryLock lock,
-                           PlatformTransactionManager transactions, Clock clock,
+                           UserFilmChoiceRepository choices, GroupingChangeRepository changes, EditionJoin join,
+                           LibraryLock lock, PlatformTransactionManager transactions, Clock clock,
                            ApplicationEventPublisher events) {
         this.films = films;
         this.editions = editions;
         this.files = files;
         this.states = states;
         this.preferences = preferences;
+        this.choices = choices;
         this.changes = changes;
         this.join = join;
         this.lock = lock;
@@ -256,16 +260,20 @@ public class EditionArranger {
         FilmPreference preference = preferences.findById(filmId).orElseGet(() -> new FilmPreference(filmId));
         preference.setDefaultEditionId(defaultId);
         preference.setDefaultEditionChosen(true);
-        if (emptied.contains(preference.getLastEditionId())) {
-            preference.setLastEditionId(defaultId);
-        }
-        if (leavingAudio.contains(preference.getAudioStreamId())) {
-            preference.setAudioStreamId(null);
-        }
-        if (leavingSubtitles.contains(preference.getSubtitle())) {
-            preference.setSubtitle(null);
-        }
         preferences.save(preference);
+        List<UserFilmChoice> remembered = choices.findByFilmId(filmId);
+        for (UserFilmChoice choice : remembered) {
+            if (emptied.contains(choice.getLastEditionId())) {
+                choice.setLastEditionId(defaultId);
+            }
+            if (leavingAudio.contains(choice.getAudioStreamId())) {
+                choice.setAudioStreamId(null);
+            }
+            if (leavingSubtitles.contains(choice.getSubtitle())) {
+                choice.setSubtitle(null);
+            }
+        }
+        choices.saveAll(remembered);
         // A remembered stream is the film's, not an edition's: wherever it now sits in a later part of an edition it
         // moves to that edition's new first part.
         for (Long editionId : targets) {

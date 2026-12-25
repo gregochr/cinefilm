@@ -13,6 +13,8 @@ import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
 import gregochr.cinefilm.film.MediaKind;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.library.RepairRules.Decision;
 import gregochr.cinefilm.library.RepairRules.Kind;
 import gregochr.cinefilm.library.RepairRules.TitleGroup;
@@ -58,6 +60,7 @@ public class LibraryGrouping {
     private final EditionRepository editions;
     private final MediaFileRepository files;
     private final FilmPreferenceRepository preferences;
+    private final UserFilmChoiceRepository choices;
     private final GroupingChangeRepository changes;
     private final EditionJoin join;
     private final LibraryIngest ingest;
@@ -67,13 +70,14 @@ public class LibraryGrouping {
 
     /** Creates the passes over the repositories, the join, the ingest (for film merges), a clock and transactions. */
     public LibraryGrouping(FilmRepository films, EditionRepository editions, MediaFileRepository files,
-                           FilmPreferenceRepository preferences, GroupingChangeRepository changes, EditionJoin join,
-                           LibraryIngest ingest, TmdbApi tmdb, PlatformTransactionManager transactions,
-                           Clock clock) {
+                           FilmPreferenceRepository preferences, UserFilmChoiceRepository choices,
+                           GroupingChangeRepository changes, EditionJoin join, LibraryIngest ingest, TmdbApi tmdb,
+                           PlatformTransactionManager transactions, Clock clock) {
         this.films = films;
         this.editions = editions;
         this.files = files;
         this.preferences = preferences;
+        this.choices = choices;
         this.changes = changes;
         this.join = join;
         this.ingest = ingest;
@@ -331,10 +335,15 @@ public class LibraryGrouping {
         });
     }
 
-    /** The film's remembered choices must not point into editions that are gone from it. */
+    /** Neither the shared default nor any user's remembered choices may point into editions gone from the film. */
     private void forgetMoved(Long filmId, Set<Long> movedEditions) {
         FilmPreference preference = preferences.findById(filmId).orElse(null);
-        if (preference == null) {
+        if (preference != null && movedEditions.contains(preference.getDefaultEditionId())) {
+            preference.setDefaultEditionId(null);
+            preferences.save(preference);
+        }
+        List<UserFilmChoice> remembered = choices.findByFilmId(filmId);
+        if (remembered.isEmpty()) {
             return;
         }
         Set<Long> audio = new LinkedHashSet<>();
@@ -345,19 +354,18 @@ public class LibraryGrouping {
                 file.getSubtitleStreams().forEach(s -> subtitles.add(String.valueOf(s.getId())));
             }
         }
-        if (movedEditions.contains(preference.getDefaultEditionId())) {
-            preference.setDefaultEditionId(null);
+        for (UserFilmChoice choice : remembered) {
+            if (movedEditions.contains(choice.getLastEditionId())) {
+                choice.setLastEditionId(null);
+            }
+            if (audio.contains(choice.getAudioStreamId())) {
+                choice.setAudioStreamId(null);
+            }
+            if (subtitles.contains(choice.getSubtitle())) {
+                choice.setSubtitle(null);
+            }
         }
-        if (movedEditions.contains(preference.getLastEditionId())) {
-            preference.setLastEditionId(null);
-        }
-        if (audio.contains(preference.getAudioStreamId())) {
-            preference.setAudioStreamId(null);
-        }
-        if (subtitles.contains(preference.getSubtitle())) {
-            preference.setSubtitle(null);
-        }
-        preferences.save(preference);
+        choices.saveAll(remembered);
     }
 
     /** Logs a flag unless the same one is already there; true when a line was written. */

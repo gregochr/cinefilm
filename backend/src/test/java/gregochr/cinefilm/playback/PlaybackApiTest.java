@@ -17,6 +17,7 @@ import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreference;
+import gregochr.cinefilm.film.UserFilmChoice;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -116,7 +117,7 @@ class PlaybackApiTest extends ApiTestBase {
     @Test
     void progressRemembersTheLastEditionPlayed() throws Exception {
         mvc.perform(put(progressUrl(withoutMarker)).content("{\"positionMs\":1000}")).andExpect(status().isOk());
-        assertThat(preferences.findById(film.getId()).orElseThrow().getLastEditionId())
+        assertThat(findOwnerChoice(film.getId()).orElseThrow().getLastEditionId())
             .isEqualTo(withoutMarker.getId());
         mvc.perform(get("/api/films/{id}", film.getId()))
             .andExpect(jsonPath("$.preferences.editionId").value(withoutMarker.getId()));
@@ -384,9 +385,9 @@ class PlaybackApiTest extends ApiTestBase {
 
     @Test
     void aStoredEditionThatNoLongerExistsFallsBackToTheFirst() throws Exception {
-        FilmPreference stale = new FilmPreference(film.getId());
+        UserFilmChoice stale = ownerChoice(film.getId());
         stale.setLastEditionId(123456L);
-        preferences.save(stale);
+        choices.save(stale);
         mvc.perform(get("/api/films/{id}", film.getId()))
             .andExpect(jsonPath("$.preferences.editionId").value(withMarker.getId()))
             .andExpect(jsonPath("$.editions", hasSize(2)))
