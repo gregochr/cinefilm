@@ -1,8 +1,9 @@
 // Asks the server for a playback session and keeps asking while the link, not the server, is the problem. A
 // definite refusal gives up (the caller direct-plays); no answer, or a proxy's, retries under "Reconnecting…".
-// A film split across several files can answer 503 while the server prepares its later parts (it indexes them
-// in the background); that is "ask again" too, with its own limit. Pure: the waits, the reachability check and
-// the notice are injected. Plan: docs/engineering/poor-link-plan.md, section 1.
+// A film split across several files can answer 503 with `Retry-After` while the server prepares its later parts
+// (it indexes them in the background); that is "ask again" too, with its own limit. A 503 without the header (the
+// server is busy with other viewings, or a proxy whose app is down) is waited out like no answer. Pure: the waits,
+// the reachability check and the notice are injected. Plan: docs/engineering/poor-link-plan.md, section 1.
 import { backoffMs } from './retry.js';
 
 export const PREPARE_TRIES = 15;
@@ -26,8 +27,8 @@ const never = () => new Promise(() => {});
 
 /**
  * Calls `create(signal)` until it has a session, and returns it; returns null when the server refused (a 4xx
- * asking again cannot change, a second 500, a split film's 503 after `tries` tries) or `isCancelled()` turned
- * true (then nothing is called back, and a session that arrives anyway is still returned so the caller can
+ * asking again cannot change, a second 500, a split film's preparing 503 after `tries` tries) or `isCancelled()`
+ * turned true (then nothing is called back, and a session that arrives anyway is still returned so the caller can
  * delete it). `create` builds its request on each call. `wait(ms)` and `untilSignedIn()` end early on a
  * wake-up or cancellation; `reachable()` resolves whether the server answers; `onRetrying(on)` says "Reconnecting…"
  * on or off; `onNoAnswer({ timeout })` reports a request that got no answer. A 410 (Admin stopped this playback) calls
@@ -107,7 +108,7 @@ export async function createSession(
       if (isCancelled()) return null;
       continue;
     }
-    if (status === PREPARING && retryWhenPreparing) {
+    if (status === PREPARING && retryWhenPreparing && outcome.error.retryAfter !== null) {
       say(false);
       preparing += 1;
       if (preparing >= tries) return null;

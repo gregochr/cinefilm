@@ -146,6 +146,17 @@ describe('api client request shape', () => {
     expect(new ApiError(401, 'Unauthorised').message).toBe('Unauthorised');
   });
 
+  it('a failed response keeps its Retry-After, and has null when it sent none', async () => {
+    const busy = { status: 503, headers: { 'Retry-After': '1' } };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, busy)),
+    );
+    await expect(get('/api/x')).rejects.toMatchObject({ status: 503, retryAfter: '1' });
+    vi.stubGlobal('fetch', reply(503));
+    await expect(get('/api/x')).rejects.toMatchObject({ status: 503, retryAfter: null });
+  });
+
   it('announces a sign-in, and does nothing where there is no window', () => {
     const listener = vi.fn();
     window.addEventListener(SIGNED_IN_EVENT, listener);

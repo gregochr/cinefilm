@@ -4,6 +4,11 @@ import { PREPARE_DELAY_MS, PREPARE_TRIES, createSession } from './createSession.
 import { createWaiter } from './retry.js';
 
 const created = { sessionId: 's1' };
+/** The 503 of a split film still being indexed: the one that says when to ask again. */
+const preparing = () => new ApiError(503, undefined, null, '1');
+/** The 503 of a server busy with other viewings: no `Retry-After`. */
+const busy = () =>
+  new ApiError(503, undefined, { error: 'The server is busy with other viewings' });
 
 describe('createSession', () => {
   it('returns the session when the first request works', async () => {
@@ -25,8 +30,8 @@ describe('createSession', () => {
   it('asks again after a 503 for a split film, a second apart, until it works', async () => {
     const create = vi
       .fn()
-      .mockRejectedValueOnce(new ApiError(503))
-      .mockRejectedValueOnce(new ApiError(503))
+      .mockRejectedValueOnce(preparing())
+      .mockRejectedValueOnce(preparing())
       .mockResolvedValue(created);
     const wait = vi.fn().mockResolvedValue(undefined);
 
@@ -59,7 +64,7 @@ describe('createSession', () => {
   });
 
   it('stops after the given number of tries', async () => {
-    const create = vi.fn().mockRejectedValue(new ApiError(503));
+    const create = vi.fn().mockRejectedValue(preparing());
     const wait = vi.fn().mockResolvedValue(undefined);
 
     await expect(
@@ -72,7 +77,7 @@ describe('createSession', () => {
   });
 
   it('stops waiting once the viewer has moved on', async () => {
-    const create = vi.fn().mockRejectedValue(new ApiError(503));
+    const create = vi.fn().mockRejectedValue(preparing());
     let cancelled = false;
     const wait = vi.fn().mockImplementation(async () => {
       cancelled = true;
@@ -88,7 +93,7 @@ describe('createSession', () => {
   it('really waits between tries with its own timer by default', async () => {
     vi.useFakeTimers();
     try {
-      const create = vi.fn().mockRejectedValueOnce(new ApiError(503)).mockResolvedValue(created);
+      const create = vi.fn().mockRejectedValueOnce(preparing()).mockResolvedValue(created);
       const pending = createSession(create, { retryWhenPreparing: true, delayMs: 250 });
       await vi.advanceTimersByTimeAsync(249);
       expect(create).toHaveBeenCalledTimes(1);
@@ -219,7 +224,7 @@ describe('createSession: transient failures retry, refusals give up', () => {
 
   it('a split film: a network failure then 503 turns the notice off and starts the preparing loop', async () => {
     const options = quick();
-    const create = rejectsThenSession(new TypeError('offline'), new ApiError(503));
+    const create = rejectsThenSession(new TypeError('offline'), preparing());
     await expect(createSession(create, { ...options, retryWhenPreparing: true })).resolves.toBe(
       created,
     );
@@ -233,12 +238,58 @@ describe('createSession: transient failures retry, refusals give up', () => {
     options.wait = vi.fn(async (ms) => {
       seen.push([ms, options.onRetrying.mock.calls.at(-1)?.[0] ?? null]);
     });
-    const create = rejectsThenSession(new TypeError('offline'), new ApiError(503));
+    const create = rejectsThenSession(new TypeError('offline'), preparing());
     await createSession(create, { ...options, retryWhenPreparing: true });
     expect(seen).toEqual([
       [1000, true],
       [PREPARE_DELAY_MS, false],
     ]);
+  });
+
+  it.each([
+    ['split', true],
+    ['single-file', false],
+  ])(
+    'waits out a busy server with backoff, past the preparing limit, for a %s film',
+    async (_, split) => {
+      const options = quick();
+      const create = vi.fn();
+      for (let i = 0; i < PREPARE_TRIES + 5; i += 1) create.mockRejectedValueOnce(busy());
+      create.mockResolvedValue(created);
+
+      await expect(createSession(create, { ...options, retryWhenPreparing: split })).resolves.toBe(
+        created,
+      );
+
+      expect(create).toHaveBeenCalledTimes(PREPARE_TRIES + 6);
+      expect(options.wait.mock.calls.slice(0, 5).map(([ms]) => ms)).toEqual([
+        1000, 2000, 4000, 8000, 8000,
+      ]);
+      expect(options.onRetrying.mock.calls).toEqual([[true], [false]]);
+    },
+  );
+
+  it.each([
+    ['busy split', busy, true],
+    ['busy single-file', busy, false],
+    ['preparing split', preparing, true],
+  ])('leaving the player ends the wait at once: %s', async (_, refusal, split) => {
+    const waiter = createWaiter();
+    let cancelled = false;
+    const create = vi.fn().mockRejectedValue(refusal());
+    const pending = createSession(create, {
+      retryWhenPreparing: split,
+      wait: waiter.wait,
+      delayMs: 60_000,
+      isCancelled: () => cancelled,
+    });
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+
+    cancelled = true;
+    waiter.dispose();
+
+    await expect(pending).resolves.toBeNull();
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('treats a rejection with nothing in it as a request that got no answer', async () => {
