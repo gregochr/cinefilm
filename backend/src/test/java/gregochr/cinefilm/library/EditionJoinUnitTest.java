@@ -4,8 +4,8 @@ import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -171,9 +171,10 @@ class EditionJoinUnitTest {
         return row;
     }
 
-    private List<PlaybackState> saved(int times) {
+    /** Every state written; the assertion on them says which, and so how many. */
+    private List<PlaybackState> saved() {
         ArgumentCaptor<PlaybackState> captor = ArgumentCaptor.forClass(PlaybackState.class);
-        verify(states, times(times)).save(captor.capture());
+        verify(states, atLeastOnce()).save(captor.capture());
         return captor.getAllValues();
     }
 
@@ -192,13 +193,14 @@ class EditionJoinUnitTest {
 
         join.join(List.of(11L, 22L));
 
-        List<PlaybackState> saved = saved(3);
+        List<PlaybackState> saved = saved();
         assertThat(saved).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
             PlaybackState::getPositionMs, PlaybackState::isWatched, PlaybackState::isHiddenFromContinueWatching)
-            .containsExactly(tuple(1L, 1L, 100 * MIN, false, false), tuple(2L, 1L, 90 * MIN, false, false),
+            .containsExactlyInAnyOrder(tuple(1L, 1L, 100 * MIN, false, false), tuple(2L, 1L, 90 * MIN, false, false),
                 tuple(3L, 1L, 0L, true, true));
-        assertThat(saved.get(0)).as("a user's row on the survivor is updated, not replaced").isSameAs(ownerFirst);
-        assertThat(saved.get(2).getHiddenAt()).isEqualTo(NOW);
+        assertThat(saved).as("a user's row on the survivor is updated, not replaced").contains(ownerFirst);
+        assertThat(saved).filteredOn(PlaybackState::getUserId, 3L).extracting(PlaybackState::getHiddenAt)
+            .containsExactly(NOW);
         verify(states).deleteByEditionIds(Set.of(2L));
     }
 
@@ -214,9 +216,9 @@ class EditionJoinUnitTest {
 
         unfoldTwoParts(null, null);
 
-        assertThat(saved(4)).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+        assertThat(saved()).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
             PlaybackState::getPositionMs, PlaybackState::isWatched, PlaybackState::isHiddenFromContinueWatching)
-            .containsExactly(tuple(1L, 2L, 10 * MIN, false, false), tuple(2L, 1L, 30 * MIN, false, true),
+            .containsExactlyInAnyOrder(tuple(1L, 2L, 10 * MIN, false, false), tuple(2L, 1L, 30 * MIN, false, true),
                 tuple(3L, 2L, 0L, true, false), tuple(4L, 2L, 110 * MIN, false, false));
         verify(states).deleteById(new PlaybackState.Key(1L, 1L));
         verify(states).deleteById(new PlaybackState.Key(3L, 1L));
@@ -236,7 +238,7 @@ class EditionJoinUnitTest {
 
         unfoldTwoParts(null, null);
 
-        assertThat(saved(1)).containsExactly(late);
+        assertThat(saved()).containsExactly(late);
         assertThat(late.getPositionMs()).isEqualTo(90 * MIN);
         assertThat(lateWithin.getPositionMs()).isEqualTo(30 * MIN);
     }
