@@ -1,7 +1,7 @@
 # SECURITY.md — security review guidelines for CineFilm
 
-CineFilm is a private movie server for its owner and, later, a viewer account. It runs in Docker on `dockermacmini` (Ubuntu), reachable only on
-the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the tailnet addresses only; a loopback-only recovery site on `127.0.0.1:8097` for when the domain fails). The app trusts a request only when the proxy adds a secret (rule 6). Films are read from a read-only SMB share on `workhorse`. Reviewers
+CineFilm is a private movie server for its owner and, later, a viewer account. It runs in Docker on `dockermacmini` (Ubuntu), reached on
+the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the tailnet addresses only; a loopback-only recovery site on `127.0.0.1:8097` for when the domain fails) and, once the owner turns it on, from the internet through Tailscale Funnel to a loopback-only public site on `127.0.0.1:8750`. The app trusts a request only when the proxy adds a secret (rule 6). Films are read from a read-only SMB share on `workhorse`. Reviewers
 (Codex, Claude) flag any change that weakens the rules below, and name the rule.
 
 ## Threat model
@@ -9,8 +9,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
 - **In scope:** anyone on the tailnet or the home LAN who isn't signed in; a viewer reaching for what is the owner's
   (Admin, playback records, journeys and train files, the link map); password guessing and account sharing once a
   sign-in can come from outside; a stolen session cookie; a malicious
-  or malformed media file or TMDB/Plex response; a compromised dependency; mistakes that expose the app beyond the
-  tailnet.
+  or malformed media file or TMDB/Plex response; a compromised dependency; anyone on the internet, once the public way
+  in is on; mistakes that expose more than it does.
 - **Out of scope:** an attacker with shell access to dockermacmini or workhorse.
 
 ## Rules
@@ -65,7 +65,7 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    answer waits for the log: one background writer takes events from a queue of 100, so writing costs a name that exists
    no more than one that does not, and a database that cannot be written changes no sign-in. **Limit:** an event that
    finds the queue full or the database failing is lost (a warning, at most one a minute, nothing the client sent).
-   **Not yet built** (`second-user-plan.md`, U6): the public way in. Every `/api/**` route
+   Every `/api/**` route
    except `GET/POST/DELETE /api/session` requires the session; `RouteSecurityDriftTest` must keep proving that. 401s
    are JSON, never a redirect. No new unauthenticated route without an explicit note in the PR. The dev fallback
    password (`changeme`) must never work under the `prod` profile.
@@ -104,8 +104,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    owner only, `no-store`, never logged and never stored except as its bcrypt hash. The Plex token is sent only in the `X-Plex-Token` header, never in a URL, and logs and errors name the
    call ("plex sections"), never an address or the token. The OpenSubtitles key is sent only in the `Api-Key` header,
    and its client's errors and logs name the status, never the key, a URL or a cause. Only `health` and `info` are exposed by actuator.
-6. **Network exposure.** The app binds to `127.0.0.1` on the host and is published only through the tailnet-bound Caddy proxy (no `tailscale serve`: the 8443 fallback is retired). Caddy never binds 0.0.0.0, the LAN or port 80, and its Cloudflare token is DNS-edit scoped to one zone. **Trusted ingress:** the proxy's tailnet site adds `X-CineFilm-Trusted: <CINEFILM_INGRESS_SECRET>` (32 or more of `[A-Za-z0-9]`, replacing any copy the client sent, refusing any request carrying Funnel's `Tailscale-Funnel-Request`); the app compares it in constant time and treats a request without it as **public**: no sign-in as the owner, an existing owner session counts for nothing (401), a viewer's sign-in and session still count (rule 1's allowlist), `/actuator/info` is refused (`/actuator/health` stays open, status only); the `prod` profile refuses to start without a secret of 32 or more characters; every Caddy log (the access logs and the default logger) deletes the header, and the secret is never printed or committed. The recovery site (plain HTTP on `127.0.0.1:8097`, `ssh -L` only) adds the secret just for a plain local browser (Host `localhost` or `127.0.0.1`, no forwarding or `Tailscale-*` header, else 403) and is **never served or funnelled** (`operations.md`, "When the domain fails"). Dev only: a bare loopback request with no secret counts as trusted, judged by the socket peer before Tomcat's forwarded-header handling, and never under `prod`. The
-   database publishes no host port. No Cloudflare tunnel or proxying (the DNS records are grey cloud), no `tailscale funnel`, port forward or public listener. CORS stays off.
+6. **Network exposure.** The app binds to `127.0.0.1` on the host and is reached only through the Caddy proxy (no `tailscale serve`: the 8443 fallback is retired). It is **published to the internet only through Tailscale Funnel pointed at the loopback public site** (below): no Cloudflare proxying or tunnel, no port forward, no listener on `0.0.0.0` or the LAN, and nothing is published until the owner runs the Funnel command. Caddy never binds 0.0.0.0, the LAN or port 80, and its Cloudflare token is DNS-edit scoped to one zone. **Trusted ingress:** the proxy's tailnet site adds `X-CineFilm-Trusted: <CINEFILM_INGRESS_SECRET>` (32 or more of `[A-Za-z0-9]`, replacing any copy the client sent, refusing any request carrying Funnel's `Tailscale-Funnel-Request`); the app compares it in constant time and treats a request without it as **public**: no sign-in as the owner, an existing owner session counts for nothing (401), a viewer's sign-in and session still count (rule 1's allowlist), `/actuator/info` is refused (`/actuator/health` stays open, status only); the `prod` profile refuses to start without a secret of 32 or more characters; every Caddy log (the access logs and the default logger) deletes the header, and the secret is never printed or committed. The recovery site (plain HTTP on `127.0.0.1:8097`, `ssh -L` only) adds the secret just for a plain local browser (Host `localhost` or `127.0.0.1`, no forwarding or `Tailscale-*` header, else 403) and is **never served or funnelled** (`operations.md`, "When the domain fails"). Dev only: a bare loopback request with no secret counts as trusted, judged by the socket peer before Tomcat's forwarded-header handling, and never under `prod`. The
+   **The public site** (plain HTTP on `127.0.0.1:8750`; Funnel ends TLS; the only thing Funnel may ever point at) never adds the secret and deletes any `X-CineFilm-Trusted` sent to it, so every request there is public. It refuses everything (403) unless `CINEFILM_PUBLIC_HOST` (the host's `….ts.net` name, from `~/cinefilm/.env`, never the repo; validated by the entrypoint and `deploy.sh`) is set; set, it sends the app that name as `Host` and `X-Forwarded-Host` (never the client's) and `X-Forwarded-Proto: https`, trusts only the loopback peer's `X-Forwarded-For` (Funnel replaces a client's own, so it is the client's real address), answers 404 for `/actuator` however written, and adds `X-Robots-Tag: noindex`, HSTS and a `robots.txt` that disallows everything. The database publishes no host port. The DNS records are grey cloud. CORS stays off.
    **The home replay rig** (`scripts/replay/`) is not the app: the owner runs it by hand on the laptop, and it is in
    no image. While a replay runs, its stand-in server listens on `127.0.0.1` only, with no sign-in, and serves a build
    of the app and a film made of padding: no library, no watch history, no secret. What a request says is never used

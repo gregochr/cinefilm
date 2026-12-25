@@ -20,6 +20,10 @@ assert_eq "no ':?' guard is an unquoted environment value" "" "$unquoted"
 colon_space="$(grep -nE '\$\{[A-Za-z_0-9]+:\?[^}]*: [^}]*\}' "$COMPOSE" || true)"
 assert_eq "no ':?' guard message contains a colon-space" "" "$colon_space"
 
+# The public site's name is optional: no ':?' guard anywhere, so a server without it starts as before.
+assert_eq "the public name is passed with an empty default" '"${CINEFILM_PUBLIC_HOST:-}"' \
+    "$(sed -n 's/^ *CINEFILM_PUBLIC_HOST: //p' "$COMPOSE")"
+
 # 2. The file parses as YAML (PyYAML; skipped, loudly, where it is unavailable).
 if python3 -c 'import yaml' 2> /dev/null; then
     if python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$COMPOSE" 2> /dev/null; then

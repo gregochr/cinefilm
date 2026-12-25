@@ -86,11 +86,12 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # HTTPS for https://${CINEFILM_DOMAIN}, tailnet only, plus the loopback-only recovery site on 127.0.0.1:8097
-  # (docs/engineering/operations.md, "Custom domain" and "When the domain fails"). Caddy with the
+  # HTTPS for https://${CINEFILM_DOMAIN}, tailnet only, plus two loopback-only plain-HTTP sites: recovery on 127.0.0.1:8097
+  # and the public site on 127.0.0.1:8750, shut until CINEFILM_PUBLIC_HOST is set and published only by Tailscale Funnel
+  # (docs/engineering/operations.md, "Custom domain", "When the domain fails", "The public way in"). Caddy with the
   # Cloudflare DNS module (deploy/caddy/), certificates by DNS challenge, so it never needs port 80 (goldenhour's).
   # Host networking so it can bind the tailnet addresses and reach the app on 127.0.0.1:8090; the Caddyfile binds ONLY
-  # those two addresses. It gets just the variables below, never the whole .env (database password, tokens).
+  # those two addresses and 127.0.0.1. It gets just the variables below, never the whole .env (database password, tokens).
   cinefilm-proxy:
     image: "ghcr.io/gregochr/cinefilm-caddy:${CINEFILM_VERSION:?CINEFILM_VERSION is set by scripts/deploy.sh}"
     container_name: cinefilm-proxy
@@ -101,6 +102,8 @@ services:
       CINEFILM_TAILNET_IPV4: "${CINEFILM_TAILNET_IPV4:?set CINEFILM_TAILNET_IPV4 in ~/cinefilm/.env (this host's 100.x tailnet address)}"
       CINEFILM_TAILNET_IPV6: "${CINEFILM_TAILNET_IPV6:?set CINEFILM_TAILNET_IPV6 in ~/cinefilm/.env (this host's fd7a tailnet address)}"
       CINEFILM_INGRESS_SECRET: "${CINEFILM_INGRESS_SECRET:?set CINEFILM_INGRESS_SECRET in ~/cinefilm/.env (32 or more letters and numbers)}"
+      # Optional: the ....ts.net name Funnel serves. Blank or unset, the public site refuses everything.
+      CINEFILM_PUBLIC_HOST: "${CINEFILM_PUBLIC_HOST:-}"
     volumes:
       # Certificates and the ACME account persist here, so a redeploy never re-issues (Let's Encrypt rate limits).
       - ${CINEFILM_DATA_DIR:-/home/gregochr/cinefilm-data}/caddy/data:/data

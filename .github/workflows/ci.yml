@@ -553,8 +553,9 @@ jobs:
             -e CLOUDFLARE_API_TOKEN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
             -e CINEFILM_INGRESS_SECRET=TestOnlyIngressSecretNotARealOne0123456789 \
             --entrypoint caddy cinefilm-caddy:ci validate --config /etc/caddy/Caddyfile
-          # Real requests: the image runs against a stub upstream (the tailnet site on tls internal at 127.0.0.2) and the
-          # recovery site, the funnel 403, the secret replacement and the log filters are checked by exit code.
+          # Real requests: the image runs through its entrypoint against a stub upstream (the tailnet site on tls internal
+          # at 127.0.0.2:18443). The recovery site, the funnel 403, the secret replacement, the public site (open, and
+          # shut without CINEFILM_PUBLIC_HOST) and the log filters are checked by exit code.
           bash scripts/check-caddy-proxy.sh cinefilm-caddy:ci
 
       - name: Documentation-only change — suite skipped

@@ -138,6 +138,25 @@ grep -v '^CINEFILM_INGRESS_SECRET=' "$DH/.env" > "$DH/.env.new"; printf 'CINEFIL
 run_deploy v0.2.0
 assert_eq "a 32-character ingress secret deploys" "0" "$RC"
 
+# --- the public name is optional, and checked when set --------------------------------------------------------------------
+for line in "" "CINEFILM_PUBLIC_HOST=" "CINEFILM_PUBLIC_HOST=cinefilm-host.example-net.ts.net"; do
+    new_world; deployed v0.1.0
+    [ -z "$line" ] || printf '%s\n' "$line" >> "$DH/.env"
+    run_deploy v0.2.0
+    assert_eq "public name line '${line}': deploys" "0" "$RC"
+done
+for name in "Host.example-net.ts.net" "host.ts.net:10000" "https://host.ts.net" "host.ts.net " "host.ts.net"$'\r' '"host.ts.net"' \
+    "'host.ts.net'" "{host}.ts.net" "films.example.test" "host..ts.net" "-host.ts.net" "$(printf 'a%.0s' $(seq 1 247)).ts.net"; do
+    new_world; deployed v0.1.0
+    printf 'CINEFILM_PUBLIC_HOST=%s\n' "$name" >> "$DH/.env"
+    run_deploy v0.2.0 SMOKE_ENFORCE=true
+    label="$(printf '%q' "$name" | cut -c1-40)"
+    assert_eq "malformed public name ${label}: exit 4" "4" "$RC"
+    assert_contains "malformed public name ${label}: says which key" "$OUT" "CINEFILM_PUBLIC_HOST"
+    assert_file_lacks "malformed public name ${label}: nothing pulled" "$STUB/calls.log" " pull"
+    assert_file_lacks "malformed public name ${label}: no dump taken" "$STUB/calls.log" "docker exec"
+done
+
 # --- a malformed token is refused before anything changes, and never printed -------------------------------------------
 GOOD40="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn"
 for label_and_token in "trailing space|${GOOD40} " "trailing CR|${GOOD40}"$'\r' "double quotes|\"${GOOD40}\"" "single quotes|'${GOOD40}'" \

@@ -3,8 +3,10 @@
 
 Usage: caddy-proxy-stub.py PORT       (secret to expect in the environment variable CI_SECRET)
 
-Answers every GET (except /slow, a 10-second drip of 500 KB) with the single word "matched" when the X-CineFilm-Trusted header equals CI_SECRET and "unmatched"
-otherwise. It never echoes the header's value, so a failing check cannot print a secret.
+Answers every GET with the single word "matched" when the X-CineFilm-Trusted header equals CI_SECRET and "unmatched"
+otherwise, except: /slow, a 10-second drip of 500 KB; /bytes, ten digits that honour one "Range: bytes=a-b"; and
+/headers, one "name: value" line for each header in REPORTED ("-" when absent) and "trusted: absent|matched|unmatched".
+It never echoes the X-CineFilm-Trusted value, so a failing check cannot print a secret.
 """
 import http.server
 import os
@@ -12,6 +14,9 @@ import sys
 import time
 
 SECRET = os.environ["CI_SECRET"]
+# What the app reads or is told by the proxy (never X-CineFilm-Trusted).
+REPORTED = ("Host", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Port", "Forwarded",
+            "X-Real-Ip")
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -19,10 +24,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == "/slow":
             self.slow()
             return
-        body = b"matched" if self.headers.get("X-CineFilm-Trusted") == SECRET else b"unmatched"
-        self.send_response(200)
+        if self.path == "/bytes":
+            self.bytes()
+            return
+        if self.path == "/headers":
+            self.reply(200, self.report())
+            return
+        self.reply(200, self.trust().encode())
+
+    def trust(self):
+        return "matched" if self.headers.get("X-CineFilm-Trusted") == SECRET else "unmatched"
+
+    def report(self):
+        lines = [f"{name}: {', '.join(self.headers.get_all(name) or ['-'])}" for name in REPORTED]
+        lines.append("trusted: " + ("absent" if self.headers.get("X-CineFilm-Trusted") is None else self.trust()))
+        return ("\n".join(lines) + "\n").encode()
+
+    def bytes(self):
+        data = b"0123456789"
+        asked = self.headers.get("Range", "")
+        if asked.startswith("bytes="):
+            first, last = (int(n) for n in asked[6:].split("-"))
+            self.reply(206, data[first:last + 1], {"Content-Range": f"bytes {first}-{last}/{len(data)}"})
+        else:
+            self.reply(200, data)
+
+    def reply(self, status, body, extra=None):
+        self.send_response(status)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))
+        # What Spring Security sends on a secure request, which the public site replaces.
+        self.send_header("Strict-Transport-Security", "max-age=31536000 ; includeSubDomains")
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
