@@ -8,12 +8,14 @@ export const LIBRARY_CHANGED_EVENT = 'cinefilm:library-changed';
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export class ApiError extends Error {
-  constructor(status, message, body = null) {
+  constructor(status, message, body = null, retryAfter = null) {
     super(message || `Request failed (${status})`);
     this.name = 'ApiError';
     this.status = status;
     /** The JSON body of a failed response (`{ error, errors? }`), or null when it had none. */
     this.body = body;
+    /** The failed response's `Retry-After` header, or null when it sent none. */
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -116,7 +118,10 @@ async function perform(method, path, { body, signal, keepalive }) {
     signal,
     keepalive,
   });
-  if (!response.ok) throw new ApiError(response.status, undefined, await failureBody(response));
+  if (!response.ok) {
+    const retryAfter = response.headers.get('Retry-After');
+    throw new ApiError(response.status, undefined, await failureBody(response), retryAfter);
+  }
   if (method === 'POST' && path === '/api/session') signIns += 1;
   if (response.status === 204) return null;
   return parse(response);
