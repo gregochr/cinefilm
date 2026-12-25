@@ -11,6 +11,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -60,13 +61,16 @@ public class SessionController {
     private final SignInService signIns;
     private final SignInRegistry registry;
     private final JsonMapper mapper;
+    private final ApplicationEventPublisher events;
     private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
-    /** Creates the controller over the sign-in rule, the live sessions and the JSON mapper. */
-    public SessionController(SignInService signIns, SignInRegistry registry, JsonMapper mapper) {
+    /** Creates the controller over the sign-in rule, the live sessions, the JSON mapper and the events. */
+    public SessionController(SignInService signIns, SignInRegistry registry, JsonMapper mapper,
+                             ApplicationEventPublisher events) {
         this.signIns = signIns;
         this.registry = registry;
         this.mapper = mapper;
+        this.events = events;
     }
 
     @GetMapping("/api/session")
@@ -93,7 +97,8 @@ public class SessionController {
         // A new session: nothing the old one held, whoever's it was, carries over.
         HttpSession old = request.getSession(false);
         if (old != null) {
-            SignInRegistry.end(old);
+            // Announced before the new sign-in is answered, so it cannot end what is made under that one.
+            SignInEnded.endSession(old, events);
         }
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(signedIn.user().toAuthentication());
@@ -117,7 +122,7 @@ public class SessionController {
         }
         HttpSession session = request.getSession(false);
         if (session != null) {
-            SignInRegistry.end(session);
+            SignInEnded.endSession(session, events);
         }
         SecurityContextHolder.clearContext();
         return ResponseEntity.ok(Status.signedOut());

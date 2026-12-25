@@ -1,6 +1,8 @@
 package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +16,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -31,6 +34,9 @@ class SessionCheckFilterTest {
 
     @Mock
     private ViewerCheck check;
+
+    @Mock
+    private ApplicationEventPublisher events;
 
     @InjectMocks
     private SessionCheckFilter filter;
@@ -68,6 +74,7 @@ class SessionCheckFilterTest {
 
         assertThat(afterFiltering().getPrincipal()).isEqualTo(VIEWER);
         assertThat(session.isInvalid()).isFalse();
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -77,6 +84,26 @@ class SessionCheckFilterTest {
 
         assertThat(afterFiltering()).isNull();
         assertThat(session.isInvalid()).isTrue();
+        verify(events).publishEvent((Object) new SignInEnded(7, 1));
+    }
+
+    @Test
+    void aListenerThatFailsDoesNotFailTheRequest() throws Exception {
+        signedIn();
+        when(check.stillStands(VIEWER)).thenReturn(false);
+        doThrow(new IllegalStateException("listener")).when(events).publishEvent((Object) new SignInEnded(7, 1));
+
+        assertThat(afterFiltering()).isNull();
+    }
+
+    @Test
+    void anOwnersRefusedSignInAnnouncesNothing() throws Exception {
+        SignedInUser owner = new SignedInUser(1, "owner", Role.OWNER, TestData.NOW);
+        SecurityContextHolder.getContext().setAuthentication(owner.toAuthentication());
+        when(check.stillStands(owner)).thenReturn(false);
+
+        assertThat(afterFiltering()).isNull();
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -94,6 +121,7 @@ class SessionCheckFilterTest {
 
         assertThat(afterFiltering()).isNull();
         assertThat(session.isInvalid()).isFalse();
+        verifyNoInteractions(events);
     }
 
     @ParameterizedTest

@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -18,7 +19,8 @@ import org.springframework.stereotype.Component;
  * any number. The container keeps it current as sessions end or change their id.
  *
  * <p>Sessions are always ended outside this object's lock: the container holds a session's own lock while it tells the
- * listeners it is going, so ending one while holding this lock could deadlock.
+ * listeners it is going, so ending one while holding this lock could deadlock. {@link SignInEnded} is published outside
+ * it too.
  */
 @Component
 public class SignInRegistry implements HttpSessionListener, HttpSessionIdListener {
@@ -28,12 +30,24 @@ public class SignInRegistry implements HttpSessionListener, HttpSessionIdListene
 
     private final Map<String, Live> sessions = new HashMap<>();
 
-    /** Records a new sign-in; a viewer's older sessions end. */
+    private final ApplicationEventPublisher events;
+
+    /** Creates the registry; a viewer's new sign-in is announced through {@code events}. */
+    public SignInRegistry(ApplicationEventPublisher events) {
+        this.events = events;
+    }
+
+    /**
+     * Records a new sign-in; a viewer's older sessions end, and {@link SignInEnded} is published for what was made
+     * under them. A sign-in that was itself overtaken is ended, and announces nothing.
+     */
     void register(SignedInUser user, HttpSession session) {
         List<HttpSession> ended;
+        boolean overtaken;
         synchronized (this) {
-            if (sessions.values().stream()
-                .anyMatch(live -> live.userId() == user.userId() && live.version() > user.signInVersion())) {
+            overtaken = sessions.values().stream()
+                .anyMatch(live -> live.userId() == user.userId() && live.version() > user.signInVersion());
+            if (overtaken) {
                 ended = List.of(session);
             } else {
                 ended = user.role() == Role.VIEWER ? take(user.userId(), Long.MAX_VALUE) : List.of();
@@ -42,6 +56,9 @@ public class SignInRegistry implements HttpSessionListener, HttpSessionIdListene
             }
         }
         ended.forEach(SignInRegistry::end);
+        if (!overtaken) {
+            SignInEnded.publish(events, user);
+        }
     }
 
     /**
@@ -76,12 +93,19 @@ public class SignInRegistry implements HttpSessionListener, HttpSessionIdListene
         return taken;
     }
 
-    /** Ends a session; one that has already ended is left as it is. */
-    static void end(HttpSession session) {
+    /**
+     * Ends a session; one that has already ended is left as it is.
+     *
+     * @return false when the session had already ended; two calls at the same moment may both get true (Tomcat's
+     *     {@code invalidate()} throws only once the session is fully invalid)
+     */
+    static boolean end(HttpSession session) {
         try {
             session.invalidate();
+            return true;
         } catch (IllegalStateException alreadyEnded) {
             // Another request, or the idle timeout, got there first.
+            return false;
         }
     }
 

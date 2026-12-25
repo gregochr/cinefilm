@@ -6,15 +6,20 @@ import static gregochr.cinefilm.TestData.file;
 import static gregochr.cinefilm.TestData.film;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.config.ServiceUnavailableException;
+import gregochr.cinefilm.film.SubtitleStream;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
 import gregochr.cinefilm.library.CommandRunner;
@@ -22,9 +27,18 @@ import gregochr.cinefilm.library.LibraryRoot;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,8 +49,36 @@ import org.springframework.transaction.support.TransactionTemplate;
 class SubtitleServiceTest {
 
     private static final long FILE_ID = 7L;
-    private static final java.time.Duration TIMEOUT = SubtitleService.TIMEOUT;
+    private static final Duration TIMEOUT = SubtitleService.TIMEOUT;
     private static final String VTT = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n";
+    private static final Duration LONG = Duration.ofSeconds(30);
+
+    /** Counts the requests that came to wait for another's extraction. */
+    private static class Watched extends SubtitleService {
+        final CountDownLatch waiting;
+        /** Set to have the next waiter give up at once, leaving the others their full wait. */
+        final AtomicBoolean nextGivesUp = new AtomicBoolean();
+
+        Watched(SubtitleServiceTest test, int waiters, Duration acquire, Duration shared) {
+            super(test.files, new LibraryRoot(test.library.toString()), test.runner,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)), "ffmpeg", test.cache.toString(),
+                acquire, shared);
+            waiting = new CountDownLatch(waiters);
+        }
+
+        /** Asked once by each waiter; it is counted only after it has taken its own timeout. */
+        @Override
+        Duration sharedTimeout() {
+            Duration timeout = nextGivesUp.compareAndSet(true, false) ? Duration.ZERO : super.sharedTimeout();
+            waiting.countDown();
+            return timeout;
+        }
+    }
+
+    /** ffmpeg runs that stay inside until the gate opens. */
+    private final CountDownLatch gate = new CountDownLatch(1);
+    private final AtomicInteger inside = new AtomicInteger();
+    private final AtomicInteger most = new AtomicInteger();
 
     @TempDir
     Path base;
@@ -242,5 +284,287 @@ class SubtitleServiceTest {
 
         assertThatThrownBy(() -> service.vtt(FILE_ID, 3)).isInstanceOf(NotFoundException.class)
             .hasMessage("Subtitles could not be extracted");
+    }
+
+    private static void open(CountDownLatch latch) throws InterruptedException {
+        assertThat(latch.await(20, TimeUnit.SECONDS)).isTrue();
+    }
+
+    private CountDownLatch ffmpegHolds(int expected, int exit) throws IOException {
+        CountDownLatch entered = new CountDownLatch(expected);
+        doAnswer(invocation -> {
+            List<String> command = invocation.getArgument(0);
+            most.accumulateAndGet(inside.incrementAndGet(), Math::max);
+            entered.countDown();
+            open(gate);
+            Files.writeString(Path.of(command.get(command.size() - 1)), VTT);
+            inside.decrementAndGet();
+            return new CommandRunner.Result(exit, "", false);
+        }).when(runner).run(any(), eq(TIMEOUT));
+        return entered;
+    }
+
+    /** Lets the file have subtitle streams 3, 4, 5 and so on, so that each request has its own cache file. */
+    private void streams(int count) {
+        SubtitleStream first = mediaFile.getSubtitleStreams().get(0);
+        for (int i = 1; i < count; i++) {
+            SubtitleStream next = new SubtitleStream();
+            next.setIndex(first.getIndex() + i);
+            mediaFile.getSubtitleStreams().add(next);
+        }
+    }
+
+    @Test
+    void theLimitsAreTwoAtOnceAndAWaitLongerThanOneExtraction() {
+        assertThat(SubtitleService.MAX_CONCURRENT).isEqualTo(2);
+        assertThat(SubtitleService.ACQUIRE_TIMEOUT).isEqualTo(Duration.ofSeconds(70))
+            .isGreaterThan(SubtitleService.TIMEOUT);
+    }
+
+    @Test
+    void requestsForTheSameFileWhileItIsBeingExtractedShareOneRun() throws Exception {
+        CountDownLatch entered = ffmpegHolds(1, 0);
+        Watched watched = new Watched(this, 2, LONG, LONG);
+        try (ExecutorService pool = Executors.newFixedThreadPool(3)) {
+            Future<Path> first = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(entered);
+            Future<Path> second = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            Future<Path> third = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(watched.waiting);
+            gate.countDown();
+
+            assertThat(second.get(20, TimeUnit.SECONDS)).isEqualTo(first.get(20, TimeUnit.SECONDS));
+            assertThat(third.get(20, TimeUnit.SECONDS)).hasContent(VTT);
+        }
+        verify(runner, times(1)).run(ffmpegCommand(), eq(TIMEOUT));
+    }
+
+    @Test
+    void theyShareItsFailureAndALaterRequestTriesAgain() throws Exception {
+        CountDownLatch entered = ffmpegHolds(1, 1);
+        Watched watched = new Watched(this, 1, LONG, LONG);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Path> first = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(entered);
+            Future<Path> second = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(watched.waiting);
+            gate.countDown();
+
+            for (Future<Path> request : List.of(first, second)) {
+                assertThat(request).failsWithin(Duration.ofSeconds(20)).withThrowableThat()
+                    .withCauseInstanceOf(NotFoundException.class)
+                    .withMessageContaining("Subtitles could not be extracted");
+            }
+        }
+        ffmpegWrites(VTT);
+        assertThat(watched.vtt(FILE_ID, 3)).hasContent(VTT);
+    }
+
+    @Test
+    void anUnexpectedFailureReachesTheWaiterAndClearsTheWay() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        when(runner.run(any(), eq(TIMEOUT))).thenAnswer(invocation -> {
+            entered.countDown();
+            open(gate);
+            throw new IllegalStateException("boom");
+        });
+        Watched watched = new Watched(this, 1, LONG, LONG);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Path> first = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(entered);
+            Future<Path> second = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(watched.waiting);
+            gate.countDown();
+
+            for (Future<Path> request : List.of(first, second)) {
+                assertThat(request).failsWithin(Duration.ofSeconds(20)).withThrowableThat()
+                    .withCauseInstanceOf(IllegalStateException.class);
+            }
+        }
+        // A new run, not the old failure held for ever.
+        assertThatThrownBy(() -> watched.vtt(FILE_ID, 3)).isInstanceOf(IllegalStateException.class);
+        verify(runner, times(2)).run(ffmpegCommand(), eq(TIMEOUT));
+    }
+
+    @Test
+    void anErrorStillLetsTheWaiterGo() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        when(runner.run(any(), eq(TIMEOUT))).thenAnswer(invocation -> {
+            entered.countDown();
+            open(gate);
+            throw new StackOverflowError("boom");
+        });
+        Watched watched = new Watched(this, 1, LONG, LONG);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Path> first = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(entered);
+            Future<Path> second = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(watched.waiting);
+            gate.countDown();
+
+            assertThat(first).failsWithin(Duration.ofSeconds(20)).withThrowableThat()
+                .withCauseInstanceOf(StackOverflowError.class);
+            assertThat(second).failsWithin(Duration.ofSeconds(20)).withThrowableThat()
+                .withCauseInstanceOf(NotFoundException.class);
+        }
+    }
+
+    @Test
+    void atMostTwoExtractionsRunAtOnceAndTheThirdWaitsItsTurn() throws Exception {
+        streams(3);
+        CountDownLatch entered = ffmpegHolds(2, 0);
+        Watched watched = new Watched(this, 0, LONG, LONG);
+        try (ExecutorService pool = Executors.newFixedThreadPool(3)) {
+            List<Future<Path>> requests = new ArrayList<>();
+            requests.add(pool.submit(() -> watched.vtt(FILE_ID, 3)));
+            requests.add(pool.submit(() -> watched.vtt(FILE_ID, 4)));
+            open(entered);
+            requests.add(pool.submit(() -> watched.vtt(FILE_ID, 5)));
+            untilQueued(watched);
+            assertThat(inside).hasValue(2);
+            gate.countDown();
+
+            for (Future<Path> request : requests) {
+                assertThat(request.get(20, TimeUnit.SECONDS)).hasContent(VTT);
+            }
+        }
+        assertThat(most).hasValue(2);
+    }
+
+    private static void untilQueued(SubtitleService watched) {
+        long deadline = System.nanoTime() + LONG.toNanos();
+        while (watched.waitingForSlot() == 0) {
+            assertThat(System.nanoTime()).isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
+    void withNoSlotInTimeARequestIsToldToTryLaterButACachedFileNeedsNone() throws Exception {
+        streams(4);
+        ffmpegWrites(VTT);
+        Watched watched = new Watched(this, 0, Duration.ZERO, LONG);
+        Path cached = watched.vtt(FILE_ID, 3);
+        CountDownLatch entered = ffmpegHolds(2, 0);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Path> one = pool.submit(() -> watched.vtt(FILE_ID, 4));
+            Future<Path> two = pool.submit(() -> watched.vtt(FILE_ID, 5));
+            open(entered);
+
+            assertThatThrownBy(() -> watched.vtt(FILE_ID, 6)).isInstanceOf(ServiceUnavailableException.class)
+                .hasMessage("Subtitles are not available right now");
+            assertThat(watched.vtt(FILE_ID, 3)).isEqualTo(cached);
+            gate.countDown();
+            one.get(20, TimeUnit.SECONDS);
+            two.get(20, TimeUnit.SECONDS);
+        }
+        // The refused one was forgotten, and tries again now that there is room.
+        assertThat(watched.vtt(FILE_ID, 6)).hasContent(VTT);
+    }
+
+    @Test
+    void anInterruptWhileWaitingForASlotKeepsTheFlagAndForgetsTheRequest() throws Exception {
+        ffmpegWrites(VTT);
+        Thread.currentThread().interrupt();
+
+        assertThatThrownBy(() -> service.vtt(FILE_ID, 3)).isInstanceOf(ServiceUnavailableException.class);
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(service.vtt(FILE_ID, 3)).hasContent(VTT);
+    }
+
+    @Test
+    void oneWaitersInterruptDoesNotDisturbTheOthers() throws Exception {
+        CountDownLatch entered = ffmpegHolds(1, 0);
+        Watched watched = new Watched(this, 2, LONG, LONG);
+        try (ExecutorService pool = Executors.newFixedThreadPool(3)) {
+            Future<Path> first = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(entered);
+            Future<Boolean> interrupted = pool.submit(() -> {
+                Thread.currentThread().interrupt();
+                assertThatThrownBy(() -> watched.vtt(FILE_ID, 3)).isInstanceOf(ServiceUnavailableException.class);
+                return Thread.interrupted();
+            });
+            assertThat(interrupted.get(20, TimeUnit.SECONDS)).isTrue();
+            Future<Path> patient = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(watched.waiting);
+            gate.countDown();
+
+            assertThat(patient.get(20, TimeUnit.SECONDS)).isEqualTo(first.get(20, TimeUnit.SECONDS));
+        }
+        verify(runner, times(1)).run(ffmpegCommand(), eq(TIMEOUT));
+    }
+
+    @Test
+    void aWaiterGivesUpRatherThanHangForEver() throws Exception {
+        CountDownLatch entered = ffmpegHolds(1, 0);
+        Watched watched = new Watched(this, 1, LONG, Duration.ZERO);
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<Path> first = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(entered);
+
+            assertThatThrownBy(() -> watched.vtt(FILE_ID, 3)).isInstanceOf(ServiceUnavailableException.class)
+                .hasMessage("Subtitles are not available right now");
+            gate.countDown();
+            assertThat(first.get(20, TimeUnit.SECONDS)).hasContent(VTT);
+        }
+    }
+
+    @Test
+    void aFileThatAppearedSinceTheFirstLookIsNotExtractedAgain() throws Exception {
+        ffmpegWrites(VTT);
+        Path written = service.vtt(FILE_ID, 3);
+        AtomicInteger looks = new AtomicInteger();
+        Watched watched = new Watched(this, 0, LONG, LONG) {
+            @Override
+            boolean isCached(Path cached) {
+                return looks.incrementAndGet() > 1 && super.isCached(cached);
+            }
+        };
+
+        assertThat(watched.vtt(FILE_ID, 3)).isEqualTo(written);
+
+        assertThat(looks).hasValue(2);
+        verify(runner, times(1)).run(ffmpegCommand(), eq(TIMEOUT));
+    }
+
+    @Test
+    void aFailedExtractionGivesItsSlotBack() throws IOException {
+        Watched watched = new Watched(this, 0, Duration.ZERO, LONG);
+        when(runner.run(ffmpegCommand(), eq(TIMEOUT))).thenReturn(new CommandRunner.Result(1, "", false));
+        for (int i = 0; i < SubtitleService.MAX_CONCURRENT; i++) {
+            assertThatThrownBy(() -> watched.vtt(FILE_ID, 3)).isInstanceOf(NotFoundException.class);
+        }
+        reset(runner);
+        ffmpegWrites(VTT);
+
+        assertThat(watched.vtt(FILE_ID, 3)).hasContent(VTT);
+    }
+
+    @Test
+    void theServiceAsBuiltInProductionWaitsLongEnoughAndInTurn() {
+        assertThat(service.acquireTimeout()).isEqualTo(SubtitleService.ACQUIRE_TIMEOUT);
+        assertThat(service.sharedTimeout())
+            .isGreaterThan(SubtitleService.ACQUIRE_TIMEOUT.plus(SubtitleService.TIMEOUT));
+        assertThat(service.firstComeFirstServed()).isTrue();
+    }
+
+    @Test
+    void oneWaiterGivingUpLeavesAnotherWaitingForTheResult() throws Exception {
+        CountDownLatch entered = ffmpegHolds(1, 0);
+        Watched watched = new Watched(this, 1, LONG, LONG);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Path> first = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(entered);
+            Future<Path> patient = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(watched.waiting);
+            watched.nextGivesUp.set(true);
+
+            assertThatThrownBy(() -> watched.vtt(FILE_ID, 3)).isInstanceOf(ServiceUnavailableException.class);
+            assertThat(patient).isNotDone();
+            gate.countDown();
+
+            assertThat(patient.get(20, TimeUnit.SECONDS)).isEqualTo(first.get(20, TimeUnit.SECONDS));
+        }
     }
 }

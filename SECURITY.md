@@ -38,7 +38,12 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    so a late clean-up never ends what a newer change let in. A streaming session being made at that moment is asked about
    again once it exists. Removing a viewer removes their progress, choices and records; the database refuses what a
    request still running would write, and everything of theirs is ended, whatever its version. One limit: a direct-play
-   response already being sent is not cut off. The owner
+   response already being sent is not cut off.
+   **A viewer's streaming sessions end with the sign-in** (`SignInEnded`): a new sign-in of theirs, anyone signing in over
+   their session in the same browser, a sign-out, or a request whose check refuses the sign-in (not one whose check
+   failed) ends those made under that sign-in's version or an older one.
+   The owner's are never ended this way. **Limits:** a viewer whose tab makes no further request, and a stream still
+   being made on the old device when the sign-in ends, are left to the idle stop and expiry (rule 4). The owner
    keeps the 30-day idle session, with no check. **One live sign-in per viewer:** the newest wins and is never
    refused (`SignInRegistry`).
    **Wrong passwords** (`LoginThrottle`, in memory, cleared by a restart) are counted by source, never by name: the
@@ -100,7 +105,10 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    rebuilt (`docs/engineering/long-pause-plan.md`). `/dev/dri` is the only device passed in. The
    resume still (`GET /api/editions/{id}/still`) takes one number from the request (`atMs`, bounds-checked against the
    edition); the input is the database-known path, `-protocol_whitelist file`, output only under `cache/stills/`, at
-   most 2 grabs at once, a 10 s timeout, and the cache is capped at 300 files.
+   most 2 grabs at once, a 10 s timeout, and the cache is capped at 300 files. Subtitle extraction: at most 2 at once, a
+   60 s timeout, one run per cache file (requests for it share the result or failure), and a 503 after 70 s without a
+   free slot; a cached file needs none. The 70 s is for each extraction, and a film in several parts extracts them one
+   after another. **Limit:** a viewer asking for many uncached tracks can make the owner's wait.
 5. **Secrets.** `CINEFILM_PASSWORD`, `CINEFILM_DB_*`, `TMDB_READ_TOKEN`, `OMDB_API_KEY`, `OPENSUBTITLES_*`, Plex tokens and
    the CineLight credentials come from the environment, never from the repo, and never reach the browser, API responses, logs, error messages or
    `/actuator`. **One exception:** a viewer's generated password is in the one response that made or reset it, to the
