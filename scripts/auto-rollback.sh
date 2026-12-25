@@ -35,20 +35,6 @@ fi
 
 FUNNEL_OFF="sudo tailscale funnel --https=10000 off"
 
-# proxy_state: prints cinefilm-proxy's status (running, restarting, exited, ...), "gone" when there is no such
-# container, or "unknown" when docker cannot say.
-proxy_state() {
-    local status names
-    if status="$(docker inspect --format '{{.State.Status}}' cinefilm-proxy 2>/dev/null)"; then
-        echo "${status:-unknown}"
-    elif names="$(docker ps -a --filter name=cinefilm-proxy --format '{{.Names}}' 2>/dev/null)" \
-        && ! grep -qx cinefilm-proxy <<<"$names"; then
-        echo gone
-    else
-        echo unknown
-    fi
-}
-
 # Set when this run recreated the proxy (and left it running), so it is looked at again once the app is verified.
 PROXY_RECREATED=false
 

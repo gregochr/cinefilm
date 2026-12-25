@@ -262,30 +262,37 @@ run_deploy v0.2.0
 assert_eq "up fails + report-only: exit 1" "1" "$RC"
 assert_file_lacks "up fails, report-only: no rollback" "$STUB/calls.log" "--force-recreate"
 
-# --- leaving a release without the ingress filter: the app first, so the new proxy never fronts the old app ------------
+# --- the app always starts before the full up, so a new proxy never fronts an old app --------------------------------
 APP_FIRST='up -d cinefilm \['
 FULL_UP='compose.* up -d \['
-new_world; deployed v0.15.12
-run_deploy v0.16.0 SMOKE_ENFORCE=true
-assert_eq "from v0.15.12: deploys" "0" "$RC"
-a="$(line_of "$APP_FIRST")"; u="$(line_of "$FULL_UP")"
-if [ "$a" -gt 0 ] && [ "$a" -lt "$u" ]; then ok "from v0.15.12: the app is started before the full up"; else bad "order app=$a full=$u"; fi
+# scenario NAME: the world before deploying v0.16.0.
+scenario() {
+    new_world
+    case "$1" in
+        "from v0.15.12") deployed v0.15.12 ;;
+        "from v0.15.13") deployed v0.15.13 ;;
+        "missing file") deployed v0.15.12; rm "$DH/.deployed-version" ;;
+        "file names a newer release") deployed v0.15.12; echo v0.15.13 > "$DH/.deployed-version" ;;
+        "first deploy") ;;
+    esac
+}
+for sc in "from v0.15.12" "from v0.15.13" "missing file" "file names a newer release" "first deploy"; do
+    scenario "$sc"
+    run_deploy v0.16.0 SMOKE_ENFORCE=true
+    assert_eq "${sc}: deploys" "0" "$RC"
+    a="$(line_of "$APP_FIRST")"; u="$(line_of "$FULL_UP")"
+    if [ "$a" -gt 0 ] && [ "$a" -lt "$u" ]; then ok "${sc}: the app is started before the full up"; else bad "${sc}: order app=$a full=$u"; fi
 
-new_world; deployed v0.15.13
-run_deploy v0.16.0
-assert_file_lacks "from v0.15.13: one plain up, no separate app start" "$STUB/calls.log" "up -d cinefilm ["
-assert_file_has "from v0.15.13: the full up" "$STUB/calls.log" "up -d [V=v0.16.0]"
-
-new_world
-run_deploy v0.16.0
-assert_file_lacks "first deploy: no separate app start" "$STUB/calls.log" "up -d cinefilm ["
-
-new_world; deployed v0.15.12; echo v0.16.0 > "$STUB/fail_up"
-run_deploy v0.16.0
-assert_eq "app start fails from v0.15.12, report-only: exit 1" "1" "$RC"
-assert_file_has "the app start was tried" "$STUB/calls.log" "up -d cinefilm [V=v0.16.0]"
-assert_file_lacks "app start failed: no full up" "$STUB/calls.log" "up -d [V="
-assert_eq "app start failed: the proxy is left alone" "ghcr.io/gregochr/cinefilm-caddy:v0.15.12" "$(cat "$STUB/proxy_image")"
+    scenario "$sc"; echo v0.16.0 > "$STUB/fail_up"
+    before="$(cat "$STUB/proxy_image" 2>/dev/null || echo none)"
+    run_deploy v0.16.0
+    assert_eq "${sc}, app start fails, report-only: exit 1" "1" "$RC"
+    assert_contains "${sc}, app start fails: reported as a failed up" "$OUT" "docker compose up failed"
+    assert_file_has "${sc}, app start fails: it was tried" "$STUB/calls.log" "up -d cinefilm [V=v0.16.0]"
+    assert_file_lacks "${sc}, app start fails: no full up" "$STUB/calls.log" "up -d [V="
+    assert_file_lacks "${sc}, app start fails: the proxy is never named in a start or stop" "$STUB/calls.log" "recreate cinefilm-proxy"
+    assert_eq "${sc}, app start fails: the proxy is left alone" "$before" "$(cat "$STUB/proxy_image" 2>/dev/null || echo none)"
+done
 
 new_world; deployed v0.15.12; echo v0.16.0 > "$STUB/fail_up"
 run_deploy v0.16.0 SMOKE_ENFORCE=true
@@ -345,8 +352,10 @@ new_world; deployed v0.15.12; rm "$DH/.deployed-version"; run_deploy v0.15.12
 assert_eq "missing .deployed-version, old proxy: deploys" "0" "$RC"
 new_world; deployed v0.15.12; rm "$STUB/proxy_image"; run_deploy v0.15.11
 assert_eq "old release recorded, no proxy container: deploys" "0" "$RC"
+new_world; deployed v0.15.12; rm "$STUB/proxy_image"; touch "$STUB/fail_proxy_inspect"; run_deploy v0.15.11
+assert_eq "proxy inspect fails and there is no such container (gone): deploys" "0" "$RC"
 new_world; deployed v0.15.12; touch "$STUB/fail_proxy_inspect"; run_deploy v0.15.11
-assert_eq "proxy inspect fails: counts as no container" "0" "$RC"
+assert_refused "proxy inspect fails but the container exists (unknown)" "docker cannot say"
 
 new_world; deployed v0.16.0; run_deploy v0.15.13
 assert_eq "an ordinary downgrade between newer releases still deploys" "0" "$RC"

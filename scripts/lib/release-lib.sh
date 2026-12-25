@@ -107,6 +107,20 @@ dc() {
         --env-file "$DEPLOY_HOME/.env" "$@"
 }
 
+# proxy_state: prints cinefilm-proxy's status (running, restarting, exited, ...), "gone" when there is no such
+# container, or "unknown" when docker cannot say.
+proxy_state() {
+    local status names
+    if status="$(docker inspect --format '{{.State.Status}}' cinefilm-proxy 2>/dev/null)"; then
+        echo "${status:-unknown}"
+    elif names="$(docker ps -a --filter name=cinefilm-proxy --format '{{.Names}}' 2>/dev/null)" \
+        && ! grep -qx cinefilm-proxy <<<"$names"; then
+        echo gone
+    else
+        echo unknown
+    fi
+}
+
 # wait_healthy CONTAINER TIMEOUT_SECONDS: 0 when Docker reports healthy, 1 when unhealthy or timed out.
 wait_healthy() {
     local container="$1" timeout="${2:-180}" waited=0 status
