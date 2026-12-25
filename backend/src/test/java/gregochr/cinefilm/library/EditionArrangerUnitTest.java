@@ -3,8 +3,10 @@ package gregochr.cinefilm.library;
 import static gregochr.cinefilm.TestData.CLOCK;
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -40,6 +42,7 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -123,7 +126,7 @@ class EditionArrangerUnitTest {
     @Test
     void renamingOneEditionWritesItsNameTheChoiceTheFilmAndTheReportAndMovesNothing() {
         when(editions.findById(5L)).thenReturn(Optional.of(edition));
-        when(states.findById(5L)).thenReturn(Optional.empty());
+        when(states.findById(key(5L))).thenReturn(Optional.empty());
         when(preferences.findById(FILM_ID)).thenReturn(Optional.empty());
 
         SaveResult result = arranger.save(FILM_ID, rename(" Cut "));
@@ -146,6 +149,23 @@ class EditionArrangerUnitTest {
         assertThat(change.getValue().getKind()).isEqualTo(GroupingChange.JOIN);
         assertThat(change.getValue().getSummary()).isEqualTo("You arranged \"Heat\" into 1 edition with Edit editions");
         assertThat(change.getValue().getHappenedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void anEmptiedEditionsRowsInBothStateTablesGoBeforeTheEditionDoes() {
+        Edition other = TestData.edition(film, 6L, "Cut", 100 * MIN, null);
+        MediaFile second = TestData.file(other, "Heat cut.m4v");
+        second.setId(12L);
+        when(editions.findById(5L)).thenReturn(Optional.of(edition));
+        when(editions.findById(6L)).thenReturn(Optional.of(other));
+
+        arranger.save(FILM_ID, new SaveRequest(List.of(new EditionRequest(5L, "Original", true,
+            List.of(new FileRequest(11L, 1), new FileRequest(12L, 2)))), null));
+
+        InOrder deletes = inOrder(states, editions);
+        deletes.verify(states).deleteLegacyByEditionIds(Set.of(6L));
+        deletes.verify(states).deleteByEditionIds(Set.of(6L));
+        deletes.verify(editions).deleteByIds(Set.of(6L));
     }
 
     @Test

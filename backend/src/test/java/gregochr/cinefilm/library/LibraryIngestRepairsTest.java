@@ -1,6 +1,8 @@
 package gregochr.cinefilm.library;
 
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
+import static gregochr.cinefilm.TestData.newState;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
@@ -103,7 +105,7 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         played.setSubtitle("off");
         played.setAudioStreamId(7L);
         preferences.save(played);
-        PlaybackState state = new PlaybackState(copyEdition);
+        PlaybackState state = newState(copyEdition);
         state.setPositionMs(99);
         states.save(state);
 
@@ -118,7 +120,7 @@ class LibraryIngestRepairsTest extends ApiTestBase {
         assertThat(moved.getQuality()).isEqualTo("original");
         assertThat(moved.getSubtitle()).isEqualTo("off");
         assertThat(moved.getAudioStreamId()).isEqualTo(7L);
-        assertThat(states.findById(copyEdition).orElseThrow().getPositionMs()).isEqualTo(99);
+        assertThat(states.findById(key(copyEdition)).orElseThrow().getPositionMs()).isEqualTo(99);
     }
 
     @Test

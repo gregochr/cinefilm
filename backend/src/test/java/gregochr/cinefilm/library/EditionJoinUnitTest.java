@@ -2,6 +2,7 @@ package gregochr.cinefilm.library;
 
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -72,8 +73,8 @@ class EditionJoinUnitTest {
         when(files.findAllById(List.of(11L, 22L))).thenReturn(List.of(firstFile, secondFile));
         when(editions.findById(1L)).thenReturn(Optional.of(first));
         when(editions.findById(2L)).thenReturn(Optional.of(second));
-        when(states.findById(1L)).thenReturn(Optional.empty());
-        when(states.findById(2L)).thenReturn(Optional.empty());
+        when(states.findById(key(1L))).thenReturn(Optional.empty());
+        when(states.findById(key(2L))).thenReturn(Optional.empty());
         when(preferences.findById(5L)).thenReturn(Optional.empty());
         first.getMediaFiles().add(secondFile);
     }
@@ -92,6 +93,8 @@ class EditionJoinUnitTest {
         assertThat(first.getCreditsMarkerMs()).as("shifted by part 1").isEqualTo(190 * MIN);
         assertThat(first.getCreditsMarkerSource()).as("the last holder's source, not part 1's")
             .isEqualTo(CreditsMarkerSource.PLEX);
+        verify(states).deleteLegacyByEditionIds(Set.of(2L));
+        verify(states).deleteByEditionIds(Set.of(2L));
         verify(editions).deleteByIds(Set.of(2L));
     }
 
@@ -116,7 +119,7 @@ class EditionJoinUnitTest {
         secondFile.setPartNumber(2);
         AtomicReference<Edition> created = new AtomicReference<>();
         when(editions.findById(1L)).thenReturn(Optional.of(first));
-        when(states.findById(1L)).thenReturn(Optional.empty());
+        when(states.findById(key(1L))).thenReturn(Optional.empty());
         when(editions.saveAndFlush(org.mockito.ArgumentMatchers.any(Edition.class))).thenAnswer(call -> {
             Edition edition = call.getArgument(0);
             edition.setId(2L);

@@ -1,5 +1,6 @@
 package gregochr.cinefilm.playback;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.Edition;
@@ -16,7 +17,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Records playback progress and applies the watched rule. */
+/** Records the owner's playback progress and applies the watched rule. */
 @Service
 public class PlaybackService {
 
@@ -47,7 +48,7 @@ public class PlaybackService {
         }
         Edition edition = edition(editionId);
         Instant now = clock.instant();
-        PlaybackState state = states.findById(editionId).orElse(new PlaybackState(editionId));
+        PlaybackState state = states.findById(key(editionId)).orElse(newState(editionId));
         state.setLastPlayedAt(now);
         // Any playback brings a removed film back into Continue watching.
         state.setHiddenFromContinueWatching(false);
@@ -76,7 +77,7 @@ public class PlaybackService {
             throw new BadRequestException("watched must be true or false");
         }
         edition(editionId);
-        PlaybackState state = states.findById(editionId).orElse(new PlaybackState(editionId));
+        PlaybackState state = states.findById(key(editionId)).orElse(newState(editionId));
         PlaybackSnapshot previous = snapshot(state);
         if (watched) {
             if (!state.isWatched()) {
@@ -105,7 +106,7 @@ public class PlaybackService {
             throw new BadRequestException("hidden must be true or false");
         }
         edition(editionId);
-        Optional<PlaybackState> found = states.findById(editionId);
+        Optional<PlaybackState> found = states.findById(key(editionId));
         if (found.isEmpty()) {
             return new HiddenResponse(false);
         }
@@ -127,7 +128,7 @@ public class PlaybackService {
             throw new BadRequestException("positionMs must be a non-negative number");
         }
         edition(editionId);
-        PlaybackState state = states.findById(editionId).orElse(new PlaybackState(editionId));
+        PlaybackState state = states.findById(key(editionId)).orElse(newState(editionId));
         state.setPositionMs(snapshot.positionMs());
         state.setWatched(snapshot.watched());
         state.setWatchedAt(snapshot.watchedAt());
@@ -136,6 +137,14 @@ public class PlaybackService {
         states.save(state);
         events.publishEvent(new LibraryChanged());
         return snapshot(state);
+    }
+
+    private static PlaybackState.Key key(Long editionId) {
+        return new PlaybackState.Key(AppUser.OWNER_ID, editionId);
+    }
+
+    private static PlaybackState newState(Long editionId) {
+        return new PlaybackState(AppUser.OWNER_ID, editionId);
     }
 
     private static PlaybackSnapshot snapshot(PlaybackState state) {

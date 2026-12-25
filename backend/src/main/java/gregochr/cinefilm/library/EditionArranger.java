@@ -1,5 +1,6 @@
 package gregochr.cinefilm.library;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.FieldError;
@@ -176,7 +177,7 @@ public class EditionArranger {
             }
             filesBefore.put(edition.getId(), ids);
             olds.add(new StateCarry.Old(ids, durations,
-                states.findById(edition.getId()).map(EditionJoin::stateOf).orElse(null),
+                states.findById(EditionJoin.ownerKey(edition.getId())).map(EditionJoin::stateOf).orElse(null),
                 edition.getCreditsMarkerMs(), edition.getCreditsMarkerSource()));
         }
         List<FieldError> errors = EditionRules.validate(request, originals.keySet());
@@ -245,6 +246,8 @@ public class EditionArranger {
             dropRenditions(editionId);
         }
         if (!emptied.isEmpty()) {
+            // Every user's state of an emptied edition goes; only the owner's was carried above (U2c carries each's).
+            states.deleteLegacyByEditionIds(emptied);
             states.deleteByEditionIds(emptied);
             editions.deleteByIds(emptied);
         }
@@ -339,10 +342,10 @@ public class EditionArranger {
             edition.setCreditsMarkerMs(carried.markerMs());
             edition.setCreditsMarkerSource(carried.markerSource());
             if (carried.state() == null) {
-                states.deleteById(editionId);
+                states.deleteById(EditionJoin.ownerKey(editionId));
             } else {
-                states.save(EditionJoin.apply(states.findById(editionId)
-                    .orElseGet(() -> new PlaybackState(editionId)), carried.state()));
+                states.save(EditionJoin.apply(states.findById(EditionJoin.ownerKey(editionId))
+                    .orElseGet(() -> new PlaybackState(AppUser.OWNER_ID, editionId)), carried.state()));
             }
         } else {
             List<Long> after = edition.originalParts().stream().map(MediaFile::getId).toList();
@@ -351,7 +354,7 @@ public class EditionArranger {
                 edition.setCreditsMarkerSource(null);
             }
             long runtime = edition.getRuntimeMs();
-            states.findById(editionId).ifPresent(state -> clamp(state, runtime));
+            states.findById(EditionJoin.ownerKey(editionId)).ifPresent(state -> clamp(state, runtime));
         }
         editions.save(edition);
     }

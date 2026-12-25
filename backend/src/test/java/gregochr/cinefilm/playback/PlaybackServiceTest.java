@@ -5,6 +5,7 @@ import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.film;
+import static gregochr.cinefilm.TestData.key;
 import static gregochr.cinefilm.TestData.state;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -14,6 +15,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.Edition;
@@ -73,7 +75,7 @@ class PlaybackServiceTest {
     }
 
     private void stored(PlaybackState state) {
-        when(states.findById(state.getEditionId())).thenReturn(Optional.of(state));
+        when(states.findById(key(state.getEditionId()))).thenReturn(Optional.of(state));
     }
 
     private PlaybackState saved() {
@@ -126,6 +128,7 @@ class PlaybackServiceTest {
 
         assertThat(response).isEqualTo(new ProgressResponse(90 * MIN - 1, false));
         PlaybackState state = saved();
+        assertThat(state.getUserId()).isEqualTo(AppUser.OWNER_ID);
         assertThat(state.getEditionId()).isEqualTo(WITH_MARKER);
         assertThat(state.getPositionMs()).isEqualTo(90 * MIN - 1);
         assertThat(state.isWatched()).isFalse();

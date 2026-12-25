@@ -1,5 +1,6 @@
 package gregochr.cinefilm.plex;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.Film;
@@ -561,7 +562,9 @@ public class PlexFilmWriter {
         int resumePoints = 0;
         int keptNewer = 0;
         for (Edition edition : paired) {
-            PlaybackState state = states.findById(edition.getId()).orElse(null);
+            // The Plex history is the owner's.
+            PlaybackState state = states.findById(new PlaybackState.Key(AppUser.OWNER_ID, edition.getId()))
+                .orElse(null);
             Existing existing = state == null ? null : new Existing(state.getPositionMs(), state.isWatched(),
                 state.getWatchedAt(), state.getLastPlayedAt());
             Result result = PlexWatchMerge.merge(existing, facts, edition.getId().equals(firstEditionId),
@@ -572,7 +575,7 @@ public class PlexFilmWriter {
             if (result.change() != Change.UPDATED) {
                 continue;
             }
-            PlaybackState target = state == null ? new PlaybackState(edition.getId()) : state;
+            PlaybackState target = state == null ? new PlaybackState(AppUser.OWNER_ID, edition.getId()) : state;
             target.setPositionMs(result.positionMs());
             target.setWatched(result.watched());
             target.setWatchedAt(result.watchedAt());

@@ -1,6 +1,8 @@
 package gregochr.cinefilm.library;
 
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
+import static gregochr.cinefilm.TestData.newState;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -224,7 +226,7 @@ class ScanApiTest extends ApiTestBase {
         scan();
         Film heat = films.findAll().get(0);
         Long editionId = heat.getEditions().get(0).getId();
-        PlaybackState state = new PlaybackState(editionId);
+        PlaybackState state = newState(editionId);
         state.setPositionMs(3_000_000L);
         state.setWatched(true);
         states.save(state);
@@ -242,7 +244,7 @@ class ScanApiTest extends ApiTestBase {
             assertThat(file.getPath()).isEqualTo("Heat (Remastered).m4v");
             assertThat(file.getEdition().getId()).isEqualTo(editionId);
         });
-        assertThat(states.findById(editionId).orElseThrow().getPositionMs()).isEqualTo(3_000_000L);
+        assertThat(states.findById(key(editionId)).orElseThrow().getPositionMs()).isEqualTo(3_000_000L);
     }
 
     @Test
@@ -253,7 +255,7 @@ class ScanApiTest extends ApiTestBase {
         scan();
         Film heat = films.findAll().stream().filter(f -> f.getTitle().equals("Heat")).findFirst().orElseThrow();
         Long editionId = heat.getEditions().get(0).getId();
-        PlaybackState state = new PlaybackState(editionId);
+        PlaybackState state = newState(editionId);
         state.setPositionMs(99);
         states.save(state);
         byte[] bytes = Files.readAllBytes(gone);
@@ -269,7 +271,7 @@ class ScanApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.error").value("No such film"));
         mvc.perform(get("/api/editions/{id}/stream", editionId)).andExpect(status().isNotFound());
         assertThat(films.findById(heat.getId())).isPresent();
-        assertThat(states.findById(editionId).orElseThrow().getPositionMs()).isEqualTo(99);
+        assertThat(states.findById(key(editionId)).orElseThrow().getPositionMs()).isEqualTo(99);
 
         Files.write(gone, bytes);
         Files.setLastModifiedTime(gone, FileTime.from(T1));

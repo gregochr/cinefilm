@@ -3,6 +3,7 @@ package gregochr.cinefilm.plex;
 import static gregochr.cinefilm.TestData.CLOCK;
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -177,11 +178,11 @@ class PlexImportFlowTest extends ApiTestBase {
         assertThat(heat.getPosterPath()).startsWith("/api/art/").endsWith(".jpg");
         assertThat(heat.getBackdropPath()).startsWith("/api/art/").endsWith(".jpg");
         assertThat(artwork.exists(heat.getPosterPath())).isTrue();
-        assertThat(states.findById(heat.getEditions().get(0).getId()).orElseThrow().getPositionMs())
+        assertThat(states.findById(key(heat.getEditions().get(0).getId())).orElseThrow().getPositionMs())
             .isEqualTo(30 * MIN);
         // the DC edition was played in CineFilm more recently than Plex's last view, so it is kept as it is
-        assertThat(states.findById(heat.getEditions().get(1).getId()).orElseThrow().isWatched()).isFalse();
-        assertThat(states.findById(heat.getEditions().get(1).getId()).orElseThrow().getPositionMs())
+        assertThat(states.findById(key(heat.getEditions().get(1).getId())).orElseThrow().isWatched()).isFalse();
+        assertThat(states.findById(key(heat.getEditions().get(1).getId())).orElseThrow().getPositionMs())
             .isEqualTo(10 * MIN);
         Film alienAfter = films.findById(alien.getId()).orElseThrow();
         assertThat(alienAfter.getMatchStatus()).isEqualTo(MatchStatus.MATCHED);

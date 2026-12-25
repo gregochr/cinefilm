@@ -51,7 +51,8 @@ class FlywayMigrationIntegrationTest extends IntegrationTestBase {
             "media_file", "audio_stream", "subtitle_stream", "person", "credit", "playback_state",
             "film_preference", "scan_run", "plex_import_run", "media_keyframes", "server_setting",
             "subtitle_sidecar", "film_keyword", "christmas_override", "device", "journey", "journey_sample",
-            "journey_modem", "journey_modem_sample", "journey_playback", "train_run", "train_run_call", "app_user");
+            "journey_modem", "journey_modem_sample", "journey_playback", "train_run", "train_run_call", "app_user",
+            "user_playback_state");
     }
 
     @Test

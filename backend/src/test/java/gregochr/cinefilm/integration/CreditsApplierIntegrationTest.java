@@ -5,6 +5,7 @@ import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.file;
 import static gregochr.cinefilm.TestData.film;
+import static gregochr.cinefilm.TestData.newState;
 import static gregochr.cinefilm.credits.CreditsAutoTestData.crawl;
 import static gregochr.cinefilm.credits.CreditsAutoTestData.tmdbOn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -175,7 +176,7 @@ class CreditsApplierIntegrationTest extends IntegrationTestBase {
     }
 
     private static PlaybackState inProgress(Edition edition, long positionMs, boolean hidden) {
-        PlaybackState state = new PlaybackState(edition.getId());
+        PlaybackState state = newState(edition.getId());
         state.setPositionMs(positionMs);
         state.setHiddenFromContinueWatching(hidden);
         return state;

@@ -1,5 +1,6 @@
 package gregochr.cinefilm.library;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.AudioStream;
 import gregochr.cinefilm.film.CreditsMarkerSource;
 import gregochr.cinefilm.film.Edition;
@@ -128,10 +129,13 @@ public class EditionJoin {
         // 4. Fold the playback state onto the survivor and save it.
         State folded = StateFolding.fold(sources, timeline.totalMs());
         if (folded != null) {
-            states.save(apply(states.findById(survivorId).orElseGet(() -> new PlaybackState(survivorId)), folded));
+            states.save(apply(ownerState(survivorId), folded));
         }
-        // 5. The absorbed editions' state first (the foreign key), then the editions by id.
+        // 5. The absorbed editions' state first (the old table's foreign key), then the editions by id. Every user's
+        // state of an absorbed edition goes; only the owner's was folded onto the survivor above (folding each user's
+        // is U2c, before any viewer can exist).
         if (!absorbed.isEmpty()) {
+            states.deleteLegacyByEditionIds(absorbed);
             states.deleteByEditionIds(absorbed);
             editions.deleteByIds(absorbed);
         }
@@ -196,7 +200,7 @@ public class EditionJoin {
         }
         Long markerMs = edition.getCreditsMarkerMs();
         CreditsMarkerSource markerSource = edition.getCreditsMarkerSource();
-        State prior = states.findById(editionId).map(EditionJoin::stateOf).orElse(null);
+        State prior = states.findById(ownerKey(editionId)).map(EditionJoin::stateOf).orElse(null);
         Film film = edition.getFilm();
         List<Long> ids = new ArrayList<>();
         ids.add(editionId);
@@ -228,12 +232,23 @@ public class EditionJoin {
         for (int g = 0; g < groups.size(); g++) {
             Long id = ids.get(g);
             if (split.get(g) != null) {
-                states.save(apply(states.findById(id).orElseGet(() -> new PlaybackState(id)), split.get(g)));
+                states.save(apply(ownerState(id), split.get(g)));
             } else if (g == 0) {
-                states.deleteById(editionId);
+                states.deleteById(ownerKey(editionId));
             }
         }
         return ids;
+    }
+
+    /** The key of the owner's state of an edition: the only state a join or split folds (U2c folds each user's). */
+    static PlaybackState.Key ownerKey(Long editionId) {
+        return new PlaybackState.Key(AppUser.OWNER_ID, editionId);
+    }
+
+    /** The owner's state of an edition: the stored one, else a new unplayed one. */
+    private PlaybackState ownerState(Long editionId) {
+        return states.findById(ownerKey(editionId))
+            .orElseGet(() -> new PlaybackState(AppUser.OWNER_ID, editionId));
     }
 
     /** An absorbed edition is deleted, so it must hold no file that is not moving into the survivor. */
@@ -305,7 +320,7 @@ public class EditionJoin {
             Edition edition = editions.findById(entry.getKey()).orElseThrow();
             pieces.add(new Piece(entry.getKey(), entry.getValue()[0], entry.getValue()[1],
                 edition.getCreditsMarkerMs(), edition.getCreditsMarkerSource(),
-                states.findById(entry.getKey()).map(EditionJoin::stateOf).orElse(null)));
+                states.findById(ownerKey(entry.getKey())).map(EditionJoin::stateOf).orElse(null)));
         }
         return pieces;
     }

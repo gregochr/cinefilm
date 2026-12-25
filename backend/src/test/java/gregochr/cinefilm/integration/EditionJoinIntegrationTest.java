@@ -2,6 +2,7 @@ package gregochr.cinefilm.integration;
 
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.TestData;
@@ -17,6 +18,10 @@ import gregochr.cinefilm.film.GroupingChangeRepository;
 import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
+import gregochr.cinefilm.library.EditionArranger;
+import gregochr.cinefilm.library.EditionDtos.EditionRequest;
+import gregochr.cinefilm.library.EditionDtos.FileRequest;
+import gregochr.cinefilm.library.EditionDtos.SaveRequest;
 import gregochr.cinefilm.library.EditionJoin;
 import gregochr.cinefilm.library.LibraryGrouping;
 import gregochr.cinefilm.playback.PlaybackState;
@@ -30,6 +35,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -61,6 +67,12 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
     private PlaybackStateRepository states;
 
     @Autowired
+    private EditionArranger arranger;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
     private FilmPreferenceRepository preferences;
 
     @Autowired
@@ -80,6 +92,7 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
         changes.deleteAll();
         preferences.deleteAll();
         states.deleteAll();
+        jdbc.update("DELETE FROM playback_state");
         films.deleteAll();
     }
 
@@ -114,8 +127,8 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
 
         assertThat(films.findAll()).extracting(Film::getId).containsExactly(one.getId());
         assertThat(editions.findById(absorbed.getId())).isEmpty();
-        assertThat(states.findById(absorbed.getId())).isEmpty();
-        PlaybackState folded = states.findById(survivor.getId()).orElseThrow();
+        assertThat(states.findById(key(absorbed.getId()))).isEmpty();
+        PlaybackState folded = states.findById(key(survivor.getId())).orElseThrow();
         assertThat(folded.getPositionMs()).isEqualTo(115 * MIN);
         assertThat(mediaFiles.findById(second).orElseThrow().getPartNumber()).isEqualTo(2);
         assertThat(read(() -> editions.findById(survivor.getId()).orElseThrow().getRuntimeMs())).isEqualTo(200 * MIN);
@@ -125,6 +138,41 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
             .isEqualTo(survivor.getId());
         assertThat(keyframes.findById(second)).isPresent();
         assertThat(preferences.findById(one.getId()).orElseThrow().getLastEditionId()).isEqualTo(survivor.getId());
+    }
+
+    @Test
+    void anAbsorbedEditionWithARowInThePreV44TableCanStillBeJoined() {
+        Film one = film("Towers", MatchStatus.MATCHED, "Extended", 90, "Towers - pt1.m4v");
+        Film two = film("Towers - pt2", MatchStatus.NEEDS_MATCH, "Extended", 110, "Towers - pt2.m4v");
+        Long absorbed = two.getEditions().get(0).getId();
+        jdbc.update("INSERT INTO playback_state (edition_id, position_ms, watched) VALUES (?, 1000, FALSE)",
+            absorbed);
+
+        join.join(List.of(one.getEditions().get(0).getMediaFiles().get(0).getId(),
+            two.getEditions().get(0).getMediaFiles().get(0).getId()));
+
+        assertThat(editions.findById(absorbed)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM playback_state", Integer.class)).isZero();
+    }
+
+    @Test
+    void anEditionEmptiedByEditEditionsMayStillHaveARowInThePreV44Table() {
+        Film film = TestData.film(null, "Towers", 2002, NOW);
+        TestData.file(TestData.edition(film, null, "Extended", 90 * MIN, null), "Towers - pt1.m4v");
+        TestData.file(TestData.edition(film, null, "Extended", 110 * MIN, null), "Towers - pt2.m4v");
+        film = films.saveAndFlush(film);
+        Long kept = film.getEditions().get(0).getId();
+        Long absorbed = film.getEditions().get(1).getId();
+        Long first = film.getEditions().get(0).getMediaFiles().get(0).getId();
+        Long second = film.getEditions().get(1).getMediaFiles().get(0).getId();
+        jdbc.update("INSERT INTO playback_state (edition_id, position_ms, watched) VALUES (?, 1000, FALSE)",
+            absorbed);
+
+        arranger.save(film.getId(), new SaveRequest(List.of(new EditionRequest(kept, "Extended", true,
+            List.of(new FileRequest(first, 1), new FileRequest(second, 2)))), null));
+
+        assertThat(editions.findById(absorbed)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM playback_state", Integer.class)).isZero();
     }
 
     @Test
@@ -146,8 +194,8 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
         assertThat(ids).hasSize(2);
         assertThat(read(() -> mediaFiles.findById(secondId).orElseThrow().getEdition().getId()))
             .isEqualTo(ids.get(1));
-        assertThat(states.findById(ids.get(1)).orElseThrow().getPositionMs()).isEqualTo(10 * MIN);
-        assertThat(states.findById(editionId)).isEmpty();
+        assertThat(states.findById(key(ids.get(1))).orElseThrow().getPositionMs()).isEqualTo(10 * MIN);
+        assertThat(states.findById(key(editionId))).isEmpty();
     }
 
     @Test
@@ -191,7 +239,7 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
         Film moved = films.findAll().stream().filter(f -> f.getTitle().equals("Rocky V")).findFirst().orElseThrow();
         assertThat(read(() -> films.findById(moved.getId()).orElseThrow().getEditions().get(0).getId()))
             .isEqualTo(five.getId());
-        assertThat(states.findById(five.getId()).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
+        assertThat(states.findById(key(five.getId())).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
         assertThat(grouping.repair(false).done()).isZero();
     }
 

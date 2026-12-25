@@ -5,6 +5,7 @@ import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.file;
 import static gregochr.cinefilm.TestData.film;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,7 +67,7 @@ class PlaybackStateIntegrationTest extends IntegrationTestBase {
         send(false, "/progress", "{\"positionMs\":" + 20 * MIN + "}");
 
         assertThat(states.count()).isEqualTo(1);
-        PlaybackState state = states.findById(editionId).orElseThrow();
+        PlaybackState state = states.findById(key(editionId)).orElseThrow();
         assertThat(state.getPositionMs()).isEqualTo(20 * MIN);
         assertThat(state.isWatched()).isFalse();
         assertThat(state.getLastPlayedAt()).isNotNull();
@@ -77,7 +78,7 @@ class PlaybackStateIntegrationTest extends IntegrationTestBase {
         send(false, "/progress", "{\"positionMs\":" + 50 * MIN + "}");
         send(false, "/progress", "{\"positionMs\":" + 90 * MIN + "}");
 
-        PlaybackState state = states.findById(editionId).orElseThrow();
+        PlaybackState state = states.findById(key(editionId)).orElseThrow();
         assertThat(state.isWatched()).isTrue();
         assertThat(state.getWatchedAt()).isNotNull();
         assertThat(state.getPositionMs()).isZero();
@@ -86,16 +87,16 @@ class PlaybackStateIntegrationTest extends IntegrationTestBase {
     @Test
     void theHiddenColumnsExistDefaultToFalseAndAreClearedByTheNextProgressReport() throws Exception {
         send(false, "/progress", "{\"positionMs\":" + 10 * MIN + "}");
-        assertThat(states.findById(editionId).orElseThrow().isHiddenFromContinueWatching()).isFalse();
+        assertThat(states.findById(key(editionId)).orElseThrow().isHiddenFromContinueWatching()).isFalse();
 
         send(false, "/continue-watching", "{\"hidden\":true}");
-        PlaybackState hidden = states.findById(editionId).orElseThrow();
+        PlaybackState hidden = states.findById(key(editionId)).orElseThrow();
         assertThat(hidden.isHiddenFromContinueWatching()).isTrue();
         assertThat(hidden.getHiddenAt()).isNotNull();
         assertThat(hidden.getPositionMs()).isEqualTo(10 * MIN);
 
         send(false, "/progress", "{\"positionMs\":" + 11 * MIN + "}");
-        PlaybackState back = states.findById(editionId).orElseThrow();
+        PlaybackState back = states.findById(key(editionId)).orElseThrow();
         assertThat(back.isHiddenFromContinueWatching()).isFalse();
         assertThat(back.getHiddenAt()).isNull();
         assertThat(back.getPositionMs()).isEqualTo(11 * MIN);
@@ -104,11 +105,11 @@ class PlaybackStateIntegrationTest extends IntegrationTestBase {
     @Test
     void unwatchingClearsTheWatchedFlagAndTimestamp() throws Exception {
         send(true, "/watched", "{\"watched\":true}");
-        assertThat(states.findById(editionId).orElseThrow().isWatched()).isTrue();
+        assertThat(states.findById(key(editionId)).orElseThrow().isWatched()).isTrue();
 
         send(true, "/watched", "{\"watched\":false}");
 
-        PlaybackState state = states.findById(editionId).orElseThrow();
+        PlaybackState state = states.findById(key(editionId)).orElseThrow();
         assertThat(state.isWatched()).isFalse();
         assertThat(state.getWatchedAt()).isNull();
         assertThat(state.getPositionMs()).isZero();

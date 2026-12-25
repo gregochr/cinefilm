@@ -41,7 +41,7 @@ changelog.d/    one changelog entry file per change
 Film 1—n Edition 1—n MediaFile 1—n AudioStream / SubtitleStream
 Film n—1 Collection (nullable)          Collection also lists missing parts (CollectionPart)
 Film 1—n Credit n—1 Person              Credit: role DIRECTOR | CAST, character, order
-Edition 1—1 PlaybackState               resume position (ms), watched, watchedAt, lastPlayedAt, hiddenFromContinueWatching, hiddenAt
+Edition 1—n PlaybackState n—1 AppUser   one per user: resume position (ms), watched, watchedAt, lastPlayedAt, hiddenFromContinueWatching, hiddenAt
 Film 1—1 FilmPreference                 defaultEditionId, lastEditionId, quality, audioStreamId, subtitle choice
 ```
 
@@ -54,6 +54,10 @@ Film 1—1 FilmPreference                 defaultEditionId, lastEditionId, quali
 - **AudioStream:** index, language, channels ("5.1"), codec ("DTS"), title ("Commentary — Michael Mann"),
   isDefault, safariPlayable.
 - **SubtitleStream:** index, language, forced, title, format.
+- **PlaybackState:** table `user_playback_state` (V44), keyed by user and edition, deleted with either. Every read and
+  write is the owner's until the second-user plan's U2b; only the reads that ask whether anyone is part way through or
+  playing (credits detection, `PlaybackGuard`, the credits marker count) see every user's. The pre-V44 table
+  `playback_state` is left for a rolled-back image; the application only deletes its rows before deleting editions.
 - **Person:** id, tmdbId, name, profilePath. **Credit:** filmId, personId, role, character, order.
 - **Collection:** id, tmdbId, name, posterPath. **CollectionPart:** collectionId, tmdbId, title, year,
   releaseOrder, posterPath (for "Not in your library" tiles; owned parts are matched by tmdbId).

@@ -2,6 +2,7 @@ package gregochr.cinefilm.library;
 
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -154,7 +155,7 @@ class EditionJoinTest extends ApiTestBase {
             .containsExactly(org.assertj.core.groups.Tuple.tuple(second, 1),
                 org.assertj.core.groups.Tuple.tuple(first, 2));
         assertThat(after.getRuntimeMs()).isEqualTo(200 * MIN);
-        assertThat(states.findById(editionId).orElseThrow().getPositionMs()).isEqualTo(10 * MIN);
+        assertThat(states.findById(key(editionId)).orElseThrow().getPositionMs()).isEqualTo(10 * MIN);
     }
 
     @Test
@@ -208,10 +209,34 @@ class EditionJoinTest extends ApiTestBase {
         join.join(List.of(first, second));
         reset();
 
-        PlaybackState state = states.findById(survivor).orElseThrow();
+        PlaybackState state = states.findById(key(survivor)).orElseThrow();
         assertThat(state.isWatched()).isFalse();
         assertThat(state.getWatchedAt()).isNull();
         assertThat(state.getPositionMs()).isEqualTo(90 * MIN);
+    }
+
+    @Test
+    void joiningAnEditionThatStillHasARowInThePreV44TableWorksAndTakesEveryUsersState() {
+        Film one = film("Towers", MatchStatus.MATCHED, "Towers - pt1.m4v", 90);
+        Film two = film("Towers 2", MatchStatus.PENDING, "Towers - pt2.m4v", 110);
+        Long survivor = editionId(one);
+        Long absorbed = editionId(two);
+        insertLegacyState(survivor);
+        insertLegacyState(absorbed);
+        PlaybackState viewers = new PlaybackState(createViewer(), absorbed);
+        viewers.setPositionMs(MIN);
+        saveState(viewers);
+        Long first = fileId(one);
+        Long second = fileId(two);
+        reset();
+
+        join.join(List.of(first, second));
+        reset();
+
+        assertThat(editions.findById(absorbed)).isEmpty();
+        assertThat(legacyStates(absorbed)).isZero();
+        assertThat(legacyStates(survivor)).as("the surviving edition's old row is left alone").isOne();
+        assertThat(states.findAll()).extracting(PlaybackState::getEditionId).doesNotContain(absorbed);
     }
 
     @Test
@@ -228,10 +253,10 @@ class EditionJoinTest extends ApiTestBase {
         join.join(List.of(first, second));
         reset();
 
-        PlaybackState state = states.findById(survivor).orElseThrow();
+        PlaybackState state = states.findById(key(survivor)).orElseThrow();
         assertThat(state.getPositionMs()).isEqualTo(115 * MIN);
         assertThat(state.getLastPlayedAt()).isEqualTo(TUESDAY);
-        assertThat(states.findById(absorbed)).isEmpty();
+        assertThat(states.findById(key(absorbed))).isEmpty();
     }
 
     @Test
@@ -251,7 +276,7 @@ class EditionJoinTest extends ApiTestBase {
         reset();
 
         // Playback puts part 2 at 89 minutes, so 5 s into it is 89 minutes and 5 s, not 90 minutes and 5 s.
-        assertThat(states.findById(survivor).orElseThrow().getPositionMs()).isEqualTo(89 * MIN + 5_000);
+        assertThat(states.findById(key(survivor)).orElseThrow().getPositionMs()).isEqualTo(89 * MIN + 5_000);
     }
 
     @Test
@@ -267,7 +292,7 @@ class EditionJoinTest extends ApiTestBase {
         join.join(List.of(first, second));
         reset();
 
-        PlaybackState state = states.findById(survivor).orElseThrow();
+        PlaybackState state = states.findById(key(survivor)).orElseThrow();
         assertThat(state.isWatched()).isTrue();
         assertThat(state.getWatchedAt()).isEqualTo(TUESDAY);
         assertThat(state.getPositionMs()).isZero();
@@ -285,7 +310,7 @@ class EditionJoinTest extends ApiTestBase {
         join.join(List.of(first, second));
         reset();
 
-        assertThat(states.findById(survivor)).isEmpty();
+        assertThat(states.findById(key(survivor))).isEmpty();
     }
 
     @Test
@@ -700,8 +725,8 @@ class EditionJoinTest extends ApiTestBase {
         List<Long> ids = join.unfold(editionId, List.of(List.of(first), List.of(second)));
         reset();
 
-        assertThat(states.findById(ids.get(0))).isEmpty();
-        assertThat(states.findById(ids.get(1)).orElseThrow().getPositionMs()).isEqualTo(5_000);
+        assertThat(states.findById(key(ids.get(0)))).isEmpty();
+        assertThat(states.findById(key(ids.get(1))).orElseThrow().getPositionMs()).isEqualTo(5_000);
         Edition relocated = editions.findById(ids.get(1)).orElseThrow();
         assertThat(relocated.getCreditsMarkerMs()).isEqualTo(101 * MIN);
         assertThat(relocated.getCreditsMarkerSource()).isEqualTo(CreditsMarkerSource.AUTO);
@@ -719,8 +744,8 @@ class EditionJoinTest extends ApiTestBase {
         List<Long> ids = join.unfold(editionId, List.of(List.of(first), List.of(second)));
         reset();
 
-        assertThat(states.findById(ids.get(0))).isEmpty();
-        assertThat(states.findById(ids.get(1)).orElseThrow().getPositionMs()).isEqualTo(10 * MIN);
+        assertThat(states.findById(key(ids.get(0)))).isEmpty();
+        assertThat(states.findById(key(ids.get(1))).orElseThrow().getPositionMs()).isEqualTo(10 * MIN);
     }
 
     @Test
@@ -735,8 +760,8 @@ class EditionJoinTest extends ApiTestBase {
         List<Long> ids = join.unfold(editionId, List.of(List.of(first), List.of(second)));
         reset();
 
-        assertThat(states.findById(ids.get(0))).isEmpty();
-        assertThat(states.findById(ids.get(1)).orElseThrow().isWatched()).isTrue();
+        assertThat(states.findById(key(ids.get(0)))).isEmpty();
+        assertThat(states.findById(key(ids.get(1))).orElseThrow().isWatched()).isTrue();
     }
 
     @Test
@@ -751,7 +776,7 @@ class EditionJoinTest extends ApiTestBase {
         join.unfold(editionId, List.of(List.of(first), List.of(second)));
         reset();
 
-        assertThat(states.findById(editionId).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
+        assertThat(states.findById(key(editionId)).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
     }
 
     @Test
