@@ -338,4 +338,30 @@ class LoginThrottleTest {
 
         assertThatThrownBy(refused::succeeded).isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void aLockoutIsSaidToStartOnceHoweverManyTriesItRefusesAndAgainAfterTheCountHasGone() {
+        failPatiently(HERE, 5);
+
+        assertThat(throttle.admit(HERE, false, true).startsLockout()).isTrue();
+        assertThat(throttle.admit(HERE, false, true).startsLockout()).isFalse();
+        advance(seconds(1));
+        LoginThrottle.Turn next = throttle.admit(HERE, false, true);
+        assertThat(next.startsLockout()).isFalse();
+        next.release();
+        assertThat(throttle.admit(HERE, false, true).startsLockout()).isFalse();
+
+        advance(Duration.ofHours(1));
+        failPatiently(HERE, 5);
+        assertThat(throttle.admit(HERE, false, true).startsLockout()).isTrue();
+    }
+
+    @Test
+    void aTryRefusedBecauseTheChecksAreBusyIsNoLockout() {
+        LoginThrottle.Turn running = throttle.admit(HERE, false, true);
+
+        assertThat(throttle.admit(HERE, false, true).startsLockout()).isFalse();
+
+        running.release();
+    }
 }

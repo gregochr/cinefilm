@@ -171,7 +171,7 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   request; a password reset, a disabling and the re-opening of access that had ended raise it, which is what beats a
   sign-in still in flight.
 - **V48 (U5a) `sign_in_event`**: `user_id` (nullable for unknown names, `ON DELETE CASCADE`), time, outcome, client
-  address (Funnel's `X-Forwarded-For`, which step 0.2 showed the client cannot forge), user agent; kept 90 days. Deleting a viewer removes all their rows by cascade.
+  address (Funnel's `X-Forwarded-For`, which step 0.2 showed the client cannot forge), user agent; kept 90 days. Deleting a viewer removes all their rows by cascade. Built in U5a: the owner's sign-ins are not logged; refused passwords and one row per lockout are (never the typed name); at most 1,000 rows with no user and 200 of each outcome per viewer, written by a background thread so that no answer waits. The Admin to-do is `todo.signInTries` in the summary: 10 refused tries at viewers' names in 24 hours.
 - `server_setting`, the library, subtitles, credits and everything in Admin stay shared, as they are.
 
 ## Behaviour
@@ -243,8 +243,9 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
 
 ## Small extras that limit the risk (owner: keep all)
 
-- **See every sign-in.** Admin's People page lists each viewer's sign-ins and refused tries from `sign_in_event`. A
-  burst of refused tries, or a lockout, adds an Admin to-do (`AdminTodoRules`). (U5a, U5b)
+- **See every sign-in.** Admin's People page lists each viewer's sign-ins and refused tries from `sign_in_event`. Ten
+  refused tries at viewers' names in 24 hours add an Admin to-do (`AdminTodoRules`); tries at other names and lockouts
+  are in the lists only, since strangers trying a public site would keep a to-do lit and hide a real attack. (U5a, U5b)
 - **An end date.** A viewer's "access until" date; past it every request of theirs gets 401. (column U1a-1, check U1b,
   field U5a and U5b)
 - **One-click stop.** People has "Sign out and disable"; `operations.md` gives the one command that takes the whole
@@ -319,7 +320,7 @@ and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --http
 - **U3 records and sessions (backend, V46).** `playback_health.user_id` and the other-user refusal, journeys and
   Admin's playback charts the owner's only, the session rules in all three paths.
 - **U4 the card and the viewer's app (frontend).** Built beside the U2s (different files).
-- **U5a People, backend (V47, V48; three PRs: ending a sign-in for good, managing viewers, the sign-in log).** Create (password shown once), reset, sign out and disable, delete, access until,
+- **U5a People, backend (V47, V48; four PRs: ending a sign-in for good, managing viewers, removing them, the sign-in log).** Create (password shown once), reset, sign out and disable, delete, access until,
   `sign_in_event` and its list, the to-do. A password reset must also defeat a sign-in already in flight with the old
   password (ending the user's sessions misses one that is registered just after). The generated password is 16 random
   characters from a 32-character alphabet without look-alikes, shown in four groups (80 bits), and a viewer's password

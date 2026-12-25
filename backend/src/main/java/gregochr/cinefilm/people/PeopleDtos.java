@@ -1,5 +1,6 @@
 package gregochr.cinefilm.people;
 
+import gregochr.cinefilm.auth.SignInOutcome;
 import java.time.Instant;
 import java.util.List;
 
@@ -46,6 +47,26 @@ public final class PeopleDtos {
      * @param accessUntil when access ends, or null for no end
      */
     public record AccessRequest(Instant accessUntil) {
+    }
+
+    /**
+     * One sign-in, refused try or lockout.
+     *
+     * @param at when
+     * @param outcome what came of it
+     * @param address where it came from, or null
+     * @param userAgent what the client said it was, or null
+     */
+    public record SignIn(Instant at, SignInOutcome outcome, String address, String userAgent) {
+    }
+
+    /**
+     * One page of the log, newest first.
+     *
+     * @param events the rows of this page
+     * @param total all there are
+     */
+    public record SignIns(List<SignIn> events, long total) {
     }
 
     /**

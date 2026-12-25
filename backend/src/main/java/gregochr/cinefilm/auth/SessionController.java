@@ -64,7 +64,7 @@ public class SessionController {
     ResponseEntity<Status> signIn(@RequestBody Login body, HttpServletRequest request,
                                   HttpServletResponse response) {
         SignInResult result = signIns.signIn(body.name(), body.password(), IngressFilter.isTrusted(request),
-            request.getRemoteAddr());
+            request.getRemoteAddr(), request.getHeader(HttpHeaders.USER_AGENT));
         if (result instanceof SignInResult.Delayed delayed) {
             return tooMany(delayed.retryAfter());
         }

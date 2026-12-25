@@ -11,6 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.ApiTestBase;
 import gregochr.cinefilm.auth.AppUser;
+import gregochr.cinefilm.auth.SignInEvent;
+import gregochr.cinefilm.auth.SignInEventRepository;
+import gregochr.cinefilm.auth.SignInOutcome;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.Film;
@@ -35,7 +38,10 @@ import tools.jackson.databind.json.JsonMapper;
 class PeopleApiTest extends ApiTestBase {
 
     private static final List<String> PER_USER_TABLES = List.of("user_playback_state", "user_film_choice",
-        "playback_health");
+        "playback_health", "sign_in_event");
+
+    @Autowired
+    private SignInEventRepository events;
 
     @Autowired
     private PlaybackService playback;
@@ -86,6 +92,7 @@ class PeopleApiTest extends ApiTestBase {
     }
 
     private void use(long user, Edition edition, String playbackId) {
+        events.saveAndFlush(new SignInEvent(user, NOW, SignInOutcome.SIGNED_IN, "192.0.2.1", "A browser"));
         playback.reportProgress(user, edition.getId(), 5 * MIN);
         choosing.update(user, edition.getFilm().getId(), new PreferencesRequest(null, "480p", null, null));
         health.report(user, playbackId, report(edition));

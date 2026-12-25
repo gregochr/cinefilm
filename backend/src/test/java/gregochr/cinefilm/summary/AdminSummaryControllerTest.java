@@ -36,7 +36,7 @@ class AdminSummaryControllerTest {
 
     @Test
     void theSummaryIsServedWithExactlyTheShapeTheClientReads() throws Exception {
-        when(summaries.summary()).thenReturn(new AdminSummary(new Todo(3, 2, 7, 11), 18, 2,
+        when(summaries.summary()).thenReturn(new AdminSummary(new Todo(3, 2, 7, 11, 12), 18, 2,
             new Library(321, Instant.parse("2024-03-30T02:00:00Z"), null), new PlaybackCounts(40, 31),
             List.of(new PlayingNow("3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b", 11, "Blade Runner",
                 "Mozilla/5.0 (Macintosh)", true, "home", "720p"))));
@@ -44,7 +44,7 @@ class AdminSummaryControllerTest {
         mvc.perform(get("/api/admin/summary").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(content().json("""
-                {"todo":{"pickFilm":3,"severalFiles":2,"fullMissing":7,"forcedQuestion":11},
+                {"todo":{"pickFilm":3,"severalFiles":2,"fullMissing":7,"forcedQuestion":11,"signInTries":12},
                  "subtitlesUnresolved":18,"live":2,
                  "library":{"films":321,"lastScanFinishedAt":"2024-03-30T02:00:00Z","lastScanError":null},
                  "playback":{"films":40,"smooth":31},
@@ -56,7 +56,7 @@ class AdminSummaryControllerTest {
 
     @Test
     void anEntryFromAReportWithNoTouchHintSerialisesTouchAsNull() throws Exception {
-        when(summaries.summary()).thenReturn(new AdminSummary(new Todo(0, 0, 0, 0), 0, 0, new Library(0, null, null),
+        when(summaries.summary()).thenReturn(new AdminSummary(new Todo(0, 0, 0, 0, 0), 0, 0, new Library(0, null, null),
             new PlaybackCounts(0, 0),
             List.of(new PlayingNow("3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b", 11, "Blade Runner",
                 "Mozilla/5.0 (Macintosh)", null, "home", "720p"))));
@@ -69,7 +69,7 @@ class AdminSummaryControllerTest {
 
     @Test
     void aNeverScannedLibraryAndAnEmptyPlayingNowSerialiseAsNullAndEmpty() throws Exception {
-        when(summaries.summary()).thenReturn(new AdminSummary(new Todo(0, 0, 0, 0), 0, 0, new Library(0, null, null),
+        when(summaries.summary()).thenReturn(new AdminSummary(new Todo(0, 0, 0, 0, 0), 0, 0, new Library(0, null, null),
             new PlaybackCounts(0, 0), List.of()));
 
         mvc.perform(get("/api/admin/summary").with(SignedIn.owner()))
@@ -87,7 +87,7 @@ class AdminSummaryControllerTest {
 
     @Test
     void aGetWithoutTheCsrfHeaderSucceeds() throws Exception {
-        when(summaries.summary()).thenReturn(new AdminSummary(new Todo(0, 0, 0, 0), 5, 0, new Library(0, null, null),
+        when(summaries.summary()).thenReturn(new AdminSummary(new Todo(0, 0, 0, 0, 0), 5, 0, new Library(0, null, null),
             new PlaybackCounts(0, 0), List.of()));
 
         mvc.perform(get("/api/admin/summary").with(SignedIn.owner()))

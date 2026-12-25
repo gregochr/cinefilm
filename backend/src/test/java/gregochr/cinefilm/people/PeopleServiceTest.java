@@ -12,6 +12,9 @@ import static org.mockito.Mockito.when;
 import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.AppUserRepository;
 import gregochr.cinefilm.auth.Role;
+import gregochr.cinefilm.auth.SignInEvent;
+import gregochr.cinefilm.auth.SignInLog;
+import gregochr.cinefilm.auth.SignInOutcome;
 import gregochr.cinefilm.auth.SignInRegistry;
 import gregochr.cinefilm.auth.ViewerPasswords;
 import gregochr.cinefilm.config.BadRequestException;
@@ -21,6 +24,8 @@ import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.health.PlaybackHealthRepository;
 import gregochr.cinefilm.people.PeopleDtos.NewPassword;
 import gregochr.cinefilm.people.PeopleDtos.Person;
+import gregochr.cinefilm.people.PeopleDtos.SignIn;
+import gregochr.cinefilm.people.PeopleDtos.SignIns;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
 import gregochr.cinefilm.transcode.SessionManager;
 import java.time.Clock;
@@ -36,6 +41,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -43,6 +49,8 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -74,6 +82,9 @@ class PeopleServiceTest {
     @Mock
     private PlaybackHealthRepository records;
 
+    @Mock
+    private SignInLog log;
+
     private final Commits transactions = new Commits();
 
     // Moved on by a test that makes a change wait for the account's lock.
@@ -84,7 +95,7 @@ class PeopleServiceTest {
     @BeforeEach
     void create() {
         people = new PeopleService(users, encoder, signIns, sessions, states, choices, records,
-            transactions, new TestClock());
+            transactions, new TestClock(), log);
     }
 
     private final class TestClock extends Clock {
@@ -374,5 +385,45 @@ class PeopleServiceTest {
         private String state() {
             return open ? "inside a transaction" : "after " + committed + " commit";
         }
+    }
+
+    @Test
+    void aViewersLogIsShownNewestFirstAsStoredTwentyToAPageByDefault() {
+        when(users.findById(7L)).thenReturn(Optional.of(viewer(null, false)));
+        when(log.page(7L, 0, 20)).thenReturn(new PageImpl<>(List.of(
+            new SignInEvent(7L, NOW, SignInOutcome.REFUSED, "203.0.113.9", "A browser")), PageRequest.of(0, 20), 1));
+
+        assertThat(people.signIns(7, null, null)).isEqualTo(new SignIns(List.of(
+            new SignIn(NOW, SignInOutcome.REFUSED, "203.0.113.9", "A browser")), 1));
+    }
+
+    @Test
+    void theOwnersAndAnUnknownIdHaveNoViewersLog() {
+        when(users.findById(1L)).thenReturn(Optional.of(new AppUser("owner", Role.OWNER, null, null, false, NOW)));
+        when(users.findById(99L)).thenReturn(Optional.empty());
+
+        for (long id : new long[] {1, 99}) {
+            assertThatThrownBy(() -> people.signIns(id, 0, 20)).isInstanceOf(NotFoundException.class)
+                .hasMessage("No such person");
+        }
+
+        verifyNoInteractions(log);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,1", "0,100", "21474836,100"})
+    void thePageAndSizeAtTheirLimitsReachTheLog(int page, int size) {
+        when(log.page(null, page, size)).thenReturn(new PageImpl<>(List.of()));
+
+        assertThat(people.unknownSignIns(page, size).events()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1,20", "0,0", "0,101", "21474837,100"})
+    void aPageOrSizeOutOfRangeIsRefused(int page, int size) {
+        assertThatThrownBy(() -> people.unknownSignIns(page, size)).isInstanceOf(BadRequestException.class)
+            .hasMessage("Invalid request");
+
+        verifyNoInteractions(log);
     }
 }

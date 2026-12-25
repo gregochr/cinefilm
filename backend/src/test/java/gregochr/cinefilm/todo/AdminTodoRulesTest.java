@@ -7,6 +7,8 @@ import gregochr.cinefilm.todo.AdminTodoRules.ForcedFacts;
 import gregochr.cinefilm.todo.AdminTodoRules.FullFacts;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
 
 /** The shared To do rules, branch by branch and at every boundary. */
 class AdminTodoRulesTest {
@@ -414,5 +416,11 @@ class AdminTodoRulesTest {
                 }
             }
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,0", "9,0", "10,10", "11,11"})
+    void signInTriesAreATodoFromTenRefusals(long refused, long shown) {
+        assertThat(AdminTodoRules.signInTries(refused)).isEqualTo(shown);
     }
 }

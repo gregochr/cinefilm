@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 
 import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.AppUserRepository;
+import gregochr.cinefilm.auth.SignInLog;
 import gregochr.cinefilm.auth.SignInRegistry;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmRepository;
@@ -212,7 +213,7 @@ public record RemovalRace(PeopleService people, AppUserRepository users, FilmRep
         }).when(sessions).endUser(anyLong(), anyLong());
         return new PeopleService(users, beans.getBean(PasswordEncoder.class), beans.getBean(SignInRegistry.class),
             sessions, states, choices, beans.getBean(PlaybackHealthRepository.class), transaction,
-            beans.getBean(Clock.class));
+            beans.getBean(Clock.class), beans.getBean(SignInLog.class));
     }
 
     private static void await(CountDownLatch latch) {

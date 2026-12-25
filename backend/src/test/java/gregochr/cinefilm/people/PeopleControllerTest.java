@@ -16,12 +16,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.SecurityConfig;
+import gregochr.cinefilm.auth.SignInOutcome;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.people.PeopleDtos.NewPassword;
 import gregochr.cinefilm.people.PeopleDtos.People;
 import gregochr.cinefilm.people.PeopleDtos.Person;
+import gregochr.cinefilm.people.PeopleDtos.SignIn;
+import gregochr.cinefilm.people.PeopleDtos.SignIns;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -155,8 +158,33 @@ class PeopleControllerTest {
         verifyNoInteractions(people);
     }
 
+    @Test
+    void theLogsHaveTheShapeThePageReadsAndPassThePageOn() throws Exception {
+        SignIns page = new SignIns(List.of(new SignIn(MADE, SignInOutcome.LOCKED_OUT, "203.0.113.9", null)), 41);
+        when(people.signIns(7, 2, 5)).thenReturn(page);
+        when(people.unknownSignIns(null, null)).thenReturn(page);
+        String json = """
+            {"events":[{"at":"2024-03-30T02:00:00Z","outcome":"LOCKED_OUT","address":"203.0.113.9","userAgent":null}],
+             "total":41}""";
+
+        mvc.perform(get("/api/admin/people/7/sign-ins?page=2&size=5").with(SignedIn.owner()))
+            .andExpect(status().isOk())
+            .andExpect(content().json(json, JsonCompareMode.STRICT));
+        mvc.perform(get("/api/admin/people/sign-ins").with(SignedIn.owner()))
+            .andExpect(status().isOk())
+            .andExpect(content().json(json, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void aPageThatIsNotANumberIs400() throws Exception {
+        mvc.perform(get("/api/admin/people/sign-ins?page=two").with(SignedIn.owner()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Invalid request"));
+    }
+
     @ParameterizedTest
-    @CsvSource({"GET,/api/admin/people", "POST,/api/admin/people", "POST,/api/admin/people/7/password",
+    @CsvSource({"GET,/api/admin/people/7/sign-ins", "GET,/api/admin/people/sign-ins", "GET,/api/admin/people",
+        "POST,/api/admin/people", "POST,/api/admin/people/7/password",
         "POST,/api/admin/people/7/disable", "POST,/api/admin/people/7/enable",
         "PUT,/api/admin/people/7/access-until", "DELETE,/api/admin/people/7"})
     void everyRouteRefusesASignedOutCallerAndAViewer(String method, String path) throws Exception {
