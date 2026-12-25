@@ -72,7 +72,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    and last rung. At most 8 are kept, and none is rebuilt 24 hours or more after its last request. Its next request
    rebuilds it under the same id only while every file still has that size and modification time (the database is not
    asked again). A rebuilt session counts towards the 3, pushes out the least recently used session for good at the
-   cap (even when a playlist request rebuilt it), and starts no encoder until a segment is asked for. A session that
+   cap (even when a playlist request rebuilt it; a viewer's pushes out only another viewer's, and answers 503 when
+   only the owner's could go; beyond the 8, viewers' records are forgotten before the owner's), and starts no encoder until a segment is asked for. A session that
    was ended, replaced or pushed out at the cap, whose encoder could not run, or that was lost to a restart is never
    rebuilt (`docs/engineering/long-pause-plan.md`). `/dev/dri` is the only device passed in. The
    resume still (`GET /api/editions/{id}/still`) takes one number from the request (`atMs`, bounds-checked against the

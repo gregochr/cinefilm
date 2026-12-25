@@ -514,7 +514,7 @@ rebuilds it; only Admin's Stop reaches anyone's. There are 3 sessions at most. A
 session of that edition (and forgets only their quiet one of it); a viewer has at most one live session, so theirs
 replaces all of theirs. At the cap the owner's new session pushes out the least recently used of anyone's, a viewer's
 only another viewer's: when only the owner's could go, a viewer's create, or the rebuild of their quiet session,
-answers 503 `{error: "The server is busy with other viewings"}` (the player asks again with backoff). Likewise a
+answers 503 `{error: "The server is busy with other viewings"}` with no `Retry-After`. Likewise a
 viewer's quiet sessions are forgotten before the owner's beyond the 8 remembered, and over the `hls/` cap the viewers'
 idle sessions go first and the owner's only while the owner's own files (all but the viewers') pass it.
 

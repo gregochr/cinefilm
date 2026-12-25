@@ -303,6 +303,34 @@ class SessionManagerUsersTest {
     }
 
     @Test
+    void ownersRecordsTooOldToRebuildDoNotCrowdOutAViewersPausedFilm() {
+        for (int edition = 1; edition <= SessionManager.MAX_REMEMBERED; edition++) {
+            create(OWNER, edition);
+            quiet();
+        }
+        clock.advance(Duration.ofDays(30));
+        String paused = create(FRIEND, 20);
+        quiet();
+
+        assertThat(manager.view(paused, FRIEND).id()).isEqualTo(paused);
+    }
+
+    @Test
+    void overTheDiskCapOneSweepTakesTheViewersIdleSessionAndThenTheOwnersStillOverIt() {
+        String owners = create(OWNER, 1);
+        String friends = create(FRIEND, 2);
+        files.sizes.put(HLS, 1600L);
+        files.sizes.put(HLS.resolve(owners), 1100L);
+        files.sizes.put(HLS.resolve(friends), 500L);
+        manager.start();
+        clock.advance(IDLE);
+
+        scheduler.task.run();
+
+        assertThat(live()).isEmpty();
+    }
+
+    @Test
     void overTheDiskCapAViewersIdleSessionGoesFirstThoughTheOwnersIsOlder() {
         String owners = create(OWNER, 1);
         String friends = create(FRIEND, 2);

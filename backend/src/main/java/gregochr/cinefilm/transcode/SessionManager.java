@@ -650,6 +650,9 @@ public class SessionManager {
         if (session.unavailable || session.stamps == null) {
             return;
         }
+        // Dead records leave first: viewers' go before the owner's, so the owner's old ones would fill every place.
+        Instant now = clock.instant();
+        remembered.values().removeIf(r -> tooOld(r, now));
         remembered.put(session.id, new Remembered(session.id, session.dir, session.spec, session.stamps,
             session.startedAt, session.lastRequest, session.playhead, session.lastRung));
         while (remembered.size() > MAX_REMEMBERED) {

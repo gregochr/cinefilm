@@ -1,5 +1,9 @@
 # Sessions that survive a pause — plan (item 7 of the network resilience review)
 
+**2026-12-25 (U3, `second-user-plan.md`):** the per-edition rules below are now per user: a new session replaces and
+forgets only the same user's of that edition, a viewer has one live session and never pushes the owner's out (else
+503), and viewers' remembered sessions are forgotten before the owner's.
+
 Written 2026-11-11 and revised the same day after an adversarial review (its findings are folded in; the larger ones
 are listed at the end). Item 7 of `network-resilience-review.md`, pulled forward from its phase 3: it needs no owner
 decision and no measurement. The review grouped it with the deeper buffer (item 6) only because a deeper buffer makes

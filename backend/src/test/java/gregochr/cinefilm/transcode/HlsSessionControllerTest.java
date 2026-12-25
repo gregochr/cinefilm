@@ -322,6 +322,7 @@ class HlsSessionControllerTest {
         mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer(7)).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"quality\":\"auto\"}"))
             .andExpect(status().isServiceUnavailable())
+            .andExpect(header().doesNotExist("Retry-After"))
             .andExpect(jsonPath("$.error").value("The server is busy with other viewings"));
     }
 }
