@@ -40,6 +40,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -324,13 +325,18 @@ class HlsSessionControllerTest {
 
         mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer(7)).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"quality\":\"auto\"}"))
-            .andExpect(status().isCreated());
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.sessionId").value(ID));
+        // Each body comes only from the stub for this user's id.
         mvc.perform(get("/api/sessions/" + ID + "/master.m3u8").with(SignedIn.viewer(7)))
-            .andExpect(status().isOk());
+            .andExpect(status().isOk())
+            .andExpect(content().string("#EXTM3U\n"));
         mvc.perform(get("/api/sessions/" + ID + "/720p/index.m3u8").with(SignedIn.viewer(7)))
-            .andExpect(status().isOk());
+            .andExpect(status().isOk())
+            .andExpect(content().string("#EXTM3U\n"));
         mvc.perform(get("/api/sessions/" + ID + "/720p/seg-0.ts").with(SignedIn.viewer(7)))
-            .andExpect(status().isOk());
+            .andExpect(status().isOk())
+            .andExpect(content().bytes(new byte[] {0x47}));
         mvc.perform(delete("/api/sessions/" + ID).with(SignedIn.viewer(7)).header("X-CineFilm", "1"))
             .andExpect(status().isNoContent());
 
@@ -346,7 +352,20 @@ class HlsSessionControllerTest {
 
         mvc.perform(post("/api/editions/40/sessions").with(authentication(third.toAuthentication()))
                 .header("X-CineFilm", "1").contentType("application/json").content("{\"quality\":\"auto\"}"))
-            .andExpect(status().isCreated());
+            .andExpect(status().isCreated())
+            // Answered only by the stub for version 3.
+            .andExpect(jsonPath("$.sessionId").value(ID));
+    }
+
+    @Test
+    void aSessionRefusedBecauseANewerSignInHasOneIs401() throws Exception {
+        when(service.create(7L, 40L, TestSessions.createRequest(null, null, "auto", null), 0L))
+            .thenThrow(new AuthenticationCredentialsNotFoundException("The sign-in has ended"));
+
+        mvc.perform(post("/api/editions/40/sessions").with(SignedIn.viewer(7)).header("X-CineFilm", "1")
+                .contentType("application/json").content("{\"quality\":\"auto\"}"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("Authentication required"));
     }
 
     @Test

@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 
 /**
  * Whose session is whose: the owner and two viewers against the same fakes as {@link SessionManagerTest}. A session
@@ -409,5 +410,33 @@ class SessionManagerUsersTest {
         assertThat(live()).containsExactly(newer);
         assertThat(manager.userOf(older)).isEmpty();
         assertThat(manager.userOf(rememberedSince)).hasValue(FRIEND);
+    }
+
+    @Test
+    void aRevokedSignInsLateSessionIsRefusedAndTakesNothingFromTheNewerOne() {
+        String newer = create(FRIEND, 7, 2);
+
+        assertThatThrownBy(() -> create(FRIEND, 7, 1)).isInstanceOf(AuthenticationCredentialsNotFoundException.class)
+            .hasMessage("The sign-in has ended");
+
+        assertThat(live()).containsExactly(newer);
+        quiet();
+        assertThatThrownBy(() -> create(FRIEND, 8, 1))
+            .isInstanceOf(AuthenticationCredentialsNotFoundException.class);
+        assertThat(manager.userOf(newer)).hasValue(FRIEND);
+        String owners = create(OWNER, 7, 0);
+        String others = create(OTHER, 7, 1);
+        assertThat(live()).containsExactlyInAnyOrder(owners, others);
+    }
+
+    @Test
+    void aRememberedSessionOfAnOlderSignInIsNotRebuiltOverANewerOne() {
+        String older = create(FRIEND, 7, 1);
+        quiet();
+        String newer = create(FRIEND, 8, 2);
+
+        assertNoSuch(older, FRIEND);
+
+        assertThat(live()).containsExactly(newer);
     }
 }

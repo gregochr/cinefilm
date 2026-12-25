@@ -23,10 +23,12 @@ import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -156,6 +158,11 @@ public class SessionManager {
         List<FileStamps.Stamp> read = readStamps(spec);
         synchronized (lock) {
             long user = spec.userId();
+            // Before anything is destroyed: a sign-in revoked while its session was being prepared takes nothing
+            // from the one made since.
+            if (outlived(user, spec.signInVersion())) {
+                throw new AuthenticationCredentialsNotFoundException("The sign-in has ended");
+            }
             List<TranscodeSession> replaced = sessions.values().stream()
                 .filter(s -> s.spec.userId() == user
                     && (!isOwner(user) || s.spec.editionId() == spec.editionId()))
@@ -175,6 +182,13 @@ public class SessionManager {
             sessions.put(id, session);
             return view(session);
         }
+    }
+
+    // Whether the user has a session, live or remembered, of a later sign-in version. The caller holds the lock.
+    private boolean outlived(long userId, long version) {
+        return Stream.concat(sessions.values().stream().map(session -> session.spec),
+                remembered.values().stream().map(Remembered::spec))
+            .anyMatch(spec -> spec.userId() == userId && spec.signInVersion() > version);
     }
 
     private static boolean isOwner(long userId) {
@@ -745,6 +759,9 @@ public class SessionManager {
             }
             if (unreadable) {
                 throw new SegmentNotReadyException("The film's file cannot be read right now");
+            }
+            if (outlived(userId, r.spec().signInVersion())) {
+                throw new NotFoundException("No such session");
             }
             List<TranscodeSession> replaced = isOwner(userId) ? List.of()
                 : sessions.values().stream().filter(s -> s.spec.userId() == userId).toList();
