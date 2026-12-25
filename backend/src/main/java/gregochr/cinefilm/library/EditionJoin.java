@@ -15,6 +15,8 @@ import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
 import gregochr.cinefilm.film.MediaKind;
 import gregochr.cinefilm.film.SubtitleStream;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.library.StateFolding.Source;
 import gregochr.cinefilm.library.StateFolding.State;
 import gregochr.cinefilm.playback.PlaybackState;
@@ -51,16 +53,19 @@ public class EditionJoin {
     private final MediaFileRepository files;
     private final PlaybackStateRepository states;
     private final FilmPreferenceRepository preferences;
+    private final UserFilmChoiceRepository choices;
     private final LibraryIngest ingest;
 
     /** Creates the operation over the repositories and the ingest (whose film merge it reuses). */
     public EditionJoin(FilmRepository films, EditionRepository editions, MediaFileRepository files,
-                       PlaybackStateRepository states, FilmPreferenceRepository preferences, LibraryIngest ingest) {
+                       PlaybackStateRepository states, FilmPreferenceRepository preferences,
+                       UserFilmChoiceRepository choices, LibraryIngest ingest) {
         this.films = films;
         this.editions = editions;
         this.files = files;
         this.states = states;
         this.preferences = preferences;
+        this.choices = choices;
         this.ingest = ingest;
     }
 
@@ -342,30 +347,37 @@ public class EditionJoin {
         return survivor;
     }
 
-    /** Points the remembered edition choices at the survivor and the stream choices at part 1's streams. */
+    /**
+     * Points the shared default and every user's remembered edition at the survivor, and every user's stream choices
+     * at part 1's streams.
+     */
     void repoint(Long filmId, Long survivorId, Set<Long> absorbed) {
         FilmPreference preference = preferences.findById(filmId).orElse(null);
-        if (preference == null) {
+        List<UserFilmChoice> remembered = choices.findByFilmId(filmId);
+        if (preference != null && absorbed.contains(preference.getDefaultEditionId())) {
+            preference.setDefaultEditionId(survivorId);
+            preferences.save(preference);
+        }
+        if (remembered.isEmpty()) {
             return;
         }
-        if (absorbed.contains(preference.getDefaultEditionId())) {
-            preference.setDefaultEditionId(survivorId);
-        }
-        if (absorbed.contains(preference.getLastEditionId())) {
-            preference.setLastEditionId(survivorId);
-        }
         List<MediaFile> parts = editions.findById(survivorId).orElseThrow().originalParts();
-        remapAudio(preference, parts);
-        remapSubtitle(preference, parts);
-        preferences.save(preference);
+        for (UserFilmChoice choice : remembered) {
+            if (absorbed.contains(choice.getLastEditionId())) {
+                choice.setLastEditionId(survivorId);
+            }
+            remapAudio(choice, parts);
+            remapSubtitle(choice, parts);
+        }
+        choices.saveAll(remembered);
     }
 
     /**
      * An audio choice that points into a later part moves to part 1's stream with the same language (the one of the
      * same rank when several share it), else the same rank, else it is cleared.
      */
-    private static void remapAudio(FilmPreference preference, List<MediaFile> parts) {
-        Long chosen = preference.getAudioStreamId();
+    private static void remapAudio(UserFilmChoice choice, List<MediaFile> parts) {
+        Long chosen = choice.getAudioStreamId();
         if (chosen == null) {
             return;
         }
@@ -375,7 +387,7 @@ public class EditionJoin {
             for (int rank = 0; rank < streams.size(); rank++) {
                 if (chosen.equals(streams.get(rank).getId())) {
                     String language = streams.get(rank).getLanguage();
-                    preference.setAudioStreamId(equivalent(first, rank,
+                    choice.setAudioStreamId(equivalent(first, rank,
                         s -> language != null && language.equalsIgnoreCase(s.getLanguage()))
                         .map(AudioStream::getId).orElse(null));
                     return;
@@ -388,8 +400,8 @@ public class EditionJoin {
      * A subtitle choice (the stream's id as text, or "off") that points into a later part moves to part 1's stream with
      * the same language and forced flag, else the same rank, else it is turned off.
      */
-    private static void remapSubtitle(FilmPreference preference, List<MediaFile> parts) {
-        String chosen = preference.getSubtitle();
+    private static void remapSubtitle(UserFilmChoice choice, List<MediaFile> parts) {
+        String chosen = choice.getSubtitle();
         if (chosen == null) {
             return;
         }
@@ -399,7 +411,7 @@ public class EditionJoin {
             for (int rank = 0; rank < streams.size(); rank++) {
                 SubtitleStream stream = streams.get(rank);
                 if (chosen.equals(String.valueOf(stream.getId()))) {
-                    preference.setSubtitle(equivalent(first, rank, s -> Objects.equals(s.getLanguage(),
+                    choice.setSubtitle(equivalent(first, rank, s -> Objects.equals(s.getLanguage(),
                         stream.getLanguage()) && s.isForced() == stream.isForced())
                         .map(s -> String.valueOf(s.getId())).orElse("off"));
                     return;

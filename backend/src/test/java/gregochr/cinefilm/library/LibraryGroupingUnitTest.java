@@ -15,6 +15,7 @@ import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.Film;
+import gregochr.cinefilm.film.FilmPreference;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
 import gregochr.cinefilm.film.GroupingChange;
@@ -22,6 +23,8 @@ import gregochr.cinefilm.film.GroupingChangeRepository;
 import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.library.LibraryGrouping.RepairResult;
 import gregochr.cinefilm.tmdb.TmdbApi;
 import gregochr.cinefilm.tmdb.TmdbModels.MovieDetails;
@@ -56,6 +59,9 @@ class LibraryGroupingUnitTest {
     private MediaFileRepository files;
     @Mock
     private FilmPreferenceRepository preferences;
+
+    @Mock
+    private UserFilmChoiceRepository choices;
     @Mock
     private GroupingChangeRepository changes;
     @Mock
@@ -73,7 +79,7 @@ class LibraryGroupingUnitTest {
 
     @BeforeEach
     void setUp() {
-        grouping = new LibraryGrouping(films, editions, files, preferences, changes, join, ingest, tmdb,
+        grouping = new LibraryGrouping(films, editions, files, preferences, choices, changes, join, ingest, tmdb,
             transactions, CLOCK);
         when(files.findAllOriginalsWithEdition()).thenReturn(library);
     }
@@ -136,6 +142,35 @@ class LibraryGroupingUnitTest {
             assertThat(change.getSummary()).isEqualTo("Moved \"Enchanted\" out of \"Elf\" into a film of its own "
                 + "(TMDB lists it as a different film)");
         });
+    }
+
+    @Test
+    void theEditionSplitOffIsForgottenByTheSharedDefaultAndByEveryUser() {
+        Film elf = film("Elf", ELF, "Elf.m4v", "Enchanted.m4v");
+        tmdbKnowsElf();
+        when(tmdb.search("Enchanted", null)).thenReturn(List.of(ENCHANTED_2007));
+        Edition moved = elf.getEditions().get(1);
+        stubSplit(elf, moved);
+        FilmPreference shared = new FilmPreference(elf.getId());
+        shared.setDefaultEditionId(moved.getId());
+        when(preferences.findById(elf.getId())).thenReturn(Optional.of(shared));
+        when(editions.findById(moved.getId())).thenReturn(Optional.of(moved));
+        UserFilmChoice owner = new UserFilmChoice(1L, elf.getId());
+        owner.setLastEditionId(moved.getId());
+        UserFilmChoice viewer = new UserFilmChoice(2L, elf.getId());
+        viewer.setLastEditionId(elf.getEditions().get(0).getId());
+        viewer.setAudioStreamId(moved.getMediaFiles().get(0).getAudioStreams().get(0).getId());
+        viewer.setQuality("480p");
+        when(choices.findByFilmId(elf.getId())).thenReturn(List.of(owner, viewer));
+
+        grouping.repair(true);
+
+        assertThat(shared.getDefaultEditionId()).isNull();
+        assertThat(owner.getLastEditionId()).isNull();
+        assertThat(viewer.getLastEditionId()).isEqualTo(elf.getEditions().get(0).getId());
+        assertThat(viewer.getAudioStreamId()).isNull();
+        assertThat(viewer.getQuality()).isEqualTo("480p");
+        verify(choices).saveAll(List.of(owner, viewer));
     }
 
     @Test

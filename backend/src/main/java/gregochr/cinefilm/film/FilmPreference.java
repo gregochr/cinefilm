@@ -8,7 +8,10 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** Remembered per-film choices: edition, quality, audio track and subtitles. */
+/**
+ * What is remembered for a film and shared by every user: the edition it opens on. What a person chose for themselves
+ * is a {@link UserFilmChoice}. The table still has the columns those came from, unmapped, for a rollback.
+ */
 @Entity
 @Table(name = "film_preference")
 @Getter
@@ -21,19 +24,11 @@ public class FilmPreference {
 
     private Long defaultEditionId;
 
-    private Long lastEditionId;
-
-    private String quality;
-
-    private Long audioStreamId;
-
-    private String subtitle;
-
     /** True once the owner picked the default edition (Film detail or Edit editions); the scan then leaves it. */
     @Column(nullable = false)
     private boolean defaultEditionChosen;
 
-    /** Creates empty preferences for a film. */
+    /** Creates a film's shared preferences with no default yet. */
     public FilmPreference(Long filmId) {
         this.filmId = filmId;
     }

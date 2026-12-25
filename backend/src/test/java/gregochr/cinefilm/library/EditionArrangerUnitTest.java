@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.FieldError;
 import gregochr.cinefilm.config.FieldErrorsException;
@@ -28,6 +29,8 @@ import gregochr.cinefilm.film.GroupingChangeRepository;
 import gregochr.cinefilm.film.GroupingSource;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.library.EditionDtos.EditionFileDto;
 import gregochr.cinefilm.library.EditionDtos.EditionRequest;
 import gregochr.cinefilm.library.EditionDtos.EditionsView;
@@ -56,6 +59,7 @@ class EditionArrangerUnitTest {
     private MediaFileRepository files;
     private PlaybackStateRepository states;
     private FilmPreferenceRepository preferences;
+    private UserFilmChoiceRepository choices;
     private GroupingChangeRepository changes;
     private EditionJoin join;
     private LibraryLock lock;
@@ -71,11 +75,12 @@ class EditionArrangerUnitTest {
         files = mock(MediaFileRepository.class);
         states = mock(PlaybackStateRepository.class);
         preferences = mock(FilmPreferenceRepository.class);
+        choices = mock(UserFilmChoiceRepository.class);
         changes = mock(GroupingChangeRepository.class);
         join = mock(EditionJoin.class);
         lock = new LibraryLock();
         events = mock(ApplicationEventPublisher.class);
-        arranger = new EditionArranger(films, editions, files, states, preferences, changes, join, lock,
+        arranger = new EditionArranger(films, editions, files, states, preferences, choices, changes, join, lock,
             mock(PlatformTransactionManager.class), CLOCK, events);
         film = TestData.film(FILM_ID, "Heat", 1995, NOW);
         edition = TestData.edition(film, 5L, "Original", 170 * MIN, null);
@@ -166,6 +171,29 @@ class EditionArrangerUnitTest {
         deletes.verify(states).deleteLegacyByEditionIds(Set.of(6L));
         deletes.verify(states).deleteByEditionIds(Set.of(6L));
         deletes.verify(editions).deleteByIds(Set.of(6L));
+    }
+
+    @Test
+    void everyUsersChoiceOfAnEmptiedEditionMovesToTheNewDefault() {
+        Edition other = TestData.edition(film, 6L, "Cut", 100 * MIN, null);
+        MediaFile second = TestData.file(other, "Heat cut.m4v");
+        second.setId(12L);
+        when(editions.findById(5L)).thenReturn(Optional.of(edition));
+        when(editions.findById(6L)).thenReturn(Optional.of(other));
+        UserFilmChoice owner = new UserFilmChoice(AppUser.OWNER_ID, FILM_ID);
+        owner.setLastEditionId(6L);
+        UserFilmChoice viewer = new UserFilmChoice(2L, FILM_ID);
+        viewer.setLastEditionId(6L);
+        viewer.setQuality("480p");
+        when(choices.findByFilmId(FILM_ID)).thenReturn(List.of(owner, viewer));
+
+        arranger.save(FILM_ID, new SaveRequest(List.of(new EditionRequest(5L, "Original", true,
+            List.of(new FileRequest(11L, 1), new FileRequest(12L, 2)))), null));
+
+        assertThat(owner.getLastEditionId()).isEqualTo(5L);
+        assertThat(viewer.getLastEditionId()).isEqualTo(5L);
+        assertThat(viewer.getQuality()).isEqualTo("480p");
+        verify(choices).saveAll(List.of(owner, viewer));
     }
 
     @Test

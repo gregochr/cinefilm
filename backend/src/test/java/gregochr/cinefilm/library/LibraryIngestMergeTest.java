@@ -11,9 +11,11 @@ import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreference;
-import gregochr.cinefilm.tmdb.TmdbApi;
 import gregochr.cinefilm.film.ForcedNeedChoice;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.tmdb.TmdbApi;
 import jakarta.persistence.EntityManager;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -46,10 +48,14 @@ class LibraryIngestMergeTest extends ApiTestBase {
         Film to = film("To", "To.m4v");
         Edition moving = from.getEditions().get(0);
         saveState(TestData.state(moving, 12 * MIN, false, NOW, null));
-        FilmPreference preference = new FilmPreference(from.getId());
+        UserFilmChoice preference = ownerChoice(from.getId());
         preference.setLastEditionId(moving.getId());
         preference.setSubtitle("English");
-        preferences.save(preference);
+        choices.save(preference);
+        Long viewer = createViewer();
+        UserFilmChoice theirs = new UserFilmChoice(viewer, from.getId());
+        theirs.setSubtitle("off");
+        choices.save(theirs);
         Long movingId = moving.getId();
 
         ingest.merge(from.getId(), to.getId());
@@ -60,29 +66,65 @@ class LibraryIngestMergeTest extends ApiTestBase {
         assertThat(films.findById(to.getId()).orElseThrow().getEditions()).hasSize(2);
         assertThat(editions.findById(movingId).orElseThrow().getFilm().getId()).isEqualTo(to.getId());
         assertThat(states.findById(key(movingId)).orElseThrow().getPositionMs()).isEqualTo(12 * MIN);
-        FilmPreference moved = preferences.findById(to.getId()).orElseThrow();
+        UserFilmChoice moved = findOwnerChoice(to.getId()).orElseThrow();
         assertThat(moved.getSubtitle()).isEqualTo("English");
         assertThat(moved.getLastEditionId()).isEqualTo(movingId);
         assertThat(preferences.findById(from.getId())).isEmpty();
+        assertThat(choices.findById(new UserFilmChoice.Key(viewer, to.getId())).orElseThrow().getSubtitle())
+            .isEqualTo("off");
+        assertThat(choices.findByFilmId(from.getId())).isEmpty();
     }
 
     @Test
-    void theSurvivorsOwnPreferencesWinAndTheMergedOnesAreDropped() {
+    void eachUsersOwnChoicesOnTheSurvivorWinAndOnlyThoseMergedOnesAreDropped() {
         Film from = film("From", "From.m4v");
         Film to = film("To", "To.m4v");
-        FilmPreference theirs = new FilmPreference(to.getId());
+        UserFilmChoice theirs = ownerChoice(to.getId());
         theirs.setSubtitle("French");
-        preferences.save(theirs);
-        FilmPreference mine = new FilmPreference(from.getId());
+        choices.save(theirs);
+        UserFilmChoice mine = ownerChoice(from.getId());
         mine.setSubtitle("English");
-        preferences.save(mine);
+        choices.save(mine);
+        Long viewer = createViewer();
+        UserFilmChoice viewers = new UserFilmChoice(viewer, from.getId());
+        viewers.setQuality("480p");
+        choices.save(viewers);
+        for (Film film : List.of(from, to)) {
+            FilmPreference shared = new FilmPreference(film.getId());
+            shared.setDefaultEditionId(film.getEditions().get(0).getId());
+            preferences.save(shared);
+        }
+        Long survivorsDefault = to.getEditions().get(0).getId();
 
         ingest.merge(from.getId(), to.getId());
 
         em.flush();
         em.clear();
-        assertThat(preferences.findById(to.getId()).orElseThrow().getSubtitle()).isEqualTo("French");
+        assertThat(findOwnerChoice(to.getId()).orElseThrow().getSubtitle()).isEqualTo("French");
+        assertThat(choices.findById(new UserFilmChoice.Key(viewer, to.getId())).orElseThrow().getQuality())
+            .as("the viewer had none of their own there").isEqualTo("480p");
+        assertThat(preferences.findById(to.getId()).orElseThrow().getDefaultEditionId()).isEqualTo(survivorsDefault);
         assertThat(preferences.findById(from.getId())).isEmpty();
+        assertThat(choices.findByFilmId(from.getId())).isEmpty();
+    }
+
+    @Test
+    void aSurvivorWithNoDefaultTakesTheMergedOneAndThatTheOwnerChoseIt() {
+        Film from = film("From", "From.m4v");
+        Film to = film("To", "To.m4v");
+        preferences.save(new FilmPreference(to.getId()));
+        FilmPreference chosen = new FilmPreference(from.getId());
+        chosen.setDefaultEditionId(from.getEditions().get(0).getId());
+        chosen.setDefaultEditionChosen(true);
+        preferences.save(chosen);
+
+        ingest.merge(from.getId(), to.getId());
+
+        em.flush();
+        em.clear();
+        FilmPreference kept = preferences.findById(to.getId()).orElseThrow();
+        assertThat(kept.getDefaultEditionId()).isEqualTo(chosen.getDefaultEditionId());
+        assertThat(kept.isDefaultEditionChosen()).isTrue();
     }
 
     @Test

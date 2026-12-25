@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import gregochr.cinefilm.ApiTestBase;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.FieldError;
@@ -28,6 +29,7 @@ import gregochr.cinefilm.film.GroupingSource;
 import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaKind;
+import gregochr.cinefilm.film.UserFilmChoice;
 import gregochr.cinefilm.library.AdminDtos.AttentionItem;
 import gregochr.cinefilm.library.EditionDtos.EditionRequest;
 import gregochr.cinefilm.library.EditionDtos.EditionsView;
@@ -336,9 +338,16 @@ class EditionArrangerTest extends ApiTestBase {
         Long streamInPart1 = film.getEditions().get(0).originalParts().get(0).getAudioStreams().get(0).getId();
         FilmPreference preference = new FilmPreference(film.getId());
         preference.setDefaultEditionId(emptied);
-        preference.setLastEditionId(emptied);
-        preference.setAudioStreamId(streamInPart2);
         preferences.save(preference);
+        UserFilmChoice own = ownerChoice(film.getId());
+        own.setLastEditionId(emptied);
+        own.setAudioStreamId(streamInPart2);
+        choices.save(own);
+        Long viewer = createViewer();
+        UserFilmChoice theirs = new UserFilmChoice(viewer, film.getId());
+        theirs.setLastEditionId(emptied);
+        theirs.setAudioStreamId(streamInPart2);
+        choices.save(theirs);
         saveState(state(film.getEditions().get(1), 5 * MIN, false, NOW, null));
 
         arranger.save(film.getId(), new SaveRequest(List.of(ed(first, "Heat", true,
@@ -346,10 +355,13 @@ class EditionArrangerTest extends ApiTestBase {
 
         assertThat(editions.findById(emptied)).isEmpty();
         assertThat(states.findById(key(emptied))).isEmpty();
-        FilmPreference after = preferences.findById(film.getId()).orElseThrow();
-        assertThat(after.getDefaultEditionId()).isEqualTo(first);
-        assertThat(after.getLastEditionId()).isEqualTo(first);
-        assertThat(after.getAudioStreamId()).as("part 2's stream becomes part 1's").isEqualTo(streamInPart1);
+        assertThat(preferences.findById(film.getId()).orElseThrow().getDefaultEditionId()).isEqualTo(first);
+        for (UserFilmChoice after : choices.findByFilmId(film.getId())) {
+            assertThat(after.getLastEditionId()).isEqualTo(first);
+            assertThat(after.getAudioStreamId()).as("part 2's stream becomes part 1's").isEqualTo(streamInPart1);
+        }
+        assertThat(choices.findByFilmId(film.getId())).extracting(UserFilmChoice::getUserId)
+            .containsExactlyInAnyOrder(AppUser.OWNER_ID, viewer);
     }
 
     @Test
@@ -365,7 +377,7 @@ class EditionArrangerTest extends ApiTestBase {
         FilmPreference preference = preferences.findById(film.getId()).orElseThrow();
         assertThat(preference.getDefaultEditionId()).isEqualTo(editionId(film, 0));
         assertThat(preference.isDefaultEditionChosen()).isTrue();
-        assertThat(preference.getLastEditionId()).isNull();
+        assertThat(choices.findByFilmId(film.getId())).isEmpty();
     }
 
     @Test
@@ -740,26 +752,29 @@ class EditionArrangerTest extends ApiTestBase {
         List<MediaFile> parts = film.getEditions().get(1).originalParts();
         FilmPreference preference = new FilmPreference(film.getId());
         preference.setDefaultEditionId(editionId(film, 0));
-        preference.setAudioStreamId(parts.get(0).getAudioStreams().get(0).getId());
-        preference.setSubtitle(String.valueOf(parts.get(0).getSubtitleStreams().get(0).getId()));
         preferences.save(preference);
+        UserFilmChoice own = ownerChoice(film.getId());
+        own.setAudioStreamId(parts.get(0).getAudioStreams().get(0).getId());
+        own.setSubtitle(String.valueOf(parts.get(0).getSubtitleStreams().get(0).getId()));
+        choices.save(own);
 
         arranger.save(film.getId(), swappedExtended(film));
 
-        FilmPreference after = preferences.findById(film.getId()).orElseThrow();
+        UserFilmChoice after = findOwnerChoice(film.getId()).orElseThrow();
         assertThat(after.getAudioStreamId()).as("the French track of the new first part")
             .isEqualTo(parts.get(1).getAudioStreams().get(0).getId());
         assertThat(after.getSubtitle()).isEqualTo(String.valueOf(parts.get(1).getSubtitleStreams().get(0).getId()));
-        assertThat(after.getDefaultEditionId()).isEqualTo(editionId(film, 0));
+        assertThat(preferences.findById(film.getId()).orElseThrow().getDefaultEditionId())
+            .isEqualTo(editionId(film, 0));
     }
 
     @Test
     void aChoiceInTheDefaultEditionStillMovesToItsNewFirstPart() {
         Film film = withFrenchExtended();
         List<MediaFile> parts = film.getEditions().get(1).originalParts();
-        FilmPreference preference = new FilmPreference(film.getId());
+        UserFilmChoice preference = ownerChoice(film.getId());
         preference.setAudioStreamId(parts.get(0).getAudioStreams().get(0).getId());
-        preferences.save(preference);
+        choices.save(preference);
         SaveRequest request = new SaveRequest(List.of(
             ed(editionId(film, 0), "Theatrical", false, f(fileId(film, 0), null)),
             ed(editionId(film, 1), "Extended", true, f(parts.get(1).getId(), 1), f(parts.get(0).getId(), 2))),
@@ -767,7 +782,7 @@ class EditionArrangerTest extends ApiTestBase {
 
         arranger.save(film.getId(), request);
 
-        assertThat(preferences.findById(film.getId()).orElseThrow().getAudioStreamId())
+        assertThat(findOwnerChoice(film.getId()).orElseThrow().getAudioStreamId())
             .isEqualTo(parts.get(1).getAudioStreams().get(0).getId());
     }
 
@@ -775,17 +790,17 @@ class EditionArrangerTest extends ApiTestBase {
     void aChoiceInAFileThatIsNotThisFilmIsReset() {
         Film film = withFrenchExtended();
         List<MediaFile> parts = film.getEditions().get(1).originalParts();
-        FilmPreference preference = new FilmPreference(film.getId());
+        UserFilmChoice preference = ownerChoice(film.getId());
         preference.setAudioStreamId(parts.get(1).getAudioStreams().get(0).getId());
         preference.setSubtitle(String.valueOf(parts.get(1).getSubtitleStreams().get(0).getId()));
-        preferences.save(preference);
+        choices.save(preference);
 
         arranger.save(film.getId(), new SaveRequest(List.of(
             ed(editionId(film, 0), "Theatrical", true, f(fileId(film, 0), null)),
             ed(editionId(film, 1), "Extended", false, f(parts.get(0).getId(), null))),
             List.of(parts.get(1).getId())));
 
-        FilmPreference after = preferences.findById(film.getId()).orElseThrow();
+        UserFilmChoice after = findOwnerChoice(film.getId()).orElseThrow();
         assertThat(after.getAudioStreamId()).isNull();
         assertThat(after.getSubtitle()).isNull();
     }
@@ -795,17 +810,17 @@ class EditionArrangerTest extends ApiTestBase {
         Film film = withFrenchExtended();
         List<MediaFile> parts = film.getEditions().get(1).originalParts();
         Long keep = parts.get(0).getAudioStreams().get(0).getId();
-        FilmPreference preference = new FilmPreference(film.getId());
+        UserFilmChoice preference = ownerChoice(film.getId());
         preference.setAudioStreamId(keep);
         preference.setSubtitle("off");
-        preferences.save(preference);
+        choices.save(preference);
 
         arranger.save(film.getId(), new SaveRequest(List.of(
             ed(editionId(film, 0), "Theatrical", true, f(fileId(film, 0), null)),
             ed(editionId(film, 1), "Extended", false, f(parts.get(0).getId(), null))),
             List.of(parts.get(1).getId())));
 
-        FilmPreference after = preferences.findById(film.getId()).orElseThrow();
+        UserFilmChoice after = findOwnerChoice(film.getId()).orElseThrow();
         assertThat(after.getAudioStreamId()).isEqualTo(keep);
         assertThat(after.getSubtitle()).isEqualTo("off");
     }

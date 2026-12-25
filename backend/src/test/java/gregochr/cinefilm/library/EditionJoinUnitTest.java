@@ -5,17 +5,22 @@ import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.CreditsMarkerSource;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.Film;
+import gregochr.cinefilm.film.FilmPreference;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
 import java.util.List;
 import java.util.Optional;
@@ -42,6 +47,8 @@ class EditionJoinUnitTest {
     @Mock
     private FilmPreferenceRepository preferences;
     @Mock
+    private UserFilmChoiceRepository choices;
+    @Mock
     private LibraryIngest ingest;
     private EditionJoin join;
 
@@ -52,7 +59,7 @@ class EditionJoinUnitTest {
 
     @BeforeEach
     void setUp() {
-        join = new EditionJoin(films, editions, files, states, preferences, ingest);
+        join = new EditionJoin(films, editions, files, states, preferences, choices, ingest);
 
         Film film = TestData.film(5L, "Towers", 2002, NOW);
         first = TestData.edition(film, 1L, "Extended", 90 * MIN, null);
@@ -151,5 +158,53 @@ class EditionJoinUnitTest {
         assertThat(first.getCreditsMarkerSource()).isNull();
         assertThat(created.getCreditsMarkerMs()).isNull();
         assertThat(created.getCreditsMarkerSource()).isNull();
+    }
+
+    private static UserFilmChoice choice(long userId, Long editionId, Long audioStreamId, String subtitle) {
+        UserFilmChoice choice = new UserFilmChoice(userId, 5L);
+        choice.setLastEditionId(editionId);
+        choice.setAudioStreamId(audioStreamId);
+        choice.setSubtitle(subtitle);
+        return choice;
+    }
+
+    @Test
+    void theSharedDefaultAndEveryUsersChoicesAreRepointedToTheSurvivorAndToPartOne() {
+        first.getMediaFiles().add(secondFile);
+        firstFile.getAudioStreams().get(0).setId(100L);
+        secondFile.getAudioStreams().get(0).setId(200L);
+        secondFile.setPartNumber(2);
+        FilmPreference shared = new FilmPreference(5L);
+        shared.setDefaultEditionId(2L);
+        UserFilmChoice owner = choice(AppUser.OWNER_ID, 2L, 200L, null);
+        UserFilmChoice viewer = choice(2L, 1L, 100L, "off");
+        when(preferences.findById(5L)).thenReturn(Optional.of(shared));
+        when(choices.findByFilmId(5L)).thenReturn(List.of(owner, viewer));
+        when(editions.findById(1L)).thenReturn(Optional.of(first));
+
+        join.repoint(5L, 1L, Set.of(2L));
+
+        assertThat(shared.getDefaultEditionId()).isEqualTo(1L);
+        assertThat(owner.getLastEditionId()).isEqualTo(1L);
+        assertThat(owner.getAudioStreamId()).isEqualTo(100L);
+        assertThat(viewer.getLastEditionId()).isEqualTo(1L);
+        assertThat(viewer.getAudioStreamId()).isEqualTo(100L);
+        assertThat(viewer.getSubtitle()).isEqualTo("off");
+        verify(preferences).save(shared);
+        verify(choices).saveAll(List.of(owner, viewer));
+    }
+
+    @Test
+    void aFilmWithNoChoicesAndAnUntouchedDefaultSavesNothing() {
+        FilmPreference shared = new FilmPreference(5L);
+        shared.setDefaultEditionId(1L);
+        when(preferences.findById(5L)).thenReturn(Optional.of(shared));
+
+        join.repoint(5L, 1L, Set.of(2L));
+
+        assertThat(shared.getDefaultEditionId()).isEqualTo(1L);
+        verify(preferences).findById(5L);
+        verify(choices).findByFilmId(5L);
+        verifyNoMoreInteractions(preferences, choices, editions);
     }
 }

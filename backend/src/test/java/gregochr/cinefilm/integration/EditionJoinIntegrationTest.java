@@ -6,11 +6,11 @@ import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.AudioStream;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.Film;
-import gregochr.cinefilm.film.FilmPreference;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
 import gregochr.cinefilm.film.GroupingChange;
@@ -18,6 +18,8 @@ import gregochr.cinefilm.film.GroupingChangeRepository;
 import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.film.MediaFile;
 import gregochr.cinefilm.film.MediaFileRepository;
+import gregochr.cinefilm.film.UserFilmChoice;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.library.EditionArranger;
 import gregochr.cinefilm.library.EditionDtos.EditionRequest;
 import gregochr.cinefilm.library.EditionDtos.FileRequest;
@@ -74,6 +76,8 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
 
     @Autowired
     private FilmPreferenceRepository preferences;
+    @Autowired
+    private UserFilmChoiceRepository choices;
 
     @Autowired
     private MediaKeyframesRepository keyframes;
@@ -119,9 +123,9 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
             .map(AudioStream::getId).toList());
         keyframes.save(new MediaKeyframes(second, "0,5000", 5000, true, 10, 20, NOW, 24.0));
         states.save(TestData.state(absorbed, 25 * MIN, false, MONDAY, null));
-        FilmPreference preference = new FilmPreference(two.getId());
+        UserFilmChoice preference = new UserFilmChoice(AppUser.OWNER_ID, two.getId());
         preference.setLastEditionId(absorbed.getId());
-        preferences.save(preference);
+        choices.save(preference);
 
         join.join(List.of(first, second));
 
@@ -137,7 +141,8 @@ class EditionJoinIntegrationTest extends IntegrationTestBase {
         assertThat(read(() -> mediaFiles.findById(second).orElseThrow().getEdition().getId()))
             .isEqualTo(survivor.getId());
         assertThat(keyframes.findById(second)).isPresent();
-        assertThat(preferences.findById(one.getId()).orElseThrow().getLastEditionId()).isEqualTo(survivor.getId());
+        UserFilmChoice.Key owners = new UserFilmChoice.Key(AppUser.OWNER_ID, one.getId());
+        assertThat(choices.findById(owners).orElseThrow().getLastEditionId()).isEqualTo(survivor.getId());
     }
 
     @Test

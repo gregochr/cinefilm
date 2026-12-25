@@ -486,6 +486,27 @@ Each edition keeps whichever row changed last. Rows not touched since V44 are le
 the new release can come back as it was if it was played during the rollback, or after a second rollback past V44:
 correct it by hand. Unwatching or un-hiding during the rollback leaves no newer time, so those are not carried over.
 
+**Film choices: after rolling back past V45 (`user_film_choice`), copy the new ones over before deploying forward
+again.** Only when the image rolled back to is from before V45, the automatic rollback included. That image reads and
+writes the old choice columns of `film_preference` (edition last played, quality, audio, subtitles), which V45 copied
+once. Stop the app, run the statement, then release the fix:
+
+```bash
+cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version) &&
+docker compose stop cinefilm &&
+docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO user_film_choice (user_id, film_id, last_edition_id, quality, audio_stream_id, subtitle)
+SELECT 1, film_id, last_edition_id, quality, audio_stream_id, subtitle
+FROM film_preference
+WHERE last_edition_id IS NOT NULL OR quality IS NOT NULL OR audio_stream_id IS NOT NULL OR subtitle IS NOT NULL
+ON CONFLICT (user_id, film_id) DO NOTHING;
+SQL
+```
+
+This carries over only the films that had no choice yet. Where a film already had one, it stays, and a change made
+during the rollback is **lost**: these rows have no times, so nothing can tell that change from the value V45 copied,
+and copying it would undo newer choices. Choose again on the film.
+
 **Subtitle retime: restore the cues before rolling back the image.** With `cinefilm.subtitles.retime` on, the retime job
 rewrites downloaded subtitles' stored cues onto the film's timeline (`docs/engineering/subtitle-frame-rate-plan.md`).
 **An image rollback alone leaves the rewritten cues in place**, and the older image does not know they were rewritten.

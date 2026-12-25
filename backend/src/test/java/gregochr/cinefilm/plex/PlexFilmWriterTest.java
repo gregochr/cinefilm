@@ -11,11 +11,11 @@ import gregochr.cinefilm.film.Credit;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.Film;
-import gregochr.cinefilm.film.FilmPreference;
 import gregochr.cinefilm.film.FilmRepository;
 import gregochr.cinefilm.film.ForcedNeedChoice;
 import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.film.MediaFile;
+import gregochr.cinefilm.film.UserFilmChoice;
 import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.plex.PlexFilmWriter.Applied;
 import gregochr.cinefilm.plex.PlexFilmWriter.FilmWrite;
@@ -292,10 +292,10 @@ class PlexFilmWriterTest extends ApiTestBase {
         Film second = saved("Heat again", 949L, "Heat (Director's Cut).m4v");
         Edition secondEdition = second.getEditions().get(0);
         saveState(TestData.state(secondEdition, 33 * MIN, false, VIEWED, null));
-        FilmPreference preference = new FilmPreference(second.getId());
+        UserFilmChoice preference = ownerChoice(second.getId());
         preference.setLastEditionId(secondEdition.getId());
         preference.setQuality("original");
-        preferences.save(preference);
+        choices.save(preference);
         Long firstFileId = fileId(first, 0);
         Long secondFileId = fileId(second, 0);
         Long secondEditionId = secondEdition.getId();
@@ -312,8 +312,8 @@ class PlexFilmWriterTest extends ApiTestBase {
             assertThat(film.getEditions()).hasSize(2);
         });
         assertThat(states.findById(key(secondEditionId)).orElseThrow().getPositionMs()).isEqualTo(33 * MIN);
-        assertThat(preferences.findById(first.getId()).orElseThrow().getQuality()).isEqualTo("original");
-        assertThat(preferences.findById(second.getId())).isEmpty();
+        assertThat(findOwnerChoice(first.getId()).orElseThrow().getQuality()).isEqualTo("original");
+        assertThat(choices.findByFilmId(second.getId())).isEmpty();
     }
 
     @Test
@@ -388,9 +388,9 @@ class PlexFilmWriterTest extends ApiTestBase {
     @Test
     void aFilmLeftWithNoEditionsIsDeletedAndItsPreferencesMoveOn() {
         Film wrong = saved("Wrong", 111L, "Heat.m4v");
-        FilmPreference preference = new FilmPreference(wrong.getId());
+        UserFilmChoice preference = ownerChoice(wrong.getId());
         preference.setSubtitle("English");
-        preferences.save(preference);
+        choices.save(preference);
 
         writer.apply(write(plex(949L, "Heat"), List.of(fileId(wrong, 0)), null));
 
@@ -399,7 +399,7 @@ class PlexFilmWriterTest extends ApiTestBase {
         assertThat(films.findById(wrong.getId())).isEmpty();
         Film created = films.findAll().get(0);
         assertThat(films.count()).isEqualTo(1);
-        assertThat(preferences.findById(created.getId()).orElseThrow().getSubtitle()).isEqualTo("English");
+        assertThat(findOwnerChoice(created.getId()).orElseThrow().getSubtitle()).isEqualTo("English");
     }
 
     @Test

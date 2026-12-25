@@ -158,6 +158,11 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   CASCADE`, `film_id`, `last_edition_id`, `quality`, `audio_stream_id`, `subtitle`), copied as user 1; the old columns
   stay (U7 drops them), unused by the new code. A viewer's `PUT /api/films/{id}/preferences` never touches the shared
   default (today `PreferencesService.update` sets it when null).
+  Built in U2a-2: the new table has an index on `film_id`; `last_edition_id` and `audio_stream_id` have no foreign key
+  (as before: they are moved after the edition is deleted, and a stale edition is ignored on reading). Only rows with a
+  choice are copied. Joins, merges, refreshes and Edit editions act on every user's choices, so nothing of this waits
+  for U2c. After a rollback the runbook step carries only films that had no choice yet; a change to an existing one is
+  lost.
 - **V46 (U3) `playback_health.user_id`** (not null with `DEFAULT 1`, so the previous image's inserts still work;
   `ON DELETE CASCADE`). Journeys link only the
   owner's records.
@@ -295,7 +300,9 @@ and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --http
 - **U2b readers choose (backend).** The signed-in user for `PlaybackService`, `PreferencesService`, `FilmMapper`,
   `FilmView`, `BrowseRules`, `LibraryLoader`, home rows and the search index (per user); any user for
   `credits/PlaybackGuard`, `CreditsApplier` and `CreditsDetectionService.findInProgressEditionIds`; each says why in
-  its Javadoc; the other memos checked.
+  its Javadoc; the other memos checked. In both `user_film_choice` and `user_playback_state`, two simultaneous first
+  writes for one user and film (or edition) must not give a 500 or lose a field, and two concurrent updates must not
+  overwrite each other's fields.
 - **U2c library folds per user (backend).** `EditionJoin`/`EditionArranger` fold, split and clamp each user's states
   separately, with two-user tests.
 - **U3 records and sessions (backend, V46).** `playback_health.user_id` and the other-user refusal, journeys and

@@ -42,7 +42,8 @@ Film 1—n Edition 1—n MediaFile 1—n AudioStream / SubtitleStream
 Film n—1 Collection (nullable)          Collection also lists missing parts (CollectionPart)
 Film 1—n Credit n—1 Person              Credit: role DIRECTOR | CAST, character, order
 Edition 1—n PlaybackState n—1 AppUser   one per user: resume position (ms), watched, watchedAt, lastPlayedAt, hiddenFromContinueWatching, hiddenAt
-Film 1—1 FilmPreference                 defaultEditionId, lastEditionId, quality, audioStreamId, subtitle choice
+Film 1—1 FilmPreference                 shared: defaultEditionId, defaultEditionChosen
+Film 1—n UserFilmChoice n—1 AppUser     one per user: lastEditionId, quality, audioStreamId, subtitle choice
 ```
 
 - **Film:** id, tmdbId, title, sortTitle (leading "The " removed, lower-cased), year, overview, genres (many),
@@ -58,6 +59,11 @@ Film 1—1 FilmPreference                 defaultEditionId, lastEditionId, quali
   write is the owner's until the second-user plan's U2b; only the reads that ask whether anyone is part way through or
   playing (credits detection, `PlaybackGuard`, the credits marker count) see every user's. The pre-V44 table
   `playback_state` is left for a rolled-back image; the application only deletes its rows before deleting editions.
+- **FilmPreference / UserFilmChoice:** `film_preference` holds what every user shares (the default edition, written by
+  the scan, the Plex import, Edit editions and the owner's first choice of an edition; a viewer's choice never sets
+  it). A person's own choices are in `user_film_choice` (V45), keyed by user and film and deleted with either. Every
+  read and write of them is the owner's until U2b; a scan, a join, a merge or Edit editions moves and clears every
+  user's. `film_preference`'s old choice columns are left, unused, for a rolled-back image.
 - **Person:** id, tmdbId, name, profilePath. **Credit:** filmId, personId, role, character, order.
 - **Collection:** id, tmdbId, name, posterPath. **CollectionPart:** collectionId, tmdbId, title, year,
   releaseOrder, posterPath (for "Not in your library" tiles; owned parts are matched by tmdbId).
@@ -362,8 +368,8 @@ Plan: `library-scan-plan.md`. What the API and the model now carry:
   really gone resets to the default / `off`). **`year` is nullable** (migration V3): a film whose year is unknown has
   `year: null` in `FilmCard`, `FilmDetail` and the Admin API, and the UI omits the year and its separator.
   `FilmCollection.partsComplete` is false while TMDB could not give the collection's parts; later scans (and any film
-  of that collection) retry. Merging a pending film into an existing one moves its `film_preference` to the survivor
-  (or drops it if the survivor has its own) before deleting it.
+  of that collection) retry. Merging a pending film into an existing one moves its shared default, and each user's
+  choices, to the survivor (each dropped where the survivor already has its own) before deleting it.
 - **Saved audio and subtitle choices** (`preferences.audioStreamId`, `preferences.subtitle`) hold a stream id from one
   edition's file, and the API is unchanged: the client translates the saved choice for the selected edition
   (`resolveAudioChoice` / `resolveSubtitleChoice` in `frontend/src/player/tracks.js`). A stream of the selected edition

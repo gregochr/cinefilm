@@ -13,6 +13,7 @@ import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
 import gregochr.cinefilm.film.MediaFileRepository;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
 import gregochr.cinefilm.person.PersonRepository;
 import gregochr.cinefilm.tmdb.TmdbApi;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,9 @@ class LibraryIngestKeywordsTest {
     private FilmPreferenceRepository preferences;
 
     @Mock
+    private UserFilmChoiceRepository choices;
+
+    @Mock
     private FilmCollectionRepository collections;
 
     @Mock
@@ -53,7 +57,7 @@ class LibraryIngestKeywordsTest {
 
     @BeforeEach
     void setUp() {
-        ingest = new LibraryIngest(films, editions, files, people, preferences, collections, runs, tmdb,
+        ingest = new LibraryIngest(films, editions, files, people, preferences, choices, collections, runs, tmdb,
             CLOCK);
     }
 
