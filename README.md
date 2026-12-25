@@ -1,6 +1,6 @@
 # CineFilm
 
-A private, single-user movie server for a self-ripped film library — "my own cinema". Browse, resume and watch
+A private movie server for a self-ripped film library — "my own cinema". Browse, resume and watch
 films in Safari on a Mac or iPhone, at home or away, with the lights dimmed by
 [CineLight](https://github.com/gregochr/plex-webhooks) when a film starts.
 

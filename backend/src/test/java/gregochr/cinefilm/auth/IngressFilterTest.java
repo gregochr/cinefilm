@@ -2,6 +2,7 @@ package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import gregochr.cinefilm.TestData;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletException;
@@ -21,7 +22,7 @@ import org.springframework.web.context.request.async.StandardServletAsyncWebRequ
 import org.springframework.web.context.request.async.WebAsyncManager;
 import org.springframework.web.context.request.async.WebAsyncUtils;
 
-/** The filter marks the request and drops a session's sign-in when the request is public. */
+/** The filter marks the request and, on a public one, drops every sign-in but a viewer's. */
 class IngressFilterTest {
 
     private static final String SECRET = "TestOnlyIngressSecretNotARealOne0123456789";
@@ -33,10 +34,18 @@ class IngressFilterTest {
         SecurityContextHolder.clearContext();
     }
 
-    private static void signInAsTheOwner() {
+    private static void signInAs(Authentication authentication) {
         SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(new TestingAuthenticationToken("owner", "pw", "ROLE_OWNER"));
+        context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
+    }
+
+    private static void signInAsTheOwner() {
+        signInAs(new SignedInUser(1, "owner", Role.OWNER, TestData.NOW).toAuthentication());
+    }
+
+    private static void signInAsAViewer() {
+        signInAs(new SignedInUser(2, "viewer", Role.VIEWER, TestData.NOW).toAuthentication());
     }
 
     /** Runs the filter and returns the authentication the rest of the chain saw. */
@@ -75,6 +84,25 @@ class IngressFilterTest {
 
         assertThat(IngressFilter.isTrusted(request)).isFalse();
         assertThat(seen).isNull();
+    }
+
+    @Test
+    void aViewersSignInCountsOnAPublicRequest() throws Exception {
+        signInAsAViewer();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+
+        Authentication seen = authenticationSeenDownstream(request);
+
+        assertThat(IngressFilter.isTrusted(request)).isFalse();
+        assertThat(seen).isNotNull();
+        assertThat(seen.getName()).isEqualTo("viewer");
+    }
+
+    @Test
+    void anAuthenticationThatIsNotOneOfOursIsDroppedFromAPublicRequestEvenWithTheViewersRole() throws Exception {
+        signInAs(new TestingAuthenticationToken("viewer", "pw", "ROLE_VIEWER"));
+
+        assertThat(authenticationSeenDownstream(new MockHttpServletRequest())).isNull();
     }
 
     /** Runs the first (REQUEST) dispatch, so the once-per-request marker is set as it is in a real container. */

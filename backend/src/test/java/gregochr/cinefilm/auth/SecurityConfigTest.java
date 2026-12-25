@@ -6,8 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
-/** The ingress policy bean: the prod profile decides whether a secret is required and whether loopback is trusted. */
+/** The beans of {@link SecurityConfig}: the ingress policy, as the profile decides it, and the password encoder. */
 class SecurityConfigTest {
 
     private static final String SECRET = "TestOnlyIngressSecretNotARealOne0123456789";
@@ -24,6 +25,17 @@ class SecurityConfigTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr("127.0.0.1");
         return request;
+    }
+
+    @Test
+    void storedPasswordsAreBcryptHashesNamingTheirAlgorithm() {
+        PasswordEncoder encoder = config.passwordEncoder();
+
+        String hash = encoder.encode("five words would go here");
+
+        assertThat(hash).startsWith("{bcrypt}$2a$10$");
+        assertThat(encoder.matches("five words would go here", hash)).isTrue();
+        assertThat(encoder.matches("five words would go there", hash)).isFalse();
     }
 
     @Test

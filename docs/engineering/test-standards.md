@@ -116,7 +116,10 @@ route other than the three session endpoints (`GET`, `POST`, `DELETE /api/sessio
 anything but the `401` JSON `Authentication required`. It needs no maintenance: a new controller route is picked up
 automatically, and an unprotected one fails the build. The same file proves the discovery is not vacuous (it lists
 the known routes) and that, signed in, the same requests get past security. If you add a route that must be open,
-add it to `SESSION_ROUTES` **and** say why in the PR; the owner reviews that line. Controller slices still carry
+add it to `SESSION_ROUTES` **and** say why in the PR; the owner reviews that line. The same test holds its own copy of
+the viewer allowlist (`VIEWER_ROUTES`): every other route must refuse a viewer with 403, so a new route is the owner's
+until both it and `SecurityConfig` say otherwise. Sign a test request in with `SignedIn.owner()` or
+`SignedIn.viewer()`, never `user(...)`. Controller slices still carry
 their own 401 and missing-header cases (AGENTS.md rule 5).
 
 ## Tags

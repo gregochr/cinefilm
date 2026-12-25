@@ -1,6 +1,6 @@
 # CLAUDE.md — CineFilm
 
-CineFilm is a private, single-user, Plex-style movie server ("my own cinema"). Backend: Java 25, Spring Boot 4.1.2,
+CineFilm is a private, Plex-style movie server ("my own cinema"). Backend: Java 25, Spring Boot 4.1.2,
 Maven (`backend/mvnw`). Frontend: React 19 + Vite (`frontend/`). Companion to CineLight
 (`~/IdeaProjects/plex-webhooks`), which dims the Hue lights when a film starts.
 
@@ -88,6 +88,6 @@ migrations; locally, also boot the `dev` profile against Homebrew Postgres (`doc
   without the `--cf-focus-ring` replacement.
 - **Data and UI stay separable:** `frontend/src/api` and `frontend/src/state` contain no JSX; Apple TV and a native
   app will reuse the API and that logic.
-- **Single user, one password** (`CINEFILM_PASSWORD`, dev fallback `changeme`). Secrets never reach the browser or
-  the repo.
+- **The owner's password** (`CINEFILM_PASSWORD`, dev fallback `changeme`) **plus viewer accounts** (`SECURITY.md`
+  rule 1). Secrets never reach the browser or the repo.
 - **Fast and quiet:** no autoplay, no moving carousels, static skeletons, lazy images with reserved aspect ratios.

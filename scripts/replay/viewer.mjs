@@ -248,10 +248,14 @@ export function checkProfileFree(profile, { isAlive = processAlive } = {}) {
 
 // ---- the check ----------------------------------------------------------------------------------------------------
 
+/** The keys the server may send beside `authenticated`. */
+const STATUS_TEXTS = ['name', 'role'];
+
 /**
- * What `<site>/api/session` said, read from its text: the server answers `{"authenticated":true}` or
- * `{"authenticated":false}` (the `Status` record of `SessionController`). An object whose one key is `authenticated`,
- * a boolean, is `signed-in` or `signed-out`; anything else is `unknown`, the old `signedIn` shape included.
+ * What `<site>/api/session` said, read from its text: the server answers `{"authenticated":true,"name":…,"role":…}`
+ * or `{"authenticated":false}` (the `Status` record of `SessionController`). An object with a boolean `authenticated`,
+ * and beside it at most the texts `name` and `role`, is `signed-in` or `signed-out`; anything else is `unknown`, the
+ * old `signedIn` shape included.
  */
 export function readAnswer(text) {
   let answer;
@@ -261,7 +265,9 @@ export function readAnswer(text) {
     return 'unknown';
   }
   const keys = answer !== null && typeof answer === 'object' ? Object.keys(answer) : [];
-  if (keys.length !== 1 || keys[0] !== 'authenticated' || typeof answer.authenticated !== 'boolean') {
+  const known = keys.every((key) => key === 'authenticated' || (STATUS_TEXTS.includes(key)
+    && typeof answer[key] === 'string'));
+  if (!known || typeof answer?.authenticated !== 'boolean') {
     return 'unknown';
   }
   return answer.authenticated ? 'signed-in' : 'signed-out';

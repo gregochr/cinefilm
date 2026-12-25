@@ -269,7 +269,7 @@ describe('what it plays', () => {
   test('answers the sign-in check and the sign-in with fixed bodies', async () => {
     const standIn = await start();
     const get = await request(standIn.port, { path: '/api/session' });
-    assert.deepEqual(json(get), { authenticated: true });
+    assert.deepEqual(json(get), { authenticated: true, name: 'owner', role: 'OWNER' });
     assert.equal(get.headers['content-type'], 'application/json');
     assert.equal(get.headers['cache-control'], 'no-store');
     assert.deepEqual(json(await post(standIn.port, '/api/session', { password: 'whatever' })), { ok: true });

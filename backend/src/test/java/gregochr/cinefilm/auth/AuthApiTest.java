@@ -28,6 +28,14 @@ class AuthApiTest {
     @Autowired
     private MockMvc mvc;
 
+    /** Signs the owner in and returns the session the server made for it. */
+    private MockHttpSession signedInAsOwner() throws Exception {
+        return (MockHttpSession) mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
+                .content("{\"password\":\"sesame\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getRequest().getSession(false);
+    }
+
     @Test
     void statusIs401WhenSignedOut() throws Exception {
         mvc.perform(get("/api/session"))
@@ -61,11 +69,7 @@ class AuthApiTest {
 
     @Test
     void signInKeepsYouSignedInUntilSignOut() throws Exception {
-        MockHttpSession session = new MockHttpSession();
-        mvc.perform(post("/api/session").session(session).header("X-CineFilm", "1").contentType(JSON)
-                .content("{\"password\":\"sesame\"}"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.authenticated").value(true));
+        MockHttpSession session = signedInAsOwner();
 
         mvc.perform(get("/api/session").session(session))
             .andExpect(status().isOk())
@@ -80,14 +84,16 @@ class AuthApiTest {
     }
 
     @Test
-    void signingInAgainWithAnExistingSessionStillWorks() throws Exception {
-        MockHttpSession session = new MockHttpSession();
-        for (int i = 0; i < 2; i++) {
-            mvc.perform(post("/api/session").session(session).header("X-CineFilm", "1").contentType(JSON)
-                    .content("{\"password\":\"sesame\"}"))
-                .andExpect(status().isOk());
-        }
-        mvc.perform(get("/api/home").session(session)).andExpect(status().isOk());
+    void signingInAgainReplacesTheSessionAndTheNewOneWorks() throws Exception {
+        MockHttpSession first = signedInAsOwner();
+
+        MockHttpSession second = (MockHttpSession) mvc.perform(post("/api/session").session(first)
+                .header("X-CineFilm", "1").contentType(JSON).content("{\"password\":\"sesame\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getRequest().getSession(false);
+
+        assertThat(first.isInvalid()).isTrue();
+        mvc.perform(get("/api/home").session(second)).andExpect(status().isOk());
     }
 
     @Test

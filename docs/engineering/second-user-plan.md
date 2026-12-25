@@ -124,12 +124,12 @@ counts per name and address; and the public Caddy site sets `Host` and `X-Forwar
 
 ## Data model (migration numbers fixed here; a later merge renumbers if the order changes)
 
-The drift check's branches also add a V42; whichever merges second takes the next free number.
+The drift check took V42, so every number here is one higher than first planned.
 
 Every migration here is **expand-only** (`dev-and-testing.md`, "Migrations"): the previous image must still start and
 work if a release is rolled back. Old tables and columns stay until U7, a contract PR in a later release.
 
-- **V42 (U1a-1) `app_user`**: `id`, `name` (unique, case-insensitive, 1–40 characters), `role` (`OWNER` or `VIEWER`),
+- **V43 (U1a-1) `app_user`**: `id`, `name` (unique, case-insensitive, 1–40 characters), `role` (`OWNER` or `VIEWER`),
   `password_hash` (bcrypt via Spring's `DelegatingPasswordEncoder`; null for the owner), `access_until` (nullable),
   `disabled`, `created_at`. The migration inserts the owner as id 1, name `owner`, then
   restarts the identity (`ALTER TABLE app_user ALTER COLUMN id RESTART WITH 2`: PostgreSQL does not advance it for an
@@ -137,24 +137,24 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   migrations, so CI proves it on PostgreSQL. The owner's password stays
   `CINEFILM_PASSWORD` (`PasswordChecker`): the owner never goes through the encoder, and a null or blank password is
   refused before any check.
-- **V43 (U2a-1) `user_playback_state`**: a new table with `user_id` (references `app_user`, `ON DELETE CASCADE`) and
+- **V44 (U2a-1) `user_playback_state`**: a new table with `user_id` (references `app_user`, `ON DELETE CASCADE`) and
   primary key (`user_id`, `edition_id`); `playback_state`'s rows copied as user 1. The code moves to the new table;
   `playback_state` is left as it is (a rolled-back image reads it, missing only what was played since), and its
   foreign key to `edition` stays as it is (unnamed, and named differently by H2 and PostgreSQL, so it cannot be
   re-made portably): until U7 drops the table, the new code keeps deleting `playback_state` rows by edition (a native
   query, as the entity has moved) before deleting editions (`EditionJoin`, `EditionArranger`), as today (test: join
-  and arrange an edition that has a pre-V43 row). **Both new tables cascade from the library too**
+  and arrange an edition that has a pre-V44 row). **Both new tables cascade from the library too**
   (`user_playback_state.edition_id` → `edition`, `user_film_choice.film_id` → `film`, `ON DELETE CASCADE`): a
   rolled-back image knows nothing of them and deletes editions and films after clearing only the old tables.
-- **V44 (U2a-2) `film_preference` split**: its shared part stays (`default_edition_id`, `default_edition_chosen`,
+- **V45 (U2a-2) `film_preference` split**: its shared part stays (`default_edition_id`, `default_edition_chosen`,
   written by the scan and Admin only); the per-user part moves to a new `user_film_choice` (`user_id` with `ON DELETE
   CASCADE`, `film_id`, `last_edition_id`, `quality`, `audio_stream_id`, `subtitle`), copied as user 1; the old columns
   stay (U7 drops them), unused by the new code. A viewer's `PUT /api/films/{id}/preferences` never touches the shared
   default (today `PreferencesService.update` sets it when null).
-- **V45 (U3) `playback_health.user_id`** (not null with `DEFAULT 1`, so the previous image's inserts still work;
+- **V46 (U3) `playback_health.user_id`** (not null with `DEFAULT 1`, so the previous image's inserts still work;
   `ON DELETE CASCADE`). Journeys link only the
   owner's records.
-- **V46 (U5a) `sign_in_event`**: `user_id` (nullable for unknown names, `ON DELETE CASCADE`), time, outcome, client
+- **V47 (U5a) `sign_in_event`**: `user_id` (nullable for unknown names, `ON DELETE CASCADE`), time, outcome, client
   address (Funnel's `X-Forwarded-For`, which step 0.2 showed the client cannot forge), user agent; kept 90 days. Deleting a viewer removes all their rows by cascade.
 - `server_setting`, the library, subtitles, credits and everything in Admin stay shared, as they are.
 
@@ -266,21 +266,22 @@ and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --http
 
 ## PRs (each 1,500 changed lines or fewer; the order is the build order)
 
-- **U1a-0 trusted ingress (backend + deploy + docs).** The secret end to end (compose, `deploy.sh`, `entrypoint.sh`,
+- **U1a-0 trusted ingress (backend + deploy + docs).** Shipped as #529 (proxy) and #562 (app). The secret end to end (compose, `deploy.sh`, `entrypoint.sh`,
   the tailnet site, log filters, `caddy-config` tests), the recovery site and its tests, the app's public/trusted
   filter and prod start-up check, the `/actuator/info` refusal and the smoke test's header, the dev and test profile
   rules with the MockMvc customizer, the 8443 retirement and the runbooks. No users yet: a public request simply
   cannot sign in.
-- **U1a-1 users, sign-in, allowlist (backend, V42).** `app_user`, the owner row, name + password sign-in, the principal
+- **U1a-1 users, sign-in, allowlist (backend, V43).** Two PRs: U1a-1a moves the tests' sign-in to one helper;
+  U1a-1b is the rest. `app_user`, the owner row, name + password sign-in, the principal
   record with the shared test helper and `@Import`, `name`/`role` in `/api/session`, the viewer role, the allowlist in
   `RouteSecurityDriftTest`, the public-request rules for the owner, the null-password refusal, its rule rewrites.
 - **U1b the sign-in's limits (backend).** The per-request user check, one live sign-in with its listeners and its
   `RANDOM_PORT` test, the backoff and the bcrypt cap.
-- **U2a-1 `playback_state` per user, owner only (backend, V43).** The migration, the new entity on
+- **U2a-1 `playback_state` per user, owner only (backend, V44).** The migration, the new entity on
   `user_playback_state` with its composite key (`@IdClass`), every
   caller moved to the owner (`EditionArranger`, `EditionJoin`, `PlexFilmWriter`, `LibraryLoader`, `PlaybackService`,
   `DevSeed`, the repository's JPQL); bulk library operations over all users. Behaviour unchanged.
-- **U2a-2 the `film_preference` split (backend, V44).** `user_film_choice`, `PreferencesService` (never the default for
+- **U2a-2 the `film_preference` split (backend, V45).** `user_film_choice`, `PreferencesService` (never the default for
   a viewer), the clears and remaps in `LibraryGrouping`, `LibraryIngest` and `EditionJoin` over all users, `FixMatch`
   reading the shared default.
 - **U2b readers choose (backend).** The signed-in user for `PlaybackService`, `PreferencesService`, `FilmMapper`,
@@ -289,10 +290,10 @@ and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --http
   its Javadoc; the other memos checked.
 - **U2c library folds per user (backend).** `EditionJoin`/`EditionArranger` fold, split and clamp each user's states
   separately, with two-user tests.
-- **U3 records and sessions (backend, V45).** `playback_health.user_id` and the other-user refusal, journeys and
+- **U3 records and sessions (backend, V46).** `playback_health.user_id` and the other-user refusal, journeys and
   Admin's playback charts the owner's only, the session rules in all three paths.
 - **U4 the card and the viewer's app (frontend).** Built beside the U2s (different files).
-- **U5a People, backend (V46).** Create (password shown once), reset, sign out and disable, delete, access until,
+- **U5a People, backend (V47).** Create (password shown once), reset, sign out and disable, delete, access until,
   `sign_in_event` and its list, the to-do.
 - **U5b People, frontend.** The People page in Admin.
 - **U6 the way in (deploy + docs).** The public site, rule 6, `operations.md` (the Funnel command, how to turn it off,
