@@ -15,7 +15,8 @@
 # The public site (127.0.0.1:8750), first with CINEFILM_PUBLIC_HOST set: the secret never reaches the app (the right one
 # sent by the client included), Host and X-Forwarded-Host are the fixed name, X-Forwarded-Proto is https, the client's
 # address arrives as Funnel would send it with 127.0.0.1 appended, /actuator however written is 404, robots.txt and
-# the noindex and HSTS headers, a deep link, a byte range and an early first byte; it does not answer on 127.0.0.2.
+# the noindex header, no HSTS (the app's is removed), a body over 64,000 bytes is 413 (declared length or chunked),
+# a deep link, a byte range and an early first byte; it does not answer on 127.0.0.2.
 # Then without the name (a second container): every request to it is 403 and the other two sites still answer.
 # Exit 0 when every check holds, 1 on the first mismatch (never printing a secret), 4 on misuse.
 
@@ -85,17 +86,15 @@ seen() {
     if grep -qxF -- "$want" "$TMP/body"; then pass "$name"; else fail "${name}: the app did not see '${want}'"; fi
 }
 
-# answered NAME CURL_ARGS...: the response headers carry one HSTS (no includeSubDomains) and noindex.
+# answered NAME CURL_ARGS...: the response headers carry noindex and no HSTS at all.
 answered() {
     local name="$1"; shift
     curl -sS -k --max-time 10 -D "$TMP/head" -o /dev/null "$@" 2>/dev/null
     tr -d '\r' < "$TMP/head" > "$TMP/head.lf"
-    if [[ "$(grep -ci '^strict-transport-security:' "$TMP/head.lf")" == 1 ]] \
-        && grep -qix 'strict-transport-security: max-age=31536000' "$TMP/head.lf" \
-        && grep -qix 'x-robots-tag: noindex' "$TMP/head.lf"; then
+    if ! grep -qi '^strict-transport-security:' "$TMP/head.lf" && grep -qix 'x-robots-tag: noindex' "$TMP/head.lf"; then
         pass "$name"
     else
-        fail "${name}: the HSTS or X-Robots-Tag header is wrong"
+        fail "${name}: there is an HSTS header, or no X-Robots-Tag"
     fi
 }
 
@@ -186,9 +185,15 @@ done
 expect "public: a path that only starts like it reaches the app" 200 unmatched "${P}actuatorial"
 expect "public: a deep link reaches the app" 200 unmatched "${P}films/12"
 expect "public: robots.txt disallows everything" 200 "$(printf 'User-agent: *\nDisallow: /')" "${P}robots.txt"
-answered "public: a proxied response carries noindex and our HSTS only" "${P}films/12"
+answered "public: a proxied response carries noindex and not the app's HSTS" "${P}films/12"
 answered "public: the 404 carries them too" "${P}actuator/info"
 answered "public: robots.txt carries them too" "${P}robots.txt"
+# Bodies: a health record at its largest passes; over the cap is 413, with a Content-Length and without one.
+head -c 60000 /dev/zero | tr '\0' a > "$TMP/ordinary"
+head -c 70000 /dev/zero | tr '\0' a > "$TMP/oversized"
+expect "public: an ordinary body passes" 200 "read 60000" -H 'Expect:' --data-binary "@$TMP/ordinary" "${P}body"
+expect "public: an oversized body is refused" 413 "" -H 'Expect:' --data-binary "@$TMP/oversized" "${P}body"
+expect "public: an oversized chunked body is refused" 413 "" -H 'Expect:' -H 'Transfer-Encoding: chunked' --data-binary "@$TMP/oversized" "${P}body"
 expect "public: a byte range passes through" 206 2345 -H 'Range: bytes=2-5' "${P}bytes"
 curl -sS --max-time 1 -o "$TMP/early" "${P}slow" 2>/dev/null
 if [[ -s "$TMP/early" ]]; then pass "public: a long response is not held back"; else fail "public: nothing of the long response arrived in a second"; fi
@@ -224,7 +229,7 @@ for path in "" films/12 api/session robots.txt actuator/health; do
     expect "shut: /${path} is refused" 403 Forbidden "${P}${path}"
 done
 expect "shut: the fixed name, the secret and a POST change nothing" 403 Forbidden -X POST -H "Host: ${PUBLIC_HOST}" -H "X-CineFilm-Trusted: ${SECRET}" "${P}api/session"
-answered "shut: the refusal carries noindex and HSTS" "$P"
+answered "shut: the refusal carries noindex and no HSTS" "$P"
 expect "shut: the recovery site still answers" 200 matched "$R"
 expect "shut: the tailnet site still answers" 200 matched "${RESOLVE[@]}" "$T"
 docker logs "$NAME" > "$TMP/logs" 2>&1

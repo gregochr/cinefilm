@@ -397,6 +397,8 @@ signed-in curl runbooks below use (port 8090 is public to the app, so a sign-in 
 
 ### The public way in (owner; a viewer from the internet)
 
+**Step 3 (publishing) needs the release that has Admin → People**: without it there is no viewer to let in.
+
 A viewer who is not on the tailnet comes in through **Tailscale Funnel**, which ends TLS and hands each request to the
 proxy's **public site**, plain HTTP on `127.0.0.1:8750`. That site never adds the trusted secret, so the app treats
 every request there as public: the owner cannot sign in through it, and a viewer gets only a viewer's pages
@@ -458,7 +460,7 @@ the same address does not go through Funnel, so it proves nothing.
 U=https://<name>:10000
 curl -sS -o /dev/null -w '%{http_code}\n' $U/                   # 200, the sign-in card
 curl -sS -o /dev/null -w '%{http_code}\n' $U/films/1            # 200, a deep link loads the app
-curl -sS -D - -o /dev/null $U/ | grep -iE 'x-robots|strict-transport'   # noindex; max-age with no includeSubDomains
+curl -sS -D - -o /dev/null $U/ | grep -iE 'x-robots|strict-transport'   # noindex ONLY: no strict-transport line
 curl -sS $U/robots.txt                                          # Disallow: /
 curl -sS -o /dev/null -w '%{http_code}\n' $U/actuator/info      # 404
 curl -sS -o /dev/null -w '%{http_code}\n' $U/api/admin/summary  # 401
@@ -467,7 +469,8 @@ for i in 1 2 3 4 5 6 7 8; do curl -sS -o /dev/null -w '%{http_code} ' -H "X-Forw
   -H 'X-CineFilm: 1' -H 'Content-Type: application/json' -d '{"name":"nobody","password":"wrong"}' $U/api/session; done; echo
 ```
 
-That slows your own address for a few seconds. Then at the sign-in card: the owner's password with a blank name is
+That slows your own address for a few seconds. There must be no HSTS: it would cover the whole host name, every
+port, so a browser that had visited here would refuse for a year the other projects this host serves over plain HTTP. Then at the sign-in card: the owner's password with a blank name is
 refused, and a viewer signs in and plays a film. On the host, an owner session counts for nothing on the public site:
 sign in on the recovery site as in "Credits classifier" step 2 (cookie jar `~/cf-jar`), then
 

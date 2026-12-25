@@ -1,5 +1,6 @@
 package gregochr.cinefilm.auth;
 
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -143,5 +144,26 @@ class SessionControllerMvcTest {
         mvc.perform(get("/api/session").with(SignedIn.viewer()).header(TestIngress.HEADER, "wrong"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.role").value("VIEWER"));
+    }
+
+    @Test
+    void anOversizedBodyAnswersLikeAMalformedOneAndTriesNoPassword() throws Exception {
+        String oversized = "{\"name\":\"viewer\",\"password\":\"" + "a".repeat(SessionController.MAX_BODY_CHARS)
+            + "\"}";
+
+        for (String body : new String[] {oversized, "{\"name\":"}) {
+            mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().json("{\"error\":\"Invalid request\"}", JsonCompareMode.STRICT));
+        }
+        verifyNoInteractions(signIns);
+    }
+
+    @Test
+    void aBodyThatIsNotJsonIsStillRefusedByItsType() throws Exception {
+        mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType("text/plain")
+                .content("{\"password\":\"sesame\"}"))
+            .andExpect(status().isUnsupportedMediaType());
+        verifyNoInteractions(signIns);
     }
 }

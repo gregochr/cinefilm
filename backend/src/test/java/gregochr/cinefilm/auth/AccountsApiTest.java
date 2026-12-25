@@ -168,7 +168,9 @@ class AccountsApiTest extends ApiTestBase {
             loggers.forEach(logger -> logging.setLogLevel(logger, null));
         }
 
-        // The body was logged, so the capture is looking where a password would show.
-        assertThat(output.getAll()).contains("Login[name=***, password=***]").doesNotContain(sentinel);
+        // The web layer's tracing is in the capture, so it is looking where a password would show. The body is read by
+        // the controller itself, which logs none of it.
+        assertThat(output.getAll()).contains("Writing [Status[authenticated=false").contains("BadRequestException")
+            .doesNotContain(sentinel);
     }
 }
