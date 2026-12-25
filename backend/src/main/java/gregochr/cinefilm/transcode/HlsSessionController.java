@@ -47,7 +47,7 @@ public class HlsSessionController {
     @ResponseStatus(HttpStatus.CREATED)
     SessionCreated create(@AuthenticationPrincipal SignedInUser user, @PathVariable Long id,
                           @RequestBody CreateRequest request) {
-        SessionCreated created = service.create(user.userId(), id, request);
+        SessionCreated created = service.create(user.userId(), id, request, user.signInVersion());
         // Making a session can take seconds, and the maker's access may have ended meanwhile, after their sessions
         // were ended. Asked again now that it exists: one of the two always sees it.
         boolean stands = false;

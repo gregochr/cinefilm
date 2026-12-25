@@ -453,8 +453,9 @@ class SessionServiceTest {
     void theSessionIsMadeForTheUserWhoAsked() {
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        service.create(7L, EDITION_ID, request(null, null, "auto", null));
+        service.create(7L, EDITION_ID, request(null, null, "auto", null), 3L);
 
         assertThat(created().userId()).isEqualTo(7L);
+        assertThat(created().signInVersion()).isEqualTo(3L);
     }
 }

@@ -18,8 +18,9 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
 1. **Authentication.** Two kinds of account (`app_user`). The **owner** (user 1, no stored hash) signs in with a
    blank name or `owner`, with the password from `CINEFILM_PASSWORD`, compared in constant time, and only on a trusted
    request (rule 6). A **viewer** signs in by name, from anywhere, against a bcrypt hash (`DelegatingPasswordEncoder`),
-   while not disabled and before `access_until`. Dashes, spaces and capitals are not part of a generated password. No way to create a viewer exists yet; when one does, the server
-   generates the password. A refused password is always the same 401 `{authenticated:false}`, and an unknown name, a
+   while not disabled and before `access_until`. Only the owner makes viewers (Admin's `/api/admin/people`), and the
+   server generates the password: 16 characters from 32 (80 bits, `SecureRandom`), which nobody can choose. Dashes,
+   spaces and capitals are not part of it. A refused password is always the same 401 `{authenticated:false}`, and an unknown name, a
    viewer who may not sign in and the owner's name on a public request each cost one bcrypt check against a hash of
    random bytes made at start-up, so timing tells nothing; a blank password, an over-long name or password, or a
    control character in the name is refused before any check (and, testing no password, is not counted). A sign-in
@@ -27,8 +28,11 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    **A viewer's sign-in is checked on every request** (`SessionCheckFilter`, on every dispatch): under seven days old
    (use does not extend it), and the user still exists, is not disabled, is before `access_until` and has the
    session's role and the account's `sign_in_version` it was made under; else the session ends and the request is
-   signed out. A failed check refuses the request. A change of that version therefore also beats a sign-in still being
-   made. A streaming session is asked about again once it exists, and ended if the sign-in no longer stands. The owner
+   signed out. A failed check refuses the request. **Ending access is immediate:** a password reset or a disabling
+   raises the version before anything else, so a sign-in still being made with the old password or account state never
+   works; then the viewer's live sign-ins and streaming sessions (live and remembered) from before that version are ended,
+   so a late clean-up never ends what a newer change let in. A streaming session being made at that moment is asked about
+   again once it exists. One limit: a direct-play response already being sent is not cut off. The owner
    keeps the 30-day idle session, with no check. **One live sign-in per viewer:** the newest wins and is never
    refused (`SignInRegistry`).
    **Wrong passwords** (`LoginThrottle`, in memory, cleared by a restart) are counted by source, never by name: the
@@ -50,8 +54,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    session, another user's id is refused (404) and Admin and the journeys read the owner's alone (Admin's "playing
    now" shows everybody's, so the owner can stop them); a streaming session answers only its maker (anyone else as for
    one that does not exist), and a viewer can never push the owner's session out.
-   **Not yet built** (`second-user-plan.md`, U5 and U6): Admin's People page, which is how a viewer will be made, and
-   the public way in. Every `/api/**` route
+   **Not yet built** (`second-user-plan.md`, U5 and U6): Admin's People page (the routes it will call are built), the
+   sign-in log, and the public way in. Every `/api/**` route
    except `GET/POST/DELETE /api/session` requires the session; `RouteSecurityDriftTest` must keep proving that. 401s
    are JSON, never a redirect. No new unauthenticated route without an explicit note in the PR. The dev fallback
    password (`changeme`) must never work under the `prod` profile.
@@ -86,7 +90,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    most 2 grabs at once, a 10 s timeout, and the cache is capped at 300 files.
 5. **Secrets.** `CINEFILM_PASSWORD`, `CINEFILM_DB_*`, `TMDB_READ_TOKEN`, `OMDB_API_KEY`, `OPENSUBTITLES_*`, Plex tokens and
    the CineLight credentials come from the environment, never from the repo, and never reach the browser, API responses, logs, error messages or
-   `/actuator`. The Plex token is sent only in the `X-Plex-Token` header, never in a URL, and logs and errors name the
+   `/actuator`. **One exception:** a viewer's generated password is in the one response that made or reset it, to the
+   owner only, `no-store`, never logged and never stored except as its bcrypt hash. The Plex token is sent only in the `X-Plex-Token` header, never in a URL, and logs and errors name the
    call ("plex sections"), never an address or the token. The OpenSubtitles key is sent only in the `Api-Key` header,
    and its client's errors and logs name the status, never the key, a URL or a cause. Only `health` and `info` are exposed by actuator.
 6. **Network exposure.** The app binds to `127.0.0.1` on the host and is published only through the tailnet-bound Caddy proxy (no `tailscale serve`: the 8443 fallback is retired). Caddy never binds 0.0.0.0, the LAN or port 80, and its Cloudflare token is DNS-edit scoped to one zone. **Trusted ingress:** the proxy's tailnet site adds `X-CineFilm-Trusted: <CINEFILM_INGRESS_SECRET>` (32 or more of `[A-Za-z0-9]`, replacing any copy the client sent, refusing any request carrying Funnel's `Tailscale-Funnel-Request`); the app compares it in constant time and treats a request without it as **public**: no sign-in as the owner, an existing owner session counts for nothing (401), a viewer's sign-in and session still count (rule 1's allowlist), `/actuator/info` is refused (`/actuator/health` stays open, status only); the `prod` profile refuses to start without a secret of 32 or more characters; every Caddy log (the access logs and the default logger) deletes the header, and the secret is never printed or committed. The recovery site (plain HTTP on `127.0.0.1:8097`, `ssh -L` only) adds the secret just for a plain local browser (Host `localhost` or `127.0.0.1`, no forwarding or `Tailscale-*` header, else 403) and is **never served or funnelled** (`operations.md`, "When the domain fails"). Dev only: a bare loopback request with no secret counts as trusted, judged by the socket peer before Tomcat's forwarded-header handling, and never under `prod`. The

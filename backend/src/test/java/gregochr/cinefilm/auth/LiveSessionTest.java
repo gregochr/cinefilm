@@ -78,7 +78,7 @@ class LiveSessionTest {
 
     @AfterEach
     void removeViewer() {
-        registry.endAll(viewer.getId());
+        registry.endOlder(viewer.getId(), Long.MAX_VALUE);
         users.delete(viewer);
     }
 
