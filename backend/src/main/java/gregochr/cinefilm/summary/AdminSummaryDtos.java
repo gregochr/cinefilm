@@ -18,7 +18,7 @@ public final class AdminSummaryDtos {
      * @param severalFiles {@code multiple-files} and {@code parts-mismatch} attention items
      * @param fullMissing foreign-language films whose full English subtitles are unresolved
      * @param forcedQuestion films whose forced-subtitle question is unresolved
-     * @param signInTries refused sign-in tries and lockouts of the last day, 0 unless they are worth a look
+     * @param signInTries refused tries at viewers' names in the last day, 0 until there are ten
      */
     public record Todo(long pickFilm, long severalFiles, long fullMissing, long forcedQuestion, long signInTries) {
     }

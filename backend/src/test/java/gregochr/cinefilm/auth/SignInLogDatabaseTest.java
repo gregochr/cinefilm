@@ -22,7 +22,9 @@ class SignInLogDatabaseTest extends ApiTestBase {
     private SignInEventRepository events;
 
     @BeforeEach
-    void empty() {
+    void empty() throws Exception {
+        // What earlier tests handed over is written first, then cleared with the rest.
+        log.awaitWrites();
         events.deleteAll();
         events.flush();
     }
@@ -47,8 +49,8 @@ class SignInLogDatabaseTest extends ApiTestBase {
         fill(viewer, SignInOutcome.REFUSED, 200, older);
         fill(null, SignInOutcome.REFUSED, 1000, older);
 
-        log.record(SignInOutcome.REFUSED, null, "192.0.2.2", null);
-        log.record(SignInOutcome.REFUSED, viewer, "192.0.2.3", null);
+        log.write(refused(null, "192.0.2.2"));
+        log.write(refused(viewer, "192.0.2.3"));
         events.flush();
 
         assertThat(count("user_id IS NULL")).isEqualTo(1000);
@@ -62,7 +64,7 @@ class SignInLogDatabaseTest extends ApiTestBase {
     void theRowThatReachesTheCapDropsNothing() {
         fill(null, SignInOutcome.REFUSED, 999, NOW.minus(Duration.ofDays(1)));
 
-        log.record(SignInOutcome.REFUSED, null, "192.0.2.2", null);
+        log.write(refused(null, "192.0.2.2"));
         events.flush();
 
         assertThat(count("user_id IS NULL")).isEqualTo(1000);
@@ -78,5 +80,41 @@ class SignInLogDatabaseTest extends ApiTestBase {
         log.prune();
 
         assertThat(events.findAll()).extracting(SignInEvent::getHappenedAt).containsExactly(edge);
+    }
+
+    private static SignInEvent refused(Long user, String address) {
+        return new SignInEvent(user, NOW, SignInOutcome.REFUSED, address, null);
+    }
+
+    @Test
+    void afterTheClockIsSetBackTheNewRowStaysAndTheFirstWrittenGoes() {
+        long viewer = createViewer();
+        Instant ahead = NOW.plus(Duration.ofHours(1));
+        fill(null, SignInOutcome.REFUSED, 1000, ahead);
+        fill(viewer, SignInOutcome.REFUSED, 200, ahead);
+
+        log.write(refused(null, "192.0.2.4"));
+        log.write(refused(viewer, "192.0.2.5"));
+        events.flush();
+
+        assertThat(count("client_address = '192.0.2.4'")).isEqualTo(1);
+        assertThat(count("client_address = '192.0.2.5'")).isEqualTo(1);
+        assertThat(count("user_id IS NULL")).isEqualTo(1000);
+        assertThat(count("user_id = " + viewer)).isEqualTo(200);
+    }
+
+    @Test
+    void theTodoCountsOnlyRefusalsAtViewersNamesFromADayAgoToNow() {
+        long viewer = createViewer();
+        Instant edge = NOW.minus(Duration.ofDays(1));
+        fill(viewer, SignInOutcome.REFUSED, 1, edge.minusMillis(1));
+        fill(viewer, SignInOutcome.REFUSED, 2, edge);
+        fill(viewer, SignInOutcome.REFUSED, 3, NOW);
+        fill(viewer, SignInOutcome.REFUSED, 4, NOW.plusMillis(1));
+        fill(viewer, SignInOutcome.SIGNED_IN, 5, NOW);
+        fill(null, SignInOutcome.REFUSED, 6, NOW);
+        fill(null, SignInOutcome.LOCKED_OUT, 7, NOW);
+
+        assertThat(log.refusedViewerTries()).isEqualTo(5);
     }
 }

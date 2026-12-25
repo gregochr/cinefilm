@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.auth.SignInLog;
-import gregochr.cinefilm.auth.SignInOutcome;
 import gregochr.cinefilm.health.HealthDtos.PlaybackCounts;
 import gregochr.cinefilm.health.HealthDtos.PlayingNow;
 import gregochr.cinefilm.health.PlaybackHealthService;
@@ -150,11 +149,10 @@ class AdminSummaryServiceTest {
     }
 
     @Test
-    void theSignInTodoCountsTheLastDaysRefusalsAndLockoutsByTheRule() {
+    void theSignInTodoCountsTheTriesAtViewersNamesByTheRule() {
         stubEverything(figures(0, 0, 1, null), 0, 0);
-        when(signIns.recent(SignInOutcome.REFUSED)).thenReturn(4L);
-        when(signIns.recent(SignInOutcome.LOCKED_OUT)).thenReturn(1L);
+        when(signIns.refusedViewerTries()).thenReturn(12L);
 
-        assertThat(service.summary().todo().signInTries()).isEqualTo(5);
+        assertThat(service.summary().todo().signInTries()).isEqualTo(12);
     }
 }

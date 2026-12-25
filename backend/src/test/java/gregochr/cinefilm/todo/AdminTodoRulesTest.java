@@ -419,8 +419,8 @@ class AdminTodoRulesTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"0,0,0", "9,0,0", "10,0,10", "11,0,11", "0,1,1", "3,2,5"})
-    void signInTriesAreATodoFromTenRefusalsOrAnyLockout(long refused, long lockouts, long shown) {
-        assertThat(AdminTodoRules.signInTries(refused, lockouts)).isEqualTo(shown);
+    @CsvSource({"0,0", "9,0", "10,10", "11,11"})
+    void signInTriesAreATodoFromTenRefusals(long refused, long shown) {
+        assertThat(AdminTodoRules.signInTries(refused)).isEqualTo(shown);
     }
 }

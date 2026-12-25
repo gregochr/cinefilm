@@ -2,6 +2,7 @@ package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -21,6 +22,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +37,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** Who a name and password sign in, that each refusal costs one hash check, and what the throttle is told. */
 @ExtendWith(MockitoExtension.class)
@@ -457,5 +461,26 @@ class SignInServiceTest {
         service.signIn("viewer one", "secret", false, FROM, AGENT);
 
         verify(log).record(SignInOutcome.REFUSED, 7L, FROM, AGENT);
+    }
+
+    @Test
+    void theAnswerDoesNotWaitForTheLogToBeWritten() {
+        SignInEventRepository events = mock(SignInEventRepository.class);
+        CountDownLatch open = new CountDownLatch(1);
+        doAnswer(call -> {
+            open.await(20, TimeUnit.SECONDS);
+            return null;
+        }).when(events).countByUserIdIsNull();
+        SignInLog stuck = new SignInLog(events, TransactionOperations.withoutTransaction(), TestData.CLOCK);
+        SignInService service = new SignInService(ownerPassword, users, encoder, throttle, TestData.CLOCK, stuck);
+        admits(true, false);
+        when(ownerPassword.matches("nope")).thenReturn(false);
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertThat(
+                service.signIn(null, "nope", true, FROM, AGENT)).isEqualTo(REFUSED));
+        } finally {
+            open.countDown();
+            stuck.close();
+        }
     }
 }
