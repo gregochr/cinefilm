@@ -5,6 +5,8 @@ import { SIGNED_IN_EVENT } from '../../api/client.js';
 import { respond } from '../../test/mockApi.jsx';
 import SignInList from './SignInList.jsx';
 
+process.env.TZ = 'Europe/London';
+
 afterEach(() => vi.unstubAllGlobals());
 
 const HOSTILE = `<img src=x onerror=alert(1)>${'A'.repeat(400)}`;

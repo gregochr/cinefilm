@@ -1,13 +1,19 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.jsx';
 import { announceSignedOut } from '../../api/client.js';
 import { installFetch, owner, renderApp, respond } from '../../test/mockApi.jsx';
 import { applyMediaRules } from '../../test/mediaRules.js';
 
-afterEach(() => vi.unstubAllGlobals());
+process.env.TZ = 'Europe/London';
+// The page reads the clock to say whether access has ended.
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-03-10T12:00:00Z') }));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const PASSWORD = 'abcd-efgh-jkmn-pqrs';
 const viewer = (id, name, over) => ({
@@ -237,7 +243,7 @@ describe('AdminPeople', () => {
     expect(state.sent[0]).toEqual([
       'PUT',
       '/api/admin/people/2/access-until',
-      { accessUntil: new Date(2099, 0, 3, 23, 59, 59, 999).toISOString() },
+      { accessUntil: '2099-01-03T23:59:59.999Z' },
     ]);
     expect(state.signals).not.toContain(undefined);
   });

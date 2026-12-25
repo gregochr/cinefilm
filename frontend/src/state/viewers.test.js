@@ -1,6 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client.js';
 import { dateValue, dayText, endOfDay, viewerLine, writeFailure } from './viewers.js';
+
+process.env.TZ = 'Europe/London';
 
 const NOW = new Date(2026, 11, 25, 12).getTime();
 const viewer = (over) => ({
@@ -56,9 +58,6 @@ describe('writeFailure', () => {
 });
 
 describe('dates, in London', () => {
-  beforeAll(() => vi.stubEnv('TZ', 'Europe/London'));
-  afterAll(() => vi.unstubAllEnvs());
-
   it.each([
     ['2027-07-03', '2027-07-03T22:59:59.999Z'],
     ['2027-01-03', '2027-01-03T23:59:59.999Z'],
