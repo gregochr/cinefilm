@@ -42,8 +42,8 @@ export default function AdminPeople({ now = Date.now() }) {
   // True when added; else the field a refusal is about.
   const add = async (name, accessUntil) => {
     const show = expectPassword('admin-viewer-add');
-    const outcome = await write('new', 'add', name.trim(), () =>
-      viewersApi.create({ name, accessUntil }),
+    const outcome = await write('new', 'add', name.trim(), (signal) =>
+      viewersApi.create({ name, accessUntil }, { signal }),
     );
     if (!outcome?.ok) return outcome?.failure.field ?? 'name';
     setOpened(null);
@@ -53,8 +53,8 @@ export default function AdminPeople({ now = Date.now() }) {
 
   const newPassword = async (person) => {
     const show = expectPassword(viewerButtonId('password', person.id));
-    const outcome = await write(person.id, 'password', person.name, () =>
-      viewersApi.newPassword(person.id),
+    const outcome = await write(person.id, 'password', person.name, (signal) =>
+      viewersApi.newPassword(person.id, { signal }),
     );
     if (!outcome?.ok) return;
     setOpened(null);

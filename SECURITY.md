@@ -18,9 +18,9 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
 1. **Authentication.** Two kinds of account (`app_user`). The **owner** (user 1, no stored hash) signs in with a
    blank name or `owner`, with the password from `CINEFILM_PASSWORD`, compared in constant time, and only on a trusted
    request (rule 6). A **viewer** signs in by name, from anywhere, against a bcrypt hash (`DelegatingPasswordEncoder`),
-   while not disabled and before `access_until`. Only the owner makes viewers (Admin's People page, over
-   `/api/admin/people`), and the server generates the password: 16 characters from 32 (80 bits, `SecureRandom`), which
-   nobody can choose. It is answered once and shown once, to the owner, in a dialog held only in memory. Dashes,
+   while not disabled and before `access_until`. Only the owner makes viewers (Admin's `/api/admin/people`), and the
+   server generates the password: 16 characters from 32 (80 bits, `SecureRandom`), which nobody can choose. Admin's
+   People page shows it once, to the owner, in a dialog held only in memory. Dashes,
    spaces and capitals are not part of it. A refused password is always the same 401 `{authenticated:false}`, and an unknown name, a
    viewer who may not sign in and the owner's name on a public request each cost one bcrypt check against a hash of
    random bytes made at start-up, so timing tells nothing; a blank password, an over-long name or password, or a

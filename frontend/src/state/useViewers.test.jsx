@@ -1,10 +1,14 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client.js';
+import { ADMIN_TIMEOUT_MS } from '../api/timeout.js';
 import { respond } from '../test/mockApi.jsx';
 import { useViewers, useViewerWrites } from './useViewers.js';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('useViewers', () => {
   it('reads again after a write, and an older answer landing late is dropped', async () => {
@@ -25,9 +29,37 @@ describe('useViewers', () => {
 
     expect(result.current.people).toEqual([{ id: 2 }]);
   });
+
+  it('gives the read up, so there is something to retry', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    const { result } = renderHook(() => useViewers());
+    await act(() => vi.advanceTimersByTimeAsync(ADMIN_TIMEOUT_MS));
+    expect(result.current).toMatchObject({ loading: false, error: { name: 'RequestTimeout' } });
+  });
 });
 
 describe('useViewerWrites', () => {
+  it('gives up on a write that never settles, drops its late answer and writes again', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useViewerWrites());
+    let first;
+    let signal;
+    let late;
+    const stalled = (given) => new Promise((r) => ([signal, late] = [given, r]));
+    act(() => void (first = result.current.run(3, 'password', 'A', stalled)));
+    await act(() => vi.advanceTimersByTimeAsync(ADMIN_TIMEOUT_MS));
+    await expect(first).resolves.toMatchObject({ ok: false, failure: { kind: 'lost' } });
+    expect(signal.aborted).toBe(true);
+    await act(async () => late({ password: 'made-up-for-test' }));
+    expect(result.current).toMatchObject({ busy: null, failure: { kind: 'lost' }, done: 1 });
+    await act(() => result.current.run(3, 'enable', 'A', () => Promise.resolve('done')));
+    expect(result.current).toMatchObject({ busy: null, failure: null, done: 2 });
+  });
+
   it('runs one write at a time and hands its answer back without keeping it', async () => {
     let answer;
     const { result } = renderHook(() => useViewerWrites());

@@ -27,6 +27,7 @@ function server(people = [viewer(2, 'Robin'), viewer(3, 'Sam')], answers = {}) {
     if (!path.startsWith('/api/admin/people')) return null;
     const body = init.body ? JSON.parse(init.body) : undefined;
     if (method !== 'GET') state.sent.push([method, path, body]);
+    if (method === 'POST') state.signal = init.signal;
     const own = answers[`${method} ${path}`];
     if (own) return own(state);
     const id = Number(path.split('/')[4]);
@@ -92,6 +93,7 @@ describe('AdminPeople', () => {
     expect(state.sent).toEqual([
       ['POST', '/api/admin/people', { name: 'Alex', accessUntil: null }],
     ]);
+    expect(state.signal).toBeDefined(); // what a timeout aborts
     expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(PASSWORD);
 
     await userEvent.click(button('Done'));
@@ -152,6 +154,7 @@ describe('AdminPeople', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Password for Robin' })).toBeInTheDocument();
     expect(state.sent).toEqual([['POST', '/api/admin/people/2/password', undefined]]);
+    expect(state.signal).toBeDefined();
     await userEvent.click(button('Done'));
     await waitFor(() => expect(button('New password… Robin')).toHaveFocus());
   });

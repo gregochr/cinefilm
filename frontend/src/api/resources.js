@@ -258,6 +258,7 @@ export const mediaFilesApi = {
 /** The owner's viewers (`/api/admin/people`). The two answers that carry a password are the only time it can be read. */
 export const viewersApi = {
   list: (options) => get('/api/admin/people', options),
-  create: (viewer) => post('/api/admin/people', viewer),
-  newPassword: (id) => post(`/api/admin/people/${pathSegment(id)}/password`),
+  create: (viewer, options) => post('/api/admin/people', viewer, options),
+  newPassword: (id, options) =>
+    post(`/api/admin/people/${pathSegment(id)}/password`, undefined, options),
 };

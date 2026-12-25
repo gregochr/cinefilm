@@ -123,17 +123,15 @@ export default function App({ initialIdentity }) {
   );
   return (
     <RoleContext.Provider value={session.role}>
-      <ViewerDesk>
-        {leaving ? null : routes}
-        {session.expired ? (
-          <SignInCard
-            reason={session.reason}
-            error={session.error}
-            submitting={session.submitting}
-            onSignIn={session.signIn}
-          />
-        ) : null}
-      </ViewerDesk>
+      {leaving ? null : <ViewerDesk>{routes}</ViewerDesk>}
+      {session.expired ? (
+        <SignInCard
+          reason={session.reason}
+          error={session.error}
+          submitting={session.submitting}
+          onSignIn={session.signIn}
+        />
+      ) : null}
     </RoleContext.Provider>
   );
 }
