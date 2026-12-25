@@ -1,5 +1,6 @@
 package gregochr.cinefilm.health;
 
+import gregochr.cinefilm.auth.SignedInUser;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.health.HealthDtos.ChartList;
 import gregochr.cinefilm.health.HealthDtos.PlaybackRow;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.function.Function;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -44,17 +46,18 @@ public class PlaybackHealthController {
      * of the connection itself ({@link IOException}) is not a bad report and propagates.
      */
     @PutMapping("/api/playback-health/{playbackId}")
-    ResponseEntity<Void> report(@PathVariable String playbackId, HttpServletRequest request) throws IOException {
+    ResponseEntity<Void> report(@AuthenticationPrincipal SignedInUser user, @PathVariable String playbackId,
+                                HttpServletRequest request) throws IOException {
         String body = BoundedText.read(new InputStreamReader(request.getInputStream(), StandardCharsets.UTF_8),
             PlaybackHealthService.MAX_BODY_LENGTH);
         try {
-            health.report(playbackId, body);
+            health.report(user.userId(), playbackId, body);
         } catch (DataIntegrityViolationException e) {
             // Two first reports of one viewing can race (closing the tab before the first frame sends two): the loser's
             // insert fails on the unique playback id. Its transaction has rolled back and the winner's row is now
             // there, so asking once more takes the update path, where the higher seq wins. A second failure is a
-            // different problem and propagates.
-            health.report(playbackId, body);
+            // different problem and propagates. When the winner is another user, this second ask is answered 404.
+            health.report(user.userId(), playbackId, body);
         }
         return ResponseEntity.noContent().build();
     }

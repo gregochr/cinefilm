@@ -1,5 +1,6 @@
 package gregochr.cinefilm.health;
 
+import gregochr.cinefilm.auth.AppUser;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -31,6 +32,10 @@ public class PlaybackHealth {
 
     @Column(nullable = false, unique = true, length = 36)
     private String playbackId;
+
+    /** Who watched: the signed-in user of the first report. It never changes. */
+    @Column(nullable = false)
+    private long userId = AppUser.OWNER_ID;
 
     @Column(nullable = false)
     private Long editionId;

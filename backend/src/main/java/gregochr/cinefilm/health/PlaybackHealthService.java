@@ -1,5 +1,6 @@
 package gregochr.cinefilm.health;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
@@ -48,7 +49,9 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Stores and serves the health reports of viewings. A report is client-supplied: it is read as text, bounded, parsed
  * into a typed report, checked by {@link HealthRules} and stored as the server's own serialisation, never as the
- * client's text.
+ * client's text. A record is the signed-in user's who first reported it: only that user can replace it. What Admin
+ * reads back (the lists, the chart, the counts, one record) is the owner's records only; "playing now" is everybody's,
+ * as it carries Admin's Stop.
  */
 @Service
 public class PlaybackHealthService {
@@ -57,8 +60,9 @@ public class PlaybackHealthService {
     static final int MAX_BODY_LENGTH = 20_000;
 
     /**
-     * How many records are kept; the ones updated longest ago go first. The trim runs after each creation and
-     * removes whatever is over the cap as that transaction sees the table. Records created at the same moment do
+     * How many records are kept for each user; the ones updated longest ago go first, and one user's records never
+     * push out another's. The trim runs after each creation and removes whatever is over the cap as that transaction
+     * sees the table. Records created at the same moment do
      * not see each other's rows, so they can leave the table over the cap by their number until the next creation
      * trims it again: a bound on growth, not an exact count.
      */
@@ -119,9 +123,12 @@ public class PlaybackHealthService {
      * Records a report: the first of a viewing creates it (and trims the table towards its cap, see
      * {@link #MAX_ROWS}), a later one replaces it only when its {@code seq} is higher, and an equal or lower one is
      * left out without an error.
+     *
+     * @param userId the signed-in user, never anything the body says
+     * @throws NotFoundException when the id's record is another user's, or a new one names no edition
      */
     @Transactional
-    public void report(String playbackId, String body) {
+    public void report(long userId, String playbackId, String body) {
         if (playbackId == null || !PLAYBACK_ID.matcher(playbackId).matches()) {
             throw invalid();
         }
@@ -130,22 +137,24 @@ public class PlaybackHealthService {
         Instant now = clock.instant();
         Optional<PlaybackHealth> existing = repository.findByPlaybackId(playbackId);
         if (existing.isEmpty()) {
-            create(playbackId, report, parsed.summary(), now);
+            create(userId, playbackId, report, parsed.summary(), now);
+        } else if (existing.get().getUserId() != userId) {
+            throw notFound();
         } else if (existing.get().getEditionId().equals(report.editionId())) {
             // 0 rows changed means the stored report is as new or newer: not an error.
-            repository.replaceIfNewer(playbackId, report.seq().intValue(), parsed.summary(), now,
+            repository.replaceIfNewer(playbackId, userId, report.seq().intValue(), parsed.summary(), now,
                 HealthFigures.of(report));
         } else {
             throw invalid();
         }
     }
 
-    /** The 20 most recently updated viewings, newest first, without the per-minute track. */
+    /** The owner's 20 most recently updated viewings, newest first, without the per-minute track. */
     @Transactional(readOnly = true)
     public PlaybackList recent() {
         List<PlaybackRow> rows = new ArrayList<>();
         Map<String, String> viewingIds = viewingIds();
-        for (PlaybackHealth stored : repository.findTop20ByOrderByUpdatedAtDescIdDesc()) {
+        for (PlaybackHealth stored : repository.findTop20ByUserIdOrderByUpdatedAtDescIdDesc(AppUser.OWNER_ID)) {
             ObjectNode report = readable(stored);
             if (report != null) {
                 report.remove("minutes");
@@ -157,7 +166,7 @@ public class PlaybackHealthService {
     }
 
     /**
-     * One page of viewings, newest {@code startedAt} first (the higher id first on a tie), each without the
+     * One page of the owner's viewings, newest {@code startedAt} first (the higher id first on a tie), each without the
      * per-minute track, and the number of all that match. Every filter is optional: {@code since} keeps the viewings
      * that started at or after it, {@code minWatchedMs} those that played at least that long, {@code problems}
      * those whose {@code hasProblem} equals it, {@code source} those of that source ({@code person} or
@@ -194,7 +203,7 @@ public class PlaybackHealthService {
     }
 
     /**
-     * Every viewing that started at or after {@code since} (all when null) and watched at least
+     * Every viewing of the owner's that started at or after {@code since} (all when null) and watched at least
      * {@link #FILM_SESSION_MIN_MS} in all, oldest first so the newest comes last, with only the figures the chart
      * draws. The playbacks of one viewing are joined by {@link ViewingJoiner}; the join reads every row of the window,
      * the short ones included, and the 3-minute line applies to the joined total. The table is capped, so the answer
@@ -212,9 +221,9 @@ public class PlaybackHealthService {
     }
 
     /**
-     * The viewings of the last 30 days (by the first part's {@code startedAt}, the boundary included): those that
-     * watched at least {@link #FILM_SESSION_MIN_MS} in all, and how many of them had no problem in any part. The rows
-     * of the window are loaded and joined, so the counts agree with {@link #chart}.
+     * The owner's viewings of the last 30 days (by the first part's {@code startedAt}, the boundary included):
+     * those that watched at least {@link #FILM_SESSION_MIN_MS} in all, and how many of them had no problem in any
+     * part. The rows of the window are loaded and joined, so the counts agree with {@link #chart}.
      */
     @Transactional(readOnly = true)
     public PlaybackCounts playbackCounts() {
@@ -245,7 +254,7 @@ public class PlaybackHealthService {
         return ids;
     }
 
-    /** The rows that started at or after {@code since}, oldest first, joined into viewings. */
+    /** The owner's rows that started at or after {@code since}, oldest first, joined into viewings. */
     private List<Viewing> viewings(Instant since) {
         Sort oldestFirst = Sort.by(Sort.Direction.ASC, "startedAt").and(Sort.by(Sort.Direction.ASC, "id"));
         List<Part> parts = new ArrayList<>();
@@ -288,23 +297,24 @@ public class PlaybackHealthService {
     }
 
     /**
-     * The viewings that reported in the last two minutes (the boundary included), newest report first, at most
-     * {@link #PLAYING_NOW_MAX}; direct play and HLS alike. Only the newest report of each edition lists, so a player
-     * that reloaded (a new playback id for the same edition) shows once. A report carries no end marker (the player's
-     * exit report is the same snapshot), so a viewing that ended stays listed until two minutes after its last
-     * report. The quality is the rung played in the report's last minute, else the quality the viewer chose; a
-     * stored report that cannot be read still lists, with no device, no touch hint and no quality.
+     * Everybody's viewings that reported in the last two minutes (the boundary included), newest report first, at most
+     * {@link #PLAYING_NOW_MAX}; direct play and HLS alike. Only the newest report of each user's edition lists, so a
+     * player that reloaded (a new playback id for the same edition) shows once. A report carries no end marker
+     * (the player's exit report is the same snapshot), so a viewing that ended stays listed until
+     * two minutes after its last report. The quality is the rung played in the report's last minute, else the quality
+     * the viewer chose; a stored report that cannot be read still lists, with no device, no touch hint and no
+     * quality.
      */
     @Transactional(readOnly = true)
     public List<PlayingNow> playingNow() {
         Instant since = clock.instant().minus(PLAYING_WINDOW);
         List<PlayingNow> playing = new ArrayList<>();
-        Set<Long> editions = new HashSet<>();
+        Set<UserEdition> listed = new HashSet<>();
         for (PlaybackHealth stored : repository.updatedSince(since, PageRequest.ofSize(PLAYING_NOW_WINDOW_ROWS))) {
             if (playing.size() == PLAYING_NOW_MAX) {
                 break;
             }
-            if (!editions.add(stored.getEditionId())) {
+            if (!listed.add(new UserEdition(stored.getUserId(), stored.getEditionId()))) {
                 continue;
             }
             HealthReport report = typed(stored);
@@ -314,6 +324,9 @@ public class PlaybackHealthService {
                 stored.getEnvironment(), report == null ? null : qualityOf(report)));
         }
         return playing;
+    }
+
+    private record UserEdition(long userId, long editionId) {
     }
 
     private static String qualityOf(HealthReport report) {
@@ -332,6 +345,7 @@ public class PlaybackHealthService {
                                                               String source) {
         return (root, query, builder) -> {
             List<Predicate> all = new ArrayList<>();
+            all.add(builder.equal(root.<Long>get("userId"), AppUser.OWNER_ID));
             if (since != null) {
                 all.add(builder.greaterThanOrEqualTo(root.<Instant>get("startedAt"), since));
             }
@@ -348,13 +362,17 @@ public class PlaybackHealthService {
         };
     }
 
-    /** One viewing with its whole report; 404 when the id is not one, has no record or its report cannot be read. */
+    /**
+     * One viewing of the owner's with its whole report; 404 when the id is not one, has no record of the owner's or
+     * its report cannot be read.
+     */
     @Transactional(readOnly = true)
     public PlaybackRow one(String playbackId) {
         if (playbackId == null || !PLAYBACK_ID.matcher(playbackId).matches()) {
             throw notFound();
         }
-        PlaybackHealth stored = repository.findByPlaybackId(playbackId).orElseThrow(PlaybackHealthService::notFound);
+        PlaybackHealth stored = repository.findByPlaybackId(playbackId)
+            .filter(found -> found.getUserId() == AppUser.OWNER_ID).orElseThrow(PlaybackHealthService::notFound);
         ObjectNode report = readable(stored);
         if (report == null) {
             throw notFound();
@@ -383,11 +401,12 @@ public class PlaybackHealthService {
         }
     }
 
-    private void create(String playbackId, HealthReport report, String summary, Instant now) {
+    private void create(long userId, String playbackId, HealthReport report, String summary, Instant now) {
         Edition edition = editions.findById(report.editionId()).orElseThrow(() -> new NotFoundException(
             "No such edition"));
         PlaybackHealth created = new PlaybackHealth();
         created.setPlaybackId(playbackId);
+        created.setUserId(userId);
         created.setEditionId(edition.getId());
         created.setFilmId(edition.getFilm().getId());
         created.setFilmTitle(edition.getFilm().getTitle());
@@ -397,9 +416,9 @@ public class PlaybackHealthService {
         created.setSummary(summary);
         created.setFigures(HealthFigures.of(report));
         repository.save(created);
-        long excess = repository.count() - MAX_ROWS;
+        long excess = repository.countByUserId(userId) - MAX_ROWS;
         if (excess > 0) {
-            repository.deleteAllByIdInBatch(repository.oldestIds(PageRequest.of(0, (int) excess)));
+            repository.deleteAllByIdInBatch(repository.oldestIds(userId, PageRequest.of(0, (int) excess)));
         }
     }
 

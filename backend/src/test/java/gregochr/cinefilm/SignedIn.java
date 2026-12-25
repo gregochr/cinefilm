@@ -20,7 +20,12 @@ public final class SignedIn {
 
     /** A request by a signed-in viewer. */
     public static RequestPostProcessor viewer() {
-        return as(2, "viewer", Role.VIEWER);
+        return viewer(2);
+    }
+
+    /** A request by the signed-in viewer with this id. */
+    public static RequestPostProcessor viewer(long id) {
+        return as(id, "viewer", Role.VIEWER);
     }
 
     private static RequestPostProcessor as(long id, String name, Role role) {

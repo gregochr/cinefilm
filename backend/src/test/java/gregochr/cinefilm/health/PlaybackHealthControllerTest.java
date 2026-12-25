@@ -69,12 +69,12 @@ class PlaybackHealthControllerTest {
             .andExpect(status().isNoContent())
             .andExpect(content().string(""));
 
-        verify(health).report(ID, BODY);
+        verify(health).report(1L, ID, BODY);
     }
 
     @Test
     void aBodyThatIsNotJsonStillReachesTheServiceAsText() throws Exception {
-        doThrow(new BadRequestException("Invalid health report")).when(health).report(ID, "not json");
+        doThrow(new BadRequestException("Invalid health report")).when(health).report(1L, ID, "not json");
 
         mvc.perform(signedIn(put("/api/playback-health/{id}", ID)).contentType(JSON).content("not json"))
             .andExpect(status().isBadRequest())
@@ -83,7 +83,7 @@ class PlaybackHealthControllerTest {
 
     @Test
     void aRefusalFromTheServiceIsA400WithItsMessage() throws Exception {
-        doThrow(new BadRequestException("Invalid health report")).when(health).report(ID, BODY);
+        doThrow(new BadRequestException("Invalid health report")).when(health).report(1L, ID, BODY);
 
         mvc.perform(signedIn(put("/api/playback-health/{id}", ID)).contentType(JSON).content(BODY))
             .andExpect(status().isBadRequest())
@@ -92,7 +92,7 @@ class PlaybackHealthControllerTest {
 
     @Test
     void anUnknownEditionIsA404WithTheServicesMessage() throws Exception {
-        doThrow(new NotFoundException("No such edition")).when(health).report(ID, BODY);
+        doThrow(new NotFoundException("No such edition")).when(health).report(1L, ID, BODY);
 
         mvc.perform(signedIn(put("/api/playback-health/{id}", ID)).contentType(JSON).content(BODY))
             .andExpect(status().isNotFound())
@@ -101,7 +101,7 @@ class PlaybackHealthControllerTest {
 
     @Test
     void aMissingBodyReachesTheServiceAsAnEmptyString() throws Exception {
-        doThrow(new BadRequestException("Invalid health report")).when(health).report(ID, "");
+        doThrow(new BadRequestException("Invalid health report")).when(health).report(1L, ID, "");
 
         mvc.perform(signedIn(put("/api/playback-health/{id}", ID)).contentType(JSON))
             .andExpect(status().isBadRequest())
@@ -115,12 +115,12 @@ class PlaybackHealthControllerTest {
         mvc.perform(signedIn(put("/api/playback-health/{id}", ID)).contentType(JSON).content(body))
             .andExpect(status().isNoContent());
 
-        verify(health).report(ID, body);
+        verify(health).report(1L, ID, body);
     }
 
     @Test
     void aBodyOfTwentyThousandAndOneCharactersReachesTheServiceAsNullAndIsA400() throws Exception {
-        doThrow(new BadRequestException("Invalid health report")).when(health).report(ID, null);
+        doThrow(new BadRequestException("Invalid health report")).when(health).report(1L, ID, null);
 
         mvc.perform(signedIn(put("/api/playback-health/{id}", ID)).contentType(JSON)
                 .content("a".repeat(20_001)))
@@ -136,7 +136,7 @@ class PlaybackHealthControllerTest {
                 .content(body.getBytes(StandardCharsets.UTF_8)))
             .andExpect(status().isNoContent());
 
-        verify(health).report(ID, body);
+        verify(health).report(1L, ID, body);
     }
 
     @Test
@@ -157,20 +157,20 @@ class PlaybackHealthControllerTest {
     void whenTwoFirstReportsRaceTheLoserIsAskedAgainWithTheSameArgumentsAndTheAnswerIs204() throws Exception {
         doThrow(new DataIntegrityViolationException("duplicate key"))
             .doNothing()
-            .when(health).report(ID, BODY);
+            .when(health).report(1L, ID, BODY);
 
         mvc.perform(signedIn(put("/api/playback-health/{id}", ID)).contentType(JSON).content(BODY))
             .andExpect(status().isNoContent());
 
         // Asked once, lost the race, asked once more with the very same arguments.
-        verify(health, times(2)).report(ID, BODY);
+        verify(health, times(2)).report(1L, ID, BODY);
     }
 
     @Test
     void aRaceThatFailsAgainIsNotA204() throws Exception {
         doThrow(new DataIntegrityViolationException("duplicate key"))
             .doThrow(new DataIntegrityViolationException("duplicate key again"))
-            .when(health).report(ID, BODY);
+            .when(health).report(1L, ID, BODY);
 
         assertThatThrownBy(() -> mvc.perform(
                 signedIn(put("/api/playback-health/{id}", ID)).contentType(JSON).content(BODY)))
@@ -182,7 +182,7 @@ class PlaybackHealthControllerTest {
     void aRefusalThatIsNotARaceIsNotRetried() throws Exception {
         doThrow(new BadRequestException("Invalid health report"))
             .doNothing()
-            .when(health).report(ID, BODY);
+            .when(health).report(1L, ID, BODY);
 
         mvc.perform(signedIn(put("/api/playback-health/{id}", ID)).contentType(JSON).content(BODY))
             .andExpect(status().isBadRequest())
@@ -532,5 +532,38 @@ class PlaybackHealthControllerTest {
         mvc.perform(get("/api/admin/playback-health/{id}", ID))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error").value("Authentication required"));
+    }
+
+    // whose record
+
+    @Test
+    void aViewersReportIsStampedWithTheViewersIdFromTheSession() throws Exception {
+        mvc.perform(put("/api/playback-health/{id}", ID).with(SignedIn.viewer(7)).header("X-CineFilm", "1")
+                .contentType(JSON).content(BODY))
+            .andExpect(status().isNoContent());
+
+        verify(health).report(7L, ID, BODY);
+    }
+
+    @Test
+    void anIdThatIsAnotherUsersIsA404() throws Exception {
+        doThrow(new NotFoundException("No such playback")).when(health).report(7L, ID, BODY);
+
+        mvc.perform(put("/api/playback-health/{id}", ID).with(SignedIn.viewer(7)).header("X-CineFilm", "1")
+                .contentType(JSON).content(BODY))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error").value("No such playback"));
+    }
+
+    @Test
+    void whenAnotherUsersFirstReportWinsTheRaceTheLoserIsAnswered404() throws Exception {
+        doThrow(new DataIntegrityViolationException("duplicate key"))
+            .doThrow(new NotFoundException("No such playback"))
+            .when(health).report(7L, ID, BODY);
+
+        mvc.perform(put("/api/playback-health/{id}", ID).with(SignedIn.viewer(7)).header("X-CineFilm", "1")
+                .contentType(JSON).content(BODY))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error").value("No such playback"));
     }
 }

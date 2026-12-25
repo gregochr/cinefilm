@@ -14,6 +14,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.health.HealthDtos.PlaybackCounts;
 import gregochr.cinefilm.health.HealthDtos.PlayingNow;
@@ -106,12 +107,15 @@ class PlaybackHealthSummaryTest {
             eq(Sort.by(Sort.Direction.ASC, "startedAt").and(Sort.by(Sort.Direction.ASC, "id"))));
         Root<PlaybackHealth> root = mock(Root.class);
         Path<Instant> startedAt = mock(Path.class);
+        Path<Long> userId = mock(Path.class);
         CriteriaBuilder builder = mock(CriteriaBuilder.class);
         when(root.<Instant>get("startedAt")).thenReturn(startedAt);
+        when(root.<Long>get("userId")).thenReturn(userId);
 
         spec.getValue().toPredicate(root, mock(CriteriaQuery.class), builder);
 
         verify(builder).greaterThanOrEqualTo(startedAt, NOW.minus(Duration.ofDays(30)));
+        verify(builder).equal(userId, AppUser.OWNER_ID);
     }
 
     @Test

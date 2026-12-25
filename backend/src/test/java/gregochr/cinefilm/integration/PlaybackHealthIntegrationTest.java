@@ -130,10 +130,11 @@ class PlaybackHealthIntegrationTest extends IntegrationTestBase {
         health.saveAndFlush(row(ID, 4, "{\"v\":4}"));
         Instant later = NOW.plusSeconds(30);
 
-        int higher = inNewTransaction(() -> health.replaceIfNewer(ID, 5, "{\"v\":5}", later, FIGURES));
+        int higher = inNewTransaction(() -> health.replaceIfNewer(ID, 1L, 5, "{\"v\":5}", later, FIGURES));
         int equal = inNewTransaction(
-            () -> health.replaceIfNewer(ID, 5, "{\"v\":\"equal\"}", later.plusSeconds(1), FIGURES));
-        int lower = inNewTransaction(() -> health.replaceIfNewer(ID, 3, "{\"v\":3}", later.plusSeconds(2), FIGURES));
+            () -> health.replaceIfNewer(ID, 1L, 5, "{\"v\":\"equal\"}", later.plusSeconds(1), FIGURES));
+        int lower = inNewTransaction(() -> health.replaceIfNewer(ID, 1L, 3, "{\"v\":3}", later.plusSeconds(2),
+            FIGURES));
 
         assertThat(higher).isEqualTo(1);
         assertThat(equal).isZero();
@@ -155,7 +156,7 @@ class PlaybackHealthIntegrationTest extends IntegrationTestBase {
     void aNullStartupTimeIsWrittenByTheConditionalUpdate() {
         health.saveAndFlush(row(ID, 1, "{}"));
 
-        inNewTransaction(() -> health.replaceIfNewer(ID, 2, "{}", NOW,
+        inNewTransaction(() -> health.replaceIfNewer(ID, 1L, 2, "{}", NOW,
             new HealthFigures(0, 0, 0, null, false, null, "person")));
 
         PlaybackHealth stored = health.findByPlaybackId(ID).orElseThrow();
@@ -168,7 +169,7 @@ class PlaybackHealthIntegrationTest extends IntegrationTestBase {
         health.saveAndFlush(row(ID, 1, "{}"));
         assertThat(health.findByPlaybackId(ID).orElseThrow().getSource()).isEqualTo("person");
 
-        inNewTransaction(() -> health.replaceIfNewer(ID, 2, "{}", NOW,
+        inNewTransaction(() -> health.replaceIfNewer(ID, 1L, 2, "{}", NOW,
             new HealthFigures(0, 0, 0, null, false, null, HealthFigures.ROBOT)));
 
         assertThat(health.findByPlaybackId(ID).orElseThrow().getSource()).isEqualTo("robot");
