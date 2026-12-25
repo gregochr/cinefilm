@@ -253,7 +253,8 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
 - **Nothing private reaches a viewer.** The allowlist keeps out Admin, playback records, journeys, train files, the
   link map and modem samples; a viewer's own records are write-only. (U1a-1)
 - **Not listed by search engines.** The public site answers `X-Robots-Tag: noindex` and a `robots.txt` that disallows
-  everything, plus `Strict-Transport-Security`. This does not hide the host: its certificate is in the public
+  everything. No `Strict-Transport-Security` (it would cover the whole host name, every port, and other projects are
+  served there over plain HTTP; decided in U6). This does not hide the host: its certificate is in the public
   Certificate Transparency logs, so scanners will find it, which is why the sign-in is hardened. (U6)
 - **No password in the open.** The viewer's password is shown once in Admin and never logged; the sign-in body is kept
   out of every log (test in U1a-1).
@@ -270,8 +271,29 @@ the client's own `Host` through), and the app never builds a link or makes a dec
 `X-Forwarded-For` (Caddy appends `127.0.0.1`), with a `caddy-config` test that it reaches the app, since without it
 every public request would show `127.0.0.1` and the per-address backoff would collapse into one count; forwards everything except `/actuator*` (404), so the front end's own routes (`/films/12`,
 `/library` …, served by `SpaFallbackConfig`) still load; the same access-log filter as the tailnet site; the noindex
-and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --https=10000 http://127.0.0.1:<port>`.
+and HSTS headers (HSTS dropped when built, below). Funnel publishes that port only: `tailscale funnel --bg --https=10000 http://127.0.0.1:<port>`.
 `operations.md` says never to point Funnel at anything else.
+
+Built (U6): the port is 8750. The name is `CINEFILM_PUBLIC_HOST` in the server's `.env` (optional, a lower-case `….ts.net`
+name checked by `entrypoint.sh` and `deploy.sh`); without it the site refuses everything. The entrypoint chooses which of
+two Caddyfile snippets the site imports, so it is shut unless a good name opened it. Caddy sends the app
+`X-Forwarded-For: <client>, 127.0.0.1`, and Tomcat's remote-IP handling takes the client (the last address that is not
+internal), so no application change was needed. `/actuator` is matched as a cleaned path, ignoring case, and any path
+with a `;` is refused too (Tomcat drops it from a segment).
+
+No HSTS, against the text above as first written: it binds the host name on every port, and other projects on the host
+are served over plain HTTP, so the app's own header is removed there. Request bodies over 64 KB are refused (413), and
+the app reads a sign-in body no further than 4,096 characters before parsing it.
+
+**What the planner checks from outside after the release** (commands in `operations.md`, "The public way in"):
+
+- the sign-in card shows, with noindex, no HSTS at all, and `robots.txt`;
+- Funnel's client address reaches the app (the access log, and Admin → People's sign-in list);
+- forged `X-Forwarded-For` values do not escape the wait after wrong passwords (429);
+- the owner's sign-in is refused there, and an owner cookie gets 401;
+- `/api/admin/summary` is 401 and `/actuator/info` 404;
+- a deep link loads, and a viewer can play a film and seek in it;
+- the tailnet site and the recovery site behave as before.
 
 ## Rules rewritten, each in the PR that changes the behaviour
 

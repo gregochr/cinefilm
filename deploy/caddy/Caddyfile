@@ -1,7 +1,8 @@
-# CineFilm's way in: https://cinefilm.chrisjgregory.dev, reachable on the owner's tailnet only, and the loopback-only
-# recovery site on 127.0.0.1:8097 (below).
+# CineFilm's ways in: https://cinefilm.chrisjgregory.dev, reachable on the owner's tailnet only; the loopback-only
+# recovery site on 127.0.0.1:8097; and the loopback-only public site on 127.0.0.1:8750, the one Tailscale Funnel
+# publishes (both below).
 # Runs with network_mode: host (deploy/docker-compose.yml). Never listens on :80 (goldenhour owns it) and never on
-# 0.0.0.0 or the LAN: the site is bound to the two tailnet addresses and the recovery site to 127.0.0.1, nothing else.
+# 0.0.0.0 or the LAN: the site is bound to the two tailnet addresses and the two others to 127.0.0.1, nothing else.
 # Operations: docs/engineering/operations.md
 
 {
@@ -114,6 +115,92 @@ http://:8097 {
 	handle {
 		respond "Forbidden" 403
 	}
+
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers>Authorization delete
+				request>headers>Proxy-Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-CineFilm-Trusted delete
+				request>headers>X-Cinefilm-Trusted delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+# The public site (second-user-plan.md, U6): what Tailscale Funnel publishes, and the only thing it may ever be pointed
+# at (operations.md, "The public way in"). Plain HTTP on the loopback interface only; Funnel ends TLS. It NEVER adds the
+# trusted-ingress secret and deletes any copy a client sent, so the app treats every request here as public.
+#
+# Without CINEFILM_PUBLIC_HOST in ~/cinefilm/.env the site is shut: every request is 403. entrypoint.sh picks the
+# snippet (CINEFILM_PUBLIC_SITE=open only for a well-formed name); with the variable unset it is shut.
+
+(cinefilm_public_shut) {
+	respond "Forbidden" 403
+}
+
+(cinefilm_public_open) {
+	# Bodies are read before anyone is known to be signed in, so they are capped. The largest a browser sends is the
+	# player's health record: 20,000 characters, at most 60,000 bytes of UTF-8. Over 64,000 bytes is 413.
+	request_body {
+		max_size 64KB
+	}
+
+	# The actuator is never public (its /info is refused by the app too). Caddy matches the decoded path with doubled
+	# slashes and dot segments collapsed; the app's Tomcat also drops ";..." from a segment, so no path with a
+	# semicolon passes.
+	@actuator path_regexp (?i)(;|^/actuator(/|$))
+
+	handle @actuator {
+		respond "Not found" 404
+	}
+
+	handle /robots.txt {
+		respond <<ROBOTS
+			User-agent: *
+			Disallow: /
+			ROBOTS 200
+	}
+
+	handle {
+		# Everything else, the front end's own routes included (the app serves them). No encode and no buffering.
+		reverse_proxy 127.0.0.1:8090 {
+			# Funnel puts the real client's address in X-Forwarded-For (step 0.2: a client's own is replaced). Its
+			# proxy is the loopback peer, so it alone is trusted: Caddy then appends 127.0.0.1 instead of replacing
+			# the header, and the app (Tomcat's remote-IP handling) takes the last address that is not internal.
+			trusted_proxies 127.0.0.1/32
+			# Delete, never set: header names are canonicalised, so this removes every letter case of it.
+			header_up -X-CineFilm-Trusted
+			# Funnel passes the client's own Host through (step 0.2), so both are fixed here. TLS ended at Funnel.
+			header_up Host {$CINEFILM_PUBLIC_HOST}
+			header_up X-Forwarded-Host {$CINEFILM_PUBLIC_HOST}
+			header_up X-Forwarded-Proto https
+			# Funnel sends none of these; the app would believe the first (Tomcat reads it).
+			header_up -X-Forwarded-Port
+			header_up -Forwarded
+			header_up -X-Real-Ip
+			flush_interval -1
+		}
+	}
+}
+
+http://:8750 {
+	bind 127.0.0.1
+
+	# NO Strict-Transport-Security, and the app's own is removed (Spring adds it once X-Forwarded-Proto says https).
+	# HSTS binds the whole host name on every port, and other things on this host are served over plain HTTP: a browser
+	# that visited both would refuse them for a year. "-" and ">" apply when the response is written, after the app's
+	# headers have arrived.
+	header {
+		-Strict-Transport-Security
+		>X-Robots-Tag noindex
+	}
+
+	import cinefilm_public_{$CINEFILM_PUBLIC_SITE:shut}
 
 	log {
 		output stderr

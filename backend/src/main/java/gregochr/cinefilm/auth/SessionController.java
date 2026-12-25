@@ -1,9 +1,14 @@
 package gregochr.cinefilm.auth;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import gregochr.cinefilm.config.BadRequestException;
+import gregochr.cinefilm.health.BoundedText;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
 import org.springframework.http.HttpHeaders;
@@ -15,8 +20,9 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Sign in, sign out and auth status. */
 @RestController
@@ -45,14 +51,22 @@ public class SessionController {
         }
     }
 
+    /**
+     * The longest sign-in body read, in characters. The longest one that could sign anybody in (100 of name and 200 of
+     * password, every character escaped) is under 2,000.
+     */
+    static final int MAX_BODY_CHARS = 4_096;
+
     private final SignInService signIns;
     private final SignInRegistry registry;
+    private final JsonMapper mapper;
     private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
-    /** Creates the controller over the sign-in rule and the live sessions. */
-    public SessionController(SignInService signIns, SignInRegistry registry) {
+    /** Creates the controller over the sign-in rule, the live sessions and the JSON mapper. */
+    public SessionController(SignInService signIns, SignInRegistry registry, JsonMapper mapper) {
         this.signIns = signIns;
         this.registry = registry;
+        this.mapper = mapper;
     }
 
     @GetMapping("/api/session")
@@ -60,9 +74,14 @@ public class SessionController {
         return current().map(user -> ResponseEntity.ok(Status.of(user))).orElseGet(SessionController::refused);
     }
 
-    @PostMapping("/api/session")
-    ResponseEntity<Status> signIn(@RequestBody Login body, HttpServletRequest request,
-                                  HttpServletResponse response) {
+    /**
+     * Signs in. Anyone may call this, so the body is read here with a hard stop at {@link #MAX_BODY_CHARS} characters,
+     * before it is parsed: {@code @RequestBody} would build the whole of its strings, however long, before any length
+     * check or the throttle. One over the limit is answered like any other malformed body, and tries no password.
+     */
+    @PostMapping(value = "/api/session", consumes = {"application/json", "application/*+json"})
+    ResponseEntity<Status> signIn(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        Login body = login(request);
         SignInResult result = signIns.signIn(body.name(), body.password(), IngressFilter.isTrusted(request),
             request.getRemoteAddr(), request.getHeader(HttpHeaders.USER_AGENT));
         if (result instanceof SignInResult.Delayed delayed) {
@@ -102,6 +121,22 @@ public class SessionController {
         }
         SecurityContextHolder.clearContext();
         return ResponseEntity.ok(Status.signedOut());
+    }
+
+    private Login login(HttpServletRequest request) throws IOException {
+        String text = BoundedText.read(new InputStreamReader(request.getInputStream(), StandardCharsets.UTF_8),
+            MAX_BODY_CHARS);
+        if (text != null) {
+            try {
+                Login body = mapper.readValue(text, Login.class);
+                if (body != null) {
+                    return body;
+                }
+            } catch (JacksonException e) {
+                // Answered below; the cause would quote the body, password included.
+            }
+        }
+        throw new BadRequestException("Invalid request");
     }
 
     private static Optional<SignedInUser> current() {

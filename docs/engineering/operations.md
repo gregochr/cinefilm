@@ -12,12 +12,12 @@ avoids goldenhour's). Backups, backup verification and the daily health workflow
 | Image | `ghcr.io/gregochr/cinefilm:vX.Y.Z` (also `:latest`), one image: Spring Boot serves the SPA |
 | Speech map maker | In the app image at `/app/speechmap` (root-owned, read-only): a pinned standalone CPython 3.12 (python-build-standalone, SHA-256 checked; the base image's own python is newer) and a venv of hash-pinned wheels (`scripts/speechmap/requirements.lock`), the `tiny` model at a pinned Hugging Face revision (SHA-256 checked at build) and `speech_map.py`. The backend runs it as a child process (from D2b on); it needs no network at run time. A few hundred MiB larger image (CI prints the size) |
 | Proxy image | `ghcr.io/gregochr/cinefilm-caddy:vX.Y.Z` (same tag as the app): Caddy 2.11.8 + `caddy-dns/cloudflare` v0.2.4, built from `deploy/caddy/` |
-| Containers | `cinefilm-db` (postgres:17, no published port), `cinefilm` (`127.0.0.1:8090` to 8080; 8086 is used by vbgone on dockermacmini), `cinefilm-proxy` (Caddy, host network, binds only the two tailnet addresses on 443, and `127.0.0.1:8097`, the recovery site) |
+| Containers | `cinefilm-db` (postgres:17, no published port), `cinefilm` (`127.0.0.1:8090` to 8080; 8086 is used by vbgone on dockermacmini), `cinefilm-proxy` (Caddy, host network, binds only the two tailnet addresses on 443, `127.0.0.1:8097`, the recovery site, and `127.0.0.1:8750`, the public site) |
 | Compose | `~/cinefilm/docker-compose.yml` (copied from `deploy/` by every deploy), project `cinefilm`, secrets in `~/cinefilm/.env` |
 | Data | `/home/gregochr/cinefilm-data/{postgres,logs,cache,artwork,caddy}` (`caddy` holds the proxy certificates; owned by uid 1001, except `postgres`, which Postgres owns); `cache` is the container's `/app/cache`, the application's default `CINEFILM_CACHE_DIR` (generated WebVTT subtitles, and resized artwork under `cache/art/`, at most 128 MiB), kept in step by `scripts/test/config-agreement.test.sh`; `artwork` is the container's `/app/artwork` (`CINEFILM_ARTWORK_DIR`, posters imported from Plex): **persistent data, not a cache, backed up with the database** (phase 9 must include it) |
 | Pre-release dumps | `/home/gregochr/cinefilm-backups/pre-release/` (10 newest kept) |
 | Media | workhorse share `Movies`, mounted read-only at `/mnt/workhorse-films`, seen in the container as `/media` |
-| Remote access | **https://cinefilm.chrisjgregory.dev** (Caddy `cinefilm-proxy`, tailnet only; "Custom domain" below). When the domain fails: the recovery site, `ssh -L 18097:127.0.0.1:8097 dockermacmini` then http://localhost:18097 ("When the domain fails" below). The old `tailscale serve` on :8443 is retired |
+| Remote access | **https://cinefilm.chrisjgregory.dev** (Caddy `cinefilm-proxy`, tailnet only; "Custom domain" below). When the domain fails: the recovery site, `ssh -L 18097:127.0.0.1:8097 dockermacmini` then http://localhost:18097 ("When the domain fails" below). The old `tailscale serve` on :8443 is retired. A viewer comes in through Tailscale Funnel on port 10000 once it is turned on ("The public way in" below) |
 | Runner | second GitHub runner `~/actions-runner-cinefilm`, label `cinefilm-prod`, service |
 | State files | `~/cinefilm/.deployed-version`, `~/cinefilm/.previous-version` (written by the deploy scripts) |
 
@@ -229,7 +229,7 @@ Enable MagicDNS and HTTPS certificates in the Tailscale admin console (DNS page)
 custom domain needs both. **Do not run `tailscale serve` for CineFilm any more:** a `tailscale serve` to
 `127.0.0.1:8090` reaches the app without Caddy, so the app counts every such request as public (no sign-in; trusted
 ingress, "Trusted ingress" below). The way in is "Custom domain" below; when it fails, "When the domain fails".
-Never use `tailscale funnel` for CineFilm yet and never open a router port (`SECURITY.md` rule 6).
+The one use of `tailscale funnel` is "The public way in" below; never open a router port (`SECURITY.md` rule 6).
 
 ## Custom domain: https://cinefilm.chrisjgregory.dev (owner, one time)
 
@@ -294,7 +294,7 @@ sudo tailscale serve --https=443 off                          # the old config: 
 tailscale serve status                                        # nothing for CineFilm is listed
 ```
 
-Never `tailscale funnel`.
+Never `tailscale funnel` this (the only Funnel command for CineFilm is in "The public way in").
 
 **6. Release** (`scripts/release.sh`, below). The deploy pulls both images, starts `cinefilm-proxy`, and the smoke
 also probes `https://cinefilm.chrisjgregory.dev/` and `/api/home` through it (up to about two minutes, because the
@@ -388,11 +388,127 @@ ssh -L 18097:127.0.0.1:8097 dockermacmini        # leave it open, then browse ht
 
 It answers only a plain browser: the `Host` must be `localhost` or `127.0.0.1` (any port) and the request must carry no
 `X-Forwarded-*`, `Forwarded` or `Tailscale-*` header, else 403. **Never `tailscale serve` or `tailscale funnel` the proxy's
-tailnet 443, 8097 or 8090, in any mode** (including `--tcp` and `--tls-terminated-tcp`): a TCP-mode Funnel passes a client's
+tailnet 443, 8097 or 8090, in any mode** (including `--tcp` and `--tls-terminated-tcp`; Funnel's one target is 8750,
+"The public way in" below): a TCP-mode Funnel passes a client's
 headers through untouched and adds no marker header, and nothing may serve them at all. It does not help when Caddy
 itself is down (a malformed token or a failed tailnet bind stops the whole container): then read `docker logs cinefilm-proxy`
 over ssh and fix `.env`, as before. On the host itself the same site answers `curl http://127.0.0.1:8097/...`, which is what the
 signed-in curl runbooks below use (port 8090 is public to the app, so a sign-in there is refused).
+
+### The public way in (owner; a viewer from the internet)
+
+**Step 3 (publishing) needs the release that has Admin → People**: without it there is no viewer to let in.
+
+A viewer who is not on the tailnet comes in through **Tailscale Funnel**, which ends TLS and hands each request to the
+proxy's **public site**, plain HTTP on `127.0.0.1:8750`. That site never adds the trusted secret, so the app treats
+every request there as public: the owner cannot sign in through it, and a viewer gets only a viewer's pages
+(`SECURITY.md` rules 1 and 6). The address is `https://<host>.<tailnet>.ts.net:10000` (below, `<name>` is the part
+between `https://` and `:10000`). Nothing is published until the Funnel command in step 3 is run.
+
+**Never point Funnel (or `tailscale serve`) at anything else**: not 8090 (the app without the proxy's refusals), not
+8097 (it adds the secret), not 443. And only with `--https`: the `--tcp` and `--tls-terminated-tcp` modes pass a
+client's headers through untouched, so anyone could write their own `X-Forwarded-For` and dodge the wait after wrong
+passwords.
+
+**1. Before the release that carries the public site**, check that nothing listens on 8750 (a taken port stops the
+whole proxy, tailnet site included):
+
+```bash
+ss -ltnH 'sport = :8750'                                       # must print nothing
+tailscale serve status                                         # nothing listed on port 10000
+```
+
+**2. Name the site and deploy.** Without this line the public site refuses everything. The name is lower case, with no
+`https://`, port, quotes or trailing dot; `deploy.sh` stops with exit 4 if it is not.
+
+```bash
+cd ~/cinefilm && touch .env && chmod 600 .env
+[ -z "$(tail -c1 .env)" ] || echo >> .env
+sed -i '/^CINEFILM_PUBLIC_HOST=/d' .env
+echo "CINEFILM_PUBLIC_HOST=$(tailscale status --json | jq -r '.Self.DNSName' | sed 's/\.$//')" >> .env
+grep '^CINEFILM_PUBLIC_HOST=' .env                             # ....ts.net
+```
+
+The next deploy picks it up. If that release is already running:
+
+```bash
+cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version) && docker compose up -d cinefilm-proxy
+```
+
+Check on the host before publishing:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8750/               # 200 (403: the name did not arrive)
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8750/actuator/info  # 404
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8750/api/home       # 401
+ss -ltn | grep ':8750 '                                                        # 127.0.0.1:8750 only
+```
+
+**3. Publish it.**
+
+```bash
+sudo tailscale funnel --bg --https=10000 http://127.0.0.1:8750
+tailscale funnel status                                        # port 10000, Funnel on, proxying 127.0.0.1:8750 and nothing else
+```
+
+`--bg` keeps it across reboots. The first request may take a minute while the certificate is made.
+
+**4. Check from outside**: a laptop off the home Wi-Fi with Tailscale quit (a phone's hotspot will do). On the tailnet
+the same address does not go through Funnel, so it proves nothing.
+
+```bash
+U=https://<name>:10000
+curl -sS -o /dev/null -w '%{http_code}\n' $U/                   # 200, the sign-in card
+curl -sS -o /dev/null -w '%{http_code}\n' $U/films/1            # 200, a deep link loads the app
+curl -sS -D - -o /dev/null $U/ | grep -iE 'x-robots|strict-transport'   # noindex ONLY: no strict-transport line
+curl -sS $U/robots.txt                                          # Disallow: /
+curl -sS -o /dev/null -w '%{http_code}\n' $U/actuator/info      # 404
+curl -sS -o /dev/null -w '%{http_code}\n' $U/api/admin/summary  # 401
+# Eight wrong passwords, each claiming another address: 401s, then at least one 429.
+for i in 1 2 3 4 5 6 7 8; do curl -sS -o /dev/null -w '%{http_code} ' -H "X-Forwarded-For: 192.0.2.$i" \
+  -H 'X-CineFilm: 1' -H 'Content-Type: application/json' -d '{"name":"nobody","password":"wrong"}' $U/api/session; done; echo
+```
+
+That slows your own address for a few seconds. There must be no HSTS: it would cover the whole host name, every
+port, so a browser that had visited here would refuse for a year the other projects this host serves over plain HTTP.
+
+Then on the tailnet site, Admin → People, open **Other refused tries** (name `nobody` matches no viewer): the tries are
+there with that laptop's real public address, the one your network shows the world, and none of the `192.0.2.x` it
+claimed. A `127.0.0.1` or `172.x` address there means the client's address is not reaching the app: turn the way in
+off. (Refused tries made while a source waits are not logged, so there are fewer rows than tries.)
+
+Then at the sign-in card: the owner's password with a blank name is
+refused, and a viewer signs in and plays a film. On the host, an owner session counts for nothing on the public site:
+sign in on the recovery site as in "Credits classifier" step 2 (cookie jar `~/cf-jar`), then
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' -b ~/cf-jar http://127.0.0.1:8750/api/session   # 401
+curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X DELETE http://127.0.0.1:8097/api/session; rm -f ~/cf-jar   # sign out
+```
+
+**Turn it off** (one command; the tailnet site is not touched):
+
+```bash
+sudo tailscale funnel --https=10000 off                        # then: tailscale funnel status lists nothing on 10000
+```
+
+**Turn it off before rolling the app back** to an older release, and check again after. To shut the site as well, blank
+the line (`CINEFILM_PUBLIC_HOST=`) and `docker compose up -d cinefilm-proxy`.
+
+**Add a viewer:** on the tailnet site, Admin → People, under "Add a viewer" type their name (and, if you want one, the
+last day of access) and press "Add viewer". The password is made by the server and shown once. Send the viewer the address `https://<name>:10000`, the name exactly as you typed it and the password, the
+password by another route than the address if you can. Tell them: nothing to install; the sign-in lasts seven days;
+signing in on a second device signs the first one out.
+
+**If something looks wrong** (tries you do not recognise, a viewer's password gone astray):
+
+1. Turn the way in off (above) if in doubt.
+2. Admin → People: "Sign out and disable" the viewer, or "New password…" (which also signs them out).
+3. Read the lists there before removing anybody, because "Remove…" deletes the viewer's list with their progress and
+   history. Each viewer's "Sign-ins" shows when and from which address they signed in or were refused; "Other refused
+   tries" holds what matches no viewer, and every time a source was made to wait, whoever's name it tried.
+4. `docker logs --since 24h cinefilm-proxy 2>&1 | grep Tailscale-Funnel-Request` shows what came through Funnel, with
+   the client's address in `X-Forwarded-For` (the log keeps only the last 30 MB, and video fills it quickly).
 
 **Roll back to `tailscale serve` on 443 (and remove the proxy).** Stop the proxy first (it frees 443), then give the
 port back to `tailscale serve`:

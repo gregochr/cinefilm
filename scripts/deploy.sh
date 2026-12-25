@@ -67,6 +67,13 @@ if ! ingress_secret_is_wellformed "$ingress_secret"; then
 fi
 export CINEFILM_INGRESS_SECRET="$ingress_secret"
 unset ingress_secret
+# The public site's name (optional; blank means the public site is shut). Set, it is checked here as the proxy's
+# entrypoint checks it, so a mistake stops the deploy before anything changes instead of stopping the whole proxy.
+public_host="$(sed -n 's/^CINEFILM_PUBLIC_HOST=//p' "${DEPLOY_HOME}/.env" | tail -n 1)"
+if [[ -n "$public_host" ]] && ! public_host_is_wellformed "$public_host"; then
+    echo "ERROR: CINEFILM_PUBLIC_HOST in ${DEPLOY_HOME}/.env is malformed (expected the host's lower-case ....ts.net name, no https://, port or quotes), or leave it blank: see operations.md, The public way in." >&2
+    exit 4
+fi
 # The smoke also probes the app through the proxy. CINEFILM_DOMAIN is optional in .env (compose defaults it).
 proxy_domain="$(sed -n 's/^CINEFILM_DOMAIN=//p' "${DEPLOY_HOME}/.env" | tail -n 1 | tr -d "\"' \r")"
 export SMOKE_PROXY_URL="https://${proxy_domain:-cinefilm.chrisjgregory.dev}"

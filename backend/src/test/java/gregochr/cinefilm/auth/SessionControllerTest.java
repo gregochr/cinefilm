@@ -1,18 +1,22 @@
 package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.auth.SessionController.Status;
+import gregochr.cinefilm.config.BadRequestException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
@@ -28,6 +32,7 @@ import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The controller in isolation: which authentication states count as signed in, and what a sign-in leaves behind. */
 @ExtendWith(MockitoExtension.class)
@@ -41,6 +46,9 @@ class SessionControllerTest {
 
     @Mock
     private SignInRegistry registry;
+
+    @Spy
+    private JsonMapper mapper = JsonMapper.builder().build();
 
     @InjectMocks
     private SessionController controller;
@@ -108,8 +116,20 @@ class SessionControllerTest {
         return request;
     }
 
-    private static SessionController.Login login(String name) {
-        return new SessionController.Login(name, "sesame");
+    private static MockHttpServletRequest with(MockHttpServletRequest request, String body) {
+        request.setContent(body.getBytes(StandardCharsets.UTF_8));
+        return request;
+    }
+
+    private static MockHttpServletRequest login(MockHttpServletRequest request, String name) {
+        String named = name == null ? "" : "\"name\":\"" + name + "\",";
+        return with(request, "{" + named + "\"password\":\"sesame\"}");
+    }
+
+    /** A sign-in body for the viewer of exactly {@code length} characters, padded in a field nobody reads. */
+    private static String bodyOfLength(int length) {
+        String start = "{\"name\":\"viewer\",\"password\":\"sesame\",\"pad\":\"";
+        return start + "a".repeat(length - start.length() - 2) + "\"}";
     }
 
     @Test
@@ -118,7 +138,7 @@ class SessionControllerTest {
         when(signIns.signIn(null, "sesame", true, "127.0.0.1", null))
             .thenReturn(new SignInResult.SignedIn(OWNER, null));
 
-        ResponseEntity<Status> response = controller.signIn(login(null), request, new MockHttpServletResponse());
+        ResponseEntity<Status> response = controller.signIn(login(request, null), new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isEqualTo(new Status(true, "owner", Role.OWNER));
@@ -129,11 +149,11 @@ class SessionControllerTest {
     }
 
     @Test
-    void aRequestTheIngressFilterNeverSawIsPublicAndARefusalMakesNoSession() {
+    void aRequestTheIngressFilterNeverSawIsPublicAndARefusalMakesNoSession() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         when(signIns.signIn(null, "sesame", false, "127.0.0.1", null)).thenReturn(new SignInResult.Refused());
 
-        ResponseEntity<Status> response = controller.signIn(login(null), request, new MockHttpServletResponse());
+        ResponseEntity<Status> response = controller.signIn(login(request, null), new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getBody()).isEqualTo(new Status(false, null, null));
@@ -142,13 +162,13 @@ class SessionControllerTest {
     }
 
     @Test
-    void aSignInThatMustWaitMakesNoSessionAndSaysHowLongFromTheClientsAddress() {
+    void aSignInThatMustWaitMakesNoSessionAndSaysHowLongFromTheClientsAddress() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr("203.0.113.9");
         when(signIns.signIn("viewer", "sesame", false, "203.0.113.9", null))
             .thenReturn(new SignInResult.Delayed(Duration.ofSeconds(8)));
 
-        ResponseEntity<Status> response = controller.signIn(login("viewer"), request, new MockHttpServletResponse());
+        ResponseEntity<Status> response = controller.signIn(login(request, "viewer"), new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
         assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("8");
@@ -158,36 +178,36 @@ class SessionControllerTest {
     }
 
     @Test
-    void aViewersSessionIsGivenTheTimeLeftRoundedUpToAWholeSecond() {
+    void aViewersSessionIsGivenTheTimeLeftRoundedUpToAWholeSecond() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         when(signIns.signIn("viewer", "sesame", false, "127.0.0.1", null))
             .thenReturn(new SignInResult.SignedIn(VIEWER, Duration.ofMillis(500)));
 
-        controller.signIn(login("viewer"), request, new MockHttpServletResponse());
+        controller.signIn(login(request, "viewer"), new MockHttpServletResponse());
 
         assertThat(request.getSession(false).getMaxInactiveInterval()).isEqualTo(1);
     }
 
     @Test
-    void aRefusedSignInLeavesTheExistingSessionAlone() {
+    void aRefusedSignInLeavesTheExistingSessionAlone() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpSession session = (MockHttpSession) request.getSession(true);
         when(signIns.signIn("viewer", "sesame", false, "127.0.0.1", null)).thenReturn(new SignInResult.Refused());
 
-        controller.signIn(login("viewer"), request, new MockHttpServletResponse());
+        controller.signIn(login(request, "viewer"), new MockHttpServletResponse());
 
         assertThat(session.isInvalid()).isFalse();
     }
 
     @Test
-    void signingInReplacesTheOldSessionAndNothingItHeldCarriesOver() {
+    void signingInReplacesTheOldSessionAndNothingItHeldCarriesOver() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpSession old = (MockHttpSession) request.getSession(true);
         old.setAttribute("leftOver", "theOwners");
         when(signIns.signIn("viewer", "sesame", false, "127.0.0.1", null))
             .thenReturn(new SignInResult.SignedIn(VIEWER, Duration.ofDays(7)));
 
-        controller.signIn(login("viewer"), request, new MockHttpServletResponse());
+        controller.signIn(login(request, "viewer"), new MockHttpServletResponse());
 
         assertThat(old.isInvalid()).isTrue();
         assertThat(request.getSession(false).getAttribute("leftOver")).isNull();
@@ -196,6 +216,38 @@ class SessionControllerTest {
         assertThat(saved.getAuthentication().getPrincipal()).isEqualTo(VIEWER);
         assertThat(request.getSession(false).getMaxInactiveInterval()).isEqualTo(604_800);
         verify(registry).register(VIEWER, request.getSession(false));
+    }
+
+    @Test
+    void aBodyAtTheLimitIsRead() throws Exception {
+        MockHttpServletRequest request = with(new MockHttpServletRequest(),
+            bodyOfLength(SessionController.MAX_BODY_CHARS));
+        when(signIns.signIn("viewer", "sesame", false, "127.0.0.1", null)).thenReturn(new SignInResult.Refused());
+
+        ResponseEntity<Status> response = controller.signIn(request, new MockHttpServletResponse());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void aBodyOneCharacterOverTheLimitTriesNoPassword() {
+        MockHttpServletRequest request = with(new MockHttpServletRequest(),
+            bodyOfLength(SessionController.MAX_BODY_CHARS + 1));
+
+        assertThatThrownBy(() -> controller.signIn(request, new MockHttpServletResponse()))
+            .isInstanceOf(BadRequestException.class).hasMessage("Invalid request");
+        verifyNoInteractions(signIns, registry, mapper);
+    }
+
+    @Test
+    void aBodyThatIsNotALoginTriesNoPasswordAndItsTextIsNotKept() {
+        for (String body : new String[] {"", "null", "{\"password\":\"secret-sentinel\"", "[]"}) {
+            MockHttpServletRequest request = with(new MockHttpServletRequest(), body);
+
+            assertThatThrownBy(() -> controller.signIn(request, new MockHttpServletResponse()))
+                .isInstanceOf(BadRequestException.class).hasMessage("Invalid request").hasNoCause();
+        }
+        verifyNoInteractions(signIns, registry);
     }
 
     @Test
