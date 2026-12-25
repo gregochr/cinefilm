@@ -205,7 +205,8 @@ The operator's display name is the lookup's `org` without its leading `AS<digits
 - **Why a plain question and not "It looks like you're on train Wi-Fi":** on a network CineFilm has never seen
   there is nothing to base a guess on. Once the owner has answered, the network is recognised silently.
 - **Why per browser and not on the server:** a table, three routes and a request at every open, on the link that is
-  already struggling, to save one answer per browser. The label is recorded with every viewing regardless.
+  already struggling, to save one answer per browser. The label is recorded with every viewing regardless. Since there
+  are viewers, the answers belong to one person at a time: somebody else signing in on that browser clears them.
 - **The 20 ms line is a guess.** Away measured 48 ms; home is expected to be a few ms. Every viewing records its
   latency, so the first home viewings confirm or move it. A slow day at home shows the card; **No** is the right
   answer and costs nothing.

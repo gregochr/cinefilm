@@ -386,12 +386,13 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
-  // A 401 while watching: pause behind the sign-in card, resume afterwards. Position is untouched.
+  // A 401 while watching: pause behind the sign-in card, resume afterwards. Position is untouched. Several 401s can
+  // come before the sign-in, and all but the first find the video already paused: none of them forgets it was playing.
   useEffect(() => {
     const onExpired = () => {
       const video = videoRef.current;
       if (!video) return;
-      wasPlayingBeforeExpiry.current = !video.paused;
+      wasPlayingBeforeExpiry.current ||= !video.paused;
       video.pause();
     };
     const onSignedIn = () => {

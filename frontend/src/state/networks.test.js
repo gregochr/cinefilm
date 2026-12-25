@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installStorage } from '../test/storage.js';
 import {
+  HOLDER_KEY,
   MAX_NETWORKS,
   NETWORKS_KEY,
   forgetNetwork,
+  holdNetworks,
   recallAnswer,
   rememberAnswer,
   rememberedNetworks,
@@ -246,5 +248,134 @@ describe('storage that throws', () => {
     expect(recallAnswer('AS1 A')).toBeNull();
     expect(rememberAnswer('AS1 A', 'train')).toBe(false);
     expect(forgetNetwork('AS1 A')).toEqual([]);
+  });
+});
+
+describe('whose answers they are', () => {
+  const owner = { name: 'owner', role: 'OWNER' };
+  const friend = { name: 'friend', role: 'VIEWER' };
+  const held = () => storage.getItem(HOLDER_KEY);
+  const refuse = () => {
+    throw new Error('blocked');
+  };
+
+  it('are cleared for another person, who is recorded as their holder', () => {
+    holdNetworks(owner);
+    rememberAnswer('AS1 A', 'train');
+    holdNetworks(friend);
+    expect(rememberedNetworks()).toEqual([]);
+    expect(held()).toBe('VIEWER:friend');
+    expect(HOLDER_KEY).toBe('cinefilm.networks.holder');
+  });
+
+  it('are kept for the same person', () => {
+    holdNetworks(friend);
+    rememberAnswer('AS1 A', 'train');
+    holdNetworks({ ...friend });
+    expect(recallAnswer('AS1 A')).toBe('train');
+  });
+
+  it.each([
+    ['name', { name: 'other', role: 'VIEWER' }],
+    ['role', { name: 'friend', role: 'OWNER' }],
+  ])('are cleared when only the %s differs', (_, next) => {
+    holdNetworks(friend);
+    rememberAnswer('AS1 A', 'train');
+    holdNetworks(next);
+    expect(recallAnswer('AS1 A')).toBeNull();
+  });
+
+  it('are the owner’s when no holder is stored', () => {
+    rememberAnswer('AS1 A', 'train');
+    holdNetworks(owner);
+    expect(recallAnswer('AS1 A')).toBe('train');
+    expect(held()).toBe('OWNER:owner');
+  });
+
+  it('are cleared for a viewer when no holder is stored', () => {
+    rememberAnswer('AS1 A', 'train');
+    holdNetworks(friend);
+    expect(recallAnswer('AS1 A')).toBeNull();
+    expect(held()).toBe('VIEWER:friend');
+  });
+
+  it('keep their old holder when the clear is refused', () => {
+    holdNetworks(owner);
+    rememberAnswer('AS1 A', 'train');
+    vi.stubGlobal('localStorage', { ...storage, removeItem: refuse });
+    holdNetworks(friend);
+    expect(held()).toBe('OWNER:owner');
+  });
+
+  it('are not shown to the next person when the clear is refused, and are still their holder’s', () => {
+    holdNetworks(owner);
+    rememberAnswer('AS1 A', 'train');
+    vi.stubGlobal('localStorage', { ...storage, removeItem: refuse });
+    holdNetworks(friend);
+    expect(recallAnswer('AS1 A')).toBeNull();
+    expect(rememberedNetworks()).toEqual([]);
+    expect(forgetNetwork('AS1 A')).toEqual([]);
+    holdNetworks(owner);
+    expect(recallAnswer('AS1 A')).toBe('train');
+  });
+
+  it.each(['getItem', 'setItem'])('never throws when %s is refused', (method) => {
+    vi.stubGlobal('localStorage', { ...storage, [method]: refuse });
+    expect(() => holdNetworks(friend)).not.toThrow();
+  });
+
+  // Storage works again before the answer is given: that by itself lifts nothing, only a hold that succeeds does.
+  it.each(['removeItem', 'getItem', 'setItem'])(
+    'are not stored after a hold that %s refused, until a hold succeeds',
+    (method) => {
+      holdNetworks(owner);
+      rememberAnswer('AS1 A', 'train');
+      vi.stubGlobal('localStorage', { ...storage, [method]: refuse });
+      holdNetworks(friend);
+      vi.stubGlobal('localStorage', storage);
+      const before = storage.getItem(NETWORKS_KEY);
+      expect(rememberAnswer('AS2 B', 'away')).toBe(false);
+      expect(storage.getItem(NETWORKS_KEY)).toBe(before);
+      holdNetworks(friend);
+      expect(rememberAnswer('AS2 B', 'away')).toBe(true);
+    },
+  );
+
+  it('stay the owner’s to use when no holder is stored and none can be recorded', () => {
+    rememberAnswer('AS1 A', 'train');
+    vi.stubGlobal('localStorage', {
+      ...storage,
+      setItem: (key, value) => (key === HOLDER_KEY ? refuse() : storage.setItem(key, value)),
+    });
+    holdNetworks(owner);
+    expect(held()).toBeNull();
+    expect(recallAnswer('AS1 A')).toBe('train');
+    expect(rememberAnswer('AS2 B', 'away')).toBe(true);
+    expect(forgetNetwork('AS1 A')).toEqual([{ operator: 'AS2 B', environment: 'away' }]);
+    expect(stored()).toEqual([{ operator: 'AS2 B', environment: 'away' }]);
+  });
+
+  it('stores nothing while the holder could not be recorded, until a later call records one', () => {
+    holdNetworks(owner);
+    vi.stubGlobal('localStorage', {
+      ...storage,
+      setItem: (key, value) => (key === HOLDER_KEY ? refuse() : storage.setItem(key, value)),
+    });
+    holdNetworks(friend);
+    expect(rememberAnswer('AS1 A', 'train')).toBe(false);
+    expect(rememberedNetworks()).toEqual([]);
+    vi.stubGlobal('localStorage', storage);
+    holdNetworks(friend);
+    expect(rememberAnswer('AS1 A', 'train')).toBe(true);
+  });
+
+  it('goes on storing for the person already on record when storage takes no more', () => {
+    holdNetworks(friend);
+    vi.stubGlobal('localStorage', {
+      ...storage,
+      setItem: (key, value) => (key === HOLDER_KEY ? refuse() : storage.setItem(key, value)),
+    });
+    holdNetworks(friend);
+    expect(rememberAnswer('AS1 A', 'train')).toBe(true);
   });
 });

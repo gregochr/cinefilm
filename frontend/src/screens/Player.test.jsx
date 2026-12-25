@@ -690,6 +690,43 @@ describe('Player and the session', () => {
     expect(video.paused).toBe(true);
   });
 
+  const announce = (name) =>
+    act(() => {
+      window.dispatchEvent(new CustomEvent(`cinefilm:${name}`));
+    });
+  const expireTwiceAndSignIn = () => {
+    announce('session-expired');
+    announce('session-expired');
+    announce('signed-in');
+  };
+
+  it('resumes after sign-in when several requests answered 401 first', async () => {
+    const { video } = await openPlayer();
+    expireTwiceAndSignIn();
+    expect(video.paused).toBe(false);
+  });
+
+  it('keeps a paused film paused through several 401s', async () => {
+    const { video } = await openPlayer();
+    await userEvent.keyboard(' ');
+    expireTwiceAndSignIn();
+    expect(video.paused).toBe(true);
+  });
+
+  it('forgets that it was playing once signed in: the next expiry is judged afresh', async () => {
+    const { video } = await openPlayer();
+    expireTwiceAndSignIn();
+    expect(video.paused).toBe(false);
+    act(() => video.pause());
+    expireTwiceAndSignIn();
+    expect(video.paused).toBe(true);
+    act(() => {
+      video.play();
+    });
+    expireTwiceAndSignIn();
+    expect(video.paused).toBe(false);
+  });
+
   it('a sign-in with no earlier expiry does not start playback', async () => {
     const { video } = await openPlayer();
     await userEvent.keyboard(' ');

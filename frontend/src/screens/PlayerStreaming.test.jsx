@@ -523,6 +523,38 @@ describe('an expired session (404)', () => {
     expect(video.currentTime).toBe(1000);
   });
 
+  // The sign-in was lost and made again, and the server no longer has the session the player was on.
+  async function signInThenLoseTheSession(video, hls) {
+    await hlsEvent(() => window.dispatchEvent(new CustomEvent('cinefilm:session-expired')));
+    await hlsEvent(() => window.dispatchEvent(new CustomEvent('cinefilm:session-expired')));
+    await hlsEvent(() => window.dispatchEvent(new CustomEvent('cinefilm:signed-in')));
+    await hlsEvent(() =>
+      hls().error({ fatal: true, type: 'networkError', response: { code: 404 } }),
+    );
+    await instances(2);
+    // As a real element does when its source is swapped: it reads paused until it is told to play.
+    video.pause();
+    await hlsEvent(() => fireEvent.loadedMetadata(video));
+  }
+
+  it('plays on when the old session answers 404 after signing in again', async () => {
+    const { video, hls } = await open();
+    await landResume(video);
+    await hlsEvent(() => video.play());
+    await moveTo(video, 1000);
+    await signInThenLoseTheSession(video, hls);
+    expect(video.paused).toBe(false);
+  });
+
+  it('stays paused when the old session of a paused film answers 404 after signing in again', async () => {
+    const { video, hls } = await open();
+    await landResume(video);
+    await hlsEvent(() => video.pause());
+    await moveTo(video, 1000);
+    await signInThenLoseTheSession(video, hls);
+    expect(video.paused).toBe(true);
+  });
+
   it('falls back to direct play when new sessions keep expiring (more than 3 in a minute)', async () => {
     const { video } = await open();
     await landResume(video);

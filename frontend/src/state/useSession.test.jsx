@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_EXPIRED_EVENT, SIGNED_IN_EVENT, announceSignedOut } from '../api/client.js';
 import { installStorage } from '../test/storage.js';
 import { identityEpoch } from './identity.js';
+import { HOLDER_KEY, recallAnswer, rememberAnswer } from './networks.js';
 import { beginRequest, commit, lookup } from './resourceCache.js';
 import { SEARCH_INDEX_STORAGE_KEY } from './searchIndex.js';
 import { STATUS_RETRY_MS, STATUS_TIMEOUT_MS, useSession } from './useSession.js';
@@ -260,6 +261,104 @@ describe('useSession: another person signing in', () => {
     expect(lookup('home')).toBeNull();
     expect(storage.getItem(SEARCH_INDEX_STORAGE_KEY)).toBeNull();
     expect(result.current.person).toBe(0);
+  });
+});
+
+describe('useSession: whose network answers are kept', () => {
+  // The owner's answer, from before viewers: stored with no holder.
+  function withAnAnswer() {
+    const storage = installStorage();
+    rememberAnswer('AS1 A', 'train');
+    return storage;
+  }
+
+  it('clears them when the status answer is a viewer', async () => {
+    withAnAnswer();
+    serve({ status: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.role).toBe('VIEWER'));
+    expect(recallAnswer('AS1 A')).toBeNull();
+  });
+
+  it('clears them when another person signs in over the one before', async () => {
+    withAnAnswer();
+    serve({ post: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.role).toBe('OWNER'));
+    const before = identityEpoch();
+    await signIn(result, 'friend');
+    expect(identityEpoch()).toBe(before + 1);
+    expect(recallAnswer('AS1 A')).toBeNull();
+  });
+
+  it('clears them on a sign-in that had nobody before it, before it is announced', async () => {
+    withAnAnswer();
+    serve({ status: nobody, post: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.expired).toBe(true));
+    const seen = [];
+    const listener = () => seen.push(recallAnswer('AS1 A'));
+    window.addEventListener(SIGNED_IN_EVENT, listener);
+    await signIn(result, 'friend');
+    window.removeEventListener(SIGNED_IN_EVENT, listener);
+    expect(seen).toEqual([null]);
+  });
+
+  it('keeps them when the same person signs in after a cold start', async () => {
+    const storage = withAnAnswer();
+    storage.setItem(HOLDER_KEY, 'VIEWER:friend');
+    serve({ status: nobody, post: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.expired).toBe(true));
+    await signIn(result, 'friend');
+    expect(recallAnswer('AS1 A')).toBe('train');
+  });
+});
+
+describe('useSession: a full storage', () => {
+  // Storage that takes no holder while `full(storage)` says so; everything else works.
+  function installFull(full) {
+    const storage = installStorage();
+    const { setItem } = storage;
+    storage.setItem = (key, value) => {
+      if (key === HOLDER_KEY && full(storage)) throw new Error('full');
+      setItem(key, value);
+    };
+    return storage;
+  }
+
+  it('records whose the answers are once the search index has made room', async () => {
+    const storage = installFull((s) => s.getItem(SEARCH_INDEX_STORAGE_KEY) !== null);
+    serve({ post: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.role).toBe('OWNER'));
+    storage.setItem(SEARCH_INDEX_STORAGE_KEY, '{}');
+    await signIn(result, 'friend');
+    expect(storage.getItem(HOLDER_KEY)).toBe('VIEWER:friend');
+    expect(rememberAnswer('AS1 A', 'train')).toBe(true);
+  });
+
+  it('stores no answer of a friend whose sign-in could not be recorded, so the owner sees none', async () => {
+    let full = false;
+    installFull(() => full);
+    let who = FRIEND;
+    serve({ post: () => json(who) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.role).toBe('OWNER'));
+    full = true;
+    await signIn(result, 'friend');
+    expect(rememberAnswer('AS1 A', 'train')).toBe(false);
+    who = OWNER;
+    await signIn(result, 'owner');
+    expect(recallAnswer('AS1 A')).toBeNull();
+  });
+
+  it('stores no answer of a viewer the status answer named but storage could not record', async () => {
+    installFull(() => true);
+    serve({ status: () => json(FRIEND) });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.role).toBe('VIEWER'));
+    expect(rememberAnswer('AS1 A', 'train')).toBe(false);
   });
 });
 
