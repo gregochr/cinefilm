@@ -4,16 +4,18 @@ import { viewersApi } from '../../api/resources.js';
 import { useAdminContext } from '../../state/adminContext.js';
 import { useViewerDesk } from '../../state/viewerDesk.js';
 import { useViewers } from '../../state/useViewers.js';
-import { peopleCopy as copy } from '../../state/viewers.js';
+import { peopleCopy as copy, signInCopy } from '../../state/viewers.js';
 import AddViewer from './AddViewer.jsx';
 import AdminTodoNotice from './AdminTodoNotice.jsx';
 import SectionTitle from './SectionTitle.jsx';
+import SignInList from './SignInList.jsx';
 import { useFallbackFocus } from './useFallbackFocus.js';
 import ViewerRow, { viewerButtonId } from './ViewerRow.jsx';
 
 /**
  * People: the owner's viewers. One write runs at a time, and one panel is open at a time. The list is read again after
- * every write. The writes, and the password one makes, are `ViewerDesk`'s: they outlive this page.
+ * every write. The writes, and the password one makes, are `ViewerDesk`'s: they outlive this page. Each list of
+ * sign-ins reads for itself.
  */
 export default function AdminPeople({ now = Date.now() }) {
   const { writes, expectPassword } = useViewerDesk();
@@ -124,6 +126,7 @@ export default function AdminPeople({ now = Date.now() }) {
                 onToggle={() => toggle(person)}
                 onUntil={(accessUntil) => until(person, accessUntil)}
                 onRemove={() => remove(person)}
+                onGone={reload}
               />
             ))}
           </ul>
@@ -153,6 +156,13 @@ export default function AdminPeople({ now = Date.now() }) {
           </p>
         ) : null}
         {list}
+      </section>
+      <section className="admin__card" aria-labelledby="admin-tries-title">
+        <h2 id="admin-tries-title" className="admin__title">
+          {signInCopy.otherTitle}
+        </h2>
+        <p className="admin__set-hint">{signInCopy.otherLead}</p>
+        <SignInList name={signInCopy.otherTitle} />
       </section>
     </>
   );
