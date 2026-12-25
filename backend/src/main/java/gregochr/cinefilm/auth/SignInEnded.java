@@ -13,7 +13,8 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
  * and never for the owner. Whoever listens is not known here.
  *
  * <p>Two sign-ins made at the same instant share a version, so the first's event, arriving late, may end a stream just
- * made under the second; the player then makes a new one.
+ * made under the second; the same goes for a sign-out, or a sign-in over the session, at that instant. The player then
+ * makes a new one.
  *
  * @param userId       the viewer
  * @param belowVersion what was made under a sign-in version lower than this is over
@@ -25,12 +26,14 @@ public record SignInEnded(long userId, long belowVersion) {
     /**
      * Ends a session and announces the end of the sign-in it holds. Who that is comes from the session's own stored
      * security context, not from the request, which may be somebody else's or have had its sign-in refused for now.
-     * A session that holds none, or has already ended, announces nothing.
+     * A session that holds none, or that something else ended first (which announces it, if it is to be announced),
+     * announces nothing.
      */
     static void endSession(HttpSession session, ApplicationEventPublisher events) {
         Optional<SignedInUser> held = heldBy(session);
-        SignInRegistry.end(session);
-        held.ifPresent(signIn -> publish(events, signIn));
+        if (SignInRegistry.end(session)) {
+            held.ifPresent(signIn -> publish(events, signIn));
+        }
     }
 
     private static Optional<SignedInUser> heldBy(HttpSession session) {

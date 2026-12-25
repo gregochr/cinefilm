@@ -336,8 +336,8 @@ class SessionControllerTest {
         session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
     }
 
-    // Signs "over" over a session that holds "held", and returns that old session.
-    private MockHttpSession signInOver(SignedInUser held, SignedInUser over) throws Exception {
+    // Signs "over" over a session that holds "held".
+    private void signInOver(SignedInUser held, SignedInUser over) throws Exception {
         MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
         request.setMethod("POST");
         request.setContent("{\"name\":\"x\",\"password\":\"y\"}".getBytes(StandardCharsets.UTF_8));
@@ -349,7 +349,6 @@ class SessionControllerTest {
         controller.signIn(request, new MockHttpServletResponse());
 
         assertThat(old.isInvalid()).isTrue();
-        return old;
     }
 
     @Test

@@ -1,6 +1,7 @@
 package gregochr.cinefilm.subtitle;
 
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.config.ServiceUnavailableException;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.EditionTimeline;
@@ -48,6 +49,7 @@ public class EditionSubtitleService {
      * @param streamIndex the stream index in part 1 (as stored, the ffprobe index)
      * @return the WebVTT text
      * @throws NotFoundException when the edition or stream is unknown, a part's file is gone or extraction fails
+     * @throws ServiceUnavailableException when a part cannot get an extraction slot in time
      */
     public String vtt(Long editionId, int streamIndex) {
         List<Target> targets = transactions.execute(status -> targets(editionId, streamIndex));

@@ -93,12 +93,18 @@ public class SignInRegistry implements HttpSessionListener, HttpSessionIdListene
         return taken;
     }
 
-    /** Ends a session; one that has already ended is left as it is. */
-    static void end(HttpSession session) {
+    /**
+     * Ends a session; one that has already ended is left as it is.
+     *
+     * @return whether this call ended it
+     */
+    static boolean end(HttpSession session) {
         try {
             session.invalidate();
+            return true;
         } catch (IllegalStateException alreadyEnded) {
             // Another request, or the idle timeout, got there first.
+            return false;
         }
     }
 

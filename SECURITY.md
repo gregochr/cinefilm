@@ -43,7 +43,7 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    their session in the same browser, a sign-out, or a request whose check refuses the sign-in (not one whose check
    failed) ends those made under that sign-in's version or an older one.
    The owner's are never ended this way. **Limits:** a viewer whose tab makes no further request, and a stream still
-   being made on the old device when the new sign-in happens, are left to the idle stop and expiry (rule 4). The owner
+   being made on the old device when the sign-in ends, are left to the idle stop and expiry (rule 4). The owner
    keeps the 30-day idle session, with no check. **One live sign-in per viewer:** the newest wins and is never
    refused (`SignInRegistry`).
    **Wrong passwords** (`LoginThrottle`, in memory, cleared by a restart) are counted by source, never by name: the

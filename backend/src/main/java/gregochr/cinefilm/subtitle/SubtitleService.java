@@ -194,7 +194,7 @@ public class SubtitleService {
             .orElseThrow(() -> new NotFoundException("Media file is not available"));
         boolean acquired;
         try {
-            acquired = slots.tryAcquire(acquireTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            acquired = slots.tryAcquire(acquireTimeout().toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ServiceUnavailableException(BUSY, e);
