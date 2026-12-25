@@ -144,6 +144,12 @@ http://:8097 {
 }
 
 (cinefilm_public_open) {
+	# Bodies are read before anyone is known to be signed in, so they are capped. The largest a browser sends is the
+	# player's health record: 20,000 characters, at most 60,000 bytes of UTF-8. Over 64,000 bytes is 413.
+	request_body {
+		max_size 64KB
+	}
+
 	# The actuator is never public (its /info is refused by the app too). Caddy matches the decoded path with doubled
 	# slashes and dot segments collapsed; the app's Tomcat also drops ";..." from a segment, so no path with a
 	# semicolon passes.
@@ -185,11 +191,12 @@ http://:8097 {
 http://:8750 {
 	bind 127.0.0.1
 
-	# ">" applies when the response is written, so it replaces what the app sent (Spring adds HSTS with
-	# includeSubDomains). No includeSubDomains or preload here: the name is one host of the tailnet under ts.net, with
-	# nothing below it to cover, and preload is for registered domains and is slow to undo.
+	# NO Strict-Transport-Security, and the app's own is removed (Spring adds it once X-Forwarded-Proto says https).
+	# HSTS binds the whole host name on every port, and other things on this host are served over plain HTTP: a browser
+	# that visited both would refuse them for a year. "-" and ">" apply when the response is written, after the app's
+	# headers have arrived.
 	header {
-		>Strict-Transport-Security max-age=31536000
+		-Strict-Transport-Security
 		>X-Robots-Tag noindex
 	}
 

@@ -48,6 +48,9 @@ assert_contains "/headers says - for an absent one" "$HEADERS" "X-Real-Ip: -"
 assert_contains "/headers says the secret matched" "$HEADERS" "trusted: matched"
 assert_not_contains "/headers never echoes the secret" "$HEADERS" "SomeFake"
 assert_contains "/headers says a secret is absent" "$(curl -s http://127.0.0.1:18091/headers)" "trusted: absent"
+assert_eq "a POST is answered with the bytes read" "read 5" "$(curl -s -H 'Expect:' --data-binary 'abcde' http://127.0.0.1:18091/body)"
+assert_eq "a chunked POST is read too" "read 70000" \
+    "$(head -c 70000 /dev/zero | curl -s -H 'Expect:' -H 'Transfer-Encoding: chunked' --data-binary @- http://127.0.0.1:18091/body)"
 assert_eq "/bytes answers a range" "2345" "$(curl -s -H 'Range: bytes=2-5' http://127.0.0.1:18091/bytes)"
 assert_eq "/bytes without a range is whole" "0123456789" "$(curl -s http://127.0.0.1:18091/bytes)"
 

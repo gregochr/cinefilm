@@ -137,8 +137,10 @@ assert_eq "one reverse_proxy, to the app" "1" "$(grep -c 'reverse_proxy 127.0.0.
 assert_file_has "streaming is not buffered on the public site" "$OPEN" 'flush_interval -1'
 has_not "no compression on the public site" "$OPEN" '^\s*encode\b'
 assert_file_has "noindex" "$PUBLIC" '>X-Robots-Tag noindex'
-assert_file_has "HSTS replaces the app's" "$PUBLIC" '>Strict-Transport-Security max-age=31536000'
-has_not "no includeSubDomains or preload" "$PUBLIC" 'includeSubDomains|preload'
+assert_file_has "the app's HSTS is removed" "$PUBLIC" '-Strict-Transport-Security'
+has_not "no HSTS is added anywhere (it would bind the whole host name, every port)" "$CODE" 'max-age=|includeSubDomains|preload|[>+?]Strict-Transport-Security|^\s*Strict-Transport-Security'
+assert_file_has "request bodies are capped on the public site" "$OPEN" 'max_size 64KB'
+assert_eq "one body cap in the whole file" "1" "$(grep -c 'request_body' "$CODE")"
 for field in Authorization Proxy-Authorization Cookie X-CineFilm-Trusted X-Cinefilm-Trusted; do
     assert_file_has "the public log deletes ${field}" "$PUBLIC" "request>headers>${field} delete"
 done

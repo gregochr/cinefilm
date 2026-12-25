@@ -6,7 +6,8 @@ Usage: caddy-proxy-stub.py PORT       (secret to expect in the environment varia
 Answers every GET with the single word "matched" when the X-CineFilm-Trusted header equals CI_SECRET and "unmatched"
 otherwise, except: /slow, a 10-second drip of 500 KB; /bytes, ten digits that honour one "Range: bytes=a-b"; and
 /headers, one "name: value" line for each header in REPORTED ("-" when absent) and "trusted: absent|matched|unmatched".
-It never echoes the X-CineFilm-Trusted value, so a failing check cannot print a secret.
+A POST is answered "read N", the number of body bytes that arrived (declared length or chunked), once it has all of
+them. It never echoes the X-CineFilm-Trusted value, so a failing check cannot print a secret.
 """
 import http.server
 import os
@@ -32,6 +33,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         self.reply(200, self.trust().encode())
 
+    def do_POST(self):
+        length = self.body_length()
+        if length is None:
+            # The proxy gave up on the body part way: there is nobody to answer.
+            self.close_connection = True
+            return
+        self.reply(200, f"read {length}".encode())
+
+    def body_length(self):
+        """Reads the whole body; None when it stops short."""
+        if self.headers.get("Transfer-Encoding", "").lower() != "chunked":
+            declared = int(self.headers.get("Content-Length", "0"))
+            return declared if len(self.rfile.read(declared)) == declared else None
+        total = 0
+        while True:
+            line = self.rfile.readline()
+            if not line.strip():
+                return None
+            size = int(line.split(b";")[0], 16)
+            if size == 0:
+                self.rfile.readline()
+                return total
+            if len(self.rfile.read(size)) != size:
+                return None
+            total += size
+            self.rfile.readline()
+
     def trust(self):
         return "matched" if self.headers.get("X-CineFilm-Trusted") == SECRET else "unmatched"
 
@@ -53,7 +81,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))
-        # What Spring Security sends on a secure request, which the public site replaces.
+        # What Spring Security sends on a secure request, which the public site removes.
         self.send_header("Strict-Transport-Security", "max-age=31536000 ; includeSubDomains")
         for name, value in (extra or {}).items():
             self.send_header(name, value)
