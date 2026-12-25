@@ -1,0 +1,99 @@
+// The People page's words and pure rules. No JSX: the Apple TV and native clients reuse it. Who may sign in is the
+// server's to decide; this only words what it sent.
+import { ApiError, serverText } from '../api/client.js';
+
+export const peopleCopy = {
+  title: 'People',
+  lead: 'A viewer is someone else who can sign in and watch. They have their own progress and choices, and never see Admin.',
+  addTitle: 'Add a viewer',
+  name: 'Name',
+  until: 'Access ends (optional)',
+  untilHint: 'A date is read as the end of that day, in your local time.',
+  halfDate: 'Finish the date, or clear it.',
+  pastDate: 'Choose today or a later date.',
+  add: 'Add viewer',
+  adding: 'Adding…',
+  listTitle: 'Viewers',
+  listName: 'the viewers',
+  loadError: 'Couldn’t load the viewers.',
+  empty: 'No viewers yet.',
+  gone: 'That viewer has already been removed.',
+  passwordOpen: 'New password…',
+  passwordWords: (name) => ({
+    group: `New password for ${name}`,
+    sentence: `This signs ${name} out and their old password stops working. A film already playing in its original file can run to its end.`,
+    confirm: 'Make a new password',
+    busy: 'Making…',
+    keep: 'Keep the old one',
+  }),
+};
+
+export const passwordCopy = {
+  title: (name) => `Password for ${name}`,
+  once: 'This is the only time you can read it: it can’t be shown again. Send it to them before you close this.',
+  typing: 'Dashes, spaces and capitals don’t matter when they sign in.',
+  label: 'Password',
+  copy: 'Copy',
+  copied: 'Copied.',
+  copyFailed: 'Couldn’t copy. Select the password and copy it yourself.',
+  stay: 'Press Done to close. The password can’t be shown again.',
+  done: 'Done',
+};
+
+const LOST = {
+  add: (name) =>
+    `The answer didn’t arrive, so ${name} may or may not have been added. If they are in the list, use “New password” to get one you can read.`,
+  password: (name) =>
+    `The answer didn’t arrive, so ${name}’s password may have changed. Make a new password again to get one you can read.`,
+  other: () =>
+    'The answer didn’t arrive. This page has been read again to show where things stand.',
+};
+
+/**
+ * What a failed write means: `{ kind, message }`. `kind` is `signed-out` (the sign-in card takes over), `gone` (the
+ * viewer was removed elsewhere), `lost` (no answer, or a server error: the change may have been made) or `refused`
+ * (the server's own words, except for a date in the past, which it names by its field). `field` is `until` for that.
+ */
+export function writeFailure(error, action, name) {
+  const status = error instanceof ApiError ? error.status : 0;
+  if (status === 401) return { kind: 'signed-out', message: null };
+  if (status === 404) return { kind: 'gone', message: peopleCopy.gone };
+  if (status === 0 || status >= 500) {
+    return { kind: 'lost', message: (LOST[action] ?? LOST.other)(name) };
+  }
+  const said = serverText(error);
+  if (said?.startsWith('accessUntil')) {
+    return { kind: 'refused', field: 'until', message: peopleCopy.pastDate };
+  }
+  return { kind: 'refused', message: said ?? 'That didn’t work. Try again.' };
+}
+
+/** `YYYY-MM-DD` (a date input's value) as the last moment of that day here, as an ISO instant; null for no date. */
+export function endOfDay(value) {
+  if (!value) return null;
+  const [year, month, day] = value.split('-').map(Number);
+  const end = new Date(year, month - 1, day, 23, 59, 59, 999);
+  return end.toISOString();
+}
+
+/** "3 January 2027", in local time. */
+export function dayText(instant) {
+  return new Date(instant).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+/** The line under a viewer's name. `now` is epoch ms. */
+export function viewerLine(person, now) {
+  const { disabled, accessUntil, signedIn, createdAt } = person;
+  const ended = accessUntil !== null && new Date(accessUntil).getTime() <= now;
+  let state = signedIn ? 'Signed in' : 'Not signed in';
+  if (ended) state = `Access ended ${dayText(accessUntil)}`;
+  if (disabled) state = 'Disabled';
+  const parts = [state];
+  if (accessUntil && !ended) parts.push(`Access ends ${dayText(accessUntil)}`);
+  parts.push(`Added ${dayText(createdAt)}`);
+  return parts.join(' · ');
+}

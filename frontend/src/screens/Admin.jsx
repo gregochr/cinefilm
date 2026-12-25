@@ -43,7 +43,7 @@ function AdminNav() {
       </nav>
       <p className="admin__note">
         Each section has its own address: /admin, /admin/subtitles, /admin/library,
-        /admin/christmas, /admin/playback, /admin/settings.
+        /admin/christmas, /admin/playback, /admin/people, /admin/settings.
       </p>
     </div>
   );
@@ -180,7 +180,7 @@ function AdminShell() {
 }
 
 /**
- * The Admin frame: a rail (desktop) or tab row (phone) of the five sections, around whichever section the address
+ * The Admin frame: a rail (desktop) or tab row (phone) of the sections, around whichever section the address
  * names. The old `/admin#library-scan` address redirects before any section mounts, so To do never fetches.
  */
 export default function AdminLayout() {

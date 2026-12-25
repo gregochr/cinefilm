@@ -8,7 +8,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const SECTIONS = ['To do', 'Subtitles', 'Library', 'Christmas films', 'Playback', 'Settings'];
+const SECTIONS = [
+  'To do',
+  'Subtitles',
+  'Library',
+  'Christmas films',
+  'Playback',
+  'People',
+  'Settings',
+];
 // The fixture summary: 6 To do things, 2 unresolved subtitles, 1 live stream. Library and Settings carry no count.
 const NAMES = {
   'To do': 'To do, 6 things',
@@ -16,6 +24,7 @@ const NAMES = {
   Library: 'Library',
   'Christmas films': 'Christmas films',
   Playback: 'Playback, 1 live',
+  People: 'People',
   Settings: 'Settings',
 };
 
@@ -26,6 +35,7 @@ describe('Admin shell: routes and navigation', () => {
     ['/admin/library', 'Library'],
     ['/admin/christmas', 'Christmas films'],
     ['/admin/playback', 'Playback'],
+    ['/admin/people', 'People'],
     ['/admin/settings', 'Settings'],
   ])('%s shows its section and marks only its own link current', async (path, name) => {
     installFetch();
@@ -65,6 +75,7 @@ describe('Admin shell: routes and navigation', () => {
       '/admin/library',
       '/admin/christmas',
       '/admin/playback',
+      '/admin/people',
       '/admin/settings',
     ]);
 

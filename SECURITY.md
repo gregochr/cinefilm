@@ -19,7 +19,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    blank name or `owner`, with the password from `CINEFILM_PASSWORD`, compared in constant time, and only on a trusted
    request (rule 6). A **viewer** signs in by name, from anywhere, against a bcrypt hash (`DelegatingPasswordEncoder`),
    while not disabled and before `access_until`. Only the owner makes viewers (Admin's `/api/admin/people`), and the
-   server generates the password: 16 characters from 32 (80 bits, `SecureRandom`), which nobody can choose. Dashes,
+   server generates the password: 16 characters from 32 (80 bits, `SecureRandom`), which nobody can choose. Admin's
+   People page shows it once, to the owner, in a dialog held only in memory. Dashes,
    spaces and capitals are not part of it. A refused password is always the same 401 `{authenticated:false}`, and an unknown name, a
    viewer who may not sign in and the owner's name on a public request each cost one bcrypt check against a hash of
    random bytes made at start-up, so timing tells nothing; a blank password, an over-long name or password, or a
@@ -56,8 +57,7 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    session, another user's id is refused (404) and Admin and the journeys read the owner's alone (Admin's "playing
    now" shows everybody's, so the owner can stop them); a streaming session answers only its maker (anyone else as for
    one that does not exist), and a viewer can never push the owner's session out.
-   **Not yet built** (`second-user-plan.md`, U5 and U6): Admin's People page (the routes it will call are built), the
-   sign-in log, and the public way in. Every `/api/**` route
+   **Not yet built** (`second-user-plan.md`, U5 and U6): the sign-in log and the public way in. Every `/api/**` route
    except `GET/POST/DELETE /api/session` requires the session; `RouteSecurityDriftTest` must keep proving that. 401s
    are JSON, never a redirect. No new unauthenticated route without an explicit note in the PR. The dev fallback
    password (`changeme`) must never work under the `prod` profile.

@@ -93,6 +93,8 @@ const WRITES = [
   ['adminApi.setForcedNeed', 'PUT', '/api/admin/films/:filmId/forced-need', HELD],
   ['adminApi.setFullNeed', 'PUT', '/api/admin/films/:filmId/full-need', HELD],
   ['adminApi.downloadOpenSubtitles', 'POST', '/api/admin/editions/:editionId/opensubtitles/download', HELD],
+  ['viewersApi.create', 'POST', '/api/admin/people', HELD],
+  ['viewersApi.newPassword', 'POST', '/api/admin/people/:id/password', HELD],
   ['settingsApi.update', 'PUT', '/api/admin/settings', HELD],
 ];
 
