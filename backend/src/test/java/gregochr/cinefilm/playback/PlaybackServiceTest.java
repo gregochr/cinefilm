@@ -455,11 +455,14 @@ class PlaybackServiceTest {
     @Test
     void theRowReadSavedAndRememberedIsTheAskingUsers() {
         use(withMarker);
+        PlaybackState theirs = new PlaybackState(VIEWER, WITH_MARKER);
+        theirs.setWatched(true);
+        when(states.findById(new PlaybackState.Key(VIEWER, WITH_MARKER))).thenReturn(Optional.of(theirs));
 
-        service.reportProgress(VIEWER, WITH_MARKER, 5 * MIN);
+        ProgressResponse response = service.reportProgress(VIEWER, WITH_MARKER, 5 * MIN);
 
-        verify(states).findById(new PlaybackState.Key(VIEWER, WITH_MARKER));
-        assertThat(saved().getUserId()).isEqualTo(VIEWER);
+        assertThat(response).isEqualTo(new ProgressResponse(5 * MIN, true));
+        assertThat(saved()).isSameAs(theirs);
         verify(preferences).rememberLastEdition(VIEWER, FILM_ID, WITH_MARKER);
     }
 }

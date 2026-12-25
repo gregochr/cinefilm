@@ -386,9 +386,12 @@ class PreferencesServiceTest {
 
     @Test
     void theRowReadAndSavedIsTheAskingUsers() {
+        UserFilmChoice theirs = new UserFilmChoice(VIEWER, FILM_ID);
+        existingChoice(theirs);
+
         service.rememberLastEdition(VIEWER, FILM_ID, THEATRICAL);
 
-        verify(choices).findById(new UserFilmChoice.Key(VIEWER, FILM_ID));
-        assertThat(savedChoices().getUserId()).isEqualTo(VIEWER);
+        assertThat(savedChoices()).isSameAs(theirs);
+        assertThat(theirs.getLastEditionId()).isEqualTo(THEATRICAL);
     }
 }
