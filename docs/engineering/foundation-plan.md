@@ -65,7 +65,9 @@ Film 1—n UserFilmChoice n—1 AppUser     one per user: lastEditionId, quality
   the scan, the Plex import, Edit editions and the owner's first choice of an edition; a viewer's choice never sets
   it). A person's own choices are in `user_film_choice` (V45), keyed by user and film and deleted with either. A
   request reads and writes the signed-in user's own; a scan, a join, a merge or Edit editions moves and clears every
-  user's. `film_preference`'s old choice columns are left, unused, for a rolled-back image.
+  user's. In both tables a request's write locks the user's row first (making it, when missing, with
+  `ON CONFLICT DO NOTHING`), so two requests at once take turns and neither fails or loses a field. Library changes and
+  the Plex import still read these rows without a lock, as before. `film_preference`'s old choice columns are left, unused, for a rolled-back image.
 - **Person:** id, tmdbId, name, profilePath. **Credit:** filmId, personId, role, character, order.
 - **Collection:** id, tmdbId, name, posterPath. **CollectionPart:** collectionId, tmdbId, title, year,
   releaseOrder, posterPath (for "Not in your library" tiles; owned parts are matched by tmdbId).

@@ -13,12 +13,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Records a user's own playback progress and applies the watched rule. The user is the signed-in one, as the
- * controller passes it.
+ * controller passes it. Every write locks the user's row first, so two at once take turns.
  */
 @Service
 public class PlaybackService {
@@ -50,7 +51,7 @@ public class PlaybackService {
         }
         Edition edition = edition(editionId);
         Instant now = clock.instant();
-        PlaybackState state = states.findById(key(userId, editionId)).orElse(newState(userId, editionId));
+        PlaybackState state = lockedState(userId, editionId);
         state.setLastPlayedAt(now);
         // Any playback brings a removed film back into Continue watching.
         state.setHiddenFromContinueWatching(false);
@@ -79,7 +80,7 @@ public class PlaybackService {
             throw new BadRequestException("watched must be true or false");
         }
         edition(editionId);
-        PlaybackState state = states.findById(key(userId, editionId)).orElse(newState(userId, editionId));
+        PlaybackState state = lockedState(userId, editionId);
         PlaybackSnapshot previous = snapshot(state);
         if (watched) {
             if (!state.isWatched()) {
@@ -108,7 +109,7 @@ public class PlaybackService {
             throw new BadRequestException("hidden must be true or false");
         }
         edition(editionId);
-        Optional<PlaybackState> found = states.findById(key(userId, editionId));
+        Optional<PlaybackState> found = states.findForUpdate(userId, editionId);
         if (found.isEmpty()) {
             return new HiddenResponse(false);
         }
@@ -130,7 +131,7 @@ public class PlaybackService {
             throw new BadRequestException("positionMs must be a non-negative number");
         }
         edition(editionId);
-        PlaybackState state = states.findById(key(userId, editionId)).orElse(newState(userId, editionId));
+        PlaybackState state = lockedState(userId, editionId);
         state.setPositionMs(snapshot.positionMs());
         state.setWatched(snapshot.watched());
         state.setWatchedAt(snapshot.watchedAt());
@@ -141,12 +142,18 @@ public class PlaybackService {
         return snapshot(state);
     }
 
-    private static PlaybackState.Key key(long userId, Long editionId) {
-        return new PlaybackState.Key(userId, editionId);
-    }
-
-    private static PlaybackState newState(long userId, Long editionId) {
-        return new PlaybackState(userId, editionId);
+    // The user's row, locked until the write commits, and made first if this is their first write. If the edition is
+    // deleted under us the database refuses the insert (its foreign key, which ON CONFLICT does not cover), or the row
+    // is gone again before it can be locked: either way there is no such edition.
+    private PlaybackState lockedState(long userId, Long editionId) {
+        return states.findForUpdate(userId, editionId).or(() -> {
+            try {
+                states.insertIfAbsent(userId, editionId);
+            } catch (DataIntegrityViolationException e) {
+                throw noSuchEdition();
+            }
+            return states.findForUpdate(userId, editionId);
+        }).orElseThrow(PlaybackService::noSuchEdition);
     }
 
     private static PlaybackSnapshot snapshot(PlaybackState state) {
@@ -155,6 +162,10 @@ public class PlaybackService {
     }
 
     private Edition edition(Long id) {
-        return editions.findById(id).orElseThrow(() -> new NotFoundException("No such edition"));
+        return editions.findById(id).orElseThrow(PlaybackService::noSuchEdition);
+    }
+
+    private static NotFoundException noSuchEdition() {
+        return new NotFoundException("No such edition");
     }
 }

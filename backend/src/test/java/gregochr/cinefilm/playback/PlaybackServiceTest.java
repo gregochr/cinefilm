@@ -5,10 +5,10 @@ import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.film;
-import static gregochr.cinefilm.TestData.key;
 import static gregochr.cinefilm.TestData.state;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -36,6 +36,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
 class PlaybackServiceTest {
@@ -76,7 +77,13 @@ class PlaybackServiceTest {
     }
 
     private void stored(PlaybackState state) {
-        when(states.findById(key(state.getEditionId()))).thenReturn(Optional.of(state));
+        when(states.findForUpdate(AppUser.OWNER_ID, state.getEditionId())).thenReturn(Optional.of(state));
+    }
+
+    /** An edition the user has never played: the row is made, unplayed, before it is read back. */
+    private void unplayed(Edition edition) {
+        use(edition);
+        stored(new PlaybackState(AppUser.OWNER_ID, edition.getId()));
     }
 
     private PlaybackState saved() {
@@ -105,7 +112,7 @@ class PlaybackServiceTest {
 
     @Test
     void aPositionOfZeroIsAllowed() {
-        use(withMarker);
+        unplayed(withMarker);
 
         ProgressResponse response = service.reportProgress(AppUser.OWNER_ID, WITH_MARKER, 0L);
 
@@ -123,7 +130,7 @@ class PlaybackServiceTest {
 
     @Test
     void oneMillisecondBeforeTheCreditsMarkerIsNotWatched() {
-        use(withMarker);
+        unplayed(withMarker);
 
         ProgressResponse response = service.reportProgress(AppUser.OWNER_ID, WITH_MARKER, 90 * MIN - 1);
 
@@ -139,7 +146,7 @@ class PlaybackServiceTest {
 
     @Test
     void exactlyAtTheCreditsMarkerIsWatchedAndResetsThePosition() {
-        use(withMarker);
+        unplayed(withMarker);
 
         ProgressResponse response = service.reportProgress(AppUser.OWNER_ID, WITH_MARKER, 90 * MIN);
 
@@ -153,7 +160,7 @@ class PlaybackServiceTest {
 
     @Test
     void withoutAMarkerNinetyTwoPercentOfTheRuntimeDecides() {
-        use(withoutMarker);
+        unplayed(withoutMarker);
 
         assertThat(service.reportProgress(AppUser.OWNER_ID, WITHOUT_MARKER, 92 * MIN - 1).watched()).isFalse();
         assertThat(service.reportProgress(AppUser.OWNER_ID, WITHOUT_MARKER, 92 * MIN).watched()).isTrue();
@@ -161,7 +168,7 @@ class PlaybackServiceTest {
 
     @Test
     void progressRemembersWhichEditionOfTheFilmWasPlayed() {
-        use(withoutMarker);
+        unplayed(withoutMarker);
 
         service.reportProgress(AppUser.OWNER_ID, WITHOUT_MARKER, MIN);
 
@@ -278,7 +285,7 @@ class PlaybackServiceTest {
 
     @Test
     void markingWatchedFromNoStateSnapshotsZerosAndFalse() {
-        use(withoutMarker);
+        unplayed(withoutMarker);
 
         WatchedResponse response = service.setWatched(AppUser.OWNER_ID, WITHOUT_MARKER, true);
 
@@ -315,7 +322,7 @@ class PlaybackServiceTest {
 
     @Test
     void restoringZerosOnAMissingRowCreatesAnInertRow() {
-        use(withMarker);
+        unplayed(withMarker);
 
         service.restore(AppUser.OWNER_ID, WITH_MARKER, new PlaybackSnapshot(0, false, null, false, null));
 
@@ -328,7 +335,7 @@ class PlaybackServiceTest {
 
     @Test
     void restoreRejectsANegativePositionAndAcceptsZero() {
-        use(withMarker);
+        unplayed(withMarker);
 
         assertThatThrownBy(() -> service.restore(AppUser.OWNER_ID, WITH_MARKER, new PlaybackSnapshot(-1, false, null,
             false, null)))
@@ -391,7 +398,7 @@ class PlaybackServiceTest {
 
     @Test
     void markingWatchedWithNoStateCreatesOne() {
-        use(withoutMarker);
+        unplayed(withoutMarker);
 
         service.setWatched(AppUser.OWNER_ID, WITHOUT_MARKER, true);
 
@@ -453,16 +460,75 @@ class PlaybackServiceTest {
     // whose row
 
     @Test
-    void theRowReadSavedAndRememberedIsTheAskingUsers() {
+    void aRowAlreadyThereIsTheOneWrittenTo() {
         use(withMarker);
         PlaybackState theirs = new PlaybackState(VIEWER, WITH_MARKER);
         theirs.setWatched(true);
-        when(states.findById(new PlaybackState.Key(VIEWER, WITH_MARKER))).thenReturn(Optional.of(theirs));
+        when(states.findForUpdate(VIEWER, WITH_MARKER)).thenReturn(Optional.of(theirs));
 
         ProgressResponse response = service.reportProgress(VIEWER, WITH_MARKER, 5 * MIN);
 
         assertThat(response).isEqualTo(new ProgressResponse(5 * MIN, true));
         assertThat(saved()).isSameAs(theirs);
         verify(preferences).rememberLastEdition(VIEWER, FILM_ID, WITH_MARKER);
+    }
+
+    @Test
+    void aMissingRowIsMadeForTheAskingUserThenLocked() {
+        use(withMarker);
+        PlaybackState made = new PlaybackState(VIEWER, WITH_MARKER);
+        when(states.findForUpdate(VIEWER, WITH_MARKER)).thenReturn(Optional.empty()).thenReturn(Optional.of(made));
+
+        service.setWatched(VIEWER, WITH_MARKER, true);
+
+        verify(states).insertIfAbsent(VIEWER, WITH_MARKER);
+        assertThat(saved()).isSameAs(made);
+    }
+
+    @Test
+    void anEditionDeletedUnderTheWriteIsNotFound() {
+        use(withMarker);
+        doThrow(new DataIntegrityViolationException("foreign key")).when(states).insertIfAbsent(VIEWER, WITH_MARKER);
+
+        assertThatThrownBy(() -> service.reportProgress(VIEWER, WITH_MARKER, 5 * MIN))
+            .isInstanceOf(NotFoundException.class)
+            .hasMessage("No such edition");
+
+        verify(states).insertIfAbsent(VIEWER, WITH_MARKER);
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void aRowGoneAgainBeforeItIsLockedIsNotFound() {
+        use(withMarker);
+
+        assertThatThrownBy(() -> service.restore(VIEWER, WITH_MARKER,
+            new PlaybackSnapshot(0, false, null, false, null)))
+            .isInstanceOf(NotFoundException.class)
+            .hasMessage("No such edition");
+
+        verify(states).insertIfAbsent(VIEWER, WITH_MARKER);
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void hidingChangesTheAskingUsersRow() {
+        use(withMarker);
+        PlaybackState theirs = new PlaybackState(VIEWER, WITH_MARKER);
+        when(states.findForUpdate(VIEWER, WITH_MARKER)).thenReturn(Optional.of(theirs));
+
+        assertThat(service.setHiddenFromContinueWatching(VIEWER, WITH_MARKER, true))
+            .isEqualTo(new HiddenResponse(true));
+
+        assertThat(saved()).isSameAs(theirs);
+        assertThat(theirs.isHiddenFromContinueWatching()).isTrue();
+    }
+
+    @Test
+    void hidingWithNoRowAnswersNotHidden() {
+        use(withMarker);
+
+        assertThat(service.setHiddenFromContinueWatching(VIEWER, WITH_MARKER, true))
+            .isEqualTo(new HiddenResponse(false));
     }
 }

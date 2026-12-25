@@ -3,7 +3,10 @@ package gregochr.cinefilm.playback;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -15,6 +18,26 @@ public interface PlaybackStateRepository extends JpaRepository<PlaybackState, Pl
 
     /** Every user's state of the given editions, in one query. */
     List<PlaybackState> findByEditionIdIn(Collection<Long> editionIds);
+
+    /**
+     * Makes the user's row for the edition, unplayed and unwatched, unless there is one. A second request that does
+     * the same waits for the first to commit and then does nothing, so two first writes never collide on the key
+     * ({@code ON CONFLICT DO NOTHING}: PostgreSQL, and H2 in its PostgreSQL mode). Follow it with
+     * {@link #findForUpdate}. Call inside a transaction.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "insert into user_playback_state (user_id, edition_id, position_ms, watched, "
+        + "hidden_from_continue_watching) values (:userId, :editionId, 0, false, false) on conflict do nothing",
+        nativeQuery = true)
+    void insertIfAbsent(long userId, long editionId);
+
+    /**
+     * The user's state of the edition with its row locked until the transaction ends, so two writes take turns and
+     * the second reads what the first left.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from PlaybackState s where s.userId = :userId and s.editionId = :editionId")
+    Optional<PlaybackState> findForUpdate(long userId, long editionId);
 
     /**
      * The editions in progress that have not been removed from Continue watching: a position past 0 and not hidden.
