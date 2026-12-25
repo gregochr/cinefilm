@@ -57,7 +57,13 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    session, another user's id is refused (404) and Admin and the journeys read the owner's alone (Admin's "playing
    now" shows everybody's, so the owner can stop them); a streaming session answers only its maker (anyone else as for
    one that does not exist), and a viewer can never push the owner's session out.
-   **Not yet built** (`second-user-plan.md`, U5 and U6): the sign-in log and the public way in. Every `/api/**` route
+   **Sign-ins are logged** (`sign_in_event`, 90 days): a viewer's sign-ins, refused passwords and the start of each
+   lockout, with the client address and user agent (length-capped, control characters removed, shown as text only).
+   **What was typed as a name is never stored.** A stranger cannot fill the table or slow sign-in with it: tries refused
+   on their input, by a busy check or during a lockout add no row (one per lockout), rows that are no viewer's are
+   capped at 1,000 and each viewer's sign-ins and refusals at 200 each, so refusals never push out a sign-in. A log
+   that cannot be written changes no sign-in.
+   **Not yet built** (`second-user-plan.md`, U6): the public way in. Every `/api/**` route
    except `GET/POST/DELETE /api/session` requires the session; `RouteSecurityDriftTest` must keep proving that. 401s
    are JSON, never a redirect. No new unauthenticated route without an explicit note in the PR. The dev fallback
    password (`changeme`) must never work under the `prod` profile.

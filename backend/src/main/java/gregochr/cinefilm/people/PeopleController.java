@@ -5,6 +5,7 @@ import gregochr.cinefilm.people.PeopleDtos.CreateRequest;
 import gregochr.cinefilm.people.PeopleDtos.NewPassword;
 import gregochr.cinefilm.people.PeopleDtos.People;
 import gregochr.cinefilm.people.PeopleDtos.Person;
+import gregochr.cinefilm.people.PeopleDtos.SignIns;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,6 +33,18 @@ public class PeopleController {
     @GetMapping("/api/admin/people")
     People list() {
         return people.list();
+    }
+
+    @GetMapping("/api/admin/people/{id}/sign-ins")
+    SignIns signIns(@PathVariable long id, @RequestParam(required = false) Integer page,
+                    @RequestParam(required = false) Integer size) {
+        return people.signIns(id, page, size);
+    }
+
+    @GetMapping("/api/admin/people/sign-ins")
+    SignIns unknownSignIns(@RequestParam(required = false) Integer page,
+                           @RequestParam(required = false) Integer size) {
+        return people.unknownSignIns(page, size);
     }
 
     @PostMapping("/api/admin/people")

@@ -11,6 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.ApiTestBase;
 import gregochr.cinefilm.auth.AppUser;
+import gregochr.cinefilm.auth.SignInEvent;
+import gregochr.cinefilm.auth.SignInEventRepository;
+import gregochr.cinefilm.auth.SignInOutcome;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.Film;
@@ -35,7 +38,10 @@ import tools.jackson.databind.json.JsonMapper;
 class PeopleApiTest extends ApiTestBase {
 
     private static final List<String> PER_USER_TABLES = List.of("user_playback_state", "user_film_choice",
-        "playback_health");
+        "playback_health", "sign_in_event");
+
+    @Autowired
+    private SignInEventRepository events;
 
     @Autowired
     private PlaybackService playback;
@@ -86,6 +92,7 @@ class PeopleApiTest extends ApiTestBase {
     }
 
     private void use(long user, Edition edition, String playbackId) {
+        events.saveAndFlush(new SignInEvent(user, NOW, SignInOutcome.SIGNED_IN, "192.0.2.1", "A browser"));
         playback.reportProgress(user, edition.getId(), 5 * MIN);
         choosing.update(user, edition.getFilm().getId(), new PreferencesRequest(null, "480p", null, null));
         health.report(user, playbackId, report(edition));
@@ -204,5 +211,29 @@ class PeopleApiTest extends ApiTestBase {
         for (String password : List.of(first.toString(), second)) {
             assertThat(output.getAll()).doesNotContain(password, password.replace("-", ""));
         }
+    }
+
+    @Test
+    void signInsAreLoggedForTheAdminWithoutWhatWasTypedAndRaiseTheTodo() throws Exception {
+        events.deleteAll();
+        StringBuilder password = new StringBuilder();
+        long id = create("A viewer", password);
+        signIn("A viewer", password.toString(), "192.0.2.41").andExpect(status().isOk());
+        signIn("A viewer", "wrong", "192.0.2.42").andExpect(status().isUnauthorized());
+        for (int i = 0; i < 6; i++) {
+            signIn("typed-a-password-here", "wrong", "192.0.2.43");
+        }
+
+        mvc.perform(get("/api/admin/people/" + id + "/sign-ins")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(2))
+            .andExpect(jsonPath("$.events[0].outcome").value("REFUSED"))
+            .andExpect(jsonPath("$.events[0].address").value("192.0.2.42"))
+            .andExpect(jsonPath("$.events[1].outcome").value("SIGNED_IN"));
+        mvc.perform(get("/api/admin/people/sign-ins")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(6))
+            .andExpect(jsonPath("$.events[0].outcome").value("LOCKED_OUT"));
+        mvc.perform(get("/api/admin/summary")).andExpect(jsonPath("$.todo.signInTries").value(7));
+        assertThat(jdbc.queryForList("SELECT * FROM sign_in_event").toString())
+            .doesNotContain("typed-a-password-here", "wrong");
     }
 }

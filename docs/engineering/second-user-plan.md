@@ -171,7 +171,7 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   request; a password reset, a disabling and the re-opening of access that had ended raise it, which is what beats a
   sign-in still in flight.
 - **V48 (U5a) `sign_in_event`**: `user_id` (nullable for unknown names, `ON DELETE CASCADE`), time, outcome, client
-  address (Funnel's `X-Forwarded-For`, which step 0.2 showed the client cannot forge), user agent; kept 90 days. Deleting a viewer removes all their rows by cascade.
+  address (Funnel's `X-Forwarded-For`, which step 0.2 showed the client cannot forge), user agent; kept 90 days. Deleting a viewer removes all their rows by cascade. Built in U5a: the owner's sign-ins are not logged; refused passwords and one row per lockout are (never the typed name); at most 1,000 rows with no user and 200 of each outcome per viewer. The Admin to-do is `todo.signInTries` in the summary: a lockout or 10 refused tries in 24 hours.
 - `server_setting`, the library, subtitles, credits and everything in Admin stay shared, as they are.
 
 ## Behaviour

@@ -3,6 +3,8 @@ package gregochr.cinefilm.people;
 import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.AppUserRepository;
 import gregochr.cinefilm.auth.Role;
+import gregochr.cinefilm.auth.SignInEvent;
+import gregochr.cinefilm.auth.SignInLog;
 import gregochr.cinefilm.auth.SignInRegistry;
 import gregochr.cinefilm.auth.ViewerPasswords;
 import gregochr.cinefilm.config.BadRequestException;
@@ -13,6 +15,8 @@ import gregochr.cinefilm.health.PlaybackHealthRepository;
 import gregochr.cinefilm.people.PeopleDtos.NewPassword;
 import gregochr.cinefilm.people.PeopleDtos.People;
 import gregochr.cinefilm.people.PeopleDtos.Person;
+import gregochr.cinefilm.people.PeopleDtos.SignIn;
+import gregochr.cinefilm.people.PeopleDtos.SignIns;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
 import gregochr.cinefilm.transcode.SessionManager;
 import java.time.Clock;
@@ -20,6 +24,7 @@ import java.time.Instant;
 import java.util.function.Consumer;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.data.domain.Page;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
@@ -27,6 +32,8 @@ import org.springframework.transaction.support.TransactionOperations;
 /**
  * The owner's management of viewers. The owner's own account is none of these: every method answers for it, as for an
  * unknown id, with a 404.
+ *
+ * <p>The sign-in log is read here too: a viewer's, and the tries that are no viewer's.
  *
  * <p>Ending someone's access is done in this order. The account is changed and committed first, raising its sign-in
  * version where sign-ins must stop counting, so that from then on the per-request check refuses them, a sign-in still
@@ -38,6 +45,8 @@ public class PeopleService {
 
     private static final Instant LATEST_ACCESS_END = Instant.parse("9999-12-31T23:59:59Z");
     private static final int REMOVAL_ATTEMPTS = 5;
+    private static final int DEFAULT_PAGE_SIZE = 20;
+    private static final int MAX_PAGE_SIZE = 100;
 
     private final AppUserRepository users;
     private final PasswordEncoder encoder;
@@ -48,11 +57,13 @@ public class PeopleService {
     private final PlaybackHealthRepository records;
     private final TransactionOperations transactions;
     private final Clock clock;
+    private final SignInLog log;
 
     /** Creates the service. */
     public PeopleService(AppUserRepository users, PasswordEncoder encoder, SignInRegistry signIns,
                          SessionManager sessions, PlaybackStateRepository states, UserFilmChoiceRepository choices,
-                         PlaybackHealthRepository records, TransactionOperations transactions, Clock clock) {
+                         PlaybackHealthRepository records, TransactionOperations transactions, Clock clock,
+                         SignInLog log) {
         this.users = users;
         this.encoder = encoder;
         this.signIns = signIns;
@@ -62,11 +73,40 @@ public class PeopleService {
         this.records = records;
         this.transactions = transactions;
         this.clock = clock;
+        this.log = log;
     }
 
     /** Every viewer, by name. */
     public People list() {
         return new People(users.findByRoleOrderByNameKey(Role.VIEWER).stream().map(this::person).toList());
+    }
+
+    /**
+     * One page of a viewer's sign-ins and refused tries.
+     *
+     * @param page counted from 0; null is 0
+     * @param size 1 to 100; null is 20
+     */
+    public SignIns signIns(long id, Integer page, Integer size) {
+        users.findById(id).filter(user -> user.getRole() == Role.VIEWER).orElseThrow(PeopleService::noSuchPerson);
+        return events(id, page, size);
+    }
+
+    /** One page of the refused tries and lockouts that are no viewer's, paged as {@link #signIns}. */
+    public SignIns unknownSignIns(Integer page, Integer size) {
+        return events(null, page, size);
+    }
+
+    private SignIns events(Long id, Integer page, Integer size) {
+        int number = page == null ? 0 : page;
+        int rows = size == null ? DEFAULT_PAGE_SIZE : size;
+        if (number < 0 || rows < 1 || rows > MAX_PAGE_SIZE || (long) number * rows > Integer.MAX_VALUE) {
+            throw new BadRequestException("Invalid request");
+        }
+        Page<SignInEvent> found = log.page(id, number, rows);
+        return new SignIns(found.getContent().stream()
+            .map(e -> new SignIn(e.getHappenedAt(), e.getOutcome(), e.getClientAddress(), e.getUserAgent()))
+            .toList(), found.getTotalElements());
     }
 
     /**
@@ -174,7 +214,7 @@ public class PeopleService {
     private AppUser change(long id, Consumer<AppUser> change) {
         return transactions.execute(status -> {
             AppUser viewer = users.findForUpdate(id).filter(user -> user.getRole() == Role.VIEWER)
-                .orElseThrow(() -> new NotFoundException("No such person"));
+                .orElseThrow(PeopleService::noSuchPerson);
             change.accept(viewer);
             return users.save(viewer);
         });
@@ -207,6 +247,10 @@ public class PeopleService {
             && (!accessUntil.isAfter(clock.instant()) || accessUntil.isAfter(LATEST_ACCESS_END))) {
             throw new BadRequestException("accessUntil must be in the future");
         }
+    }
+
+    private static NotFoundException noSuchPerson() {
+        return new NotFoundException("No such person");
     }
 
     private static ConflictException nameTaken() {

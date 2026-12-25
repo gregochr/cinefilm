@@ -115,7 +115,7 @@ class SessionControllerTest {
     @Test
     void theSignInRuleIsToldTheRequestCameThroughTheProxy() throws Exception {
         MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
-        when(signIns.signIn(null, "sesame", true, "127.0.0.1"))
+        when(signIns.signIn(null, "sesame", true, "127.0.0.1", null))
             .thenReturn(new SignInResult.SignedIn(OWNER, null));
 
         ResponseEntity<Status> response = controller.signIn(login(null), request, new MockHttpServletResponse());
@@ -131,7 +131,7 @@ class SessionControllerTest {
     @Test
     void aRequestTheIngressFilterNeverSawIsPublicAndARefusalMakesNoSession() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        when(signIns.signIn(null, "sesame", false, "127.0.0.1")).thenReturn(new SignInResult.Refused());
+        when(signIns.signIn(null, "sesame", false, "127.0.0.1", null)).thenReturn(new SignInResult.Refused());
 
         ResponseEntity<Status> response = controller.signIn(login(null), request, new MockHttpServletResponse());
 
@@ -145,7 +145,7 @@ class SessionControllerTest {
     void aSignInThatMustWaitMakesNoSessionAndSaysHowLongFromTheClientsAddress() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr("203.0.113.9");
-        when(signIns.signIn("viewer", "sesame", false, "203.0.113.9"))
+        when(signIns.signIn("viewer", "sesame", false, "203.0.113.9", null))
             .thenReturn(new SignInResult.Delayed(Duration.ofSeconds(8)));
 
         ResponseEntity<Status> response = controller.signIn(login("viewer"), request, new MockHttpServletResponse());
@@ -160,7 +160,7 @@ class SessionControllerTest {
     @Test
     void aViewersSessionIsGivenTheTimeLeftRoundedUpToAWholeSecond() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        when(signIns.signIn("viewer", "sesame", false, "127.0.0.1"))
+        when(signIns.signIn("viewer", "sesame", false, "127.0.0.1", null))
             .thenReturn(new SignInResult.SignedIn(VIEWER, Duration.ofMillis(500)));
 
         controller.signIn(login("viewer"), request, new MockHttpServletResponse());
@@ -172,7 +172,7 @@ class SessionControllerTest {
     void aRefusedSignInLeavesTheExistingSessionAlone() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpSession session = (MockHttpSession) request.getSession(true);
-        when(signIns.signIn("viewer", "sesame", false, "127.0.0.1")).thenReturn(new SignInResult.Refused());
+        when(signIns.signIn("viewer", "sesame", false, "127.0.0.1", null)).thenReturn(new SignInResult.Refused());
 
         controller.signIn(login("viewer"), request, new MockHttpServletResponse());
 
@@ -184,7 +184,7 @@ class SessionControllerTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpSession old = (MockHttpSession) request.getSession(true);
         old.setAttribute("leftOver", "theOwners");
-        when(signIns.signIn("viewer", "sesame", false, "127.0.0.1"))
+        when(signIns.signIn("viewer", "sesame", false, "127.0.0.1", null))
             .thenReturn(new SignInResult.SignedIn(VIEWER, Duration.ofDays(7)));
 
         controller.signIn(login("viewer"), request, new MockHttpServletResponse());

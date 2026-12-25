@@ -67,6 +67,9 @@ class LiveSessionTest {
     @Autowired
     private SignInRegistry registry;
 
+    @Autowired
+    private SignInEventRepository events;
+
     private final HttpClient client = HttpClient.newHttpClient();
     private AppUser viewer;
 
@@ -80,6 +83,8 @@ class LiveSessionTest {
     void removeViewer() {
         registry.endOlder(viewer.getId(), Long.MAX_VALUE);
         users.delete(viewer);
+        // Committed by the server's own threads: the tries that are no viewer's would be counted by later tests.
+        events.deleteAll();
     }
 
     private HttpRequest.Builder request(String path) {
