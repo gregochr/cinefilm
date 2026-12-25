@@ -28,6 +28,7 @@ function server(people = [viewer(2, 'Robin'), viewer(3, 'Sam')], answers = {}) {
     const body = init.body ? JSON.parse(init.body) : undefined;
     if (method !== 'GET') state.sent.push([method, path, body]);
     if (method !== 'GET') state.signals.push(init.signal);
+    if (path.endsWith('/sign-ins')) return respond({ events: [], total: 0 });
     const own = answers[`${method} ${path}`];
     if (own) return own(state);
     const id = Number(path.split('/')[4]);
@@ -286,6 +287,18 @@ describe('AdminPeople', () => {
     await userEvent.click(button('Keep the old one'));
     await userEvent.click(button('New password… Robin'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('opens a viewer’s sign-ins under their name, beside the tries that are nobody’s', async () => {
+    server();
+    renderApp('/admin/people');
+    await ready();
+    expect(screen.getByText(/unknown names, your own name tried from outside/)).toBeInTheDocument();
+    await userEvent.click(button('Sign-ins Robin'));
+    expect(await screen.findByRole('list', { name: 'Sign-ins: Robin' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Sign-ins: Sam' })).not.toBeInTheDocument();
+    await userEvent.click(button('Hide sign-ins Robin'));
+    expect(screen.queryByRole('list', { name: 'Sign-ins: Robin' })).not.toBeInTheDocument();
   });
 
   it('keeps the rows, with a banner, when reading again after a write fails', async () => {

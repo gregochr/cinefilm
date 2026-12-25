@@ -8,10 +8,12 @@ import { describeDevice } from './userAgent.js';
 
 const num = (value) => (Number.isFinite(value) ? value : 0);
 
-/** The To do total: the four groups' figures added up (the rail and the heading say the same number). */
+/** The To do total: the groups' figures and the refused sign-in tries added up (rail and heading agree). */
 export function todoTotal(summary) {
-  const { pickFilm, severalFiles, fullMissing, forcedQuestion } = summary.todo;
-  return num(pickFilm) + num(severalFiles) + num(fullMissing) + num(forcedQuestion);
+  const { pickFilm, severalFiles, fullMissing, forcedQuestion, signInTries } = summary.todo;
+  return (
+    num(pickFilm) + num(severalFiles) + num(fullMissing) + num(forcedQuestion) + num(signInTries)
+  );
 }
 
 /** The muted line beside "To do": "{n} things need you", "1 thing needs you", null at 0 (or before the summary). */
