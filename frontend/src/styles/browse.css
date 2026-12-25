@@ -2575,3 +2575,34 @@
   font-size: clamp(16px, 5vw, 24px);
   text-align: center;
 }
+.people__log {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.people__events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.people__event {
+  padding: 10px 0;
+  border-top: 1px solid var(--cf-line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.people__event-head {
+  margin: 0;
+  font-size: var(--cf-size-ui);
+}
+.people__agent {
+  font-family: var(--cf-font-mono);
+  font-size: 12px;
+}
+@media (min-width: 601px) {
+  .people__what {
+    display: none;
+  }
+}

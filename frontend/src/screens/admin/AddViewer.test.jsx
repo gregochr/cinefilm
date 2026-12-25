@@ -1,8 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { endOfDay } from '../../state/viewers.js';
 import AddViewer from './AddViewer.jsx';
+
+process.env.TZ = 'Europe/London';
+// The end of 3 January 2027 there.
+const END = '2027-01-03T23:59:59.999Z';
 
 const show = (props) => {
   const onAdd = vi.fn(async () => true);
@@ -32,7 +35,7 @@ describe('AddViewer', () => {
     await userEvent.type(until(), '2027-01-03');
     await userEvent.click(add());
 
-    expect(onAdd).toHaveBeenCalledWith('Robin', endOfDay('2027-01-03'));
+    expect(onAdd).toHaveBeenCalledWith('Robin', END);
     expect(name()).toHaveValue('Robin');
     expect(name()).toHaveFocus();
   });

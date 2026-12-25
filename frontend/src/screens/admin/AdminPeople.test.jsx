@@ -1,12 +1,19 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.jsx';
 import { announceSignedOut } from '../../api/client.js';
 import { installFetch, owner, renderApp, respond } from '../../test/mockApi.jsx';
+import { applyMediaRules } from '../../test/mediaRules.js';
 
-afterEach(() => vi.unstubAllGlobals());
+process.env.TZ = 'Europe/London';
+// The page reads the clock to say whether access has ended.
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-03-10T12:00:00Z') }));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const PASSWORD = 'abcd-efgh-jkmn-pqrs';
 const viewer = (id, name, over) => ({
@@ -30,6 +37,7 @@ function server(people = [viewer(2, 'Robin'), viewer(3, 'Sam')], answers = {}) {
     if (method !== 'GET') state.signals.push(init.signal);
     const own = answers[`${method} ${path}`];
     if (own) return own(state);
+    if (path.endsWith('/sign-ins')) return respond({ events: [], total: 0 });
     const id = Number(path.split('/')[4]);
     const found = state.people.find((p) => p.id === id);
     if (method === 'GET') return respond({ people: state.people });
@@ -70,11 +78,22 @@ describe('AdminPeople', () => {
     expect(heading('Sam')).toBeInTheDocument();
   });
 
-  it('says what a viewer is when there are none', async () => {
-    server([]);
-    renderApp('/admin/people');
-    expect(await screen.findByText('No viewers yet.')).toBeInTheDocument();
-    expect(screen.getByText(/A viewer is someone else who can sign in/)).toBeInTheDocument();
+  it.each([
+    ['(max-width: 600px)', 'a phone'],
+    ['(min-width: 601px)', 'a wide screen'],
+  ])('with none, says what a viewer is once under %s (%s)', async (query) => {
+    const remove = applyMediaRules(query);
+    try {
+      server([]);
+      renderApp('/admin/people');
+      await screen.findByText('No viewers yet.');
+      const shown = screen
+        .getAllByText(/A viewer is someone else/)
+        .filter((element) => getComputedStyle(element).display !== 'none');
+      expect(shown).toHaveLength(1);
+    } finally {
+      remove();
+    }
   });
 
   it('offers a retry when the list cannot be read', async () => {
@@ -224,7 +243,7 @@ describe('AdminPeople', () => {
     expect(state.sent[0]).toEqual([
       'PUT',
       '/api/admin/people/2/access-until',
-      { accessUntil: new Date(2099, 0, 3, 23, 59, 59, 999).toISOString() },
+      { accessUntil: '2099-01-03T23:59:59.999Z' },
     ]);
     expect(state.signals).not.toContain(undefined);
   });
@@ -286,6 +305,35 @@ describe('AdminPeople', () => {
     await userEvent.click(button('Keep the old one'));
     await userEvent.click(button('New password… Robin'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('opens a viewer’s sign-ins under their name, beside the tries that are nobody’s', async () => {
+    server();
+    renderApp('/admin/people');
+    await ready();
+    expect(
+      screen.getByText(/unknown names, your own name with a wrong password, or tried from outside/),
+    ).toBeInTheDocument();
+    await userEvent.click(button('Sign-ins Robin'));
+    expect(await screen.findByRole('list', { name: 'Sign-ins: Robin' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Sign-ins: Sam' })).not.toBeInTheDocument();
+    await userEvent.click(button('Hide sign-ins Robin'));
+    expect(screen.queryByRole('list', { name: 'Sign-ins: Robin' })).not.toBeInTheDocument();
+  });
+
+  it('tells of a viewer whose sign-ins are gone, drops the row and focuses the title', async () => {
+    server(undefined, {
+      'GET /api/admin/people/2/sign-ins': (state) => {
+        state.people = state.people.filter((p) => p.id !== 2);
+        return respond({ error: 'No such person' }, 404);
+      },
+    });
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('Sign-ins Robin'));
+    await waitFor(() => expect(heading('Robin')).not.toBeInTheDocument());
+    expect(screen.getByText('That viewer has already been removed.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'People' })).toHaveFocus();
   });
 
   it('keeps the rows, with a banner, when reading again after a write fails', async () => {

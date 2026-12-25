@@ -127,3 +127,37 @@ export function viewerLine(person, now) {
   parts.push(`Added ${dayText(createdAt)}`);
   return parts.join(' · ');
 }
+
+export const signInCopy = {
+  open: 'Sign-ins',
+  close: 'Hide sign-ins',
+  otherTitle: 'Other refused tries',
+  otherLead:
+    'What matches no viewer: unknown names, your own name with a wrong password, or tried from outside, and every time a source was made to wait.',
+  kept: 'Up to 90 days, newest first. After very many tries, the oldest go sooner.',
+  listName: 'the sign-ins',
+  loadError: 'Couldn’t load the sign-ins.',
+  empty: 'Nothing recorded.',
+  more: 'Show more',
+  loading: 'Loading…',
+  refresh: 'Show the newest',
+  newer: 'Newer entries have arrived since this list was read.',
+  restarted: 'The log changed while you were reading, so it starts again from the newest.',
+  noAddress: 'Address not recorded',
+  outcomes: { SIGNED_IN: 'Signed in', REFUSED: 'Refused', LOCKED_OUT: 'Made to wait' },
+  todoTitle: 'Refused sign-in tries',
+  todoLine: (n) => `${n} refused tries at your viewers’ names in the last 24 hours.`,
+  todoLink: 'See sign-ins →',
+};
+
+/** "25 Dec 2026, 14:03:09", in local time. */
+export function momentText(instant) {
+  return new Date(instant).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}

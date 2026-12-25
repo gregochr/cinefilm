@@ -1,8 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { endOfDay } from '../../state/viewers.js';
 import ViewerRow from './ViewerRow.jsx';
+
+process.env.TZ = 'Europe/London';
+// The end of 3 January 2027 there.
+const END = '2027-01-03T23:59:59.999Z';
 
 const person = {
   id: 2,
@@ -102,7 +105,7 @@ describe('ViewerRow', () => {
 
     await userEvent.type(date, '2027-01-03');
     await userEvent.click(button('Save date'));
-    expect(calls.onUntil).toHaveBeenCalledWith(endOfDay('2027-01-03'));
+    expect(calls.onUntil).toHaveBeenCalledWith(END);
 
     await userEvent.type(date, '{Escape}');
     expect(calls.onClose).toHaveBeenCalledTimes(1);
@@ -112,7 +115,7 @@ describe('ViewerRow', () => {
   });
 
   it('refuses a half-typed date over an existing one, and says so', async () => {
-    const calls = show({ person: { ...person, accessUntil: endOfDay('2027-01-03') } });
+    const calls = show({ person: { ...person, accessUntil: END } });
     await userEvent.click(button('Access ends… Robin'));
     calls.rerender({ open: 'until' });
     const date = screen.getByLabelText('Last day of access');
@@ -125,7 +128,7 @@ describe('ViewerRow', () => {
   });
 
   it('starts from the date they have and can clear it', async () => {
-    const dated = { ...person, accessUntil: endOfDay('2027-01-03') };
+    const dated = { ...person, accessUntil: END };
     const calls = show({ person: dated });
     await userEvent.click(button('Access ends… Robin'));
     calls.rerender({ open: 'until', failure: { action: 'until', message: 'Refused' } });

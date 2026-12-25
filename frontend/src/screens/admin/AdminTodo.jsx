@@ -9,6 +9,7 @@ import AdminLeftUnmatched from './AdminLeftUnmatched.jsx';
 import AdminStatusStrip from './AdminStatusStrip.jsx';
 import AdminTodoGroup from './AdminTodoGroup.jsx';
 import AdminTodoNotice from './AdminTodoNotice.jsx';
+import AdminTodoSignIns from './AdminTodoSignIns.jsx';
 import SectionTitle from './SectionTitle.jsx';
 import { useFallbackFocus } from './useFallbackFocus.js';
 
@@ -46,6 +47,9 @@ export default function AdminTodo() {
   } = useAdminContext();
   // The heading never waits for the summary, and a failed re-read leaves the last good count.
   const countText = todoHeadingCount(adminSummary.summary);
+  // A server that does not send it has no tries to tell of.
+  const signInTries = adminSummary.summary?.todo.signInTries ?? 0;
+  const summaryRead = Boolean(adminSummary.summary || adminSummary.error);
   const lists = useAdminTodo({
     settledAt,
     subtitlesVersion,
@@ -121,6 +125,7 @@ export default function AdminTodo() {
         error={adminSummary.error}
         onRetry={adminSummary.reload}
       />
+      {signInTries > 0 ? <AdminTodoSignIns tries={signInTries} /> : null}
       {slot(
         attention,
         'the films that need sorting out',
@@ -129,7 +134,7 @@ export default function AdminTodo() {
       )}
       {slot(full, 'the films missing English subtitles', todoRow.loadErrors.full, ['fullMissing'])}
       {slot(forced, 'the forced subtitles to find', todoRow.loadErrors.forced, ['forcedQuestion'])}
-      {lists.allRead && lists.groups.length === 0 ? (
+      {lists.allRead && lists.groups.length === 0 && summaryRead && signInTries === 0 ? (
         <p className="admin__text">{todo.empty}</p>
       ) : null}
       <AdminLeftUnmatched

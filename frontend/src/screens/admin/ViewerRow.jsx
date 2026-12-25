@@ -1,7 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button.jsx';
-import { dateValue, endOfDay, peopleCopy as copy, viewerLine } from '../../state/viewers.js';
+import {
+  dateValue,
+  endOfDay,
+  peopleCopy as copy,
+  signInCopy,
+  viewerLine,
+} from '../../state/viewers.js';
 import RowConfirm from './RowConfirm.jsx';
+import SignInList from './SignInList.jsx';
 
 /** The id of a row's button, for the page to put focus back on it. */
 export const viewerButtonId = (kind, id) => `admin-viewer-${kind}-${id}`;
@@ -118,7 +125,11 @@ export default function ViewerRow({
   onToggle,
   onUntil,
   onRemove,
+  onGone,
 }) {
+  // Reading is no write: the list opens and closes whatever else is running.
+  const [log, setLog] = useState(false);
+  const logId = useId();
   const problemFor = (kind) => (failure?.action === kind ? failure.message : null);
   const toggling = action === 'disable' || action === 'enable';
   let toggleText = person.disabled ? copy.enable : copy.disable;
@@ -165,7 +176,20 @@ export default function ViewerRow({
           onSave={onUntil}
         />
         {confirm('remove', copy.removeOpen, copy.removeWords(person.name), onRemove)}
+        <Button
+          aria-label={`${log ? signInCopy.close : signInCopy.open} ${person.name}`}
+          aria-expanded={log}
+          aria-controls={log ? logId : undefined}
+          onClick={() => setLog((shown) => !shown)}
+        >
+          {log ? signInCopy.close : signInCopy.open}
+        </Button>
       </div>
+      {log ? (
+        <div id={logId}>
+          <SignInList id={person.id} name={person.name} onGone={onGone} />
+        </div>
+      ) : null}
       {problemFor('disable') || problemFor('enable') ? (
         <p className="admin__todo-problem" role="alert">
           {failure.message}
