@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import gregochr.cinefilm.ApiTestBase;
 import gregochr.cinefilm.auth.AppUser;
+import gregochr.cinefilm.auth.Role;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.FieldError;
@@ -42,6 +43,8 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /** Edit editions over real repositories: what the panel loads and what a save does to the library. */
@@ -654,6 +657,134 @@ class EditionArrangerTest extends ApiTestBase {
 
         assertThat(states.findById(key(editionId(film, 0)))).get().extracting(PlaybackState::getPositionMs)
             .isEqualTo(100 * MIN);
+    }
+
+    private PlaybackState viewers(Long userId, Long editionId, long positionMs, boolean hidden) {
+        PlaybackState state = new PlaybackState(userId, editionId);
+        state.setPositionMs(positionMs);
+        state.setLastPlayedAt(NOW.minusSeconds(60));
+        state.setHiddenFromContinueWatching(hidden);
+        state.setHiddenAt(hidden ? NOW : null);
+        return saveState(state);
+    }
+
+    @Test
+    void eachUsersResumePositionIsCarriedIntoTheArrangementOnItsOwn() {
+        Film film = twoParts();
+        Long viewer = createViewer();
+        saveState(state(film.getEditions().get(1), 5 * MIN, false, NOW, null));
+        viewers(viewer, editionId(film, 0), 30 * MIN, true);
+
+        arranger.save(film.getId(), joined(film));
+
+        assertThat(states.findAll()).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+            PlaybackState::getPositionMs, PlaybackState::isHiddenFromContinueWatching).containsExactlyInAnyOrder(
+                org.assertj.core.groups.Tuple.tuple(AppUser.OWNER_ID, editionId(film, 0), 119 * MIN, false),
+                org.assertj.core.groups.Tuple.tuple(viewer, editionId(film, 0), 30 * MIN, true));
+    }
+
+    @Test
+    void eachUsersResumePositionFollowsItsFileWhenAnEditionIsSplitAndTheOtherUserKeepsNone() {
+        Film built = film(null, "Heat", 1995, NOW);
+        Edition whole = edition(built, null, "Original", 150 * MIN, null);
+        timed(whole, "Heat - pt1.m4v", 100, 1);
+        timed(whole, "Heat - pt2.m4v", 50, 2);
+        Film film = save(built);
+        Long viewer = createViewer();
+        saveState(state(film.getEditions().get(0), 0, true, NOW, NOW));
+        viewers(viewer, editionId(film, 0), 500 * MIN, false);
+        List<MediaFile> parts = film.getEditions().get(0).originalParts();
+
+        arranger.save(film.getId(), new SaveRequest(List.of(
+            ed(editionId(film, 0), "One", true, f(parts.get(0).getId(), null)),
+            ed(null, "Two", false, f(parts.get(1).getId(), null))), List.of()));
+
+        Long two = films.findById(film.getId()).orElseThrow().getEditions().get(1).getId();
+        assertThat(states.findAll()).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+            PlaybackState::getPositionMs, PlaybackState::isWatched).containsExactlyInAnyOrder(
+                org.assertj.core.groups.Tuple.tuple(AppUser.OWNER_ID, two, 0L, true),
+                org.assertj.core.groups.Tuple.tuple(viewer, two, 50 * MIN, false));
+    }
+
+    @Test
+    void withAFileOfUnknownDurationEachUsersPositionIsClampedOrKeptOnItsOwn() {
+        Film film = partlyUnknown(300);
+        Long viewer = createViewer();
+        viewers(viewer, editionId(film, 0), 200 * MIN, false);
+        Long third = users.saveAndFlush(new AppUser("Another viewer", Role.VIEWER, "{bcrypt}hash", null, false,
+            NOW)).getId();
+        viewers(third, editionId(film, 0), 40 * MIN, false);
+
+        arrangeAsTwoParts(film);
+
+        assertThat(states.findAll()).extracting(PlaybackState::getUserId, PlaybackState::getPositionMs)
+            .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(AppUser.OWNER_ID, 100 * MIN),
+                org.assertj.core.groups.Tuple.tuple(viewer, 100 * MIN),
+                org.assertj.core.groups.Tuple.tuple(third, 40 * MIN));
+    }
+
+    /** A = [pt1 100 min, pt2 of no known duration] and B = [pt3 80 min], with the owner's marker at 70 min on B. */
+    private Film unknownAndMarked() {
+        Film built = film(null, "Heat", 1995, NOW);
+        Edition a = edition(built, null, "Original", 100 * MIN, null);
+        timed(a, "Heat - pt1.m4v", 100, 1);
+        timed(a, "Heat - pt2.m4v", 50, 2).setDurationMs(null);
+        Edition b = edition(built, null, "Cut", 80 * MIN, 70 * MIN);
+        b.setCreditsMarkerSource(CreditsMarkerSource.OWNER);
+        timed(b, "Heat - pt3.m4v", 80, 1);
+        return save(built);
+    }
+
+    /** Saves B = [pt1, pt3] and A = [pt2]. */
+    private void movePartOneInFrontOfPartThree(Film film) {
+        List<MediaFile> a = film.getEditions().get(0).originalParts();
+        arranger.save(film.getId(), new SaveRequest(List.of(
+            ed(editionId(film, 1), "Cut", true, f(a.get(0).getId(), 1), f(fileId(film, 1), 2)),
+            ed(editionId(film, 0), "Original", false, f(a.get(1).getId(), null))), List.of()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"nobody", "owner", "viewer"})
+    void theCreditsMarkerDependsOnTheFilesAndNotOnWhoHasWatched(String watcher) {
+        Film film = unknownAndMarked();
+        if ("owner".equals(watcher)) {
+            saveState(state(film.getEditions().get(0), 20 * MIN, false, NOW, null));
+        } else if ("viewer".equals(watcher)) {
+            viewers(createViewer(), editionId(film, 0), 20 * MIN, false);
+        }
+
+        movePartOneInFrontOfPartThree(film);
+
+        Edition cut = editions.findById(editionId(film, 1)).orElseThrow();
+        assertThat(cut.getCreditsMarkerMs()).isEqualTo(170 * MIN);
+        assertThat(cut.getCreditsMarkerSource()).isEqualTo(CreditsMarkerSource.OWNER);
+    }
+
+    @Test
+    void aMarkedEditionOfUnknownLengthClearsTheMarkerOfTheEditionItsFileJoins() {
+        Film film = unknownAndMarked();
+        film.getEditions().get(0).setCreditsMarkerMs(90 * MIN);
+        films.saveAndFlush(film);
+
+        movePartOneInFrontOfPartThree(film);
+
+        assertThat(editions.findById(editionId(film, 1)).orElseThrow().getCreditsMarkerMs()).isNull();
+    }
+
+    @Test
+    void oneUsersPositionThatCannotBeCarriedDoesNotStopAnothersBeingCarried() {
+        Film film = unknownAndMarked();
+        Long viewer = createViewer();
+        saveState(state(film.getEditions().get(0), 20 * MIN, false, NOW, null));
+        saveState(state(film.getEditions().get(1), 30 * MIN, false, NOW, null));
+        viewers(viewer, editionId(film, 1), 10 * MIN, false);
+
+        movePartOneInFrontOfPartThree(film);
+
+        Long cut = editionId(film, 1);
+        assertThat(states.findById(key(cut)).orElseThrow().getPositionMs()).as("only clamped").isEqualTo(30 * MIN);
+        assertThat(states.findById(new PlaybackState.Key(viewer, cut)).orElseThrow().getPositionMs())
+            .as("carried past part 1").isEqualTo(110 * MIN);
     }
 
     private Film partlyUnknown(long positionMin) {

@@ -489,6 +489,7 @@ class LibraryGroupingTest extends ApiTestBase {
         saveState(TestData.state(five, 30 * MIN, false, MONDAY, null));
         FilmPreference preference = new FilmPreference(rocky.getId());
         preference.setDefaultEditionId(five.getId());
+        preference.setDefaultEditionChosen(true);
         preferences.save(preference);
         UserFilmChoice own = ownerChoice(rocky.getId());
         own.setLastEditionId(five.getId());
@@ -518,6 +519,7 @@ class LibraryGroupingTest extends ApiTestBase {
         assertThat(moved.getEditions()).extracting(Edition::getId).containsExactly(fiveId);
         assertThat(states.findById(key(fiveId)).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
         assertThat(preferences.findById(rocky.getId()).orElseThrow().getDefaultEditionId()).isNull();
+        assertThat(preferences.findById(rocky.getId()).orElseThrow().isDefaultEditionChosen()).isFalse();
         assertThat(choices.findById(new UserFilmChoice.Key(viewer, rocky.getId())).orElseThrow().getLastEditionId())
             .isNull();
         UserFilmChoice after = findOwnerChoice(rocky.getId()).orElseThrow();

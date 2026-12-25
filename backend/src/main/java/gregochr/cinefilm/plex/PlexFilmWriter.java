@@ -495,7 +495,8 @@ public class PlexFilmWriter {
     private void chooseDefault(Film film, Long firstEditionId) {
         FilmPreference preference = preferences.findById(film.getId()).orElse(null);
         if (preference != null) {
-            if (preference.isDefaultEditionChosen()) {
+            // "Chosen" with no default is a choice whose edition has gone: it does not count.
+            if (preference.isDefaultEditionChosen() && preference.getDefaultEditionId() != null) {
                 return;
             }
             boolean settledByPlex = film.getEditions().stream().anyMatch(e -> e.getId().equals(
@@ -506,6 +507,7 @@ public class PlexFilmWriter {
         }
         FilmPreference target = preference == null ? new FilmPreference(film.getId()) : preference;
         target.setDefaultEditionId(firstEditionId);
+        target.setDefaultEditionChosen(false);
         preferences.save(target);
     }
 
@@ -562,7 +564,7 @@ public class PlexFilmWriter {
         int resumePoints = 0;
         int keptNewer = 0;
         for (Edition edition : paired) {
-            // The Plex history is the owner's.
+            // The Plex history is the owner's own, so only the owner's state is read and written here.
             PlaybackState state = states.findById(new PlaybackState.Key(AppUser.OWNER_ID, edition.getId()))
                 .orElse(null);
             Existing existing = state == null ? null : new Existing(state.getPositionMs(), state.isWatched(),

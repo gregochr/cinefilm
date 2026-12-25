@@ -237,7 +237,9 @@ class EditionJoinTest extends ApiTestBase {
         assertThat(editions.findById(absorbed)).isEmpty();
         assertThat(legacyStates(absorbed)).isZero();
         assertThat(legacyStates(survivor)).as("the surviving edition's old row is left alone").isOne();
-        assertThat(states.findAll()).extracting(PlaybackState::getEditionId).doesNotContain(absorbed);
+        assertThat(states.findAll()).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+            PlaybackState::getPositionMs).containsExactly(org.assertj.core.groups.Tuple.tuple(viewers.getUserId(),
+                survivor, 91 * MIN));
     }
 
     @Test
@@ -673,6 +675,59 @@ class EditionJoinTest extends ApiTestBase {
 
         assertThatThrownBy(() -> join.join(List.of(first, second))).isInstanceOf(IllegalArgumentException.class)
             .hasMessage("File " + second + " is not an original file");
+    }
+
+    private PlaybackState viewersState(Long userId, Long editionId, long positionMs, boolean watched,
+                                       Instant lastPlayedAt) {
+        PlaybackState state = new PlaybackState(userId, editionId);
+        state.setPositionMs(positionMs);
+        state.setWatched(watched);
+        state.setLastPlayedAt(lastPlayedAt);
+        state.setWatchedAt(watched ? lastPlayedAt : null);
+        return saveState(state);
+    }
+
+    @Test
+    void eachUsersProgressIsFoldedOnItsOwn() {
+        Film one = film("Towers", MatchStatus.MATCHED, "Towers - pt1.m4v", 90);
+        Film two = film("Towers 2", MatchStatus.PENDING, "Towers - pt2.m4v", 110);
+        Long survivor = editionId(one);
+        Long absorbed = editionId(two);
+        Long viewer = createViewer();
+        saveState(TestData.state(two.getEditions().get(0), 25 * MIN, false, TUESDAY, null));
+        viewersState(viewer, survivor, 0, true, MONDAY);
+        viewersState(viewer, absorbed, 5 * MIN, false, TUESDAY);
+        Long first = fileId(one);
+        Long second = fileId(two);
+        reset();
+
+        join.join(List.of(first, second));
+        reset();
+
+        assertThat(states.findAll()).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+            PlaybackState::getPositionMs, PlaybackState::isWatched).containsExactlyInAnyOrder(
+                org.assertj.core.groups.Tuple.tuple(1L, survivor, 115 * MIN, false),
+                org.assertj.core.groups.Tuple.tuple(viewer, survivor, 95 * MIN, false));
+    }
+
+    @Test
+    void eachUsersProgressIsSplitOnItsOwn() {
+        Edition edition = twoParts(0);
+        Long editionId = edition.getId();
+        Long first = edition.getMediaFiles().get(0).getId();
+        Long second = edition.getMediaFiles().get(1).getId();
+        Long viewer = createViewer();
+        saveState(TestData.state(edition, 0, true, TUESDAY, TUESDAY));
+        viewersState(viewer, editionId, 500 * MIN, false, MONDAY);
+        reset();
+
+        List<Long> ids = join.unfold(editionId, List.of(List.of(first), List.of(second)));
+        reset();
+
+        assertThat(states.findAll()).extracting(PlaybackState::getUserId, PlaybackState::getEditionId,
+            PlaybackState::getPositionMs, PlaybackState::isWatched).containsExactlyInAnyOrder(
+                org.assertj.core.groups.Tuple.tuple(1L, ids.get(1), 0L, true),
+                org.assertj.core.groups.Tuple.tuple(viewer, ids.get(1), 110 * MIN, false));
     }
 
     // ---- unfold

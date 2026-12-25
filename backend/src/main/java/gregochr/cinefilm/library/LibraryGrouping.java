@@ -262,7 +262,9 @@ public class LibraryGrouping {
         tx.executeWithoutResult(status -> {
             for (Film film : films.findWithSeveralEditions()) {
                 FilmPreference preference = preferences.findById(film.getId()).orElse(null);
-                if (preference != null && (preference.isDefaultEditionChosen() || plexSettled(film, preference))) {
+                // "Chosen" with no default is a choice whose edition has gone: it does not count.
+                if (preference != null && (preference.isDefaultEditionChosen()
+                    && preference.getDefaultEditionId() != null || plexSettled(film, preference))) {
                     continue;
                 }
                 Edition choice = DefaultEdition.choose(film.getEditions()).orElseThrow();
@@ -271,6 +273,7 @@ public class LibraryGrouping {
                 }
                 if (!Objects.equals(preference.getDefaultEditionId(), choice.getId())) {
                     preference.setDefaultEditionId(choice.getId());
+                    preference.setDefaultEditionChosen(false);
                     preferences.save(preference);
                     count[0]++;
                 }
@@ -339,7 +342,9 @@ public class LibraryGrouping {
     private void forgetMoved(Long filmId, Set<Long> movedEditions) {
         FilmPreference preference = preferences.findById(filmId).orElse(null);
         if (preference != null && movedEditions.contains(preference.getDefaultEditionId())) {
+            // The chosen edition has left the film, so the choice has too: refreshDefaults picks one again.
             preference.setDefaultEditionId(null);
+            preference.setDefaultEditionChosen(false);
             preferences.save(preference);
         }
         List<UserFilmChoice> remembered = choices.findByFilmId(filmId);

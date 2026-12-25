@@ -31,12 +31,17 @@ final class StateCarry {
      *
      * @param fileIds its original files in play order
      * @param durations those files' timeline durations
-     * @param state its playback state, or null
+     * @param state one user's playback state of it, or null
      * @param markerMs its credits marker, or null
      * @param markerSource where that marker came from; set with the marker, null for one stored before V35
      */
     record Old(List<Long> fileIds, List<Long> durations, State state, Long markerMs,
                CreditsMarkerSource markerSource) {
+
+        /** The same edition with another user's state (the files and marker are everyone's). */
+        Old withState(State other) {
+            return new Old(fileIds, durations, other, markerMs, markerSource);
+        }
     }
 
     /**

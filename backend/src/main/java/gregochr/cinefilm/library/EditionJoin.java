@@ -1,6 +1,5 @@
 package gregochr.cinefilm.library;
 
-import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.AudioStream;
 import gregochr.cinefilm.film.CreditsMarkerSource;
 import gregochr.cinefilm.film.Edition;
@@ -22,6 +21,7 @@ import gregochr.cinefilm.library.StateFolding.State;
 import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -31,6 +31,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +46,9 @@ import org.springframework.transaction.annotation.Transactional;
  * then the survivor is reloaded before anything is written to it, the playback state is folded onto it, the absorbed
  * editions' state and then the editions themselves are deleted by id (state first: the foreign key), and last the
  * remembered choices are repointed. File ids, stream ids and keyframe rows never change: only the file's edition does.
+ *
+ * <p><strong>Every user's playback state is folded or split on its own</strong>, by the same {@link StateFolding}
+ * rules: one user's progress is never mixed with another's, and a user with no row on any edition involved gets none.
  */
 @Service
 public class EditionJoin {
@@ -70,14 +75,13 @@ public class EditionJoin {
     }
 
     /** One edition going into a join, as it was before anything moved. */
-    private record Piece(Long editionId, int first, int last, Long marker, CreditsMarkerSource markerSource,
-                         State state) {
+    private record Piece(Long editionId, int first, int last, Long marker, CreditsMarkerSource markerSource) {
     }
 
     /**
      * Joins files into the edition of the first one: they become its parts 1..n in the order given. Editions that end
-     * up empty are deleted after their playback state is folded onto the survivor, and films that held them are merged
-     * (a matched film survives, else the oldest).
+     * up empty are deleted after each user's playback state of them is folded onto the survivor, and films that held
+     * them are merged (a matched film survives, else the oldest).
      *
      * @param orderedFileIds the original files in play order; at least two, each with a duration above 0
      * @return the id of the surviving edition
@@ -101,16 +105,12 @@ public class EditionJoin {
                 moving.add(part.getId());
             }
         }
-        List<Source> sources = new ArrayList<>();
-        Piece lastHolder = null;
-        for (Piece piece : pieces) {
-            boolean holdsLast = piece.last() == parts.size() - 1;
-            if (holdsLast) {
-                lastHolder = piece;
-            }
-            sources.add(new Source(timeline.partStartMs(piece.first()),
-                timeline.partStartMs(piece.last()) + durations.get(piece.last()), holdsLast, piece.state()));
-        }
+        Piece lastHolder = pieces.stream().filter(p -> p.last() == parts.size() - 1).findFirst().orElseThrow();
+        // Every user's state of every edition involved, read before anything moves.
+        Map<Long, Map<Long, PlaybackState>> had = rowsByEdition(states,
+            pieces.stream().map(Piece::editionId).toList());
+        Set<Long> users = new TreeSet<>();
+        had.values().forEach(rows -> users.addAll(rows.keySet()));
         Long marker = lastHolder.marker() == null ? null
             : lastHolder.marker() + timeline.partStartMs(lastHolder.first());
         CreditsMarkerSource markerSource = marker == null ? null : lastHolder.markerSource();
@@ -131,14 +131,18 @@ public class EditionJoin {
         survivor.recomputeRuntime();
         survivor.setCreditsMarkerMs(marker);
         survivor.setCreditsMarkerSource(markerSource);
-        // 4. Fold the playback state onto the survivor and save it.
-        State folded = StateFolding.fold(sources, timeline.totalMs());
-        if (folded != null) {
-            states.save(apply(ownerState(survivorId), folded));
+        // 4. Fold each user's playback state onto the survivor and save it. A user in the set has a row on at least one
+        // piece, so their fold is never empty.
+        Map<Long, PlaybackState> onSurvivor = rowsByEdition(states, List.of(survivorId))
+            .getOrDefault(survivorId, Map.of());
+        for (Long userId : users) {
+            List<Source> sources = pieces.stream().map(piece -> new Source(timeline.partStartMs(piece.first()),
+                timeline.partStartMs(piece.last()) + durations.get(piece.last()), piece.last() == parts.size() - 1,
+                stateOf(had, piece.editionId(), userId))).toList();
+            PlaybackState target = onSurvivor.getOrDefault(userId, new PlaybackState(userId, survivorId));
+            states.save(apply(target, StateFolding.fold(sources, timeline.totalMs())));
         }
-        // 5. The absorbed editions' state first (the old table's foreign key), then the editions by id. Every user's
-        // state of an absorbed edition goes; only the owner's was folded onto the survivor above (folding each user's
-        // is U2c, before any viewer can exist).
+        // 5. The absorbed editions' state first (the old table's foreign key), then the editions by id.
         if (!absorbed.isEmpty()) {
             states.deleteLegacyByEditionIds(absorbed);
             states.deleteByEditionIds(absorbed);
@@ -205,7 +209,9 @@ public class EditionJoin {
         }
         Long markerMs = edition.getCreditsMarkerMs();
         CreditsMarkerSource markerSource = edition.getCreditsMarkerSource();
-        State prior = states.findById(ownerKey(editionId)).map(EditionJoin::stateOf).orElse(null);
+        Map<Long, State> prior = new TreeMap<>();
+        rowsByEdition(states, List.of(editionId)).getOrDefault(editionId, Map.of())
+            .forEach((userId, row) -> prior.put(userId, stateOf(row)));
         Film film = edition.getFilm();
         List<Long> ids = new ArrayList<>();
         ids.add(editionId);
@@ -233,27 +239,50 @@ public class EditionJoin {
             target.setCreditsMarkerMs(holdsMarker ? marker.positionMs() : null);
             target.setCreditsMarkerSource(holdsMarker ? markerSource : null);
         }
-        List<State> split = StateFolding.unfold(prior, durations, groups);
-        for (int g = 0; g < groups.size(); g++) {
-            Long id = ids.get(g);
-            if (split.get(g) != null) {
-                states.save(apply(ownerState(id), split.get(g)));
-            } else if (g == 0) {
-                states.deleteById(ownerKey(editionId));
+        // Only the original edition has rows already: the others are new.
+        Map<Long, PlaybackState> onOriginal = rowsByEdition(states, List.of(editionId))
+            .getOrDefault(editionId, Map.of());
+        // A row first written while the split ran has nothing to split: it stays, no further than the new end.
+        long keptRuntime = editions.findById(editionId).orElseThrow().getRuntimeMs();
+        onOriginal.forEach((userId, row) -> {
+            if (!prior.containsKey(userId) && row.getPositionMs() > keptRuntime) {
+                row.setPositionMs(keptRuntime);
+                states.save(row);
             }
-        }
+        });
+        prior.forEach((userId, state) -> {
+            List<State> split = StateFolding.unfold(state, durations, groups);
+            if (split.get(0) != null) {
+                PlaybackState target = onOriginal.getOrDefault(userId, new PlaybackState(userId, editionId));
+                states.save(apply(target, split.get(0)));
+            } else {
+                states.deleteById(new PlaybackState.Key(userId, editionId));
+            }
+            for (int g = 1; g < groups.size(); g++) {
+                if (split.get(g) != null) {
+                    states.save(apply(new PlaybackState(userId, ids.get(g)), split.get(g)));
+                }
+            }
+        });
         return ids;
     }
 
-    /** The key of the owner's state of an edition: the only state a join or split folds (U2c folds each user's). */
-    static PlaybackState.Key ownerKey(Long editionId) {
-        return new PlaybackState.Key(AppUser.OWNER_ID, editionId);
+    /**
+     * Every user's stored state of the given editions, by edition and then user (in user order): one query, however
+     * many editions and users there are.
+     */
+    static Map<Long, Map<Long, PlaybackState>> rowsByEdition(PlaybackStateRepository states,
+                                                             Collection<Long> editionIds) {
+        Map<Long, Map<Long, PlaybackState>> rows = new HashMap<>();
+        states.findByEditionIdIn(editionIds).forEach(row ->
+            rows.computeIfAbsent(row.getEditionId(), k -> new TreeMap<>()).put(row.getUserId(), row));
+        return rows;
     }
 
-    /** The owner's state of an edition: the stored one, else a new unplayed one. */
-    private PlaybackState ownerState(Long editionId) {
-        return states.findById(ownerKey(editionId))
-            .orElseGet(() -> new PlaybackState(AppUser.OWNER_ID, editionId));
+    /** One user's state of an edition among those rows, or null when they have none. */
+    static State stateOf(Map<Long, Map<Long, PlaybackState>> rows, Long editionId, Long userId) {
+        PlaybackState row = rows.getOrDefault(editionId, Map.of()).get(userId);
+        return row == null ? null : stateOf(row);
     }
 
     /** An absorbed edition is deleted, so it must hold no file that is not moving into the survivor. */
@@ -312,7 +341,7 @@ public class EditionJoin {
         return parts;
     }
 
-    /** Each edition involved with the first and last position its files take, and its state and marker. */
+    /** Each edition involved with the first and last position its files take, and its marker. */
     private List<Piece> pieces(List<MediaFile> parts) {
         Map<Long, int[]> span = new LinkedHashMap<>();
         for (int i = 0; i < parts.size(); i++) {
@@ -324,8 +353,7 @@ public class EditionJoin {
         for (Map.Entry<Long, int[]> entry : span.entrySet()) {
             Edition edition = editions.findById(entry.getKey()).orElseThrow();
             pieces.add(new Piece(entry.getKey(), entry.getValue()[0], entry.getValue()[1],
-                edition.getCreditsMarkerMs(), edition.getCreditsMarkerSource(),
-                states.findById(ownerKey(entry.getKey())).map(EditionJoin::stateOf).orElse(null)));
+                edition.getCreditsMarkerMs(), edition.getCreditsMarkerSource()));
         }
         return pieces;
     }
