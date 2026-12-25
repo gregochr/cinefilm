@@ -278,6 +278,7 @@ class SessionControllerTest {
         MockHttpServletRequest request = requestMarked(null);
         MockHttpSession session = (MockHttpSession) request.getSession(true);
         SecurityContextHolder.getContext().setAuthentication(VIEWER.toAuthentication());
+        holding(session, VIEWER);
 
         ResponseEntity<Status> response = controller.signOut(request);
 
@@ -291,10 +292,22 @@ class SessionControllerTest {
     void theOwnersSignOutAnnouncesNothing() throws Exception {
         MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
         SecurityContextHolder.getContext().setAuthentication(OWNER.toAuthentication());
+        holding((MockHttpSession) request.getSession(true), OWNER);
 
         controller.signOut(request);
 
         verifyNoInteractions(events);
+    }
+
+    @Test
+    void signOutAfterAFailedCheckStillAnnouncesWhoseSessionEnded() throws Exception {
+        MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
+        // The check failed: the request is signed out, but the session still holds the viewer's sign-in.
+        holding((MockHttpSession) request.getSession(true), VIEWER);
+
+        controller.signOut(request);
+
+        verify(events).publishEvent((Object) new SignInEnded(2, 1));
     }
 
     @Test
@@ -315,5 +328,48 @@ class SessionControllerTest {
 
         assertThat(controller.signOut(request).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(request.getSession(false)).isNull();
+    }
+
+    private static void holding(MockHttpSession session, SignedInUser user) {
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(user.toAuthentication());
+        session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
+    }
+
+    // Signs "over" over a session that holds "held", and returns that old session.
+    private MockHttpSession signInOver(SignedInUser held, SignedInUser over) throws Exception {
+        MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
+        request.setMethod("POST");
+        request.setContent("{\"name\":\"x\",\"password\":\"y\"}".getBytes(StandardCharsets.UTF_8));
+        MockHttpSession old = (MockHttpSession) request.getSession(true);
+        holding(old, held);
+        when(signIns.signIn("x", "y", true, request.getRemoteAddr(), null))
+            .thenReturn(new SignInResult.SignedIn(over, null));
+
+        controller.signIn(request, new MockHttpServletResponse());
+
+        assertThat(old.isInvalid()).isTrue();
+        return old;
+    }
+
+    @Test
+    void aViewerSigningInOverAnotherViewersSessionAnnouncesThatOnesEnd() throws Exception {
+        signInOver(VIEWER, new SignedInUser(3, "other", Role.VIEWER, TestData.NOW));
+
+        verify(events).publishEvent((Object) new SignInEnded(2, 1));
+    }
+
+    @Test
+    void theOwnerSigningInOverAViewersSessionAnnouncesTheViewersEnd() throws Exception {
+        signInOver(VIEWER, OWNER);
+
+        verify(events).publishEvent((Object) new SignInEnded(2, 1));
+    }
+
+    @Test
+    void aViewerSigningInOverTheOwnersSessionAnnouncesNothingOfTheOwners() throws Exception {
+        signInOver(OWNER, VIEWER);
+
+        verifyNoInteractions(events);
     }
 }

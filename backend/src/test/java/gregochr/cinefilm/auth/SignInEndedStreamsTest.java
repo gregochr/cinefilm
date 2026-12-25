@@ -84,10 +84,13 @@ class SignInEndedStreamsTest {
     private final HttpClient client = HttpClient.newHttpClient();
     private final List<String> made = new ArrayList<>();
     private AppUser viewer;
+    private AppUser another;
 
     @BeforeEach
     void createViewer() throws IOException {
         viewer = users.save(new AppUser("Stream Viewer", Role.VIEWER, encoder.encode(PASSWORD), null, false,
+            TestData.NOW));
+        another = users.save(new AppUser("Other Stream Viewer", Role.VIEWER, encoder.encode(PASSWORD), null, false,
             TestData.NOW));
         when(transcoder.mode()).thenReturn(EncoderMode.SOFTWARE);
         when(transcoder.floorEncoder()).thenReturn(FloorEncoder.VAAPI);
@@ -99,16 +102,22 @@ class SignInEndedStreamsTest {
         made.forEach(sessions::end);
         registry.endOlder(viewer.getId(), Long.MAX_VALUE);
         users.delete(viewer);
+        registry.endOlder(another.getId(), Long.MAX_VALUE);
+        users.delete(another);
         signInLog.awaitWrites();
         events.deleteAll();
     }
 
     private String stream(long userId, long editionId) throws IOException {
+        return stream(userId, editionId, 0);
+    }
+
+    private String stream(long userId, long editionId, long version) throws IOException {
         Path source = Files.writeString(library.resolve("film-" + editionId + ".m4v"), "0123456789");
         List<Rung> rungs = Ladder.rungs(1080, 24_000_000, true, EncoderMode.VAAPI).subList(0, 2);
         String id = sessions.create(new SessionSpec(editionId, "Heat",
             List.of(new SessionSpec.PartSource(source, 1, 25.0)), CUTS, 1920, 1080, rungs, rungs.get(0), null, 0,
-            true, null, userId, 0)).id();
+            true, null, userId, version)).id();
         made.add(id);
         return id;
     }
@@ -124,11 +133,20 @@ class SignInEndedStreamsTest {
     }
 
     private String signIn() throws Exception {
-        HttpResponse<String> response = send(request().header("Content-Type", "application/json")
+        return signIn("Stream Viewer", null);
+    }
+
+    /** Signs in by name, in a browser that already holds {@code over}, if not null. */
+    private String signIn(String name, String over) throws Exception {
+        HttpRequest.Builder builder = request();
+        if (over != null) {
+            builder.header("Cookie", over);
+        }
+        HttpResponse<String> response = send(builder.header("Content-Type", "application/json")
             .header("X-Forwarded-For", "203.0.113.60")
             .header(TestIngress.HEADER, TestIngress.SECRET)
             .POST(HttpRequest.BodyPublishers.ofString(
-                "{\"name\":\"Stream Viewer\",\"password\":\"" + PASSWORD + "\"}")).build());
+                "{\"name\":\"" + name + "\",\"password\":\"" + PASSWORD + "\"}")).build());
         assertThat(response.statusCode()).isEqualTo(200);
         String set = response.headers().allValues("Set-Cookie").get(0);
         return set.substring(0, set.indexOf(';'));
@@ -175,5 +193,30 @@ class SignInEndedStreamsTest {
 
         assertThat(alive(theirs)).isFalse();
         assertThat(alive(owners)).isTrue();
+    }
+
+    @Test
+    void anotherViewerSigningInOverTheSessionEndsTheFirstViewersStream() throws Exception {
+        String cookie = signIn();
+        String theirs = stream(viewer.getId(), 1);
+        String owners = stream(AppUser.OWNER_ID, 2);
+
+        signIn("Other Stream Viewer", cookie);
+
+        assertThat(alive(theirs)).isFalse();
+        assertThat(alive(owners)).isTrue();
+    }
+
+    @Test
+    void aLateRefusalOfAnOlderSignInLeavesAStreamOfANewerVersion() throws Exception {
+        String old = signIn();
+        viewer.replacePassword(encoder.encode(PASSWORD));
+        viewer = users.save(viewer);
+        String newer = stream(viewer.getId(), 1, viewer.getSignInVersion());
+        assertThat(viewer.getSignInVersion()).isEqualTo(1);
+
+        assertThat(send(request().header("Cookie", old).build()).statusCode()).isEqualTo(401);
+
+        assertThat(alive(newer)).isTrue();
     }
 }

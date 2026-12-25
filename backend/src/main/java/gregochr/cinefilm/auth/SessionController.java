@@ -97,7 +97,8 @@ public class SessionController {
         // A new session: nothing the old one held, whoever's it was, carries over.
         HttpSession old = request.getSession(false);
         if (old != null) {
-            SignInRegistry.end(old);
+            // Announced before the new sign-in is answered, so it cannot end what is made under that one.
+            SignInEnded.endSession(old, events);
         }
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(signedIn.user().toAuthentication());
@@ -116,16 +117,14 @@ public class SessionController {
     ResponseEntity<Status> signOut(HttpServletRequest request) {
         // A public request must not be able to end the owner's session (a replayed cookie, a forged request); a
         // viewer may sign out from anywhere. IngressFilter has already dropped an owner's sign-in from such a request.
-        Optional<SignedInUser> user = current();
-        if (!IngressFilter.isTrusted(request) && user.isEmpty()) {
+        if (!IngressFilter.isTrusted(request) && current().isEmpty()) {
             return refused();
         }
         HttpSession session = request.getSession(false);
         if (session != null) {
-            SignInRegistry.end(session);
+            SignInEnded.endSession(session, events);
         }
         SecurityContextHolder.clearContext();
-        user.ifPresent(signedIn -> SignInEnded.publish(events, signedIn));
         return ResponseEntity.ok(Status.signedOut());
     }
 

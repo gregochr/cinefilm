@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -37,6 +38,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,6 +52,37 @@ class SubtitleServiceTest {
     private static final long FILE_ID = 7L;
     private static final Duration TIMEOUT = SubtitleService.TIMEOUT;
     private static final String VTT = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n";
+    private static final Duration LONG = Duration.ofSeconds(30);
+
+    /** Counts the requests that came to wait for another's extraction. */
+    private static class Watched extends SubtitleService {
+        final CountDownLatch waiting;
+        /** Set to have the next waiter give up at once, leaving the others their full wait. */
+        final AtomicBoolean nextGivesUp = new AtomicBoolean();
+
+        Watched(SubtitleServiceTest test, int waiters, Duration acquire, Duration shared) {
+            super(test.files, new LibraryRoot(test.library.toString()), test.runner,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)), "ffmpeg", test.cache.toString(),
+                acquire, shared);
+            waiting = new CountDownLatch(waiters);
+        }
+
+        @Override
+        Duration sharedTimeout() {
+            return nextGivesUp.compareAndSet(true, false) ? Duration.ZERO : super.sharedTimeout();
+        }
+
+        @Override
+        Path await(CompletableFuture<Path> extraction) {
+            waiting.countDown();
+            return super.await(extraction);
+        }
+    }
+
+    /** ffmpeg runs that stay inside until the gate opens. */
+    private final CountDownLatch gate = new CountDownLatch(1);
+    private final AtomicInteger inside = new AtomicInteger();
+    private final AtomicInteger most = new AtomicInteger();
 
     @TempDir
     Path base;
@@ -257,31 +290,6 @@ class SubtitleServiceTest {
             .hasMessage("Subtitles could not be extracted");
     }
 
-    private static final Duration LONG = Duration.ofSeconds(30);
-
-    /** Counts the requests that came to wait for another's extraction. */
-    private static class Watched extends SubtitleService {
-        final CountDownLatch waiting;
-
-        Watched(SubtitleServiceTest test, int waiters, Duration acquire, Duration shared) {
-            super(test.files, new LibraryRoot(test.library.toString()), test.runner,
-                new TransactionTemplate(mock(PlatformTransactionManager.class)), "ffmpeg", test.cache.toString(),
-                acquire, shared);
-            waiting = new CountDownLatch(waiters);
-        }
-
-        @Override
-        Path await(CompletableFuture<Path> extraction) {
-            waiting.countDown();
-            return super.await(extraction);
-        }
-    }
-
-    /** ffmpeg runs that stay inside until the gate opens. */
-    private final CountDownLatch gate = new CountDownLatch(1);
-    private final AtomicInteger inside = new AtomicInteger();
-    private final AtomicInteger most = new AtomicInteger();
-
     private static void open(CountDownLatch latch) throws InterruptedException {
         assertThat(latch.await(20, TimeUnit.SECONDS)).isTrue();
     }
@@ -470,7 +478,7 @@ class SubtitleServiceTest {
     }
 
     @Test
-    void oneWaitersInterruptOrTimeoutDoesNotDisturbTheOthers() throws Exception {
+    void oneWaitersInterruptDoesNotDisturbTheOthers() throws Exception {
         CountDownLatch entered = ffmpegHolds(1, 0);
         Watched watched = new Watched(this, 2, LONG, LONG);
         try (ExecutorService pool = Executors.newFixedThreadPool(3)) {
@@ -522,5 +530,45 @@ class SubtitleServiceTest {
 
         assertThat(looks).hasValue(2);
         verify(runner, times(1)).run(ffmpegCommand(), eq(TIMEOUT));
+    }
+
+    @Test
+    void aFailedExtractionGivesItsSlotBack() throws IOException {
+        Watched watched = new Watched(this, 0, Duration.ZERO, LONG);
+        when(runner.run(ffmpegCommand(), eq(TIMEOUT))).thenReturn(new CommandRunner.Result(1, "", false));
+        for (int i = 0; i < SubtitleService.MAX_CONCURRENT; i++) {
+            assertThatThrownBy(() -> watched.vtt(FILE_ID, 3)).isInstanceOf(NotFoundException.class);
+        }
+        reset(runner);
+        ffmpegWrites(VTT);
+
+        assertThat(watched.vtt(FILE_ID, 3)).hasContent(VTT);
+    }
+
+    @Test
+    void theServiceAsBuiltInProductionWaitsLongEnoughAndInTurn() {
+        assertThat(service.acquireTimeout()).isEqualTo(SubtitleService.ACQUIRE_TIMEOUT);
+        assertThat(service.sharedTimeout())
+            .isGreaterThan(SubtitleService.ACQUIRE_TIMEOUT.plus(SubtitleService.TIMEOUT));
+        assertThat(service.firstComeFirstServed()).isTrue();
+    }
+
+    @Test
+    void oneWaiterGivingUpLeavesAnotherWaitingForTheResult() throws Exception {
+        CountDownLatch entered = ffmpegHolds(1, 0);
+        Watched watched = new Watched(this, 1, LONG, LONG);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Path> first = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(entered);
+            Future<Path> patient = pool.submit(() -> watched.vtt(FILE_ID, 3));
+            open(watched.waiting);
+            watched.nextGivesUp.set(true);
+
+            assertThatThrownBy(() -> watched.vtt(FILE_ID, 3)).isInstanceOf(ServiceUnavailableException.class);
+            assertThat(patient).isNotDone();
+            gate.countDown();
+
+            assertThat(patient.get(20, TimeUnit.SECONDS)).isEqualTo(first.get(20, TimeUnit.SECONDS));
+        }
     }
 }

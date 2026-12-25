@@ -157,7 +157,7 @@ public class SubtitleService {
      */
     Path await(CompletableFuture<Path> extraction) {
         try {
-            return extraction.get(sharedTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return extraction.get(sharedTimeout().toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ServiceUnavailableException(BUSY, e);
@@ -167,6 +167,21 @@ public class SubtitleService {
             // Only ever completed with a RuntimeException.
             throw (RuntimeException) e.getCause();
         }
+    }
+
+    /** How long to wait for a slot. */
+    Duration acquireTimeout() {
+        return acquireTimeout;
+    }
+
+    /** How long to wait for another's extraction; a seam so a test can have one waiter give up before another. */
+    Duration sharedTimeout() {
+        return sharedTimeout;
+    }
+
+    /** Whether the slots go to the longest waiting first. */
+    boolean firstComeFirstServed() {
+        return slots.isFair();
     }
 
     /** How many requests are queued for an extraction slot. */
