@@ -2481,7 +2481,8 @@
   align-items: flex-start;
   gap: 14px;
 }
-.people__field {
+.people__field,
+.people__until {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2490,12 +2491,19 @@
   min-width: 0;
   font-size: var(--cf-size-ui);
 }
-.people__field input {
+/* The whole line under the buttons, its fields no wider than the form's. */
+.people__actions .people__until {
+  max-width: none;
+}
+.people__field input,
+.people__until input {
   width: 100%;
+  max-width: 360px;
   min-width: 0;
   color-scheme: dark;
 }
 .people__add input:focus-visible,
+.people__until input:focus-visible,
 .people__password:focus-visible {
   box-shadow: var(--cf-focus-ring);
 }
@@ -2520,8 +2528,11 @@
   gap: 8px;
   margin-top: 10px;
 }
-.people__confirm {
+.people__confirm,
+.people__until {
   flex-basis: 100%;
+}
+.people__confirm {
   display: flex;
   flex-direction: column;
   gap: 10px;
