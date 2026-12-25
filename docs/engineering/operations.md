@@ -549,9 +549,9 @@ It checks you are on a clean `main`, fast-forwards it if it is only behind `orig
 refuses a `main` that is ahead of or diverged from `origin/main`. Then it tags, pushes the tag and watches the **Deploy** workflow:
 CI (reused, includes `Docker — image builds`), build and push to GHCR, then on dockermacmini `scripts/deploy.sh`:
 
-1. guards (never from a release after v0.15.12 back to v0.15.12 or older: "Roll back" below; a database must exist at `$CINEFILM_DATA_DIR/postgres`, default `/home/gregochr/cinefilm-data`, once something was deployed before);
+1. guards (never to v0.15.12 or older while something newer is recorded or its proxy is there: "Roll back" below; a database must exist at `$CINEFILM_DATA_DIR/postgres`, default `/home/gregochr/cinefilm-data`, once something was deployed before);
 2. `pg_dump` (starting `cinefilm-db` first if it is stopped on an existing deployment; skipped only on a genuine first deploy) of the live database into `cinefilm-backups/pre-release/<version>-<timestamp>.dump` (a failed dump stops the deploy);
-3. pull the app and proxy images, `docker compose up -d` (coming from v0.15.12 or older, the app first and the rest only if it started), wait for the app container to be healthy;
+3. pull the app and proxy images, `docker compose up -d` (the app first, the proxy and the rest only if it started), wait for the app container to be healthy;
 4. smoke on `http://127.0.0.1:8090`: `/actuator/health` 200 UP, `/` serves the SPA, `/api/home` is 401 JSON, `/actuator/info` reports the tagged commit (sent with `X-CineFilm-Trusted`, from `CINEFILM_INGRESS_SECRET`, which `deploy.sh` reads from `.env` and never prints: the app refuses `/actuator/info` to any request without it); then `/` and `/api/home` again through `https://cinefilm.chrisjgregory.dev` (exit 3, never a rollback, if only those fail);
 5. smoke failed and `SMOKE_ENFORCE=true`: automatic image-only rollback (below). Otherwise the job just fails and says so.
 
@@ -584,7 +584,8 @@ newer release opens the public site again, new app first. Rolling back to a rele
 
 **Never go back by deploying an old release**: no "Re-run jobs" on an old tag's Deploy run on GitHub, and no
 `deploy.sh <old version>` from an old checkout. Those run the old scripts, which know nothing of the public site. The
-current `deploy.sh` refuses to go from a release after v0.15.12 to v0.15.12 or older.
+current `deploy.sh` refuses v0.15.12 or older when `.deployed-version` or the `cinefilm-proxy` container names a newer
+release, or when it cannot tell.
 
 While one of those releases runs, Admin's playback list shows the viewers' films among the owner's: that release knows
 only one person.
@@ -696,7 +697,7 @@ stays.
 cd ~/cinefilm
 cat .deployed-version .previous-version
 S=~/actions-runner-cinefilm/_work/cinefilm/cinefilm/scripts/auto-rollback.sh   # the runner's checkout: the release deployed last
-if grep -q shut_public_site "$S"; then "$S" <failed-version>; else echo "TOO OLD, nothing done: use a newer checkout"; fi
+if grep -q shut_public_site "$S"; then "$S" <failed-version>; else echo "TOO OLD OR MISSING, nothing done: use a newer checkout"; fi
 ```
 
 The script lives in the repo. Run it from a checkout of the **failed** release or of current `main` (`git clone`/`git
