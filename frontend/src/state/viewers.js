@@ -133,8 +133,8 @@ export const signInCopy = {
   close: 'Hide sign-ins',
   otherTitle: 'Other refused tries',
   otherLead:
-    'What matches no viewer: unknown names, your own name tried from outside, and every time a source was made to wait.',
-  kept: 'The last 90 days are kept, newest first.',
+    'What matches no viewer: unknown names, your own name with a wrong password, or tried from outside, and every time a source was made to wait.',
+  kept: 'Up to 90 days, newest first. After very many tries, the oldest go sooner.',
   listName: 'the sign-ins',
   loadError: 'Couldn’t load the sign-ins.',
   empty: 'Nothing recorded.',
@@ -146,7 +146,7 @@ export const signInCopy = {
   noAddress: 'Address not recorded',
   outcomes: { SIGNED_IN: 'Signed in', REFUSED: 'Refused', LOCKED_OUT: 'Made to wait' },
   todoTitle: 'Refused sign-in tries',
-  todoLine: (n) => `${n} refused tries in the last 24 hours.`,
+  todoLine: (n) => `${n} refused tries at your viewers’ names in the last 24 hours.`,
   todoLink: 'See sign-ins →',
 };
 

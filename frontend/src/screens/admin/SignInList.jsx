@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Button } from '../../components/Button.jsx';
 import { useSignIns } from '../../state/useSignIns.js';
 import { describeDevice } from '../../state/userAgent.js';
@@ -15,9 +15,23 @@ export default function SignInList({ id, name, onGone }) {
   const signedIn = useSignInRecovery();
   const { rows, busy, error, note, hasMore, more, refresh } = useSignIns(id, signedIn);
   const gone = error?.status === 404;
+  // Told once, whatever the page passes on later renders.
+  const tell = useRef(onGone);
   useEffect(() => {
-    if (gone) onGone?.();
-  }, [gone, onGone]);
+    if (gone) tell.current?.();
+  }, [gone]);
+  // The last "Show more" takes its button with it: the focus it had goes to "Show the newest".
+  const pressed = useRef(false);
+  const newestRef = useRef(null);
+  useEffect(() => {
+    if (busy || !pressed.current) return;
+    pressed.current = false;
+    if (!hasMore && document.activeElement === document.body) newestRef.current?.focus();
+  }, [busy, hasMore]);
+  const showMore = () => {
+    pressed.current = true;
+    more();
+  };
 
   if (gone) {
     return (
@@ -72,12 +86,13 @@ export default function SignInList({ id, name, onGone }) {
           <Button
             aria-label={`${busy ? copy.loading : copy.more}: ${name}`}
             aria-disabled={busy || undefined}
-            onClick={busy ? undefined : more}
+            onClick={busy ? undefined : showMore}
           >
             {busy ? copy.loading : copy.more}
           </Button>
         ) : null}
         <Button
+          ref={newestRef}
           aria-label={`${copy.refresh}: ${name}`}
           aria-disabled={busy || undefined}
           onClick={busy ? undefined : refresh}

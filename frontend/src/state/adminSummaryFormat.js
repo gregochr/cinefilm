@@ -8,11 +8,18 @@ import { describeDevice } from './userAgent.js';
 
 const num = (value) => (Number.isFinite(value) ? value : 0);
 
-/** The To do total: the groups' figures and the refused sign-in tries added up (rail and heading agree). */
+/**
+ * The To do total: the groups' figures added up, and the refused sign-in tries as one thing however many there were
+ * (rail and heading agree).
+ */
 export function todoTotal(summary) {
   const { pickFilm, severalFiles, fullMissing, forcedQuestion, signInTries } = summary.todo;
   return (
-    num(pickFilm) + num(severalFiles) + num(fullMissing) + num(forcedQuestion) + num(signInTries)
+    num(pickFilm) +
+    num(severalFiles) +
+    num(fullMissing) +
+    num(forcedQuestion) +
+    (num(signInTries) > 0 ? 1 : 0)
   );
 }
 

@@ -61,6 +61,17 @@ describe('useSignIns', () => {
     expect(numbers(result.current.rows)).toEqual(range(100, 42));
   });
 
+  it('says newer entries arrived when the total is held at the cap, and goes on saying it', async () => {
+    const { log } = serve(100);
+    const result = await opened();
+    log.newest = 105;
+    log.oldest = 6;
+    await more(result, 35);
+    expect(result.current.note).toBe('newer');
+    await more(result, 55);
+    expect(result.current.note).toBe('newer');
+  });
+
   it('starts again from the newest, and says so, when its place has gone', async () => {
     const { log } = serve(100);
     const result = await opened();

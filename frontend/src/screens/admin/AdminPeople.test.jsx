@@ -28,9 +28,9 @@ function server(people = [viewer(2, 'Robin'), viewer(3, 'Sam')], answers = {}) {
     const body = init.body ? JSON.parse(init.body) : undefined;
     if (method !== 'GET') state.sent.push([method, path, body]);
     if (method !== 'GET') state.signals.push(init.signal);
-    if (path.endsWith('/sign-ins')) return respond({ events: [], total: 0 });
     const own = answers[`${method} ${path}`];
     if (own) return own(state);
+    if (path.endsWith('/sign-ins')) return respond({ events: [], total: 0 });
     const id = Number(path.split('/')[4]);
     const found = state.people.find((p) => p.id === id);
     if (method === 'GET') return respond({ people: state.people });
@@ -293,12 +293,29 @@ describe('AdminPeople', () => {
     server();
     renderApp('/admin/people');
     await ready();
-    expect(screen.getByText(/unknown names, your own name tried from outside/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/unknown names, your own name with a wrong password, or tried from outside/),
+    ).toBeInTheDocument();
     await userEvent.click(button('Sign-ins Robin'));
     expect(await screen.findByRole('list', { name: 'Sign-ins: Robin' })).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Sign-ins: Sam' })).not.toBeInTheDocument();
     await userEvent.click(button('Hide sign-ins Robin'));
     expect(screen.queryByRole('list', { name: 'Sign-ins: Robin' })).not.toBeInTheDocument();
+  });
+
+  it('tells of a viewer whose sign-ins are gone, drops the row and focuses the title', async () => {
+    server(undefined, {
+      'GET /api/admin/people/2/sign-ins': (state) => {
+        state.people = state.people.filter((p) => p.id !== 2);
+        return respond({ error: 'No such person' }, 404);
+      },
+    });
+    renderApp('/admin/people');
+    await ready();
+    await userEvent.click(button('Sign-ins Robin'));
+    await waitFor(() => expect(heading('Robin')).not.toBeInTheDocument());
+    expect(screen.getByText('That viewer has already been removed.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'People' })).toHaveFocus();
   });
 
   it('keeps the rows, with a banner, when reading again after a write fails', async () => {
