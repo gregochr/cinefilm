@@ -345,6 +345,7 @@ public class DevSeed implements ApplicationRunner {
     }
 
     private void state(Edition edition, long position, boolean watched, Instant lastPlayed) {
+        // The sample history is the owner's: the only account a dev database has.
         PlaybackState state = new PlaybackState(AppUser.OWNER_ID, edition.getId());
         state.setPositionMs(position);
         state.setWatched(watched);

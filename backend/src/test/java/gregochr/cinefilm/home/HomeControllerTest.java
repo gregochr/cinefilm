@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.home.HomeDtos.Home;
 import gregochr.cinefilm.home.HomeDtos.ThemeDto;
@@ -39,7 +40,7 @@ class HomeControllerTest {
 
     @BeforeEach
     void home() {
-        when(service.home()).thenReturn(new Home(null, List.of(), 0, List.of(), List.of(),
+        when(service.home(AppUser.OWNER_ID)).thenReturn(new Home(null, List.of(), 0, List.of(), List.of(),
             new ThemeDto("This week: the 1990s", "A new theme each week", "decade", "1990", List.of())));
     }
 

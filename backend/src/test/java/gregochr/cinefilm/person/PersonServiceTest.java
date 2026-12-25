@@ -11,6 +11,7 @@ import static gregochr.cinefilm.TestData.view;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.config.NotFoundException;
@@ -33,6 +34,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class PersonServiceTest {
+
+    // Not the owner: a service that reads a fixed user rather than the one it is given fails here.
+    private static final long USER = 2L;
 
     private static final long PERSON_ID = 3L;
 
@@ -66,15 +70,15 @@ class PersonServiceTest {
 
     /** Lets the loader wrap whatever films it is given, as the real one does. */
     private void loaderWrapsFilms() {
-        when(loader.views(anyCollection())).thenAnswer(call -> {
-            Collection<Film> films = call.getArgument(0);
+        when(loader.views(eq(USER), anyCollection())).thenAnswer(call -> {
+            Collection<Film> films = call.getArgument(1);
             return films.stream().map(f -> new FilmView(f, java.util.Map.of())).toList();
         });
     }
 
     @Test
     void anUnknownPersonIsNotFound() {
-        assertThatThrownBy(() -> service.get(404L))
+        assertThatThrownBy(() -> service.get(USER, 404L))
             .isInstanceOf(NotFoundException.class)
             .hasMessage("No such person");
     }
@@ -85,7 +89,7 @@ class PersonServiceTest {
         when(credits.findByPersonId(PERSON_ID)).thenReturn(List.of());
         loaderWrapsFilms();
 
-        PersonPage page = service.get(PERSON_ID);
+        PersonPage page = service.get(USER, PERSON_ID);
 
         assertThat(page.id()).isEqualTo(PERSON_ID);
         assertThat(page.name()).isEqualTo("Orson Welles");
@@ -104,7 +108,7 @@ class PersonServiceTest {
         when(credits.findByPersonId(PERSON_ID)).thenReturn(List.of(directed, acted, unnamed, blank));
         loaderWrapsFilms();
 
-        PersonPage page = service.get(PERSON_ID);
+        PersonPage page = service.get(USER, PERSON_ID);
 
         assertThat(page.films()).hasSize(1);
         assertThat(page.films().get(0).film().title()).isEqualTo("Citizen Kane");
@@ -119,14 +123,14 @@ class PersonServiceTest {
         Credit acted = credit(kane, welles, CreditRole.CAST, "Kane", 0);
         when(people.findById(PERSON_ID)).thenReturn(Optional.of(welles));
         when(credits.findByPersonId(PERSON_ID)).thenReturn(List.of(acted));
-        when(loader.views(anyCollection())).thenReturn(List.of(
+        when(loader.views(eq(USER), anyCollection())).thenReturn(List.of(
             view(kane, state(kane.getEditions().get(0), 4 * MIN, false, NOW, null))));
 
-        assertThat(service.get(PERSON_ID).films().get(0).film().inProgress()).isFalse();
+        assertThat(service.get(USER, PERSON_ID).films().get(0).film().inProgress()).isFalse();
 
         when(settings.minWatchMs()).thenReturn(4 * MIN);
 
-        assertThat(service.get(PERSON_ID).films().get(0).film().inProgress()).isTrue();
+        assertThat(service.get(USER, PERSON_ID).films().get(0).film().inProgress()).isTrue();
     }
 
     @Test
@@ -146,7 +150,7 @@ class PersonServiceTest {
         when(credits.findByPersonId(PERSON_ID)).thenReturn(all);
         loaderWrapsFilms();
 
-        PersonPage page = service.get(PERSON_ID);
+        PersonPage page = service.get(USER, PERSON_ID);
 
         assertThat(page.films()).extracting(f -> f.film().title())
             .containsExactly("Touch of Evil", "Black Magic", "The Third Man", "Macbeth", "Citizen Kane");

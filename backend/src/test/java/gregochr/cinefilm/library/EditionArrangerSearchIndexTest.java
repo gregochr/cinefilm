@@ -8,6 +8,7 @@ import static gregochr.cinefilm.TestData.film;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.ApiTestBase;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.GroupingChangeRepository;
 import gregochr.cinefilm.film.MediaFile;
@@ -58,12 +59,12 @@ class EditionArrangerSearchIndexTest extends ApiTestBase {
         TestTransaction.flagForCommit();
         TestTransaction.end();
         cache.invalidate();
-        String before = cache.get().etag();
+        String before = cache.get(AppUser.OWNER_ID).etag();
 
         arranger.save(saved.getId(), new SaveRequest(List.of(new EditionRequest(editionId, "Original", true,
             List.of(new FileRequest(parts.get(0).getId(), null)))), List.of(parts.get(1).getId())));
 
-        assertThat(cache.get().etag()).isNotEqualTo(before);
+        assertThat(cache.get(AppUser.OWNER_ID).etag()).isNotEqualTo(before);
         assertThat(films.findAll()).extracting(Film::getTitle).contains("Rocky IV", "Rocky V");
     }
 }

@@ -7,6 +7,7 @@ import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.film;
 import static gregochr.cinefilm.TestData.state;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.auth.AppUser;
@@ -48,7 +49,7 @@ class LibraryLoaderTest {
         when(films.findAll()).thenReturn(List.of(heat, alien));
         when(states.findByUserId(AppUser.OWNER_ID)).thenReturn(List.of(heatState));
 
-        List<FilmView> views = loader.loadAll();
+        List<FilmView> views = loader.loadAll(AppUser.OWNER_ID);
 
         assertThat(views).extracting(FilmView::film).containsExactly(heat, alien);
         assertThat(views.get(0).state(heatCut)).containsSame(heatState);
@@ -60,7 +61,7 @@ class LibraryLoaderTest {
         PlaybackState heatState = state(heatCut, 0, true, NOW, NOW);
         when(states.findByUserId(AppUser.OWNER_ID)).thenReturn(List.of(heatState));
 
-        List<FilmView> views = loader.views(List.of(heat));
+        List<FilmView> views = loader.views(AppUser.OWNER_ID, List.of(heat));
 
         assertThat(views).hasSize(1);
         assertThat(views.get(0).film()).isSameAs(heat);
@@ -72,7 +73,7 @@ class LibraryLoaderTest {
         when(films.findAll()).thenReturn(List.of());
         when(states.findByUserId(AppUser.OWNER_ID)).thenReturn(List.of());
 
-        assertThat(loader.loadAll()).isEmpty();
+        assertThat(loader.loadAll(AppUser.OWNER_ID)).isEmpty();
     }
 
     @Test
@@ -90,8 +91,30 @@ class LibraryLoaderTest {
         when(films.findAll()).thenReturn(List.of(heat, missing, drm, avi, broken, fine));
         when(states.findByUserId(AppUser.OWNER_ID)).thenReturn(List.of());
 
-        assertThat(loader.loadAll()).extracting(v -> v.film().getTitle()).containsExactly("Heat", "Fine");
-        assertThat(loader.views(List.of(missing, fine))).extracting(v -> v.film().getTitle())
+        assertThat(loader.loadAll(AppUser.OWNER_ID)).extracting(v -> v.film().getTitle())
+            .containsExactly("Heat", "Fine");
+        assertThat(loader.views(AppUser.OWNER_ID, List.of(missing, fine))).extracting(v -> v.film().getTitle())
             .containsExactly("Fine");
+    }
+
+    @Test
+    void eachViewCarriesTheAskingUsersStateAndNobodyElses() {
+        PlaybackState theirs = new PlaybackState(2L, heatCut.getId());
+        theirs.setPositionMs(5 * MIN);
+        when(films.findAll()).thenReturn(List.of(heat));
+        when(states.findByUserId(2L)).thenReturn(List.of(theirs));
+
+        assertThat(loader.loadAll(2L).get(0).state(heatCut)).containsSame(theirs);
+    }
+
+    @Test
+    void filmsAloneAreTheBrowsableOnesAndReadNobodysState() {
+        Film missing = film(3L, "Missing", 2000, NOW);
+        file(edition(missing, 30L, "Original", 90 * MIN, null), "m.m4v").setPresence(Presence.MISSING);
+        when(films.findAll()).thenReturn(List.of(heat, missing, alien));
+
+        assertThat(loader.films()).containsExactly(heat, alien);
+
+        verifyNoInteractions(states);
     }
 }

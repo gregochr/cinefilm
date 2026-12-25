@@ -37,6 +37,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class SearchIndexServiceTest {
 
+    // Not the owner: a service that reads a fixed user rather than the one it is given fails here.
+    private static final long USER = 2L;
+
     private static final long RUNTIME_MIN = 123;
 
     @Mock
@@ -66,8 +69,8 @@ class SearchIndexServiceTest {
     }
 
     private SearchIndex build(FilmView... views) {
-        when(loader.loadAll()).thenReturn(List.of(views));
-        return service.build();
+        when(loader.loadAll(USER)).thenReturn(List.of(views));
+        return service.build(USER);
     }
 
     // films

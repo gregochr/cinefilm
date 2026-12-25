@@ -36,10 +36,10 @@ public class ServerSettingsService {
         return toMs(row().getContinueWatchingMinMinutes());
     }
 
-    /** The settings with the number of films in progress under them. */
+    /** The settings with the number of films the asking user has in progress under them. */
     @Transactional(readOnly = true)
-    public Settings current() {
-        return view(row());
+    public Settings current(long userId) {
+        return view(userId, row());
     }
 
     /**
@@ -49,19 +49,19 @@ public class ServerSettingsService {
      * @throws BadRequestException when {@code minutes} is null or outside 0 to 30
      */
     @Transactional
-    public Settings update(Integer minutes) {
+    public Settings update(long userId, Integer minutes) {
         if (minutes == null || minutes < MIN_MINUTES || minutes > MAX_MINUTES) {
             throw new BadRequestException(
                 "Continue watching needs at least " + MIN_MINUTES + " and at most " + MAX_MINUTES + " minutes");
         }
         ServerSetting row = row();
         row.setContinueWatchingMinMinutes(minutes);
-        return view(settings.save(row));
+        return view(userId, settings.save(row));
     }
 
-    private Settings view(ServerSetting row) {
+    private Settings view(long userId, ServerSetting row) {
         long minMs = toMs(row.getContinueWatchingMinMinutes());
-        int count = (int) loader.loadAll().stream().filter(v -> BrowseRules.inProgress(v, minMs)).count();
+        int count = (int) loader.loadAll(userId).stream().filter(v -> BrowseRules.inProgress(v, minMs)).count();
         return new Settings(row.getContinueWatchingMinMinutes(), count);
     }
 

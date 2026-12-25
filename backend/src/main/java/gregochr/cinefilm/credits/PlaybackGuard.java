@@ -10,7 +10,8 @@ import org.springframework.stereotype.Component;
 /**
  * Says when playback needs the machine, so the background reads of the film files (credits detection, the credits
  * dataset job) stand aside. Playback counts as going while any HLS session is encoding or while progress was reported
- * in the last {@value #QUIET_MINUTES} minutes (direct play reads over SMB too).
+ * in the last {@value #QUIET_MINUTES} minutes (direct play reads over SMB too). It reads any user's progress, not the
+ * signed-in one's: whoever is watching needs the machine.
  */
 @Component
 public class PlaybackGuard {

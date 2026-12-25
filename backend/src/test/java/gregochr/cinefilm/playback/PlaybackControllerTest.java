@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.film.FilmDtos.Preferences;
@@ -49,7 +50,7 @@ class PlaybackControllerTest {
 
     @Test
     void progressPassesTheEditionAndPositionAndReturnsTheServiceResponse() throws Exception {
-        when(playback.reportProgress(5L, 123_000L)).thenReturn(new ProgressResponse(123_000L, false));
+        when(playback.reportProgress(AppUser.OWNER_ID, 5L, 123_000L)).thenReturn(new ProgressResponse(123_000L, false));
 
         mvc.perform(signedIn(put("/api/editions/{id}/progress", 5)).content("{\"positionMs\":123000}"))
             .andExpect(status().isOk())
@@ -59,7 +60,7 @@ class PlaybackControllerTest {
 
     @Test
     void aValidationFailureFromTheServiceIsA400WithItsMessage() throws Exception {
-        when(playback.reportProgress(5L, -1L))
+        when(playback.reportProgress(AppUser.OWNER_ID, 5L, -1L))
             .thenThrow(new BadRequestException("positionMs must be a non-negative number"));
 
         mvc.perform(signedIn(put("/api/editions/{id}/progress", 5)).content("{\"positionMs\":-1}"))
@@ -69,7 +70,7 @@ class PlaybackControllerTest {
 
     @Test
     void watchedPassesTheEditionAndTheFlag() throws Exception {
-        when(playback.setWatched(6L, true)).thenReturn(new WatchedResponse(true,
+        when(playback.setWatched(AppUser.OWNER_ID, 6L, true)).thenReturn(new WatchedResponse(true,
             new PlaybackSnapshot(90_000L, false, null, true, Instant.parse("2024-03-30T10:00:00Z"))));
 
         mvc.perform(signedIn(post("/api/editions/{id}/watched", 6)).content("{\"watched\":true}"))
@@ -84,7 +85,7 @@ class PlaybackControllerTest {
 
     @Test
     void continueWatchingPassesTheEditionAndTheFlag() throws Exception {
-        when(playback.setHiddenFromContinueWatching(6L, true)).thenReturn(new HiddenResponse(true));
+        when(playback.setHiddenFromContinueWatching(AppUser.OWNER_ID, 6L, true)).thenReturn(new HiddenResponse(true));
 
         mvc.perform(signedIn(put("/api/editions/{id}/continue-watching", 6)).content("{\"hidden\":true}"))
             .andExpect(status().isOk())
@@ -93,7 +94,7 @@ class PlaybackControllerTest {
 
     @Test
     void aMissingHiddenFlagIsA400WithTheServicesMessage() throws Exception {
-        when(playback.setHiddenFromContinueWatching(6L, null))
+        when(playback.setHiddenFromContinueWatching(AppUser.OWNER_ID, 6L, null))
             .thenThrow(new BadRequestException("hidden must be true or false"));
 
         mvc.perform(signedIn(put("/api/editions/{id}/continue-watching", 6)).content("{}"))
@@ -105,7 +106,7 @@ class PlaybackControllerTest {
     void restorePassesTheWholeSnapshotAndReturnsWhatWasStored() throws Exception {
         PlaybackSnapshot snapshot = new PlaybackSnapshot(90_000L, true, Instant.parse("2024-03-01T10:00:00Z"),
             false, null);
-        when(playback.restore(6L, snapshot)).thenReturn(snapshot);
+        when(playback.restore(AppUser.OWNER_ID, 6L, snapshot)).thenReturn(snapshot);
 
         mvc.perform(signedIn(put("/api/editions/{id}/playback-state", 6)).content(
                 "{\"positionMs\":90000,\"watched\":true,\"watchedAt\":\"2024-03-01T10:00:00Z\","
@@ -115,12 +116,12 @@ class PlaybackControllerTest {
             .andExpect(jsonPath("$.watched").value(true))
             .andExpect(jsonPath("$.watchedAt").value("2024-03-01T10:00:00Z"))
             .andExpect(jsonPath("$.hiddenFromContinueWatching").value(false));
-        verify(playback).restore(6L, snapshot);
+        verify(playback).restore(AppUser.OWNER_ID, 6L, snapshot);
     }
 
     @Test
     void restoreRejectedByTheServiceIsA400() throws Exception {
-        when(playback.restore(6L, new PlaybackSnapshot(-1L, false, null, false, null)))
+        when(playback.restore(AppUser.OWNER_ID, 6L, new PlaybackSnapshot(-1L, false, null, false, null)))
             .thenThrow(new BadRequestException("positionMs must be a non-negative number"));
 
         mvc.perform(signedIn(put("/api/editions/{id}/playback-state", 6)).content(
@@ -151,7 +152,7 @@ class PlaybackControllerTest {
 
     @Test
     void preferencesPassTheFilmAndEveryRequestField() throws Exception {
-        when(preferences.update(2L, new PreferencesRequest(20L, "720p", 200L, "12")))
+        when(preferences.update(AppUser.OWNER_ID, 2L, new PreferencesRequest(20L, "720p", 200L, "12")))
             .thenReturn(new Preferences(20L, "720p", 200L, "12"));
 
         mvc.perform(signedIn(put("/api/films/{id}/preferences", 2))
@@ -161,7 +162,7 @@ class PlaybackControllerTest {
             .andExpect(jsonPath("$.quality").value("720p"))
             .andExpect(jsonPath("$.audioStreamId").value(200))
             .andExpect(jsonPath("$.subtitle").value("12"));
-        verify(preferences).update(2L, new PreferencesRequest(20L, "720p", 200L, "12"));
+        verify(preferences).update(AppUser.OWNER_ID, 2L, new PreferencesRequest(20L, "720p", 200L, "12"));
     }
 
     @Test

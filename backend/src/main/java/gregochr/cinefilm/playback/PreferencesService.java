@@ -23,8 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Remembers and resolves per-film choices: edition, quality, audio track and subtitles. The choices are a user's own
- * ({@link UserFilmChoice}); only the edition a film opens on is shared ({@link FilmPreference}). Every user is the
- * owner until U2b passes in the one who is signed in.
+ * ({@link UserFilmChoice}); only the edition a film opens on is shared ({@link FilmPreference}). The user is the
+ * signed-in one, as the controller passes it.
  */
 @Service
 public class PreferencesService {
@@ -45,27 +45,27 @@ public class PreferencesService {
     }
 
     /**
-     * Resolves the owner's stored choices, falling back to sensible defaults. The subtitle has none: null means the
+     * Resolves a user's stored choices, falling back to sensible defaults. The subtitle has none: null means the
      * viewer has never chosen (decision 68), which the player reads as Off unless the film needs full subtitles. Call
      * inside a transaction.
      */
-    public Preferences resolve(Film film) {
-        return resolveFor(AppUser.OWNER_ID, film);
-    }
-
-    /** Applies the provided fields (null means unchanged) as the owner's and returns the stored preferences. */
-    @Transactional
-    public Preferences update(Long filmId, PlaybackDtos.PreferencesRequest request) {
-        return update(AppUser.OWNER_ID, filmId, request);
+    public Preferences resolve(long userId, Film film) {
+        Optional<FilmChoices> found = choices.findChoices(userId, film.getId());
+        UserFilmChoice own = found.map(FilmChoices::own).orElseGet(() -> new UserFilmChoice(userId, film.getId()));
+        Long defaultId = found.map(FilmChoices::shared).map(FilmPreference::getDefaultEditionId).orElse(null);
+        Edition edition = firstValid(film, own.getLastEditionId(), defaultId);
+        Long audio = own.getAudioStreamId() != null ? own.getAudioStreamId() : defaultAudio(edition);
+        return new Preferences(edition == null ? null : edition.getId(),
+            own.getQuality() == null ? "auto" : own.getQuality(), audio, own.getSubtitle());
     }
 
     /**
      * Applies the provided fields (null means unchanged) as one user's and returns that user's preferences. Choosing
      * an edition of a film with no default makes it the default for everyone, but only when the owner chooses: a
-     * viewer never changes what is shared.
+     * viewer's choice is kept for the viewer and answered as usual, and never changes what is shared.
      */
     @Transactional
-    public Preferences update(Long userId, Long filmId, PlaybackDtos.PreferencesRequest request) {
+    public Preferences update(long userId, Long filmId, PlaybackDtos.PreferencesRequest request) {
         Film film = films.findById(filmId).orElseThrow(() -> new NotFoundException("No such film"));
         UserFilmChoice stored = choiceOf(userId, filmId);
         Long chosenEditionId = null;
@@ -90,31 +90,22 @@ public class PreferencesService {
             stored.setSubtitle(request.subtitle());
         }
         choices.save(stored);
+        // The owner is user 1 (the V43 migration), and only the owner's choice may set what everybody opens on.
         if (chosenEditionId != null && userId == AppUser.OWNER_ID) {
             makeDefaultIfNone(filmId, chosenEditionId);
         }
-        return resolveFor(userId, film);
+        return resolve(userId, film);
     }
 
-    /** Remembers the edition the owner last played of a film. */
+    /** Remembers the edition a user last played of a film. */
     @Transactional
-    public void rememberLastEdition(Long filmId, Long editionId) {
-        UserFilmChoice stored = choiceOf(AppUser.OWNER_ID, filmId);
+    public void rememberLastEdition(long userId, Long filmId, Long editionId) {
+        UserFilmChoice stored = choiceOf(userId, filmId);
         stored.setLastEditionId(editionId);
         choices.save(stored);
     }
 
-    private Preferences resolveFor(Long userId, Film film) {
-        Optional<FilmChoices> found = choices.findChoices(userId, film.getId());
-        UserFilmChoice own = found.map(FilmChoices::own).orElseGet(() -> new UserFilmChoice(userId, film.getId()));
-        Long defaultId = found.map(FilmChoices::shared).map(FilmPreference::getDefaultEditionId).orElse(null);
-        Edition edition = firstValid(film, own.getLastEditionId(), defaultId);
-        Long audio = own.getAudioStreamId() != null ? own.getAudioStreamId() : defaultAudio(edition);
-        return new Preferences(edition == null ? null : edition.getId(),
-            own.getQuality() == null ? "auto" : own.getQuality(), audio, own.getSubtitle());
-    }
-
-    private UserFilmChoice choiceOf(Long userId, Long filmId) {
+    private UserFilmChoice choiceOf(long userId, Long filmId) {
         return choices.findById(new UserFilmChoice.Key(userId, filmId))
             .orElseGet(() -> new UserFilmChoice(userId, filmId));
     }

@@ -1,6 +1,5 @@
 package gregochr.cinefilm.playback;
 
-import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.Edition;
@@ -17,7 +16,10 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Records the owner's playback progress and applies the watched rule. */
+/**
+ * Records a user's own playback progress and applies the watched rule. The user is the signed-in one, as the
+ * controller passes it.
+ */
 @Service
 public class PlaybackService {
 
@@ -42,13 +44,13 @@ public class PlaybackService {
 
     /** Saves a progress report; the edition becomes watched once the rule says so (and stays watched). */
     @Transactional
-    public ProgressResponse reportProgress(Long editionId, Long positionMs) {
+    public ProgressResponse reportProgress(long userId, Long editionId, Long positionMs) {
         if (positionMs == null || positionMs < 0) {
             throw new BadRequestException("positionMs must be a non-negative number");
         }
         Edition edition = edition(editionId);
         Instant now = clock.instant();
-        PlaybackState state = states.findById(key(editionId)).orElse(newState(editionId));
+        PlaybackState state = states.findById(key(userId, editionId)).orElse(newState(userId, editionId));
         state.setLastPlayedAt(now);
         // Any playback brings a removed film back into Continue watching.
         state.setHiddenFromContinueWatching(false);
@@ -65,19 +67,19 @@ public class PlaybackService {
             state.setPositionMs(positionMs);
         }
         states.save(state);
-        preferences.rememberLastEdition(edition.getFilm().getId(), editionId);
+        preferences.rememberLastEdition(userId, edition.getFilm().getId(), editionId);
         events.publishEvent(new LibraryChanged());
         return new ProgressResponse(state.getPositionMs(), state.isWatched());
     }
 
     /** Marks an edition watched or not watched; unwatching also resets the position to 0. */
     @Transactional
-    public WatchedResponse setWatched(Long editionId, Boolean watched) {
+    public WatchedResponse setWatched(long userId, Long editionId, Boolean watched) {
         if (watched == null) {
             throw new BadRequestException("watched must be true or false");
         }
         edition(editionId);
-        PlaybackState state = states.findById(key(editionId)).orElse(newState(editionId));
+        PlaybackState state = states.findById(key(userId, editionId)).orElse(newState(userId, editionId));
         PlaybackSnapshot previous = snapshot(state);
         if (watched) {
             if (!state.isWatched()) {
@@ -101,12 +103,12 @@ public class PlaybackService {
      * no state row and nothing to hide: none is created and the answer is {@code hidden: false}.
      */
     @Transactional
-    public HiddenResponse setHiddenFromContinueWatching(Long editionId, Boolean hidden) {
+    public HiddenResponse setHiddenFromContinueWatching(long userId, Long editionId, Boolean hidden) {
         if (hidden == null) {
             throw new BadRequestException("hidden must be true or false");
         }
         edition(editionId);
-        Optional<PlaybackState> found = states.findById(key(editionId));
+        Optional<PlaybackState> found = states.findById(key(userId, editionId));
         if (found.isEmpty()) {
             return new HiddenResponse(false);
         }
@@ -123,12 +125,12 @@ public class PlaybackService {
      * is created.
      */
     @Transactional
-    public PlaybackSnapshot restore(Long editionId, PlaybackSnapshot snapshot) {
+    public PlaybackSnapshot restore(long userId, Long editionId, PlaybackSnapshot snapshot) {
         if (snapshot.positionMs() < 0) {
             throw new BadRequestException("positionMs must be a non-negative number");
         }
         edition(editionId);
-        PlaybackState state = states.findById(key(editionId)).orElse(newState(editionId));
+        PlaybackState state = states.findById(key(userId, editionId)).orElse(newState(userId, editionId));
         state.setPositionMs(snapshot.positionMs());
         state.setWatched(snapshot.watched());
         state.setWatchedAt(snapshot.watchedAt());
@@ -139,12 +141,12 @@ public class PlaybackService {
         return snapshot(state);
     }
 
-    private static PlaybackState.Key key(Long editionId) {
-        return new PlaybackState.Key(AppUser.OWNER_ID, editionId);
+    private static PlaybackState.Key key(long userId, Long editionId) {
+        return new PlaybackState.Key(userId, editionId);
     }
 
-    private static PlaybackState newState(Long editionId) {
-        return new PlaybackState(AppUser.OWNER_ID, editionId);
+    private static PlaybackState newState(long userId, Long editionId) {
+        return new PlaybackState(userId, editionId);
     }
 
     private static PlaybackSnapshot snapshot(PlaybackState state) {

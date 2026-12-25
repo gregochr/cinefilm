@@ -3,6 +3,7 @@ package gregochr.cinefilm.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.settings.ServerSettingsService;
 import gregochr.cinefilm.settings.SettingsDtos.Settings;
 import org.junit.jupiter.api.Test;
@@ -50,11 +51,11 @@ class ServerSettingIntegrationTest extends IntegrationTestBase {
 
     @Test
     void aPutThroughTheServiceIsStoredAndTheCountComesBackFromTheRealSchema() {
-        Settings updated = settings.update(12);
+        Settings updated = settings.update(AppUser.OWNER_ID, 12);
 
         assertThat(updated.continueWatchingMinMinutes()).isEqualTo(12);
         assertThat(jdbc.queryForObject("SELECT continue_watching_min_minutes FROM server_setting",
             Integer.class)).isEqualTo(12);
-        settings.update(5);
+        settings.update(AppUser.OWNER_ID, 5);
     }
 }

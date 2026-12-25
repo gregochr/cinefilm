@@ -37,10 +37,10 @@ public class SearchIndexService {
         this.collections = collections;
     }
 
-    /** Builds the index from the library as it is now. */
+    /** Builds one user's index from the library as it is now: {@code left} and {@code at} are that user's. */
     @Transactional(readOnly = true)
-    public SearchIndex build() {
-        List<FilmView> library = loader.loadAll();
+    public SearchIndex build(long userId) {
+        List<FilmView> library = loader.loadAll(userId);
         List<FilmEntry> films = library.stream()
             .sorted(Comparator.comparing(v -> v.film().getId()))
             .map(SearchIndexService::film)

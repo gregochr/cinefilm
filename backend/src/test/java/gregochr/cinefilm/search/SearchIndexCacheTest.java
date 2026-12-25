@@ -5,6 +5,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.library.ScanFinished;
 import gregochr.cinefilm.plex.PlexImportFinished;
 import gregochr.cinefilm.search.SearchIndexDtos.CollectionEntry;
@@ -48,9 +49,9 @@ class SearchIndexCacheTest {
 
     @Test
     void theBodyIsTheCompactJsonWithShortKeysAndNoNulls() {
-        when(service.build()).thenReturn(WARRIOR);
+        when(service.build(AppUser.OWNER_ID)).thenReturn(WARRIOR);
 
-        assertThat(json(cache.get())).isEqualTo("{\"films\":[{\"id\":1,\"t\":\"Warrior\",\"y\":2011,"
+        assertThat(json(cache.get(AppUser.OWNER_ID))).isEqualTo("{\"films\":[{\"id\":1,\"t\":\"Warrior\",\"y\":2011,"
             + "\"d\":[\"Gavin O'Connor\"],\"p\":\"/abc.jpg\",\"left\":7380000,\"at\":\"2026-11-01T20:00:00Z\","
             + "\"s\":\"warrior\"}],\"collections\":[{\"id\":4,\"n\":\"Star Wars Collection\",\"o\":2,\"of\":9,"
             + "\"p\":[\"/a.jpg\",\"/b.jpg\"]}],\"people\":[{\"id\":9,\"n\":\"Tom Hanks\",\"a\":9,\"d\":0}]}");
@@ -58,19 +59,19 @@ class SearchIndexCacheTest {
 
     @Test
     void aFilmWithoutProgressOmitsLeftAtAndPosterRatherThanWritingNulls() {
-        when(service.build()).thenReturn(new SearchIndex(
+        when(service.build(AppUser.OWNER_ID)).thenReturn(new SearchIndex(
             List.of(new FilmEntry(2L, "Heat", 1995, List.of(), null, null, null, "heat")), List.of(), List.of()));
 
-        assertThat(json(cache.get())).isEqualTo(
+        assertThat(json(cache.get(AppUser.OWNER_ID))).isEqualTo(
             "{\"films\":[{\"id\":2,\"t\":\"Heat\",\"y\":1995,\"d\":[],\"s\":\"heat\"}],\"collections\":[],"
                 + "\"people\":[]}");
     }
 
     @Test
     void theEtagIsTheQuotedFirstSixteenHexCharactersOfTheSha256OfTheBody() {
-        when(service.build()).thenReturn(EMPTY);
+        when(service.build(AppUser.OWNER_ID)).thenReturn(EMPTY);
 
-        SearchIndexCache.Snapshot snapshot = cache.get();
+        SearchIndexCache.Snapshot snapshot = cache.get(AppUser.OWNER_ID);
 
         // sha256('{"films":[],"collections":[],"people":[]}')
         assertThat(snapshot.etag()).matches("W/\"[0-9a-f]{16}\"");
@@ -79,13 +80,13 @@ class SearchIndexCacheTest {
 
     @Test
     void twoBuildsOfTheSameDataGiveTheSameEtagAndDifferentDataDoesNot() {
-        when(service.build()).thenReturn(WARRIOR, WARRIOR, EMPTY);
+        when(service.build(AppUser.OWNER_ID)).thenReturn(WARRIOR, WARRIOR, EMPTY);
 
-        String first = cache.get().etag();
+        String first = cache.get(AppUser.OWNER_ID).etag();
         cache.invalidate();
-        String second = cache.get().etag();
+        String second = cache.get(AppUser.OWNER_ID).etag();
         cache.invalidate();
-        String third = cache.get().etag();
+        String third = cache.get(AppUser.OWNER_ID).etag();
 
         assertThat(second).isEqualTo(first);
         assertThat(third).isNotEqualTo(first);
@@ -93,62 +94,95 @@ class SearchIndexCacheTest {
 
     @Test
     void theIndexIsBuiltOnceUntilSomethingInvalidatesIt() {
-        when(service.build()).thenReturn(WARRIOR);
+        when(service.build(AppUser.OWNER_ID)).thenReturn(WARRIOR);
 
-        SearchIndexCache.Snapshot first = cache.get();
-        SearchIndexCache.Snapshot second = cache.get();
+        SearchIndexCache.Snapshot first = cache.get(AppUser.OWNER_ID);
+        SearchIndexCache.Snapshot second = cache.get(AppUser.OWNER_ID);
 
         assertThat(second).isSameAs(first);
-        verify(service, times(1)).build();
+        verify(service, times(1)).build(AppUser.OWNER_ID);
     }
 
     @Test
     void aScanFinishingDropsTheMemo() {
-        when(service.build()).thenReturn(EMPTY, WARRIOR);
-        String before = cache.get().etag();
+        when(service.build(AppUser.OWNER_ID)).thenReturn(EMPTY, WARRIOR);
+        String before = cache.get(AppUser.OWNER_ID).etag();
 
         cache.onScanFinished(new ScanFinished("admin"));
 
-        assertThat(cache.get().etag()).isNotEqualTo(before);
-        verify(service, times(2)).build();
+        assertThat(cache.get(AppUser.OWNER_ID).etag()).isNotEqualTo(before);
+        verify(service, times(2)).build(AppUser.OWNER_ID);
     }
 
     @Test
     void aPlexImportFinishingDropsTheMemo() {
-        when(service.build()).thenReturn(EMPTY, WARRIOR);
-        String before = cache.get().etag();
+        when(service.build(AppUser.OWNER_ID)).thenReturn(EMPTY, WARRIOR);
+        String before = cache.get(AppUser.OWNER_ID).etag();
 
         cache.onPlexImportFinished(new PlexImportFinished());
 
-        assertThat(cache.get().etag()).isNotEqualTo(before);
-        verify(service, times(2)).build();
+        assertThat(cache.get(AppUser.OWNER_ID).etag()).isNotEqualTo(before);
+        verify(service, times(2)).build(AppUser.OWNER_ID);
     }
 
     @Test
     void aLibraryChangeDropsTheMemo() {
-        when(service.build()).thenReturn(EMPTY, WARRIOR);
-        String before = cache.get().etag();
+        when(service.build(AppUser.OWNER_ID)).thenReturn(EMPTY, WARRIOR);
+        String before = cache.get(AppUser.OWNER_ID).etag();
 
         cache.onLibraryChanged(new LibraryChanged());
 
-        assertThat(cache.get().etag()).isNotEqualTo(before);
-        verify(service, times(2)).build();
+        assertThat(cache.get(AppUser.OWNER_ID).etag()).isNotEqualTo(before);
+        verify(service, times(2)).build(AppUser.OWNER_ID);
     }
 
     @Test
     void anInvalidationDuringABuildServesTheBytesButDoesNotKeepThem() {
-        when(service.build()).thenAnswer(call -> {
+        when(service.build(AppUser.OWNER_ID)).thenAnswer(call -> {
             cache.invalidate();
             return EMPTY;
         }).thenReturn(WARRIOR);
 
-        SearchIndexCache.Snapshot stale = cache.get();
-        SearchIndexCache.Snapshot fresh = cache.get();
+        SearchIndexCache.Snapshot stale = cache.get(AppUser.OWNER_ID);
+        SearchIndexCache.Snapshot fresh = cache.get(AppUser.OWNER_ID);
 
         assertThat(json(stale)).startsWith("{\"films\":[],");
         assertThat(json(fresh)).contains("Warrior");
-        assertThat(cache.get()).as("the second build was kept").isSameAs(fresh);
-        verify(service, times(2)).build();
+        assertThat(cache.get(AppUser.OWNER_ID)).as("the second build was kept").isSameAs(fresh);
+        verify(service, times(2)).build(AppUser.OWNER_ID);
+    }
+
+    @Test
+    void eachUserHasTheirOwnIndexAndAnInvalidationDropsEveryones() {
+        when(service.build(1L)).thenReturn(WARRIOR, EMPTY);
+        when(service.build(2L)).thenReturn(EMPTY, WARRIOR);
+
+        SearchIndexCache.Snapshot owners = cache.get(1L);
+        assertThat(json(cache.get(2L))).startsWith("{\"films\":[],");
+        assertThat(cache.get(1L)).as("the owner's is still the owner's").isSameAs(owners);
+
+        cache.invalidate();
+
+        assertThat(json(cache.get(1L))).startsWith("{\"films\":[],");
+        assertThat(json(cache.get(2L))).contains("Warrior");
+    }
+
+    @Test
+    void theLeastRecentlyAskedForIndexIsDroppedPastTheCap() {
+        for (long user = 1; user <= SearchIndexCache.MAX_HELD + 1; user++) {
+            when(service.build(user)).thenReturn(EMPTY);
+        }
+        for (long user = 1; user <= SearchIndexCache.MAX_HELD; user++) {
+            cache.get(user);
+        }
+        SearchIndexCache.Snapshot first = cache.get(1L);
+
+        cache.get(SearchIndexCache.MAX_HELD + 1);
+
+        assertThat(cache.get(1L)).as("asked for lately, so kept").isSameAs(first);
+        cache.get(2L);
+        verify(service, times(1)).build(1L);
+        verify(service, times(2)).build(2L);
     }
 
     @Test

@@ -16,7 +16,6 @@ import gregochr.cinefilm.film.ChristmasChoice;
 import gregochr.cinefilm.film.ChristmasOverrides;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmRepository;
-import gregochr.cinefilm.film.FilmView;
 import gregochr.cinefilm.film.HolidayWeeks;
 import gregochr.cinefilm.film.KeywordsRefresher;
 import gregochr.cinefilm.film.LibraryLoader;
@@ -165,7 +164,7 @@ public class ChristmasFilms {
     }
 
     private ChristmasView build() {
-        List<Film> library = loader.loadAll().stream().map(FilmView::film).toList();
+        List<Film> library = loader.films();
         ChristmasOverrides.Snapshot choices = overrides.snapshot();
         Set<Long> exclude = choices.exclude();
         HolidayWeeks.Week week = HolidayWeeks.christmasWeekFrom(LocalDate.now(clock));

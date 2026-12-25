@@ -39,6 +39,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class HomeServiceTest {
 
+    // Not the owner: a service that reads a fixed user rather than the one it is given fails here.
+    private static final long USER = 2L;
+
     @Mock
     private LibraryLoader loader;
 
@@ -89,7 +92,7 @@ class HomeServiceTest {
     }
 
     private void libraryIs(List<FilmView> library) {
-        when(loader.loadAll()).thenReturn(library);
+        when(loader.loadAll(USER)).thenReturn(library);
     }
 
     private static List<Film> filmsOf(List<FilmView> library) {
@@ -108,7 +111,7 @@ class HomeServiceTest {
         assertThat(sunday.title()).as("the week that ended on UTC Sunday").isEqualTo("This week: the 1970s");
         assertThat(monday.title()).as("the week that began in London").isEqualTo("This week: Crime");
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.weeklyTheme().title()).isEqualTo(monday.title());
         assertThat(home.weeklyTheme().kind()).isEqualTo(monday.kind());
@@ -126,7 +129,7 @@ class HomeServiceTest {
         Clock sunday = Clock.fixed(Instant.parse("2024-03-31T00:30:00Z"), CLOCK.getZone());
         WeeklyTheme expected = WeeklyThemeSelector.choose(LocalDate.of(2024, 3, 31), filmsOf(library));
 
-        Home home = service(sunday).home();
+        Home home = service(sunday).home(USER);
 
         assertThat(home.weeklyTheme().title()).isEqualTo(expected.title());
     }
@@ -135,7 +138,7 @@ class HomeServiceTest {
     void anEmptyLibraryFallsBackToTheLibraryTheme() {
         libraryIs(List.of());
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.weeklyTheme().title()).isEqualTo("This week: your library");
         assertThat(home.weeklyTheme().films()).isEmpty();
@@ -165,7 +168,7 @@ class HomeServiceTest {
         libraryIs(libraryWithSix("Horror", null));
 
         // 2026-10-21 12:00 UTC is Wednesday of Halloween week in London.
-        Home home = service(at("2026-10-21T12:00:00Z")).home();
+        Home home = service(at("2026-10-21T12:00:00Z")).home(USER);
 
         assertThat(home.weeklyTheme().kind()).isEqualTo("holiday");
         assertThat(home.weeklyTheme().value()).isEqualTo("halloween");
@@ -180,9 +183,9 @@ class HomeServiceTest {
         libraryIs(libraryWithSix("Comedy", "christmas"));
 
         when(christmasOverrides.snapshot()).thenReturn(new Snapshot(Set.of(), Set.of()));
-        Home withKeyword = service(at("2026-12-14T00:30:00Z")).home();
+        Home withKeyword = service(at("2026-12-14T00:30:00Z")).home(USER);
         when(christmasOverrides.snapshot()).thenReturn(new Snapshot(Set.of(), Set.of(1000L)));
-        Home withExclude = service(at("2026-12-14T00:30:00Z")).home();
+        Home withExclude = service(at("2026-12-14T00:30:00Z")).home(USER);
 
         assertThat(withKeyword.weeklyTheme().value()).isEqualTo("christmas");
         assertThat(withKeyword.weeklyTheme().title()).isEqualTo("This week: Christmas");
@@ -196,7 +199,7 @@ class HomeServiceTest {
     void theOwnersChoicesAreNotReadOutsideChristmasWeek() {
         libraryIs(libraryWithSix("Comedy", "christmas"));
 
-        service(at("2026-11-17T00:30:00Z")).home();
+        service(at("2026-11-17T00:30:00Z")).home(USER);
 
         verifyNoInteractions(christmasOverrides);
     }
@@ -206,8 +209,8 @@ class HomeServiceTest {
         libraryIs(libraryWithSix("Horror", null));
 
         // London is on BST until 25 October: Monday 19 October begins at 23:00 UTC on Sunday the 18th.
-        assertThat(service(at("2026-10-18T22:59:00Z")).home().weeklyTheme().kind()).isNotEqualTo("holiday");
-        assertThat(service(at("2026-10-18T23:00:00Z")).home().weeklyTheme().value()).isEqualTo("halloween");
+        assertThat(service(at("2026-10-18T22:59:00Z")).home(USER).weeklyTheme().kind()).isNotEqualTo("holiday");
+        assertThat(service(at("2026-10-18T23:00:00Z")).home(USER).weeklyTheme().value()).isEqualTo("halloween");
     }
 
     // hero and continue watching
@@ -219,7 +222,7 @@ class HomeServiceTest {
         FilmView oldest = withState("Moon", 2009, 10 * MIN, false, NOW.minus(Duration.ofDays(9)), null);
         libraryIs(List.of(older, newest, oldest));
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.hero().title()).isEqualTo("Heat");
         assertThat(home.hero().progress().positionMs()).isEqualTo(64 * MIN);
@@ -230,7 +233,7 @@ class HomeServiceTest {
     void aSingleFilmInProgressIsTheHeroAndLeavesContinueWatchingEmpty() {
         libraryIs(List.of(withState("Heat", 1995, 64 * MIN, false, NOW.minusSeconds(5), null)));
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.hero().title()).isEqualTo("Heat");
         assertThat(home.continueWatching()).isEmpty();
@@ -244,7 +247,7 @@ class HomeServiceTest {
         FilmView last = withState("Moon", 2009, 10 * MIN, false, NOW.minus(Duration.ofDays(9)), null);
         libraryIs(List.of(hidden, next, last));
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.hero().title()).isEqualTo("Arrival");
         assertThat(home.continueWatching()).extracting(FilmCard::title).containsExactly("Moon");
@@ -256,7 +259,7 @@ class HomeServiceTest {
         hidden.states().values().forEach(s -> s.setHiddenFromContinueWatching(true));
         libraryIs(List.of(hidden));
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.hero()).isNull();
         assertThat(home.continueWatching()).isEmpty();
@@ -278,7 +281,7 @@ class HomeServiceTest {
                                                                               int total) {
         libraryIs(inProgress(count));
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.hero() != null).isEqualTo(hero);
         assertThat(home.continueWatching()).hasSize(row);
@@ -301,7 +304,7 @@ class HomeServiceTest {
         library.add(withState("Barely", 2000, 5 * MIN - 1, false, NOW.minusSeconds(2), null));
         libraryIs(library);
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.continueWatchingTotal()).isEqualTo(3);
         assertThat(home.hero().title()).isEqualTo("Film 1");
@@ -314,7 +317,7 @@ class HomeServiceTest {
         FilmView below = withState("Below", 2000, 2 * MIN, false, NOW.minus(Duration.ofDays(3)), null);
         libraryIs(List.of(withState("Above", 2000, 6 * MIN, false, NOW.minusSeconds(5), null), below));
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.hero().inProgress()).isTrue();
         assertThat(home.hero().lastWatchedAt()).isEqualTo(NOW.minusSeconds(5));
@@ -332,7 +335,7 @@ class HomeServiceTest {
         FilmView fresh = unwatched("Fresh", 2002, NOW.minusSeconds(1));
         libraryIs(List.of(atTheEdge, justOutside, fresh));
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.recentlyAdded()).extracting(FilmCard::title).containsExactly("Fresh", "Edge");
     }
@@ -344,7 +347,7 @@ class HomeServiceTest {
         FilmView atTheCutoff = withState("Cutoff", 2001, 0, true, Instant.parse("2019-03-31T23:30:00Z"), null);
         libraryIs(List.of(justBefore, atTheCutoff));
 
-        Home home = service(CLOCK).home();
+        Home home = service(CLOCK).home(USER);
 
         assertThat(home.notWatchedInYears()).extracting(FilmCard::title).containsExactly("Before");
     }

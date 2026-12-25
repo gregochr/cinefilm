@@ -8,7 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** A film together with the playback state of its editions; the unit the browse rules work on. */
+/**
+ * A film together with one user's playback state of its editions; the unit the browse rules work on. Whatever they
+ * derive from it is that user's.
+ */
 public record FilmView(Film film, Map<Long, PlaybackState> states) {
 
     /** The playback state of an edition, if it has ever been played or marked. */

@@ -1,8 +1,10 @@
 package gregochr.cinefilm.search;
 
+import gregochr.cinefilm.auth.SignedInUser;
 import gregochr.cinefilm.web.JsonEtag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -18,8 +20,8 @@ public class SearchIndexController {
     }
 
     @GetMapping("/api/search-index")
-    ResponseEntity<byte[]> index(HttpServletRequest request) {
-        SearchIndexCache.Snapshot snapshot = cache.get();
+    ResponseEntity<byte[]> index(HttpServletRequest request, @AuthenticationPrincipal SignedInUser user) {
+        SearchIndexCache.Snapshot snapshot = cache.get(user.userId());
         return JsonEtag.respond(request, snapshot.body(), snapshot.etag());
     }
 }

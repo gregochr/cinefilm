@@ -1,8 +1,10 @@
 package gregochr.cinefilm.person;
 
+import gregochr.cinefilm.auth.SignedInUser;
 import gregochr.cinefilm.web.JsonEtag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
@@ -21,7 +23,8 @@ public class PersonController {
     }
 
     @GetMapping("/api/people/{id}")
-    ResponseEntity<byte[]> get(HttpServletRequest request, @PathVariable Long id) {
-        return etags.respond(request, service.get(id));
+    ResponseEntity<byte[]> get(HttpServletRequest request, @AuthenticationPrincipal SignedInUser user,
+                               @PathVariable Long id) {
+        return etags.respond(request, service.get(user.userId(), id));
     }
 }

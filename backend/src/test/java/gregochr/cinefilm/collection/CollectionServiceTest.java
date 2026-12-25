@@ -33,6 +33,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class CollectionServiceTest {
 
+    // Not the owner: a service that reads a fixed user rather than the one it is given fails here.
+    private static final long USER = 2L;
+
     private static final long ALIEN_ID = 9L;
 
     @Mock
@@ -82,7 +85,7 @@ class CollectionServiceTest {
 
     @Test
     void anUnknownCollectionIsNotFound() {
-        assertThatThrownBy(() -> service.get(404L))
+        assertThatThrownBy(() -> service.get(USER, 404L))
             .isInstanceOf(NotFoundException.class)
             .hasMessage("No such collection");
     }
@@ -99,10 +102,10 @@ class CollectionServiceTest {
         Film earlier = owned(6L, "Prequel Cut", 1985, 1L, alienSaga, null);
         when(collections.findById(ALIEN_ID)).thenReturn(Optional.of(alienSaga));
         when(films.findByCollectionId(ALIEN_ID)).thenReturn(List.of(alien3, noTmdbZ, alien, noTmdbA, earlier));
-        when(loader.views(List.of(alien3, noTmdbZ, alien, noTmdbA, earlier)))
+        when(loader.views(USER, List.of(alien3, noTmdbZ, alien, noTmdbA, earlier)))
             .thenReturn(List.of(view(alien3), view(noTmdbZ), view(alien), view(noTmdbA), view(earlier)));
 
-        CollectionPage page = service.get(ALIEN_ID);
+        CollectionPage page = service.get(USER, ALIEN_ID);
 
         assertThat(page.id()).isEqualTo(ALIEN_ID);
         assertThat(page.name()).isEqualTo("Alien");
@@ -123,10 +126,10 @@ class CollectionServiceTest {
         Film alien = owned(1L, "Alien", 1979, 348L, alienSaga, null);
         when(collections.findById(ALIEN_ID)).thenReturn(Optional.of(alienSaga));
         when(films.findByCollectionId(ALIEN_ID)).thenReturn(List.of(alien));
-        when(loader.views(List.of(alien))).thenReturn(List.of(
+        when(loader.views(USER, List.of(alien))).thenReturn(List.of(
             view(alien, state(alien.getEditions().get(0), 6 * MIN, false, NOW, null))));
 
-        assertThat(service.get(ALIEN_ID).parts().get(0).film().inProgress()).isTrue();
+        assertThat(service.get(USER, ALIEN_ID).parts().get(0).film().inProgress()).isTrue();
     }
 
     // cards
@@ -204,10 +207,10 @@ class CollectionServiceTest {
         Film a2 = owned(2L, "Aliens", 1986, 2L, alienSaga, null);
         Film other = owned(3L, "Heat", 1995, 3L, null, null);
         List<FilmView> library = List.of(view(a1), view(a2), view(other));
-        when(loader.loadAll()).thenReturn(library);
+        when(loader.loadAll(USER)).thenReturn(library);
         when(collections.findAll()).thenReturn(List.of(alienSaga));
 
-        CollectionList list = service.list();
+        CollectionList list = service.list(USER);
 
         assertThat(list.filmCount()).isEqualTo(3);
         assertThat(list.collections()).extracting(CollectionCard::name).containsExactly("Alien");

@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.collection.CollectionDtos.CollectionCard;
 import gregochr.cinefilm.collection.CollectionDtos.CollectionList;
@@ -41,12 +42,13 @@ class CollectionControllerTest {
     private CollectionService service;
 
     private void alienPage() {
-        when(service.get(4L)).thenReturn(new CollectionPage(4L, "Alien", "/saga.jpg",
+        when(service.get(AppUser.OWNER_ID, 4L)).thenReturn(new CollectionPage(4L, "Alien", "/saga.jpg",
             List.of(new PartDto(false, null, "Aliens", 1986, "/aliens.jpg"))));
     }
 
     private void aList() {
-        when(service.list()).thenReturn(new CollectionList(24, List.of(new CollectionCard(4L, "Alien", "/saga.jpg",
+        when(service.list(AppUser.OWNER_ID))
+            .thenReturn(new CollectionList(24, List.of(new CollectionCard(4L, "Alien", "/saga.jpg",
             2, 4, List.of("/a.jpg", "/b.jpg"), Instant.parse("2026-11-01T10:00:00Z")))));
     }
 
@@ -157,7 +159,7 @@ class CollectionControllerTest {
 
     @Test
     void anUnknownCollectionIsA404WithTheServiceMessageNoEtagAndNoStore() throws Exception {
-        when(service.get(31337L)).thenThrow(new NotFoundException("No such collection"));
+        when(service.get(AppUser.OWNER_ID, 31337L)).thenThrow(new NotFoundException("No such collection"));
 
         mvc.perform(get("/api/collections/{id}", 31337).with(SignedIn.owner()))
             .andExpect(status().isNotFound())
