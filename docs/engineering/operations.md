@@ -591,8 +591,8 @@ docker exec cinefilm-db sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_
   -c "ALTER DATABASE cinefilm RENAME TO cinefilm_restore" -c "ALTER DATABASE cinefilm_damaged RENAME TO cinefilm"'
 ```
 
-Then either drop `cinefilm_restore` (the command above) and run steps 1 and 2 again with another dump, or go back to
-where you started: put the version you noted in `.deployed-version` (`echo vX.Y.Z > .deployed-version`) and run the
+Then put the version you noted back (`echo vX.Y.Z > .deployed-version`): it is the one this database belongs to. After
+that, either drop `cinefilm_restore` (the command above) and run steps 1 and 2 again with another dump, or run the
 give-up line above.
 
 **3. Once happy**, and only then, drop the old copy. Until then it takes disk space, no backup includes it (the
