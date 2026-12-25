@@ -20,7 +20,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    while not disabled and before `access_until`. No way to create a viewer exists yet; when one does, the server
    generates the password. Every refusal is the same 401 `{authenticated:false}`, and an unknown name, a viewer
    who may not sign in and the owner's name on a public request each cost one bcrypt check against a fixed dummy hash,
-   so timing tells nothing; a blank or over-long name or password is refused before any check. A sign-in makes a new
+   so timing tells nothing; a blank password, an over-long name or password, or a control character in the name is
+   refused before any check. A sign-in makes a new
    session. No password is ever logged. **What a viewer may call is deny by default:** the exact allowlist in
    `SecurityConfig` (the catalogue, artwork, stills, subtitles and streams, their own playback writes and
    `/api/session`); every other `/api/**` route is the owner's (403 `Not allowed` to a viewer), and a new route is the

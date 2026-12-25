@@ -51,13 +51,18 @@ public class SignInService {
     Optional<SignedInUser> signIn(String name, String password, boolean trusted) {
         // Refused on the input alone, whatever the accounts hold, so no check is owed.
         if (password == null || password.isBlank() || password.length() > MAX_PASSWORD_LENGTH
-            || name != null && name.length() > MAX_NAME_LENGTH) {
+            || name != null && (name.length() > MAX_NAME_LENGTH || hasControlCharacter(name.strip()))) {
             return Optional.empty();
         }
         if (name == null || name.isBlank() || AppUser.OWNER_NAME.equals(AppUser.keyOf(name))) {
             return owner(password, trusted);
         }
         return viewer(AppUser.keyOf(name), password);
+    }
+
+    // No account's name holds one, and PostgreSQL refuses a NUL in a query (a 500).
+    private static boolean hasControlCharacter(String name) {
+        return name.chars().anyMatch(Character::isISOControl);
     }
 
     private Optional<SignedInUser> owner(String password, boolean trusted) {

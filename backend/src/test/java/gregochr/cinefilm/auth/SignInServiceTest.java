@@ -99,6 +99,14 @@ class SignInServiceTest {
         verifyNoInteractions(ownerPassword, users, encoder);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"a\u0000b", "\u0000"})
+    void aNameHoldingAControlCharacterIsRefusedBeforeAnyCheck(String name) {
+        assertThat(service().signIn(name, "secret", true)).isEmpty();
+
+        verifyNoInteractions(ownerPassword, users, encoder);
+    }
+
     @Test
     void theLongestNameAndPasswordAreStillLookedAt() {
         String name = "n".repeat(100);

@@ -577,7 +577,7 @@ read-only checks.
    ( umask 077; rm -f ~/cf-jar; IFS= read -rsp 'CineFilm password (input hidden): ' CF_PW; echo; if [ -n "$CF_PW" ]; then printf '%s' "$CF_PW" | jq -cRs '{password: .}' | curl -sS -c ~/cf-jar -H 'Content-Type: application/json' -H 'X-CineFilm: 1' --data-binary @- http://127.0.0.1:8097/api/session; echo; else echo 'Nothing sent: run it again.'; fi )
    ```
 
-   It prints `{"authenticated":true}` when signed in, `{"authenticated":false}` on a wrong password.
+   It prints `{"authenticated":true,"name":"owner","role":"OWNER"}` when signed in, `{"authenticated":false}` on a wrong password.
 3. **Check it is on, then start it (owner).** The status must say `"enabled":true` and `refresherDue` 0 first:
 
    ```bash
