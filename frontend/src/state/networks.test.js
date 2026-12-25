@@ -299,23 +299,12 @@ describe('whose answers they are', () => {
     expect(held()).toBe('VIEWER:friend');
   });
 
-  // Storage works again, which by itself lifts nothing: only a hold that succeeds does.
-  function expectRefusedUntilHeld(before) {
-    vi.stubGlobal('localStorage', storage);
-    expect(rememberAnswer('AS2 B', 'away')).toBe(false);
-    expect(storage.getItem(NETWORKS_KEY)).toBe(before);
-    holdNetworks(friend);
-    expect(rememberAnswer('AS2 B', 'away')).toBe(true);
-  }
-
   it('keep their old holder when the clear is refused', () => {
     holdNetworks(owner);
     rememberAnswer('AS1 A', 'train');
-    const before = storage.getItem(NETWORKS_KEY);
     vi.stubGlobal('localStorage', { ...storage, removeItem: refuse });
-    expect(() => holdNetworks(friend)).not.toThrow();
+    holdNetworks(friend);
     expect(held()).toBe('OWNER:owner');
-    expectRefusedUntilHeld(before);
   });
 
   it('are not shown to the next person when the clear is refused, and are still their holder’s', () => {
@@ -333,8 +322,24 @@ describe('whose answers they are', () => {
   it.each(['getItem', 'setItem'])('never throws when %s is refused', (method) => {
     vi.stubGlobal('localStorage', { ...storage, [method]: refuse });
     expect(() => holdNetworks(friend)).not.toThrow();
-    expectRefusedUntilHeld(null);
   });
+
+  // Storage works again before the answer is given: that by itself lifts nothing, only a hold that succeeds does.
+  it.each(['removeItem', 'getItem', 'setItem'])(
+    'are not stored after a hold that %s refused, until a hold succeeds',
+    (method) => {
+      holdNetworks(owner);
+      rememberAnswer('AS1 A', 'train');
+      vi.stubGlobal('localStorage', { ...storage, [method]: refuse });
+      holdNetworks(friend);
+      vi.stubGlobal('localStorage', storage);
+      const before = storage.getItem(NETWORKS_KEY);
+      expect(rememberAnswer('AS2 B', 'away')).toBe(false);
+      expect(storage.getItem(NETWORKS_KEY)).toBe(before);
+      holdNetworks(friend);
+      expect(rememberAnswer('AS2 B', 'away')).toBe(true);
+    },
+  );
 
   it('stay the owner’s to use when no holder is stored and none can be recorded', () => {
     rememberAnswer('AS1 A', 'train');

@@ -96,8 +96,7 @@ export function holdNetworks({ name, role }) {
     const theirs = held === null ? role === OWNER : held === holder;
     if (theirs) unheld = false;
     else storage.removeItem(NETWORKS_KEY);
-    // Already on record: a full storage cannot then count against the same person.
-    if (held !== holder) storage.setItem(HOLDER_KEY, holder);
+    storage.setItem(HOLDER_KEY, holder);
     unheld = false;
   } catch {
     // Storage refuses: nothing more can be done, and nobody is stopped from signing in.
