@@ -1,10 +1,17 @@
 package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
+import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.auth.SessionController.Status;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -13,14 +20,25 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 
-/** The status rule in isolation: which authentication states count as signed in. */
+/** The controller in isolation: which authentication states count as signed in, and what a sign-in leaves behind. */
+@ExtendWith(MockitoExtension.class)
 class SessionControllerTest {
 
-    private final SessionController controller = new SessionController(new PasswordChecker("sesame"));
+    private static final SignedInUser OWNER = new SignedInUser(1, "owner", Role.OWNER, TestData.NOW);
+    private static final SignedInUser VIEWER = new SignedInUser(2, "viewer", Role.VIEWER, TestData.NOW);
+
+    @Mock
+    private SignInService signIns;
+
+    @InjectMocks
+    private SessionController controller;
 
     @AfterEach
     void clearContext() {
@@ -37,39 +55,42 @@ class SessionControllerTest {
         ResponseEntity<Status> response = statusFor(null);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(response.getBody()).isEqualTo(new Status(false));
+        assertThat(response.getBody()).isEqualTo(new Status(false, null, null));
     }
 
     @Test
     void anAuthenticationThatIsNotMarkedAuthenticatedIsSignedOut() {
-        Authentication pending = new TestingAuthenticationToken("owner", "pw");
-        assertThat(pending.isAuthenticated()).isFalse();
+        Authentication pending = UsernamePasswordAuthenticationToken.unauthenticated(OWNER, null);
 
         assertThat(statusFor(pending).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void anAuthenticationThatIsNotOneOfOursIsSignedOutEvenWithTheOwnersRole() {
+        Authentication other = new TestingAuthenticationToken("owner", "pw",
+            AuthorityUtils.createAuthorityList("ROLE_OWNER"));
+        assertThat(other.isAuthenticated()).isTrue();
+
+        ResponseEntity<Status> response = statusFor(other);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isEqualTo(new Status(false, null, null));
     }
 
     @Test
     void theAnonymousTokenIsSignedOutEvenThoughItIsMarkedAuthenticated() {
         Authentication anonymous = new AnonymousAuthenticationToken("key", "anonymousUser",
             AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
-        assertThat(anonymous.isAuthenticated()).isTrue();
 
-        ResponseEntity<Status> response = statusFor(anonymous);
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(response.getBody()).isEqualTo(new Status(false));
+        assertThat(statusFor(anonymous).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
     @Test
-    void aProperlyAuthenticatedUserIsSignedIn() {
-        Authentication owner = new TestingAuthenticationToken("owner", "pw",
-            AuthorityUtils.createAuthorityList("ROLE_OWNER"));
-        assertThat(owner.isAuthenticated()).isTrue();
-
-        ResponseEntity<Status> response = statusFor(owner);
+    void aSignedInUserIsToldTheirNameAndRole() {
+        ResponseEntity<Status> response = statusFor(VIEWER.toAuthentication());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).isEqualTo(new Status(true));
+        assertThat(response.getBody()).isEqualTo(new Status(true, "viewer", Role.VIEWER));
     }
 
     private static MockHttpServletRequest requestMarked(String ingressHeader) throws Exception {
@@ -82,47 +103,90 @@ class SessionControllerTest {
         return request;
     }
 
-    @Test
-    void signInThroughTheProxyWithTheRightPasswordWorks() throws Exception {
-        MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
-
-        ResponseEntity<Status> response = controller.signIn(new SessionController.Login("sesame"), request,
-            new MockHttpServletResponse());
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).isEqualTo(new Status(true));
+    private static SessionController.Login login(String name) {
+        return new SessionController.Login(name, "sesame");
     }
 
     @Test
-    void signInFromOutsideTheProxyIsRefusedEvenWithTheRightPassword() throws Exception {
-        MockHttpServletRequest request = requestMarked(null);
+    void theSignInRuleIsToldTheRequestCameThroughTheProxy() throws Exception {
+        MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
+        when(signIns.signIn(null, "sesame", true)).thenReturn(Optional.of(OWNER));
 
-        ResponseEntity<Status> response = controller.signIn(new SessionController.Login("sesame"), request,
-            new MockHttpServletResponse());
+        ResponseEntity<Status> response = controller.signIn(login(null), request, new MockHttpServletResponse());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isEqualTo(new Status(true, "owner", Role.OWNER));
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getName()).isEqualTo("owner");
+    }
+
+    @Test
+    void aRequestTheIngressFilterNeverSawIsPublicAndARefusalMakesNoSession() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        when(signIns.signIn(null, "sesame", false)).thenReturn(Optional.empty());
+
+        ResponseEntity<Status> response = controller.signIn(login(null), request, new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(response.getBody()).isEqualTo(new Status(false));
+        assertThat(response.getBody()).isEqualTo(new Status(false, null, null));
         assertThat(request.getSession(false)).isNull();
     }
 
     @Test
-    void signInWithAWrongProxySecretIsRefused() throws Exception {
-        MockHttpServletRequest request = requestMarked("wrong");
+    void aRefusedSignInLeavesTheExistingSessionAlone() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpSession session = (MockHttpSession) request.getSession(true);
+        when(signIns.signIn("viewer", "sesame", false)).thenReturn(Optional.empty());
 
-        assertThat(controller.signIn(new SessionController.Login("sesame"), request,
-            new MockHttpServletResponse()).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        controller.signIn(login("viewer"), request, new MockHttpServletResponse());
+
+        assertThat(session.isInvalid()).isFalse();
     }
 
     @Test
-    void signOutFromOutsideTheProxyIsRefusedAndLeavesTheSessionAlone() throws Exception {
+    void signingInReplacesTheOldSessionAndNothingItHeldCarriesOver() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpSession old = (MockHttpSession) request.getSession(true);
+        old.setAttribute("leftOver", "theOwners");
+        when(signIns.signIn("viewer", "sesame", false)).thenReturn(Optional.of(VIEWER));
+
+        controller.signIn(login("viewer"), request, new MockHttpServletResponse());
+
+        assertThat(old.isInvalid()).isTrue();
+        assertThat(request.getSession(false).getAttribute("leftOver")).isNull();
+        SecurityContext saved = (SecurityContext) request.getSession(false)
+            .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        assertThat(saved.getAuthentication().getPrincipal()).isEqualTo(VIEWER);
+    }
+
+    @Test
+    void theLoginBodyNeverShowsItsValues() {
+        assertThat(new SessionController.Login("viewer", "hunter2-sentinel").toString())
+            .isEqualTo("Login[name=***, password=***]");
+    }
+
+    @Test
+    void signOutFromOutsideTheProxyWithNoViewerIsRefusedAndLeavesTheSessionAlone() throws Exception {
         MockHttpServletRequest request = requestMarked(null);
         MockHttpSession session = (MockHttpSession) request.getSession(true);
 
         ResponseEntity<Status> response = controller.signOut(request);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(response.getBody()).isEqualTo(new Status(false));
+        assertThat(response.getBody()).isEqualTo(new Status(false, null, null));
         assertThat(session.isInvalid()).isFalse();
+    }
+
+    @Test
+    void aViewerSignsOutFromOutsideTheProxy() throws Exception {
+        MockHttpServletRequest request = requestMarked(null);
+        MockHttpSession session = (MockHttpSession) request.getSession(true);
+        SecurityContextHolder.getContext().setAuthentication(VIEWER.toAuthentication());
+
+        ResponseEntity<Status> response = controller.signOut(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(session.isInvalid()).isTrue();
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 
     @Test
@@ -133,15 +197,15 @@ class SessionControllerTest {
         ResponseEntity<Status> response = controller.signOut(request);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).isEqualTo(new Status(false));
+        assertThat(response.getBody()).isEqualTo(new Status(false, null, null));
         assertThat(session.isInvalid()).isTrue();
     }
 
     @Test
-    void signInOnARequestTheIngressFilterNeverSawIsRefused() {
-        ResponseEntity<Status> response = controller.signIn(new SessionController.Login("sesame"),
-            new MockHttpServletRequest(), new MockHttpServletResponse());
+    void signOutThroughTheProxyWithNoSessionIsHarmless() throws Exception {
+        MockHttpServletRequest request = requestMarked("TestOnlyIngressSecretNotARealOne0123456789");
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(controller.signOut(request).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(request.getSession(false)).isNull();
     }
 }

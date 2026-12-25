@@ -5,7 +5,7 @@ below, e.g. "§4" or "decision 12", refer to it).
 
 ## What CineFilm is
 
-A private, single-user movie server for a few hundred self-ripped films, replacing Plex for films. Companion to
+A private movie server for a few hundred self-ripped films, replacing Plex for films. Companion to
 CineLight (`~/IdeaProjects/plex-webhooks`), which dims the Hue lights when a film starts. Primary client: Safari on
 a MacBook, at home and remote over VPN. Must work on iPhone Safari. Later: Apple TV and a native iPhone app, so the
 API and the frontend's data layer must stay separate from the UI.
@@ -99,7 +99,7 @@ cache only changes that helper.
 
 ## REST API (phase 1)
 
-All JSON. All routes under `/api`. Times are milliseconds. All routes except `/api/session` require the session cookie (see Auth).
+All JSON. All routes under `/api`. Times are milliseconds. All routes except `/api/session` require the session cookie (see Auth); a viewer may call only the allowlisted ones, and gets 403 `{"error":"Not allowed"}` on every other.
 
 | Method & path | Returns |
 |---|---|
@@ -158,8 +158,8 @@ All JSON. All routes under `/api`. Times are milliseconds. All routes except `/a
 | `PUT /api/admin/editions/{id}/credits` body `{ markerMs }` | Sets the owner's end-credits time (`credits-3b-admin-plan.md`) and answers the edition's new `CreditsRow` (as in the `GET` above): the marker is `markerMs` and the source `OWNER`, over a `PLEX` marker too. `markerMs` is milliseconds and must be a whole number of seconds that `EditionGuard.plausible` accepts for the edition's timeline (at least 60% in, at least 60 s before the end). Checked in this order, each failure a `{error}`: 400 `Invalid request` for a malformed or unreadable body (such as `{`, `[]` or a bare string), before anything else (Jackson, in the controller); 409 with the lock text naming the holder (`LibraryLock.busyText()`) when the library lock is held; 404 `No such edition` for an unknown edition or one hidden from browse; 400 `Invalid request` for a missing body, a JSON `null` body, or a `markerMs` that is missing, null, negative, not a JSON integer that fits a long (a fraction, a string, a boolean, a number too large) or not whole seconds; 400 `This film's length isn't known` when the parts have no timeline; 400 `That time is outside where end credits can start`. The write takes the lock once without waiting (holder `credits`, shared with the detector and the apply pass), commits, and only then gives the lock up, so a pass can never write a stale source over it |
 | `DELETE /api/admin/editions/{id}/credits` | Clears the owner's time and answers the edition's new `CreditsRow`. On an `OWNER` edition it re-runs `CreditsApply.apply` as though the source were null and writes marker and source together (Plex's marker when `USABLE`; otherwise the `AUTO` marker (the detected start + 20 s, at most 60 s before the end) with source `AUTO` when step 3 holds, which needs `cinefilm.credits.auto.enabled` and a deny list in force; otherwise both null), whatever `cinefilm.credits.apply.enabled` says. On any other edition it writes nothing and answers the row as it is: a stale `PLEX` marker is left for the next pass. 409 with the lock text when the library lock is held, then 404 `No such edition` for an unknown or hidden edition, as the `PUT` |
 | `GET /api/art/{name}` | artwork imported from Plex; `name` must match `^[0-9a-f]{64}\.(jpg\|png)$` (else 404); `Cache-Control: private, max-age=31536000, immutable`. Optional `?w=342\|500\|780\|1280`: a copy resized to that width is made on the first request and cached (any other value, an empty one or two `w` parameters is 400 `Width must be 342, 500, 780 or 1280`; never upscaled: an image not wider than `w`, or whose copy would not be smaller, comes back as stored; one that cannot be resized comes back as stored with `private, max-age=86400`; busy resizer: stored with `no-store`). A film's or collection's `posterPath`/`backdropPath` is either a TMDB path (`/abc.jpg`) or `/api/art/<sha>.<ext>`, to which `imageUrl` adds `?w=` for the size a screen asks for |
-| `GET /actuator/health`, `GET /actuator/health/container`, `GET /actuator/info` | Not under `/api`, open to a signed-out caller, and the only Actuator endpoints exposed (all others 404). **`info` is answered only to a trusted request** (one carrying the proxy's `X-CineFilm-Trusted`, below); a public one gets 401; `health` stays open to all. `health` is `{status}` only; `health/container` (database + ping, status only) is the Docker healthcheck and deploy smoke probe; `info` carries `git.commit.id.full` of the running build |
-| `GET/POST/DELETE /api/session` | `GET`: 200 `{authenticated:true}` when signed in, 401 `{authenticated:false}` when not; `POST { password }`: 200 and cookie, 401 on a wrong password **and on every public request** (one without the proxy's `X-CineFilm-Trusted`, whatever the password), and a public request's existing session counts for nothing (401 on every `/api/**` route, `GET /api/session` included); `DELETE`: sign out (200) |
+| `GET /actuator/health`, `GET /actuator/health/container`, `GET /actuator/info` | Not under `/api`, open to a signed-out caller, and the only Actuator endpoints exposed (all others 404). **`info` is answered only to a trusted request** (one carrying the proxy's `X-CineFilm-Trusted`, below); a public one gets 401 signed out and 403 for a signed-in viewer; `health` stays open to all. `health` is `{status}` only; `health/container` (database + ping, status only) is the Docker healthcheck and deploy smoke probe; `info` carries `git.commit.id.full` of the running build |
+| `GET/POST/DELETE /api/session` | `GET`: 200 `{authenticated:true, name, role}` (`role` is `"OWNER"` or `"VIEWER"`) when signed in, 401 `{authenticated:false}` when not; `POST { name?, password }`: 200, the same body and a new session, else 401 `{authenticated:false}` for every refusal alike. A missing or blank `name`, or `owner` in any case, is the owner: refused on every **public** request (one without the proxy's `X-CineFilm-Trusted`, whatever the password). Any other name is a viewer (case and surrounding spaces ignored), from any request. Over 100 characters of name or 200 of password is refused. On a public request an owner's session counts for nothing (401 on every `/api/**` route, `GET /api/session` included) while a viewer's counts; `DELETE`: sign out (200; 401 on a public request that is not a viewer's) |
 
 The browse GETs (`/api/home`, `/api/films`, `/api/films/{id}`, `/api/people/{id}`, `/api/collections`, `/api/collections/{id}`) and `/api/search-index` carry a weak `ETag` (`W/"…"`, the first 16 hex characters of the SHA-256 of the exact bytes sent) and `Cache-Control: no-cache, private`, so the browser keeps a copy and asks before every use; a matching `If-None-Match` is answered `304` with the `ETag` and `Cache-Control` and no body. Errors are unchanged: no `ETag`, and Spring Security's `no-store`. A browse answer under 2 KB is not compressed (Tomcat's minimum).
 
@@ -180,9 +180,11 @@ is not in `GET /api/collections`, has no `FilmCard.collectionId` and is `null` a
 In phase 1 `qualities` lists only `auto` and `original` as available; lower qualities appear with
 `available: false` until phase 3.
 
-## Auth (single user)
+## Auth (the owner and viewers)
 
-One password from `CINEFILM_PASSWORD` (dev fallback `changeme`, logged as a warning). Spring Security, form-less:
+The owner's password is `CINEFILM_PASSWORD` (dev fallback `changeme`, logged as a warning); viewers are rows of
+`app_user` with a bcrypt hash (`SECURITY.md` rule 1; no way to create one exists yet). The session's principal is the
+user id, name, role and sign-in time. A viewer may call only `SecurityConfig`'s allowlist. Spring Security, form-less:
 `POST /api/session` sets an HTTP-only, `SameSite=Lax`, `Secure`-when-HTTPS session cookie with a long idle timeout
 (30 days, "remember this Mac"). A 401 from any API makes the frontend show the §5 "signed out while you were away"
 card and, after sign-in, return to the same route and playback position. CSRF: the SPA sends a custom header
@@ -190,9 +192,9 @@ card and, after sign-in, return to the same route and playback position. CSRF: t
 
 **Trusted ingress** (`second-user-plan.md`, `SECURITY.md` rule 6): the Caddy proxy adds `X-CineFilm-Trusted:
 <CINEFILM_INGRESS_SECRET>` (32 or more of `[A-Za-z0-9]`) to every request it forwards. `IngressFilter` marks a request
-trusted only when the header equals the secret (constant time); any other request is **public**: sign-in is refused
-(401), a session counts for nothing (401 on every `/api/**` route) and `/actuator/info` is refused; the static SPA
-and `/actuator/health` still answer. The `prod` profile refuses to start without the secret. In the dev profile only, a
+trusted only when the header equals the secret (constant time); any other request is **public**: the owner's sign-in
+is refused (401), an owner's session counts for nothing (401), a viewer's sign-in and session still work and
+`/actuator/info` is refused; the static SPA and `/actuator/health` still answer. The `prod` profile refuses to start without the secret. In the dev profile only, a
 bare loopback request (no forwarding header, judged by the socket peer) counts as trusted.
 
 ## Seed data (dev profile only)

@@ -21,7 +21,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * A request without the proxy's secret is public: it cannot sign in, an owner's session counts for nothing, the
+ * A request without the proxy's secret is public: the owner cannot sign in, an owner's session counts for nothing, the
  * commit is hidden, and only health and the SPA shell answer. The default MockMvc header is the right secret, so a
  * public request sets its own wrong value (or an empty one).
  */
@@ -36,6 +36,14 @@ class PublicIngressApiTest {
     @Autowired
     private MockMvc mvc;
 
+    /** Signs the owner in and returns the session the server made for it. */
+    private MockHttpSession signedInAsOwner() throws Exception {
+        return (MockHttpSession) mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
+                .content("{\"password\":\"sesame\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getRequest().getSession(false);
+    }
+
     @Test
     void aPublicRequestCannotSignInEvenWithTheRightPassword() throws Exception {
         mvc.perform(post("/api/session").header(TestIngress.HEADER, "wrong").header("X-CineFilm", "1")
@@ -46,10 +54,7 @@ class PublicIngressApiTest {
 
     @Test
     void aPublicSignOutCannotEndTheOwnersSession() throws Exception {
-        MockHttpSession session = new MockHttpSession();
-        mvc.perform(post("/api/session").session(session).header("X-CineFilm", "1").contentType(JSON)
-                .content("{\"password\":\"sesame\"}"))
-            .andExpect(status().isOk());
+        MockHttpSession session = signedInAsOwner();
 
         mvc.perform(delete("/api/session").session(session).header(TestIngress.HEADER, "wrong")
                 .header("X-CineFilm", "1"))
@@ -73,10 +78,7 @@ class PublicIngressApiTest {
 
     @Test
     void anOwnerSessionIsSignedOutOnAPublicRequestButWorksThroughTheProxy() throws Exception {
-        MockHttpSession session = new MockHttpSession();
-        mvc.perform(post("/api/session").session(session).header("X-CineFilm", "1").contentType(JSON)
-                .content("{\"password\":\"sesame\"}"))
-            .andExpect(status().isOk());
+        MockHttpSession session = signedInAsOwner();
         mvc.perform(get("/api/home").session(session)).andExpect(status().isOk());
 
         mvc.perform(get("/api/home").session(session).header(TestIngress.HEADER, "wrong"))

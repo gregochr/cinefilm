@@ -4,17 +4,21 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.SignedIn;
+import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.TestIngress;
 import gregochr.cinefilm.TrustedIngress;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** The session routes through the real security chain: 401, the missing CSRF header, and the public request. */
@@ -29,36 +33,60 @@ class SessionControllerMvcTest {
     private MockMvc mvc;
 
     @MockitoBean
-    private PasswordChecker passwords;
+    private SignInService signIns;
+
+    private static SignedInUser viewer() {
+        return new SignedInUser(2, "viewer", Role.VIEWER, TestData.NOW);
+    }
 
     @Test
-    void statusIs401WhenSignedOut() throws Exception {
+    void statusIs401WithNothingElseWhenSignedOut() throws Exception {
         mvc.perform(get("/api/session"))
             .andExpect(status().isUnauthorized())
-            .andExpect(jsonPath("$.authenticated").value(false));
+            .andExpect(content().json("{\"authenticated\":false}", JsonCompareMode.STRICT));
     }
 
     @Test
-    void statusIs200WhenSignedIn() throws Exception {
+    void statusNamesTheOwnerAndTheirRole() throws Exception {
         mvc.perform(get("/api/session").with(SignedIn.owner()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.authenticated").value(true));
+            .andExpect(content().json("{\"authenticated\":true,\"name\":\"owner\",\"role\":\"OWNER\"}",
+                JsonCompareMode.STRICT));
     }
 
     @Test
-    void aWrongPasswordIs401() throws Exception {
-        when(passwords.matches("nope")).thenReturn(false);
+    void aRefusedSignInIs401WithNothingElse() throws Exception {
+        when(signIns.signIn("viewer", "nope", true)).thenReturn(Optional.empty());
 
         mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
-                .content("{\"password\":\"nope\"}"))
+                .content("{\"name\":\"viewer\",\"password\":\"nope\"}"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().json("{\"authenticated\":false}", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void aSignInAnswersWithTheNameAndRole() throws Exception {
+        when(signIns.signIn("viewer", "sesame", true)).thenReturn(Optional.of(viewer()));
+
+        mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
+                .content("{\"name\":\"viewer\",\"password\":\"sesame\"}"))
+            .andExpect(status().isOk())
+            .andExpect(content().json("{\"authenticated\":true,\"name\":\"viewer\",\"role\":\"VIEWER\"}",
+                JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void theSignInRuleIsToldWhenARequestIsPublic() throws Exception {
+        when(signIns.signIn(null, "sesame", false)).thenReturn(Optional.empty());
+
+        mvc.perform(post("/api/session").header("X-CineFilm", "1").header(TestIngress.HEADER, "wrong")
+                .contentType(JSON).content("{\"password\":\"sesame\"}"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.authenticated").value(false));
     }
 
     @Test
     void signInWithoutTheCineFilmHeaderIsForbidden() throws Exception {
-        when(passwords.matches("sesame")).thenReturn(true);
-
         mvc.perform(post("/api/session").contentType(JSON).content("{\"password\":\"sesame\"}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Missing X-CineFilm header"));
@@ -74,11 +102,11 @@ class SessionControllerMvcTest {
     void aTrustedSignOutIs200() throws Exception {
         mvc.perform(delete("/api/session").header("X-CineFilm", "1").with(SignedIn.owner()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.authenticated").value(false));
+            .andExpect(content().json("{\"authenticated\":false}", JsonCompareMode.STRICT));
     }
 
     @Test
-    void aPublicSignOutIs401() throws Exception {
+    void aPublicSignOutOfAnOwnerIs401() throws Exception {
         mvc.perform(delete("/api/session").header("X-CineFilm", "1").header(TestIngress.HEADER, "wrong")
                 .with(SignedIn.owner()))
             .andExpect(status().isUnauthorized())
@@ -86,29 +114,20 @@ class SessionControllerMvcTest {
     }
 
     @Test
-    void theRightPasswordSignsIn() throws Exception {
-        when(passwords.matches("sesame")).thenReturn(true);
-
-        mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
-                .content("{\"password\":\"sesame\"}"))
+    void aViewerSignsOutOnAPublicRequest() throws Exception {
+        mvc.perform(delete("/api/session").header("X-CineFilm", "1").header(TestIngress.HEADER, "wrong")
+                .with(SignedIn.viewer()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.authenticated").value(true));
-    }
-
-    @Test
-    void aPublicRequestCannotSignInEvenWithTheRightPassword() throws Exception {
-        when(passwords.matches("sesame")).thenReturn(true);
-
-        mvc.perform(post("/api/session").header("X-CineFilm", "1").header(TestIngress.HEADER, "wrong")
-                .contentType(JSON).content("{\"password\":\"sesame\"}"))
-            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.authenticated").value(false));
     }
 
     @Test
-    void aPublicRequestSeesAnOwnerSessionAsSignedOut() throws Exception {
+    void aPublicRequestSeesAnOwnerSessionAsSignedOutButAViewersAsSignedIn() throws Exception {
         mvc.perform(get("/api/session").with(SignedIn.owner()).header(TestIngress.HEADER, "wrong"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.authenticated").value(false));
+        mvc.perform(get("/api/session").with(SignedIn.viewer()).header(TestIngress.HEADER, "wrong"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.role").value("VIEWER"));
     }
 }

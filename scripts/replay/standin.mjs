@@ -334,7 +334,7 @@ function replayBlank({ res }) {
 }
 
 function apiSession(ctx) {
-  sendJson(ctx, ctx.req.method === 'GET' ? { authenticated: true } : { ok: true });
+  sendJson(ctx, ctx.req.method === 'GET' ? { authenticated: true, name: 'owner', role: 'OWNER' } : { ok: true });
 }
 
 function apiFilm(ctx) {

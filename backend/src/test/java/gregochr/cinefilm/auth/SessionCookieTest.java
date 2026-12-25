@@ -50,6 +50,41 @@ class SessionCookieTest {
     }
 
     @Test
+    void signingInAgainIssuesANewCookieAndTheOldOneStopsWorking() throws Exception {
+        String first = signIn(null);
+
+        String second = signIn(first);
+
+        assertThat(second).isNotEqualTo(first);
+        assertThat(homeStatus(first)).isEqualTo(401);
+        assertThat(homeStatus(second)).isEqualTo(200);
+    }
+
+    /** Signs in as the owner, sending {@code cookie} when there is one, and returns the new session cookie pair. */
+    private String signIn(String cookie) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/session"))
+            .header(TestIngress.HEADER, TestIngress.SECRET)
+            .header("Content-Type", "application/json")
+            .header("X-CineFilm", "1")
+            .POST(HttpRequest.BodyPublishers.ofString("{\"password\":\"sesame\"}"));
+        if (cookie != null) {
+            request.header("Cookie", cookie);
+        }
+        HttpResponse<String> response = HttpClient.newHttpClient().send(request.build(),
+            HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        String set = response.headers().allValues("Set-Cookie").get(0);
+        return set.substring(0, set.indexOf(';'));
+    }
+
+    private int homeStatus(String cookie) throws Exception {
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(
+                "http://localhost:" + port + "/api/home"))
+            .header(TestIngress.HEADER, TestIngress.SECRET).header("Cookie", cookie).build(),
+            HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    @Test
     void signInBehindTheHttpsProxyGetsASecureCookie() throws Exception {
         HttpResponse<String> response = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(
                 "http://127.0.0.1:" + port + "/api/session"))

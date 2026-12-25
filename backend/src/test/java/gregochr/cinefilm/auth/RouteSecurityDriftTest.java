@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -32,7 +34,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /**
  * Drift guard for AGENTS.md rule 5 and rule 6: discovers every {@code /api/**} route the application maps and fails
  * when one is reachable without signing in, so a new controller cannot ship unprotected by forgetting to add itself
- * to a hand-kept list. The only routes allowed to answer a signed-out caller are the session endpoints.
+ * to a hand-kept list. The only routes allowed to answer a signed-out caller are the session endpoints, and the only
+ * ones a viewer may call are those on {@link #VIEWER_ROUTES}, this test's own copy of the allowlist.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -55,6 +58,23 @@ class RouteSecurityDriftTest {
     /** Routes that may be called signed out: sign in, check status, sign out. */
     private static final Set<String> SESSION_ROUTES = Set.of(
         "GET /api/session", "POST /api/session", "DELETE /api/session");
+
+    /**
+     * What a viewer may call, written out here independently of {@code SecurityConfig}: a route added to or dropped
+     * from the production list fails the sweep below until this one says the same.
+     */
+    private static final Set<String> VIEWER_ROUTES = Set.of(
+        "GET /api/films", "GET /api/films/{id}", "GET /api/people/{id}", "GET /api/collections",
+        "GET /api/collections/{id}", "GET /api/search-index", "GET /api/home", "GET /api/art/{name}",
+        "GET /api/editions/{id}/still", "GET /api/editions/{id}/stream",
+        "GET /api/editions/{id}/subtitles/{streamIndex}.vtt", "GET /api/editions/{id}/forced-subtitles.vtt",
+        "GET /api/editions/{id}/full-subtitles.vtt", "GET /api/media-files/{id}/subtitles/{streamIndex}.vtt",
+        "GET /api/sessions/{id}/master.m3u8", "GET /api/sessions/{id}/{rung}/index.m3u8",
+        "GET /api/sessions/{id}/{rung}/{file}",
+        "PUT /api/editions/{id}/progress", "PUT /api/editions/{id}/continue-watching",
+        "PUT /api/editions/{id}/playback-state", "PUT /api/films/{id}/preferences",
+        "PUT /api/playback-health/{playbackId}",
+        "POST /api/editions/{id}/watched", "POST /api/editions/{id}/sessions", "DELETE /api/sessions/{id}");
 
     @Autowired
     private MockMvc mvc;
@@ -196,5 +216,78 @@ class RouteSecurityDriftTest {
         mvc.perform(MockMvcRequestBuilders.get("/api/not-a-route"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error").value("Authentication required"));
+    }
+
+    private List<String> protectedRoutes() {
+        return apiRoutes().stream().filter(r -> !SESSION_ROUTES.contains(r)).toList();
+    }
+
+    private int statusOf(MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request).andReturn().getResponse().getStatus();
+    }
+
+    /** Sends every route as a viewer: the allowlisted get past security, every other is refused with 403. */
+    private void sweepAsViewer(String ingressSecret) throws Exception {
+        assertThat(apiRoutes()).containsAll(VIEWER_ROUTES);
+        assertThat(protectedRoutes()).hasSizeGreaterThan(VIEWER_ROUTES.size());
+
+        for (String route : protectedRoutes()) {
+            MockHttpServletRequestBuilder request = request(route).with(SignedIn.viewer())
+                .header(TestIngress.HEADER, ingressSecret);
+            if (VIEWER_ROUTES.contains(route)) {
+                assertThat(statusOf(request)).as(route).isNotIn(401, 403);
+            } else {
+                mvc.perform(request)
+                    .andExpect(status().isForbidden())
+                    .andExpect(content().contentTypeCompatibleWith("application/json"))
+                    .andExpect(jsonPath("$.error").value("Not allowed"));
+            }
+        }
+    }
+
+    @Test
+    void aViewerGetsExactlyTheAllowListedRoutesAndIsRefusedEveryOther() throws Exception {
+        sweepAsViewer(TestIngress.SECRET);
+    }
+
+    @Test
+    void aViewerOnAPublicRequestGetsTheSameRoutesAndNoMore() throws Exception {
+        sweepAsViewer("wrong");
+    }
+
+    @Test
+    void headIsAllowedToAViewerExactlyWhereGetIs() throws Exception {
+        for (String route : protectedRoutes().stream().filter(r -> r.startsWith("GET ")).toList()) {
+            int status = statusOf(request("HEAD " + route.substring(4)).with(SignedIn.viewer()));
+            if (VIEWER_ROUTES.contains(route)) {
+                assertThat(status).as(route).isNotIn(401, 403);
+            } else {
+                assertThat(status).as(route).isEqualTo(403);
+            }
+        }
+    }
+
+    /** A path that is allowed for one method is not thereby allowed for another, mapped or not. */
+    @Test
+    void aViewerIsRefusedEveryOtherMethodOnTheAllowListedPaths() throws Exception {
+        for (String route : VIEWER_ROUTES) {
+            String path = route.substring(route.indexOf(' ') + 1);
+            for (String method : List.of("GET", "POST", "PUT", "PATCH", "DELETE")) {
+                if (!VIEWER_ROUTES.contains(method + " " + path)) {
+                    assertThat(statusOf(request(method + " " + path).with(SignedIn.viewer())))
+                        .as(method + " " + path).isEqualTo(403);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/not-a-route", "/api", "/api/films/1/anything", "/api/editions/1",
+        "/api/sessions/1", "/api/sessions/1/a/b/c", "/api/art/a/b", "/api/session/anything", "/api/admin",
+        "/api/journeys/link-map"})
+    void aViewerIsRefusedAnythingElseUnderApiMappedOrNot(String path) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get(path).with(SignedIn.viewer()))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error").value("Not allowed"));
     }
 }

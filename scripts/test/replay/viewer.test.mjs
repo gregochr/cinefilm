@@ -321,10 +321,17 @@ describe('readAnswer', () => {
     assert.equal(readAnswer('\n{"authenticated":false}\n'), 'signed-out');
   });
 
+  test('the name and role the server sends beside a sign-in are accepted', () => {
+    assert.equal(readAnswer('{"authenticated":true,"name":"owner","role":"OWNER"}'), 'signed-in');
+    assert.equal(readAnswer('{"role":"VIEWER","name":"viewer","authenticated":true}'), 'signed-in');
+  });
+
   test('other JSON is not understood', () => {
     for (const text of [
       '{}', '{"authenticated":"true"}', '{"authenticated":1}', '{"authenticated":null}',
       '{"authenticated":true,"admin":true}', '{"authenticated":false,"signedIn":false}',
+      '{"name":"owner","role":"OWNER"}', '{"authenticated":true,"name":1}', '{"authenticated":true,"role":null}',
+      '{"authenticated":true,"name":"owner","role":"OWNER","admin":true}',
       '{"signed":true}', '[]', 'null', 'true', '"authenticated"', '[{"authenticated":true}]',
     ]) assert.equal(readAnswer(text), 'unknown', text);
   });
@@ -337,14 +344,14 @@ describe('readAnswer', () => {
   // The viewer reads this answer on the real site, and a script's tests cannot start the backend; on 2026-11-17 it
   // read the wrong key and every check agreed with itself. So this reads the controller's source instead, and expects
   // the record declared on one line, as it is today.
-  test('the reader is tied to the real endpoint: the status record declares one boolean, `authenticated`', () => {
+  test('the reader is tied to the real endpoint: the status record declares what the reader accepts', () => {
     const source = readFileSync(
       join(ROOT, 'backend', 'src', 'main', 'java', 'gregochr', 'cinefilm', 'auth', 'SessionController.java'), 'utf8',
     );
     const record = /\brecord\s+Status\s*\(([^)]*)\)/.exec(source);
     assert.ok(record, 'SessionController declares a record named Status');
     const components = record[1].split(',').map((part) => part.trim().split(/\s+/));
-    assert.deepEqual(components, [['boolean', 'authenticated']]);
+    assert.deepEqual(components, [['boolean', 'authenticated'], ['String', 'name'], ['Role', 'role']]);
   });
 
   test('text that is not JSON, and nothing, are not understood', () => {
