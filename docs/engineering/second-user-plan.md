@@ -380,3 +380,31 @@ runs `sudo tailscale serve --https=8443 off`.
 - **Two encodes at once.** The server has not run two films' encodes together on the GPU in production. U3's builder
   checks it on the dev profile; the owner watches the first evening both are watching.
 - **The owner's home upload** is shared between the friend and the owner away from home; the player adapts.
+
+## After U6: fixes from the whole-feature tests (2026-12-25)
+
+A security review, an attack on the proxy and a run on real PostgreSQL, all of the finished feature before its release,
+found the following. Three PRs, sharing no source files.
+
+**F1. A rollback never leaves an old release behind the public site** (scripts and runbook). v0.15.12 and older have no
+ingress check, and `auto-rollback.sh` changed only the app, so the new proxy would have served an old app through Funnel.
+For such a target the script now closes the public site before the app is changed: the proxy goes onto the target's image
+(no listener on 8750), confirmed with `docker inspect`; else it is stopped, confirmed; else nothing is changed and it
+exits 2. `deploy.sh`, coming from such a release, starts the app first and the proxy only if that worked. Rolling back
+to a newer release is unchanged, and so are the exit codes. A rollback cannot turn Funnel off itself (`sudo`).
+
+**F2. Backend limits.**
+
+- Subtitle extraction: at most two at once, first come first served, and one per track however many ask. A request waits
+  up to 70 s for a slot (one extraction may take 60 s, and the player never asks again for a track that failed), then 503.
+  Accepted: a viewer asking for many tracks not yet extracted can make the owner's wait.
+- A viewer's streams end with the sign-in they were made under: at a newer sign-in, at sign-out, and when a request
+  arrives with a sign-in that no longer stands. The owner's are never ended this way. Accepted: a stream still being
+  created on the old device at that moment is left to the idle stop.
+
+**F3. Frontend.**
+
+- A film that was playing when the sign-in ran out plays on after signing in again, however many requests were refused
+  in between. A paused film stays paused.
+- The remembered "train" and "away" answers belong to one person on a shared browser. They are cleared when somebody else
+  signs in. Accepted: an answer read before the app knows who is signed in, or saved by a second open tab.
