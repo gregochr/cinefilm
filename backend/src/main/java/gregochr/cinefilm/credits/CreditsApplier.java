@@ -44,6 +44,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Applies Plex's credits markers to editions: one {@link #runPass() pass} over every edition, under the library lock
  * (so an Edit editions save or an Admin marker change cannot land between the read and the write), in batches of
  * short transactions with a fixed number of queries each. Only editions whose marker or source changes are written.
+ * The count of films in progress past their marker is over any user's progress: the pass has no signed-in user, and a
+ * marker moved under somebody part way through matters whoever they are.
  *
  * <p>Passes run on the applier's own thread. A trigger (start-up, a finished scan, Plex import or Plex credits import,
  * a saved Edit editions arrangement) only {@link #requestPass() asks}: it sets {@code requested} and wakes the worker,

@@ -55,16 +55,16 @@ Film 1—n UserFilmChoice n—1 AppUser     one per user: lastEditionId, quality
 - **AudioStream:** index, language, channels ("5.1"), codec ("DTS"), title ("Commentary — Michael Mann"),
   isDefault, safariPlayable.
 - **SubtitleStream:** index, language, forced, title, format.
-- **PlaybackState:** table `user_playback_state` (V44), keyed by user and edition, deleted with either. Every read and
-  write is the owner's until the second-user plan's U2b; only the reads that ask whether anyone is part way through or
-  playing (credits detection, `PlaybackGuard`, the credits marker count) see every user's. A join, a split or Edit
-  editions folds, splits, carries and clamps each user's states on their own (a user with none gets none). The pre-V44
-  table `playback_state` is left for a rolled-back image; the application only deletes its rows before deleting
-  editions.
+- **PlaybackState:** table `user_playback_state` (V44), keyed by user and edition, deleted with either. Every
+  request reads and writes the signed-in user's own (the session's user, never anything the request says); only the
+  reads that ask whether anyone is part way through or playing (credits detection, `PlaybackGuard`, the credits marker
+  count) see every user's. A join, a split or Edit editions folds, splits, carries and clamps each user's states on
+  their own (a user with none gets none). The pre-V44 table `playback_state` is left for a rolled-back image; the
+  application only deletes its rows before deleting editions.
 - **FilmPreference / UserFilmChoice:** `film_preference` holds what every user shares (the default edition, written by
   the scan, the Plex import, Edit editions and the owner's first choice of an edition; a viewer's choice never sets
-  it). A person's own choices are in `user_film_choice` (V45), keyed by user and film and deleted with either. Every
-  read and write of them is the owner's until U2b; a scan, a join, a merge or Edit editions moves and clears every
+  it). A person's own choices are in `user_film_choice` (V45), keyed by user and film and deleted with either. A
+  request reads and writes the signed-in user's own; a scan, a join, a merge or Edit editions moves and clears every
   user's. `film_preference`'s old choice columns are left, unused, for a rolled-back image.
 - **Person:** id, tmdbId, name, profilePath. **Credit:** filmId, personId, role, character, order.
 - **Collection:** id, tmdbId, name, posterPath. **CollectionPart:** collectionId, tmdbId, title, year,
@@ -115,6 +115,10 @@ cache only changes that helper.
 ## REST API (phase 1)
 
 All JSON. All routes under `/api`. Times are milliseconds. All routes except `/api/session` require the session cookie (see Auth); a viewer may call only the allowlisted ones, and gets 403 `{"error":"Not allowed"}` on every other.
+
+Progress, watched flags, Continue watching and remembered choices, in every response and write below, are the
+signed-in user's own: the same shapes for everyone, and no request names a user. The search index is built and
+memoised per user.
 
 | Method & path | Returns |
 |---|---|

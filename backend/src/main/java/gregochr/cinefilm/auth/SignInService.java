@@ -94,6 +94,7 @@ public class SignInService {
             return new SignInResult.Refused();
         }
         return new SignInResult.SignedIn(
+            // The owner's row is id 1 (the V43 migration); the owner's password is not stored in it.
             new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, clock.instant()), null);
     }
 

@@ -56,10 +56,13 @@ public class FilmService {
         this.indexes = indexes;
     }
 
-    /** Searches, filters and sorts the library and computes the filter facets over the whole library. */
+    /**
+     * Searches, filters and sorts the library, with the user's own progress and watched flags, and computes the
+     * filter facets over the whole library.
+     */
     @Transactional(readOnly = true)
-    public FilmList list(LibraryQuery query) {
-        List<FilmView> all = loader.loadAll();
+    public FilmList list(long userId, LibraryQuery query) {
+        List<FilmView> all = loader.loadAll(userId);
         Set<Long> qualifying = qualifyingCollections(all);
         long minMs = settings.minWatchMs();
         List<LibraryCard> cards = BrowseRules.filterAndSort(all, query, minMs).stream()
@@ -67,18 +70,18 @@ public class FilmService {
         return new FilmList(cards.size(), cards, facets(all));
     }
 
-    /** The detail page of one film. */
+    /** The detail page of one film, with the user's own progress and choices. */
     @Transactional(readOnly = true)
-    public FilmDetail detail(Long id) {
+    public FilmDetail detail(long userId, Long id) {
         Film film = films.findById(id).filter(Film::browsable)
             .orElseThrow(() -> new NotFoundException("No such film"));
-        FilmView view = loader.views(List.of(film)).get(0);
+        FilmView view = loader.views(userId, List.of(film)).get(0);
         boolean inCollection = film.getCollection() != null
             && films.findByCollectionId(film.getCollection().getId()).stream().filter(Film::browsable).count()
                 >= CollectionService.MIN_OWNED;
         Map<Long, FilmDtos.ForcedSubtitleDto> forced = forcedSubtitles.forEditions(film.getEditions());
         Map<Long, FilmDtos.FullSubtitleDto> full = fullSubtitles.forEditions(film.getEditions());
-        return FilmMapper.detail(view, preferences.resolve(film), inCollection,
+        return FilmMapper.detail(view, preferences.resolve(userId, film), inCollection,
             transcoder.mode(), file -> indexes.cachedFor(file, file.getEdition().partCount() > 1)
                 .map(KeyframeIndexService.Index::cuts).orElse(null), edition -> forced.get(edition.getId()),
             fullNeed.needOf(film), edition -> full.get(edition.getId()));

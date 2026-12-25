@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.film.FilmDtos.Facets;
@@ -47,14 +48,16 @@ class FilmControllerTest {
     }
 
     private void heat() {
-        when(service.detail(7L)).thenReturn(new FilmDetail(7L, "Heat", 1995, null, null, false, null, null, null,
+        when(service.detail(AppUser.OWNER_ID, 7L))
+            .thenReturn(new FilmDetail(7L, "Heat", 1995, null, null, false, null, null, null,
             List.of(), null, List.of(), List.of(), List.of(), null, new Ratings(null, null),
             "UNSURE"));
     }
 
     @Test
     void everyQueryParameterReachesTheServiceInItsOwnSlot() throws Exception {
-        when(service.list(new LibraryQuery("heat", "year", "Crime", 1990, "unwatched"))).thenReturn(emptyList());
+        when(service.list(AppUser.OWNER_ID, new LibraryQuery("heat", "year", "Crime", 1990, "unwatched")))
+            .thenReturn(emptyList());
 
         mvc.perform(get("/api/films").with(SignedIn.owner())
                 .param("q", "heat").param("sort", "year").param("genre", "Crime")
@@ -65,16 +68,16 @@ class FilmControllerTest {
 
     @Test
     void noParametersMeansTheUnfilteredQuery() throws Exception {
-        when(service.list(LibraryQuery.all())).thenReturn(emptyList());
+        when(service.list(AppUser.OWNER_ID, LibraryQuery.all())).thenReturn(emptyList());
 
         mvc.perform(get("/api/films").with(SignedIn.owner())).andExpect(status().isOk());
 
-        verify(service).list(LibraryQuery.all());
+        verify(service).list(AppUser.OWNER_ID, LibraryQuery.all());
     }
 
     @Test
     void theListCarriesAWeakEtagAndExactlyNoCachePrivate() throws Exception {
-        when(service.list(LibraryQuery.all())).thenReturn(emptyList());
+        when(service.list(AppUser.OWNER_ID, LibraryQuery.all())).thenReturn(emptyList());
 
         mvc.perform(get("/api/films").with(SignedIn.owner()))
             .andExpect(status().isOk())
@@ -86,7 +89,7 @@ class FilmControllerTest {
 
     @Test
     void theListIsA304ForItsOwnEtagWithNoBodyAndTheSameHeaders() throws Exception {
-        when(service.list(LibraryQuery.all())).thenReturn(emptyList());
+        when(service.list(AppUser.OWNER_ID, LibraryQuery.all())).thenReturn(emptyList());
         String etag = mvc.perform(get("/api/films").with(SignedIn.owner()))
             .andReturn().getResponse().getHeader("ETag");
 
@@ -101,7 +104,7 @@ class FilmControllerTest {
 
     @Test
     void theListGetsTheBodyForADifferentEtag() throws Exception {
-        when(service.list(LibraryQuery.all())).thenReturn(emptyList());
+        when(service.list(AppUser.OWNER_ID, LibraryQuery.all())).thenReturn(emptyList());
 
         mvc.perform(get("/api/films").with(SignedIn.owner()).header("If-None-Match", OTHER_TAG))
             .andExpect(status().isOk())
@@ -147,7 +150,7 @@ class FilmControllerTest {
 
     @Test
     void detailPassesThePathIdToTheServiceAndAMissingFilmIs404WithNoEtagAndNoStore() throws Exception {
-        when(service.detail(7L)).thenThrow(new NotFoundException("No such film"));
+        when(service.detail(AppUser.OWNER_ID, 7L)).thenThrow(new NotFoundException("No such film"));
 
         mvc.perform(get("/api/films/{id}", 7).with(SignedIn.owner()))
             .andExpect(status().isNotFound())

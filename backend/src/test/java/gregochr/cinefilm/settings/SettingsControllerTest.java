@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.settings.SettingsDtos.Settings;
@@ -32,7 +33,7 @@ class SettingsControllerTest {
 
     @Test
     void getReturnsTheMinimumAndTheCount() throws Exception {
-        when(settings.current()).thenReturn(new Settings(5, 91));
+        when(settings.current(AppUser.OWNER_ID)).thenReturn(new Settings(5, 91));
 
         mvc.perform(get("/api/admin/settings").with(SignedIn.owner()))
             .andExpect(status().isOk())
@@ -42,19 +43,20 @@ class SettingsControllerTest {
 
     @Test
     void putPassesTheMinimumToTheServiceAndReturnsTheRecomputedCount() throws Exception {
-        when(settings.update(10)).thenReturn(new Settings(10, 40));
+        when(settings.update(AppUser.OWNER_ID, 10)).thenReturn(new Settings(10, 40));
 
         mvc.perform(put("/api/admin/settings").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"continueWatchingMinMinutes\":10}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.continueWatchingMinMinutes").value(10))
             .andExpect(jsonPath("$.inProgressCount").value(40));
-        verify(settings).update(10);
+        verify(settings).update(AppUser.OWNER_ID, 10);
     }
 
     @Test
     void putWithAnOutOfRangeValueAnswers400WithTheServiceMessage() throws Exception {
-        when(settings.update(31)).thenThrow(new BadRequestException("continueWatchingMinMinutes out of range"));
+        when(settings.update(AppUser.OWNER_ID, 31))
+            .thenThrow(new BadRequestException("continueWatchingMinMinutes out of range"));
 
         mvc.perform(put("/api/admin/settings").with(SignedIn.owner()).header("X-CineFilm", "1")
                 .contentType("application/json").content("{\"continueWatchingMinMinutes\":31}"))

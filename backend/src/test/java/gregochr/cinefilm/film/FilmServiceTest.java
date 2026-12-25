@@ -38,6 +38,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class FilmServiceTest {
 
+    // Not the owner: a service that reads a fixed user rather than the one it is given fails here.
+    private static final long USER = 2L;
+
     @Mock
     private LibraryLoader loader;
 
@@ -94,9 +97,9 @@ class FilmServiceTest {
         Film aliens = owned(4L, "Aliens", 1979, "sci-fi");
         aliens.setCollection(alienSaga);
         Film kes = owned(3L, "Kes", 1969, "Drama");
-        when(loader.loadAll()).thenReturn(List.of(view(heat), view(alien), view(aliens), view(kes)));
+        when(loader.loadAll(USER)).thenReturn(List.of(view(heat), view(alien), view(aliens), view(kes)));
 
-        FilmList list = service.list(new LibraryQuery("alien", "title", null, null, null));
+        FilmList list = service.list(USER, new LibraryQuery("alien", "title", null, null, null));
 
         assertThat(list.total()).isEqualTo(2);
         assertThat(list.films()).extracting(FilmDtos.LibraryCard::title).containsExactly("Alien", "Aliens");
@@ -108,10 +111,10 @@ class FilmServiceTest {
     void detailCarriesTheFullSubtitlesNeed() {
         Film film = owned(1L, "Amelie", 2001);
         when(films.findById(1L)).thenReturn(Optional.of(film));
-        when(loader.views(List.of(film))).thenReturn(List.of(view(film)));
+        when(loader.views(USER, List.of(film))).thenReturn(List.of(view(film)));
         when(fullNeed.needOf(film)).thenReturn("NEEDED");
 
-        assertThat(service.detail(1L).fullNeed()).isEqualTo("NEEDED");
+        assertThat(service.detail(USER, 1L).fullNeed()).isEqualTo("NEEDED");
     }
 
     @Test
@@ -125,9 +128,9 @@ class FilmServiceTest {
         file(hidden.getEditions().get(0), "two.m4v").setPresence(Presence.MISSING);
         when(films.findById(1L)).thenReturn(Optional.of(one));
         when(films.findByCollectionId(7L)).thenReturn(List.of(one, hidden));
-        when(loader.views(List.of(one))).thenReturn(List.of(view(one)));
+        when(loader.views(USER, List.of(one))).thenReturn(List.of(view(one)));
 
-        assertThat(service.detail(1L).collection()).isNull();
+        assertThat(service.detail(USER, 1L).collection()).isNull();
     }
 
     @Test
@@ -141,9 +144,9 @@ class FilmServiceTest {
         Film l1 = owned(3L, "L1", 2000);
         l1.setCollection(lone);
         Film heat = owned(4L, "Heat", 1995);
-        when(loader.loadAll()).thenReturn(List.of(view(p1), view(p2), view(l1), view(heat)));
+        when(loader.loadAll(USER)).thenReturn(List.of(view(p1), view(p2), view(l1), view(heat)));
 
-        FilmList list = service.list(LibraryQuery.all());
+        FilmList list = service.list(USER, LibraryQuery.all());
 
         assertThat(list.films()).extracting(FilmDtos.LibraryCard::title, FilmDtos.LibraryCard::collectionId)
             .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("P1", 6L),
@@ -158,9 +161,9 @@ class FilmServiceTest {
         p1.setCollection(pair);
         Film p2 = owned(2L, "P2", 2002);
         p2.setCollection(pair);
-        when(loader.loadAll()).thenReturn(List.of(view(p1), view(p2)));
+        when(loader.loadAll(USER)).thenReturn(List.of(view(p1), view(p2)));
 
-        FilmList list = service.list(new LibraryQuery("p1", null, null, null, null));
+        FilmList list = service.list(USER, new LibraryQuery("p1", null, null, null, null));
 
         assertThat(list.films()).extracting(FilmDtos.LibraryCard::collectionId).containsExactly(6L);
     }
@@ -174,16 +177,16 @@ class FilmServiceTest {
         two.setCollection(saga);
         when(films.findById(1L)).thenReturn(Optional.of(one));
         when(films.findByCollectionId(7L)).thenReturn(List.of(one, two));
-        when(loader.views(List.of(one))).thenReturn(List.of(view(one)));
+        when(loader.views(USER, List.of(one))).thenReturn(List.of(view(one)));
 
-        assertThat(service.detail(1L).collection()).isEqualTo(new FilmDtos.CollectionRef(7L, "Saga"));
+        assertThat(service.detail(USER, 1L).collection()).isEqualTo(new FilmDtos.CollectionRef(7L, "Saga"));
     }
 
     @Test
     void anEmptyLibraryListsNothingAndHasNoFacets() {
-        when(loader.loadAll()).thenReturn(List.of());
+        when(loader.loadAll(USER)).thenReturn(List.of());
 
-        FilmList list = service.list(LibraryQuery.all());
+        FilmList list = service.list(USER, LibraryQuery.all());
 
         assertThat(list.total()).isZero();
         assertThat(list.films()).isEmpty();
@@ -196,12 +199,12 @@ class FilmServiceTest {
         when(settings.minWatchMs()).thenReturn(5 * MIN);
         Film barely = owned(1L, "Barely", 2000);
         Film half = owned(2L, "Half", 2001);
-        when(loader.loadAll()).thenReturn(List.of(
+        when(loader.loadAll(USER)).thenReturn(List.of(
             view(barely, state(barely.getEditions().get(0), 4 * MIN, false, NOW, null)),
             view(half, state(half.getEditions().get(0), 50 * MIN, false, NOW, null))));
 
-        FilmList inProgress = service.list(new LibraryQuery(null, "title", null, null, "in-progress"));
-        FilmList unwatched = service.list(new LibraryQuery(null, "title", null, null, "unwatched"));
+        FilmList inProgress = service.list(USER, new LibraryQuery(null, "title", null, null, "in-progress"));
+        FilmList unwatched = service.list(USER, new LibraryQuery(null, "title", null, null, "unwatched"));
 
         assertThat(inProgress.films()).extracting(FilmDtos.LibraryCard::title).containsExactly("Half");
         assertThat(inProgress.films().get(0).inProgress()).isTrue();
@@ -212,9 +215,9 @@ class FilmServiceTest {
 
     @Test
     void aBadQueryValueIsRejected() {
-        when(loader.loadAll()).thenReturn(List.of());
+        when(loader.loadAll(USER)).thenReturn(List.of());
 
-        assertThatThrownBy(() -> service.list(new LibraryQuery(null, "popularity", null, null, null)))
+        assertThatThrownBy(() -> service.list(USER, new LibraryQuery(null, "popularity", null, null, null)))
             .isInstanceOf(BadRequestException.class)
             .hasMessage("sort must be title, year, added, imdb, rt or last-watched");
     }
@@ -224,11 +227,11 @@ class FilmServiceTest {
         Film heat = owned(1L, "Heat", 1995, "Crime");
         Preferences resolved = new Preferences(10L, "720p", null, "off");
         when(films.findById(1L)).thenReturn(Optional.of(heat));
-        when(loader.views(List.of(heat))).thenReturn(List.of(view(heat)));
-        when(preferences.resolve(heat)).thenReturn(resolved);
+        when(loader.views(USER, List.of(heat))).thenReturn(List.of(view(heat)));
+        when(preferences.resolve(USER, heat)).thenReturn(resolved);
         when(transcoder.mode()).thenReturn(EncoderMode.UNAVAILABLE);
 
-        FilmDetail detail = service.detail(1L);
+        FilmDetail detail = service.detail(USER, 1L);
 
         assertThat(detail.id()).isEqualTo(1L);
         assertThat(detail.title()).isEqualTo("Heat");
@@ -245,11 +248,11 @@ class FilmServiceTest {
         var forced = new FilmDtos.ForcedSubtitleDto("SIDECAR", false, 1_700_000_000_000L, List.of(5L),
             List.of(0L));
         when(films.findById(1L)).thenReturn(Optional.of(heat));
-        when(loader.views(List.of(heat))).thenReturn(List.of(view(heat)));
+        when(loader.views(USER, List.of(heat))).thenReturn(List.of(view(heat)));
         when(forcedSubtitles.forEditions(heat.getEditions())).thenReturn(java.util.Map.of(editionId, forced));
         when(transcoder.mode()).thenReturn(EncoderMode.UNAVAILABLE);
 
-        assertThat(service.detail(1L).editions().get(0).forcedSubtitle()).isEqualTo(forced);
+        assertThat(service.detail(USER, 1L).editions().get(0).forcedSubtitle()).isEqualTo(forced);
     }
 
     @Test
@@ -258,11 +261,11 @@ class FilmServiceTest {
         Long editionId = heat.getEditions().get(0).getId();
         var full = new FilmDtos.FullSubtitleDto("SIDECAR", 1_700_000_000_000L, List.of(5L), List.of(0L));
         when(films.findById(1L)).thenReturn(Optional.of(heat));
-        when(loader.views(List.of(heat))).thenReturn(List.of(view(heat)));
+        when(loader.views(USER, List.of(heat))).thenReturn(List.of(view(heat)));
         when(fullSubtitles.forEditions(heat.getEditions())).thenReturn(java.util.Map.of(editionId, full));
         when(transcoder.mode()).thenReturn(EncoderMode.UNAVAILABLE);
 
-        var edition = service.detail(1L).editions().get(0);
+        var edition = service.detail(USER, 1L).editions().get(0);
 
         assertThat(edition.fullSubtitle()).isEqualTo(full);
         assertThat(edition.forcedSubtitle()).isNull();
@@ -275,13 +278,13 @@ class FilmServiceTest {
         original.setVideoCodec("H.264");
         original.setPixelFormat("yuv420p");
         when(films.findById(1L)).thenReturn(Optional.of(heat));
-        when(loader.views(List.of(heat))).thenReturn(List.of(view(heat)));
-        when(preferences.resolve(heat)).thenReturn(new Preferences(10L, "auto", null, "off"));
+        when(loader.views(USER, List.of(heat))).thenReturn(List.of(view(heat)));
+        when(preferences.resolve(USER, heat)).thenReturn(new Preferences(10L, "auto", null, "off"));
         when(transcoder.mode()).thenReturn(EncoderMode.VAAPI);
         when(indexes.cachedFor(original, false)).thenReturn(Optional.of(new KeyframeIndexService.Index(
             CutList.fromKeyframes(List.of(), 100 * MIN), null)));
 
-        assertThat(service.detail(1L).editions().get(0).qualities()).extracting(FilmDtos.QualityDto::id)
+        assertThat(service.detail(USER, 1L).editions().get(0).qualities()).extracting(FilmDtos.QualityDto::id)
             .containsExactly("auto", "original", "1080p", "720p", "480p", "360p", "352p");
     }
 
@@ -299,15 +302,15 @@ class FilmServiceTest {
             part.setPixelFormat("yuv420p");
         }
         when(films.findById(1L)).thenReturn(Optional.of(heat));
-        when(loader.views(List.of(heat))).thenReturn(List.of(view(heat)));
-        when(preferences.resolve(heat)).thenReturn(new Preferences(10L, "auto", null, "off"));
+        when(loader.views(USER, List.of(heat))).thenReturn(List.of(view(heat)));
+        when(preferences.resolve(USER, heat)).thenReturn(new Preferences(10L, "auto", null, "off"));
         when(transcoder.mode()).thenReturn(EncoderMode.VAAPI);
         CutList copyable = CutList.fromKeyframes(java.util.stream.IntStream.range(0, 15).mapToObj(i -> i * 4000L)
             .toList(), 60_000);
         when(indexes.cachedFor(first, true)).thenReturn(Optional.of(new KeyframeIndexService.Index(copyable, null)));
         when(indexes.cachedFor(second, true)).thenReturn(Optional.of(new KeyframeIndexService.Index(copyable, null)));
 
-        assertThat(service.detail(1L).editions().get(0).qualities()).filteredOn(q -> q.id().equals("original"))
+        assertThat(service.detail(USER, 1L).editions().get(0).qualities()).filteredOn(q -> q.id().equals("original"))
             .extracting(FilmDtos.QualityDto::available).containsExactly(true);
     }
 
@@ -318,18 +321,18 @@ class FilmServiceTest {
         original.setVideoCodec("H.264");
         original.setPixelFormat("yuv420p");
         when(films.findById(1L)).thenReturn(Optional.of(heat));
-        when(loader.views(List.of(heat))).thenReturn(List.of(view(heat)));
-        when(preferences.resolve(heat)).thenReturn(new Preferences(10L, "auto", null, "off"));
+        when(loader.views(USER, List.of(heat))).thenReturn(List.of(view(heat)));
+        when(preferences.resolve(USER, heat)).thenReturn(new Preferences(10L, "auto", null, "off"));
         when(transcoder.mode()).thenReturn(EncoderMode.VAAPI);
         when(indexes.cachedFor(original, false)).thenReturn(Optional.empty());
 
-        assertThat(service.detail(1L).editions().get(0).qualities()).extracting(FilmDtos.QualityDto::id)
+        assertThat(service.detail(USER, 1L).editions().get(0).qualities()).extracting(FilmDtos.QualityDto::id)
             .containsExactly("auto", "original", "720p", "480p", "360p", "352p");
     }
 
     @Test
     void detailOfAnUnknownFilmIsNotFound() {
-        assertThatThrownBy(() -> service.detail(404L))
+        assertThatThrownBy(() -> service.detail(USER, 404L))
             .isInstanceOf(NotFoundException.class)
             .hasMessage("No such film");
     }
@@ -341,7 +344,7 @@ class FilmServiceTest {
         file(gone.getEditions().get(0), "gone.m4v").setPresence(Presence.MISSING);
         when(films.findById(9L)).thenReturn(Optional.of(gone));
 
-        assertThatThrownBy(() -> service.detail(9L)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> service.detail(USER, 9L)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such film");
     }
 }

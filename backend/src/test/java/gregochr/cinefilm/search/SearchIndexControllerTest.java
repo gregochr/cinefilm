@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.SecurityConfig;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +38,8 @@ class SearchIndexControllerTest {
 
     @BeforeEach
     void index() {
-        when(cache.get()).thenReturn(new SearchIndexCache.Snapshot(BODY.getBytes(StandardCharsets.UTF_8), ETAG));
+        when(cache.get(AppUser.OWNER_ID))
+            .thenReturn(new SearchIndexCache.Snapshot(BODY.getBytes(StandardCharsets.UTF_8), ETAG));
     }
 
     private static MockHttpServletRequestBuilder signedIn() {

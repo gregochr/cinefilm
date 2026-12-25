@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TrustedIngress;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.auth.SecurityConfig;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.person.PersonDtos.PersonPage;
@@ -37,7 +38,8 @@ class PersonControllerTest {
     private PersonService service;
 
     private void welles() {
-        when(service.get(3L)).thenReturn(new PersonPage(3L, "Orson Welles", "/welles.jpg", List.of()));
+        when(service.get(AppUser.OWNER_ID, 3L))
+            .thenReturn(new PersonPage(3L, "Orson Welles", "/welles.jpg", List.of()));
     }
 
     @Test
@@ -89,7 +91,7 @@ class PersonControllerTest {
 
     @Test
     void anUnknownPersonIsA404WithTheServiceMessageNoEtagAndNoStore() throws Exception {
-        when(service.get(424_242L)).thenThrow(new NotFoundException("No such person"));
+        when(service.get(AppUser.OWNER_ID, 424_242L)).thenThrow(new NotFoundException("No such person"));
 
         mvc.perform(get("/api/people/{id}", 424_242).with(SignedIn.owner()))
             .andExpect(status().isNotFound())

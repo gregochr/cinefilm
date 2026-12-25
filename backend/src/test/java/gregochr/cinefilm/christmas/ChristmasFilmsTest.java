@@ -100,7 +100,7 @@ class ChristmasFilmsTest {
     }
 
     private void library(Film... library) {
-        when(loader.loadAll()).thenReturn(java.util.Arrays.stream(library).map(f -> view(f)).toList());
+        when(loader.films()).thenReturn(List.of(library));
     }
 
     private void overrides(Set<Long> include, Set<Long> exclude) {

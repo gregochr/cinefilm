@@ -31,6 +31,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class ServerSettingsServiceTest {
 
+    // Not the owner: a service that reads a fixed user rather than the one it is given fails here.
+    private static final long USER = 2L;
+
     @Mock
     private ServerSettingRepository repository;
 
@@ -67,18 +70,18 @@ class ServerSettingsServiceTest {
         theRowIsStored();
         FilmView hidden = playedTo(3, 20 * MIN);
         hidden.states().values().forEach(s -> s.setHiddenFromContinueWatching(true));
-        when(loader.loadAll()).thenReturn(List.of(playedTo(1, 4 * MIN), playedTo(2, 5 * MIN), hidden));
+        when(loader.loadAll(USER)).thenReturn(List.of(playedTo(1, 4 * MIN), playedTo(2, 5 * MIN), hidden));
 
-        assertThat(service.current()).isEqualTo(new Settings(5, 2));
+        assertThat(service.current(USER)).isEqualTo(new Settings(5, 2));
     }
 
     @Test
     void updateStoresTheMinimumAndRecomputesTheCount() {
         theRowIsStored();
-        when(loader.loadAll()).thenReturn(List.of(playedTo(1, 4 * MIN), playedTo(2, 5 * MIN)));
+        when(loader.loadAll(USER)).thenReturn(List.of(playedTo(1, 4 * MIN), playedTo(2, 5 * MIN)));
         when(repository.save(row)).thenReturn(row);
 
-        Settings result = service.update(4);
+        Settings result = service.update(USER, 4);
 
         assertThat(result).isEqualTo(new Settings(4, 2));
         assertThat(service.minWatchMs()).isEqualTo(4 * MIN);
@@ -88,11 +91,11 @@ class ServerSettingsServiceTest {
     @Test
     void theBoundsZeroAndThirtyAreAccepted() {
         theRowIsStored();
-        when(loader.loadAll()).thenReturn(List.of());
+        when(loader.loadAll(USER)).thenReturn(List.of());
         when(repository.save(row)).thenReturn(row);
 
-        assertThat(service.update(0).continueWatchingMinMinutes()).isZero();
-        assertThat(service.update(30).continueWatchingMinMinutes()).isEqualTo(30);
+        assertThat(service.update(USER, 0).continueWatchingMinMinutes()).isZero();
+        assertThat(service.update(USER, 30).continueWatchingMinMinutes()).isEqualTo(30);
         assertThat(service.minWatchMs()).isEqualTo(30 * MIN);
     }
 
@@ -100,7 +103,7 @@ class ServerSettingsServiceTest {
     @ValueSource(ints = {-1, 31, Integer.MAX_VALUE, Integer.MIN_VALUE})
     @NullSource
     void aMinimumOutsideZeroToThirtyOrMissingIsABadRequestAndChangesNothing(Integer minutes) {
-        assertThatThrownBy(() -> service.update(minutes)).isInstanceOf(BadRequestException.class)
+        assertThatThrownBy(() -> service.update(USER, minutes)).isInstanceOf(BadRequestException.class)
             .hasMessage("Continue watching needs at least 0 and at most 30 minutes");
 
         assertThat(row.getContinueWatchingMinMinutes()).isEqualTo(5);

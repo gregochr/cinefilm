@@ -38,14 +38,14 @@ public class PersonService {
 
     /** Builds the person page, newest film first. */
     @Transactional(readOnly = true)
-    public PersonPage get(Long id) {
+    public PersonPage get(long userId, Long id) {
         Person person = people.findById(id).orElseThrow(() -> new NotFoundException("No such person"));
         Map<Film, List<String>> rolesByFilm = new LinkedHashMap<>();
         for (Credit credit : credits.findByPersonId(id)) {
             rolesByFilm.computeIfAbsent(credit.getFilm(), f -> new ArrayList<>()).add(describe(credit));
         }
         long minMs = settings.minWatchMs();
-        List<PersonFilm> films = loader.views(rolesByFilm.keySet()).stream()
+        List<PersonFilm> films = loader.views(userId, rolesByFilm.keySet()).stream()
             .sorted(BrowseRules.NEWEST_FIRST
                 .thenComparing(v -> v.film().getSortTitle()))
             .map(v -> new PersonFilm(FilmMapper.card(v, minMs), rolesByFilm.get(v.film())))

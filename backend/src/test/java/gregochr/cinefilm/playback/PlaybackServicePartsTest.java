@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.EditionTimeline;
@@ -91,7 +92,7 @@ class PlaybackServicePartsTest {
     @Test
     void aPositionInPartTwoIsSavedAsTheEditionTimeAndIsAResumePositionNotAReset() {
         known();
-        ProgressResponse response = service.reportProgress(EDITION_ID, PART_1 + 30 * MIN);
+        ProgressResponse response = service.reportProgress(AppUser.OWNER_ID, EDITION_ID, PART_1 + 30 * MIN);
 
         assertThat(response).isEqualTo(new ProgressResponse(PART_1 + 30 * MIN, false));
         assertThat(saved().getPositionMs()).isEqualTo(PART_1 + 30 * MIN);
@@ -100,7 +101,7 @@ class PlaybackServicePartsTest {
     @Test
     void theProgressReportedJustAfterTheJoinIsKeptAsEditionTime() {
         known();
-        ProgressResponse response = service.reportProgress(EDITION_ID, PART_1 + 1);
+        ProgressResponse response = service.reportProgress(AppUser.OWNER_ID, EDITION_ID, PART_1 + 1);
 
         assertThat(response).isEqualTo(new ProgressResponse(PART_1 + 1, false));
     }
@@ -110,14 +111,14 @@ class PlaybackServicePartsTest {
         known();
         long threshold = RUNTIME * 92 / 100;
 
-        assertThat(service.reportProgress(EDITION_ID, threshold - 1).watched()).isFalse();
-        assertThat(service.reportProgress(EDITION_ID, threshold).watched()).isTrue();
+        assertThat(service.reportProgress(AppUser.OWNER_ID, EDITION_ID, threshold - 1).watched()).isFalse();
+        assertThat(service.reportProgress(AppUser.OWNER_ID, EDITION_ID, threshold).watched()).isTrue();
     }
 
     @Test
     void thePositionAtTheEndOfPartOneAloneIsNowhereNearWatchedEvenThoughItIsPastAPartsWorthOfTheRuntime() {
         known();
-        assertThat(service.reportProgress(EDITION_ID, PART_1).watched()).isFalse();
+        assertThat(service.reportProgress(AppUser.OWNER_ID, EDITION_ID, PART_1).watched()).isFalse();
     }
 
     @Test
@@ -126,8 +127,8 @@ class PlaybackServicePartsTest {
         long marker = PART_1 + 70 * MIN;
         split.setCreditsMarkerMs(marker);
 
-        assertThat(service.reportProgress(EDITION_ID, marker - 1).watched()).isFalse();
-        ProgressResponse atMarker = service.reportProgress(EDITION_ID, marker);
+        assertThat(service.reportProgress(AppUser.OWNER_ID, EDITION_ID, marker - 1).watched()).isFalse();
+        ProgressResponse atMarker = service.reportProgress(AppUser.OWNER_ID, EDITION_ID, marker);
 
         assertThat(atMarker).isEqualTo(new ProgressResponse(0, true));
     }

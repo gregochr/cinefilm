@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>Only the last original part of an edition is analysed: credits are only ever at the end of the last part, and part
  * 1's end (a fade, an intermission card) must never produce a result. The result is stored against the file, with its
  * fingerprint, so a changed file is analysed again. Nothing here changes an edition, the player or the watched rule.
+ * A film anybody is part way through is read first (any user's progress: the queue is the server's, not a person's).
  */
 @Service
 public class CreditsDetectionService {

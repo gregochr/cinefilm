@@ -49,10 +49,10 @@ public class CollectionService {
 
     /** The collection page: owned films in release order, with missing parts in their place. */
     @Transactional(readOnly = true)
-    public CollectionPage get(Long id) {
+    public CollectionPage get(long userId, Long id) {
         FilmCollection collection = collections.findById(id)
             .orElseThrow(() -> new NotFoundException("No such collection"));
-        List<FilmView> owned = loader.views(films.findByCollectionId(id));
+        List<FilmView> owned = loader.views(userId, films.findByCollectionId(id));
         long minMs = settings.minWatchMs();
         List<PartDto> parts = slots(collection, owned).stream()
             .map(s -> s.owned() != null
@@ -65,8 +65,8 @@ public class CollectionService {
 
     /** The Collections tab: the cards, and the number of films in the library. */
     @Transactional(readOnly = true)
-    public CollectionList list() {
-        List<FilmView> library = loader.loadAll();
+    public CollectionList list(long userId) {
+        List<FilmView> library = loader.loadAll(userId);
         return new CollectionList(library.size(), cards(library));
     }
 

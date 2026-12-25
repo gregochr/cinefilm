@@ -1,8 +1,10 @@
 package gregochr.cinefilm.home;
 
+import gregochr.cinefilm.auth.SignedInUser;
 import gregochr.cinefilm.web.JsonEtag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -20,7 +22,7 @@ public class HomeController {
     }
 
     @GetMapping("/api/home")
-    ResponseEntity<byte[]> home(HttpServletRequest request) {
-        return etags.respond(request, service.home());
+    ResponseEntity<byte[]> home(HttpServletRequest request, @AuthenticationPrincipal SignedInUser user) {
+        return etags.respond(request, service.home(user.userId()));
     }
 }

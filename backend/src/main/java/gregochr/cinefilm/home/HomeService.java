@@ -48,15 +48,15 @@ public class HomeService {
     }
 
     /**
-     * Builds the hero, the rows, the weekly theme. The hero is the newest film in progress and Continue watching is
-     * the next {@link #CONTINUE_WATCHING_ROW} after it (4 are shown, the rest are spares for backfill); the total
-     * counts the hero and leaves out films removed from Continue watching. The films' lazy genres and keywords load
-     * inside this transaction (in batches: {@code hibernate.default_batch_fetch_size}), keywords only in Christmas
-     * period.
+     * Builds the user's hero and rows, and the weekly theme (the same films for everybody). The hero is the newest film
+     * in progress and Continue watching is the next {@link #CONTINUE_WATCHING_ROW} after it (4 are shown, the rest are
+     * spares for backfill); the total counts the hero and leaves out films removed from Continue watching. The films'
+     * lazy genres and keywords load inside this transaction (in batches: {@code hibernate.default_batch_fetch_size}),
+     * keywords only in Christmas period.
      */
     @Transactional(readOnly = true)
-    public Home home() {
-        List<FilmView> library = loader.loadAll();
+    public Home home(long userId) {
+        List<FilmView> library = loader.loadAll(userId);
         long minMs = settings.minWatchMs();
         List<FilmCard> continueWatching = cards(BrowseRules.continueWatching(library, minMs), minMs);
         LocalDate today = LocalDate.now(clock);

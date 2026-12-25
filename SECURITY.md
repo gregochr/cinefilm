@@ -41,12 +41,15 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    `SecurityConfig` (the catalogue, artwork, stills, subtitles and streams, their own playback writes and
    `/api/session`); every other `/api/**` route is the owner's (403 `Not allowed` to a viewer), and a new route is the
    owner's until it is added both there and to `RouteSecurityDriftTest`'s own copy. Widening the allowlist needs a note
-   in the PR. **Playback records and streaming sessions are per user:** a record is stamped from the signed-in
+   in the PR. **Each user's progress and choices are their own:** every request reads and writes the signed-in user's,
+   taken from the session's principal, never from the request; the memoised search index is kept per user; a viewer's
+   choice never sets the default edition everybody sees; and library changes fold, split and clamp each user's progress
+   on its own. **Playback records and streaming sessions are per user:** a record is stamped from the signed-in
    session, another user's id is refused (404) and Admin and the journeys read the owner's alone (Admin's "playing
    now" shows everybody's, so the owner can stop them); a streaming session answers only its maker (anyone else as for
    one that does not exist), and a viewer can never push the owner's session out.
-   **Not yet built** (`second-user-plan.md`, U2): per-user data (progress and preferences are still shared).
-   Until it is, no viewer may be created. Every `/api/**` route
+   **Not yet built** (`second-user-plan.md`, U5 and U6): Admin's People page, which is how a viewer will be made, and
+   the public way in. Every `/api/**` route
    except `GET/POST/DELETE /api/session` requires the session; `RouteSecurityDriftTest` must keep proving that. 401s
    are JSON, never a redirect. No new unauthenticated route without an explicit note in the PR. The dev fallback
    password (`changeme`) must never work under the `prod` profile.

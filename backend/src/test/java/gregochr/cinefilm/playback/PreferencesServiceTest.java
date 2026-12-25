@@ -97,7 +97,7 @@ class PreferencesServiceTest {
 
     @Test
     void withNothingStoredTheFirstEditionAutoQualityDefaultAudioAndNoSubtitleChoiceApply() {
-        Preferences resolved = service.resolve(film);
+        Preferences resolved = service.resolve(AppUser.OWNER_ID, film);
 
         assertThat(resolved).isEqualTo(new Preferences(FINAL_CUT, "auto", MAIN_AUDIO_ID, null));
     }
@@ -108,7 +108,7 @@ class PreferencesServiceTest {
         mine.setSubtitle("off");
         stored(AppUser.OWNER_ID, null, mine);
 
-        assertThat(service.resolve(film).subtitle()).isEqualTo("off");
+        assertThat(service.resolve(AppUser.OWNER_ID, film).subtitle()).isEqualTo("off");
     }
 
     @Test
@@ -117,7 +117,7 @@ class PreferencesServiceTest {
         mine.setSubtitle("full");
         stored(AppUser.OWNER_ID, null, mine);
 
-        assertThat(service.resolve(film).subtitle()).isEqualTo("full");
+        assertThat(service.resolve(AppUser.OWNER_ID, film).subtitle()).isEqualTo("full");
     }
 
     @Test
@@ -128,7 +128,7 @@ class PreferencesServiceTest {
         shared.setDefaultEditionId(FINAL_CUT);
         stored(AppUser.OWNER_ID, shared, mine);
 
-        assertThat(service.resolve(film).editionId()).isEqualTo(THEATRICAL);
+        assertThat(service.resolve(AppUser.OWNER_ID, film).editionId()).isEqualTo(THEATRICAL);
     }
 
     @Test
@@ -139,7 +139,7 @@ class PreferencesServiceTest {
         shared.setDefaultEditionId(THEATRICAL);
         stored(AppUser.OWNER_ID, shared, mine);
 
-        assertThat(service.resolve(film).editionId()).isEqualTo(THEATRICAL);
+        assertThat(service.resolve(AppUser.OWNER_ID, film).editionId()).isEqualTo(THEATRICAL);
     }
 
     @Test
@@ -150,7 +150,7 @@ class PreferencesServiceTest {
         shared.setDefaultEditionId(654_321L);
         stored(AppUser.OWNER_ID, shared, mine);
 
-        assertThat(service.resolve(film).editionId()).isEqualTo(FINAL_CUT);
+        assertThat(service.resolve(AppUser.OWNER_ID, film).editionId()).isEqualTo(FINAL_CUT);
     }
 
     @Test
@@ -161,7 +161,8 @@ class PreferencesServiceTest {
         mine.setSubtitle("12");
         stored(AppUser.OWNER_ID, null, mine);
 
-        assertThat(service.resolve(film)).isEqualTo(new Preferences(FINAL_CUT, "720p", COMMENTARY_ID, "12"));
+        assertThat(service.resolve(AppUser.OWNER_ID, film))
+            .isEqualTo(new Preferences(FINAL_CUT, "720p", COMMENTARY_ID, "12"));
     }
 
     @Test
@@ -169,7 +170,7 @@ class PreferencesServiceTest {
         Film empty = film(6L, "Empty", 2000, NOW);
         when(choices.findChoices(AppUser.OWNER_ID, 6L)).thenReturn(Optional.empty());
 
-        assertThat(service.resolve(empty)).isEqualTo(new Preferences(null, "auto", null, null));
+        assertThat(service.resolve(AppUser.OWNER_ID, empty)).isEqualTo(new Preferences(null, "auto", null, null));
     }
 
     @Test
@@ -177,7 +178,7 @@ class PreferencesServiceTest {
         Film bare = film(8L, "No File", 2000, NOW);
         edition(bare, 80L, "Theatrical Cut", 100 * MIN, null);
 
-        assertThat(service.resolve(bare).audioStreamId()).isNull();
+        assertThat(service.resolve(AppUser.OWNER_ID, bare).audioStreamId()).isNull();
     }
 
     @Test
@@ -189,7 +190,7 @@ class PreferencesServiceTest {
         original.getAudioStreams().get(0).setId(900L);
         original.getAudioStreams().get(1).setId(901L);
 
-        assertThat(service.resolve(other).audioStreamId()).isEqualTo(900L);
+        assertThat(service.resolve(AppUser.OWNER_ID, other).audioStreamId()).isEqualTo(900L);
     }
 
     @Test
@@ -199,7 +200,7 @@ class PreferencesServiceTest {
         MediaFile original = file(only, "/nowhere/silent.mp4");
         original.getAudioStreams().clear();
 
-        assertThat(service.resolve(other).audioStreamId()).isNull();
+        assertThat(service.resolve(AppUser.OWNER_ID, other).audioStreamId()).isNull();
     }
 
     @Test
@@ -208,14 +209,14 @@ class PreferencesServiceTest {
         shared.setDefaultEditionId(THEATRICAL);
         stored(AppUser.OWNER_ID, shared, null);
 
-        assertThat(service.resolve(film)).isEqualTo(new Preferences(THEATRICAL, "auto", null, null));
+        assertThat(service.resolve(AppUser.OWNER_ID, film)).isEqualTo(new Preferences(THEATRICAL, "auto", null, null));
     }
 
     // update
 
     @Test
     void updatingAnUnknownFilmIsNotFound() {
-        assertThatThrownBy(() -> service.update(404L, new PreferencesRequest(null, null, null, null)))
+        assertThatThrownBy(() -> service.update(AppUser.OWNER_ID, 404L, new PreferencesRequest(null, null, null, null)))
             .isInstanceOf(NotFoundException.class)
             .hasMessage("No such film");
     }
@@ -224,7 +225,8 @@ class PreferencesServiceTest {
     void anEditionOfAnotherFilmIsRejected() {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
 
-        assertThatThrownBy(() -> service.update(FILM_ID, new PreferencesRequest(999L, null, null, null)))
+        assertThatThrownBy(() -> service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(999L, null, null,
+            null)))
             .isInstanceOf(BadRequestException.class)
             .hasMessage("Edition does not belong to this film");
         verify(choices).findById(new UserFilmChoice.Key(AppUser.OWNER_ID, FILM_ID));
@@ -235,7 +237,7 @@ class PreferencesServiceTest {
     void theOwnerChoosingAnEditionRemembersItAndMakesItTheDefaultWhenThereIsNone() {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
 
-        service.update(FILM_ID, new PreferencesRequest(THEATRICAL, null, null, null));
+        service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(THEATRICAL, null, null, null));
 
         assertThat(savedChoices().getLastEditionId()).isEqualTo(THEATRICAL);
         FilmPreference shared = savedShared();
@@ -250,7 +252,7 @@ class PreferencesServiceTest {
         shared.setDefaultEditionChosen(true);
         when(stored.findById(FILM_ID)).thenReturn(Optional.of(shared));
 
-        service.update(FILM_ID, new PreferencesRequest(FINAL_CUT, null, null, null));
+        service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(FINAL_CUT, null, null, null));
 
         assertThat(savedShared().getDefaultEditionId()).isEqualTo(FINAL_CUT);
     }
@@ -262,7 +264,7 @@ class PreferencesServiceTest {
         shared.setDefaultEditionId(THEATRICAL);
         when(stored.findById(FILM_ID)).thenReturn(Optional.of(shared));
 
-        service.update(FILM_ID, new PreferencesRequest(FINAL_CUT, null, null, null));
+        service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(FINAL_CUT, null, null, null));
 
         assertThat(savedChoices().getLastEditionId()).isEqualTo(FINAL_CUT);
         assertThat(shared.getDefaultEditionId()).isEqualTo(THEATRICAL);
@@ -290,7 +292,7 @@ class PreferencesServiceTest {
     void anUpdateWithoutAnEditionLeavesTheSharedPartAlone() {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
 
-        service.update(FILM_ID, new PreferencesRequest(null, "720p", null, null));
+        service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(null, "720p", null, null));
 
         verifyNoInteractions(stored);
     }
@@ -302,7 +304,8 @@ class PreferencesServiceTest {
         existingChoice(mine);
         stored(AppUser.OWNER_ID, null, mine);
 
-        Preferences result = service.update(FILM_ID, new PreferencesRequest(null, "Original", null, null));
+        Preferences result = service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(null, "Original", null,
+            null));
 
         assertThat(savedChoices().getQuality()).isEqualTo("original");
         assertThat(result.quality()).isEqualTo("original");
@@ -318,7 +321,8 @@ class PreferencesServiceTest {
     void anUnknownQualityIsRejectedWithTheAllowedList() {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
 
-        assertThatThrownBy(() -> service.update(FILM_ID, new PreferencesRequest(null, "4k", null, null)))
+        assertThatThrownBy(() -> service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(null, "4k", null,
+            null)))
             .isInstanceOf(BadRequestException.class)
             .hasMessage("quality must be one of [auto, original, 1080p, 720p, 480p, 360p, 352p, 240p]");
         verify(choices).findById(new UserFilmChoice.Key(AppUser.OWNER_ID, FILM_ID));
@@ -329,7 +333,7 @@ class PreferencesServiceTest {
     void audioAndSubtitleChoicesAreStored() {
         when(films.findById(FILM_ID)).thenReturn(Optional.of(film));
 
-        service.update(FILM_ID, new PreferencesRequest(null, null, COMMENTARY_ID, "12"));
+        service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(null, null, COMMENTARY_ID, "12"));
 
         UserFilmChoice saved = savedChoices();
         assertThat(saved.getAudioStreamId()).isEqualTo(COMMENTARY_ID);
@@ -345,7 +349,7 @@ class PreferencesServiceTest {
         mine.setAudioStreamId(COMMENTARY_ID);
         existingChoice(mine);
 
-        service.update(FILM_ID, new PreferencesRequest(null, null, null, null));
+        service.update(AppUser.OWNER_ID, FILM_ID, new PreferencesRequest(null, null, null, null));
 
         UserFilmChoice saved = savedChoices();
         assertThat(saved.getQuality()).isEqualTo("720p");
@@ -358,7 +362,7 @@ class PreferencesServiceTest {
 
     @Test
     void rememberingAnEditionCreatesTheOwnersChoicesWhenThereAreNone() {
-        service.rememberLastEdition(FILM_ID, THEATRICAL);
+        service.rememberLastEdition(AppUser.OWNER_ID, FILM_ID, THEATRICAL);
 
         UserFilmChoice saved = savedChoices();
         assertThat(saved.getUserId()).isEqualTo(AppUser.OWNER_ID);
@@ -373,10 +377,18 @@ class PreferencesServiceTest {
         mine.setQuality("1080p");
         existingChoice(mine);
 
-        service.rememberLastEdition(FILM_ID, FINAL_CUT);
+        service.rememberLastEdition(AppUser.OWNER_ID, FILM_ID, FINAL_CUT);
 
         UserFilmChoice saved = savedChoices();
         assertThat(saved.getLastEditionId()).isEqualTo(FINAL_CUT);
         assertThat(saved.getQuality()).isEqualTo("1080p");
+    }
+
+    @Test
+    void theRowReadAndSavedIsTheAskingUsers() {
+        service.rememberLastEdition(VIEWER, FILM_ID, THEATRICAL);
+
+        verify(choices).findById(new UserFilmChoice.Key(VIEWER, FILM_ID));
+        assertThat(savedChoices().getUserId()).isEqualTo(VIEWER);
     }
 }

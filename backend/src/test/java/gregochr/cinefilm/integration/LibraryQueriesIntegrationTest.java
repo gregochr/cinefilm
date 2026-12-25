@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import gregochr.cinefilm.SignedIn;
 import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.EditionRepository.EditionOwner;
@@ -99,7 +100,7 @@ class LibraryQueriesIntegrationTest extends IntegrationTestBase {
     @Test
     @Transactional(readOnly = true)
     void loaderReturnsEveryFilmWithItsPlaybackState() {
-        List<FilmView> views = loader.loadAll();
+        List<FilmView> views = loader.loadAll(AppUser.OWNER_ID);
         assertThat(views).hasSize((int) films.count());
         FilmView heat = views.stream().filter(v -> v.film().getTitle().equals("Heat")).findFirst().orElseThrow();
         assertThat(heat.progress()).isPresent();
