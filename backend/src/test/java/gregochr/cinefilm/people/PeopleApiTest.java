@@ -1,17 +1,31 @@
 package gregochr.cinefilm.people;
 
+import static gregochr.cinefilm.TestData.MIN;
+import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.edition;
+import static gregochr.cinefilm.TestData.film;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.ApiTestBase;
 import gregochr.cinefilm.auth.AppUser;
+import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.film.Edition;
+import gregochr.cinefilm.film.Film;
+import gregochr.cinefilm.health.HealthSamples;
+import gregochr.cinefilm.health.PlaybackHealthService;
+import gregochr.cinefilm.playback.PlaybackDtos.PreferencesRequest;
+import gregochr.cinefilm.playback.PlaybackService;
+import gregochr.cinefilm.playback.PreferencesService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -19,6 +33,18 @@ import tools.jackson.databind.json.JsonMapper;
 /** A viewer's account from start to end, against the whole application. */
 @ExtendWith(OutputCaptureExtension.class)
 class PeopleApiTest extends ApiTestBase {
+
+    private static final List<String> PER_USER_TABLES = List.of("user_playback_state", "user_film_choice",
+        "playback_health");
+
+    @Autowired
+    private PlaybackService playback;
+
+    @Autowired
+    private PreferencesService choosing;
+
+    @Autowired
+    private PlaybackHealthService health;
 
     @Autowired
     private JsonMapper json;
@@ -41,6 +67,28 @@ class PeopleApiTest extends ApiTestBase {
             })
             .contentType("application/json")
             .content("{\"name\":\"" + name + "\",\"password\":\"" + password + "\"}"));
+    }
+
+    private int rows(String table, long user) {
+        return jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id = ?", Integer.class, user);
+    }
+
+    private String report(Edition edition) {
+        var report = HealthSamples.example();
+        report.put("editionId", edition.getId());
+        return report.toString();
+    }
+
+    private Edition savedEdition() {
+        Film film = film(null, "A film", 2000, NOW);
+        edition(film, null, "Theatrical", 100 * MIN, null);
+        return save(film).getEditions().get(0);
+    }
+
+    private void use(long user, Edition edition, String playbackId) {
+        playback.reportProgress(user, edition.getId(), 5 * MIN);
+        choosing.update(user, edition.getFilm().getId(), new PreferencesRequest(null, "480p", null, null));
+        health.report(user, playbackId, report(edition));
     }
 
     @Test
@@ -87,9 +135,60 @@ class PeopleApiTest extends ApiTestBase {
     }
 
     @Test
+    void removingAViewerRemovesEveryRowOfTheirsAndNoneOfTheOwners() throws Exception {
+        long id = create("A viewer", new StringBuilder());
+        Edition edition = savedEdition();
+        use(id, edition, "3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b");
+        use(AppUser.OWNER_ID, edition, "0a1b2c3d-0000-4000-8000-0123456789ab");
+        states.flush();
+        for (String table : PER_USER_TABLES) {
+            assertThat(rows(table, id)).as(table).isEqualTo(1);
+        }
+
+        mvc.perform(authed(MockMvcRequestBuilders.delete("/api/admin/people/" + id)))
+            .andExpect(status().isNoContent());
+        users.flush();
+
+        for (String table : PER_USER_TABLES) {
+            assertThat(rows(table, id)).as(table).isZero();
+            assertThat(rows(table, AppUser.OWNER_ID)).as(table).isEqualTo(1);
+        }
+        assertThat(users.existsById(id)).isFalse();
+    }
+
+    @Test
+    void aProgressReportStillRunningWhenItsViewerIsRemovedIsRefusedAndStoresNothing() {
+        Edition edition = savedEdition();
+
+        assertThatThrownBy(() -> playback.reportProgress(999, edition.getId(), 5 * MIN))
+            .isInstanceOf(NotFoundException.class).hasMessage("No such edition");
+        assertThat(rows("user_playback_state", 999)).isZero();
+    }
+
+    @Test
+    void aChoiceStillRunningWhenItsViewerIsRemovedIsRefusedAndStoresNothing() {
+        Edition edition = savedEdition();
+
+        assertThatThrownBy(() -> choosing.update(999, edition.getFilm().getId(),
+            new PreferencesRequest(null, "480p", null, null)))
+            .isInstanceOf(NotFoundException.class).hasMessage("No such film");
+        assertThat(rows("user_film_choice", 999)).isZero();
+    }
+
+    @Test
+    void aRecordStillRunningWhenItsViewerIsRemovedIsRefusedByTheDatabase() {
+        Edition edition = savedEdition();
+
+        assertThatThrownBy(() -> health.report(999, "3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b", report(edition)))
+            .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void theOwnersAccountCannotBeChangedThroughTheRoutes() throws Exception {
         mvc.perform(post("/api/admin/people/1/disable")).andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error").value("No such person"));
+        mvc.perform(authed(MockMvcRequestBuilders.delete("/api/admin/people/1")))
+            .andExpect(status().isNotFound());
 
         assertThat(users.findById(AppUser.OWNER_ID)).get().extracting(AppUser::isDisabled).isEqualTo(false);
     }

@@ -32,7 +32,9 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    raises the version before anything else, so a sign-in still being made with the old password or account state never
    works; then the viewer's live sign-ins and streaming sessions (live and remembered) from before that version are ended,
    so a late clean-up never ends what a newer change let in. A streaming session being made at that moment is asked about
-   again once it exists. One limit: a direct-play response already being sent is not cut off. The owner
+   again once it exists. Removing a viewer removes their progress, choices and records; the database refuses what a
+   request still running would write, and everything of theirs is ended, whatever its version. One limit: a direct-play
+   response already being sent is not cut off. The owner
    keeps the 30-day idle session, with no check. **One live sign-in per viewer:** the newest wins and is never
    refused (`SignInRegistry`).
    **Wrong passwords** (`LoginThrottle`, in memory, cleared by a restart) are counted by source, never by name: the

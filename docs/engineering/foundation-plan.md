@@ -236,10 +236,12 @@ viewer's: an unknown id, and the owner's (1), are 404 `No such person`; a non-nu
 | `POST /api/admin/people/{id}/disable` | 200 `Person`: signed out everywhere (streaming sessions ended) and refused until enabled |
 | `POST /api/admin/people/{id}/enable` | 200 `Person`: may sign in again; nothing from before comes back |
 | `PUT /api/admin/people/{id}/access-until` body `{ accessUntil: instant\|null }` | 200 `Person`: sets or (null, or left out) clears the end; the same range rule. Re-opening access that had already ended brings back no earlier sign-in |
+| `DELETE /api/admin/people/{id}` | 204: signed out, streaming sessions ended, the account and its progress, choices and playback records removed; nothing of the owner's is touched |
 
 A viewer's sign-in ignores dashes, spaces and capitals in a password of the generated shape; anything else is checked as
 typed. A request whose viewer's access ends while it runs is refused: a new streaming session is ended and answered
-401. A direct-play response already being sent is not cut off, and one open-ended range can be the rest of the film.
+401, and a write for a removed account is 401 or 404 and stores nothing. A direct-play response already being sent is
+not cut off, and one open-ended range can be the rest of the film.
 
 ## Seed data (dev profile only)
 

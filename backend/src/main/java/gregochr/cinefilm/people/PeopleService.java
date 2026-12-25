@@ -8,14 +8,18 @@ import gregochr.cinefilm.auth.ViewerPasswords;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.film.UserFilmChoiceRepository;
+import gregochr.cinefilm.health.PlaybackHealthRepository;
 import gregochr.cinefilm.people.PeopleDtos.NewPassword;
 import gregochr.cinefilm.people.PeopleDtos.People;
 import gregochr.cinefilm.people.PeopleDtos.Person;
+import gregochr.cinefilm.playback.PlaybackStateRepository;
 import gregochr.cinefilm.transcode.SessionManager;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.function.Consumer;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
@@ -33,21 +37,29 @@ import org.springframework.transaction.support.TransactionOperations;
 public class PeopleService {
 
     private static final Instant LATEST_ACCESS_END = Instant.parse("9999-12-31T23:59:59Z");
+    private static final int REMOVAL_ATTEMPTS = 5;
 
     private final AppUserRepository users;
     private final PasswordEncoder encoder;
     private final SignInRegistry signIns;
     private final SessionManager sessions;
+    private final PlaybackStateRepository states;
+    private final UserFilmChoiceRepository choices;
+    private final PlaybackHealthRepository records;
     private final TransactionOperations transactions;
     private final Clock clock;
 
     /** Creates the service. */
     public PeopleService(AppUserRepository users, PasswordEncoder encoder, SignInRegistry signIns,
-                         SessionManager sessions, TransactionOperations transactions, Clock clock) {
+                         SessionManager sessions, PlaybackStateRepository states, UserFilmChoiceRepository choices,
+                         PlaybackHealthRepository records, TransactionOperations transactions, Clock clock) {
         this.users = users;
         this.encoder = encoder;
         this.signIns = signIns;
         this.sessions = sessions;
+        this.states = states;
+        this.choices = choices;
+        this.records = records;
         this.transactions = transactions;
         this.clock = clock;
     }
@@ -121,6 +133,44 @@ public class PeopleService {
         return person(viewer);
     }
 
+    /**
+     * Removes a viewer and everything of theirs. They are disabled first, in a transaction of its own, so that nothing
+     * new of theirs starts; what a request already running writes afterwards has no user to belong to, and the
+     * database refuses it. Their rows go progress, choices, records, and the account last, as most of their own writes
+     * lock them. One write can still deadlock with this: a first progress report for a film they have only made a
+     * choice about locks the account (by its new progress row) before the choice. The database then stops one of the
+     * two. A removal that is stopped is tried again, up to {@value #REMOVAL_ATTEMPTS} times in all: the viewer is
+     * disabled, so the writes already running run out.
+     */
+    public void delete(long id) {
+        endOlder(change(id, AppUser::disable));
+        removeRowsDespiteWriters(id);
+        // Enabled and signed in between the two, they could have started something since; nothing of theirs is left.
+        endEverything(id);
+    }
+
+    private void removeRowsDespiteWriters(long id) {
+        for (int attemptsLeft = REMOVAL_ATTEMPTS - 1;; attemptsLeft--) {
+            try {
+                removeRows(id);
+                return;
+            } catch (PessimisticLockingFailureException e) {
+                if (attemptsLeft == 0) {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private void removeRows(long id) {
+        transactions.executeWithoutResult(status -> {
+            states.deleteByUserId(id);
+            choices.deleteByUserId(id);
+            records.deleteByUserId(id);
+            users.deleteAccount(id);
+        });
+    }
+
     private AppUser change(long id, Consumer<AppUser> change) {
         return transactions.execute(status -> {
             AppUser viewer = users.findForUpdate(id).filter(user -> user.getRole() == Role.VIEWER)
@@ -128,6 +178,12 @@ public class PeopleService {
             change.accept(viewer);
             return users.save(viewer);
         });
+    }
+
+    // Whatever its version: for an account that is being removed.
+    private void endEverything(long id) {
+        signIns.endOlder(id, Long.MAX_VALUE);
+        sessions.endUser(id, Long.MAX_VALUE);
     }
 
     // Everything made before the version the account now has; what was made under it stands.

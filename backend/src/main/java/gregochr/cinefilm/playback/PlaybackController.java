@@ -1,6 +1,7 @@
 package gregochr.cinefilm.playback;
 
 import gregochr.cinefilm.auth.SignedInUser;
+import gregochr.cinefilm.auth.ViewerCheck;
 import gregochr.cinefilm.film.FilmDtos.Preferences;
 import gregochr.cinefilm.playback.PlaybackDtos.HiddenRequest;
 import gregochr.cinefilm.playback.PlaybackDtos.HiddenResponse;
@@ -10,6 +11,8 @@ import gregochr.cinefilm.playback.PlaybackDtos.ProgressRequest;
 import gregochr.cinefilm.playback.PlaybackDtos.ProgressResponse;
 import gregochr.cinefilm.playback.PlaybackDtos.WatchedRequest;
 import gregochr.cinefilm.playback.PlaybackDtos.WatchedResponse;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,16 +30,27 @@ public class PlaybackController {
     private final PlaybackService playback;
     private final PreferencesService preferences;
 
-    /** Creates the controller over the playback and preferences services. */
-    public PlaybackController(PlaybackService playback, PreferencesService preferences) {
+    private final ViewerCheck viewers;
+
+    /** Creates the controller over the playback and preferences services and the sign-in check. */
+    public PlaybackController(PlaybackService playback, PreferencesService preferences, ViewerCheck viewers) {
         this.playback = playback;
         this.preferences = preferences;
+        this.viewers = viewers;
     }
 
     @PutMapping("/api/editions/{id}/progress")
     ProgressResponse progress(@AuthenticationPrincipal SignedInUser user, @PathVariable Long id,
                               @RequestBody ProgressRequest body) {
-        return playback.reportProgress(user.userId(), id, body.positionMs());
+        try {
+            return playback.reportProgress(user.userId(), id, body.positionMs());
+        } catch (PessimisticLockingFailureException e) {
+            // The database may stop this write to let the removal of its user through (PeopleService.delete).
+            if (viewers.stillStands(user)) {
+                throw e;
+            }
+            throw new AuthenticationCredentialsNotFoundException("The sign-in has ended");
+        }
     }
 
     @PostMapping("/api/editions/{id}/watched")

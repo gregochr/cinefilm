@@ -1,5 +1,6 @@
 package gregochr.cinefilm.playback;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -9,9 +10,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.SignedIn;
+import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.TrustedIngress;
 import gregochr.cinefilm.auth.AppUser;
+import gregochr.cinefilm.auth.Role;
 import gregochr.cinefilm.auth.SecurityConfig;
+import gregochr.cinefilm.auth.SignedInUser;
+import gregochr.cinefilm.auth.ViewerCheck;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.film.FilmDtos.Preferences;
 import gregochr.cinefilm.playback.PlaybackDtos.HiddenResponse;
@@ -20,10 +25,12 @@ import gregochr.cinefilm.playback.PlaybackDtos.PreferencesRequest;
 import gregochr.cinefilm.playback.PlaybackDtos.ProgressResponse;
 import gregochr.cinefilm.playback.PlaybackDtos.WatchedResponse;
 import java.time.Instant;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -34,6 +41,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class PlaybackControllerTest {
 
     private static final String JSON = "application/json";
+    private static final SignedInUser OWNER = new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER,
+        TestData.NOW);
 
     @Autowired
     private MockMvc mvc;
@@ -44,8 +53,16 @@ class PlaybackControllerTest {
     @MockitoBean
     private PreferencesService preferences;
 
+    @MockitoBean
+    private ViewerCheck viewers;
+
     private static MockHttpServletRequestBuilder signedIn(MockHttpServletRequestBuilder request) {
         return request.with(SignedIn.owner()).header("X-CineFilm", "1").contentType(JSON);
+    }
+
+    @BeforeEach
+    void signInsStand() {
+        when(viewers.stillStands(OWNER)).thenReturn(true);
     }
 
     @Test
@@ -178,5 +195,25 @@ class PlaybackControllerTest {
         mvc.perform(put("/api/films/{id}/preferences", 2).header("X-CineFilm", "1").contentType(JSON).content("{}"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error").value("Authentication required"));
+    }
+
+    @Test
+    void aReportTheDatabaseStoppedToLetItsUsersRemovalThroughIs401() throws Exception {
+        // The sign-in filter is answered first, and the controller asks again once the write has failed.
+        when(viewers.stillStands(OWNER)).thenReturn(true, false);
+        when(playback.reportProgress(AppUser.OWNER_ID, 5L, 1L)).thenThrow(new CannotAcquireLockException("deadlock"));
+
+        mvc.perform(signedIn(put("/api/editions/{id}/progress", 5)).content("{\"positionMs\":1}"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("Authentication required"));
+    }
+
+    @Test
+    void aLockFailureForAUserWhoIsStillThereIsNotHidden() {
+        CannotAcquireLockException failure = new CannotAcquireLockException("deadlock");
+        when(playback.reportProgress(AppUser.OWNER_ID, 5L, 1L)).thenThrow(failure);
+
+        assertThatThrownBy(() -> mvc.perform(signedIn(put("/api/editions/{id}/progress", 5))
+            .content("{\"positionMs\":1}"))).hasCause(failure);
     }
 }
