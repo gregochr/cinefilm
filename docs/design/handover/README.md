@@ -292,8 +292,7 @@ When resuming, the frame at the resume point is shown behind the startup indicat
       open, and never shows over the end card or the "can't be played" card. On a narrow upright screen the
       startup indicator moves into the upper half while a card shows, so the two never overlap.
     - **Remembered per browser,** not on the server, and for one person: when somebody else signs in on that browser
-      the answers are cleared. Admin lists the remembered networks under Playback health,
-      each with **Forget**.
+      the answers are cleared. Admin lists the remembered networks under Playback health, each with **Forget**.
     - **No location** is asked for or stored: a laptop has no GPS, and the lookup's own guess at the place was
       40 miles out.
 
