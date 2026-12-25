@@ -46,7 +46,7 @@ class AuthApiTest {
     @Test
     void wrongPasswordIsRejected() throws Exception {
         mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
-                .content("{\"password\":\"nope\"}"))
+                .content("{\"password\":\"nope\"}").remoteAddress("192.0.2.32"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.authenticated").value(false));
         mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON).content("{}"))

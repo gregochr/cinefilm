@@ -7,7 +7,7 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
 ## Threat model
 
 - **In scope:** anyone on the tailnet or the home LAN who isn't signed in; a viewer reaching for what is the owner's
-  (Admin, playback records, journeys and train files, the link map); account sharing once a
+  (Admin, playback records, journeys and train files, the link map); password guessing and account sharing once a
   sign-in can come from outside; a stolen session cookie; a malicious
   or malformed media file or TMDB/Plex response; a compromised dependency; mistakes that expose the app beyond the
   tailnet.
@@ -22,19 +22,27 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    generates the password. A refused password is always the same 401 `{authenticated:false}`, and an unknown name, a
    viewer who may not sign in and the owner's name on a public request each cost one bcrypt check against a hash of
    random bytes made at start-up, so timing tells nothing; a blank password, an over-long name or password, or a
-   control character in the name is refused before any check. A sign-in
+   control character in the name is refused before any check (and, testing no password, is not counted). A sign-in
    makes a new session. No password is ever logged. Spring Boot's default user is switched off.
    **A viewer's sign-in is checked on every request** (`SessionCheckFilter`, on every dispatch): under seven days old
    (use does not extend it), and the user still exists, is not disabled, is before `access_until` and has the
    session's role; else the session ends and the request is signed out. A failed check refuses the request. The owner
    keeps the 30-day idle session, with no check. **One live sign-in per viewer:** the newest wins and is never
    refused (`SignInRegistry`).
+   **Wrong passwords** (`LoginThrottle`, in memory, cleared by a restart) are counted by source, never by name: the
+   client address (a public IPv6 one by its /64), public and trusted apart. After 5 failures a source waits 1 s, 2 s,
+   4 s … up to a minute, answered 429 (`Retry-After`) before anything is looked up; a success takes back only its own
+   try. At most 4 password hashes run at once, one to a source, public tries 3 of them. The server makes viewers'
+   passwords, with at least 80 bits of randomness, never chosen by hand. **Limits:** many addresses can guess in
+   parallel, and one IPv6 customer can own thousands of /64s, so many addresses can be one person; they can keep the
+   three checks busy, so a viewer cannot sign in (the owner, and a viewer already signed in, are unaffected). A
+   stranger behind a viewer's own address (carrier NAT, shared Wi-Fi) can keep them out for as long as they persist.
    **What a viewer may call is deny by default:** the exact allowlist in
    `SecurityConfig` (the catalogue, artwork, stills, subtitles and streams, their own playback writes and
    `/api/session`); every other `/api/**` route is the owner's (403 `Not allowed` to a viewer), and a new route is the
    owner's until it is added both there and to `RouteSecurityDriftTest`'s own copy. Widening the allowlist needs a note
-   in the PR. **Not yet built** (`second-user-plan.md`, U1b and U2): the wrong-password backoff, the cap on bcrypt checks and
-   per-user data (progress and preferences are still shared). Until they are, no viewer may be created. Every `/api/**` route
+   in the PR. **Not yet built** (`second-user-plan.md`, U2): per-user data (progress and preferences are still shared).
+   Until it is, no viewer may be created. Every `/api/**` route
    except `GET/POST/DELETE /api/session` requires the session; `RouteSecurityDriftTest` must keep proving that. 401s
    are JSON, never a redirect. No new unauthenticated route without an explicit note in the PR. The dev fallback
    password (`changeme`) must never work under the `prod` profile.

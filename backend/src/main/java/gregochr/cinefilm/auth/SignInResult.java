@@ -17,4 +17,12 @@ sealed interface SignInResult {
     /** Refused. Every refusal looks the same to the caller. */
     record Refused() implements SignInResult {
     }
+
+    /**
+     * Not looked at: too many tries.
+     *
+     * @param retryAfter how long to wait
+     */
+    record Delayed(Duration retryAfter) implements SignInResult {
+    }
 }

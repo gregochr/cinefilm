@@ -3,6 +3,7 @@ package gregochr.cinefilm.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.TestIngress;
 import gregochr.cinefilm.TrustedIngress;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
@@ -87,9 +88,10 @@ class LiveSessionTest {
             .header("X-CineFilm", "1");
     }
 
-    private HttpRequest signInRequest(String name, String password) {
+    private HttpRequest signInRequest(String name, String password, String from) {
         return request("/api/session")
             .header("Content-Type", "application/json")
+            .header("X-Forwarded-For", from)
             .POST(HttpRequest.BodyPublishers.ofString(
                 "{\"name\":\"" + name + "\",\"password\":\"" + password + "\"}"))
             .build();
@@ -106,7 +108,7 @@ class LiveSessionTest {
     }
 
     private String signIn() throws Exception {
-        return cookieOf(send(signInRequest("Live Viewer", PASSWORD)));
+        return cookieOf(send(signInRequest("Live Viewer", PASSWORD, "203.0.113.50")));
     }
 
     private int status(String cookie) throws Exception {
@@ -127,12 +129,11 @@ class LiveSessionTest {
 
     @Test
     void twoSignInsAtTheSameInstantLeaveExactlyOneAlive() throws Exception {
-        HttpRequest request = signInRequest("Live Viewer", PASSWORD);
-
-        CompletableFuture<HttpResponse<String>> one =
-            client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
-        CompletableFuture<HttpResponse<String>> two =
-            client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        // From two addresses: one public address has only one password check running at a time.
+        CompletableFuture<HttpResponse<String>> one = client.sendAsync(
+            signInRequest("Live Viewer", PASSWORD, "203.0.113.50"), HttpResponse.BodyHandlers.ofString());
+        CompletableFuture<HttpResponse<String>> two = client.sendAsync(
+            signInRequest("Live Viewer", PASSWORD, "203.0.113.51"), HttpResponse.BodyHandlers.ofString());
         String first = cookieOf(one.get(30, TimeUnit.SECONDS));
         String second = cookieOf(two.get(30, TimeUnit.SECONDS));
 
@@ -166,5 +167,24 @@ class LiveSessionTest {
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.body()).isEqualTo("{\"error\":\"Authentication required\"}");
         assertThat(registry.liveSessions(viewer.getId())).isZero();
+    }
+
+    @Test
+    void wrongPasswordsAreCountedByTheAddressTheProxyPassesOn() throws Exception {
+        String sixth = "192.0.2.10";
+        for (int i = 0; i < 5; i++) {
+            assertThat(send(signInRequest("guessed", "wrong", sixth)).statusCode()).isEqualTo(401);
+        }
+
+        HttpResponse<String> waits = send(signInRequest("guessed", "wrong", sixth));
+        assertThat(waits.statusCode()).isEqualTo(429);
+        assertThat(waits.headers().firstValue("Retry-After")).contains("1");
+        assertThat(waits.body()).isEqualTo("{\"authenticated\":false}");
+        assertThat(send(signInRequest("guessed", "wrong", "192.0.2.11")).statusCode()).isEqualTo(401);
+        // The owner's own way in is untouched.
+        assertThat(send(request("/api/session").header("Content-Type", "application/json")
+            .header(TestIngress.HEADER, TestIngress.SECRET)
+            .POST(HttpRequest.BodyPublishers.ofString("{\"password\":\"sesame\"}")).build()).statusCode())
+            .isEqualTo(200);
     }
 }

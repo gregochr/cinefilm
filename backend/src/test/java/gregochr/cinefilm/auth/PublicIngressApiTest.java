@@ -47,7 +47,7 @@ class PublicIngressApiTest {
     @Test
     void aPublicRequestCannotSignInEvenWithTheRightPassword() throws Exception {
         mvc.perform(post("/api/session").header(TestIngress.HEADER, "wrong").header("X-CineFilm", "1")
-                .contentType(JSON).content("{\"password\":\"sesame\"}"))
+                .contentType(JSON).content("{\"password\":\"sesame\"}").remoteAddress("192.0.2.33"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.authenticated").value(false));
     }
@@ -68,7 +68,7 @@ class PublicIngressApiTest {
     void aPublicSignInLeavesNoSession() throws Exception {
         MockHttpSession session = new MockHttpSession();
         mvc.perform(post("/api/session").session(session).header(TestIngress.HEADER, "").header("X-CineFilm", "1")
-                .contentType(JSON).content("{\"password\":\"sesame\"}"))
+                .contentType(JSON).content("{\"password\":\"sesame\"}").remoteAddress("192.0.2.34"))
             .andExpect(status().isUnauthorized());
 
         mvc.perform(get("/api/session").session(session))

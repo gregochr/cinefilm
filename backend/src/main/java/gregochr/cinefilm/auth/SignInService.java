@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
  *
  * <p>So that the time taken tells nothing about which names exist, an unknown name, a viewer who may not sign in and
  * the owner's name on a public request each cost one bcrypt check too, against a hash of bytes nobody knows, made
- * anew at each start.
+ * anew at each start. {@link LoginThrottle} is asked before any account is looked up or any password checked.
  */
 @Service
 public class SignInService {
@@ -33,15 +33,17 @@ public class SignInService {
     private final PasswordChecker ownerPassword;
     private final AppUserRepository users;
     private final PasswordEncoder encoder;
+    private final LoginThrottle throttle;
     private final Clock clock;
     private final String dummyHash;
 
     /** Creates the service. */
     public SignInService(PasswordChecker ownerPassword, AppUserRepository users, PasswordEncoder encoder,
-                         Clock clock) {
+                         LoginThrottle throttle, Clock clock) {
         this.ownerPassword = ownerPassword;
         this.users = users;
         this.encoder = encoder;
+        this.throttle = throttle;
         this.clock = clock;
         byte[] unknown = new byte[DUMMY_PASSWORD_BYTES];
         RANDOM.nextBytes(unknown);
@@ -54,17 +56,32 @@ public class SignInService {
      * @param name     the name as sent; null or blank means the owner
      * @param password the password as sent; may be null
      * @param trusted  whether the request came through the owner's proxy
+     * @param address  the client's address
      */
-    SignInResult signIn(String name, String password, boolean trusted) {
-        // Refused on the input alone, whatever the accounts hold, so no check is owed.
+    SignInResult signIn(String name, String password, boolean trusted, String address) {
+        // Refused on the input alone, whatever the accounts and the counts hold: no password is tried, so no check is
+        // owed and nothing is counted.
         if (password == null || password.isBlank() || password.length() > MAX_PASSWORD_LENGTH
             || name != null && (name.length() > MAX_NAME_LENGTH || hasControlCharacter(name.strip()))) {
             return new SignInResult.Refused();
         }
-        if (name == null || name.isBlank() || AppUser.OWNER_NAME.equals(AppUser.keyOf(name))) {
-            return owner(password, trusted);
+        String nameKey = name == null || name.isBlank() ? AppUser.OWNER_NAME : AppUser.keyOf(name);
+        boolean owner = trusted && AppUser.OWNER_NAME.equals(nameKey);
+        // Asked before anything is looked up, for every name alike: a try that must wait costs nothing more.
+        LoginThrottle.Turn turn = throttle.admit(address, trusted, !owner);
+        try {
+            Optional<Duration> wait = turn.retryAfter();
+            if (wait.isPresent()) {
+                return new SignInResult.Delayed(wait.get());
+            }
+            SignInResult result = owner ? owner(password) : viewer(nameKey, password);
+            if (result instanceof SignInResult.SignedIn) {
+                turn.succeeded();
+            }
+            return result;
+        } finally {
+            turn.release();
         }
-        return viewer(AppUser.keyOf(name), password);
     }
 
     // No account's name holds one, and PostgreSQL refuses a NUL in a query (a 500).
@@ -72,11 +89,7 @@ public class SignInService {
         return name.chars().anyMatch(Character::isISOControl);
     }
 
-    private SignInResult owner(String password, boolean trusted) {
-        if (!trusted) {
-            encoder.matches(password, dummyHash);
-            return new SignInResult.Refused();
-        }
+    private SignInResult owner(String password) {
         if (!ownerPassword.matches(password)) {
             return new SignInResult.Refused();
         }
@@ -84,6 +97,7 @@ public class SignInService {
             new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, clock.instant()), null);
     }
 
+    // Every other try, the owner's name on a public request included: its row is no viewer's, so it is refused.
     private SignInResult viewer(String nameKey, String password) {
         Instant now = clock.instant();
         Optional<AppUser> allowed = users.findByNameKey(nameKey).filter(user -> maySignIn(user, now));

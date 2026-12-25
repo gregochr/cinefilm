@@ -1,6 +1,7 @@
 package gregochr.cinefilm.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -15,6 +16,8 @@ import static org.mockito.Mockito.when;
 import gregochr.cinefilm.TestData;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,13 +32,14 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
-/** Who a name and password sign in, and that each refusal costs one hash check. */
+/** Who a name and password sign in, that each refusal costs one hash check, and what the throttle is told. */
 @ExtendWith(MockitoExtension.class)
 class SignInServiceTest {
 
     private static final String HASH = "{bcrypt}stored";
     private static final Instant NOW = TestData.NOW;
     private static final String DUMMY = "{bcrypt}dummy";
+    private static final String FROM = "203.0.113.9";
 
     @Mock
     private PasswordChecker ownerPassword;
@@ -46,10 +50,21 @@ class SignInServiceTest {
     @Mock
     private PasswordEncoder encoder;
 
+    @Mock
+    private LoginThrottle throttle;
+
+    @Mock
+    private LoginThrottle.Turn turn;
+
     // What is encoded at start-up is random, so it cannot be named here.
     private SignInService service() {
         when(encoder.encode(anyString())).thenReturn(DUMMY);
-        return new SignInService(ownerPassword, users, encoder, TestData.CLOCK);
+        return new SignInService(ownerPassword, users, encoder, throttle, TestData.CLOCK);
+    }
+
+    private void admits(boolean trusted, boolean hashes) {
+        when(throttle.admit(FROM, trusted, hashes)).thenReturn(turn);
+        when(turn.retryAfter()).thenReturn(Optional.empty());
     }
 
     private static SignInResult.SignedIn owner() {
@@ -74,56 +89,101 @@ class SignInServiceTest {
     @ValueSource(strings = {"  ", "owner", "OWNER", " Owner "})
     void aMissingNameOrTheOwnersNameIsTheOwnerOnATrustedRequest(String name) {
         SignInService service = service();
+        admits(true, false);
         when(ownerPassword.matches("sesame")).thenReturn(true);
 
-        assertThat(service.signIn(name, "sesame", true)).isEqualTo(owner());
+        assertThat(service.signIn(name, "sesame", true, FROM)).isEqualTo(owner());
 
         verify(encoder, never()).matches(any(), any());
+        verify(turn).succeeded();
+        verify(turn).release();
         verifyNoInteractions(users);
     }
 
     @Test
-    void theOwnersWrongPasswordIsRefused() {
+    void theOwnersWrongPasswordIsRefusedAndStaysCounted() {
         SignInService service = service();
+        admits(true, false);
         when(ownerPassword.matches("nope")).thenReturn(false);
 
-        assertThat(service.signIn(null, "nope", true)).isEqualTo(REFUSED);
+        assertThat(service.signIn(null, "nope", true, FROM)).isEqualTo(REFUSED);
+
+        verify(turn, never()).succeeded();
+        verify(turn).release();
     }
 
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = "Owner")
-    void theOwnerOnAPublicRequestIsRefusedAfterOneDummyCheckAndThePasswordIsNeverCompared(String name) {
+    void theOwnerOnAPublicRequestIsRefusedAfterOneDummyCheckLikeAnyName(String name) {
         SignInService service = service();
+        admits(false, true);
+        when(users.findByNameKey("owner")).thenReturn(Optional.of(new AppUser("Owner", Role.OWNER, HASH, null, false,
+            NOW)));
 
-        assertThat(service.signIn(name, "sesame", false)).isEqualTo(REFUSED);
+        assertThat(service.signIn(name, "sesame", false, FROM)).isEqualTo(REFUSED);
 
         verify(encoder).matches("sesame", DUMMY);
+        verify(turn, never()).succeeded();
+        verifyNoInteractions(ownerPassword);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"owner,true,false", "owner,false,true", "viewer one,true,true", "nobody,false,true"})
+    void aTryThatMustWaitLooksNothingUpAndChecksNothing(String name, boolean trusted, boolean hashes) {
+        SignInService service = service();
+        when(throttle.admit(FROM, trusted, hashes)).thenReturn(turn);
+        when(turn.retryAfter()).thenReturn(Optional.of(Duration.ofSeconds(4)));
+
+        assertThat(service.signIn(name, "sesame", trusted, FROM))
+            .isEqualTo(new SignInResult.Delayed(Duration.ofSeconds(4)));
+
+        verify(encoder).encode(argThat((String secret) -> secret.length() == 44));
+        verifyNoMoreInteractions(encoder);
         verifyNoInteractions(ownerPassword, users);
+        verify(turn).release();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    void theTurnIsGivenBackWhenTheLookUpOrTheCheckThrows(boolean lookUpThrows) {
+        SignInService service = service();
+        admits(false, true);
+        var failure = new IllegalStateException("down");
+        if (lookUpThrows) {
+            when(users.findByNameKey("viewer one")).thenThrow(failure);
+        } else {
+            when(users.findByNameKey("viewer one")).thenReturn(Optional.empty());
+            when(encoder.matches("secret", DUMMY)).thenThrow(failure);
+        }
+
+        assertThatThrownBy(() -> service.signIn("viewer one", "secret", false, FROM)).isSameAs(failure);
+
+        verify(turn).release();
     }
 
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {" ", "\t\n"})
-    void aMissingOrBlankPasswordIsRefusedBeforeAnyCheck(String password) {
+    void aMissingOrBlankPasswordIsRefusedBeforeAnyCheckOrCount(String password) {
         SignInService service = service();
 
-        assertThat(service.signIn(null, password, true)).isEqualTo(REFUSED);
-        assertThat(service.signIn("viewer one", password, true)).isEqualTo(REFUSED);
+        assertThat(service.signIn(null, password, true, FROM)).isEqualTo(REFUSED);
+        assertThat(service.signIn("viewer one", password, true, FROM)).isEqualTo(REFUSED);
 
         verify(encoder, never()).matches(any(), any());
-        verifyNoInteractions(ownerPassword, users);
+        verifyNoInteractions(ownerPassword, users, throttle);
     }
 
     @Test
-    void anOverLongPasswordOrNameIsRefusedBeforeAnyCheck() {
+    void anOverLongPasswordOrNameIsRefusedBeforeAnyCheckOrCount() {
         SignInService service = service();
 
-        assertThat(service.signIn(null, "p".repeat(201), true)).isEqualTo(REFUSED);
-        assertThat(service.signIn("n".repeat(101), "secret", true)).isEqualTo(REFUSED);
+        assertThat(service.signIn(null, "p".repeat(201), true, FROM)).isEqualTo(REFUSED);
+        assertThat(service.signIn("n".repeat(101), "secret", true, FROM)).isEqualTo(REFUSED);
 
         verify(encoder, never()).matches(any(), any());
-        verifyNoInteractions(ownerPassword, users);
+        verifyNoInteractions(ownerPassword, users, throttle);
     }
 
     @ParameterizedTest
@@ -131,10 +191,10 @@ class SignInServiceTest {
     void aNameHoldingAControlCharacterIsRefusedBeforeAnyCheck(String name) {
         SignInService service = service();
 
-        assertThat(service.signIn(name, "secret", true)).isEqualTo(REFUSED);
+        assertThat(service.signIn(name, "secret", true, FROM)).isEqualTo(REFUSED);
 
         verify(encoder, never()).matches(any(), any());
-        verifyNoInteractions(ownerPassword, users);
+        verifyNoInteractions(ownerPassword, users, throttle);
     }
 
     @Test
@@ -143,8 +203,9 @@ class SignInServiceTest {
         String password = "p".repeat(200);
         SignInService service = service();
         when(users.findByNameKey(name)).thenReturn(Optional.empty());
+        admits(false, true);
 
-        assertThat(service.signIn(name, password, false)).isEqualTo(REFUSED);
+        assertThat(service.signIn(name, password, false, FROM)).isEqualTo(REFUSED);
 
         verify(encoder).matches(password, DUMMY);
     }
@@ -155,11 +216,14 @@ class SignInServiceTest {
         AppUser user = stored(null);
         SignInService service = service();
         when(users.findByNameKey("viewer one")).thenReturn(Optional.of(user));
+        admits(trusted, true);
         when(encoder.matches("secret", HASH)).thenReturn(true);
 
-        assertThat(service.signIn("  VIEWER One ", "secret", trusted)).isEqualTo(new SignInResult.SignedIn(
+        assertThat(service.signIn("  VIEWER One ", "secret", trusted, FROM)).isEqualTo(new SignInResult.SignedIn(
             new SignedInUser(7, "Viewer One", Role.VIEWER, NOW), Duration.ofDays(7)));
 
+        verify(turn).succeeded();
+        verify(turn).release();
         verifyNoInteractions(ownerPassword);
     }
 
@@ -169,35 +233,44 @@ class SignInServiceTest {
     void theSessionLastsAsLongAsTheSoonerOfSevenDaysAndTheEndOfAccess(Duration left, Duration limit) {
         SignInService service = service();
         when(users.findByNameKey("viewer one")).thenReturn(Optional.of(stored(NOW.plus(left))));
+        admits(false, true);
         when(encoder.matches("secret", HASH)).thenReturn(true);
 
-        assertThat(service.signIn("viewer one", "secret", false))
+        assertThat(service.signIn("viewer one", "secret", false, FROM))
             .isEqualTo(new SignInResult.SignedIn(new SignedInUser(7, "Viewer One", Role.VIEWER, NOW), limit));
     }
 
     @Test
-    void aViewersWrongPasswordIsRefused() {
+    void aViewersWrongPasswordIsRefusedAndStaysCounted() {
         SignInService service = service();
         when(users.findByNameKey("viewer one")).thenReturn(Optional.of(viewer(null, false)));
+        admits(false, true);
         when(encoder.matches("nope", HASH)).thenReturn(false);
 
-        assertThat(service.signIn("Viewer One", "nope", false)).isEqualTo(REFUSED);
+        assertThat(service.signIn("Viewer One", "nope", false, FROM)).isEqualTo(REFUSED);
+
+        verify(turn, never()).succeeded();
+        verify(turn).release();
     }
 
     @Test
     void anUnknownNameIsRefusedAfterOneDummyCheckEvenIfItMatched() {
         SignInService service = service();
         when(users.findByNameKey("nobody")).thenReturn(Optional.empty());
+        admits(false, true);
         when(encoder.matches("secret", DUMMY)).thenReturn(true);
 
-        assertThat(service.signIn("nobody", "secret", false)).isEqualTo(REFUSED);
+        assertThat(service.signIn("nobody", "secret", false, FROM)).isEqualTo(REFUSED);
+
+        verify(turn, never()).succeeded();
     }
 
     private void assertRefusedAfterOnlyTheDummyCheck(AppUser user) {
         SignInService service = service();
         when(users.findByNameKey("viewer one")).thenReturn(Optional.of(user));
+        admits(false, true);
 
-        assertThat(service.signIn("viewer one", "secret", false)).isEqualTo(REFUSED);
+        assertThat(service.signIn("viewer one", "secret", false, FROM)).isEqualTo(REFUSED);
 
         verify(encoder).encode(argThat((String secret) -> secret.length() == 44));
         verify(encoder).matches("secret", DUMMY);
@@ -230,7 +303,8 @@ class SignInServiceTest {
     }
 
     private static SignInService withRealEncoder(AppUserRepository users, PasswordEncoder encoder) {
-        return new SignInService(new PasswordChecker("sesame"), users, encoder, TestData.CLOCK);
+        return new SignInService(new PasswordChecker("sesame"), users, encoder, new LoginThrottle(TestData.CLOCK),
+            TestData.CLOCK);
     }
 
     @Test
@@ -245,11 +319,61 @@ class SignInServiceTest {
         assertThat(encoded.getAllValues().get(0)).hasSize(44).isNotEqualTo(encoded.getAllValues().get(1));
     }
 
+    /**
+     * A real name, a made-up one and the owner's, each guessed at from one public source through the real throttle: the
+     * answers (and so the statuses and the {@code Retry-After}) are the same at every count.
+     */
+    @Test
+    void realMadeUpAndOwnerNamesAreAnsweredAlikeFromOnePublicSourceAtEveryCount() {
+        when(encoder.encode(anyString())).thenReturn(DUMMY);
+        when(users.findByNameKey(anyString())).thenAnswer(call ->
+            "viewer one".equals(call.getArgument(0)) ? Optional.of(stored(null)) : Optional.empty());
+
+        List<SignInResult> real = guesses("viewer one");
+
+        assertThat(real).contains(REFUSED, new SignInResult.Delayed(Duration.ofMinutes(1)));
+        assertThat(guesses("made up")).isEqualTo(real);
+        assertThat(guesses("owner")).isEqualTo(real);
+    }
+
+    private List<SignInResult> guesses(String name) {
+        MovingClock clock = new MovingClock(NOW);
+        SignInService service = new SignInService(ownerPassword, users, encoder, new LoginThrottle(clock), clock);
+        List<SignInResult> answers = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            answers.add(service.signIn(name, "wrong", false, FROM));
+            clock.advance(Duration.ofSeconds(i % 2 == 0 ? 0 : i));
+        }
+        return answers;
+    }
+
+    /** Guessing at another name, with a sign-in of one's own now and then, is slowed all the same. */
+    @ParameterizedTest
+    @CsvSource({"true,owner", "false,made up"})
+    void aViewersOwnSignInDoesNotStartTheCountForTheirAddressAgain(boolean trusted, String target) {
+        when(encoder.encode(anyString())).thenReturn(DUMMY);
+        when(users.findByNameKey(anyString())).thenAnswer(call ->
+            "viewer one".equals(call.getArgument(0)) ? Optional.of(stored(null)) : Optional.empty());
+        when(encoder.matches(anyString(), anyString())).thenAnswer(call -> "secret".equals(call.getArgument(0)));
+        MovingClock clock = new MovingClock(NOW);
+        SignInService service = new SignInService(ownerPassword, users, encoder, new LoginThrottle(clock), clock);
+        for (int i = 0; i < 5; i++) {
+            service.signIn(target, "wrong", trusted, FROM);
+        }
+
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(service.signIn("viewer one", "secret", trusted, FROM)).isInstanceOf(SignInResult.SignedIn.class);
+        assertThat(service.signIn(target, "wrong", trusted, FROM)).isEqualTo(REFUSED);
+
+        assertThat(service.signIn(target, "wrong", trusted, FROM))
+            .isEqualTo(new SignInResult.Delayed(Duration.ofSeconds(2)));
+    }
+
     @Test
     void aPasswordPastBcryptsLengthIsRefusedNotAnError() {
         SignInService service = withRealEncoder(users, PasswordEncoderFactories.createDelegatingPasswordEncoder());
         when(users.findByNameKey("nobody")).thenReturn(Optional.empty());
 
-        assertThat(service.signIn("nobody", "é".repeat(200), false)).isEqualTo(REFUSED);
+        assertThat(service.signIn("nobody", "é".repeat(200), false, FROM)).isEqualTo(REFUSED);
     }
 }
