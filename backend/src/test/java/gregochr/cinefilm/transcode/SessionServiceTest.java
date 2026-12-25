@@ -70,7 +70,7 @@ class SessionServiceTest {
         file.setPixelFormat("yuvj420p");
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        service.create(EDITION_ID, request(null, null, "auto", null));
+        service.create(1L, EDITION_ID, request(null, null, "auto", null));
 
         assertThat(created().rungs()).extracting(Rung::id).containsExactly("original", "720p", "480p", "360p", "352p");
         assertThat(created().hardwareDecode()).isTrue();
@@ -81,7 +81,7 @@ class SessionServiceTest {
         file.setPixelFormat("yuv420p10le");
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        SessionCreated result = service.create(EDITION_ID, request(null, null, "auto", null));
+        SessionCreated result = service.create(1L, EDITION_ID, request(null, null, "auto", null));
 
         assertThat(result.renditions()).extracting(RenditionDto::id).containsExactly("1080p", "720p", "480p", "360p",
             "352p");
@@ -96,7 +96,7 @@ class SessionServiceTest {
         file.setVideoCodec("HEVC");
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        service.create(EDITION_ID, request(null, null, "auto", null));
+        service.create(1L, EDITION_ID, request(null, null, "auto", null));
 
         assertThat(created().rungs()).extracting(Rung::id).doesNotContain("original");
         assertThat(created().hardwareDecode()).isFalse();
@@ -107,7 +107,7 @@ class SessionServiceTest {
         file.setPixelFormat(null);
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        service.create(EDITION_ID, request(null, null, "auto", null));
+        service.create(1L, EDITION_ID, request(null, null, "auto", null));
 
         assertThat(created().rungs()).extracting(Rung::id).doesNotContain("original");
         assertThat(created().hardwareDecode()).isFalse();
@@ -118,7 +118,7 @@ class SessionServiceTest {
         file.setPixelFormat("yuv422p");
         ready(EncoderMode.VAAPI, INDEX);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "original", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "original", null)))
             .isInstanceOf(ConflictException.class).hasMessage("The original cannot be copied for this film");
     }
 
@@ -151,7 +151,7 @@ class SessionServiceTest {
     void autoCreatesTheWholeLadderStartingOnTheTopRungAtTheDefaultAudioAndStartOfFilm() {
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        SessionCreated result = service.create(EDITION_ID, request(null, null, "auto", null));
+        SessionCreated result = service.create(1L, EDITION_ID, request(null, null, "auto", null));
 
         assertThat(result.sessionId()).isEqualTo(ID);
         assertThat(result.masterUrl()).isEqualTo("/api/sessions/" + ID + "/master.m3u8");
@@ -179,7 +179,7 @@ class SessionServiceTest {
     void theProbePicksTheStartRung() {
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        SessionCreated result = service.create(EDITION_ID, request(null, null, "auto", 5000L));
+        SessionCreated result = service.create(1L, EDITION_ID, request(null, null, "auto", 5000L));
 
         assertThat(result.startRung()).isEqualTo("720p");
         assertThat(created().startRung().id()).isEqualTo("720p");
@@ -190,7 +190,7 @@ class SessionServiceTest {
     void aPinnedQualityEncodesOnlyThatRungAndStartsOnItButStillReportsTheWholeLadder() {
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        SessionCreated result = service.create(EDITION_ID, request(null, null, "480p", 100_000L));
+        SessionCreated result = service.create(1L, EDITION_ID, request(null, null, "480p", 100_000L));
 
         assertThat(result.startRung()).isEqualTo("480p");
         assertThat(result.renditions()).hasSize(5);
@@ -204,7 +204,7 @@ class SessionServiceTest {
     void anAudioStreamOfTheEditionIsChosenByIdAndMappedByPosition() {
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        service.create(EDITION_ID, request(100L, null, "auto", null));
+        service.create(1L, EDITION_ID, request(100L, null, "auto", null));
 
         assertThat(created().parts().get(0).audioIndex()).isZero();
     }
@@ -214,7 +214,7 @@ class SessionServiceTest {
         readyToCreate(EncoderMode.VAAPI, INDEX);
         source(List.of(new AudioChoice(100, 0, false), new AudioChoice(101, 1, false)));
 
-        service.create(EDITION_ID, request(null, null, "auto", null));
+        service.create(1L, EDITION_ID, request(null, null, "auto", null));
 
         assertThat(created().parts().get(0).audioIndex()).isZero();
     }
@@ -223,7 +223,7 @@ class SessionServiceTest {
     void anAudioStreamOfAnotherFileIs400() {
         source(AUDIO);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(999L, null, "auto", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(999L, null, "auto", null)))
             .isInstanceOf(BadRequestException.class).hasMessage("No such audio stream");
     }
 
@@ -231,7 +231,7 @@ class SessionServiceTest {
     void aFileWithNoAudioIs409SoTheClientDirectPlays() {
         source(List.of());
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto", null)))
             .isInstanceOf(ConflictException.class).hasMessage("The file has no audio stream");
     }
 
@@ -239,9 +239,9 @@ class SessionServiceTest {
     void anInvalidQualityIs400() {
         source(AUDIO);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "bogus", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "bogus", null)))
             .isInstanceOf(BadRequestException.class).hasMessage("Invalid quality");
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, null, null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, null, null)))
             .isInstanceOf(BadRequestException.class).hasMessage("Invalid quality");
     }
 
@@ -249,10 +249,10 @@ class SessionServiceTest {
     void aNegativeProbeIs400ButZeroIsAccepted() {
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto", -1L)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto", -1L)))
             .isInstanceOf(BadRequestException.class).hasMessage("Invalid probe");
 
-        assertThat(service.create(EDITION_ID, request(null, null, "auto", 0L)).startRung()).isEqualTo("352p");
+        assertThat(service.create(1L, EDITION_ID, request(null, null, "auto", 0L)).startRung()).isEqualTo("352p");
     }
 
     @Test
@@ -260,10 +260,10 @@ class SessionServiceTest {
         readyToCreate(EncoderMode.VAAPI, INDEX);
         file.setHeight(2);
 
-        assertThat(service.create(EDITION_ID, request(null, null, "auto", null)).startRung()).isEqualTo("original");
+        assertThat(service.create(1L, EDITION_ID, request(null, null, "auto", null)).startRung()).isEqualTo("original");
 
         file.setHeight(1);
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto", null)))
             .isInstanceOf(ConflictException.class).hasMessage("The film's duration or size is unknown");
     }
 
@@ -271,12 +271,12 @@ class SessionServiceTest {
     void theStartPositionMustBeInsideTheFilmAndPicksItsSegment() {
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, -1L, "auto", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, -1L, "auto", null)))
             .isInstanceOf(BadRequestException.class).hasMessage("startMs is outside the film");
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, DURATION, "auto", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, DURATION, "auto", null)))
             .isInstanceOf(BadRequestException.class).hasMessage("startMs is outside the film");
 
-        service.create(EDITION_ID, request(null, DURATION - 1, "auto", null));
+        service.create(1L, EDITION_ID, request(null, DURATION - 1, "auto", null));
         assertThat(created().startSegment()).isEqualTo(99);
     }
 
@@ -284,7 +284,7 @@ class SessionServiceTest {
     void theStartSegmentIsTheOneContainingTheStartPosition() {
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        service.create(EDITION_ID, request(null, 8_000L, "auto", null));
+        service.create(1L, EDITION_ID, request(null, 8_000L, "auto", null));
 
         assertThat(created().startSegment()).isEqualTo(2);
     }
@@ -307,7 +307,7 @@ class SessionServiceTest {
 
     private void assertUnknownFact() {
         source(AUDIO);
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto", null)))
             .isInstanceOf(ConflictException.class).hasMessage("The film's duration or size is unknown");
     }
 
@@ -316,7 +316,7 @@ class SessionServiceTest {
         source(AUDIO);
         when(transcoder.mode()).thenReturn(EncoderMode.UNAVAILABLE);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto", null)))
             .isInstanceOf(ConflictException.class).hasMessage("Transcoding is unavailable");
 
         verifyNoInteractions(indexes, manager);
@@ -328,7 +328,7 @@ class SessionServiceTest {
         when(transcoder.mode()).thenReturn(EncoderMode.VAAPI);
         when(indexes.ensureIndexed(file)).thenThrow(new KeyframeIndexException("no moov"));
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto", null)))
             .isInstanceOf(ConflictException.class).hasMessage("This film cannot be streamed adaptively");
     }
 
@@ -339,9 +339,9 @@ class SessionServiceTest {
         file.setHeight(360);
         ready(EncoderMode.VAAPI, new KeyframeIndexService.Index(sparse, null));
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "original", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "original", null)))
             .isInstanceOf(ConflictException.class).hasMessage("The original cannot be copied for this film");
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "720p", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "720p", null)))
             .isInstanceOf(BadRequestException.class).hasMessage("Quality not available for this film");
     }
 
@@ -349,10 +349,10 @@ class SessionServiceTest {
     void theSoftwareEncoderTrimsTheLadderAndAPinnedRungItDoesNotHaveIs400() {
         readyToCreate(EncoderMode.SOFTWARE, INDEX);
 
-        SessionCreated auto = service.create(EDITION_ID, request(null, null, "auto", null));
+        SessionCreated auto = service.create(1L, EDITION_ID, request(null, null, "auto", null));
         assertThat(auto.renditions()).extracting(RenditionDto::id).containsExactly("original", "480p", "360p", "352p");
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "720p", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "720p", null)))
             .isInstanceOf(BadRequestException.class).hasMessage("Quality not available for this film");
     }
 
@@ -362,7 +362,7 @@ class SessionServiceTest {
         file.setHeight(1000);
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        service.create(EDITION_ID, request(null, null, "auto", null));
+        service.create(1L, EDITION_ID, request(null, null, "auto", null));
 
         assertThat(created().width()).isEqualTo(1776);
         assertThat(created().height()).isEqualTo(1000);
@@ -373,7 +373,7 @@ class SessionServiceTest {
         file.setBitrate(null);
         readyToCreate(EncoderMode.VAAPI, INDEX);
 
-        SessionCreated result = service.create(EDITION_ID, request(null, null, "auto", null));
+        SessionCreated result = service.create(1L, EDITION_ID, request(null, null, "auto", null));
 
         assertThat(result.renditions().get(0)).isEqualTo(new RenditionDto("original", 1080, 5_000_000, true));
     }
@@ -385,7 +385,7 @@ class SessionServiceTest {
         when(indexes.ensureIndexed(file)).thenReturn(INDEX);
         when(manager.create(any())).thenThrow(new SessionStartException(new java.io.IOException("no")));
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto", null)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto", null)))
             .isInstanceOf(ConflictException.class).hasMessage("Transcoding could not start");
     }
 
@@ -393,59 +393,68 @@ class SessionServiceTest {
     void theMasterPlaylistIsTheSessionsOwnRungsStartFirst() {
         List<Rung> rungs = Ladder.rungs(1080, 15_000_000, true, EncoderMode.VAAPI);
         SessionView view = new SessionView(ID, rungs, rungs.get(2), null, CUTS, 1920, 1080);
-        when(manager.view(ID)).thenReturn(view);
+        when(manager.view(ID, 1L)).thenReturn(view);
 
-        assertThat(service.master(ID)).isEqualTo(PlaylistWriter.master(rungs, rungs.get(2), null, 1920, 1080));
+        assertThat(service.master(1L, ID)).isEqualTo(PlaylistWriter.master(rungs, rungs.get(2), null, 1920, 1080));
     }
 
     @Test
     void aMediaPlaylistIsTheCutListAndItsRungMustBeInTheSession() {
         List<Rung> rungs = Ladder.rungs(1080, 15_000_000, true, EncoderMode.VAAPI);
-        when(manager.view(ID)).thenReturn(new SessionView(ID, rungs.subList(0, 2), rungs.get(0), null, CUTS, 1, 1));
+        when(manager.view(ID, 1L)).thenReturn(new SessionView(ID, rungs.subList(0, 2), rungs.get(0), null, CUTS, 1, 1));
 
-        assertThat(service.media(ID, "720p")).isEqualTo(PlaylistWriter.media(CUTS));
-        assertThatThrownBy(() -> service.media(ID, "480p")).isInstanceOf(NotFoundException.class)
+        assertThat(service.media(1L, ID, "720p")).isEqualTo(PlaylistWriter.media(CUTS));
+        assertThatThrownBy(() -> service.media(1L, ID, "480p")).isInstanceOf(NotFoundException.class)
             .hasMessage("No such rung");
-        assertThatThrownBy(() -> service.media(ID, "../etc")).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> service.media(1L, ID, "../etc")).isInstanceOf(NotFoundException.class)
             .hasMessage("No such rung");
     }
 
     @Test
     void aSegmentRequestIsPatternCheckedThenHandedToTheManager() {
-        when(manager.segment(ID, "720p", 12)).thenReturn(PATH);
-        when(manager.segment(ID, "original", 999_999)).thenReturn(PATH);
+        when(manager.segment(ID, 1L, "720p", 12)).thenReturn(PATH);
+        when(manager.segment(ID, 1L, "original", 999_999)).thenReturn(PATH);
 
-        assertThat(service.segment(ID, "720p", "seg-12.ts")).isEqualTo(PATH);
-        assertThat(service.segment(ID, "original", "seg-999999.ts")).isEqualTo(PATH);
+        assertThat(service.segment(1L, ID, "720p", "seg-12.ts")).isEqualTo(PATH);
+        assertThat(service.segment(1L, ID, "original", "seg-999999.ts")).isEqualTo(PATH);
     }
 
     @Test
     void malformedIdsRungsAndSegmentNamesAre404WithoutReachingTheManager() {
-        assertThatThrownBy(() -> service.segment("not-a-uuid", "720p", "seg-1.ts"))
+        assertThatThrownBy(() -> service.segment(1L, "not-a-uuid", "720p", "seg-1.ts"))
             .isInstanceOf(NotFoundException.class).hasMessage("No such session");
-        assertThatThrownBy(() -> service.segment(ID.toUpperCase(), "720p", "seg-1.ts"))
+        assertThatThrownBy(() -> service.segment(1L, ID.toUpperCase(), "720p", "seg-1.ts"))
             .isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.segment(ID + "0", "720p", "seg-1.ts"))
+        assertThatThrownBy(() -> service.segment(1L, ID + "0", "720p", "seg-1.ts"))
             .isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.segment(ID, "999p", "seg-1.ts")).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> service.segment(1L, ID, "999p", "seg-1.ts")).isInstanceOf(NotFoundException.class)
             .hasMessage("No such segment");
-        assertThatThrownBy(() -> service.segment(ID, "720p", "seg-1000000.ts"))
+        assertThatThrownBy(() -> service.segment(1L, ID, "720p", "seg-1000000.ts"))
             .isInstanceOf(NotFoundException.class).hasMessage("No such segment");
-        assertThatThrownBy(() -> service.segment(ID, "720p", "seg-1.ts/../../x"))
+        assertThatThrownBy(() -> service.segment(1L, ID, "720p", "seg-1.ts/../../x"))
             .isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.segment(ID, "720p", "seg-.ts")).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.segment(ID, "720p", "seg-1.mp4")).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.master("x")).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.media("x", "720p")).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.end("x")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.segment(1L, ID, "720p", "seg-.ts")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.segment(1L, ID, "720p", "seg-1.mp4")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.master(1L, "x")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.media(1L, "x", "720p")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.end(1L, "x")).isInstanceOf(NotFoundException.class);
 
         verifyNoInteractions(manager);
     }
 
     @Test
     void endingASessionEndsItInTheManager() {
-        service.end(ID);
+        service.end(1L, ID);
 
-        verify(manager).end(ID);
+        verify(manager).end(ID, 1L);
+    }
+
+    @Test
+    void theSessionIsMadeForTheUserWhoAsked() {
+        readyToCreate(EncoderMode.VAAPI, INDEX);
+
+        service.create(7L, EDITION_ID, request(null, null, "auto", null));
+
+        assertThat(created().userId()).isEqualTo(7L);
     }
 }

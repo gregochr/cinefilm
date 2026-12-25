@@ -22,10 +22,11 @@ import java.util.List;
  *     the encoder decodes in software and uploads the frames
  * @param playbackId the id of the viewing the session serves (what its health reports carry), or null when the
  *     client did not say
+ * @param userId the user who asked for the session, from the sign-in; only that user may use it
  */
 public record SessionSpec(long editionId, String filmTitle, List<PartSource> parts, CutList cuts, int width,
                           int height, List<Rung> rungs, Rung startRung, String pinned, int startSegment,
-                          boolean hardwareDecode, String playbackId) {
+                          boolean hardwareDecode, String playbackId, long userId) {
 
     /**
      * One file of the film.

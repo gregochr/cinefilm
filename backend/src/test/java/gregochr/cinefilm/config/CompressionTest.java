@@ -66,7 +66,7 @@ class CompressionTest {
 
     @Test
     void aRungsPlaylistIsGzippedAndUnzipsToTheExactText() throws Exception {
-        when(sessions.media("abc", "720p")).thenReturn(PLAYLIST);
+        when(sessions.media(1L, "abc", "720p")).thenReturn(PLAYLIST);
 
         HttpResponse<byte[]> response = fetch("/api/sessions/abc/720p/index.m3u8", "gzip", signIn());
 
@@ -86,7 +86,7 @@ class CompressionTest {
             bytes[i] = (byte) (i % 7);
         }
         Files.write(segment, bytes);
-        when(sessions.segment("abc", "720p", "segment-00001.ts")).thenReturn(segment);
+        when(sessions.segment(1L, "abc", "720p", "segment-00001.ts")).thenReturn(segment);
 
         HttpResponse<byte[]> response = fetch("/api/sessions/abc/720p/segment-00001.ts", "gzip", signIn());
 

@@ -24,7 +24,7 @@ public class StoppedPlaybacks {
     static final int MAX_KEPT = 64;
 
     private final Clock clock;
-    private final Map<String, Instant> sessions = new LinkedHashMap<>();
+    private final Map<String, Stop> sessions = new LinkedHashMap<>();
     private final Map<String, Instant> playbacks = new LinkedHashMap<>();
 
     /** Creates the record over the application clock. */
@@ -37,20 +37,26 @@ public class StoppedPlaybacks {
      *
      * @param sessionId the session that was ended
      * @param playbackId the viewing it served, or null when it named none
+     * @param userId the session's user, or null when the session was already gone
      */
-    public synchronized void record(String sessionId, String playbackId) {
+    public synchronized void record(String sessionId, String playbackId, Long userId) {
         Instant now = clock.instant();
         prune(now);
-        keep(sessions, sessionId, now);
+        keep(sessions, sessionId, new Stop(now, userId));
         if (playbackId != null) {
             keep(playbacks, playbackId, now);
         }
     }
 
-    /** Whether this session was stopped from Admin within the last {@link #REMEMBER_FOR}. */
-    public synchronized boolean sessionStopped(String sessionId) {
+    /**
+     * Whether this session was stopped from Admin within the last {@link #REMEMBER_FOR}, as the user may learn it:
+     * false for another user's, which answers as a session that does not exist. A stop of an id whose user was no
+     * longer known answers true to whoever holds the id.
+     */
+    public synchronized boolean sessionStopped(String sessionId, long userId) {
         prune(clock.instant());
-        return sessions.containsKey(sessionId);
+        Stop stop = sessions.get(sessionId);
+        return stop != null && (stop.userId() == null || stop.userId() == userId);
     }
 
     /** Whether this viewing was stopped from Admin within the last {@link #REMEMBER_FOR}. */
@@ -59,16 +65,19 @@ public class StoppedPlaybacks {
         return playbacks.containsKey(playbackId);
     }
 
-    private static void keep(Map<String, Instant> map, String id, Instant now) {
+    private static <T> void keep(Map<String, T> map, String id, T value) {
         map.remove(id);
-        map.put(id, now);
+        map.put(id, value);
         while (map.size() > MAX_KEPT) {
             map.remove(map.keySet().iterator().next());
         }
     }
 
     private void prune(Instant now) {
-        sessions.values().removeIf(at -> !at.plus(REMEMBER_FOR).isAfter(now));
+        sessions.values().removeIf(stop -> !stop.at().plus(REMEMBER_FOR).isAfter(now));
         playbacks.values().removeIf(at -> !at.plus(REMEMBER_FOR).isAfter(now));
+    }
+
+    private record Stop(Instant at, Long userId) {
     }
 }

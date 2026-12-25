@@ -150,7 +150,7 @@ class TranscodeRealToolsTest {
         Instant stop = real.instant().plus(DEADLINE);
         while (true) {
             try {
-                return manager.segment(id, rung, n);
+                return manager.segment(id, 1L, rung, n);
             } catch (SegmentNotReadyException e) {
                 if (!real.instant().isBefore(stop)) {
                     throw new AssertionError("segment " + n + " of " + rung + " not ready within " + DEADLINE, e);

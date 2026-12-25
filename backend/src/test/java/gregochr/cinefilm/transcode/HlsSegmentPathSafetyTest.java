@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.auth.AppUser;
+import gregochr.cinefilm.auth.Role;
+import gregochr.cinefilm.auth.SignedInUser;
 import gregochr.cinefilm.config.ApiExceptionHandler;
 import gregochr.cinefilm.transcode.SessionFakes.FakeFiles;
 import gregochr.cinefilm.transcode.SessionFakes.FakeScheduler;
@@ -24,11 +27,14 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -58,6 +64,11 @@ class HlsSegmentPathSafetyTest {
     private String id;
     private Path hls;
 
+    @AfterEach
+    void signOut() {
+        SecurityContextHolder.clearContext();
+    }
+
     @BeforeEach
     void sessionWithTwoCompleteSegmentsOnDisk() throws IOException {
         hls = root.resolve("hls");
@@ -74,8 +85,11 @@ class HlsSegmentPathSafetyTest {
         Files.writeString(hls.resolve("secret.ts"), SECRET, StandardCharsets.UTF_8);
         SessionService service = new SessionService(mock(SessionSources.class), mock(KeyframeIndexService.class),
             transcoder, manager, new StoppedPlaybacks(TestData.CLOCK));
+        SecurityContextHolder.getContext().setAuthentication(
+            new SignedInUser(AppUser.OWNER_ID, AppUser.OWNER_NAME, Role.OWNER, TestData.NOW).toAuthentication());
         mvc = MockMvcBuilders.standaloneSetup(new HlsSessionController(service))
-            .setControllerAdvice(new ApiExceptionHandler()).build();
+            .setControllerAdvice(new ApiExceptionHandler())
+            .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();
     }
 
     private MvcResult segment(String session, String rung, String file) throws Exception {

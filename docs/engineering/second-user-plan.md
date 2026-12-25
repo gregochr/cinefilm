@@ -226,7 +226,9 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   it), and `evictIdle`. Playlist, segment and end requests check the session is the caller's. Each path has a test.
 - **Playback records** (U3). `PUT /api/playback-health/{playbackId}` refuses an id whose existing row belongs to
   another user (404). Built in U3: the 2,000-row cap is counted and trimmed per user, so a viewer's records never
-  push out the owner's; "playing now" stays everybody's (it carries Admin's Stop), one row per user and edition.
+  push out the owner's; "playing now" stays everybody's (it carries Admin's Stop), one row per user and edition; over
+  the `hls/` cap a viewer's idle sessions go first, and the owner's only while the files that are not the viewers'
+  pass the cap; beyond the 8 remembered sessions a viewer's is forgotten before the owner's.
 - **Front end** (U4). The card gets the name field; a 401 anywhere shows the card (today's `useSignInRecovery` path);
   the 429 copy is "Too many tries. Wait a moment and try again." By role, a viewer does not see Admin or the parts of
   other screens that call it (`useSubtitleWrong` in the player; `EditEditions`, `FixMatchPanel` and `SubtitlePicker` on

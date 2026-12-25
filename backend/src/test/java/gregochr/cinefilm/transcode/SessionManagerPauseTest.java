@@ -100,9 +100,9 @@ class SessionManagerPauseTest {
     /** Asks for the session both ways and sees a plain 404 and no encoder started. */
     private void assertFinal(String id) {
         int plans = transcoder.plans.size();
-        assertThatThrownBy(() -> manager.view(id)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.view(id, 1L)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
-        assertThatThrownBy(() -> manager.segment(id, "original", 0)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 0)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
         assertThat(transcoder.plans).hasSize(plans);
     }
@@ -111,7 +111,7 @@ class SessionManagerPauseTest {
     private String rebuiltWithoutAnEncoder() {
         String id = create(7);
         expire();
-        manager.view(id);
+        manager.view(id, 1L);
         assertThat(stops()).isEqualTo(1);
         return id;
     }
@@ -128,12 +128,12 @@ class SessionManagerPauseTest {
     void anIdleExpiredSessionIsRebuiltUnderTheSameIdAndASegmentRequestStartsOneRunThere() {
         String id = create(7);
         clock.advance(Duration.ofMinutes(1));
-        manager.view(id);
+        manager.view(id, 1L);
         expire();
         assertThat(manager.sessions()).isEmpty();
         waiter.whileWaiting = () -> write(1, "original", 40, 41);
 
-        Path file = manager.segment(id, "original", 40);
+        Path file = manager.segment(id, 1L, "original", 40);
 
         assertThat(file).isEqualTo(seg(1, "original", 40));
         assertThat(transcoder.plans).hasSize(2);
@@ -151,7 +151,7 @@ class SessionManagerPauseTest {
         String id = create(7);
         expire();
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 40)).isInstanceOf(SegmentNotReadyException.class)
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 40)).isInstanceOf(SegmentNotReadyException.class)
             .hasMessage("The segment is not ready yet");
 
         assertThat(transcoder.plans).hasSize(2);
@@ -164,24 +164,24 @@ class SessionManagerPauseTest {
         SessionView original = manager.create(spec(7));
         expire();
 
-        assertThat(manager.view(original.id())).isEqualTo(original);
+        assertThat(manager.view(original.id(), 1L)).isEqualTo(original);
     }
 
     @Test
     void aPlaylistRequestRebuildsWithoutStartingAnEncoderAndKeepsTheStartTimeAndLastRung() {
         String id = create(7);
         write(1, "720p", 0, 3);
-        manager.segment(id, "720p", 0);
+        manager.segment(id, 1L, "720p", 0);
         clock.advance(Duration.ofMinutes(1));
         expire();
 
-        manager.view(id);
+        manager.view(id, 1L);
 
         assertThat(transcoder.plans).hasSize(1);
         assertThat(row()).isEqualTo(TestSessions.sessionRow(id(1), "Heat", 7, "720p", null, 0, TestData.NOW,
             false));
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 3)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 3)).isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(transcoder.plans).hasSize(2);
         assertThat(transcoder.lastPlan().startSegment()).isEqualTo(3);
@@ -238,7 +238,7 @@ class SessionManagerPauseTest {
     void theRebuildCountsAsARequestSoTheNextSweepKeepsItAndTenQuietMinutesLaterItExpiresAndIsRebuiltAgain() {
         String id = create(7);
         expire();
-        manager.view(id);
+        manager.view(id, 1L);
 
         clock.advance(EXPIRY.minus(ONE_MS));
         manager.sweep();
@@ -248,7 +248,7 @@ class SessionManagerPauseTest {
         manager.sweep();
         assertThat(manager.sessions()).isEmpty();
 
-        assertThat(manager.view(id).id()).isEqualTo(id(1));
+        assertThat(manager.view(id, 1L).id()).isEqualTo(id(1));
         assertThat(liveIds()).containsExactly(id(1));
         assertThat(transcoder.plans).hasSize(1);
     }
@@ -259,7 +259,7 @@ class SessionManagerPauseTest {
         expire();
         clock.advance(DAY.minus(EXPIRY).minus(ONE_MS));
 
-        assertThat(manager.view(id).id()).isEqualTo(id(1));
+        assertThat(manager.view(id, 1L).id()).isEqualTo(id(1));
 
         assertThat(liveIds()).containsExactly(id(1));
     }
@@ -283,7 +283,7 @@ class SessionManagerPauseTest {
         clock.advance(DAY.minus(EXPIRY).minus(ONE_MS));
         stamps.hook = () -> clock.advance(ONE_MS);
 
-        assertThatThrownBy(() -> manager.view(id)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.view(id, 1L)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
 
         assertThat(manager.sessions()).isEmpty();
@@ -298,8 +298,8 @@ class SessionManagerPauseTest {
             expire();
         }
 
-        assertThat(manager.view(id(1)).id()).isEqualTo(id(1));
-        assertThat(manager.view(id(8)).id()).isEqualTo(id(8));
+        assertThat(manager.view(id(1), 1L).id()).isEqualTo(id(1));
+        assertThat(manager.view(id(8), 1L).id()).isEqualTo(id(8));
     }
 
     @Test
@@ -310,8 +310,8 @@ class SessionManagerPauseTest {
         }
 
         assertFinal(id(1));
-        assertThat(manager.view(id(2)).id()).isEqualTo(id(2));
-        assertThat(manager.view(id(9)).id()).isEqualTo(id(9));
+        assertThat(manager.view(id(2), 1L).id()).isEqualTo(id(2));
+        assertThat(manager.view(id(9), 1L).id()).isEqualTo(id(9));
         assertThat(liveIds()).containsExactly(id(2), id(9));
     }
 
@@ -321,7 +321,7 @@ class SessionManagerPauseTest {
         clock.advance(Duration.ofMinutes(1));
         create(2);
         clock.advance(Duration.ofMinutes(99));
-        manager.view(id(1));
+        manager.view(id(1), 1L);
         expire(); // 1 is remembered first although 2 was last asked for earlier
         for (int k = 3; k <= 8; k++) {
             create(k);
@@ -334,7 +334,7 @@ class SessionManagerPauseTest {
         create(9);
         expire();
 
-        assertThat(manager.view(id(1)).id()).isEqualTo(id(1));
+        assertThat(manager.view(id(1), 1L).id()).isEqualTo(id(1));
     }
 
     @Test
@@ -347,7 +347,7 @@ class SessionManagerPauseTest {
         manager.sweep();
 
         assertThat(manager.sessions()).isEmpty();
-        assertThat(manager.view(id).id()).isEqualTo(id(1));
+        assertThat(manager.view(id, 1L).id()).isEqualTo(id(1));
         assertThat(liveIds()).containsExactly(id(1));
     }
 
@@ -391,7 +391,7 @@ class SessionManagerPauseTest {
 
         assertThat(third).isEqualTo(id(3));
         assertFinal(first);
-        assertThat(manager.view(other).id()).isEqualTo(id(2));
+        assertThat(manager.view(other, 1L).id()).isEqualTo(id(2));
         assertThat(liveIds()).containsExactly(id(3), id(2));
     }
 
@@ -420,7 +420,7 @@ class SessionManagerPauseTest {
         clock.advance(Duration.ofSeconds(10));
         create(4);
 
-        assertThat(manager.view(first).id()).isEqualTo(id(1));
+        assertThat(manager.view(first, 1L).id()).isEqualTo(id(1));
 
         assertThat(liveIds()).containsExactly(id(3), id(4), id(1));
         assertFinal(second);
@@ -461,7 +461,7 @@ class SessionManagerPauseTest {
     void aRebuiltSessionPushedOutByThreeNewOnesIsFinal() {
         String id = create(7);
         expire();
-        manager.view(id);
+        manager.view(id, 1L);
         clock.advance(Duration.ofSeconds(10));
         create(8);
         clock.advance(Duration.ofSeconds(10));
@@ -476,7 +476,7 @@ class SessionManagerPauseTest {
     void aRebuiltSessionLaterReplacedByANewOneForTheEditionIsFinal() {
         String id = create(7);
         expire();
-        manager.view(id);
+        manager.view(id, 1L);
 
         create(7);
 
@@ -525,16 +525,16 @@ class SessionManagerPauseTest {
         expire();
         stamps.unreadable.add(SOURCE);
 
-        assertThatThrownBy(() -> manager.view(id)).isInstanceOf(SegmentNotReadyException.class)
+        assertThatThrownBy(() -> manager.view(id, 1L)).isInstanceOf(SegmentNotReadyException.class)
             .hasMessage(UNREADABLE);
-        assertThatThrownBy(() -> manager.segment(id, "original", 40)).isInstanceOf(SegmentNotReadyException.class)
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 40)).isInstanceOf(SegmentNotReadyException.class)
             .hasMessage(UNREADABLE);
 
         assertThat(manager.sessions()).isEmpty();
         assertThat(transcoder.plans).hasSize(1);
         assertThat(waiter.timeouts).isEmpty();
         stamps.unreadable.clear();
-        assertThat(manager.view(id).id()).isEqualTo(id(1));
+        assertThat(manager.view(id, 1L).id()).isEqualTo(id(1));
         assertThat(liveIds()).containsExactly(id(1));
     }
 
@@ -544,7 +544,7 @@ class SessionManagerPauseTest {
         expire();
         write(1, "original", 40, 45);
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 40)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 40)).isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(files.existing).isEmpty();
         assertThat(transcoder.plans).hasSize(2);
@@ -557,7 +557,7 @@ class SessionManagerPauseTest {
         expire();
         transcoder.failure = new IOException("no ffmpeg");
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 40)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 40)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
 
         assertThat(manager.sessions()).isEmpty();
@@ -571,10 +571,11 @@ class SessionManagerPauseTest {
         String id = create(7);
         expire();
         waiter.whileWaiting = () -> write(1, "original", 40, 41);
-        manager.segment(id, "original", 40);
+        manager.segment(id, 1L, "original", 40);
         transcoder.failure = new IOException("gone");
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 80)).isInstanceOf(SessionUnavailableException.class)
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 80))
+            .isInstanceOf(SessionUnavailableException.class)
             .hasMessage("Transcoding failed for this session");
 
         assertThat(row().unavailable()).isTrue();
@@ -589,7 +590,7 @@ class SessionManagerPauseTest {
         assertThat(transcoder.plans).hasSize(2);
         expire();
         waiter.whileWaiting = () -> write(1, "original", 40, 41);
-        manager.segment(id, "original", 40);
+        manager.segment(id, 1L, "original", 40);
         assertThat(transcoder.plans).hasSize(3);
 
         transcoder.lastListener().onExit(1, "after the rebuild");
@@ -609,7 +610,7 @@ class SessionManagerPauseTest {
         expire();
         stamps.hook = () -> clock.advance(Duration.ofSeconds(2));
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 40)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 40)).isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(waiter.timeouts).containsExactly(Duration.ofSeconds(4));
     }
@@ -620,7 +621,7 @@ class SessionManagerPauseTest {
         expire();
         stamps.hook = () -> clock.advance(Duration.ofSeconds(6).minus(ONE_MS));
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 40)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 40)).isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(waiter.timeouts).containsExactly(ONE_MS);
     }
@@ -631,7 +632,7 @@ class SessionManagerPauseTest {
         expire();
         stamps.hook = () -> clock.advance(Duration.ofSeconds(6));
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 40)).isInstanceOf(SegmentNotReadyException.class);
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 40)).isInstanceOf(SegmentNotReadyException.class);
 
         assertThat(waiter.timeouts).containsExactly(Duration.ZERO);
     }
@@ -642,7 +643,7 @@ class SessionManagerPauseTest {
         expire();
         stamps.hook = () -> clock.advance(Duration.ofSeconds(7));
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 40)).isInstanceOf(SegmentNotReadyException.class)
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 40)).isInstanceOf(SegmentNotReadyException.class)
             .hasMessage("The segment is not ready yet");
 
         assertThat(waiter.timeouts).containsExactly(Duration.ZERO);
@@ -657,7 +658,7 @@ class SessionManagerPauseTest {
         clock.advance(Duration.ofSeconds(10));
         create(3);
         clock.advance(Duration.ofSeconds(10));
-        manager.view(first);
+        manager.view(first, 1L);
         clock.advance(Duration.ofSeconds(10));
 
         create(4);
@@ -678,7 +679,7 @@ class SessionManagerPauseTest {
         String id = create(7);
         int reads = stamps.reads.size();
 
-        manager.revive(id);
+        manager.revive(id, 1L);
 
         assertThat(stamps.reads).hasSize(reads);
         assertThat(liveIds()).containsExactly(id);
@@ -689,9 +690,9 @@ class SessionManagerPauseTest {
         String id = create(7);
         expire();
         waiter.whileWaiting = () -> write(1, "original", 40, 41);
-        stamps.hook = () -> onAnotherThread(() -> manager.segment(id, "original", 40));
+        stamps.hook = () -> onAnotherThread(() -> manager.segment(id, 1L, "original", 40));
 
-        Path file = manager.segment(id, "original", 40);
+        Path file = manager.segment(id, 1L, "original", 40);
 
         assertThat(file).isEqualTo(seg(1, "original", 40));
         assertThat(liveIds()).containsExactly(id(1));
@@ -708,7 +709,7 @@ class SessionManagerPauseTest {
             return id;
         });
 
-        assertThatThrownBy(() -> manager.view(id)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.view(id, 1L)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
 
         assertThat(manager.sessions()).isEmpty();
@@ -721,7 +722,7 @@ class SessionManagerPauseTest {
         expire();
         stamps.hook = () -> onAnotherThread(() -> create(7));
 
-        assertThatThrownBy(() -> manager.segment(id, "original", 40)).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> manager.segment(id, 1L, "original", 40)).isInstanceOf(NotFoundException.class)
             .hasMessage("No such session");
 
         assertThat(liveIds()).containsExactly(id(2));
@@ -732,7 +733,7 @@ class SessionManagerPauseTest {
     void aViewOfAnotherLiveSessionDuringCreatesStampReadCompletes() {
         String other = create(1);
         List<String> seen = new ArrayList<>();
-        stamps.hook = () -> seen.add(onAnotherThread(() -> manager.view(other).id()));
+        stamps.hook = () -> seen.add(onAnotherThread(() -> manager.view(other, 1L).id()));
 
         String second = create(2);
 

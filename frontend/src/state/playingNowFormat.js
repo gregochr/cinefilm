@@ -10,8 +10,9 @@ import { describeDevice } from './userAgent.js';
  * The live HLS session an entry can be stopped through, or null (direct play has no session, so nothing to stop).
  * A session names the viewing it serves (`playbackId`): the entry's own session is the one with its `playbackId`, so
  * Stop on one row never ends another device's playback of the same edition. Only a session that names no viewing (an
- * older page) is matched by the entry's edition. The server keeps at most one session per edition
- * (`SessionManager.create` replaces any live one), so taking the newest started is only a defence.
+ * older page) is matched by the entry's edition. The server keeps at most one session per person and edition
+ * (`SessionManager.create` replaces that person's live one), so two people watching one film are told apart by
+ * `playbackId`, and taking the newest started is only a defence.
  */
 export function liveSessionFor(editionId, sessions, playbackId = null) {
   const same = (sessions ?? []).filter((session) => session.editionId === editionId);

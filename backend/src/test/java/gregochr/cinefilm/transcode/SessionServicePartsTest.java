@@ -113,7 +113,7 @@ class SessionServicePartsTest {
     void theSessionIsOneTimelineOfBothPartsWithEachPartsFileAndFrameRate() {
         readyToCreate(true);
 
-        service.create(EDITION_ID, request(null, null, "auto"));
+        service.create(1L, EDITION_ID, request(null, null, "auto"));
 
         SessionSpec spec = created();
         assertThat(spec.cuts().segmentCount()).isEqualTo(200);
@@ -132,7 +132,7 @@ class SessionServicePartsTest {
     void aStartPositionAfterTheJoinStartsInThePartThatHasIt() {
         readyToCreate(true);
 
-        service.create(EDITION_ID, request(null, PART_MS + 8_000, "auto"));
+        service.create(1L, EDITION_ID, request(null, PART_MS + 8_000, "auto"));
 
         assertThat(created().startSegment()).isEqualTo(102);
     }
@@ -141,9 +141,9 @@ class SessionServicePartsTest {
     void theStartPositionIsCheckedAgainstTheSumOfThePartsVideoDurations() {
         source(true);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, 2 * PART_MS, "auto")))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, 2 * PART_MS, "auto")))
             .isInstanceOf(BadRequestException.class).hasMessage("startMs is outside the film");
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, -1L, "auto")))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, -1L, "auto")))
             .isInstanceOf(BadRequestException.class);
         verifyNoInteractions(manager);
     }
@@ -152,7 +152,7 @@ class SessionServicePartsTest {
     void theLastMillisecondOfTheFilmIsAStartPosition() {
         readyToCreate(true);
 
-        service.create(EDITION_ID, request(null, 2 * PART_MS - 1, "auto"));
+        service.create(1L, EDITION_ID, request(null, 2 * PART_MS - 1, "auto"));
 
         assertThat(created().startSegment()).isEqualTo(199);
     }
@@ -161,7 +161,7 @@ class SessionServicePartsTest {
     void theChosenPartOneAudioIsMappedToTheSameLanguageInEveryLaterPart() {
         readyToCreate(true);
 
-        service.create(EDITION_ID, request(101L, null, "auto"));
+        service.create(1L, EDITION_ID, request(101L, null, "auto"));
 
         assertThat(created().parts()).extracting(SessionSpec.PartSource::audioIndex).containsExactly(1, 0);
     }
@@ -175,7 +175,7 @@ class SessionServicePartsTest {
         when(indexes.ensureIndexed(file1, PART_MS)).thenReturn(INDEX_1);
         when(indexes.cached(file2, PART_MS)).thenReturn(Optional.of(INDEX_2));
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto")))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto")))
             .isInstanceOf(ConflictException.class).hasMessage("Part 2 has no audio stream");
     }
 
@@ -183,7 +183,7 @@ class SessionServicePartsTest {
     void partsThatDoNotMatchAreEncodedThroughoutWithNoCopyRung() {
         readyToCreate(false);
 
-        service.create(EDITION_ID, request(null, null, "auto"));
+        service.create(1L, EDITION_ID, request(null, null, "auto"));
 
         assertThat(created().rungs()).extracting(Rung::id).doesNotContain("original").startsWith("1080p");
     }
@@ -192,7 +192,7 @@ class SessionServicePartsTest {
     void pinningTheOriginalOfPartsThatDoNotMatchIs409() {
         ready(false);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "original")))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "original")))
             .isInstanceOf(ConflictException.class).hasMessage("The original cannot be copied for this film");
     }
 
@@ -209,7 +209,7 @@ class SessionServicePartsTest {
         when(indexes.cached(file2, PART_MS)).thenReturn(Optional.of(INDEX_2));
         when(manager.create(any())).thenAnswer(call -> new SessionView(ID, List.of(), null, null, CUTS, 1, 1));
 
-        service.create(EDITION_ID, request(null, null, "auto"));
+        service.create(1L, EDITION_ID, request(null, null, "auto"));
 
         assertThat(created().rungs()).extracting(Rung::id).doesNotContain("original");
     }
@@ -219,7 +219,7 @@ class SessionServicePartsTest {
         file2 = file(8, 480);
         readyToCreate(false);
 
-        service.create(EDITION_ID, request(null, null, "auto"));
+        service.create(1L, EDITION_ID, request(null, null, "auto"));
 
         SessionSpec spec = created();
         assertThat(spec.height()).isEqualTo(480);
@@ -232,7 +232,7 @@ class SessionServicePartsTest {
         file1.setWidth(null);
         readyToCreate(true);
 
-        service.create(EDITION_ID, request(null, null, "auto"));
+        service.create(1L, EDITION_ID, request(null, null, "auto"));
 
         assertThat(created().width()).isEqualTo(1422);
     }
@@ -242,7 +242,7 @@ class SessionServicePartsTest {
         file2.setPixelFormat("yuv420p10le");
         readyToCreate(false);
 
-        service.create(EDITION_ID, request(null, null, "auto"));
+        service.create(1L, EDITION_ID, request(null, null, "auto"));
 
         assertThat(created().hardwareDecode()).isFalse();
     }
@@ -253,12 +253,12 @@ class SessionServicePartsTest {
             new Part(file1, Path.of("/library/pt1.m4v"), AUDIO_1, PART_MS),
             new Part(file2, Path.of("/library/pt2.m4v"), AUDIO_2, 0)), true));
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto")))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto")))
             .isInstanceOf(ConflictException.class).hasMessage("The film's duration or size is unknown");
 
         file2.setHeight(null);
         source(true);
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto")))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto")))
             .isInstanceOf(ConflictException.class).hasMessage("The film's duration or size is unknown");
     }
 
@@ -271,7 +271,7 @@ class SessionServicePartsTest {
         when(indexes.ensureIndexed(file2, PART_MS)).thenReturn(INDEX_2);
         when(manager.create(any())).thenAnswer(call -> new SessionView(ID, List.of(), null, null, CUTS, 1, 1));
 
-        service.create(EDITION_ID, request(null, null, "auto"));
+        service.create(1L, EDITION_ID, request(null, null, "auto"));
 
         assertThat(created().parts()).extracting(SessionSpec.PartSource::fps).containsExactly(25.0, 24.0);
     }
@@ -296,7 +296,7 @@ class SessionServicePartsTest {
         when(indexes.ensureIndexed(file2, PART_MS)).thenReturn(INDEX_2);
         when(manager.create(any())).thenAnswer(call -> new SessionView(ID, List.of(), null, null, CUTS, 1, 1));
         try {
-            service.create(EDITION_ID, request(null, null, "auto"));
+            service.create(1L, EDITION_ID, request(null, null, "auto"));
 
             assertThat(created().parts()).extracting(SessionSpec.PartSource::fps).containsExactly(25.0, 24.0);
         } finally {
@@ -315,7 +315,7 @@ class SessionServicePartsTest {
         when(indexes.ensureIndexed(file1, PART_MS)).thenReturn(INDEX_1);
         when(indexes.cached(file2, PART_MS)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> slow.create(EDITION_ID, request(null, null, "auto")))
+        assertThatThrownBy(() -> slow.create(1L, EDITION_ID, request(null, null, "auto")))
             .isInstanceOf(SegmentNotReadyException.class).hasMessage("The film is still being prepared");
         verifyNoInteractions(manager);
     }
@@ -328,7 +328,7 @@ class SessionServicePartsTest {
         when(indexes.cached(file2, PART_MS)).thenReturn(Optional.empty());
         when(indexes.ensureIndexed(file2, PART_MS)).thenThrow(new KeyframeIndexException("no keyframes"));
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto")))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto")))
             .isInstanceOf(ConflictException.class).hasMessage("This film cannot be streamed adaptively");
     }
 
@@ -338,7 +338,7 @@ class SessionServicePartsTest {
         when(transcoder.mode()).thenReturn(EncoderMode.VAAPI);
         when(indexes.ensureIndexed(file1, PART_MS)).thenThrow(new KeyframeIndexException("no keyframes"));
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(null, null, "auto")))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(null, null, "auto")))
             .isInstanceOf(ConflictException.class).hasMessage("This film cannot be streamed adaptively");
         verify(indexes).ensureIndexed(file1, PART_MS);
         verifyNoMoreInteractions(indexes);
@@ -355,7 +355,7 @@ class SessionServicePartsTest {
         when(indexes.cached(file2, PART_MS)).thenReturn(Optional.empty());
         Thread.currentThread().interrupt();
         try {
-            assertThatThrownBy(() -> waiting.create(EDITION_ID, request(null, null, "auto")))
+            assertThatThrownBy(() -> waiting.create(1L, EDITION_ID, request(null, null, "auto")))
                 .isInstanceOf(SegmentNotReadyException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {

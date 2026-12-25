@@ -18,7 +18,9 @@ import gregochr.cinefilm.transcode.SessionSources.Source;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,7 +85,7 @@ class SessionServiceStopTest {
     void creatingASessionForAStoppedPlaybackIs410AndMakesNoSession() {
         when(stopped.playbackStopped(PLAYBACK)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(PLAYBACK)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(PLAYBACK)))
             .isInstanceOf(GoneException.class).hasMessage("Playback was stopped from Admin");
 
         verifyNoInteractions(manager, sources);
@@ -94,7 +96,7 @@ class SessionServiceStopTest {
         readyToCreate();
         when(stopped.playbackStopped(PLAYBACK)).thenReturn(false);
 
-        service.create(EDITION_ID, request(PLAYBACK));
+        service.create(1L, EDITION_ID, request(PLAYBACK));
 
         ArgumentCaptor<SessionSpec> captor = ArgumentCaptor.forClass(SessionSpec.class);
         verify(manager).create(captor.capture());
@@ -106,7 +108,7 @@ class SessionServiceStopTest {
         readyToCreate();
         when(stopped.playbackStopped(PLAYBACK)).thenReturn(false, true);
 
-        assertThatThrownBy(() -> service.create(EDITION_ID, request(PLAYBACK)))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request(PLAYBACK)))
             .isInstanceOf(GoneException.class).hasMessage("Playback was stopped from Admin");
 
         verify(manager).end(ID);
@@ -116,7 +118,7 @@ class SessionServiceStopTest {
     void creatingASessionThatNamesNoViewingNeverAsksWhetherItWasStopped() {
         readyToCreate();
 
-        service.create(EDITION_ID, request(null));
+        service.create(1L, EDITION_ID, request(null));
 
         verifyNoInteractions(stopped);
         ArgumentCaptor<SessionSpec> captor = ArgumentCaptor.forClass(SessionSpec.class);
@@ -126,7 +128,7 @@ class SessionServiceStopTest {
 
     @Test
     void aMalformedPlaybackIdIs400() {
-        assertThatThrownBy(() -> service.create(EDITION_ID, request("not-an-id")))
+        assertThatThrownBy(() -> service.create(1L, EDITION_ID, request("not-an-id")))
             .isInstanceOf(BadRequestException.class).hasMessage("Invalid playbackId");
 
         verifyNoInteractions(stopped, manager);
@@ -134,29 +136,29 @@ class SessionServiceStopTest {
 
     @Test
     void theMasterMediaAndSegmentRoutesAnswer410ForAStoppedSession() {
-        when(stopped.sessionStopped(ID)).thenReturn(true);
+        when(stopped.sessionStopped(ID, 1L)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.master(ID)).isInstanceOf(GoneException.class);
-        assertThatThrownBy(() -> service.media(ID, "720p")).isInstanceOf(GoneException.class);
-        assertThatThrownBy(() -> service.segment(ID, "720p", "seg-1.ts")).isInstanceOf(GoneException.class);
+        assertThatThrownBy(() -> service.master(1L, ID)).isInstanceOf(GoneException.class);
+        assertThatThrownBy(() -> service.media(1L, ID, "720p")).isInstanceOf(GoneException.class);
+        assertThatThrownBy(() -> service.segment(1L, ID, "720p", "seg-1.ts")).isInstanceOf(GoneException.class);
 
         verifyNoInteractions(manager);
     }
 
     @Test
     void anExpiredOrUnknownSessionStillAnswersTheManagersNotFound() {
-        when(stopped.sessionStopped(ID)).thenReturn(false);
-        when(manager.view(ID)).thenThrow(new NotFoundException("No such session"));
-        when(manager.segment(ID, "720p", 1)).thenThrow(new NotFoundException("No such session"));
+        when(stopped.sessionStopped(ID, 1L)).thenReturn(false);
+        when(manager.view(ID, 1L)).thenThrow(new NotFoundException("No such session"));
+        when(manager.segment(ID, 1L, "720p", 1)).thenThrow(new NotFoundException("No such session"));
 
-        assertThatThrownBy(() -> service.master(ID)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.media(ID, "720p")).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.segment(ID, "720p", "seg-1.ts")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.master(1L, ID)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.media(1L, ID, "720p")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.segment(1L, ID, "720p", "seg-1.ts")).isInstanceOf(NotFoundException.class);
     }
 
     @Test
     void aMalformedSessionIdIsStill404NotAskedAboutAtAll() {
-        assertThatThrownBy(() -> service.master("x")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.master(1L, "x")).isInstanceOf(NotFoundException.class);
         assertThatThrownBy(() -> service.stopFromAdmin("x", null)).isInstanceOf(NotFoundException.class);
 
         verifyNoInteractions(stopped, manager);
@@ -169,7 +171,7 @@ class SessionServiceStopTest {
         service.stopFromAdmin(ID, null);
 
         InOrder order = inOrder(stopped, manager);
-        order.verify(stopped).record(ID, PLAYBACK);
+        order.verify(stopped).record(ID, PLAYBACK, null);
         order.verify(manager).end(ID);
     }
 
@@ -180,7 +182,7 @@ class SessionServiceStopTest {
         service.stopFromAdmin(ID, PLAYBACK);
 
         InOrder order = inOrder(stopped, manager);
-        order.verify(stopped).record(ID, PLAYBACK);
+        order.verify(stopped).record(ID, PLAYBACK, null);
         order.verify(manager).end(ID);
         order.verify(manager).endViewing(PLAYBACK);
     }
@@ -190,12 +192,12 @@ class SessionServiceStopTest {
         String newer = "6b0f1c1e-6a52-4d5e-9a4c-0a7d3c1f2b11";
         String quiet = "7b0f1c1e-6a52-4d5e-9a4c-0a7d3c1f2b11";
         when(manager.playbackId(ID)).thenReturn(Optional.empty());
-        when(manager.endViewing(PLAYBACK)).thenReturn(List.of(newer, quiet));
+        when(manager.endViewing(PLAYBACK)).thenReturn(Map.of(newer, 1L, quiet, 2L));
 
         service.stopFromAdmin(ID, PLAYBACK);
 
-        verify(stopped).record(newer, PLAYBACK);
-        verify(stopped).record(quiet, PLAYBACK);
+        verify(stopped).record(newer, PLAYBACK, 1L);
+        verify(stopped).record(quiet, PLAYBACK, 2L);
     }
 
     @Test
@@ -205,7 +207,7 @@ class SessionServiceStopTest {
 
         service.stopFromAdmin(ID, other);
 
-        verify(stopped).record(ID, PLAYBACK);
+        verify(stopped).record(ID, PLAYBACK, null);
         verify(manager).endViewing(PLAYBACK);
     }
 
@@ -223,15 +225,25 @@ class SessionServiceStopTest {
 
         service.stopFromAdmin(ID, null);
 
-        verify(stopped).record(ID, null);
+        verify(stopped).record(ID, null, null);
         verify(manager).end(ID);
     }
 
     @Test
     void thePlayersOwnEndIsNotAStopAndRecordsNothing() {
-        service.end(ID);
+        service.end(1L, ID);
 
-        verify(manager).end(ID);
+        verify(manager).end(ID, 1L);
         verifyNoInteractions(stopped);
+    }
+
+    @Test
+    void theStopRecordsWhoseSessionItWas() {
+        when(manager.playbackId(ID)).thenReturn(Optional.empty());
+        when(manager.userOf(ID)).thenReturn(OptionalLong.of(2L));
+
+        service.stopFromAdmin(ID, null);
+
+        verify(stopped).record(ID, null, 2L);
     }
 }
