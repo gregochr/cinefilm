@@ -3,5 +3,5 @@
 Releases up to v0.15.12 cannot tell a stranger from the owner. Rolling back to one of them now closes the public site
 before the app is changed, by putting the proxy back on that release too, or by stopping it (the tailnet address is then
 down as well). If neither can be confirmed, nothing is changed and the owner is told to turn Funnel off. Every deploy
-now starts the app before the proxy. A plain deploy back to one of these releases is refused while a newer one may be
-running, or when that cannot be told; use the rollback script.
+now starts the app before the proxy. A plain deploy back to one of these releases is refused when
+`.deployed-version` or the proxy container names a newer release, or when it cannot tell; use the rollback script.

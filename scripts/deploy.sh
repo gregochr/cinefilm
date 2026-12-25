@@ -12,7 +12,8 @@
 # Order: guards -> pre-release pg_dump -> pull -> up -d cinefilm -> up -d -> wait healthy -> smoke -> rollback decision.
 # The app always starts before the full `up -d`, so a new proxy (with its public site) never stands in front of an old app.
 # Refused (exit 4, nothing changed): a VERSION at or below LAST_VERSION_WITHOUT_INGRESS while .deployed-version or the
-# proxy container's image says something newer (or nothing readable, docker not saying included); only auto-rollback.sh closes the public site first.
+# proxy container's image says something newer, or when either cannot be read as a version, or docker cannot say; only
+# auto-rollback.sh closes the public site first.
 # Exit:  0 deployed and verified; 1 broken release (rolled back => see auto-rollback.sh exit); 3 inconclusive or
 #        infrastructure (pull failed, ...); 4 smoke misconfigured or refused before anything changed; 2 manual action needed after a failed rollback.
 # This script never writes under /mnt/workhorse-films: the media mount is only ever probed with `mountpoint` and `ls`.
@@ -114,6 +115,9 @@ refuse_unguarded_target() {
     fi
     [[ -n "$why" ]] || return 0
     echo "ERROR: ${VERSION} cannot guard the public site and ${why}: deploy.sh will not go back to it." >&2
+    if [[ "$why" = "$unknown" ]]; then
+        echo "       Check docker first (docker ps -a)." >&2
+    fi
     echo "       Use scripts/auto-rollback.sh (docs/engineering/operations.md, Roll back)." >&2
     return 1
 }

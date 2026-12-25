@@ -8,6 +8,7 @@
 #   proxy_image / proxy_status  the cinefilm-proxy container (no proxy_image file: no such container)
 #   fail_proxy_up    recreating the proxy alone fails            proxy_keeps_image  it "succeeds" on the old image
 #   fail_stop        compose stop fails                          stop_leaves        status the stop leaves behind
+#   fail_full_up     only the bare compose `up -d` fails        fail_image_inspect  only the proxy's image inspect fails
 #   proxy_health     the proxy's health status (healthy when the file is absent)
 #   fail_proxy_inspect  docker inspect of the proxy fails        fail_ps_all        docker ps -a fails
 #   unhealthy_versions / smoke_bad_versions   versions (one per line) whose container is unhealthy / fails the smoke
@@ -48,6 +49,7 @@ case "$1" in
         if [ "${*: -1}" = cinefilm-proxy ]; then
             [ -f "$STUB/fail_proxy_inspect" ] && exit 1
             [ -f "$STUB/proxy_image" ] || exit 1
+            case "$*" in *Config.Image*) [ -f "$STUB/fail_image_inspect" ] && exit 1 ;; esac
             case "$*" in
                 *Config.Image*) cat "$STUB/proxy_image" ;;
                 *State.Status*) cat "$STUB/proxy_status" ;;
@@ -68,7 +70,8 @@ case "$1" in
                 [ -f "$STUB/proxy_keeps_image" ] || echo "ghcr.io/gregochr/cinefilm-caddy:$CINEFILM_VERSION" > "$STUB/proxy_image"
                 echo running > "$STUB/proxy_status"; exit 0 ;;
             *" up "*cinefilm-db*) [ -f "$STUB/fail_dbstart" ] && exit 1; touch "$STUB/db_running"; exit 0 ;;
-            *" up "*) [ -f "$STUB/fail_up" ] && [ "${CINEFILM_VERSION}" = "$(cat "$STUB/fail_up")" ] && exit 1
+            *" up "*) case " $* " in *" up -d ") [ -f "$STUB/fail_full_up" ] && exit 1 ;; esac
+                      [ -f "$STUB/fail_up" ] && [ "${CINEFILM_VERSION}" = "$(cat "$STUB/fail_up")" ] && exit 1
                       case " $* " in *" up -d ") echo "ghcr.io/gregochr/cinefilm-caddy:$CINEFILM_VERSION" > "$STUB/proxy_image"
                                                    echo running > "$STUB/proxy_status" ;; esac
                       echo "$CINEFILM_VERSION" > "$STUB/running_version"; touch "$STUB/db_running"; exit 0 ;;
@@ -285,6 +288,7 @@ for sc in "from v0.15.12" "from v0.15.13" "missing file" "file names a newer rel
 
     scenario "$sc"; echo v0.16.0 > "$STUB/fail_up"
     before="$(cat "$STUB/proxy_image" 2>/dev/null || echo none)"
+    status_before="$(cat "$STUB/proxy_status" 2>/dev/null || echo none)"
     run_deploy v0.16.0
     assert_eq "${sc}, app start fails, report-only: exit 1" "1" "$RC"
     assert_contains "${sc}, app start fails: reported as a failed up" "$OUT" "docker compose up failed"
@@ -292,12 +296,32 @@ for sc in "from v0.15.12" "from v0.15.13" "missing file" "file names a newer rel
     assert_file_lacks "${sc}, app start fails: no full up" "$STUB/calls.log" "up -d [V="
     assert_file_lacks "${sc}, app start fails: the proxy is never named in a start or stop" "$STUB/calls.log" "recreate cinefilm-proxy"
     assert_eq "${sc}, app start fails: the proxy is left alone" "$before" "$(cat "$STUB/proxy_image" 2>/dev/null || echo none)"
+    assert_file_lacks "${sc}, app start fails: the proxy is not stopped" "$STUB/calls.log" "stop cinefilm-proxy"
+    assert_eq "${sc}, app start fails: no up names the proxy" "0" "$(grep -c ' up .*cinefilm-proxy' "$STUB/calls.log")"
+    assert_eq "${sc}, app start fails: the proxy status is unchanged" "$status_before" "$(cat "$STUB/proxy_status" 2>/dev/null || echo none)"
 done
 
 new_world; deployed v0.15.12; echo v0.16.0 > "$STUB/fail_up"
 run_deploy v0.16.0 SMOKE_ENFORCE=true
 assert_eq "app start fails from v0.15.12, enforced: rolled back" "1" "$RC"
 assert_file_lacks "and still no full up" "$STUB/calls.log" "up -d [V="
+
+# --- the app starts but the full up fails: still a failed up ----------------------------------------------------------
+for enforce in false true; do
+    new_world; deployed v0.15.12; touch "$STUB/fail_full_up"
+    run_deploy v0.16.0 SMOKE_ENFORCE="$enforce"
+    label="full up fails, enforce ${enforce}"
+    assert_eq "${label}: exit 1" "1" "$RC"
+    assert_file_has "${label}: the app had been started" "$STUB/calls.log" "up -d cinefilm [V=v0.16.0]"
+    assert_file_has "${label}: the full up was tried" "$STUB/calls.log" "up -d [V=v0.16.0]"
+    assert_contains "${label}: reported" "$OUT" "docker compose up failed"
+    assert_eq "${label}: .deployed-version unchanged" "v0.15.12" "$(cat "$DH/.deployed-version")"
+    if [ "$enforce" = true ]; then
+        assert_file_has "${label}: rolled back" "$STUB/calls.log" "--force-recreate cinefilm [V=v0.15.12]"
+    else
+        assert_file_lacks "${label}: no rollback" "$STUB/calls.log" "--force-recreate"
+    fi
+done
 
 # --- deploy.sh refuses to go back past the ingress filter -------------------------------------------------------------
 new_world; deployed v0.16.0; echo v0.15.13 > "$DH/.previous-version"; echo sentinel > "$DH/docker-compose.yml"
@@ -356,6 +380,12 @@ new_world; deployed v0.15.12; rm "$STUB/proxy_image"; touch "$STUB/fail_proxy_in
 assert_eq "proxy inspect fails and there is no such container (gone): deploys" "0" "$RC"
 new_world; deployed v0.15.12; touch "$STUB/fail_proxy_inspect"; run_deploy v0.15.11
 assert_refused "proxy inspect fails but the container exists (unknown)" "docker cannot say"
+assert_contains "unknown: says to check docker first" "$OUT" "Check docker first"
+new_world; deployed v0.15.12; touch "$STUB/fail_image_inspect"; run_deploy v0.15.11
+assert_refused "state readable but the image inspect fails" "docker cannot say"
+assert_contains "image inspect fails: says to check docker first" "$OUT" "Check docker first"
+new_world; deployed v0.15.12; touch "$STUB/fail_proxy_inspect" "$STUB/fail_ps_all"; run_deploy v0.15.11
+assert_refused "docker down for inspect and ps" "docker cannot say"
 
 new_world; deployed v0.16.0; run_deploy v0.15.13
 assert_eq "an ordinary downgrade between newer releases still deploys" "0" "$RC"
