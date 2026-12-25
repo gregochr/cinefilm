@@ -32,11 +32,14 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    **Wrong passwords** (`LoginThrottle`, in memory, cleared by a restart): after 5 failures for a name from one
    address, each further try waits 1 s, 2 s, 4 s … up to a minute and is answered 429 (`Retry-After`) before any
    hashing; after 20 failures in an hour for one name from any addresses, every try on it waits the same way. Trusted
-   tries are counted apart, by name, so nothing sent from outside slows the owner. Names with no account share 100
-   failures an hour (public and trusted apart), and at most 4 bcrypt checks run at once (the rest 429). Failures are
-   forgotten after an hour; at most 1,000 counts are kept. **Accepted risk:** someone who knows a viewer's name can
-   hold it at the one-minute wait by spending 20 or more failures an hour. **Known gap:** once the 100 are spent, a
-   name with no account answers 429 where a real one still answers 401, which tells someone which names exist.
+   tries are counted apart, by name, so nothing sent from outside slows the owner. A name with an account and a made-up
+   one are treated alike at every count (the throttle is not told which is which). At most 4 bcrypt checks run at once
+   (the rest 429). Failures are forgotten after an hour. At most 1,000 counts are kept; when another is needed, the one
+   with the fewest failures goes (expired ones first, then the oldest of equals), never one just written. **Its
+   limit:** pushing out a count of N takes about 500 × N tries (each public try counts twice), and someone who keeps the
+   map full of counts that high can stop a name's count from building; what makes guessing worthless then is the
+   viewer's generated password and the 4 checks at once. **Accepted risk:** someone who knows a viewer's name can hold
+   it at the one-minute wait by spending 20 or more failures an hour.
    **What a viewer may call is deny by default:** the exact allowlist in
    `SecurityConfig` (the catalogue, artwork, stills, subtitles and streams, their own playback writes and
    `/api/session`); every other `/api/**` route is the owner's (403 `Not allowed` to a viewer), and a new route is the

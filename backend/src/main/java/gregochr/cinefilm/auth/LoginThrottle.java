@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,9 +20,13 @@ import org.springframework.stereotype.Component;
  *
  * <p>A public try is counted twice: for its name and address, which waits after 5 failures, and for its name whatever
  * the address, which waits after 20. A trusted try is counted for its name alone (after 5), apart from the public
- * ones, so nothing sent from outside slows the owner. Names with no account share a limit of
- * {@value #UNKNOWN_LIMIT} failures an hour, which also stops made-up names filling the map and pushing a real one's
- * count out of it. At most {@value #HASH_PERMITS} hash checks run at once. Failures are forgotten after an hour.
+ * ones, so nothing sent from outside slows the owner. The throttle is never told whether a name has an account, so
+ * one that has and one that has not are treated alike. At most {@value #HASH_PERMITS} hash checks run at once.
+ * Failures are forgotten after an hour.
+ *
+ * <p>At most {@value #MAX_ENTRIES} counts are kept. When another is needed, the one with the fewest failures goes
+ * (expired ones have none; of equals, the one whose latest failure is oldest), never one the current try has just
+ * written. So pushing out a count of N takes filling the map with counts of N or more.
  */
 @Component
 public class LoginThrottle {
@@ -29,7 +34,6 @@ public class LoginThrottle {
     static final int MAX_ENTRIES = 1000;
     static final int ADDRESS_FREE_FAILURES = 5;
     static final int NAME_FREE_FAILURES = 20;
-    static final int UNKNOWN_LIMIT = 100;
     static final int HASH_PERMITS = 4;
     static final int MAX_ADDRESS_LENGTH = 64;
     static final Duration WINDOW = Duration.ofHours(1);
@@ -46,10 +50,9 @@ public class LoginThrottle {
      * @param name    the name's key
      * @param address the client's address, counted on a public try only
      * @param trusted whether the try came through the owner's proxy
-     * @param known   whether the name has an account
      * @param hashes  whether checking it costs a password hash
      */
-    record Attempt(String name, String address, boolean trusted, boolean known, boolean hashes) {
+    record Attempt(String name, String address, boolean trusted, boolean hashes) {
     }
 
     /** What the throttle answers a try; release it when the password has been checked. */
@@ -71,16 +74,14 @@ public class LoginThrottle {
     private record Count(Key key, int freeFailures) {
     }
 
+    // The first to go when the map is full: fewest failures, then the oldest latest failure.
+    private static final Comparator<Map.Entry<Key, Deque<Instant>>> WEAKEST =
+        Comparator.<Map.Entry<Key, Deque<Instant>>>comparingInt(entry -> entry.getValue().size())
+            .thenComparing(entry -> entry.getValue().peekLast(), Comparator.nullsFirst(Comparator.naturalOrder()));
+
     private final Clock clock;
     private final Semaphore hashing = new Semaphore(HASH_PERMITS);
-    private final Map<Key, Deque<Instant>> failures = new LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Key, Deque<Instant>> eldest) {
-            return super.size() > MAX_ENTRIES;
-        }
-    };
-    private final Deque<Instant> unknownTrusted = new ArrayDeque<>();
-    private final Deque<Instant> unknownPublic = new ArrayDeque<>();
+    private final Map<Key, Deque<Instant>> failures = new LinkedHashMap<>();
 
     /** Creates an empty throttle. */
     public LoginThrottle(Clock clock) {
@@ -95,10 +96,6 @@ public class LoginThrottle {
         for (Count count : counts) {
             wait = longer(wait, waitFor(count, now));
         }
-        Deque<Instant> unknown = attempt.trusted() ? unknownTrusted : unknownPublic;
-        if (!attempt.known()) {
-            wait = longer(wait, unknownWait(unknown, now));
-        }
         if (!wait.isZero()) {
             return refused(wait);
         }
@@ -112,15 +109,27 @@ public class LoginThrottle {
                 times.removeFirst();
             }
         }
-        if (!attempt.known()) {
-            unknown.addLast(now);
-        }
+        makeRoom(counts, now);
         return admitted(counts, attempt.hashes());
     }
 
     /** How many names and addresses are being counted. */
     synchronized int counted() {
         return failures.size();
+    }
+
+    // One pass over at most MAX_ENTRIES + 2 counts for each new one over the limit (at most two a try): a few thousand
+    // cheap steps, far less than the hash check that follows.
+    private void makeRoom(List<Count> written, Instant now) {
+        List<Key> keep = written.stream().map(Count::key).toList();
+        while (failures.size() > MAX_ENTRIES) {
+            failures.values().forEach(times -> expire(times, now));
+            failures.remove(failures.entrySet().stream()
+                .filter(entry -> !keep.contains(entry.getKey()))
+                .min(WEAKEST)
+                .orElseThrow()
+                .getKey());
+        }
     }
 
     private synchronized void forget(List<Count> counts) {
@@ -155,11 +164,6 @@ public class LoginThrottle {
         Duration wait = Duration.ofSeconds(1L << past);
         Instant open = times.getLast().plus(wait.compareTo(MAX_WAIT) > 0 ? MAX_WAIT : wait);
         return now.isBefore(open) ? Duration.between(now, open) : Duration.ZERO;
-    }
-
-    private static Duration unknownWait(Deque<Instant> times, Instant now) {
-        expire(times, now);
-        return times.size() < UNKNOWN_LIMIT ? Duration.ZERO : Duration.between(now, times.getFirst().plus(WINDOW));
     }
 
     private static void expire(Deque<Instant> times, Instant now) {

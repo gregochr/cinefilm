@@ -4,11 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import gregochr.cinefilm.TestData;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -27,41 +23,20 @@ class LoginThrottleTest {
     private static final String HERE = "203.0.113.1";
     private static final String THERE = "198.51.100.2";
 
-    private Instant now = TestData.NOW;
-
-    private final Clock clock = new Clock() {
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-    };
+    private final MovingClock clock = new MovingClock(TestData.NOW);
 
     private final LoginThrottle throttle = new LoginThrottle(clock);
 
     private void advance(Duration duration) {
-        now = now.plus(duration);
+        clock.advance(duration);
     }
 
     private static LoginThrottle.Attempt visitor(String name, String address) {
-        return new LoginThrottle.Attempt(name, address, false, true, true);
-    }
-
-    private static LoginThrottle.Attempt stranger(String name, String address) {
-        return new LoginThrottle.Attempt(name, address, false, false, true);
+        return new LoginThrottle.Attempt(name, address, false, true);
     }
 
     private static LoginThrottle.Attempt owner(boolean trusted) {
-        return new LoginThrottle.Attempt("owner", HERE, trusted, true, !trusted);
+        return new LoginThrottle.Attempt("owner", HERE, trusted, !trusted);
     }
 
     /** One try with a wrong password: empty when it was checked, else the wait it was given. */
@@ -197,77 +172,87 @@ class LoginThrottleTest {
     @Test
     void trustedFailuresAreCountedForTheNameWhateverTheAddressAndApartFromPublicOnes() {
         for (int i = 0; i < 5; i++) {
-            fail(new LoginThrottle.Attempt("viewer", "100.64.0." + i, true, true, true));
+            fail(new LoginThrottle.Attempt("viewer", "100.64.0." + i, true, true));
         }
 
-        assertThat(fail(new LoginThrottle.Attempt("viewer", THERE, true, true, true))).isPresent();
+        assertThat(fail(new LoginThrottle.Attempt("viewer", THERE, true, true))).isPresent();
         assertThat(fail(visitor("viewer", THERE))).isEmpty();
     }
 
-    @Test
-    void anUnknownNameIsMadeToWaitAtTheSameCountsAsARealOne() {
-        List<Optional<Duration>> known = new ArrayList<>();
-        List<Optional<Duration>> unknown = new ArrayList<>();
-        for (int i = 0; i < 40; i++) {
-            String address = "192.0.2." + i / 7;
-            known.add(fail(visitor("viewer", address)));
-            unknown.add(fail(stranger("nobody", address)));
-            advance(Duration.ofSeconds(3));
+    /** Fails {@code times} times for each of {@code names} names from one address: two counts a name. */
+    private void flood(String prefix, int names, int times) {
+        for (int i = 0; i < names; i++) {
+            failPatiently(visitor(prefix + i, THERE), times);
+            assertThat(throttle.counted()).isLessThanOrEqualTo(1000);
         }
-
-        assertThat(unknown).isEqualTo(known).contains(Optional.empty()).anyMatch(Optional::isPresent);
     }
 
     @Test
-    void unknownNamesShareOneHundredFailuresAnHourAndRealNamesAreNotTouched() {
-        for (int i = 0; i < 100; i++) {
-            assertThat(fail(stranger("made-up-" + i, HERE))).isEmpty();
-        }
-
-        assertThat(fail(stranger("made-up-101", THERE))).contains(Duration.ofHours(1));
-        assertThat(fail(visitor("viewer", THERE))).isEmpty();
-        assertThat(fail(owner(true))).isEmpty();
-        // The owner's proxy has its own hundred.
-        assertThat(fail(new LoginThrottle.Attempt("typo", HERE, true, false, true))).isEmpty();
-        advance(Duration.ofHours(1));
-        assertThat(fail(stranger("made-up-101", THERE))).isEmpty();
-    }
-
-    @Test
-    void aFloodOfMadeUpNamesNeitherEvictsARealNamesCountNorGrowsTheMapPastTheLimit() {
+    void aFloodOfNamesWithFewerFailuresPushesOutNeitherTheViewersCountNorTheMapPastTheLimit() {
         failPatiently(visitor("viewer", HERE), 8);
-        for (int i = 0; i < 20_000; i++) {
-            fail(stranger("made-up-" + i, "192.0.2." + i % 250));
-        }
+
+        flood("made-up-", 20_000, 1);
 
         assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofSeconds(8));
-        // The viewer and the first hundred strangers, each with a count for the address and one for the name.
-        assertThat(throttle.counted()).isEqualTo(202);
+        assertThat(throttle.counted()).isEqualTo(1000);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"499,true", "500,false"})
+    void aCountOfFiveIsPushedOutOnlyOnceTheMapIsFullOfCountsAsHigh(int names, boolean kept) {
+        failPatiently(visitor("viewer", HERE), 5);
+
+        flood("junk-", names, 5);
+
+        assertThat(fail(visitor("viewer", HERE)).isPresent()).isEqualTo(kept);
     }
 
     @Test
-    void theMapHoldsAtMostAThousandCountsAndDropsTheLeastRecentlyUsed() {
-        LoginThrottle.Attempt first = visitor("first", HERE);
+    void ofEqualCountsTheOneThatFailedLongestAgoGoesFirst() {
+        failPatiently(visitor("older", HERE), 5);
+        advance(Duration.ofMillis(1));
+        failPatiently(visitor("newer", HERE), 5);
+        advance(Duration.ofMillis(1));
+        flood("junk-", 498, 5);
+
+        // One name more than fits: its two counts take the older name's two places.
+        fail(visitor("last", THERE));
+
+        assertThat(fail(visitor("newer", HERE))).isPresent();
+        assertThat(fail(visitor("older", HERE))).isEmpty();
+    }
+
+    @Test
+    void theCountsATryHasJustWrittenAreNeverTheOnesPushedOut() {
+        flood("junk-", 500, 6);
+
         for (int i = 0; i < 5; i++) {
-            fail(first);
+            assertThat(fail(visitor("viewer", HERE))).isEmpty();
+            // Its counts are the smallest in the map, and each try leaves them one higher.
+            assertThat(throttle.counted()).isEqualTo(1000);
         }
+
+        assertThat(fail(visitor("viewer", HERE))).contains(Duration.ofSeconds(1));
+    }
+
+    @Test
+    void expiredCountsGoBeforeAnyLiveOneHoweverHighTheyWere() {
+        // Six failures a name costs one second of waiting each, so these are all made in the first nine minutes.
+        flood("old-", 499, 6);
+        advance(Duration.ofMinutes(50));
+        fail(visitor("viewer", HERE));
+        advance(Duration.ofMinutes(10));
+
         for (int i = 0; i < 499; i++) {
-            fail(visitor("name-" + i, HERE));
+            fail(visitor("fresh-" + i, THERE));
         }
-        assertThat(throttle.counted()).isEqualTo(1000);
-        // Still held, and a refused try makes it the most recently used.
-        assertThat(fail(first)).isPresent();
+        // Exactly the room the 499 expired names held: one more would push out the viewer, the oldest of equals.
+        for (int i = 0; i < 4; i++) {
+            assertThat(fail(visitor("viewer", HERE))).isEmpty();
+        }
 
-        for (int i = 499; i < 998; i++) {
-            fail(visitor("name-" + i, HERE));
-        }
-        assertThat(throttle.counted()).isEqualTo(1000);
-        assertThat(fail(first)).isPresent();
-
-        for (int i = 998; i < 1498; i++) {
-            fail(visitor("name-" + i, HERE));
-        }
-        assertThat(fail(first)).isEmpty();
+        // The viewer's one failure outlived 499 names' expired counts of 6, so this is the sixth try.
+        assertThat(fail(visitor("viewer", HERE))).isPresent();
     }
 
     @ParameterizedTest

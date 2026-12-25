@@ -78,7 +78,7 @@ public class SignInService {
     }
 
     private SignInResult owner(String password, boolean trusted, String address) {
-        var attempt = new LoginThrottle.Attempt(AppUser.OWNER_NAME, address, trusted, true, !trusted);
+        var attempt = new LoginThrottle.Attempt(AppUser.OWNER_NAME, address, trusted, !trusted);
         return throttled(attempt, turn -> {
             if (!trusted) {
                 encoder.matches(password, dummyHash);
@@ -96,7 +96,7 @@ public class SignInService {
     private SignInResult viewer(String nameKey, String password, boolean trusted, String address) {
         Instant now = clock.instant();
         Optional<AppUser> named = users.findByNameKey(nameKey);
-        var attempt = new LoginThrottle.Attempt(nameKey, address, trusted, named.isPresent(), true);
+        var attempt = new LoginThrottle.Attempt(nameKey, address, trusted, true);
         return throttled(attempt, turn -> {
             Optional<AppUser> allowed = named.filter(user -> maySignIn(user, now));
             boolean matches = encoder.matches(password, allowed.map(AppUser::getPasswordHash).orElse(dummyHash));
