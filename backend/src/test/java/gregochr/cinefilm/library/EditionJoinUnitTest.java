@@ -4,6 +4,7 @@ import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -220,6 +221,24 @@ class EditionJoinUnitTest {
         verify(states).deleteById(new PlaybackState.Key(1L, 1L));
         verify(states).deleteById(new PlaybackState.Key(3L, 1L));
         verify(states).deleteById(new PlaybackState.Key(4L, 1L));
+    }
+
+    @Test
+    void aRowFirstWrittenWhileTheSplitRanIsNotLeftPastTheOriginalsNewEnd() {
+        PlaybackState late = row(2L, 1L, 150 * MIN, false, 1);
+        PlaybackState lateWithin = row(3L, 1L, 30 * MIN, false, 1);
+        when(states.findByEditionIdIn(List.of(1L))).thenReturn(List.of(), List.of(late, lateWithin));
+        // The bulk move, as the reload after it sees it (getReferenceById of a mock answers null).
+        doAnswer(call -> {
+            first.getMediaFiles().remove(secondFile);
+            return 1;
+        }).when(files).moveToEdition(List.of(22L), null);
+
+        unfoldTwoParts(null, null);
+
+        assertThat(saved(1)).containsExactly(late);
+        assertThat(late.getPositionMs()).isEqualTo(90 * MIN);
+        assertThat(lateWithin.getPositionMs()).isEqualTo(30 * MIN);
     }
 
     private static UserFilmChoice choice(long userId, Long editionId, Long audioStreamId, String subtitle) {

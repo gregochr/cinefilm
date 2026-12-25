@@ -262,7 +262,9 @@ public class LibraryGrouping {
         tx.executeWithoutResult(status -> {
             for (Film film : films.findWithSeveralEditions()) {
                 FilmPreference preference = preferences.findById(film.getId()).orElse(null);
-                if (preference != null && (preference.isDefaultEditionChosen() || plexSettled(film, preference))) {
+                // "Chosen" with no default is a choice whose edition has gone: it does not count.
+                if (preference != null && (preference.isDefaultEditionChosen()
+                    && preference.getDefaultEditionId() != null || plexSettled(film, preference))) {
                     continue;
                 }
                 Edition choice = DefaultEdition.choose(film.getEditions()).orElseThrow();
@@ -271,6 +273,7 @@ public class LibraryGrouping {
                 }
                 if (!Objects.equals(preference.getDefaultEditionId(), choice.getId())) {
                     preference.setDefaultEditionId(choice.getId());
+                    preference.setDefaultEditionChosen(false);
                     preferences.save(preference);
                     count[0]++;
                 }

@@ -6,6 +6,7 @@ import static gregochr.cinefilm.TestData.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -228,6 +229,30 @@ class EditionArrangerUnitTest {
         assertThat(saved.getAllValues().get(0)).isSameAs(ownerOnKept);
         verify(states).findByEditionIdIn(Set.of(5L, 6L));
         verify(states).findByEditionIdIn(List.of(5L));
+    }
+
+    @Test
+    void aRowFirstWrittenWhileTheSaveRanIsClampedToTheNewRuntime() {
+        Edition other = TestData.edition(film, 6L, "Cut", 100 * MIN, null);
+        MediaFile second = TestData.file(other, "Heat cut.m4v");
+        second.setId(12L);
+        second.setDurationMs(100 * MIN);
+        film.getEditions().get(0).getMediaFiles().get(0).setDurationMs(170 * MIN);
+        when(editions.findById(5L)).thenReturn(Optional.of(edition));
+        when(editions.findById(6L)).thenReturn(Optional.of(other));
+        PlaybackState late = row(2L, 5L, 400 * MIN);
+        when(states.findByEditionIdIn(List.of(5L))).thenReturn(List.of(late));
+        // The bulk move, as the reload after it sees it (getReferenceById of a mock answers null).
+        doAnswer(call -> {
+            edition.getMediaFiles().add(second);
+            return 1;
+        }).when(files).moveToEdition(List.of(12L), null);
+
+        arranger.save(FILM_ID, new SaveRequest(List.of(new EditionRequest(5L, "Original", true,
+            List.of(new FileRequest(11L, 1), new FileRequest(12L, 2)))), null));
+
+        verify(states).save(late);
+        assertThat(late.getPositionMs()).isEqualTo(270 * MIN);
     }
 
     @Test

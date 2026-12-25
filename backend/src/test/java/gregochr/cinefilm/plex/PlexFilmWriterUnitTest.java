@@ -288,6 +288,21 @@ class PlexFilmWriterUnitTest {
     }
 
     @Test
+    void aDefaultMarkedChosenButWithNoEditionIsReplacedByPlexsAndNoLongerMarked() {
+        when(films.findByTmdbIdOrderByIdAsc(949L)).thenReturn(List.of(first));
+        survivorAfterwards(first);
+        gregochr.cinefilm.film.FilmPreference stuck = new gregochr.cinefilm.film.FilmPreference(1L);
+        stuck.setDefaultEditionChosen(true);
+        when(preferences.findById(1L)).thenReturn(Optional.of(stuck));
+
+        writer.apply(write(plex(949L), List.of(100L), null, null, null));
+
+        assertThat(stuck.getDefaultEditionId()).isEqualTo(10L);
+        assertThat(stuck.isDefaultEditionChosen()).isFalse();
+        verify(preferences).save(stuck);
+    }
+
+    @Test
     void aFilmWithNoTmdbGuidStaysInItsAnchorAndGathersTheOtherPairedEditionsIntoIt() {
         when(films.getReferenceById(1L)).thenReturn(first);
         when(editions.moveOne(20L, first)).thenAnswer(call -> {

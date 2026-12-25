@@ -145,6 +145,25 @@ class LibraryGroupingUnitTest {
     }
 
     @Test
+    void aDefaultMarkedChosenButWithNoEditionIsPickedAgainAndNoLongerMarked() {
+        Film duo = TestData.film(90L, "Duo", null, NOW);
+        TestData.edition(duo, 91L, "Original", 100 * MIN, null);
+        TestData.edition(duo, 92L, "Extended", 130 * MIN, null);
+        FilmPreference stuck = new FilmPreference(duo.getId());
+        stuck.setDefaultEditionChosen(true);
+        when(films.findWithSeveralEditions()).thenReturn(List.of(duo));
+        when(preferences.findById(duo.getId())).thenReturn(Optional.of(stuck));
+
+        // As a scan does: the repair pass (nothing to repair here), then the defaults.
+        assertThat(grouping.repair(false)).isEqualTo(new RepairResult(0, false));
+        assertThat(grouping.refreshDefaults()).isEqualTo(1);
+
+        assertThat(stuck.getDefaultEditionId()).isEqualTo(91L);
+        assertThat(stuck.isDefaultEditionChosen()).isFalse();
+        verify(preferences).save(stuck);
+    }
+
+    @Test
     void theEditionSplitOffIsForgottenByTheSharedDefaultAndByEveryUser() {
         Film elf = film("Elf", ELF, "Elf.m4v", "Enchanted.m4v");
         tmdbKnowsElf();

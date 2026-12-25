@@ -46,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -230,12 +231,11 @@ public class EditionArranger {
             partOf.put(notThis.get(i), 1);
             moves.computeIfAbsent(newEditionIds.get(i), k -> new ArrayList<>()).add(notThis.get(i));
         }
-        // The marker is the edition's, so it is carried once; each user's state is carried on its own.
+        // The marker is the edition's, so it is carried once, by the files and markers alone: nobody's watching
+        // changes it. Each user's state is carried on its own.
         Carry markers = Carry.of(List.copyOf(olds.values()), targetOfFile);
         Map<Long, Carry> byUser = new TreeMap<>();
         oldsByUser.forEach((userId, own) -> byUser.put(userId, Carry.of(own, targetOfFile)));
-        Set<Long> markerUncarried = new HashSet<>(markers.uncarried());
-        byUser.values().forEach(c -> markerUncarried.addAll(c.uncarried()));
         moves.forEach((target, ids) -> files.moveToEdition(ids, editions.getReferenceById(target)));
 
         List<Long> touched = new ArrayList<>(targets);
@@ -249,7 +249,7 @@ public class EditionArranger {
             // they are (a rename, a new default, or nothing changed): folding would reset a watched edition's
             // position.
             boolean changed = i < editionCount && !order.equals(filesBefore.get(id));
-            StateCarry.Result marker = changed && !markerUncarried.contains(id)
+            StateCarry.Result marker = changed && !markers.uncarried().contains(id)
                 ? markers.land(id, order, timelineMs) : null;
             Map<Long, StateCarry.Result> carried = new HashMap<>();
             byUser.forEach((userId, carry) -> {
@@ -400,10 +400,13 @@ public class EditionArranger {
     /**
      * Writes each user's state of one edition: the one carried to it, or, when nothing can be carried for that user
      * (the same files, or a file of no known duration), the one it has, its resume position clamped to the new runtime.
+     * A row first written while the save ran (its user is not among {@code userIds}) is clamped too.
      */
     private void settleStates(Long editionId, long runtime, Set<Long> userIds, Map<Long, PlaybackState> rows,
                               Map<Long, StateCarry.Result> carried) {
-        for (Long userId : userIds) {
+        Set<Long> everyone = new TreeSet<>(userIds);
+        everyone.addAll(rows.keySet());
+        for (Long userId : everyone) {
             PlaybackState row = rows.get(userId);
             StateCarry.Result landed = carried.get(userId);
             if (landed == null) {

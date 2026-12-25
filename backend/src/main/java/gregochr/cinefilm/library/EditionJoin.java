@@ -242,6 +242,14 @@ public class EditionJoin {
         // Only the original edition has rows already: the others are new.
         Map<Long, PlaybackState> onOriginal = rowsByEdition(states, List.of(editionId))
             .getOrDefault(editionId, Map.of());
+        // A row first written while the split ran has nothing to split: it stays, no further than the new end.
+        long keptRuntime = editions.findById(editionId).orElseThrow().getRuntimeMs();
+        onOriginal.forEach((userId, row) -> {
+            if (!prior.containsKey(userId) && row.getPositionMs() > keptRuntime) {
+                row.setPositionMs(keptRuntime);
+                states.save(row);
+            }
+        });
         prior.forEach((userId, state) -> {
             List<State> split = StateFolding.unfold(state, durations, groups);
             if (split.get(0) != null) {
