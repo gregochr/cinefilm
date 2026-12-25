@@ -187,9 +187,9 @@ class SignInLogTest {
         assertThat(output.getAll()).doesNotContain("203.0.113.99", "dropped");
 
         open.countDown();
-        moving.awaitWrites();
-        assertThat(agents(saved)).hasSize(SignInLog.QUEUE + 1).startsWith("0", "1").endsWith("100");
+        // Closing drains: the queue may still be full, with no room for the marker awaitWrites hands over.
         moving.close();
+        assertThat(agents(saved)).hasSize(SignInLog.QUEUE + 1).startsWith("0", "1").endsWith("100");
     }
 
     @Test
