@@ -20,7 +20,7 @@ export default function AddViewer({ busy, adding, failure, onAdd, onEdit }) {
   const errorId = useId();
   const onDate = failure?.field === 'until';
   const dateProblem = half ? copy.halfDate : onDate ? failure.message : null;
-  const nameProblem = !onDate && failure ? failure.message : null;
+  const nameProblem = !half && !onDate && failure ? failure.message : null;
 
   const submit = async (event) => {
     event.preventDefault();

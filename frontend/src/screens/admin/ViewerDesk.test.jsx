@@ -41,14 +41,16 @@ describe('ViewerDesk', () => {
 
   it.each([announceSignedOut, announceSessionExpired])(
     'drops the password, and a late answer, when the sign-in ends (%o)',
-    (end) => {
+    async (end) => {
       const desk = open();
+      await act(() => desk.writes.run(1, 'add', 'Robin', () => Promise.reject(new Error())));
       const late = desk.expectPassword('made');
       act(() => desk.expectPassword('made')(ANSWER));
       act(() => end());
       expect(shown()).not.toBeInTheDocument();
       act(() => late(ANSWER));
       expect(shown()).not.toBeInTheDocument();
+      expect(desk.writes.failure).toBeNull();
     },
   );
 

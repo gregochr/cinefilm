@@ -51,4 +51,17 @@ describe('NewPasswordDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('takes back focus and the screen from the page under it', () => {
+    document.fullscreenElement = document.body; // jsdom has no fullscreen
+    document.exitFullscreen = vi.fn();
+    const under = document.body.appendChild(document.createElement('button'));
+    show();
+    under.focus();
+    expect(copy()).toHaveFocus();
+    expect(document.exitFullscreen).toHaveBeenCalled();
+    delete document.fullscreenElement;
+    delete document.exitFullscreen;
+    under.remove();
+  });
 });

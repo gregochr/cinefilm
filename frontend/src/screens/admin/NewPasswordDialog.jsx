@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../components/Button.jsx';
 import { useDialog } from '../../components/useDialog.js';
+import { exitFullscreen } from '../../player/fullscreen.js';
 import { passwordCopy as copy } from '../../state/viewers.js';
 
 /**
@@ -16,9 +17,17 @@ export default function NewPasswordDialog({ name, password, onClose }) {
   const titleId = useId();
   const textId = useId();
 
-  useEffect(() => {
+  // A page under this one may take the focus or the screen (the player does both). A layout effect: its listener is
+  // gone before the focus is handed back on close.
+  useLayoutEffect(() => {
+    const keep = (event) => {
+      if (!dialogRef.current.contains(event.target)) copyRef.current.focus();
+    };
+    if (document.fullscreenElement) exitFullscreen();
     copyRef.current.focus();
-  }, []);
+    document.addEventListener('focusin', keep);
+    return () => document.removeEventListener('focusin', keep);
+  }, [dialogRef]);
   const copyIt = async () => {
     setCopied(null);
     try {

@@ -64,7 +64,7 @@ describe('AddViewer', () => {
   });
 
   it('refuses a half-typed date rather than making a viewer with no end', async () => {
-    const { onAdd } = show();
+    const { onAdd } = show({ failure: { message: 'That name is taken' } });
     await userEvent.type(name(), 'Robin');
     Object.defineProperty(until(), 'validity', { value: { badInput: true }, configurable: true });
     await userEvent.click(add());
