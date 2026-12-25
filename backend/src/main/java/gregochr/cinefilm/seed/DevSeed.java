@@ -1,5 +1,6 @@
 package gregochr.cinefilm.seed;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.collection.CollectionPart;
 import gregochr.cinefilm.collection.FilmCollection;
 import gregochr.cinefilm.collection.FilmCollectionRepository;
@@ -344,7 +345,7 @@ public class DevSeed implements ApplicationRunner {
     }
 
     private void state(Edition edition, long position, boolean watched, Instant lastPlayed) {
-        PlaybackState state = new PlaybackState(edition.getId());
+        PlaybackState state = new PlaybackState(AppUser.OWNER_ID, edition.getId());
         state.setPositionMs(position);
         state.setWatched(watched);
         state.setLastPlayedAt(lastPlayed);

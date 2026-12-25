@@ -9,6 +9,7 @@ import static gregochr.cinefilm.TestData.state;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
 import java.util.List;
@@ -45,7 +46,7 @@ class LibraryLoaderTest {
     void loadAllWrapsEveryFilmWithThePlaybackStateOfItsEditions() {
         PlaybackState heatState = state(heatCut, 64 * MIN, false, NOW, null);
         when(films.findAll()).thenReturn(List.of(heat, alien));
-        when(states.findAll()).thenReturn(List.of(heatState));
+        when(states.findByUserId(AppUser.OWNER_ID)).thenReturn(List.of(heatState));
 
         List<FilmView> views = loader.loadAll();
 
@@ -57,7 +58,7 @@ class LibraryLoaderTest {
     @Test
     void viewsWrapOnlyTheFilmsGivenButStillSeeTheirState() {
         PlaybackState heatState = state(heatCut, 0, true, NOW, NOW);
-        when(states.findAll()).thenReturn(List.of(heatState));
+        when(states.findByUserId(AppUser.OWNER_ID)).thenReturn(List.of(heatState));
 
         List<FilmView> views = loader.views(List.of(heat));
 
@@ -69,7 +70,7 @@ class LibraryLoaderTest {
     @Test
     void anEmptyLibraryLoadsNothing() {
         when(films.findAll()).thenReturn(List.of());
-        when(states.findAll()).thenReturn(List.of());
+        when(states.findByUserId(AppUser.OWNER_ID)).thenReturn(List.of());
 
         assertThat(loader.loadAll()).isEmpty();
     }
@@ -87,7 +88,7 @@ class LibraryLoaderTest {
         Film fine = film(7L, "Fine", 2000, NOW);
         file(edition(fine, 70L, "Original", 90 * MIN, null), "f.m4v");
         when(films.findAll()).thenReturn(List.of(heat, missing, drm, avi, broken, fine));
-        when(states.findAll()).thenReturn(List.of());
+        when(states.findByUserId(AppUser.OWNER_ID)).thenReturn(List.of());
 
         assertThat(loader.loadAll()).extracting(v -> v.film().getTitle()).containsExactly("Heat", "Fine");
         assertThat(loader.views(List.of(missing, fine))).extracting(v -> v.film().getTitle())

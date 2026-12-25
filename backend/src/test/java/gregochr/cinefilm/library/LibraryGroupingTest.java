@@ -3,6 +3,7 @@ package gregochr.cinefilm.library;
 import static gregochr.cinefilm.TestData.CLOCK;
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -373,7 +374,7 @@ class LibraryGroupingTest extends ApiTestBase {
         grouping.group();
         reset();
 
-        PlaybackState state = states.findById(survivor).orElseThrow();
+        PlaybackState state = states.findById(key(survivor)).orElseThrow();
         assertThat(state.isWatched()).as("part 1 watched, part 2 unwatched").isFalse();
         assertThat(state.getPositionMs()).as("resume at the start of the second part").isEqualTo(90 * MIN);
         assertThat(films.count()).isEqualTo(1);
@@ -391,7 +392,7 @@ class LibraryGroupingTest extends ApiTestBase {
         grouping.group();
         reset();
 
-        assertThat(states.findById(survivor).orElseThrow().getPositionMs()).isEqualTo(115 * MIN);
+        assertThat(states.findById(key(survivor)).orElseThrow().getPositionMs()).isEqualTo(115 * MIN);
     }
 
     @Test
@@ -508,7 +509,7 @@ class LibraryGroupingTest extends ApiTestBase {
         assertThat(moved.getMatchStatus()).isEqualTo(MatchStatus.PENDING);
         assertThat(moved.getTmdbId()).isNull();
         assertThat(moved.getEditions()).extracting(Edition::getId).containsExactly(fiveId);
-        assertThat(states.findById(fiveId).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
+        assertThat(states.findById(key(fiveId)).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
         FilmPreference after = preferences.findById(rocky.getId()).orElseThrow();
         assertThat(after.getLastEditionId()).isNull();
         assertThat(after.getDefaultEditionId()).isNull();
@@ -608,8 +609,8 @@ class LibraryGroupingTest extends ApiTestBase {
         Edition movedEdition = moved.getEditions().get(0);
         assertThat(movedEdition.originalParts()).extracting(MediaFile::getId).containsExactly(strayId);
         assertThat(movedEdition.getRuntimeMs()).isEqualTo(110 * MIN);
-        assertThat(states.findById(movedEdition.getId()).orElseThrow().getPositionMs()).isEqualTo(10 * MIN);
-        assertThat(states.findById(keptEdition)).isEmpty();
+        assertThat(states.findById(key(movedEdition.getId())).orElseThrow().getPositionMs()).isEqualTo(10 * MIN);
+        assertThat(states.findById(key(keptEdition))).isEmpty();
     }
 
     // ---- TMDB evidence (the real fixtures: Elf holding Enchanted, TMDB's exact "Enchanted" hits)

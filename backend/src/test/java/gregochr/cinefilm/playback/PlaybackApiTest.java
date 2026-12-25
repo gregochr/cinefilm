@@ -5,6 +5,7 @@ import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.file;
 import static gregochr.cinefilm.TestData.film;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
@@ -47,7 +48,7 @@ class PlaybackApiTest extends ApiTestBase {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.positionMs").value(89 * MIN))
             .andExpect(jsonPath("$.watched").value(false));
-        PlaybackState state = states.findById(withMarker.getId()).orElseThrow();
+        PlaybackState state = states.findById(key(withMarker.getId())).orElseThrow();
         assertThat(state.getPositionMs()).isEqualTo(89 * MIN);
         assertThat(state.getLastPlayedAt()).isNotNull();
         assertThat(state.isWatched()).isFalse();
@@ -58,7 +59,7 @@ class PlaybackApiTest extends ApiTestBase {
         mvc.perform(put(progressUrl(withMarker)).content("{\"positionMs\":" + 90 * MIN + "}"))
             .andExpect(jsonPath("$.watched").value(true))
             .andExpect(jsonPath("$.positionMs").value(0));
-        PlaybackState state = states.findById(withMarker.getId()).orElseThrow();
+        PlaybackState state = states.findById(key(withMarker.getId())).orElseThrow();
         assertThat(state.isWatched()).isTrue();
         assertThat(state.getPositionMs()).isZero();
         assertThat(state.getWatchedAt()).isNotNull();
@@ -76,7 +77,7 @@ class PlaybackApiTest extends ApiTestBase {
     void watchedIsPerEditionAndStaysWatchedOnARewatch() throws Exception {
         mvc.perform(put(progressUrl(withMarker)).content("{\"positionMs\":" + 95 * MIN + "}"))
             .andExpect(jsonPath("$.watched").value(true));
-        assertThat(states.findById(withoutMarker.getId())).isEmpty();
+        assertThat(states.findById(key(withoutMarker.getId()))).isEmpty();
         mvc.perform(put(progressUrl(withMarker)).content("{\"positionMs\":" + 5 * MIN + "}"))
             .andExpect(jsonPath("$.positionMs").value(5 * MIN))
             .andExpect(jsonPath("$.watched").value(true));
@@ -109,7 +110,7 @@ class PlaybackApiTest extends ApiTestBase {
     void markingWatchedResetsThePosition() throws Exception {
         mvc.perform(put(progressUrl(withMarker)).content("{\"positionMs\":" + 10 * MIN + "}"));
         mvc.perform(post("/api/editions/" + withMarker.getId() + "/watched").content("{\"watched\":true}"));
-        assertThat(states.findById(withMarker.getId()).orElseThrow().getPositionMs()).isZero();
+        assertThat(states.findById(key(withMarker.getId())).orElseThrow().getPositionMs()).isZero();
     }
 
     @Test
@@ -152,13 +153,13 @@ class PlaybackApiTest extends ApiTestBase {
         mvc.perform(post(url).content("{\"watched\":true}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.watched").value(true));
-        assertThat(states.findById(withMarker.getId()).orElseThrow().getWatchedAt()).isNotNull();
+        assertThat(states.findById(key(withMarker.getId())).orElseThrow().getWatchedAt()).isNotNull();
         mvc.perform(post(url).content("{\"watched\":true}")).andExpect(jsonPath("$.watched").value(true));
 
         mvc.perform(put(progressUrl(withMarker)).content("{\"positionMs\":" + 95 * MIN + "}"));
         mvc.perform(post(url).content("{\"watched\":false}"))
             .andExpect(jsonPath("$.watched").value(false));
-        PlaybackState state = states.findById(withMarker.getId()).orElseThrow();
+        PlaybackState state = states.findById(key(withMarker.getId())).orElseThrow();
         assertThat(state.isWatched()).isFalse();
         assertThat(state.getPositionMs()).isZero();
         assertThat(state.getWatchedAt()).isNull();
@@ -206,7 +207,7 @@ class PlaybackApiTest extends ApiTestBase {
         mvc.perform(get("/api/home"))
             .andExpect(jsonPath("$.hero").value(nullValue()))
             .andExpect(jsonPath("$.continueWatching", hasSize(0)));
-        PlaybackState state = states.findById(withoutMarker.getId()).orElseThrow();
+        PlaybackState state = states.findById(key(withoutMarker.getId())).orElseThrow();
         assertThat(state.getPositionMs()).isEqualTo(50 * MIN);
         assertThat(state.getHiddenAt()).isNotNull();
         mvc.perform(get("/api/films/{id}", film.getId()))
@@ -214,7 +215,7 @@ class PlaybackApiTest extends ApiTestBase {
 
         mvc.perform(put(progressUrl(withoutMarker)).content("{\"positionMs\":" + 51 * MIN + "}"));
         mvc.perform(get("/api/home")).andExpect(jsonPath("$.hero.progress.positionMs").value(51 * MIN));
-        assertThat(states.findById(withoutMarker.getId()).orElseThrow().isHiddenFromContinueWatching()).isFalse();
+        assertThat(states.findById(key(withoutMarker.getId())).orElseThrow().isHiddenFromContinueWatching()).isFalse();
     }
 
     @Test
@@ -226,7 +227,7 @@ class PlaybackApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.hidden").value(false));
 
         mvc.perform(get("/api/home")).andExpect(jsonPath("$.hero.title").value("Blade Runner"));
-        assertThat(states.findById(withoutMarker.getId()).orElseThrow().getHiddenAt()).isNull();
+        assertThat(states.findById(key(withoutMarker.getId())).orElseThrow().getHiddenAt()).isNull();
     }
 
     @Test
@@ -234,7 +235,7 @@ class PlaybackApiTest extends ApiTestBase {
         mvc.perform(put(hiddenUrl(withoutMarker)).content("{\"hidden\":true}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.hidden").value(false));
-        assertThat(states.findById(withoutMarker.getId())).isEmpty();
+        assertThat(states.findById(key(withoutMarker.getId()))).isEmpty();
     }
 
     @Test
@@ -251,7 +252,7 @@ class PlaybackApiTest extends ApiTestBase {
     void markingWatchedReturnsTheStateBeforeAndRestoringItUndoesItExactly() throws Exception {
         mvc.perform(put(progressUrl(withMarker)).content("{\"positionMs\":" + 95 * MIN + "}"));
         mvc.perform(put(progressUrl(withMarker)).content("{\"positionMs\":" + 7 * MIN + "}"));
-        Instant watchedAt = states.findById(withMarker.getId()).orElseThrow().getWatchedAt();
+        Instant watchedAt = states.findById(key(withMarker.getId())).orElseThrow().getWatchedAt();
         mvc.perform(put(hiddenUrl(withMarker)).content("{\"hidden\":true}"));
         String url = "/api/editions/" + withMarker.getId() + "/watched";
 
@@ -261,7 +262,7 @@ class PlaybackApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.previous.watched").value(true))
             .andExpect(jsonPath("$.previous.hiddenFromContinueWatching").value(true))
             .andReturn().getResponse().getContentAsString();
-        assertThat(states.findById(withMarker.getId()).orElseThrow().getPositionMs()).isZero();
+        assertThat(states.findById(key(withMarker.getId())).orElseThrow().getPositionMs()).isZero();
 
         String previous = com.jayway.jsonpath.JsonPath.<java.util.Map<String, Object>>read(body, "$.previous")
             .entrySet().stream()
@@ -272,7 +273,7 @@ class PlaybackApiTest extends ApiTestBase {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.positionMs").value(7 * MIN));
 
-        PlaybackState state = states.findById(withMarker.getId()).orElseThrow();
+        PlaybackState state = states.findById(key(withMarker.getId())).orElseThrow();
         assertThat(state.getPositionMs()).isEqualTo(7 * MIN);
         assertThat(state.isWatched()).isTrue();
         assertThat(state.getWatchedAt()).isEqualTo(watchedAt);
@@ -391,5 +392,24 @@ class PlaybackApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.editions", hasSize(2)))
             .andExpect(jsonPath("$.preferences.quality").value("auto"))
             .andExpect(jsonPath("$.collection").value(nullValue()));
+    }
+
+    @Test
+    void theOwnerNeitherSeesNorChangesAViewersProgress() throws Exception {
+        PlaybackState viewers = new PlaybackState(createViewer(), withMarker.getId());
+        viewers.setPositionMs(20 * MIN);
+        viewers.setWatched(true);
+        saveState(viewers);
+
+        mvc.perform(get("/api/films/" + film.getId()))
+            .andExpect(jsonPath("$.editions[0].positionMs").value(0))
+            .andExpect(jsonPath("$.editions[0].watched").value(false));
+        mvc.perform(put(progressUrl(withMarker)).content("{\"positionMs\":" + 10 * MIN + "}"))
+            .andExpect(jsonPath("$.positionMs").value(10 * MIN))
+            .andExpect(jsonPath("$.watched").value(false));
+
+        assertThat(states.findById(new PlaybackState.Key(viewers.getUserId(), withMarker.getId()))).get()
+            .extracting(PlaybackState::getPositionMs).isEqualTo(20 * MIN);
+        assertThat(states.count()).isEqualTo(2);
     }
 }

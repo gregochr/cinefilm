@@ -3,6 +3,7 @@ package gregochr.cinefilm.plex;
 import static gregochr.cinefilm.TestData.CLOCK;
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -290,7 +291,7 @@ class PlexGroupingFlowTest extends ApiTestBase {
         Film after = film(heatId);
         assertThat(after.getEditions()).hasSize(2);
         assertThat(after.getEditions()).extracting(Edition::getGroupingSource).containsOnly(GroupingSource.PLEX);
-        assertThat(after.getEditions()).allMatch(e -> states.findById(e.getId()).orElseThrow().isWatched());
+        assertThat(after.getEditions()).allMatch(e -> states.findById(key(e.getId())).orElseThrow().isWatched());
         assertThat(flags()).hasSize(1).allMatch(f -> f.startsWith("Runtimes differ by 23%")
             && f.contains("Heat HD.m4v"));
 
@@ -354,7 +355,7 @@ class PlexGroupingFlowTest extends ApiTestBase {
 
         Edition joined = film(id).getEditions().get(0);
         assertThat(joined.getRuntimeMs()).isEqualTo(120 * MIN);
-        PlaybackState state = states.findById(joined.getId()).orElseThrow();
+        PlaybackState state = states.findById(key(joined.getId())).orElseThrow();
         assertThat(state.getPositionMs()).isEqualTo(100 * MIN);
         assertThat(state.isWatched()).isFalse();
     }
@@ -368,7 +369,7 @@ class PlexGroupingFlowTest extends ApiTestBase {
 
         importItems(item("Alien", 348L, null, 0, 115 * MIN, media("Alien - pt1.m4v", "Alien - pt2.m4v")));
 
-        PlaybackState state = states.findById(film(id).getEditions().get(0).getId()).orElseThrow();
+        PlaybackState state = states.findById(key(film(id).getEditions().get(0).getId())).orElseThrow();
         assertThat(state.isWatched()).isTrue();
         assertThat(state.getPositionMs()).isZero();
     }
@@ -389,7 +390,7 @@ class PlexGroupingFlowTest extends ApiTestBase {
         Edition second = after.getEditions().stream().filter(e -> paths(e).contains("Alien - pt2.m4v")).findFirst()
             .orElseThrow();
         assertThat(paths(second)).containsExactly("Alien - pt2.m4v");
-        assertThat(states.findById(second.getId()).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
+        assertThat(states.findById(key(second.getId())).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
     }
 
     @Test
@@ -407,7 +408,7 @@ class PlexGroupingFlowTest extends ApiTestBase {
         assertThat(paths(now)).containsExactly("Alien - pt2.m4v", "Alien - pt1.m4v");
         assertThat(now.getGroupingSource()).isEqualTo(GroupingSource.PLEX);
         assertThat(now.getRuntimeMs()).isEqualTo(120 * MIN);
-        assertThat(states.findById(now.getId())).isPresent();
+        assertThat(states.findById(key(now.getId()))).isPresent();
         assertThat(changes.findAll()).extracting(GroupingChange::getKind).contains(GroupingChange.SPLIT,
             GroupingChange.JOIN);
     }

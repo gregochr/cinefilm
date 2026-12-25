@@ -1,6 +1,8 @@
 package gregochr.cinefilm.integration;
 
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
+import static gregochr.cinefilm.TestData.newState;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
@@ -161,14 +163,14 @@ class LibraryScanIntegrationTest extends IntegrationTestBase {
         Long pendingFilm = ingest.pending().get(0).filmId();
         Long copyEdition = mediaFiles.findById(ingest.known().get("Heat - HD.m4v").id()).orElseThrow()
             .getEdition().getId();
-        PlaybackState state = new PlaybackState(copyEdition);
+        PlaybackState state = newState(copyEdition);
         state.setPositionMs(4242);
         states.save(state);
 
         ingest.applyOutcome(pendingFilm, new MatchOutcome(Status.MATCHED, heat, List.of()));
 
         assertThat(films.count()).isEqualTo(1);
-        assertThat(states.findById(copyEdition).orElseThrow().getPositionMs()).isEqualTo(4242);
+        assertThat(states.findById(key(copyEdition)).orElseThrow().getPositionMs()).isEqualTo(4242);
         assertThat(mediaFiles.findAll()).hasSize(2);
         assertThat(admin.attention().items()).extracting(AttentionItem::kind).containsExactly("multiple-files");
     }

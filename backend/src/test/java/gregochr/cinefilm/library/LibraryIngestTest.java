@@ -1,6 +1,8 @@
 package gregochr.cinefilm.library;
 
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
+import static gregochr.cinefilm.TestData.newState;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.tuple;
@@ -414,7 +416,7 @@ class LibraryIngestTest extends ApiTestBase {
         ingest.addNew(found("Old.m4v", 10), Playability.PLAYABLE, probe(1), new TitleGuess("Old", null), null);
         Long id = ingest.known().get("Old.m4v").id();
         Long editionId = mediaFiles.findById(id).orElseThrow().getEdition().getId();
-        PlaybackState state = new PlaybackState(editionId);
+        PlaybackState state = newState(editionId);
         state.setPositionMs(1234);
         state.setWatched(true);
         states.save(state);
@@ -425,7 +427,7 @@ class LibraryIngestTest extends ApiTestBase {
 
         assertThat(ingest.known()).containsOnlyKeys("New.m4v");
         assertThat(mediaFiles.findById(id).orElseThrow().getEdition().getId()).isEqualTo(editionId);
-        assertThat(states.findById(editionId).orElseThrow().getPositionMs()).isEqualTo(1234);
+        assertThat(states.findById(key(editionId)).orElseThrow().getPositionMs()).isEqualTo(1234);
         assertThat(films.count()).isEqualTo(1);
     }
 
@@ -434,7 +436,7 @@ class LibraryIngestTest extends ApiTestBase {
         ingest.addNew(found("Gone.m4v", 10), Playability.PLAYABLE, probe(1), new TitleGuess("Gone", null), null);
         Long id = ingest.known().get("Gone.m4v").id();
         Long editionId = mediaFiles.findById(id).orElseThrow().getEdition().getId();
-        PlaybackState state = new PlaybackState(editionId);
+        PlaybackState state = newState(editionId);
         state.setPositionMs(777);
         states.save(state);
 
@@ -445,7 +447,7 @@ class LibraryIngestTest extends ApiTestBase {
         assertThat(mediaFiles.findById(id).orElseThrow().getPresence()).isEqualTo(Presence.MISSING);
         assertThat(films.count()).isEqualTo(1);
         assertThat(editions.count()).isEqualTo(1);
-        assertThat(states.findById(editionId).orElseThrow().getPositionMs()).isEqualTo(777);
+        assertThat(states.findById(key(editionId)).orElseThrow().getPositionMs()).isEqualTo(777);
 
         ingest.markPresent(id);
         em.flush();
@@ -571,7 +573,7 @@ class LibraryIngestTest extends ApiTestBase {
         Long orphanFilmId = ingest.pending().get(0).filmId();
         Long copyFileId = ingest.known().get("Heat - HD.m4v").id();
         Long copyEditionId = mediaFiles.findById(copyFileId).orElseThrow().getEdition().getId();
-        PlaybackState state = new PlaybackState(copyEditionId);
+        PlaybackState state = newState(copyEditionId);
         state.setPositionMs(4242);
         states.save(state);
         Long keeperId = films.findFirstByTmdbIdOrderByIdAsc(949L).orElseThrow().getId();
@@ -583,7 +585,7 @@ class LibraryIngestTest extends ApiTestBase {
         assertThat(films.findAll()).extracting(Film::getId).containsExactly(keeperId);
         Film keeper = films.findById(keeperId).orElseThrow();
         assertThat(keeper.getEditions()).extracting(Edition::getId).contains(copyEditionId).hasSize(2);
-        assertThat(states.findById(copyEditionId).orElseThrow().getPositionMs()).isEqualTo(4242);
+        assertThat(states.findById(key(copyEditionId)).orElseThrow().getPositionMs()).isEqualTo(4242);
     }
 
     @Test

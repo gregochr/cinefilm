@@ -139,13 +139,20 @@ work if a release is rolled back. Old tables and columns stay until U7, a contra
   refused before any check.
 - **V44 (U2a-1) `user_playback_state`**: a new table with `user_id` (references `app_user`, `ON DELETE CASCADE`) and
   primary key (`user_id`, `edition_id`); `playback_state`'s rows copied as user 1. The code moves to the new table;
-  `playback_state` is left as it is (a rolled-back image reads it, missing only what was played since), and its
+  `playback_state` is left as it is (a rolled-back image reads and writes it: it misses what was watched since and has
+  stale rows where editions were joined or edited since; going forward again needs the step in `operations.md`
+  "Roll back", as the copy runs once), and its
   foreign key to `edition` stays as it is (unnamed, and named differently by H2 and PostgreSQL, so it cannot be
   re-made portably): until U7 drops the table, the new code keeps deleting `playback_state` rows by edition (a native
   query, as the entity has moved) before deleting editions (`EditionJoin`, `EditionArranger`), as today (test: join
   and arrange an edition that has a pre-V44 row). **Both new tables cascade from the library too**
   (`user_playback_state.edition_id` → `edition`, `user_film_choice.film_id` → `film`, `ON DELETE CASCADE`): a
   rolled-back image knows nothing of them and deletes editions and films after clearing only the old tables.
+  Built in U2a-1: the new table also has an index on `edition_id` (the primary key leads with the user). The three
+  reads that ask about anyone (`findInProgressEditionIds`, `findLatestLastPlayedAt`,
+  `countInProgressAtOrPastMarker`, which counts an edition once) read every user's rows already. Until U2c, a join or
+  an arrangement folds, splits and clamps the owner's states only: deleting an absorbed or emptied edition takes every
+  user's row for it, and another user's rows on a surviving edition are left as they were.
 - **V45 (U2a-2) `film_preference` split**: its shared part stays (`default_edition_id`, `default_edition_chosen`,
   written by the scan and Admin only); the per-user part moves to a new `user_film_choice` (`user_id` with `ON DELETE
   CASCADE`, `film_id`, `last_edition_id`, `quality`, `audio_stream_id`, `subtitle`), copied as user 1; the old columns

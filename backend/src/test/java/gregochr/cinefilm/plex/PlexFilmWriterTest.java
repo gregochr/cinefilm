@@ -2,6 +2,7 @@ package gregochr.cinefilm.plex;
 
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.ApiTestBase;
@@ -310,7 +311,7 @@ class PlexFilmWriterTest extends ApiTestBase {
             assertThat(film.getTitle()).isEqualTo("Heat (Plex)");
             assertThat(film.getEditions()).hasSize(2);
         });
-        assertThat(states.findById(secondEditionId).orElseThrow().getPositionMs()).isEqualTo(33 * MIN);
+        assertThat(states.findById(key(secondEditionId)).orElseThrow().getPositionMs()).isEqualTo(33 * MIN);
         assertThat(preferences.findById(first.getId()).orElseThrow().getQuality()).isEqualTo("original");
         assertThat(preferences.findById(second.getId())).isEmpty();
     }
@@ -443,15 +444,15 @@ class PlexFilmWriterTest extends ApiTestBase {
         em.flush();
         em.clear();
         assertThat(applied).isEqualTo(new Applied(0, 0, 2, 1, 1));
-        PlaybackState one = states.findById(firstEdition).orElseThrow();
+        PlaybackState one = states.findById(key(firstEdition)).orElseThrow();
         assertThat(one.isWatched()).isTrue();
         assertThat(one.getPositionMs()).isEqualTo(40 * MIN);
         assertThat(one.getWatchedAt()).isEqualTo(VIEWED);
         assertThat(one.getLastPlayedAt()).isEqualTo(VIEWED);
-        PlaybackState two = states.findById(secondEdition).orElseThrow();
+        PlaybackState two = states.findById(key(secondEdition)).orElseThrow();
         assertThat(two.isWatched()).isTrue();
         assertThat(two.getPositionMs()).isZero();
-        PlaybackState three = states.findById(thirdEdition).orElseThrow();
+        PlaybackState three = states.findById(key(thirdEdition)).orElseThrow();
         assertThat(three.isWatched()).isFalse();
         assertThat(three.getPositionMs()).isEqualTo(5 * MIN);
     }
@@ -479,7 +480,7 @@ class PlexFilmWriterTest extends ApiTestBase {
         Film before = films.findById(film.getId()).orElseThrow();
         String snapshot = before.getTitle() + before.getSortTitle() + before.getOverview() + before.getAddedAt()
             + before.getPosterPath() + before.getYear();
-        PlaybackState stateBefore = states.findById(film.getEditions().get(0).getId()).orElseThrow();
+        PlaybackState stateBefore = states.findById(key(film.getEditions().get(0).getId())).orElseThrow();
         Instant lastPlayed = stateBefore.getLastPlayedAt();
         em.clear();
 
@@ -493,7 +494,7 @@ class PlexFilmWriterTest extends ApiTestBase {
         Film after = films.findById(film.getId()).orElseThrow();
         assertThat(after.getTitle() + after.getSortTitle() + after.getOverview() + after.getAddedAt()
             + after.getPosterPath() + after.getYear()).isEqualTo(snapshot);
-        assertThat(states.findById(film.getEditions().get(0).getId()).orElseThrow().getLastPlayedAt())
+        assertThat(states.findById(key(film.getEditions().get(0).getId())).orElseThrow().getLastPlayedAt())
             .isEqualTo(lastPlayed);
     }
 
@@ -510,8 +511,8 @@ class PlexFilmWriterTest extends ApiTestBase {
 
         em.flush();
         em.clear();
-        assertThat(states.findById(secondEdition).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
-        assertThat(states.findById(firstEdition)).isEmpty();
+        assertThat(states.findById(key(secondEdition)).orElseThrow().getPositionMs()).isEqualTo(30 * MIN);
+        assertThat(states.findById(key(firstEdition))).isEmpty();
     }
 
     @Test
@@ -528,7 +529,7 @@ class PlexFilmWriterTest extends ApiTestBase {
         em.clear();
         assertThat(applied).isEqualTo(new Applied(0, 0, 1, 0, 0));
         assertThat(states.count()).isEqualTo(rows);
-        PlaybackState state = states.findById(editionId).orElseThrow();
+        PlaybackState state = states.findById(key(editionId)).orElseThrow();
         assertThat(state.isWatched()).isTrue();
         assertThat(state.getPositionMs()).isZero();
         assertThat(state.getLastPlayedAt()).isEqualTo(VIEWED);
@@ -544,8 +545,8 @@ class PlexFilmWriterTest extends ApiTestBase {
 
         em.flush();
         em.clear();
-        assertThat(states.findById(pairedEdition)).isPresent();
-        assertThat(states.findById(otherEdition)).isEmpty();
+        assertThat(states.findById(key(pairedEdition))).isPresent();
+        assertThat(states.findById(key(otherEdition))).isEmpty();
     }
 
     @Test

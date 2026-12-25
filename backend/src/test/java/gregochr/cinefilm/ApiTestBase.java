@@ -1,6 +1,9 @@
 package gregochr.cinefilm;
 
 
+import gregochr.cinefilm.auth.AppUser;
+import gregochr.cinefilm.auth.AppUserRepository;
+import gregochr.cinefilm.auth.Role;
 import gregochr.cinefilm.collection.FilmCollectionRepository;
 import gregochr.cinefilm.film.CreditRepository;
 import gregochr.cinefilm.film.Film;
@@ -12,6 +15,7 @@ import gregochr.cinefilm.playback.PlaybackStateRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -45,6 +49,12 @@ public abstract class ApiTestBase {
     protected PlaybackStateRepository states;
 
     @Autowired
+    protected AppUserRepository users;
+
+    @Autowired
+    protected JdbcTemplate jdbc;
+
+    @Autowired
     protected FilmPreferenceRepository preferences;
 
     protected static MockHttpServletRequestBuilder authed(MockHttpServletRequestBuilder builder) {
@@ -69,5 +79,23 @@ public abstract class ApiTestBase {
 
     protected PlaybackState saveState(PlaybackState state) {
         return states.save(state);
+    }
+
+    /** A second viewer's id (a new row of {@code app_user}). */
+    protected Long createViewer() {
+        return users.saveAndFlush(new AppUser("A viewer", Role.VIEWER, "{bcrypt}hash", null, false, TestData.NOW))
+            .getId();
+    }
+
+    /** A row of the pre-V44 table, as the image before this release wrote it. */
+    protected void insertLegacyState(Long editionId) {
+        jdbc.update("INSERT INTO playback_state (edition_id, position_ms, watched) VALUES (?, 1000, FALSE)",
+            editionId);
+    }
+
+    /** How many rows of the pre-V44 table the edition has. */
+    protected int legacyStates(Long editionId) {
+        return jdbc.queryForObject("SELECT count(*) FROM playback_state WHERE edition_id = ?", Integer.class,
+            editionId);
     }
 }

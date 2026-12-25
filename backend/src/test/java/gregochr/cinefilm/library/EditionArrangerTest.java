@@ -5,6 +5,7 @@ import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.file;
 import static gregochr.cinefilm.TestData.film;
+import static gregochr.cinefilm.TestData.key;
 import static gregochr.cinefilm.TestData.state;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -212,9 +213,9 @@ class EditionArrangerTest extends ApiTestBase {
         assertThat(other.getCreditsMarkerMs()).as("its files did not change").isEqualTo(160 * MIN);
         assertThat(other.getCreditsMarkerSource()).isEqualTo(CreditsMarkerSource.AUTO);
         assertThat(other.originalParts().get(0).getPartNumber()).isEqualTo(1);
-        assertThat(states.findById(extended)).get().extracting(PlaybackState::getPositionMs).isEqualTo(20 * MIN);
-        assertThat(states.findById(theatrical)).get().extracting(PlaybackState::isWatched).isEqualTo(true);
-        assertThat(states.findById(absorbed)).as("an edition left with no files goes with its state").isEmpty();
+        assertThat(states.findById(key(extended))).get().extracting(PlaybackState::getPositionMs).isEqualTo(20 * MIN);
+        assertThat(states.findById(key(theatrical))).get().extracting(PlaybackState::isWatched).isEqualTo(true);
+        assertThat(states.findById(key(absorbed))).as("an edition left with no files goes with its state").isEmpty();
         assertThat(editions.findById(absorbed)).isEmpty();
         FilmPreference preference = preferences.findById(film.getId()).orElseThrow();
         assertThat(preference.getDefaultEditionId()).isEqualTo(theatrical);
@@ -241,7 +242,7 @@ class EditionArrangerTest extends ApiTestBase {
 
         Edition renamed = editions.findById(id).orElseThrow();
         assertThat(renamed.getName()).isEqualTo("Director's Cut");
-        assertThat(states.findById(id)).get().satisfies(state -> {
+        assertThat(states.findById(key(id))).get().satisfies(state -> {
             assertThat(state.getPositionMs()).isEqualTo(90 * MIN);
             assertThat(state.isWatched()).isFalse();
         });
@@ -266,7 +267,7 @@ class EditionArrangerTest extends ApiTestBase {
             List.of(ed(id, "Original", true, f(rocky, null))), List.of(rockyV)));
 
         assertThat(editions.findById(id).orElseThrow().getRuntimeMs()).isEqualTo(91 * MIN);
-        assertThat(states.findById(id)).get().extracting(PlaybackState::getPositionMs).isEqualTo(60 * MIN);
+        assertThat(states.findById(key(id))).get().extracting(PlaybackState::getPositionMs).isEqualTo(60 * MIN);
         assertThat(result.newFilmIds()).hasSize(1);
         Film split = films.findById(result.newFilmIds().get(0)).orElseThrow();
         assertThat(split.getMatchStatus()).isEqualTo(MatchStatus.NEEDS_MATCH);
@@ -282,7 +283,7 @@ class EditionArrangerTest extends ApiTestBase {
                 assertThat(file.getId()).as("the file keeps its id").isEqualTo(rockyV);
                 assertThat(file.getPartNumber()).isEqualTo(1);
             });
-            assertThat(states.findById(edition.getId())).isEmpty();
+            assertThat(states.findById(key(edition.getId()))).isEmpty();
         });
         assertThat(admin.attention().items()).filteredOn(i -> i.kind().equals("needs-match"))
             .extracting(AttentionItem::filmId).containsExactly(split.getId());
@@ -313,10 +314,10 @@ class EditionArrangerTest extends ApiTestBase {
         assertThat(created.getId()).isNotEqualTo(second);
         assertThat(created.getGroupingSource()).isEqualTo(GroupingSource.OWNER);
         assertThat(created.getRuntimeMs()).isEqualTo(121 * MIN);
-        assertThat(states.findById(created.getId())).as("a new edition has no history").isEmpty();
+        assertThat(states.findById(key(created.getId()))).as("a new edition has no history").isEmpty();
         assertThat(editions.findById(second)).isEmpty();
-        assertThat(states.findById(second)).isEmpty();
-        assertThat(states.findById(first)).isPresent();
+        assertThat(states.findById(key(second))).isEmpty();
+        assertThat(states.findById(key(first))).isPresent();
     }
 
     @Test
@@ -344,7 +345,7 @@ class EditionArrangerTest extends ApiTestBase {
             f(film.getEditions().get(0).originalParts().get(0).getId(), 1), f(pt2.getId(), 2))), List.of()));
 
         assertThat(editions.findById(emptied)).isEmpty();
-        assertThat(states.findById(emptied)).isEmpty();
+        assertThat(states.findById(key(emptied))).isEmpty();
         FilmPreference after = preferences.findById(film.getId()).orElseThrow();
         assertThat(after.getDefaultEditionId()).isEqualTo(first);
         assertThat(after.getLastEditionId()).isEqualTo(first);
@@ -453,7 +454,7 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Original", true,
             f(fileId(film, 0), null))), List.of()));
 
-        assertThat(states.findById(editionId(film, 0))).get().extracting(PlaybackState::getPositionMs)
+        assertThat(states.findById(key(editionId(film, 0)))).get().extracting(PlaybackState::getPositionMs)
             .isEqualTo(5 * MIN);
     }
 
@@ -478,12 +479,12 @@ class EditionArrangerTest extends ApiTestBase {
 
         arranger.save(film.getId(), joined(film));
 
-        assertThat(states.findById(editionId(film, 0))).get().satisfies(state -> {
+        assertThat(states.findById(key(editionId(film, 0)))).get().satisfies(state -> {
             assertThat(state.getPositionMs()).as("partStart + 5 min").isEqualTo(114 * MIN + 5 * MIN);
             assertThat(state.isWatched()).isFalse();
             assertThat(state.getLastPlayedAt()).isEqualTo(NOW);
         });
-        assertThat(states.findById(editionId(film, 1))).isEmpty();
+        assertThat(states.findById(key(editionId(film, 1)))).isEmpty();
     }
 
     @Test
@@ -497,9 +498,9 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(both.getId(), joined(both));
         arranger.save(first.getId(), joined(first));
 
-        assertThat(states.findById(editionId(both, 0))).get().extracting(PlaybackState::isWatched)
+        assertThat(states.findById(key(editionId(both, 0)))).get().extracting(PlaybackState::isWatched)
             .isEqualTo(true);
-        assertThat(states.findById(editionId(first, 0))).get().satisfies(state -> {
+        assertThat(states.findById(key(editionId(first, 0)))).get().satisfies(state -> {
             assertThat(state.isWatched()).as("only part 1 was watched").isFalse();
             assertThat(state.getPositionMs()).as("resume at the start of part 2").isEqualTo(114 * MIN);
         });
@@ -538,8 +539,8 @@ class EditionArrangerTest extends ApiTestBase {
             .orElseThrow();
         Edition two = saved.getEditions().stream().filter(e -> e.getName().equals("Part Two")).findFirst()
             .orElseThrow();
-        assertThat(states.findById(one.getId())).as("the position was in part 2").isEmpty();
-        assertThat(states.findById(two.getId())).get().extracting(PlaybackState::getPositionMs)
+        assertThat(states.findById(key(one.getId()))).as("the position was in part 2").isEmpty();
+        assertThat(states.findById(key(two.getId()))).get().extracting(PlaybackState::getPositionMs)
             .isEqualTo(36 * MIN);
         assertThat(one.getCreditsMarkerMs()).isNull();
         assertThat(one.getCreditsMarkerSource()).as("no marker, no source").isNull();
@@ -556,10 +557,10 @@ class EditionArrangerTest extends ApiTestBase {
         SaveResult result = arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Original",
             true, f(fileId(film, 0), null))), List.of(fileId(film, 1))));
 
-        assertThat(states.findById(editionId(film, 1))).isEmpty();
+        assertThat(states.findById(key(editionId(film, 1)))).isEmpty();
         assertThat(result.newFilmIds()).hasSize(1);
         assertThat(films.findById(result.newFilmIds().get(0)).orElseThrow().getEditions()).singleElement()
-            .satisfies(e -> assertThat(states.findById(e.getId())).isEmpty());
+            .satisfies(e -> assertThat(states.findById(key(e.getId()))).isEmpty());
     }
 
     private static MediaFile timed(Edition edition, String path, long minutes, int part) {
@@ -582,7 +583,7 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Original", true,
             f(parts.get(1).getId(), 1), f(parts.get(0).getId(), 2))), List.of()));
 
-        assertThat(states.findById(editionId(film, 0))).get().extracting(PlaybackState::getPositionMs)
+        assertThat(states.findById(key(editionId(film, 0)))).get().extracting(PlaybackState::getPositionMs)
             .as("20 min into the file that now comes first").isEqualTo(20 * MIN);
     }
 
@@ -603,9 +604,9 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Original", true,
             f(a.get(0).getId(), 1), f(b, 2), f(a.get(1).getId(), 3))), List.of()));
 
-        assertThat(states.findById(editionId(film, 0))).get().extracting(PlaybackState::getPositionMs)
+        assertThat(states.findById(key(editionId(film, 0)))).get().extracting(PlaybackState::getPositionMs)
             .as("the third file now starts at 180 min").isEqualTo(200 * MIN);
-        assertThat(states.findById(editionId(film, 1))).isEmpty();
+        assertThat(states.findById(key(editionId(film, 1)))).isEmpty();
     }
 
     @Test
@@ -639,7 +640,7 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Original", true,
             f(parts.get(0).getId(), 1), f(parts.get(1).getId(), 2))), List.of()));
 
-        assertThat(states.findById(editionId(film, 0))).get().extracting(PlaybackState::getPositionMs)
+        assertThat(states.findById(key(editionId(film, 0)))).get().extracting(PlaybackState::getPositionMs)
             .isEqualTo(100 * MIN);
     }
 
@@ -666,7 +667,7 @@ class EditionArrangerTest extends ApiTestBase {
 
         arrangeAsTwoParts(film);
 
-        assertThat(states.findById(editionId(film, 0))).get().extracting(PlaybackState::getPositionMs)
+        assertThat(states.findById(key(editionId(film, 0)))).get().extracting(PlaybackState::getPositionMs)
             .isEqualTo(100 * MIN);
     }
 
@@ -676,7 +677,7 @@ class EditionArrangerTest extends ApiTestBase {
 
         arrangeAsTwoParts(film);
 
-        assertThat(states.findById(editionId(film, 0))).get().extracting(PlaybackState::getPositionMs)
+        assertThat(states.findById(key(editionId(film, 0)))).get().extracting(PlaybackState::getPositionMs)
             .isEqualTo(40 * MIN);
     }
 
@@ -688,7 +689,7 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Original", true,
             f(parts.get(0).getId(), null))), List.of(parts.get(1).getId())));
 
-        assertThat(states.findById(editionId(film, 0))).get().extracting(PlaybackState::getPositionMs)
+        assertThat(states.findById(key(editionId(film, 0)))).get().extracting(PlaybackState::getPositionMs)
             .isEqualTo(40 * MIN);
     }
 
@@ -706,8 +707,8 @@ class EditionArrangerTest extends ApiTestBase {
             f(fileId(film, 0), 1), f(fileId(film, 1), 2))), List.of()));
 
         assertThat(editions.findById(editionId(film, 1))).isEmpty();
-        assertThat(states.findById(editionId(film, 1))).isEmpty();
-        assertThat(states.findById(editionId(film, 0))).get().extracting(PlaybackState::getPositionMs)
+        assertThat(states.findById(key(editionId(film, 1)))).isEmpty();
+        assertThat(states.findById(key(editionId(film, 0)))).get().extracting(PlaybackState::getPositionMs)
             .isEqualTo(30 * MIN);
     }
 
@@ -809,6 +810,23 @@ class EditionArrangerTest extends ApiTestBase {
         assertThat(after.getSubtitle()).isEqualTo("off");
     }
 
+    @Test
+    void anEditionWithARowInThePreV44TableCanBeEmptiedAndTakesEveryUsersState() {
+        Film film = towers();
+        Long absorbed = editionId(film, 1);
+        Long kept = editionId(film, 0);
+        insertLegacyState(absorbed);
+        insertLegacyState(kept);
+        saveState(new PlaybackState(createViewer(), absorbed));
+
+        arranger.save(film.getId(), typical(film));
+
+        assertThat(editions.findById(absorbed)).isEmpty();
+        assertThat(legacyStates(absorbed)).isZero();
+        assertThat(legacyStates(kept)).isOne();
+        assertThat(states.findAll()).extracting(PlaybackState::getEditionId).doesNotContain(absorbed);
+    }
+
     private PlaybackState rewatching(Edition edition, long positionMin) {
         PlaybackState state = state(edition, positionMin * MIN, true, NOW, NOW.minusSeconds(3600));
         return saveState(state);
@@ -824,7 +842,7 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Original", true,
             f(fileId(film, 0), null))), List.of()));
 
-        assertThat(states.findById(editionId(film, 0))).get().satisfies(state -> {
+        assertThat(states.findById(key(editionId(film, 0)))).get().satisfies(state -> {
             assertThat(state.isWatched()).isTrue();
             assertThat(state.getPositionMs()).isEqualTo(40 * MIN);
             assertThat(state.getWatchedAt()).isEqualTo(NOW.minusSeconds(3600));
@@ -844,7 +862,7 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Director's Cut", true,
             f(fileId(film, 0), null))), List.of()));
 
-        assertThat(states.findById(editionId(film, 0))).get().satisfies(state -> {
+        assertThat(states.findById(key(editionId(film, 0)))).get().satisfies(state -> {
             assertThat(state.isWatched()).isTrue();
             assertThat(state.getPositionMs()).isEqualTo(40 * MIN);
         });
@@ -863,7 +881,7 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Original", true,
             f(parts.get(1).getId(), 1), f(parts.get(0).getId(), 2))), List.of()));
 
-        assertThat(states.findById(editionId(film, 0))).get().satisfies(state -> {
+        assertThat(states.findById(key(editionId(film, 0)))).get().satisfies(state -> {
             assertThat(state.isWatched()).isTrue();
             assertThat(state.getPositionMs()).as("20 min into the file that now comes first").isEqualTo(20 * MIN);
         });
@@ -882,7 +900,7 @@ class EditionArrangerTest extends ApiTestBase {
         arranger.save(film.getId(), new SaveRequest(List.of(ed(editionId(film, 0), "Original", true,
             f(parts.get(1).getId(), 1), f(parts.get(0).getId(), 2))), List.of()));
 
-        assertThat(states.findById(editionId(film, 0))).get().satisfies(state -> {
+        assertThat(states.findById(key(editionId(film, 0)))).get().satisfies(state -> {
             assertThat(state.isWatched()).isTrue();
             assertThat(state.getPositionMs()).isZero();
         });

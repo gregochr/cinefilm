@@ -2,6 +2,7 @@ package gregochr.cinefilm.library;
 
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import gregochr.cinefilm.ApiTestBase;
@@ -58,7 +59,7 @@ class LibraryIngestMergeTest extends ApiTestBase {
         assertThat(films.findById(from.getId())).isEmpty();
         assertThat(films.findById(to.getId()).orElseThrow().getEditions()).hasSize(2);
         assertThat(editions.findById(movingId).orElseThrow().getFilm().getId()).isEqualTo(to.getId());
-        assertThat(states.findById(movingId).orElseThrow().getPositionMs()).isEqualTo(12 * MIN);
+        assertThat(states.findById(key(movingId)).orElseThrow().getPositionMs()).isEqualTo(12 * MIN);
         FilmPreference moved = preferences.findById(to.getId()).orElseThrow();
         assertThat(moved.getSubtitle()).isEqualTo("English");
         assertThat(moved.getLastEditionId()).isEqualTo(movingId);

@@ -2,6 +2,7 @@ package gregochr.cinefilm.plex;
 
 import static gregochr.cinefilm.TestData.MIN;
 import static gregochr.cinefilm.TestData.NOW;
+import static gregochr.cinefilm.TestData.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,6 +15,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.TestData;
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.film.CreditRole;
 import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.EditionRepository;
@@ -89,8 +91,8 @@ class PlexFilmWriterUnitTest {
         when(files.findAllById(List.of(200L, 100L))).thenReturn(List.of(secondFile, firstFile));
         when(editions.findById(10L)).thenReturn(Optional.of(firstEdition));
         when(editions.findById(20L)).thenReturn(Optional.of(secondEdition));
-        when(states.findById(10L)).thenReturn(Optional.empty());
-        when(states.findById(20L)).thenReturn(Optional.empty());
+        when(states.findById(key(10L))).thenReturn(Optional.empty());
+        when(states.findById(key(20L))).thenReturn(Optional.empty());
     }
 
     private static PlexFilm plex(Long tmdbId) {
@@ -446,6 +448,7 @@ class PlexFilmWriterUnitTest {
 
         ArgumentCaptor<PlaybackState> saved = ArgumentCaptor.forClass(PlaybackState.class);
         verify(states, org.mockito.Mockito.times(2)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(PlaybackState::getUserId).containsOnly(AppUser.OWNER_ID);
         PlaybackState forFirst = saved.getAllValues().stream().filter(s -> s.getEditionId() == 10L).findFirst()
             .orElseThrow();
         PlaybackState forSecond = saved.getAllValues().stream().filter(s -> s.getEditionId() == 20L).findFirst()
@@ -461,21 +464,21 @@ class PlexFilmWriterUnitTest {
     @Test
     void anExistingNewerStateIsKeptAndCountedAndNotSaved() {
         PlaybackState newer = TestData.state(firstEdition, 5 * MIN, false, VIEWED.plusSeconds(60), null);
-        when(states.findById(10L)).thenReturn(Optional.of(newer));
+        when(states.findById(key(10L))).thenReturn(Optional.of(newer));
         when(films.findByTmdbIdOrderByIdAsc(949L)).thenReturn(List.of(first));
         survivorAfterwards(first);
 
         Applied applied = writer.apply(write(viewed(949L, 1, 0, null), List.of(100L), null, null, null));
 
         assertThat(applied).isEqualTo(new Applied(0, 0, 0, 0, 1));
-        verify(states).findById(10L);
+        verify(states).findById(key(10L));
         verifyNoMoreInteractions(states);
     }
 
     @Test
     void anExistingOlderStateIsUpdatedInPlaceNotReplaced() {
         PlaybackState older = TestData.state(firstEdition, 5 * MIN, false, VIEWED.minusSeconds(60), null);
-        when(states.findById(10L)).thenReturn(Optional.of(older));
+        when(states.findById(key(10L))).thenReturn(Optional.of(older));
         when(films.findByTmdbIdOrderByIdAsc(949L)).thenReturn(List.of(first));
         survivorAfterwards(first);
 
@@ -494,7 +497,7 @@ class PlexFilmWriterUnitTest {
         Applied applied = writer.apply(write(plex(949L), List.of(100L), null, null, null));
 
         assertThat(applied).isEqualTo(new Applied(0, 0, 0, 0, 0));
-        verify(states).findById(10L);
+        verify(states).findById(key(10L));
         verifyNoMoreInteractions(states);
     }
 

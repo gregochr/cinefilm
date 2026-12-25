@@ -5,6 +5,7 @@ import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.edition;
 import static gregochr.cinefilm.TestData.file;
 import static gregochr.cinefilm.TestData.film;
+import static gregochr.cinefilm.TestData.key;
 import static gregochr.cinefilm.TestData.state;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
@@ -60,7 +61,7 @@ class MissingEditionApiTest extends ApiTestBase {
         mvc.perform(get("/api/films/{id}", blade.getId()))
             .andExpect(jsonPath("$.progress").value(nullValue()))
             .andExpect(jsonPath("$.editions", hasSize(1)));
-        org.assertj.core.api.Assertions.assertThat(states.findById(gone.getId()).orElseThrow().getPositionMs())
+        org.assertj.core.api.Assertions.assertThat(states.findById(key(gone.getId())).orElseThrow().getPositionMs())
             .isEqualTo(10 * MIN);
     }
 }

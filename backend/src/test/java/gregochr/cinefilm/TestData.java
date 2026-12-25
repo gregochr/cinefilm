@@ -1,5 +1,6 @@
 package gregochr.cinefilm;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.collection.FilmCollection;
 import gregochr.cinefilm.film.AudioStream;
 import gregochr.cinefilm.film.Credit;
@@ -127,9 +128,19 @@ public final class TestData {
         return collection;
     }
 
+    /** The key of the owner's playback state of an edition. */
+    public static PlaybackState.Key key(Long editionId) {
+        return new PlaybackState.Key(AppUser.OWNER_ID, editionId);
+    }
+
+    /** An unplayed, unwatched state of the owner's for an edition. */
+    public static PlaybackState newState(Long editionId) {
+        return new PlaybackState(AppUser.OWNER_ID, editionId);
+    }
+
     public static PlaybackState state(Edition edition, long positionMs, boolean watched, Instant lastPlayedAt,
                                       Instant watchedAt) {
-        PlaybackState state = new PlaybackState(edition.getId());
+        PlaybackState state = newState(edition.getId());
         state.setPositionMs(positionMs);
         state.setWatched(watched);
         state.setLastPlayedAt(lastPlayedAt);

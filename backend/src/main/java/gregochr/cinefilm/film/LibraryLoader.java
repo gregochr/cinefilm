@@ -1,5 +1,6 @@
 package gregochr.cinefilm.film;
 
+import gregochr.cinefilm.auth.AppUser;
 import gregochr.cinefilm.playback.PlaybackState;
 import gregochr.cinefilm.playback.PlaybackStateRepository;
 import java.util.Collection;
@@ -32,7 +33,7 @@ public class LibraryLoader {
      */
     public List<FilmView> views(Collection<Film> list) {
         Map<Long, PlaybackState> byEdition = new HashMap<>();
-        states.findAll().forEach(s -> byEdition.put(s.getEditionId(), s));
+        states.findByUserId(AppUser.OWNER_ID).forEach(s -> byEdition.put(s.getEditionId(), s));
         return list.stream().filter(Film::browsable).map(f -> new FilmView(f, byEdition)).toList();
     }
 }
