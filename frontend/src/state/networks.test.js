@@ -299,17 +299,55 @@ describe('whose answers they are', () => {
     expect(held()).toBe('VIEWER:friend');
   });
 
+  // Storage works again, which by itself lifts nothing: only a hold that succeeds does.
+  function expectRefusedUntilHeld(before) {
+    vi.stubGlobal('localStorage', storage);
+    expect(rememberAnswer('AS2 B', 'away')).toBe(false);
+    expect(storage.getItem(NETWORKS_KEY)).toBe(before);
+    holdNetworks(friend);
+    expect(rememberAnswer('AS2 B', 'away')).toBe(true);
+  }
+
   it('keep their old holder when the clear is refused', () => {
     holdNetworks(owner);
     rememberAnswer('AS1 A', 'train');
+    const before = storage.getItem(NETWORKS_KEY);
     vi.stubGlobal('localStorage', { ...storage, removeItem: refuse });
     expect(() => holdNetworks(friend)).not.toThrow();
     expect(held()).toBe('OWNER:owner');
+    expectRefusedUntilHeld(before);
+  });
+
+  it('are not shown to the next person when the clear is refused, and are still their holder’s', () => {
+    holdNetworks(owner);
+    rememberAnswer('AS1 A', 'train');
+    vi.stubGlobal('localStorage', { ...storage, removeItem: refuse });
+    holdNetworks(friend);
+    expect(recallAnswer('AS1 A')).toBeNull();
+    expect(rememberedNetworks()).toEqual([]);
+    expect(forgetNetwork('AS1 A')).toEqual([]);
+    holdNetworks(owner);
+    expect(recallAnswer('AS1 A')).toBe('train');
   });
 
   it.each(['getItem', 'setItem'])('never throws when %s is refused', (method) => {
     vi.stubGlobal('localStorage', { ...storage, [method]: refuse });
     expect(() => holdNetworks(friend)).not.toThrow();
+    expectRefusedUntilHeld(null);
+  });
+
+  it('stay the owner’s to use when no holder is stored and none can be recorded', () => {
+    rememberAnswer('AS1 A', 'train');
+    vi.stubGlobal('localStorage', {
+      ...storage,
+      setItem: (key, value) => (key === HOLDER_KEY ? refuse() : storage.setItem(key, value)),
+    });
+    holdNetworks(owner);
+    expect(held()).toBeNull();
+    expect(recallAnswer('AS1 A')).toBe('train');
+    expect(rememberAnswer('AS2 B', 'away')).toBe(true);
+    expect(forgetNetwork('AS1 A')).toEqual([{ operator: 'AS2 B', environment: 'away' }]);
+    expect(stored()).toEqual([{ operator: 'AS2 B', environment: 'away' }]);
   });
 
   it('stores nothing while the holder could not be recorded, until a later call records one', () => {
