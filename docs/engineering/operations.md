@@ -464,8 +464,8 @@ shown by the next release. (The rolled-back image also shows old positions on ed
 Stop the app, run the statement, then release the fix:
 
 ```bash
-cd ~/cinefilm
-docker compose stop cinefilm
+cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version) &&
+docker compose stop cinefilm &&
 docker exec -i cinefilm-db psql -U cinefilm -d cinefilm -v ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO user_playback_state (user_id, edition_id, position_ms, watched, watched_at, last_played_at,
     hidden_from_continue_watching, hidden_at)
@@ -482,9 +482,9 @@ WHERE GREATEST(EXCLUDED.last_played_at, EXCLUDED.watched_at, EXCLUDED.hidden_at)
 SQL
 ```
 
-Each edition keeps whichever row changed last, and only rows changed since V44 was applied are taken, so nothing undone
-on the new release comes back from the old copy. Its limit: unwatching or un-hiding during the rollback leaves no newer
-time, so those are not carried over.
+Each edition keeps whichever row changed last. Rows not touched since V44 are left out. A film unwatched or un-hidden on
+the new release can come back as it was if it was played during the rollback, or after a second rollback past V44:
+correct it by hand. Unwatching or un-hiding during the rollback leaves no newer time, so those are not carried over.
 
 **Subtitle retime: restore the cues before rolling back the image.** With `cinefilm.subtitles.retime` on, the retime job
 rewrites downloaded subtitles' stored cues onto the film's timeline (`docs/engineering/subtitle-frame-rate-plan.md`).
@@ -536,12 +536,12 @@ The script lives in the repo, so run it from any checkout of the tag (`git clone
 previous version:
 
 ```bash
-cd ~/cinefilm
-docker compose stop cinefilm
+cd ~/cinefilm && export CINEFILM_VERSION=$(cat .deployed-version) &&
 ls -lt /home/gregochr/cinefilm-backups/pre-release/
+docker compose stop cinefilm &&
 docker exec -i cinefilm-db sh -c 'pg_restore -U "$POSTGRES_USER" -d cinefilm --clean --if-exists' \
-  < /home/gregochr/cinefilm-backups/pre-release/<file>.dump
-export CINEFILM_VERSION=$(cat .previous-version); docker compose up -d
+  < /home/gregochr/cinefilm-backups/pre-release/<file>.dump &&
+export CINEFILM_VERSION=$(cat .previous-version) && docker compose up -d
 ```
 
 This **discards everything written since that dump** (watch history included): a human decision.
