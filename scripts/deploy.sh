@@ -12,8 +12,8 @@
 # Order: guards -> pre-release pg_dump -> pull -> up -d cinefilm -> up -d -> wait healthy -> smoke -> rollback decision.
 # The app always starts before the full `up -d`, so a new proxy (with its public site) never stands in front of an old app.
 # Refused (exit 4, nothing changed): a VERSION at or below LAST_VERSION_WITHOUT_INGRESS while .deployed-version or the
-# proxy container's image says something newer, or when either cannot be read as a version, or docker cannot say; only
-# auto-rollback.sh closes the public site first.
+# proxy container's image names a release after LAST_VERSION_WITHOUT_INGRESS, or when either cannot be read as a
+# version, or docker cannot say; only auto-rollback.sh closes the public site first.
 # Exit:  0 deployed and verified; 1 broken release (rolled back => see auto-rollback.sh exit); 3 inconclusive or
 #        infrastructure (pull failed, ...); 4 smoke misconfigured or refused before anything changed; 2 manual action needed after a failed rollback.
 # This script never writes under /mnt/workhorse-films: the media mount is only ever probed with `mountpoint` and `ls`.

@@ -75,6 +75,7 @@ case "$1" in
                       case " $* " in *" up -d ") echo "ghcr.io/gregochr/cinefilm-caddy:$CINEFILM_VERSION" > "$STUB/proxy_image"
                                                    echo running > "$STUB/proxy_status" ;; esac
                       echo "$CINEFILM_VERSION" > "$STUB/running_version"; touch "$STUB/db_running"; exit 0 ;;
+            *) echo "stub docker: unknown compose verb: $*" >&2; exit 97 ;;
         esac ;;
 esac
 exit 0
@@ -287,18 +288,14 @@ for sc in "from v0.15.12" "from v0.15.13" "missing file" "file names a newer rel
     if [ "$a" -gt 0 ] && [ "$a" -lt "$u" ]; then ok "${sc}: the app is started before the full up"; else bad "${sc}: order app=$a full=$u"; fi
 
     scenario "$sc"; echo v0.16.0 > "$STUB/fail_up"
-    before="$(cat "$STUB/proxy_image" 2>/dev/null || echo none)"
-    status_before="$(cat "$STUB/proxy_status" 2>/dev/null || echo none)"
     run_deploy v0.16.0
     assert_eq "${sc}, app start fails, report-only: exit 1" "1" "$RC"
     assert_contains "${sc}, app start fails: reported as a failed up" "$OUT" "docker compose up failed"
     assert_file_has "${sc}, app start fails: it was tried" "$STUB/calls.log" "up -d cinefilm [V=v0.16.0]"
     assert_file_lacks "${sc}, app start fails: no full up" "$STUB/calls.log" "up -d [V="
-    assert_file_lacks "${sc}, app start fails: the proxy is never named in a start or stop" "$STUB/calls.log" "recreate cinefilm-proxy"
-    assert_eq "${sc}, app start fails: the proxy is left alone" "$before" "$(cat "$STUB/proxy_image" 2>/dev/null || echo none)"
-    assert_file_lacks "${sc}, app start fails: the proxy is not stopped" "$STUB/calls.log" "stop cinefilm-proxy"
-    assert_eq "${sc}, app start fails: no up names the proxy" "0" "$(grep -c ' up .*cinefilm-proxy' "$STUB/calls.log")"
-    assert_eq "${sc}, app start fails: the proxy status is unchanged" "$status_before" "$(cat "$STUB/proxy_status" 2>/dev/null || echo none)"
+    # Nothing at all after the failed app start: whatever it was, it could only touch the proxy (or worse).
+    assert_contains "${sc}, app start fails: it is the last compose call" "$(grep '^docker compose' "$STUB/calls.log" | tail -n 1)" \
+        "up -d cinefilm [V=v0.16.0]"
 done
 
 new_world; deployed v0.15.12; echo v0.16.0 > "$STUB/fail_up"
@@ -365,8 +362,10 @@ new_world; deployed v0.16.0; rm "$DH/.deployed-version"; run_deploy v0.15.12
 assert_refused "missing .deployed-version, newer proxy" "cinefilm-proxy container is on v0.16.0"
 new_world; deployed v0.16.0; rm "$STUB/proxy_image"; run_deploy v0.15.12
 assert_refused "newer .deployed-version, no proxy container" "v0.16.0 is running"
+assert_not_contains "a newer record is a known reason: no docker hint" "$OUT" "Check docker first"
 new_world; deployed v0.15.12; proxy_on latest; run_deploy v0.15.12
 assert_refused "proxy tag that is not a version" "tag is not a version"
+assert_not_contains "a bad tag is a known reason: no docker hint" "$OUT" "Check docker first"
 new_world; deployed v0.15.13; run_deploy v0.15.12
 assert_refused "v0.15.13 -> v0.15.12" "v0.15.13 is running"
 new_world; deployed v0.15.12; proxy_on v0.15.13; run_deploy v0.15.12
