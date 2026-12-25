@@ -470,7 +470,14 @@ for i in 1 2 3 4 5 6 7 8; do curl -sS -o /dev/null -w '%{http_code} ' -H "X-Forw
 ```
 
 That slows your own address for a few seconds. There must be no HSTS: it would cover the whole host name, every
-port, so a browser that had visited here would refuse for a year the other projects this host serves over plain HTTP. Then at the sign-in card: the owner's password with a blank name is
+port, so a browser that had visited here would refuse for a year the other projects this host serves over plain HTTP.
+
+Then on the tailnet site, Admin → People, open **Other refused tries** (name `nobody` matches no viewer): the tries are
+there with that laptop's real public address, the one your network shows the world, and none of the `192.0.2.x` it
+claimed. A `127.0.0.1` or `172.x` address there means the client's address is not reaching the app: turn the way in
+off. (Refused tries made while a source waits are not logged, so there are fewer rows than tries.)
+
+Then at the sign-in card: the owner's password with a blank name is
 refused, and a viewer signs in and plays a film. On the host, an owner session counts for nothing on the public site:
 sign in on the recovery site as in "Credits classifier" step 2 (cookie jar `~/cf-jar`), then
 
@@ -488,15 +495,17 @@ sudo tailscale funnel --https=10000 off                        # then: tailscale
 **Turn it off before rolling the app back** to an older release, and check again after. To shut the site as well, blank
 the line (`CINEFILM_PUBLIC_HOST=`) and `docker compose up -d cinefilm-proxy`.
 
-**Add a viewer:** on the tailnet site, Admin → People, add them by name. The password is made by the server and shown
-once. Send the viewer the address `https://<name>:10000`, the name exactly as you typed it and the password, the
+**Add a viewer:** on the tailnet site, Admin → People, under "Add a viewer" type their name (and, if you want one, the
+last day of access) and press "Add viewer". The password is made by the server and shown once. Send the viewer the address `https://<name>:10000`, the name exactly as you typed it and the password, the
 password by another route than the address if you can. Tell them: nothing to install; the sign-in lasts seven days;
 signing in on a second device signs the first one out.
 
 **If something looks wrong** (tries you do not recognise, a viewer's password gone astray):
 
 1. Turn the way in off (above) if in doubt.
-2. Admin → People: "Sign out and disable" the viewer, or reset the password.
+2. Admin → People: "Sign out and disable" the viewer, or "New password…" (which also signs them out), or "Remove…"
+   (their progress and history go with them). Each viewer's "Sign-ins" shows when and from which address they signed
+   in or were refused; "Other refused tries" holds what matches no viewer.
 3. `docker logs --since 24h cinefilm-proxy 2>&1 | grep Tailscale-Funnel-Request` shows what came through Funnel, with
    the client's address in `X-Forwarded-For` (the log keeps only the last 30 MB, and video fills it quickly).
 

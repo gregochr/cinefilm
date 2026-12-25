@@ -27,7 +27,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    control character in the name is refused before any check (and, testing no password, is not counted). A sign-in
    makes a new session. The sign-in body is read with a hard stop at 4,096 characters before it is parsed (over it:
    the same 400 as any malformed body, no password check, nothing counted), and Spring's form filter, which would read
-   a form-encoded `PUT` or `DELETE` whole before any check, is off. No password is ever logged. Spring Boot's default user is switched off.
+   a form-encoded `PUT` or `DELETE` whole before any check, is off, as is multipart parsing (nothing uploads files).
+   No password is ever logged. Spring Boot's default user is switched off.
    **A viewer's sign-in is checked on every request** (`SessionCheckFilter`, on every dispatch): under seven days old
    (use does not extend it), and the user still exists, is not disabled, is before `access_until` and has the
    session's role and the account's `sign_in_version` it was made under; else the session ends and the request is
