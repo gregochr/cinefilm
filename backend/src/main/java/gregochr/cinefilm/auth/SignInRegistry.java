@@ -96,7 +96,8 @@ public class SignInRegistry implements HttpSessionListener, HttpSessionIdListene
     /**
      * Ends a session; one that has already ended is left as it is.
      *
-     * @return whether this call ended it
+     * @return false when the session had already ended; two calls at the same moment may both get true (Tomcat's
+     *     {@code invalidate()} throws only once the session is fully invalid)
      */
     static boolean end(HttpSession session) {
         try {
