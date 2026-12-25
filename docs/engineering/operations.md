@@ -494,8 +494,8 @@ sudo tailscale funnel --https=10000 off                        # then: tailscale
 ```
 
 **Turn it off before rolling the app back** to an older release ("Roll back" below says why), and check
-again after. To shut the site as well, blank the line (`CINEFILM_PUBLIC_HOST=`) and
-`docker compose up -d cinefilm-proxy`.
+again after. To shut the site as well, blank the line (`CINEFILM_PUBLIC_HOST=`) and recreate the proxy as in step 2
+("If that release is already running").
 
 **Add a viewer:** on the tailnet site, Admin → People, under "Add a viewer" type their name (and, if you want one, the
 last day of access) and press "Add viewer". The password is made by the server and shown once. Send the viewer the address `https://<name>:10000`, the name exactly as you typed it and the password, the
@@ -570,13 +570,14 @@ could try the owner's password there and, with it, sign in as the owner. `auto-r
 rollback) therefore closes the public site before it starts one of those releases:
 
 - It puts `cinefilm-proxy` back on that release too, which has no public site. The tailnet site keeps working, but the
-  recovery site on 8097 is gone until a newer release is deployed (that release has none). Meanwhile
-  `ssh -L 18090:127.0.0.1:8090 dockermacmini`, then http://localhost:18090, reaches the app: it does not ask for the
-  proxy's secret.
+  recovery site on 8097 is gone until a newer release is deployed (that release has none).
 - If it cannot confirm that, it stops the proxy. The public site is then closed, but **the tailnet address and the
   recovery site on 8097 are down too** until a newer release is deployed.
 - If it cannot confirm that either, it leaves the app as it is and exits 2, and will again until the proxy can be stopped.
   Turn Funnel off, run `docker stop cinefilm-proxy`, check that `docker ps -a` shows it as Exited, then roll back again.
+
+While one of those releases runs, with or without its proxy, `ssh -L 18090:127.0.0.1:8090 dockermacmini` and then
+http://localhost:18090 reaches the app: it does not ask for the proxy's secret.
 
 It cannot turn Funnel off itself (that needs `sudo`), so do that after an automatic rollback as well. The next deploy of a
 newer release opens the public site again, new app first. Rolling back to a release after v0.15.12 leaves the proxy alone.
@@ -694,13 +695,14 @@ stays.
 ```bash
 cd ~/cinefilm
 cat .deployed-version .previous-version
-~/actions-runner-cinefilm/_work/cinefilm/cinefilm/scripts/auto-rollback.sh <failed-version>   # the runner's checkout: the release deployed last
+S=~/actions-runner-cinefilm/_work/cinefilm/cinefilm/scripts/auto-rollback.sh   # the runner's checkout: the release deployed last
+if grep -q shut_public_site "$S"; then "$S" <failed-version>; else echo "TOO OLD, nothing done: use a newer checkout"; fi
 ```
 
 The script lives in the repo. Run it from a checkout of the **failed** release or of current `main` (`git clone`/`git
 archive`), **never from the release you are going back to**: the script in v0.15.12 and older changes only the app and
-leaves the public site open in front of it. Check first: `grep -c shut_public_site <checkout>/scripts/auto-rollback.sh`
-must not print 0. It needs only `docker` and the files in `~/cinefilm`.
+leaves the public site open in front of it, which is what the `grep` is for. It needs only `docker` and the files in
+`~/cinefilm`.
 
 **Plan B: restore data (only if a migration or the app damaged data).** Restore a dump into a new, empty database, swap
 it in only if the whole restore succeeded, then start the previous version. Do not restore over the live database
