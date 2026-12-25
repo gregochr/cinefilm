@@ -36,17 +36,29 @@ class PlanBRestoreIntegrationTest extends IntegrationTestBase {
         return IN_THE_CONTAINER.matcher(text).results().map(found -> found.group(1)).toList();
     }
 
-    /** The three commands of the runbook's restore block: create, restore, swap. */
-    private static List<String> runbookCommands() throws IOException {
-        Matcher block = Pattern.compile("```bash\\n(docker compose stop cinefilm &&\\n.*?)```", Pattern.DOTALL)
-            .matcher(Files.readString(OPERATIONS));
-        assertThat(block.find()).as("the restore block is in operations.md").isTrue();
-        List<String> found = commands(block.group(1));
+    /** The container commands of the runbook's bash block that {@code block}'s first group matches. */
+    private static List<String> runbookBlock(String block) throws IOException {
+        Matcher found = Pattern.compile("```bash\\n(" + block + ")```").matcher(Files.readString(OPERATIONS));
+        assertThat(found.find()).as("the block is in operations.md: %s", block).isTrue();
+        return commands(found.group(1));
+    }
+
+    /** The three commands of the restore block: create, restore, swap. The block starts with its version guard. */
+    private static List<String> restoreCommands() throws IOException {
+        List<String> found = runbookBlock(
+            "grep -Eq [^`]*\\.previous-version &&\\ndocker compose stop cinefilm &&[^`]*");
         assertThat(found).hasSize(3);
         assertThat(found.get(0)).startsWith("createdb ");
         assertThat(found.get(1)).startsWith("pg_restore ");
         assertThat(found.get(2)).startsWith("psql ").contains("RENAME");
         return found;
+    }
+
+    /** The one command that undoes the swap. */
+    private static String swapBackCommand() throws IOException {
+        List<String> found = runbookBlock("[^`]*RENAME TO cinefilm_restore\"[^`]*");
+        assertThat(found).singleElement().asString().startsWith("psql ");
+        return found.getFirst();
     }
 
     private static void inTheContainer(String command) throws IOException, InterruptedException {
@@ -96,7 +108,7 @@ class PlanBRestoreIntegrationTest extends IntegrationTestBase {
              Statement statement = connection.createStatement()) {
             assertThat(statement.executeUpdate("UPDATE film SET title = 'Damaged'")).isOne();
         }
-        List<String> restore = runbookCommands();
+        List<String> restore = restoreCommands();
 
         inTheContainer(restore.get(0));
         inTheContainer(restore.get(1) + " < " + DUMP);
@@ -113,5 +125,10 @@ class PlanBRestoreIntegrationTest extends IntegrationTestBase {
         try (Connection connection = connection("cinefilm")) {
             PlaybackStateMigration.assertCopiedToTheOwner(connection);
         }
+
+        inTheContainer(swapBackCommand());
+
+        assertThat(value("cinefilm", "SELECT title FROM film")).isEqualTo("Damaged");
+        assertThat(value("cinefilm_restore", "SELECT title FROM film")).isEqualTo("Heat");
     }
 }
