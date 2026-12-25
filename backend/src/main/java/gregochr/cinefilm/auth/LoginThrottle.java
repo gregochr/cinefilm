@@ -49,6 +49,9 @@ public class LoginThrottle {
         /** How long to wait, when the try is refused; empty when it may go ahead. */
         Optional<Duration> retryAfter();
 
+        /** True for the first try refused since this source began to be made to wait, and for no other. */
+        boolean startsLockout();
+
         /** The password was right: this try was not a failure. */
         void succeeded();
 
@@ -59,7 +62,8 @@ public class LoginThrottle {
     private record Source(boolean trusted, String address) {
     }
 
-    private record Count(int failures, Instant latest) {
+    /** {@code lockedOut} records that a refusal for waiting has been told as the start of a lockout. */
+    private record Count(int failures, Instant latest, boolean lockedOut) {
     }
 
     // The first to go when the map is full.
@@ -88,22 +92,25 @@ public class LoginThrottle {
         Instant now = clock.instant();
         // A clock set back must not leave a source waiting until it catches up.
         counts.replaceAll((source, count) ->
-            count.latest().isAfter(now) ? new Count(count.failures(), now) : count);
+            count.latest().isAfter(now) ? new Count(count.failures(), now, count.lockedOut()) : count);
         counts.values().removeIf(count -> !count.latest().isAfter(now.minus(WINDOW)));
         Source source = new Source(trusted, sourceOf(address, trusted));
         Duration wait = waitFor(counts.get(source), now);
         if (wait.isPositive()) {
-            return refused(wait);
+            Count held = counts.get(source);
+            counts.put(source, new Count(held.failures(), held.latest(), true));
+            return refused(wait, !held.lockedOut());
         }
         if (hashes) {
             if (inFlight.size() == HASH_PERMITS || inFlight.contains(source)
                 || !trusted && inFlight.stream().filter(held -> !held.trusted()).count() == PUBLIC_HASH_PERMITS) {
-                return refused(BUSY_WAIT);
+                return refused(BUSY_WAIT, false);
             }
             inFlight.add(source);
         }
         Count before = counts.get(source);
-        counts.merge(source, new Count(1, now), (old, first) -> new Count(old.failures() + 1, now));
+        counts.merge(source, new Count(1, now, false),
+            (old, first) -> new Count(old.failures() + 1, now, old.lockedOut()));
         if (counts.size() > MAX_SOURCES) {
             counts.entrySet().stream()
                 .filter(entry -> !entry.getKey().equals(source))
@@ -126,7 +133,8 @@ public class LoginThrottle {
                 return null;
             }
             boolean latestIsOwn = before != null && count.latest().equals(admitted);
-            return new Count(count.failures() - 1, latestIsOwn ? before.latest() : count.latest());
+            return new Count(count.failures() - 1, latestIsOwn ? before.latest() : count.latest(),
+                count.lockedOut());
         });
     }
 
@@ -154,11 +162,16 @@ public class LoginThrottle {
         return Duration.between(now, count.latest().plus(wait.compareTo(MAX_WAIT) > 0 ? MAX_WAIT : wait));
     }
 
-    private static Turn refused(Duration wait) {
+    private static Turn refused(Duration wait, boolean startsLockout) {
         return new Turn() {
             @Override
             public Optional<Duration> retryAfter() {
                 return Optional.of(wait);
+            }
+
+            @Override
+            public boolean startsLockout() {
+                return startsLockout;
             }
 
             @Override
@@ -180,6 +193,11 @@ public class LoginThrottle {
             @Override
             public Optional<Duration> retryAfter() {
                 return Optional.empty();
+            }
+
+            @Override
+            public boolean startsLockout() {
+                return false;
             }
 
             @Override

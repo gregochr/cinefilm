@@ -1,5 +1,7 @@
 package gregochr.cinefilm.summary;
 
+import gregochr.cinefilm.auth.SignInLog;
+import gregochr.cinefilm.auth.SignInOutcome;
 import gregochr.cinefilm.health.PlaybackHealthService;
 import gregochr.cinefilm.library.AdminDtos.LastScanDto;
 import gregochr.cinefilm.library.AdminService;
@@ -9,6 +11,7 @@ import gregochr.cinefilm.subtitle.FullNeedService;
 import gregochr.cinefilm.summary.AdminSummaryDtos.AdminSummary;
 import gregochr.cinefilm.summary.AdminSummaryDtos.Library;
 import gregochr.cinefilm.summary.AdminSummaryDtos.Todo;
+import gregochr.cinefilm.todo.AdminTodoRules;
 import gregochr.cinefilm.transcode.SessionManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -30,15 +33,17 @@ public class AdminSummaryService {
     private final ForcedNeedService forcedNeed;
     private final SessionManager sessions;
     private final PlaybackHealthService health;
+    private final SignInLog signIns;
 
     /** Creates the service over the services whose figures it gathers. */
     public AdminSummaryService(AdminService admin, FullNeedService fullNeed, ForcedNeedService forcedNeed,
-                               SessionManager sessions, PlaybackHealthService health) {
+                               SessionManager sessions, PlaybackHealthService health, SignInLog signIns) {
         this.admin = admin;
         this.fullNeed = fullNeed;
         this.forcedNeed = forcedNeed;
         this.sessions = sessions;
         this.health = health;
+        this.signIns = signIns;
     }
 
     /**
@@ -52,7 +57,10 @@ public class AdminSummaryService {
         long fullMissing = fullNeed.unresolvedCount();
         long forcedQuestion = forcedNeed.unresolvedCount();
         LastScanDto last = library.lastScan();
-        return new AdminSummary(new Todo(library.needsMatch(), library.severalFiles(), fullMissing, forcedQuestion),
+        long signInTries = AdminTodoRules.signInTries(signIns.recent(SignInOutcome.REFUSED),
+            signIns.recent(SignInOutcome.LOCKED_OUT));
+        return new AdminSummary(new Todo(library.needsMatch(), library.severalFiles(), fullMissing, forcedQuestion,
+            signInTries),
             fullMissing + forcedQuestion, sessions.sessions().size(),
             new Library(library.browsableFilms(), last == null ? null : last.finishedAt(),
                 last == null ? null : last.error()),

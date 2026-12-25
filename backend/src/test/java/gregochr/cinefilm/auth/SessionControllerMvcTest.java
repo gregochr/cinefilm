@@ -57,7 +57,7 @@ class SessionControllerMvcTest {
 
     @Test
     void aRefusedSignInIs401WithNothingElse() throws Exception {
-        when(signIns.signIn("viewer", "nope", true, "127.0.0.1")).thenReturn(new SignInResult.Refused());
+        when(signIns.signIn("viewer", "nope", true, "127.0.0.1", null)).thenReturn(new SignInResult.Refused());
 
         mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
                 .content("{\"name\":\"viewer\",\"password\":\"nope\"}"))
@@ -67,7 +67,7 @@ class SessionControllerMvcTest {
 
     @Test
     void aSignInAnswersWithTheNameAndRole() throws Exception {
-        when(signIns.signIn("viewer", "sesame", true, "127.0.0.1"))
+        when(signIns.signIn("viewer", "sesame", true, "127.0.0.1", null))
             .thenReturn(new SignInResult.SignedIn(viewer(), Duration.ofDays(7)));
 
         mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
@@ -79,7 +79,7 @@ class SessionControllerMvcTest {
 
     @Test
     void aSignInThatMustWaitIs429WithTheWaitInWholeSecondsRoundedUp() throws Exception {
-        when(signIns.signIn("viewer", "nope", true, "127.0.0.1"))
+        when(signIns.signIn("viewer", "nope", true, "127.0.0.1", null))
             .thenReturn(new SignInResult.Delayed(Duration.ofMillis(1001)));
 
         mvc.perform(post("/api/session").header("X-CineFilm", "1").contentType(JSON)
@@ -91,7 +91,7 @@ class SessionControllerMvcTest {
 
     @Test
     void theSignInRuleIsToldWhenARequestIsPublic() throws Exception {
-        when(signIns.signIn(null, "sesame", false, "127.0.0.1")).thenReturn(new SignInResult.Refused());
+        when(signIns.signIn(null, "sesame", false, "127.0.0.1", null)).thenReturn(new SignInResult.Refused());
 
         mvc.perform(post("/api/session").header("X-CineFilm", "1").header(TestIngress.HEADER, "wrong")
                 .contentType(JSON).content("{\"password\":\"sesame\"}"))

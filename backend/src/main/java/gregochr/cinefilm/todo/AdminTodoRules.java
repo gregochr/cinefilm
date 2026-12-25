@@ -87,6 +87,21 @@ public final class AdminTodoRules {
         return ranked.size() == 1 || best - ranked.get(1) >= TmdbMatcher.MARGIN + 1;
     }
 
+    /** Refused sign-in tries in the window ({@code SignInLog.ALERT_WINDOW}, a day) that make a burst. */
+    public static final int REFUSED_TRIES_BURST = 10;
+
+    /**
+     * What the sign-in to-do counts: nothing until there is a lockout or a burst of refused tries in the last day,
+     * then every refused try and lockout of that day. It clears by itself when the day no longer holds either.
+     *
+     * @param refused the refused tries of the last day
+     * @param lockouts the lockouts of the last day
+     * @return the count to show, 0 for no to-do
+     */
+    public static long signInTries(long refused, long lockouts) {
+        return lockouts > 0 || refused >= REFUSED_TRIES_BURST ? refused + lockouts : 0;
+    }
+
     /** A full row is in play: {@code NEEDED}, not marked {@code NONE_EXIST}, and no full English subtitle plays. */
     public static boolean inPlayFull(FullFacts facts) {
         return facts.needed() && !facts.noneExist() && !facts.playsFullSubtitle();
