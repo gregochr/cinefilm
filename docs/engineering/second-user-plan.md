@@ -273,6 +273,23 @@ every public request would show `127.0.0.1` and the per-address backoff would co
 and HSTS headers. Funnel publishes that port only: `tailscale funnel --bg --https=10000 http://127.0.0.1:<port>`.
 `operations.md` says never to point Funnel at anything else.
 
+Built (U6): the port is 8750. The name is `CINEFILM_PUBLIC_HOST` in the server's `.env` (optional, a lower-case `….ts.net`
+name checked by `entrypoint.sh` and `deploy.sh`); without it the site refuses everything. The entrypoint chooses which of
+two Caddyfile snippets the site imports, so it is shut unless a good name opened it. Caddy sends the app
+`X-Forwarded-For: <client>, 127.0.0.1`, and Tomcat's remote-IP handling takes the client (the last address that is not
+internal), so no application change was needed. `/actuator` is matched as a cleaned path, ignoring case, and any path
+with a `;` is refused too (Tomcat drops it from a segment). The app's own HSTS (with `includeSubDomains`) is replaced.
+
+**What the planner checks from outside after the release** (commands in `operations.md`, "The public way in"):
+
+- the sign-in card shows, with noindex, HSTS without `includeSubDomains`, and `robots.txt`;
+- Funnel's client address reaches the app (the access log, and Admin → People's sign-in list);
+- forged `X-Forwarded-For` values do not escape the wait after wrong passwords (429);
+- the owner's sign-in is refused there, and an owner cookie gets 401;
+- `/api/admin/summary` is 401 and `/actuator/info` 404;
+- a deep link loads, and a viewer can play a film and seek in it;
+- the tailnet site and the recovery site behave as before.
+
 ## Rules rewritten, each in the PR that changes the behaviour
 
 - **U1a-0:** `SECURITY.md` rule 6 and its header lose the 8443 fallback and gain the trusted secret.
