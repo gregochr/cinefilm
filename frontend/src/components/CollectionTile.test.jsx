@@ -17,7 +17,7 @@ describe('CollectionTile', () => {
     wrap({ id: 4, name: 'Harry Potter Collection' }, [film(1, '/a.jpg'), film(2, null)]);
     const link = screen.getByRole('link', { name: 'Harry Potter, collection of 2 films' });
     expect(link).toHaveAttribute('href', '/collections/4');
-    expect(metaRows()).toEqual([['Collection', '2 films']]);
+    expect(metaRows()).toEqual([['Harry Potter', 'Collection of 2 films']]);
   });
 
   it('shows the count badge and the name, and a fan of the films’ posters', () => {
@@ -35,7 +35,7 @@ describe('CollectionTile', () => {
   it('says "1 film" in the singular, with a single poster', () => {
     wrap({ id: 5, name: 'Dune' }, [film(1, '/a.jpg')]);
     expect(screen.getByRole('link', { name: 'Dune, collection of 1 film' })).toBeInTheDocument();
-    expect(metaRows()).toEqual([['Collection', '1 film']]);
+    expect(metaRows()).toEqual([['Dune', 'Collection of 1 film']]);
     expect(screen.getAllByTestId('fan-poster')).toHaveLength(1);
   });
 });

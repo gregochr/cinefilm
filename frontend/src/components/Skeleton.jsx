@@ -52,11 +52,15 @@ export function HomeSkeleton() {
   );
 }
 
-export function GridSkeleton({ count = 18 }) {
+// 24 fills whole rows at three, four, six and eight columns.
+export function GridSkeleton({ count = 24 }) {
   return (
     <div className="poster-grid" role="status" aria-label="Loading">
       {Array.from({ length: count }, (_, i) => (
-        <SkeletonBlock key={i} className="skeleton--poster" />
+        // As in SkeletonRow: the space under the picture is its caption's.
+        <div className="skeleton-card skeleton-card--posters" key={i}>
+          <SkeletonBlock className="skeleton--poster" />
+        </div>
       ))}
     </div>
   );

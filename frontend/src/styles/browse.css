@@ -179,8 +179,9 @@
     background: transparent;
     color: var(--cf-text-muted);
   }
+  /* The ⋯ button covers a poster caption's lower lines only, so the title keeps its width. */
   .continue-card__meta,
-  .poster-cell .poster__caption,
+  .poster-cell .poster__caption--stacked > :not(:first-child),
   .poster-cell .poster__left {
     padding-right: 40px;
   }
@@ -243,7 +244,7 @@
 }
 .row__grid {
   display: grid;
-  gap: var(--cf-grid-gap);
+  gap: 20px;
 }
 .row__grid--posters {
   grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
@@ -273,11 +274,35 @@
 }
 .poster-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
-  gap: 28px var(--cf-grid-gap);
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 22px 16px;
 }
-.poster-grid--wide {
-  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
+@media (max-width: 1319px) {
+  .poster-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1179px) {
+  .poster-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@media (max-width: 899px) {
+  .poster-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .poster-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* A narrow tile's stand-in title. */
+.poster-grid .art__title {
+  font-size: 14px;
+}
+.poster-grid .art--placeholder {
+  padding: 10px;
 }
 .poster-grid--busy {
   opacity: 0.6;
@@ -513,7 +538,13 @@
 .collection-tile__art {
   background: var(--cf-surface);
   border-radius: var(--cf-radius-poster);
-  --fan-inset: 14px 0 56px;
+  --fan-inset: 0;
+}
+/* Sized by the tile's width, so that the three of them fit side by side at any column width. */
+.collection-tile__art .fan__poster {
+  top: calc(23% + var(--depth) * 5px);
+  width: 54%;
+  height: auto;
 }
 .collection-tile__badge {
   position: absolute;
@@ -532,27 +563,6 @@
   font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
-.collection-tile__scrim {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 1;
-  display: flex;
-  align-items: flex-end;
-  padding: 36px 14px 12px;
-  background: linear-gradient(to top, rgba(11, 11, 12, 0.92), rgba(11, 11, 12, 0));
-}
-.collection-tile__name {
-  font-family: var(--cf-font-display);
-  font-size: 17px;
-  line-height: 1.05;
-  color: var(--cf-on-poster);
-  font-stretch: 125%;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
 /* Poster fan: up to three posters, earliest at the front, the rest stepping back and to the left. */
 .fan {
   position: absolute;
@@ -592,12 +602,16 @@
   align-items: baseline;
   gap: 16px;
 }
+.library__heading > * {
+  min-width: 0;
+}
 .library__count {
-  font-size: var(--cf-size-ui);
+  font-size: var(--cf-size-eyebrow);
+  font-weight: 600;
   color: var(--cf-text-muted);
 }
 .library {
-  gap: 28px;
+  gap: 22px;
 }
 .library__panel {
   gap: 28px;
@@ -636,8 +650,38 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 16px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--cf-line);
+}
+/* The Library's filters: the buttons on the left and Sort on the right, then the search box and grouping. */
+.libfilters {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.libfilters__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.libfilters__strip {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.libfilters__strip .segmented__btn {
+  font-size: 15px;
+}
+.libfilters__sort {
+  margin-left: auto;
+}
+.libfilters__search {
+  flex: 0 1 420px;
+  min-width: min(240px, 100%);
+}
+.libfilters .switch {
+  padding-left: 0;
 }
 .hints {
   display: flex;
@@ -646,7 +690,6 @@
   font-size: var(--cf-size-label);
   color: var(--cf-text-muted);
   padding-top: 12px;
-  border-top: 1px solid var(--cf-line);
 }
 
 /* Person */
@@ -1286,26 +1329,54 @@
     width: 96px;
     height: 96px;
   }
-  .poster-grid,
-  .poster-grid--wide {
-    grid-template-columns: repeat(2, 1fr);
+  .person__photo--placeholder {
+    font-size: 32px;
+  }
+  .poster-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px 12px;
+  }
+  .poster-grid .art__title {
+    font-size: 12px;
+    font-stretch: 100%;
+  }
+  .poster-grid .art--placeholder {
+    padding: 8px;
   }
   /* The filter buttons scroll sideways. The padding leaves room for a focus ring inside the scroller and the
      margin takes it back, so that nothing moves. */
   .filters .field,
-  .filters .segmented {
+  .filters .segmented,
+  .libfilters__strip {
     overflow-x: auto;
     width: calc(100% + 12px);
     margin: -6px;
     padding: 6px;
     scroll-padding-inline: 6px;
   }
-  .filters .segmented {
+  .filters .segmented,
+  .libfilters__strip,
+  .libfilters__strip .segmented {
     flex-wrap: nowrap;
   }
-  .filters .segmented__btn {
+  .filters .segmented__btn,
+  .libfilters__strip > *,
+  .libfilters__strip .segmented__btn {
     flex: none;
+  }
+  .library__tabs {
+    margin-left: 0;
+  }
+  /* Sort is a line of its own under the strip, at the left and unfilled. */
+  .libfilters__sort {
+    margin-left: 0;
+  }
+  .libfilters__sort .fselect__face {
+    padding: 0;
+    background: transparent;
+  }
+  .libfilters__sort .fselect__select:hover + .fselect__face {
+    background: transparent;
   }
   .hints {
     display: none;

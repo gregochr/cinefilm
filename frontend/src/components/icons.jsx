@@ -27,6 +27,9 @@ export const SearchIcon = make(
     <path d="m20 20-3.5-3.5" />
   </>,
 );
+export const SortIcon = make(<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4" />, {
+  strokeWidth: 2,
+});
 export const SettingsIcon = make(
   <>
     <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" />

@@ -130,13 +130,13 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
   it('Mark as watched under In progress removes the poster and the count drops; Undo restores it in place', async () => {
     const fetchMock = library();
     renderApp('/library?show=in-progress&sort=last-watched');
-    await findMeta('4 films in progress', 'sorted by last watched');
+    await findMeta('4 films in progress');
 
     await openMenu('Beta');
     await userEvent.click(screen.getByRole('menuitem', { name: 'Mark as watched' }));
 
     expect(maybePoster('Beta, 2002')).not.toBeInTheDocument();
-    expect(metaRows()).toContainEqual(['3 films in progress', 'sorted by last watched']);
+    expect(metaRows()).toContainEqual(['3 films in progress']);
     expect(toast()).toHaveTextContent('Beta marked as watched');
     expect(body(calls(fetchMock, '/api/editions/20/watched')[0])).toEqual({ watched: true });
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
@@ -144,7 +144,7 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
 
     expect(poster('Beta, 2002')).toHaveFocus();
-    expect(metaRows()).toContainEqual(['4 films in progress', 'sorted by last watched']);
+    expect(metaRows()).toContainEqual(['4 films in progress']);
     expect(
       screen.getAllByRole('link', { name: /, 200\d$/ }).map((l) => l.getAttribute('href')),
     ).toEqual(['/films/1', '/films/2', '/films/3', '/films/4']);
@@ -167,7 +167,7 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
     expect(poster('Alpha, 2001, watched')).toBeInTheDocument();
     expect(screen.getAllByTestId('poster-fill')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'More options for Alpha' })).toBeNull();
-    expect(metaRows()).toContainEqual(['4 films', expect.stringMatching(/^sorted by /)]);
+    expect(metaRows()).toContainEqual(['4 films']);
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
 
@@ -199,7 +199,7 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
     await openMenu('Alpha');
     await userEvent.click(screen.getByRole('menuitem', { name: 'Mark as watched' }));
     await vi.waitFor(() => expect(calls(fetchMock, '/api/editions/10/watched')).toHaveLength(1));
-    await userEvent.click(within(screen.getByRole('group', { name: 'Sort' })).getByText('Title'));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Title');
     await screen.findByRole('link', { name: 'Alpha, 2001, watched' });
     expect(screen.getAllByTestId('poster-fill')).toHaveLength(1); // only Gamma's
 
@@ -228,12 +228,12 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
   it('a failed Mark as watched under In progress puts the poster and the count back', async () => {
     library((method, url) => (/\/watched$/.test(url) ? respond({}, 500) : null));
     renderApp('/library?show=in-progress&sort=last-watched');
-    await findMeta('4 films in progress', 'sorted by last watched');
+    await findMeta('4 films in progress');
 
     await openMenu('Gamma');
     await userEvent.click(screen.getByRole('menuitem', { name: 'Mark as watched' }));
 
-    await findMeta('4 films in progress', 'sorted by last watched');
+    await findMeta('4 films in progress');
     expect(poster('Gamma, 2003')).toBeInTheDocument();
     expect(toast()).toBeEmptyDOMElement();
   });
@@ -351,7 +351,7 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
         return null;
       });
       renderApp('/library?show=in-progress&sort=last-watched');
-      await findMeta('3 films in progress', 'sorted by last watched');
+      await findMeta('3 films in progress');
       await openMenu(title);
       await userEvent.click(screen.getByRole('menuitem', { name: 'Mark as watched' }));
       await vi.waitFor(() => expect(watched).toBe(true));
@@ -400,7 +400,7 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
       });
       library((method, url) => (/\/watched$/.test(url) ? gate : null));
       renderApp('/library?show=in-progress&sort=last-watched');
-      await findMeta('4 films in progress', 'sorted by last watched');
+      await findMeta('4 films in progress');
       await openMenu('Gamma');
       await userEvent.click(screen.getByRole('menuitem', { name: 'Mark as watched' }));
       expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
@@ -438,7 +438,7 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
     it('Remove under In progress leaves focus on the poster', async () => {
       library();
       renderApp('/library?show=in-progress&sort=last-watched');
-      await findMeta('4 films in progress', 'sorted by last watched');
+      await findMeta('4 films in progress');
       await openMenu('Alpha');
       await userEvent.click(removeItem());
       expect(poster('Alpha, 2001')).toHaveFocus();
@@ -499,7 +499,7 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
     const listCalls = () =>
       fetchMock.mock.calls.filter((c) => c[0].startsWith('/api/films')).length;
     const before = listCalls();
-    await userEvent.click(within(screen.getByRole('group', { name: 'Sort' })).getByText('Title'));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Title');
     await vi.waitFor(() => expect(listCalls()).toBeGreaterThan(before));
     // The answer for the new sort predates the change and crossed it: it is not shown (it is read again).
     expect(poster('Alpha, 2001, watched')).toBeInTheDocument();
@@ -559,7 +559,7 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
 
       state.held = true; // the list read for the new sort answers with the state from before the change
       const stale = state.lists;
-      await userEvent.click(within(screen.getByRole('group', { name: 'Sort' })).getByText('Title'));
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Title');
       await vi.waitFor(() => expect(state.lists).toBeGreaterThan(stale));
       const first = state.releaseList;
       state.held = false; // later reads (the re-read) answer at once
@@ -595,7 +595,7 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
 
       state.held = true; // the list read for the new sort answers with the watched state
       const stale = state.lists;
-      await userEvent.click(within(screen.getByRole('group', { name: 'Sort' })).getByText('Title'));
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Title');
       await vi.waitFor(() => expect(state.lists).toBeGreaterThan(stale));
       const first = state.releaseList;
       state.held = false;
@@ -619,13 +619,13 @@ describe('Library: the ⋯ menu on in-progress posters', () => {
         },
       );
       renderApp('/library?show=in-progress&sort=last-watched');
-      await findMeta('2 films in progress', 'sorted by last watched');
+      await findMeta('2 films in progress');
       await openMenu('Alpha');
       await userEvent.click(removeItem());
 
       state.held = true;
       const stale = state.lists;
-      await userEvent.click(within(screen.getByRole('group', { name: 'Sort' })).getByText('Title'));
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Title');
       await vi.waitFor(() => expect(state.lists).toBeGreaterThan(stale));
       const first = state.releaseList;
       state.held = false;

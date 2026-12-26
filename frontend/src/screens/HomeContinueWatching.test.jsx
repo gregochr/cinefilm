@@ -541,17 +541,13 @@ describe('Home: one row of Continue watching', () => {
     await screen.findByRole('region', { name: 'Resume Heat' });
     await userEvent.click(within(row()).getByRole('link', { name: 'See all films in progress' }));
 
-    await findMeta(expect.stringMatching(/ films in progress$/), 'sorted by last watched');
+    await findMeta(expect.stringMatching(/ films in progress$/));
     const show = screen.getByRole('group', { name: 'Show' });
     expect(within(show).getByRole('button', { name: 'In progress' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    const sort = screen.getByRole('group', { name: 'Sort' });
-    expect(within(sort).getByRole('button', { name: 'Last watched' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.getByRole('combobox', { name: 'Sort' })).toHaveDisplayValue('Last watched');
   });
 });
 

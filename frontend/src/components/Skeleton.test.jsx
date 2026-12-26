@@ -66,9 +66,9 @@ describe('skeletons', () => {
     expect(screen.getAllByTestId('skeleton')[0]).toHaveClass('skeleton--poster');
   });
 
-  it('the grid skeleton defaults to eighteen tiles and honours a count', () => {
+  it('the grid skeleton defaults to twenty-four tiles and honours a count', () => {
     const { rerender } = render(<GridSkeleton />);
-    expect(screen.getAllByTestId('skeleton')).toHaveLength(18);
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(24);
     rerender(<GridSkeleton count={4} />);
     expect(screen.getAllByTestId('skeleton')).toHaveLength(4);
   });

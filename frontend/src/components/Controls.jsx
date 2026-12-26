@@ -16,12 +16,44 @@ export function Switch({ label, checked, onChange }) {
   );
 }
 
-/** A button group where each option is a toggle with aria-pressed. */
-export function Segmented({ label, options, value, onChange }) {
+// A phone's row of filters scrolls sideways, and a browser leaves a half-shown control where it is when it takes
+// focus: bring all of it, ring included, into view.
+const showWhole = (e) => e.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+
+/**
+ * A native select drawn as a filter button. The select lies, unseen, over the words on the button (`text`), so the
+ * list, the keys and what is announced are the browser's own. `on` fills the button white, as a pressed filter.
+ */
+export function FilterSelect({ label, text, icon, on, value, onChange, options, className }) {
+  return (
+    <span className={['fselect', on && 'fselect--on', className].filter(Boolean).join(' ')}>
+      <select
+        aria-label={label}
+        className="fselect__select"
+        value={value}
+        onFocus={showWhole}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <span className="fselect__face" aria-hidden="true" data-testid="filter-face">
+        {icon}
+        <span className="fselect__text">{text}</span>
+      </span>
+    </span>
+  );
+}
+
+/** A button group where each option is a toggle with aria-pressed. `hideLabel` keeps the name for AT only. */
+export function Segmented({ label, options, value, onChange, hideLabel }) {
   const id = useId();
   return (
     <div className="field">
-      <span id={id} className="field__label">
+      <span id={id} className={hideLabel ? 'sr-only' : 'field__label'}>
         {label}
       </span>
       <div role="group" aria-labelledby={id} className="segmented">
@@ -31,11 +63,7 @@ export function Segmented({ label, options, value, onChange }) {
             type="button"
             className="segmented__btn"
             aria-pressed={value === o.value}
-            // A phone's row scrolls sideways, and a browser leaves a half-shown button where it is when it takes
-            // focus: bring all of it, ring included, into view.
-            onFocus={(e) =>
-              e.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-            }
+            onFocus={showWhole}
             onClick={() => onChange(o.value)}
           >
             {o.label}

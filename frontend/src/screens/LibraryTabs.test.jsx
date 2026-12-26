@@ -51,7 +51,7 @@ describe('Library tabs', () => {
     await userEvent.click(screen.getByRole('tab', { name: /^Collections/ }));
     expect(await screen.findByText('3 collections')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: /^Films/ }));
-    await findMeta(expect.stringMatching(/ films$/), expect.stringMatching(/^sorted by /));
+    await findMeta(expect.stringMatching(/ films$/));
   });
 
   it('arrow keys, Home and End move between the tabs and navigate', async () => {

@@ -135,13 +135,12 @@
   align-items: center;
   gap: 14px;
   padding: 8px;
-  border-radius: 8px;
+  border-radius: 10px;
   cursor: pointer;
   color: var(--cf-text-2);
 }
 .search-row[data-active='true'] {
   background: var(--cf-search-row-active);
-  box-shadow: inset 0 0 0 1px var(--cf-line-strong);
 }
 .search-row__poster {
   flex: none;
@@ -265,7 +264,6 @@
   align-items: center;
   gap: 4px;
   padding: 8px 8px 8px 12px;
-  border-bottom: 1px solid var(--cf-line);
 }
 .search-sheet__field {
   flex: 1;
@@ -276,12 +274,11 @@
   height: 52px;
   padding: 0 4px 0 16px;
   background: var(--cf-surface-2);
-  border: 2px solid var(--cf-line);
-  border-radius: 14px;
+  border: 1px solid transparent; /* shows only in forced colours */
+  border-radius: var(--cf-radius-control);
   color: var(--cf-text-muted);
 }
 .search-sheet__field:focus-within {
-  border-color: var(--cf-text);
   box-shadow: var(--cf-focus-ring);
 }
 .search-sheet__input {
@@ -361,7 +358,6 @@
 }
 .search-results--lg .search-row[data-active='true'] {
   background: transparent; /* no pointer on a phone; Enter still opens the first row */
-  box-shadow: none;
 }
 .search-results--lg .search-row__poster {
   width: 28px;

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import CollectionTile from '../components/CollectionTile.jsx';
-import { Picker, Segmented, Switch } from '../components/Controls.jsx';
-import { SearchIcon } from '../components/icons.jsx';
+import { FilterSelect, Segmented, Switch } from '../components/Controls.jsx';
+import { SearchIcon, SortIcon } from '../components/icons.jsx';
 import { PosterWithMenu } from '../components/PosterWithMenu.jsx';
 import { GridSkeleton } from '../components/Skeleton.jsx';
 import { EmptyLibrary, ErrorState, NoResults } from '../components/StateMessages.jsx';
@@ -22,14 +22,6 @@ const SORTS = [
   { value: 'imdb', label: 'IMDb rating' },
   { value: 'rt', label: 'Rotten Tomatoes' },
 ];
-const SORT_PHRASE = {
-  title: 'title',
-  year: 'year',
-  added: 'recently added',
-  'last-watched': 'last watched',
-  imdb: 'IMDb rating',
-  rt: 'Rotten Tomatoes',
-};
 const SHOWS = [
   { value: 'all', label: 'All' },
   { value: 'in-progress', label: 'In progress' },
@@ -120,6 +112,17 @@ export default function LibraryFilms() {
   };
   const filtersActive = Boolean(q || genre || decade || show !== 'all');
   const facets = data?.facets || { genres: [], decades: [] };
+  // A value from the address that the facets don't have (yet) is still offered, so the select says what is on.
+  const choices = (values, chosen, labelOf) => [
+    { value: '', label: 'All' },
+    ...(chosen && !values.includes(chosen) ? [chosen, ...values] : values).map((v) => ({
+      value: v,
+      label: labelOf(v),
+    })),
+  ];
+  const decadeLabel = (d) => `${d}s`;
+  // An unknown sort in the address reads as the default.
+  const sorted = SORTS.find((s) => s.value === sort) ?? SORTS.find((s) => s.value === 'added');
 
   useEffect(() => {
     latestData.current = data;
@@ -185,7 +188,6 @@ export default function LibraryFilms() {
       ? groupFilms(films, collectionsData?.collections || [], sort)
       : films.map((film) => ({ type: 'film', film }));
   const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-  const sortedBy = `sorted by ${SORT_PHRASE[sort] || 'recently added'}`;
   let count = '';
   if (data) {
     count = grouping
@@ -193,10 +195,10 @@ export default function LibraryFilms() {
       : `${plural(total, 'film')}${show === 'in-progress' ? ' in progress' : ''}`;
   }
 
-  // Set from two strings, so that the effect runs when the words change and not on every render.
+  // Set from a string, so that the effect runs when the words change and not on every render.
   useEffect(() => {
-    setCountLabel(count ? [count, sortedBy] : []);
-  }, [count, sortedBy, setCountLabel]);
+    setCountLabel(count ? [count] : []);
+  }, [count, setCountLabel]);
 
   let body;
   if (loading && !data) body = <GridSkeleton />;
@@ -229,57 +231,68 @@ export default function LibraryFilms() {
 
   return (
     <>
-      <div className="filters">
-        <label className="field field--grow">
-          <span className="field__label">Search</span>
-          <span className="searchbox searchbox--lg">
-            <SearchIcon size={16} />
-            <input
-              type="search"
-              className="searchbox__input"
-              placeholder={'Title, actor or director — try “de niro”'}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape' && text) {
-                  e.preventDefault();
-                  setText('');
-                }
-              }}
-              data-global-search
-              ref={searchRef}
+      <div className="libfilters">
+        <div className="libfilters__row">
+          <div className="libfilters__strip">
+            <Segmented label="Show" hideLabel options={SHOWS} value={show} onChange={changeShow} />
+            <FilterSelect
+              label="Genre"
+              text={genre ? `Genre: ${genre}` : 'Genre'}
+              on={Boolean(genre)}
+              value={genre}
+              onChange={(v) => update('genre', v)}
+              options={choices(facets.genres, genre, (g) => g)}
             />
-            <kbd className="searchbox__hint" aria-hidden="true">
-              /
-            </kbd>
-          </span>
-        </label>
-        <Segmented
-          label="Sort"
-          options={SORTS}
-          value={sort}
-          onChange={(v) => update('sort', v, 'added')}
-        />
-        <Picker
-          label="Genre"
-          value={genre}
-          onChange={(v) => update('genre', v)}
-          options={[
-            { value: '', label: 'All' },
-            ...facets.genres.map((g) => ({ value: g, label: g })),
-          ]}
-        />
-        <Picker
-          label="Decade"
-          value={decade}
-          onChange={(v) => update('decade', v)}
-          options={[
-            { value: '', label: 'All' },
-            ...facets.decades.map((d) => ({ value: String(d), label: `${d}s` })),
-          ]}
-        />
-        <Segmented label="Show" options={SHOWS} value={show} onChange={changeShow} />
-        <Switch label="Group collections" checked={groupPreference} onChange={setGroupPreference} />
+            <FilterSelect
+              label="Decade"
+              text={decade ? `Decade: ${decadeLabel(decade)}` : 'Decade'}
+              on={Boolean(decade)}
+              value={decade}
+              onChange={(v) => update('decade', v)}
+              options={choices(facets.decades.map(String), decade, decadeLabel)}
+            />
+          </div>
+          <FilterSelect
+            label="Sort"
+            className="libfilters__sort"
+            icon={<SortIcon />}
+            text={`Sort: ${sorted.label}`}
+            value={sorted.value}
+            onChange={(v) => update('sort', v, 'added')}
+            options={SORTS}
+          />
+        </div>
+        <div className="libfilters__row">
+          <label className="libfilters__search">
+            <span className="sr-only">Search</span>
+            <span className="searchbox searchbox--lg">
+              <SearchIcon size={16} />
+              <input
+                type="search"
+                className="searchbox__input"
+                placeholder={'Title, actor or director — try “de niro”'}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && text) {
+                    e.preventDefault();
+                    setText('');
+                  }
+                }}
+                data-global-search
+                ref={searchRef}
+              />
+              <kbd className="searchbox__hint" aria-hidden="true">
+                /
+              </kbd>
+            </span>
+          </label>
+          <Switch
+            label="Group collections"
+            checked={groupPreference}
+            onChange={setGroupPreference}
+          />
+        </div>
       </div>
 
       {body}
