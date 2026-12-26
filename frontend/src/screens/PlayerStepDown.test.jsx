@@ -43,7 +43,7 @@ function heat(without = []) {
 }
 
 // `hold` keeps every session request after the first unanswered until the returned `release` is called.
-async function open({ film = heat(), startLevel = ORIGINAL, progress, hold = false } = {}) {
+async function open({ film = heat(), startLevel = ORIGINAL, progress, hold = false, next } = {}) {
   let release;
   const released = new Promise((resolve) => {
     release = resolve;
@@ -59,7 +59,12 @@ async function open({ film = heat(), startLevel = ORIGINAL, progress, hold = fal
       log.qualities.push(JSON.parse(init.body).quality);
       const n = log.qualities.length;
       const answer = respond(
-        { ...fixtures.session, sessionId: `s${n}`, masterUrl: `/api/sessions/s${n}/master.m3u8` },
+        {
+          ...fixtures.session,
+          sessionId: `s${n}`,
+          masterUrl: `/api/sessions/s${n}/master.m3u8`,
+          ...(n > 1 ? next : {}),
+        },
         201,
       );
       return hold && n > 1 ? released.then(() => answer) : answer;
@@ -281,6 +286,38 @@ describe('the words under the buffering mark after a new quality is chosen', () 
     await vi.waitFor(() => expect(log.qualities).toEqual(['original', '480p']));
     expect(screen.getByText('Loading')).toBeInTheDocument();
     expect(screen.queryByText(/Loading at/)).not.toBeInTheDocument();
+  });
+
+  it('does not name the old rung on the way to Auto, and names the new session’s once it arrives', async () => {
+    const film = heat();
+    film.preferences.quality = 'original';
+    const { log, release } = await stalled({ film, next: { startRung: '720p' } });
+    expect(await screen.findByText('Loading at Original')).toBeInTheDocument();
+    await userEvent.keyboard('q');
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /^Auto/ }));
+    await vi.waitFor(() => expect(log.qualities).toEqual(['original', 'auto']));
+    expect(screen.getByText('Loading')).toBeInTheDocument();
+    expect(screen.queryByText(/Loading at/)).not.toBeInTheDocument();
+    await hlsEvent(() => release());
+    expect(await screen.findByText('Loading at 720p')).toBeInTheDocument();
+  });
+
+  it('names Original when a pinned 720p falls back to direct play', async () => {
+    const film = heat();
+    film.preferences.quality = '720p';
+    installFetch((method, url) => {
+      if (url === '/api/films/1') return respond(film);
+      if (method === 'POST' && url === '/api/editions/11/sessions') {
+        return respond({ error: 'No encoder' }, 409);
+      }
+      return null;
+    });
+    renderApp('/films/1/play?edition=11');
+    const video = await screen.findByTestId('player-video');
+    await vi.waitFor(() => expect(video).toHaveAttribute('src', '/api/editions/11/stream'));
+    await hlsEvent(() => fireEvent.playing(video));
+    await hlsEvent(() => fireEvent.waiting(video));
+    expect(await screen.findByText('Loading at Original')).toBeInTheDocument();
   });
 
   it('does not name 480p once "Keep Original" is pressed there', async () => {

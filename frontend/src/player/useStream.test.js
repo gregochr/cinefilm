@@ -418,6 +418,7 @@ describe('what the running engine reports', () => {
 
     act(() => handlersOf().onLevel('720p', { initial: false }));
     expect(hook.result.current.rung).toBe('720p');
+    expect(hook.result.current.rungQuality).toBe(AUTO);
     expect(hook.onStepDown.mock.calls).toEqual([[{ from: 'original', to: '720p' }]]);
     expect(hook.onToast).not.toHaveBeenCalled();
     expect(hook.health.rung).toHaveBeenLastCalledWith('720p', 720);

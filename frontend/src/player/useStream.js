@@ -64,6 +64,8 @@ export const RECOVERY_WINDOW_MS = 60000;
  * `pendingSeekRef` holds the film position (ms) to seek to once the new source has loaded metadata; the
  * caller applies it and clears it. Returns the active rung, its renditions, the reconnecting flag, the median
  * measured throughput and `restart()` (a new session at the current position, e.g. after an audio change).
+ * `rungQuality` is the quality the returned rung's session (or direct play) was started for: it lags the `quality`
+ * asked for while a new session is being made. It is for display only.
  * On Auto, a change of rung that is not the engine's first is told: up through `onToast`, down as `onStepDown({ from, to })`.
  *
  * `onTrain` is the place answer `train` while it stands (`useEnvironment`); the gear caps quality at 480p on it
@@ -194,7 +196,7 @@ export function useStream({
       }
       const position = currentPosition();
       if (position > 0) pendingSeekRef.current = position;
-      setStream({ mode: 'direct', rung: ORIGINAL, renditions: [] });
+      setStream({ mode: 'direct', rung: ORIGINAL, renditions: [], quality });
       clearReconnecting();
       video.src = editionsApi.streamUrl(editionId);
       latest.current.health.engine('direct');
@@ -366,7 +368,7 @@ export function useStream({
       session = created;
       sessionRef.current = created;
       rung = created.startRung;
-      setStream({ mode: 'hls', rung, renditions: created.renditions });
+      setStream({ mode: 'hls', rung, renditions: created.renditions, quality });
       latest.current.health.rung(rung, heightOf(created.renditions, rung));
       // Each engine counts its own time from its start: the chart's is the playback's, so a rebuilt engine's steps
       // carry on from the first one's.
@@ -526,6 +528,7 @@ export function useStream({
   return {
     mode: stream.mode,
     rung: stream.rung,
+    rungQuality: stream.quality,
     renditions: stream.renditions,
     reconnecting,
     kbps: median(samples) ?? reusedKbps,

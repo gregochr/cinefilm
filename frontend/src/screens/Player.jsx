@@ -845,7 +845,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   };
 
   // Just after a new quality is chosen, the rung is still the old session's: it is not named.
-  const playingRung = quality === AUTO || stream.rung === quality ? stream.rung : null;
+  const playingRung = stream.rungQuality === quality ? stream.rung : null;
   const keptQuality = edition.qualities.find((q) => q.id === shownStepDown?.from);
   const hidden = !visible && !endOverlay;
   const progressPct = durationMs ? Math.min(100, (positionMs / durationMs) * 100) : 0;
