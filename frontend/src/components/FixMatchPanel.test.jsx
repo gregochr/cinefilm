@@ -35,7 +35,6 @@ async function open(route) {
 const settle = () => act(async () => vi.advanceTimersByTimeAsync(FADE_MS * 3));
 
 describe('FixMatchPanel look', () => {
-  // browse.css still draws these with lines; the dialog's stylesheet has to beat it.
   it('gives its fields and the picked result no line, and 48px fields (real stylesheets)', async () => {
     const style = document.createElement('style');
     style.textContent = ['browse.css', 'editeditions.css']

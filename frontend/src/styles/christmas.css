@@ -5,12 +5,6 @@
   flex-direction: column;
   gap: 6px;
 }
-.xmas-head__eyebrow {
-  margin: 0;
-  font-size: var(--cf-size-eyebrow);
-  font-weight: 600;
-  color: var(--cf-text-muted);
-}
 .xmas-head .admin__section-title {
   margin: 0;
 }
@@ -130,9 +124,12 @@
 .xmas-row--plain {
   grid-template-columns: 40px minmax(0, 1fr) auto auto;
 }
+/* Below the cut the words and poster are dimmed; the words stay well over 4.5:1 on the list's fill. */
 .xmas-row--cut {
-  background: var(--cf-bg);
   color: var(--cf-text-hint);
+}
+.xmas-row--cut .xmas-row__poster {
+  opacity: 0.55;
 }
 .xmas-row__num {
   font-variant-numeric: tabular-nums;
@@ -533,14 +530,12 @@
   }
 }
 
-/* Home preview (inside the status card) */
+/* Home preview (under the status card) */
 .xmas-preview {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 18px 20px 22px;
-  border-radius: 0 0 var(--cf-radius-panel) var(--cf-radius-panel);
-  background: var(--cf-bg);
+  padding: 18px 20px 0;
 }
 .xmas-preview__head {
   display: flex;
@@ -610,7 +605,7 @@
 }
 @media (max-width: 600px) {
   .xmas-preview--phone {
-    padding: 12px 16px;
+    padding: 12px 0 0;
   }
   .xmas-preview__open {
     width: 100%;

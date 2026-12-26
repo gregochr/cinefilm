@@ -248,18 +248,37 @@
 .ee__input {
   box-sizing: border-box;
   width: 100%;
+  min-width: 0;
   height: 48px;
-  padding: 0 10px;
+  padding: 0 12px;
   font: 14px var(--cf-font-ui);
   color: var(--cf-text);
   background: var(--cf-surface-2);
   border: 1px solid transparent; /* shows only in forced colours */
   border-radius: 10px;
 }
-/* A field in error is filled with the problem tint; the words beside it say what is wrong. */
+/* The native arrow sits against the edge and no padding moves it, so the select draws none and ours lies over it. */
+.ee__selectbox {
+  position: relative;
+  display: block;
+}
+.ee__select {
+  appearance: none;
+  padding-right: 40px;
+}
+.ee__chevron {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  translate: 0 -50%; /* no colour of its own: it takes the text's, forced colours included */
+  pointer-events: none;
+}
+/* A field in error: the one line a dialog draws. Thicker than any other field's, so it is told apart in forced colours
+   too, where every field has a line. */
 .ee__select--bad,
 .ee__input--bad {
   background: var(--cf-problem-bg);
+  border: 2px solid var(--cf-problem);
 }
 .ee__namebox {
   position: relative;
@@ -301,7 +320,7 @@
   padding: 12px 16px;
 }
 .ee__not-row .ee__file {
-  flex: 1;
+  flex: 1 1 240px; /* a real basis, so "Move back" wraps under a name with no room beside it */
   gap: 4px;
 }
 
@@ -443,19 +462,6 @@
 .fixmatch .ee__footer {
   justify-content: flex-end;
 }
-/* browse.css draws Fix match's fields and results; here they lose their lines, as every dialog's do. Two classes, so
-   these win whichever file loads last. */
-.fixmatch .fixmatch__input {
-  height: 48px;
-  border-color: transparent;
-  border-radius: 10px;
-}
-.fixmatch .fixmatch__result--on {
-  border-color: transparent;
-}
-.fixmatch .fixmatch__result:has(input:focus-visible) {
-  outline: 2px solid transparent;
-}
 .sp__lead {
   margin: 0;
   font-size: 14px;
@@ -496,6 +502,17 @@
 .sp__meta {
   font-size: 12px;
   color: var(--cf-text-muted);
+}
+
+/* Under 840px the dialog is too narrow for the file beside its fields (its name would run under them): the file takes
+   its own line. */
+@media (max-width: 840px) {
+  .ee__row {
+    grid-template-columns: minmax(0, 1fr) 130px auto;
+  }
+  .ee__row .ee__file {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Phone: a full-screen sheet, rows stacked, a sticky footer with equal-width buttons */

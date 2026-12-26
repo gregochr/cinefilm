@@ -44,6 +44,27 @@ function Skeleton() {
   );
 }
 
+/** A native select in the film page's picker style, with its arrow drawn clear of the edge. */
+function Select({ className = '', ...rest }) {
+  return (
+    <span className="ee__selectbox">
+      <select className={`picker ee__select${className}`} {...rest} />
+      <svg
+        className="ee__chevron"
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        aria-hidden="true"
+      >
+        <path d="M5 9l7 7 7-7" />
+      </svg>
+    </span>
+  );
+}
+
 function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
   const { file, row, isNew, nameError } = item;
   const nameId = `${ids.base}-name-${file.id}`;
@@ -65,9 +86,8 @@ function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
         <label className="ee__label" htmlFor={`${ids.base}-ed-${file.id}`}>
           Edition
         </label>
-        <select
+        <Select
           id={`${ids.base}-ed-${file.id}`}
-          className="ee__select"
           disabled={locked}
           value={row.edition}
           onChange={(event) => onEdition(file.id, event.target.value)}
@@ -78,7 +98,7 @@ function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
             </option>
           ))}
           <option value={NEW}>New edition…</option>
-        </select>
+        </Select>
         {isNew ? (
           <>
             <span className="ee__namebox">
@@ -111,9 +131,9 @@ function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
         <label className="ee__label" htmlFor={`${ids.base}-part-${file.id}`}>
           Part
         </label>
-        <select
+        <Select
           id={`${ids.base}-part-${file.id}`}
-          className={`ee__select${item.partsInError ? ' ee__select--bad' : ''}`}
+          className={item.partsInError ? ' ee__select--bad' : ''}
           aria-invalid={item.partsInError ? 'true' : undefined}
           aria-describedby={partDescribed}
           disabled={locked}
@@ -125,7 +145,7 @@ function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
               {o.label}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <div className="ee__not-cell">
         <Button disabled={locked} onClick={() => onNot(file.id, true)}>

@@ -308,7 +308,6 @@ export default function AdminChristmas() {
   return (
     <>
       <header className="xmas-head">
-        <p className="xmas-head__eyebrow">Admin</p>
         <SectionTitle>Christmas films</SectionTitle>
         <p className="xmas-head__rule">{RULE_TEXT}</p>
       </header>

@@ -28,6 +28,11 @@ describe('ChristmasList: phone', () => {
       render(<List rows={christmasFixture().inWeek} tab="inWeek" />);
       const button = within(row('Die Hard')).getByRole('button', { name: 'Leave out Die Hard' });
       expect(getComputedStyle(button).width).toBe('100%');
+      expect(getComputedStyle(row('Die Hard')).gridTemplateAreas.match(/"[^"]*"/g)).toEqual([
+        '"poster text"',
+        '"poster chip"',
+        '"action action"',
+      ]);
     } finally {
       remove();
     }
