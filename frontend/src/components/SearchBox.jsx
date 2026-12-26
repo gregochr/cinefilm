@@ -119,7 +119,8 @@ export default function SearchBox() {
 
   return (
     <div className="header__search" role="search">
-      <div className="searchbox" ref={boxRef}>
+      {/* A label, so a press anywhere on it (all of it is the icon when folded) reaches the field. */}
+      <label className="searchbox" ref={boxRef}>
         <SearchIcon size={16} />
         <input
           ref={inputRef}
@@ -143,7 +144,7 @@ export default function SearchBox() {
         <kbd className="searchbox__hint" aria-hidden="true" data-testid="search-hint">
           {open ? 'Esc' : '/'}
         </kbd>
-      </div>
+      </label>
       <p
         className="sr-only"
         role="status"

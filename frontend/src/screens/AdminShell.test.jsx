@@ -50,13 +50,14 @@ describe('Admin shell: routes and navigation', () => {
     }
   });
 
-  it('has one Admin sections navigation, the Admin title and a Home link back', async () => {
+  it('has one Admin sections navigation, the Admin title and the wordmark home', async () => {
     installFetch();
     renderApp('/admin/library');
     await screen.findByRole('heading', { level: 1, name: 'Library' });
     expect(screen.getAllByRole('navigation', { name: 'Admin sections' })).toHaveLength(1);
     expect(screen.getByText('Admin')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'CineFilm — Home' })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('link', { name: 'Back to Home' })).not.toBeInTheDocument();
     expect(screen.getByText(/Each section has its own address/)).toBeInTheDocument();
   });
 
@@ -97,7 +98,7 @@ describe('Admin shell: routes and navigation', () => {
   });
 
   // data-testid is the one handle here: the class only matters to a media query, so nothing else observes it.
-  it('marks the five Admin pages (and no other) so a phone drops the app header and tab bar', async () => {
+  it('marks the five Admin pages (and no other) so a phone drops the tab bar', async () => {
     installFetch();
     renderApp('/admin/playback');
     await screen.findByRole('heading', { level: 1, name: 'Playback' });
@@ -107,7 +108,7 @@ describe('Admin shell: routes and navigation', () => {
     expect(screen.getByRole('navigation', { name: 'Tabs' })).toBeInTheDocument();
   });
 
-  it('keeps the app header and tab bar on the other pages', async () => {
+  it('leaves the tab bar on the other pages', async () => {
     installFetch();
     renderApp('/library');
     await screen.findByRole('heading', { level: 1, name: 'Library' });

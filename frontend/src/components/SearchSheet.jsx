@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSearchIndex } from '../state/searchIndex.js';
-import { openedFromApp, withoutSheet } from '../state/searchSheet.js';
+import { openedFromApp, openedFromHeader, withoutSheet } from '../state/searchSheet.js';
 import {
   announcement,
   hasQuery,
@@ -15,7 +15,8 @@ import { releaseKeyboardProxy } from './searchKeyboard.js';
 import SearchResults from './SearchResults.jsx';
 
 /**
- * The phone search: a full-screen sheet over a `?search=1` route (opened by the TabBar's Search tab). The same combobox
+ * The phone search: a full-screen sheet over a `?search=1` route (opened by the TabBar's Search tab or the header's
+ * search button). The same combobox
  * and results as the header dropdown, in 52px rows. Cancel goes back when the tab pushed this entry, otherwise it drops
  * the param; opening a result replaces the `search=1` entry, so Back from the film returns to where you were.
  */
@@ -30,6 +31,10 @@ export default function SearchSheet() {
   const open = hasQuery(state.query);
   const activeRow = open && status === 'ready' ? (rows[state.active] ?? null) : null;
   const message = announcement({ open, status, result });
+  // Read once: opening a result replaces the entry, and its state with it.
+  const opener = useRef(
+    openedFromHeader(location.state) ? '[data-search-opener="header"]' : '[data-search-tab]',
+  );
 
   // Focus before paint (the Search tab already raised the keyboard); hand the keyboard over from its stand-in input.
   useLayoutEffect(() => {
@@ -37,13 +42,15 @@ export default function SearchSheet() {
     releaseKeyboardProxy();
   }, []);
 
-  // Nothing behind scrolls while the sheet is up; focus goes back to the Search tab when it goes.
+  // Nothing behind scrolls while the sheet is up; focus goes back to what opened it (the Search tab, or the header's
+  // button) when it goes.
   useEffect(() => {
+    const selector = opener.current;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previous;
-      document.querySelector('[data-search-tab]')?.focus({ preventScroll: true });
+      document.querySelector(selector)?.focus({ preventScroll: true });
     };
   }, []);
 

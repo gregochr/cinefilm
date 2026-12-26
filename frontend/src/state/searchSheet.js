@@ -24,3 +24,7 @@ export function withoutSheet({ pathname, search, hash }) {
 /** The state the Search tab pushes with, so Cancel can tell "go back" from "drop the param". */
 export const SHEET_STATE = { searchFrom: true };
 export const openedFromApp = (state) => state?.searchFrom === true;
+
+/** The same, pushed by the header's button, so closing the sheet can hand focus back to it. */
+export const HEADER_SHEET_STATE = { searchFrom: true, searchOpener: 'header' };
+export const openedFromHeader = (state) => state?.searchOpener === 'header';

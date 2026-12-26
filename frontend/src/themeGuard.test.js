@@ -128,7 +128,7 @@ describe('the Ambient look guard', () => {
     expect(found).toEqual(
       expect.arrayContaining([
         join('styles', 'tokens.css'),
-        join('components', 'LogoMark.jsx'),
+        join('components', 'Wordmark.jsx'),
         'themeGuard.test.js',
       ]),
     );

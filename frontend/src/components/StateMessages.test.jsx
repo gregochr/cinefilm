@@ -15,7 +15,7 @@ describe('EmptyLibrary', () => {
       </RoleContext.Provider>,
     );
     expect(screen.getByRole('heading', { name: 'The house lights are up' })).toBeInTheDocument();
-    expect(screen.getByTestId('logo-mark')).toHaveAttribute('width', '64');
+    expect(screen.getByTestId('frame-mark')).toHaveAttribute('width', '64');
     expect(screen.getByRole('link', { name: 'Import from Plex' })).toHaveAttribute(
       'href',
       '/admin/library#plex-import',
@@ -54,7 +54,7 @@ describe('NoResults', () => {
     const onClear = vi.fn();
     render(<NoResults query="zzz" onClear={onClear} />);
     expect(screen.getByRole('heading', { name: 'Nothing on the shelf' })).toBeInTheDocument();
-    expect(screen.queryByTestId('logo-mark')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('frame-mark')).not.toBeInTheDocument();
     expect(screen.getByText(/No films match “zzz” with these filters/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
     expect(onClear).toHaveBeenCalledTimes(1);
@@ -73,7 +73,7 @@ describe('ErrorState', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('The projector jammed');
     expect(alert).toHaveTextContent('Something went wrong loading this.');
-    expect(within(alert).getByTestId('logo-mark')).toHaveAttribute('width', '48');
+    expect(within(alert).getByTestId('frame-mark')).toHaveAttribute('width', '48');
   });
 
   it('offers Try again only when it can retry', async () => {

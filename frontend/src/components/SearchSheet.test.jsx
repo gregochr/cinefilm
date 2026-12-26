@@ -401,3 +401,23 @@ describe('the / shortcut', () => {
     expect(screen.getByLabelText('Library behind')).toHaveValue('');
   });
 });
+
+describe('the sheet opened from the header', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('gives focus back to the header button on Cancel, not to the Search tab', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })),
+    );
+    const user = setup('/');
+    // Document order: the header's button comes before the tab bar's tab.
+    const [header] = screen.getAllByRole('link', { name: 'Search' });
+    await user.click(header);
+    expect(input()).toHaveFocus();
+    await user.click(within(sheet()).getByRole('button', { name: 'Cancel' }));
+    expect(sheet()).not.toBeInTheDocument();
+    expect(where()).toBe('/');
+    expect(screen.getAllByRole('link', { name: 'Search' })[0]).toHaveFocus();
+  });
+});

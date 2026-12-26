@@ -1,13 +1,13 @@
 import { useIsOwner } from '../state/identity.js';
 import { Button, ButtonLink } from './Button.jsx';
-import LogoMark from './LogoMark.jsx';
+import { FrameMark } from './Wordmark.jsx';
 
 export function EmptyLibrary() {
   // Filling the library is Admin's work: anyone but the owner is told only that it is empty.
   const owner = useIsOwner();
   return (
     <div className="state">
-      <LogoMark size={64} />
+      <FrameMark width={64} />
       <h2 className="state__title">The house lights are up</h2>
       {owner ? (
         <>
@@ -51,7 +51,7 @@ export function NoResults({
 export function ErrorState({ onRetry, children = 'Something went wrong loading this.' }) {
   return (
     <div className="state" role="alert">
-      <LogoMark size={48} />
+      <FrameMark width={48} />
       <h2 className="state__title">The projector jammed</h2>
       <p className="state__text">{children}</p>
       {onRetry ? (

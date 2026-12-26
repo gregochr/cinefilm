@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
-import LogoMark from './components/LogoMark.jsx';
 import SignInCard from './components/SignInCard.jsx';
 import { SkeletonBlock } from './components/Skeleton.jsx';
+import { FrameMark } from './components/Wordmark.jsx';
 import AdminLayout from './screens/Admin.jsx';
 import AdminLibrary from './screens/admin/AdminLibrary.jsx';
 import AdminChristmas from './screens/admin/AdminChristmas.jsx';
@@ -33,7 +33,7 @@ import { useSession } from './state/useSession.js';
 function NotFound() {
   return (
     <div className="state">
-      <LogoMark size={48} />
+      <FrameMark width={48} />
       <h1 className="state__title">Nothing here</h1>
       <p className="state__text">That page isn&rsquo;t in the library.</p>
     </div>
