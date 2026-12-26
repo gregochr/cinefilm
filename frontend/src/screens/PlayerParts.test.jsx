@@ -127,8 +127,7 @@ describe('playing a film split across several files', () => {
     expect(slider).toHaveAttribute('aria-valuemax', '14100');
     expect(slider).toHaveAttribute('aria-valuenow', '12490');
     expect(slider).toHaveAttribute('aria-valuetext', '3 hours 28 minutes 10 seconds');
-    expect(screen.getByText('03:28:10')).toBeInTheDocument();
-    expect(screen.getByText('−00:26:50')).toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^3:28:10 of 3:55:00$/);
   });
 
   it('steps 10 seconds across the join as plain seeks in edition time', async () => {

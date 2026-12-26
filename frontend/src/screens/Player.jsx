@@ -11,16 +11,15 @@ import {
   MutedIcon,
   PauseIcon,
   PlayIcon,
-  QualityIcon,
   SkipBackIcon,
   SkipForwardIcon,
   VolumeIcon,
 } from '../components/icons.jsx';
-import { AudioSubtitlesPanel, QualityMenu } from '../components/PlayerMenus.jsx';
+import { AudioSubtitlesPanel, PlayerPanel, QualityMenu } from '../components/PlayerMenus.jsx';
 import {
   EndOverlay,
   EnvironmentCard,
-  IndicatorPill,
+  QualityLine,
   ReconnectingNotice,
   SlowConnectionCard,
   Toast,
@@ -42,7 +41,7 @@ import { hasReachedEnd, parseStartAt, seekLanded, startPosition } from '../playe
 import { STILL_FADE_MS, initialStill, stillReducer, stillRendered } from '../player/resumeStill.js';
 import { useSlowCard } from '../player/slowCard.js';
 import { useStream } from '../player/useStream.js';
-import { formatClock, formatRemaining } from '../player/time.js';
+import { formatResume } from '../player/time.js';
 import {
   FORCED_KEY,
   FULL_KEY,
@@ -51,7 +50,6 @@ import {
   effectiveSubtitleChoice,
   hasSubtitleTracks,
   nextSubtitle,
-  qualityName,
   resolveAudioChoice,
   resolveSubtitleChoice,
   streamKey,
@@ -214,6 +212,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   const [bufferedMs, setBufferedMs] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
+  // The panel, or null. An object for each request to open it, so that Q or A on an open panel moves focus again.
   const [menu, setMenu] = useState(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
@@ -629,7 +628,9 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       event.preventDefault();
       return;
     }
-    if (action.type !== 'escape' && (inMenu || onRange)) return;
+    // Inside the panel only Escape and the two keys that move between its lists act; the rest belong to the menu.
+    const switchesList = action.type === 'openAudio' || action.type === 'openQuality';
+    if (action.type !== 'escape' && !(inMenu && switchesList) && (inMenu || onRange)) return;
     if (action.type === 'togglePlay' && onButton) return; // Space activates the focused button.
     event.preventDefault();
     switch (action.type) {
@@ -649,10 +650,10 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         chooseSubtitle(nextSubtitle(edition.subtitleStreams, subtitle, fullSubtitle));
         break;
       case 'openAudio':
-        setMenu('audio');
+        setMenu({ column: 'audio' });
         break;
       case 'openQuality':
-        setMenu('quality');
+        setMenu({ column: 'quality' });
         break;
       case 'escape': {
         const step = resolveEscape({
@@ -784,7 +785,6 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     navigate('/library');
   };
 
-  const remaining = formatRemaining(positionMs, durationMs);
   const director = film.directors?.[0]?.name || film.director;
   // "Play again" after Admin stopped the playback: nothing is remounted. The same player, video and hooks go on; the
   // health record starts a new viewing (a new playback id, the clock at zero) and the stream starts again from where
@@ -816,6 +816,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onMouseMove={onPointerActivity}
+      onPointerMove={onPointerActivity} // a finger dragging the scrubber sends no mouse moves
       onPointerDown={onPointerActivity}
     >
       {/* The subtitle <track>s are children (kind="subtitles"); the lint rule only recognises captions. */}
@@ -979,76 +980,73 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         <div className="player__top">
           <BackButton label="Details" onPress={leaveToDetail} />
           <div className="player__title">
-            <span className="player__name">{film.title}</span>
-            {(edition.year ?? film.year) ? (
-              <span className="player__year">{edition.year ?? film.year}</span>
-            ) : null}
+            <div className="player__heading">
+              <span className="player__name">{film.title}</span>
+              {(edition.year ?? film.year) ? (
+                <span className="player__year">{edition.year ?? film.year}</span>
+              ) : null}
+            </div>
+            <QualityLine parts={indicator.parts} limited={indicator.limited} />
           </div>
-          <div className="player__spacer" />
-          <IndicatorPill parts={indicator.parts} amber={indicator.amber} />
         </div>
 
         <div className="player__bottom">
-          {menu === 'quality' ? (
-            <QualityMenu
-              qualities={edition.qualities}
-              value={quality}
-              width={edition.file?.width}
-              activeRung={activeRung}
-              stopped={stoppedByAdmin}
-              onSelect={chooseQuality}
-            />
-          ) : null}
-          {menu === 'audio' ? (
-            <AudioSubtitlesPanel
-              audioStreams={edition.audioStreams}
-              audioValue={audio}
-              subtitleStreams={edition.subtitleStreams}
-              hasForcedSubtitle={Boolean(forcedSubtitle)}
-              hasFullSubtitle={Boolean(fullSubtitle)}
-              subtitleValue={subtitle}
-              onAudio={chooseAudio}
-              onSubtitle={chooseSubtitle}
-              timing={{
-                available: owner && timing.available,
-                offsets: shownOffsets,
-                atZero: inSync(shownOffsets) && inSync(timing.offsets),
-                atEarliest:
-                  atLimit(shownOffsets, EARLIER.delta) && atLimit(timing.offsets, EARLIER.delta),
-                atLatest:
-                  atLimit(shownOffsets, LATER.delta) && atLimit(timing.offsets, LATER.delta),
-                busy: timing.busy,
-                loading: swapsOfFile?.pending != null,
-                frozen: timing.frozen,
-                problem: timing.problem,
-                onEarlier: timing.earlier,
-                onLater: timing.later,
-                onReset: timing.reset,
-              }}
-              wrong={{
-                available: owner && downloadKind !== null,
-                busy: wrongSubtitles.busy,
-                problem: wrongSubtitles.problem,
-                onWrong: reportWrong,
-              }}
-            />
+          {menu ? (
+            <PlayerPanel open={menu}>
+              <QualityMenu
+                qualities={edition.qualities}
+                value={quality}
+                width={edition.file?.width}
+                activeRung={activeRung}
+                stopped={stoppedByAdmin}
+                onSelect={chooseQuality}
+              />
+              <AudioSubtitlesPanel
+                audioStreams={edition.audioStreams}
+                audioValue={audio}
+                subtitleStreams={edition.subtitleStreams}
+                hasForcedSubtitle={Boolean(forcedSubtitle)}
+                hasFullSubtitle={Boolean(fullSubtitle)}
+                subtitleValue={subtitle}
+                onAudio={chooseAudio}
+                onSubtitle={chooseSubtitle}
+                timing={{
+                  available: owner && timing.available,
+                  offsets: shownOffsets,
+                  atZero: inSync(shownOffsets) && inSync(timing.offsets),
+                  atEarliest:
+                    atLimit(shownOffsets, EARLIER.delta) && atLimit(timing.offsets, EARLIER.delta),
+                  atLatest:
+                    atLimit(shownOffsets, LATER.delta) && atLimit(timing.offsets, LATER.delta),
+                  busy: timing.busy,
+                  loading: swapsOfFile?.pending != null,
+                  frozen: timing.frozen,
+                  problem: timing.problem,
+                  onEarlier: timing.earlier,
+                  onLater: timing.later,
+                  onReset: timing.reset,
+                }}
+                wrong={{
+                  available: owner && downloadKind !== null,
+                  busy: wrongSubtitles.busy,
+                  problem: wrongSubtitles.problem,
+                  onWrong: reportWrong,
+                }}
+              />
+            </PlayerPanel>
           ) : null}
 
-          <div className="player__scrub">
-            <span className="player__time">{formatClock(positionMs)}</span>
-            <Scrubber
-              positionMs={positionMs}
-              durationMs={durationMs}
-              bufferedMs={bufferedMs}
-              onSeek={seekTo}
-            />
-            <span className="player__time">{remaining}</span>
-          </div>
+          <Scrubber
+            positionMs={positionMs}
+            durationMs={durationMs}
+            bufferedMs={bufferedMs}
+            onSeek={seekTo}
+          />
 
           <div className="player__row">
             <Button
               variant="bare"
-              className="pbtn pbtn--lg"
+              className="pbtn"
               aria-label={playing ? 'Pause' : 'Play'}
               onClick={togglePlay}
             >
@@ -1088,34 +1086,21 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
               value={muted ? 0 : volume}
               onChange={(e) => changeVolume(Number(e.target.value))}
             />
+            <span className="player__clock" data-testid="player-clock">
+              <span className="player__now">{formatResume(positionMs)}</span>{' '}
+              <span className="player__length">of {formatResume(durationMs)}</span>
+            </span>
             <div className="player__spacer" />
             <Button
               variant="bare"
-              className={`pbtn pbtn--text${hasSubtitles ? '' : ' pbtn--dim'}`}
+              className="pbtn pbtn--text"
               aria-label="Audio and subtitles"
               aria-haspopup="menu"
-              aria-expanded={menu === 'audio'}
-              onClick={() => setMenu(menu === 'audio' ? null : 'audio')}
+              aria-expanded={menu !== null}
+              onClick={() => setMenu(menu ? null : { column: 'audio' })}
             >
               <CaptionsIcon size={20} />
-              <span>
-                {(hasSubtitles &&
-                  subtitleOptions(edition.subtitleStreams, fullSubtitle).find(
-                    (o) => String(o.value) === String(subtitle),
-                  )?.label) ||
-                  'Off'}
-              </span>
-            </Button>
-            <Button
-              variant="bare"
-              className={`pbtn pbtn--text${menu === 'quality' ? ' pbtn--on' : ''}`}
-              aria-label="Quality"
-              aria-haspopup="menu"
-              aria-expanded={menu === 'quality'}
-              onClick={() => setMenu(menu === 'quality' ? null : 'quality')}
-            >
-              <QualityIcon size={20} />
-              <span>{qualityName(quality)}</span>
+              <span className="pbtn__label">Audio and subtitles</span>
             </Button>
             <Button
               variant="bare"
@@ -1151,7 +1136,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
           }}
           onChoose={() => {
             slowCard.close();
-            setMenu('quality');
+            setMenu({ column: 'quality' });
           }}
         />
       ) : null}

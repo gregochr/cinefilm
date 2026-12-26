@@ -76,9 +76,18 @@ describe('Scrubber pointer', () => {
   it('shows a time bubble while hovering and removes it on leave', async () => {
     const { slider } = setup();
     await userEvent.pointer({ target: slider, coords: { clientX: 100 } });
-    expect(screen.getByText('01:00:00')).toBeInTheDocument();
+    expect(screen.getByText('1:00:00')).toBeInTheDocument();
     await userEvent.unhover(slider);
-    expect(screen.queryByText('01:00:00')).not.toBeInTheDocument();
+    expect(screen.queryByText('1:00:00')).not.toBeInTheDocument();
+  });
+
+  it('keeps the bubble inside the bar, shifting it back by its own share of the width', async () => {
+    const { slider } = setup();
+    await userEvent.pointer({ target: slider, coords: { clientX: 500 } });
+    expect(screen.getByText('2:00:00')).toHaveStyle({
+      left: '100%',
+      transform: 'translateX(-100%)',
+    });
   });
 
   it('keeps the bubble while a drag is in progress even if the pointer leaves', async () => {
@@ -89,7 +98,7 @@ describe('Scrubber pointer', () => {
       { target: slider, coords: { clientX: 110 } },
     ]);
     await user.unhover(slider);
-    expect(screen.getByText('01:06:00')).toBeInTheDocument();
+    expect(screen.getByText('1:06:00')).toBeInTheDocument();
   });
 
   it('seeks to the start on a track with no measured width', async () => {

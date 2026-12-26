@@ -574,6 +574,10 @@ export const SAMPLE = `(() => {
   const v = document.querySelector('video');
   const text = (selector) => document.querySelector(selector)?.textContent?.trim() ?? null;
   if (!v) return { video: false, body: document.body.innerText.slice(0, 160) };
+  // The quality line under the title, part by part (not the words for a screen reader before them). The controls only
+  // fade when they hide, so it is read then too. Kept as \`pill\`, the name older records use.
+  const quality = [...document.querySelectorAll('.player__quality [data-testid="meta-part"]')]
+    .map((part) => part.textContent.trim()).join(', ');
   let ahead = 0;
   const b = v.buffered;
   const t = v.currentTime;
@@ -589,7 +593,9 @@ export const SAMPLE = `(() => {
     video: true, t: Math.round(t * 10) / 10, paused: v.paused, ended: v.ended, duration: Math.round(v.duration * 10) / 10, readyState: v.readyState,
     ahead: Math.round(ahead * 10) / 10, ranges: b.length, height: v.videoHeight,
     sound: (v.webkitAudioDecodedByteCount ?? 0) > 0,
-    pill: text('.pill'), buffering: text('.buffering__text'), toast: text('.toast'),
+    // The viewer (viewer.mjs --film) runs this on the live site, which may hold an older release, or be rolled back to
+    // one, where the corner indicator is still \`.pill\`.
+    pill: quality || text('.pill'), buffering: text('.buffering__text'), toast: text('.toast'),
     card: text('.slow-card__title'), reconnecting: /Reconnecting/.test(document.body.innerText),
   };
 })()`;

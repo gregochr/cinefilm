@@ -5,7 +5,7 @@ import {
   EndOverlay,
   EnvironmentCard,
   ReconnectingNotice,
-  IndicatorPill,
+  QualityLine,
   StoppedCard,
   Toast,
   UnavailableCard,
@@ -13,9 +13,16 @@ import {
 import { metaOf, partsOf } from '../test/meta.js';
 
 describe('status overlays', () => {
-  it('the indicator pill is a status carrying its text', () => {
-    render(<IndicatorPill parts={['Original', 'Home']} />);
-    expect(partsOf(screen.getByRole('status'))).toEqual(['Original', 'Home']);
+  it('the quality line is a status carrying its parts, and says the connection is good', () => {
+    render(<QualityLine parts={['Quality Original']} />);
+    expect(partsOf(screen.getByRole('status'))).toEqual(['Quality Original']);
+    expect(screen.getByRole('status')).toHaveTextContent(/^Connection is good\. /);
+  });
+
+  it('the quality line says the connection is limited for a screen reader', () => {
+    render(<QualityLine parts={['Quality Auto (480p)', 'Remote', 'Slow']} limited />);
+    expect(partsOf(screen.getByRole('status'))).toEqual(['Quality Auto (480p)', 'Remote', 'Slow']);
+    expect(screen.getByRole('status')).toHaveTextContent(/^Connection is limited\. /);
   });
 
   it('leaves a missing year or director out of the end card, with no empty item', () => {

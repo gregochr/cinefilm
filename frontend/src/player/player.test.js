@@ -6,7 +6,6 @@ import { endThresholdMs, hasReachedEnd, resumePosition } from './resume.js';
 import {
   formatClock,
   formatLeft,
-  formatRemaining,
   formatResume,
   formatRuntime,
   remainingMs,
@@ -21,9 +20,8 @@ describe('time formatting', () => {
     expect(formatResume(271000)).toBe('4:31');
   });
 
-  it('computes remaining time with a true minus sign', () => {
+  it('computes remaining time, never negative', () => {
     expect(remainingMs(3871000, 10200000)).toBe(6329000);
-    expect(formatRemaining(3871000, 10200000)).toBe('−01:45:29');
     expect(remainingMs(11000000, 10200000)).toBe(0);
   });
 

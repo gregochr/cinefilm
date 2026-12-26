@@ -257,9 +257,8 @@ describe('Player', () => {
     expect(video).toHaveAttribute('src', '/api/editions/11/stream'); // direct play: the default API makes no session
     expect(video.currentTime).toBe(3861);
     expect(screen.getByText('Heat')).toBeInTheDocument();
-    expect(screen.getByText(metaOf('Auto', 'Original', 'Home'))).toBeInTheDocument();
-    expect(screen.getByText('01:04:21')).toBeInTheDocument();
-    expect(screen.getByText('−01:45:39')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality Auto (Original)'))).toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^1:04:21 of 2:50:00$/);
     const slider = screen.getByRole('slider', { name: 'Seek' });
     expect(slider).toHaveAttribute('aria-valuetext', '1 hour 4 minutes 21 seconds');
   });

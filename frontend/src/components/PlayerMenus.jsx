@@ -34,15 +34,33 @@ function onMenuKeyDown(event) {
   all[index].focus();
 }
 
-function useFocusChecked(ref) {
+const CHECKED = '[role="menuitemradio"][aria-checked="true"]:not(:disabled)';
+const ENABLED = '[role="menuitemradio"]:not(:disabled)';
+
+/**
+ * The one panel: quality, audio and subtitles side by side (stacked on a narrow screen). `open` is the request that
+ * opened it, `{ column }`: each new request, the Q or A key included, moves focus to the checked row of that column
+ * (the first enabled one when none is checked, then anything in the panel, when the column is empty).
+ */
+export function PlayerPanel({ open, children }) {
+  const ref = useRef(null);
   useEffect(() => {
     const root = ref.current;
-    if (!root) return;
+    const column = root.querySelector(`[data-column="${open.column}"]`);
+    // Long lists scroll: bring each column's current row into view first, so that focusing has the last word.
+    root.querySelectorAll(CHECKED).forEach((row) => row.scrollIntoView?.({ block: 'nearest' }));
     const target =
-      root.querySelector('[role="menuitemradio"][aria-checked="true"]:not(:disabled)') ||
-      root.querySelector('[role="menuitemradio"]:not(:disabled)');
+      column?.querySelector(CHECKED) ||
+      column?.querySelector(ENABLED) ||
+      root.querySelector(CHECKED) ||
+      root.querySelector(ENABLED);
     target?.focus();
-  }, [ref]);
+  }, [open]);
+  return (
+    <div className="menu" role="group" aria-label="Quality, audio and subtitles" ref={ref}>
+      {children}
+    </div>
+  );
 }
 
 function Item({ checked, disabled, locked = false, onSelect, children, detail }) {
@@ -76,13 +94,11 @@ function Item({ checked, disabled, locked = false, onSelect, children, detail })
  * items are `aria-disabled` (still focusable, pressing does nothing) and the footer says why.
  */
 export function QualityMenu({ qualities, value, width, activeRung, stopped = false, onSelect }) {
-  const ref = useRef(null);
   const footerId = useId();
-  useFocusChecked(ref);
   const offline = workerOffline(qualities);
   const described = offline || stopped;
   return (
-    <div className="menu menu--quality" ref={ref}>
+    <div className="menu__col" data-column="quality">
       <div className="menu__heading" aria-hidden="true">
         Quality
       </div>
@@ -242,10 +258,8 @@ export function AudioSubtitlesPanel({
   wrong = null,
   timing = null,
 }) {
-  const ref = useRef(null);
   const subtitlesRef = useRef(null);
   const notesId = useId();
-  useFocusChecked(ref);
   // The button leaves once the download is gone. If it took focus with it (focus fell to the page), land on the checked
   // subtitle instead; when the viewer's focus is anywhere else, in the panel or outside it, it stays where it is.
   const hadWrong = useRef(Boolean(wrong?.available));
@@ -269,8 +283,8 @@ export function AudioSubtitlesPanel({
   // The readout and the problem lines sit under the menu; the menu is described by them so they are read with it.
   const hasNotes = Boolean(timing?.available || (wrong?.available && wrong.problem));
   return (
-    <div className="menu menu--panel" role="group" aria-label="Audio and subtitles" ref={ref}>
-      <div className="menu__col">
+    <>
+      <div className="menu__col" data-column="audio">
         <div className="menu__heading" aria-hidden="true">
           Audio
         </div>
@@ -296,7 +310,7 @@ export function AudioSubtitlesPanel({
           })}
         </div>
       </div>
-      <div className="menu__col">
+      <div className="menu__col" data-column="subtitles">
         <div className="menu__heading" aria-hidden={noSubtitles ? undefined : 'true'}>
           Subtitles
         </div>
@@ -328,6 +342,6 @@ export function AudioSubtitlesPanel({
         )}
         {hasNotes ? <SubtitleNotes id={notesId} wrong={wrong} timing={timing} /> : null}
       </div>
-    </div>
+    </>
   );
 }

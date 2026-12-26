@@ -6,6 +6,7 @@ import { FakeHls } from '../test/fakeHls.js';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 import { resetThroughputState } from '../player/throughput.js';
 import { metaOf } from '../test/meta.js';
+import { checkedQuality, checkedSubtitle } from '../test/playerPanel.js';
 
 // hls.js at its event API, and the probe as a number: both have unit tests of their own.
 vi.mock('hls.js/light', async () => ({ default: (await import('../test/fakeHls.js')).FakeHls }));
@@ -164,7 +165,7 @@ describe('starting a session', () => {
     const video = await screen.findByTestId('player-video');
     await vi.waitFor(() => expect(video).toHaveAttribute('src', DIRECT));
     expect(srv.log.posted).toEqual([]);
-    expect(screen.getByRole('button', { name: 'Quality' })).toHaveTextContent('Original');
+    expect(screen.getByText('Quality Original')).toBeInTheDocument();
   });
 
   it('a remembered quality the edition does not offer starts on Auto', async () => {
@@ -173,7 +174,7 @@ describe('starting a session', () => {
     film.editions[0].qualities = film.editions[0].qualities.filter((q) => q.id !== '240p');
     const { log } = await open({ film });
     expect(log.posted[0].quality).toBe('auto');
-    expect(screen.getByRole('button', { name: 'Quality' })).toHaveTextContent('Auto');
+    expect(screen.getByText(/^Quality Auto \(/)).toBeInTheDocument();
   });
 
   it.each([409, 404, 400])(
@@ -238,7 +239,7 @@ describe('automatic level changes: toasts, indicator, quality menu', () => {
     await hlsEvent(() =>
       hls().fragLoaded({ loaded: 3_750_000, loading: { start: 0, first: 0, end: 1000 } }),
     );
-    expect(screen.getByText(metaOf('Auto', 'Original', 'Home'))).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality Auto (Original)'))).toBeInTheDocument();
   });
 
   it('reads Auto, 480p, Remote, slow after a step down on a slow link, with an amber dot', async () => {
@@ -247,7 +248,7 @@ describe('automatic level changes: toasts, indicator, quality menu', () => {
       hls().fragLoaded({ loaded: 250_000, loading: { start: 0, first: 0, end: 1000 } }); // 2,000 kbit/s
       hls().switchTo(P480);
     });
-    expect(screen.getByText(metaOf('Auto', '480p', 'Remote', 'slow'))).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality Auto (480p)', 'Remote', 'Slow'))).toBeInTheDocument();
     // The dot is decorative; its meaning is the hidden text beside it.
     expect(screen.getByText('Connection is limited.')).toBeInTheDocument();
     expect(screen.queryByText('Connection is good.')).not.toBeInTheDocument();
@@ -258,7 +259,7 @@ describe('automatic level changes: toasts, indicator, quality menu', () => {
     await hlsEvent(() =>
       hls().fragLoaded({ loaded: 3_750_000, loading: { start: 0, first: 0, end: 1000 } }),
     );
-    expect(screen.getByText(metaOf('Auto', 'Original', 'Home'))).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality Auto (Original)'))).toBeInTheDocument();
     expect(screen.getByText('Connection is good.')).toBeInTheDocument();
     expect(screen.queryByText('Connection is limited.')).not.toBeInTheDocument();
   });
@@ -266,7 +267,7 @@ describe('automatic level changes: toasts, indicator, quality menu', () => {
   it('the Auto row of the quality menu says what is playing now', async () => {
     const { hls } = await open();
     await hlsEvent(() => hls().switchTo(P720));
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     const menu = screen.getByRole('menu', { name: 'Quality' });
     expect(within(menu).getByRole('menuitemradio', { name: /Auto/ })).toHaveTextContent('now 720p');
   });
@@ -307,7 +308,7 @@ describe('the slow-connection card (decision 11)', () => {
     expect(
       screen.queryByRole('dialog', { name: 'You’re on a slow connection' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('menu', { name: 'Quality' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: /^Auto/ })).toHaveFocus();
   });
 
   it('shows once per session: a second slow stretch shows only the indicator', async () => {
@@ -320,7 +321,7 @@ describe('the slow-connection card (decision 11)', () => {
     await instances(1);
     await hlsEvent(() => FakeHls.last.manifest(LEVELS, ORIGINAL));
     await hlsEvent(() => FakeHls.last.switchTo(P480));
-    expect(screen.getByText(metaOf('Auto', '480p', 'Remote', 'slow'))).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality Auto (480p)', 'Remote', 'Slow'))).toBeInTheDocument();
     expect(
       screen.queryByRole('dialog', { name: 'You’re on a slow connection' }),
     ).not.toBeInTheDocument();
@@ -340,7 +341,7 @@ describe('the worker-offline state', () => {
     installFetch(srv.route);
     renderApp('/films/1/play?edition=11');
     await screen.findByTestId('player-video');
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     const menu = screen.getByRole('menu', { name: 'Quality' });
     expect(within(menu).getByRole('menuitemradio', { name: /Auto/ })).toBeDisabled();
     expect(within(menu).getByRole('menuitemradio', { name: /720p/ })).toBeDisabled();
@@ -353,7 +354,7 @@ describe('the worker-offline state', () => {
 
   it('shows no footer when the worker is up', async () => {
     await open();
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     expect(screen.getByRole('menu', { name: 'Quality' })).toBeInTheDocument();
     expect(screen.queryByText(/transcode worker is offline/)).not.toBeInTheDocument();
   });
@@ -364,7 +365,7 @@ describe('360p', () => {
     const { log, fetchMock, video } = await open();
     await landResume(video);
     await moveTo(video, 2000);
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     const menu = screen.getByRole('menu', { name: 'Quality' });
     await userEvent.click(within(menu).getByRole('menuitemradio', { name: /360p/ }));
     const saved = fetchMock.mock.calls
@@ -373,13 +374,13 @@ describe('360p', () => {
     expect(saved).toEqual([{ quality: '360p' }]);
     await instances(2);
     expect(log.posted[1]).toEqual({ quality: '360p', startMs: 2000000, audioStreamId: 111 });
-    expect(screen.getByRole('button', { name: 'Quality' })).toHaveTextContent('360p');
+    expect(await checkedQuality()).toMatch(/^360p/);
   });
 
   it('is remembered: a film saved at 360p starts pinned to it', async () => {
     const { log } = await open({ film: heat({ quality: '360p' }), startLevel: P360 });
     expect(log.posted[0].quality).toBe('360p');
-    expect(screen.getByText(metaOf('360p', 'Remote', 'slow'))).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality 360p', 'Remote', 'Slow'))).toBeInTheDocument();
   });
 });
 
@@ -388,7 +389,7 @@ describe('changing quality or audio restarts the session at the current position
     const { log, video } = await open();
     await landResume(video);
     await moveTo(video, 4000);
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     await userEvent.click(
       within(screen.getByRole('menu', { name: 'Quality' })).getByRole('menuitemradio', {
         name: /720p/,
@@ -425,7 +426,7 @@ describe('changing quality or audio restarts the session at the current position
 
   describe('the paused state survives the restart', () => {
     const chooseQuality = async () => {
-      await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
       await userEvent.click(
         within(screen.getByRole('menu', { name: 'Quality' })).getByRole('menuitemradio', {
           name: /720p/,
@@ -675,7 +676,7 @@ describe('a playback Admin stopped (410)', () => {
     const { log, video } = await open();
     await landResume(video);
     await moveTo(video, 1000);
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     await userEvent.click(
       within(screen.getByRole('menu', { name: 'Quality' })).getByRole('menuitemradio', {
         name: /360p/,
@@ -701,10 +702,8 @@ describe('a playback Admin stopped (410)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Play again' }));
     await vi.waitFor(() => expect(log.posted).toHaveLength(before + 1));
     expect(log.posted.at(-1)).toMatchObject({ quality: '360p', audioStreamId: 112 });
-    expect(await screen.findByRole('button', { name: 'Quality' })).toHaveTextContent('360p');
-    expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent(
-      'English',
-    );
+    expect(await checkedQuality()).toMatch(/^360p/);
+    expect(await checkedSubtitle()).toBe('English');
   });
 
   it('keeps the volume and mute through Play again, on the video and in the control', async () => {
@@ -885,7 +884,7 @@ describe('a playback Admin stopped (410)', () => {
       hls().error({ fatal: true, type: 'networkError', response: { code: 410 } }),
     );
     // The stop closes any open menu; Quality can still be opened, but its items do nothing.
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     const lower = within(screen.getByRole('menu', { name: 'Quality' })).getByRole('menuitemradio', {
       name: /360p/,
     });
@@ -1298,7 +1297,7 @@ describe('a session request that gets no answer', () => {
   it('keeps the notice for the new request when the quality changes during Reconnecting…', async () => {
     const { log } = await openPending((n) => (n < 3 ? noAnswer() : session()));
     await screen.findByText(NOTICE);
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     await userEvent.click(
       within(screen.getByRole('menu', { name: 'Quality' })).getByRole('menuitemradio', {
         name: /720p/,
@@ -1528,9 +1527,9 @@ describe('the start rung: reuse a measured speed, probe, or start low', () => {
     await hlsEvent(() =>
       hls().fragLoaded({ loaded: 3_750_000, loading: { start: 0, first: 0, end: 1000 } }),
     ); // 30,000 kbit/s
-    expect(screen.getByText(metaOf('Auto', '720p', 'Home'))).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality Auto (720p)'))).toBeInTheDocument();
     await act(async () => window.dispatchEvent(new Event('offline')));
-    expect(screen.getByText(metaOf('Auto', '720p', 'Remote'))).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality Auto (720p)', 'Remote'))).toBeInTheDocument();
   });
 
   it('a slow speed measured before a network change does not open the slow card', async () => {
@@ -1550,7 +1549,7 @@ describe('the start rung: reuse a measured speed, probe, or start low', () => {
     FakeHls.reset();
     // Below the top rung, where only a known speed makes it Home.
     await open({ startLevel: P720 });
-    expect(screen.getByText(metaOf('Auto', '720p', 'Home'))).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality Auto (720p)'))).toBeInTheDocument();
   });
 
   it('reuses its own samples when the remembered speed cannot be read', async () => {

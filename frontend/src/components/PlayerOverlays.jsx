@@ -4,11 +4,13 @@ import Meta from './Meta.jsx';
 import { QUESTION, questionText } from '../player/environment.js';
 import { Button } from './Button.jsx';
 
-export function IndicatorPill({ parts, amber = false }) {
+/** The quality line under the film's title: the only mark of how the film is arriving (handover decision 7). */
+export function QualityLine({ parts, limited = false }) {
   return (
-    <div className="pill" role="status">
-      <span className={`pill__dot${amber ? ' pill__dot--limited' : ''}`} aria-hidden="true" />
-      <span className="sr-only">{amber ? 'Connection is limited. ' : 'Connection is good. '}</span>
+    <div className="player__quality" role="status">
+      <span className="sr-only">
+        {limited ? 'Connection is limited. ' : 'Connection is good. '}
+      </span>
       <Meta as="span" parts={parts} />
     </div>
   );

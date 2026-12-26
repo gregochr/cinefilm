@@ -268,8 +268,9 @@ the checkout: see "Riding a journey"):
   last viewing that carries `heldUpgradedMs`, `{ ms, passes, upgradedMs }`, `ms` being the stand-in's clock when it
   arrived (the report's minute rows hold no such figure, so "upgraded by minute 45" is read from these).
 - `samples.json`: every five seconds, the playhead, the film's length, the film buffered ahead and what the screen says, as
-  printable ASCII (a few common signs, such as the dot between the parts of the quality pill, are written as
-  their plain equivalents; anything else outside ASCII becomes `?`).
+  printable ASCII (a few common signs are written as their plain equivalents; anything else outside ASCII becomes
+  `?`). `pill` is the quality line under the film's title, its parts joined by commas ("Quality Auto (352p),
+  Remote, Slow"); older records hold the corner indicator's words there, and are counted the same way.
 - `requests.json`: every answer the stand-in sent, with its kind, size and timing, and whether the player cut it
   short and when.
 - `delivered.json`: the bytes the stand-in let through its link in each minute of the replay, counted as they

@@ -119,16 +119,6 @@ describe('the forced subtitle of an edition (a sidecar .srt)', () => {
     expect(forcedTrack().track.mode).toBe('disabled');
   });
 
-  it('gives a film with only a sidecar a working captions button, not a dimmed one', async () => {
-    await openPlayer(heatWith(sidecarOnly));
-    const button = screen.getByRole('button', { name: 'Audio and subtitles' });
-
-    expect(button).not.toHaveClass('pbtn--dim');
-    expect(button).toHaveTextContent('Off');
-    await userEvent.click(button);
-    expect(screen.getByRole('group', { name: 'Audio and subtitles' })).toBeInTheDocument();
-  });
-
   it('the panel of a sidecar-only film offers Off with its note, not None for this film', async () => {
     await openPlayer(heatWith(sidecarOnly));
 
@@ -141,7 +131,7 @@ describe('the forced subtitle of an edition (a sidecar .srt)', () => {
     expect(screen.queryByText('None for this film')).not.toBeInTheDocument();
   });
 
-  it('a film with neither streams nor a forced subtitle keeps its dimmed captions button', async () => {
+  it('a film with neither streams nor a forced subtitle says so in the panel', async () => {
     await openPlayer(
       heatWith((f) => {
         f.editions[0].subtitleStreams = [];
@@ -149,7 +139,8 @@ describe('the forced subtitle of an edition (a sidecar .srt)', () => {
       }),
     );
 
-    expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveClass('pbtn--dim');
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
+    expect(screen.getByText('None for this film')).toBeInTheDocument();
   });
 
   it('the C key answers for a film with only a sidecar, and the forced track keeps showing', async () => {
@@ -189,8 +180,7 @@ describe('the `at` address value ("Play from here" in Admin)', () => {
   it('starts at that edition time, not at the resume point, with no rewind', async () => {
     await openUnloaded('/films/1/play?edition=11&at=2196778');
 
-    expect(screen.getByText('00:36:36')).toBeInTheDocument();
-    expect(screen.queryByText('01:04:21')).not.toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^36:36 of /);
   });
 
   it('takes the resume still from that time too', async () => {
@@ -205,26 +195,26 @@ describe('the `at` address value ("Play from here" in Admin)', () => {
   it('beats start=0', async () => {
     await openUnloaded('/films/1/play?edition=11&start=0&at=60000');
 
-    expect(screen.getByText('00:01:00')).toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^1:00 of /);
   });
 
   it('at=0 is the start of the film', async () => {
     await openUnloaded('/films/1/play?edition=11&at=0');
 
-    expect(screen.getByText('00:00:00')).toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^0:00 of /);
   });
 
   it('a time past the end of the film starts at the end', async () => {
     await openUnloaded('/films/1/play?edition=11&at=99999999');
 
     // Heat's edition is 10,200 s (2 h 50 m).
-    expect(screen.getByText('02:50:00')).toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^2:50:00 of /);
   });
 
   it('an unusable value is ignored and the resume point applies', async () => {
     await openUnloaded('/films/1/play?edition=11&at=soon');
 
-    expect(screen.getByText('01:04:21')).toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^1:04:21 of /);
   });
 
   it('seeks the video to that time once its metadata loads', async () => {

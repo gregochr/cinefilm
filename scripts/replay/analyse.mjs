@@ -32,7 +32,10 @@ const RUNG = { 1: 'orig', 2: '1080p', 3: '720p', 4: '480p', 5: '360p', 6: '240p'
 // The floor rungs: 352p now; a record made before that change has a 240p floor, so both count as the floor. This is the
 // one place that knows their ids.
 const FLOOR_IDS = ['352p', '240p'];
-const FLOOR_PILL = new RegExp(FLOOR_IDS.join('|'));
+// Whole words, so no other number that ends the same way counts. Both the quality line's words ("Quality Auto (352p)")
+// and the corner indicator's in older records ("Auto 352p") name a rung as a word of its own.
+const FLOOR_PILL = new RegExp(`\\b(?:${FLOOR_IDS.join('|')})\\b`);
+const HOLD_PILL = /\b360p\b/;
 const LINE_LIMIT = 2000; // the list of thin minutes of a long run is one long line
 const LONG_GAP_MS = 6500; // a sample taken more than this after the one before means a busy or sleeping machine
 const IDLE_GAP_MS = 30000;
@@ -325,7 +328,7 @@ export function screenAgainstLink(samples) {
     const good = s.kbps >= GOOD_LINK_KBPS;
     if (floor) floorShown += SAMPLE_SECONDS;
     if (floor && good) floorOnGoodLink += SAMPLE_SECONDS;
-    if (/360p/.test(s.pill ?? '') && good) holdOnGoodLink += SAMPLE_SECONDS;
+    if (HOLD_PILL.test(s.pill ?? '') && good) holdOnGoodLink += SAMPLE_SECONDS;
   }
   return { floorShown, floorOnGoodLink, holdOnGoodLink, toasts: toastCounts(samples) };
 }

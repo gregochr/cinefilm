@@ -7,10 +7,12 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import {
   buildCommand, claimPort, cleanSample, consoleText, createStop, cutShort, distFor, exitCodeFor, notePageError, options,
   pickFinal, upgradeSeries, portError, progressLine, shouldWriteResults, standStillWarning, summarise, templateFor, traceFor,
   writeFailure,
+  SAMPLE,
 } from '../../replay/drive.mjs';
 import { WIRE, jitterTrace, loadRecord, traces } from '../../replay/trace.mjs';
 
@@ -849,5 +851,73 @@ describe('the driver gives the curve its stand-in', () => {
     const source = readFileSync(join(ROOT, 'scripts', 'replay', 'drive.mjs'), 'utf8');
     assert.equal(source.match(/collectCurve\(/g).length, 1); // the one call
     assert.match(source, /await collectCurve\(page, run\.curve, standIn\);/);
+  });
+});
+
+describe('the classes the rig samples are the app\'s own', () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const app = (path) => read(`../../../frontend/src/${path}`);
+  const FILES = {
+    overlays: 'components/PlayerOverlays.jsx', buffering: 'components/BufferingIndicator.jsx',
+    meta: 'components/Meta.jsx',
+  };
+  const real = Object.fromEntries(Object.entries(FILES).map(([name, path]) => [name, app(path)]));
+  // Each thing the rig looks for, with the file and the source text that puts it there.
+  const PAIRS = {
+    player__quality: ['overlays', '<div className="player__quality" role="status">'],
+    'meta-part': ['meta', '<span data-testid="meta-part">'],
+    buffering__text: ['buffering', '<span className="buffering__text">'],
+    toast: ['overlays', '<div className="toast" role="status">'],
+    'slow-card__title': ['overlays', 'className="slow-card__title"'],
+    'slow-card__actions': ['overlays', '<div className="slow-card__actions">'],
+  };
+  const missing = (sources) => Object.entries(PAIRS)
+    .filter(([, [file, text]]) => !sources[file].includes(text)).map(([name]) => name);
+
+  test('every one is in the app where it is looked for, and the quality line holds those parts', () => {
+    assert.deepEqual(missing(real), []);
+    assert.match(real.overlays, /<div className="player__quality"[^]{0,200}<Meta as="span" parts=\{parts\} \/>\s*<\/div>/);
+  });
+
+  test('a rename of any of them is noticed', () => {
+    for (const [name, [file]] of Object.entries(PAIRS)) {
+      const renamed = { ...real, [file]: real[file].replaceAll(new RegExp(`(?<=["\\s])${name}(?=["\\s])`, 'g'), `${name}-x`) };
+      assert.ok(missing(renamed).includes(name), name);
+    }
+  });
+
+  // The one selector the app no longer has: the corner indicator of an older release, which the viewer may meet.
+  const OLDER_RELEASES = ['pill'];
+
+  test('the rig looks for those and no others', () => {
+    const selectors = [...read('../../replay/drive.mjs').matchAll(/(?:text|querySelector(?:All)?)\('([^']+)'\)/g)]
+      .map((found) => found[1]);
+    const looked = selectors.flatMap((selector) => [
+      ...[...selector.matchAll(/\.([\w-]+)/g)].map((found) => found[1]),
+      ...[...selector.matchAll(/data-testid="([^"]+)"/g)].map((found) => found[1]),
+    ]);
+    assert.deepEqual([...new Set(looked)].sort(), [...Object.keys(PAIRS), ...OLDER_RELEASES].sort());
+  });
+});
+
+describe('the quality is read from this release and from an older one', () => {
+  const PARTS = '.player__quality [data-testid="meta-part"]';
+  // A page with the video, and whichever of the quality line's parts and the old indicator it is given.
+  const pill = ({ parts = [], old }) => runInNewContext(SAMPLE, {
+    navigator: {},
+    document: {
+      body: { innerText: '' },
+      querySelector: (selector) => {
+        if (selector === 'video') return { buffered: { length: 0 }, currentTime: 0 };
+        return selector === '.pill' && old ? { textContent: old } : null;
+      },
+      querySelectorAll: (selector) => (selector === PARTS ? parts.map((textContent) => ({ textContent })) : []),
+    },
+  }).pill;
+
+  test('the quality line, then the old indicator, then nothing', () => {
+    assert.equal(pill({ parts: ['Quality 720p', 'Remote'] }), 'Quality 720p, Remote');
+    assert.equal(pill({ old: ' Auto 352p Remote ' }), 'Auto 352p Remote');
+    assert.equal(pill({}), null);
   });
 });
