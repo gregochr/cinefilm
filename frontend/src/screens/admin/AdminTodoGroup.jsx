@@ -8,6 +8,7 @@ import {
   buttons,
   footerDesktop,
   footerPhone,
+  showAll,
   todoFooter,
   todoGroups,
   todoRow,
@@ -290,13 +291,7 @@ export default function AdminTodoGroup({
               aria-controls={listId}
               onClick={() => setOpen(!expanded)}
             >
-              {expanded ? (
-                todoFooter.showFewer
-              ) : (
-                <>
-                  {todoFooter.showAll} <span className="admin__wide-only">{footer.total}</span>
-                </>
-              )}
+              {expanded ? todoFooter.showFewer : showAll(footer.total)}
             </button>
           )}
         </div>

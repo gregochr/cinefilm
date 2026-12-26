@@ -298,7 +298,7 @@ p {
   height: 40px;
   padding: 0 12px;
   background: var(--cf-surface-2);
-  border: 1px solid var(--cf-line);
+  border: 1px solid transparent; /* shows only in forced colours */
   border-radius: 8px;
   color: var(--cf-text-muted);
   width: 300px;
@@ -307,7 +307,6 @@ p {
 .searchbox--lg {
   height: 44px;
   width: 100%;
-  border-color: transparent; /* shows only in forced colours */
   border-radius: var(--cf-radius-control);
   font-size: 15px;
 }
@@ -324,7 +323,8 @@ p {
 }
 .searchbox__hint {
   font-size: var(--cf-size-label);
-  border: 1px solid var(--cf-line-strong);
+  border: 1px solid transparent; /* shows only in forced colours */
+  background: var(--cf-surface-3);
   border-radius: 4px;
   padding: 1px 6px;
 }

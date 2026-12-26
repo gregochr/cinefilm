@@ -8,6 +8,7 @@ import attentionMany from '../../test/fixtures/admin-attention-many.json';
 import forcedNeed from '../../test/fixtures/admin-forced-need.json';
 import fullNeed from '../../test/fixtures/admin-full-need.json';
 import AdminTodoGroup from './AdminTodoGroup.jsx';
+import { applyMediaRules } from '../../test/mediaRules.js';
 import { metaOf, metaRows } from '../../test/meta.js';
 
 const groups = (source) => buildTodoGroups(source);
@@ -154,6 +155,17 @@ describe('AdminTodoGroup: Pick the right film', () => {
 
     expect(screen.getAllByRole('listitem')).toHaveLength(5);
     expect(screen.getByRole('button', { name: 'Show all 7' })).toHaveFocus();
+  });
+
+  it('keeps the number on "Show all {n}" at the phone width', () => {
+    const remove = applyMediaRules('(max-width: 600px)');
+    try {
+      renderGroup(find(manyFilm, 'pickFilm'));
+
+      expect(screen.getByRole('button', { name: 'Show all 7' })).toBeInTheDocument();
+    } finally {
+      remove();
+    }
   });
 
   it('tells a screen reader whether the list is expanded, and which list the button controls', async () => {

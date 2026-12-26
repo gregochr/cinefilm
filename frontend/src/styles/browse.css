@@ -904,7 +904,6 @@
   align-items: flex-start;
 }
 .admin__quiet {
-  margin-left: auto;
   color: var(--cf-text-muted);
 }
 /* "What the last scan changed": the grouping report, collapsed in the scan card. */
@@ -1099,6 +1098,10 @@
 }
 .admin__report-list .admin__candidates {
   margin-top: 0;
+}
+/* The button under a report keeps the card's gap from the list above it. */
+.admin__report-list > .admin__actions:last-child {
+  margin-top: 16px;
 }
 .admin__credit {
   display: flex;
@@ -1807,6 +1810,28 @@
 .admin__row-actions:has(> :nth-child(2)) .action-hint__text {
   max-width: 210px;
 }
+/* The buttons' own hints stay beside them when the row wraps. */
+.admin__row-actions > .action-hint {
+  margin-left: 0;
+}
+/* Three or more actions always take their own line under the text (past the poster, where there is one), each hint
+   under its button, so rows do not differ with the length of a title. */
+@media (min-width: 601px) {
+  .admin__row-actions:has(> :nth-child(3)) {
+    flex: 0 0 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+  .admin__row-poster ~ .admin__row-actions:has(> :nth-child(3)) {
+    padding-left: 66px; /* the 48px poster and the row's 18px gap */
+  }
+  .admin__row-actions:has(> :nth-child(3)) .action-hint {
+    align-items: flex-start;
+  }
+  .admin__row-actions:has(> :nth-child(3)) .action-hint__text {
+    text-align: left;
+  }
+}
 /* A button with no fill until it is hovered: the lesser of a row's or a group's actions. */
 .admin__btn-quiet {
   background: transparent;
@@ -1968,8 +1993,7 @@
     padding-inline: 16px;
   }
   .admin__foot-count--wide,
-  .admin__group-why,
-  .admin__wide-only {
+  .admin__group-why {
     display: none;
   }
   .admin__foot-count--phone {
@@ -2097,9 +2121,6 @@
   }
   .admin__else-note {
     padding-inline: 16px;
-  }
-  .admin__quiet {
-    margin-left: 0;
   }
   /* The phone shows only the Library status card. */
   .admin__strip {
@@ -2614,9 +2635,6 @@
   gap: 10px;
   margin-top: 8px;
 }
-.credits-panel__clear {
-  margin-left: 0;
-}
 .credits-pager {
   display: flex;
   align-items: center;
@@ -2680,6 +2698,10 @@
   .journey-row .admin__row-text {
     flex: 1 1 100%;
     min-width: 0;
+  }
+  /* A journey's buttons are separate blocks: together at the right, not spread across the line. */
+  .journey-row > .admin__row-actions {
+    margin-left: 0;
   }
   .journey-delete__confirm,
   .journey-remove__confirm,
