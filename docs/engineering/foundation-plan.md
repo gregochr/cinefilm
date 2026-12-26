@@ -16,8 +16,8 @@ API and the frontend's data layer must stay separate from the UI.
 |---|---|
 | Backend | Java 25, Spring Boot 4.1.2, Maven wrapper (`backend/mvnw`), package `gregochr.cinefilm` |
 | Persistence | Spring Data JPA, Flyway migrations (Flyway owns the schema). PostgreSQL 17 in production and dev, H2 in-memory for the fast test suite only; migrations target PostgreSQL |
-| Frontend | React 19, Vite, React Router, plain JavaScript (ES modules), plain CSS on `design/tokens.css` (no Tailwind: the tokens *are* the design system) |
-| Fonts | Self-hosted via `@fontsource/instrument-serif`, `@fontsource/inter`, `@fontsource/ibm-plex-mono` |
+| Frontend | React 19, Vite, React Router, plain JavaScript (ES modules), plain CSS on `frontend/src/styles/tokens.css` (no Tailwind: the tokens *are* the design system) |
+| Fonts | Archivo, self-hosted via `@fontsource-variable/archivo` |
 | Tests | Backend: JUnit 5, Spring Boot test slices, MockMvc, AssertJ. Frontend: Vitest + Testing Library + jsdom |
 | Media tools | `ffprobe` / `ffmpeg` (phase 2+). Not needed in phase 1 |
 
@@ -265,7 +265,7 @@ src/player/     player engine logic (keyboard map, auto-hide timer, watched/resu
                 functions and hooks, separate from player components
 src/components/ Poster, FilmRow, CollectionCard, CollectionTile, CollectionFan, LibraryTabs, Button, Switch, Segmented, Picker, Skeleton, Header, TabBar…
 src/screens/    Home, Library, FilmDetail, Person, Collection, Player, Admin (placeholder in phase 1), SignIn, states
-src/styles/     tokens.css (copied verbatim from the handover), base.css, one CSS module per component
+src/styles/     tokens.css (the Ambient tokens), base.css, one CSS module per component
 ```
 
 Browse data is cached in memory (`src/state/resourceCache.js`, used by `useResource`): at most 12 answers for up to 30
@@ -276,9 +276,9 @@ library change and a session expiry, and an answer whose request overlapped such
 
 Routes: `/`, `/library` (Films tab), `/library/collections` (Collections tab), `/films/:id`, `/films/:id/play?edition=`, `/people/:id`, `/collections/:id`, `/admin`.
 
-Rules that apply to every component (from the handover): real elements and labels (§7); the focus ring and 1.03
+Rules that apply to every component (from the handover): real elements and labels (§7); the focus ring and 1.04
 scale (§2) on every focusable card, never a bare `outline: none`; lazy images with reserved aspect ratios; static
-skeletons; amber only where §2 allows; ≥ 44px touch targets; phone layout at ≤ 600px (§3 Responsive).
+skeletons; no accent colour (§2); ≥ 44px touch targets; phone layout at ≤ 600px (§3 Responsive).
 
 ## Phase 1 — this round
 

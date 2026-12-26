@@ -1,4 +1,4 @@
-/* CineFilm — Projection Booth tokens (dark only) */
+/* RETIRED (Projection Booth). The tokens in use are in frontend/src/styles/tokens.css. */
 :root {
   /* Ground and surfaces */
   --cf-bg: #0E0C0A;            /* page ground (warm black) */
