@@ -4,6 +4,7 @@ import { ButtonLink } from '../components/Button.jsx';
 import FilmRow from '../components/FilmRow.jsx';
 import { PlayIcon } from '../components/icons.jsx';
 import { ContinueCard } from '../components/ContinueCard.jsx';
+import Meta from '../components/Meta.jsx';
 import { Poster } from '../components/Poster.jsx';
 import { HomeSkeleton } from '../components/Skeleton.jsx';
 import { EmptyLibrary, ErrorState } from '../components/StateMessages.jsx';
@@ -19,9 +20,7 @@ function Hero({ film }) {
     film.year,
     film.director,
     progress ? formatLeft(progress.positionMs, progress.runtimeMs) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ];
   return (
     <section className="hero" aria-label={`Resume ${film.title}`}>
       <Art
@@ -36,7 +35,7 @@ function Hero({ film }) {
       <div className="hero__body">
         <div className="eyebrow">Pick up where you left off</div>
         <h1 className="hero__title">{film.title}</h1>
-        <div className="hero__meta">{meta}</div>
+        <Meta className="hero__meta" parts={meta} />
         {progress ? (
           <div className="hero__progress" aria-hidden="true">
             <div

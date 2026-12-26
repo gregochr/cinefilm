@@ -135,8 +135,19 @@
   font-size: var(--cf-size-ui);
   color: var(--cf-text-muted);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* One line: the year or kind stays whole and the last item is cut short. */
+.search-row__meta {
+  flex-wrap: nowrap;
+}
+.search-row__meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search-row__meta > span:not(:last-child) {
+  flex: none;
 }
 .search-row__left {
   flex: none;

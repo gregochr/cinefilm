@@ -1,0 +1,16 @@
+// What the metadata rows (`components/Meta.jsx`) on screen say, as arrays of parts.
+import { screen, waitFor, within } from '@testing-library/react';
+import { expect } from 'vitest';
+
+/** The parts of one row, or of everything inside `scope`, in order. */
+export const partsOf = (scope) =>
+  within(scope)
+    .queryAllByTestId('meta-part')
+    .map((part) => part.textContent);
+
+/** Every row on screen (or inside `scope`), each as its parts. Rows with their own test id are not listed. */
+export const metaRows = (scope) =>
+  (scope ? within(scope) : screen).queryAllByTestId('meta').map(partsOf);
+
+/** Waits for a row that says exactly these parts. */
+export const findMeta = (...parts) => waitFor(() => expect(metaRows()).toContainEqual(parts));

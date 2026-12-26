@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
 import { displayName } from '../state/collections.js';
 import CollectionFan from './CollectionFan.jsx';
+import Meta from './Meta.jsx';
 
 /**
  * A collection folded into the Films grid: poster-sized, with the poster fan, a count badge, the
- * name over a scrim and "Collection · 4 films" underneath. `films` are the folded films (earliest first).
+ * name over a scrim and "Collection" and "4 films" underneath. `films` are the folded films (earliest first).
  */
 export default function CollectionTile({ collection, films }) {
   const name = displayName(collection.name);
@@ -35,9 +36,7 @@ export default function CollectionTile({ collection, films }) {
           </span>
         </span>
       </div>
-      <span className="poster__caption">
-        Collection · {count} {noun}
-      </span>
+      <Meta as="span" className="poster__caption" parts={['Collection', `${count} ${noun}`]} />
     </Link>
   );
 }

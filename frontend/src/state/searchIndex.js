@@ -78,7 +78,7 @@ export function prepareIndex(raw) {
         title: f.t,
         year: f.y ?? null,
         directors,
-        subtitle: [f.y, directors.join(', ')].filter(Boolean).join(' · '),
+        subtitle: [f.y, directors.join(', ')].filter(Boolean),
         posterPath: f.p ?? null,
         leftMs: f.left ?? null,
         playedAt: f.at ?? null,

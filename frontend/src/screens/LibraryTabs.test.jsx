@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { findMeta } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -50,7 +51,7 @@ describe('Library tabs', () => {
     await userEvent.click(screen.getByRole('tab', { name: /^Collections/ }));
     expect(await screen.findByText('3 collections')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: /^Films/ }));
-    expect(await screen.findByText(/films · sorted by/)).toBeInTheDocument();
+    await findMeta(expect.stringMatching(/ films$/), expect.stringMatching(/^sorted by /));
   });
 
   it('arrow keys, Home and End move between the tabs and navigate', async () => {

@@ -186,16 +186,17 @@ export default function LibraryFilms() {
       : films.map((film) => ({ type: 'film', film }));
   const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
   const sortedBy = `sorted by ${SORT_PHRASE[sort] || 'recently added'}`;
-  let countLabel = '';
+  let count = '';
   if (data) {
-    countLabel = grouping
-      ? `${plural(total, 'film')} in ${plural(items.length, 'tile')} · ${sortedBy}`
-      : `${plural(total, 'film')}${show === 'in-progress' ? ' in progress' : ''} · ${sortedBy}`;
+    count = grouping
+      ? `${plural(total, 'film')} in ${plural(items.length, 'tile')}`
+      : `${plural(total, 'film')}${show === 'in-progress' ? ' in progress' : ''}`;
   }
 
+  // Set from two strings, so that the effect runs when the words change and not on every render.
   useEffect(() => {
-    setCountLabel(countLabel);
-  }, [countLabel, setCountLabel]);
+    setCountLabel(count ? [count, sortedBy] : []);
+  }, [count, sortedBy, setCountLabel]);
 
   let body;
   if (loading && !data) body = <GridSkeleton />;

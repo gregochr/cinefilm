@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { metaRows } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -16,20 +17,21 @@ describe('a film with an unknown year', () => {
     );
     renderApp('/library');
     const link = await screen.findByRole('link', { name: 'Heat' });
-    expect(link).not.toHaveTextContent(/·|null|undefined/);
+    expect(metaRows(link)).toEqual([['Heat']]);
+    expect(link).not.toHaveTextContent(/null|undefined/);
   });
 
-  it('shows no year or stray dot in the Home hero meta', async () => {
+  it('shows no year or gap in the Home hero meta', async () => {
     installFetch((m, url) =>
       url === '/api/home' ? respond({ ...fixtures.home, hero: noYear(fixtures.home.hero) }) : null,
     );
     renderApp('/');
     const hero = await screen.findByRole('region', { name: 'Resume Heat' });
-    expect(within(hero).getByText('Michael Mann · 1h 45m left')).toBeInTheDocument();
+    expect(metaRows(hero)).toEqual([['Michael Mann', '1h 45m left']]);
     expect(hero).not.toHaveTextContent(/null|undefined/);
   });
 
-  it('shows the detail meta and each edition line without a year or dot', async () => {
+  it('shows the detail meta and each edition line without a year', async () => {
     const film = structuredClone(fixtures.bladeRunner);
     film.year = null;
     film.editions.forEach((e) => {
@@ -39,19 +41,25 @@ describe('a film with an unknown year', () => {
     renderApp('/films/6');
     await screen.findByRole('heading', { name: 'Blade Runner' });
     expect(screen.queryByText('1982')).not.toBeInTheDocument();
+    const genres = film.genres.join(', ');
+    expect(metaRows()).toContainEqual([
+      '1h 57m',
+      genres,
+      ...(film.collection ? [expect.stringMatching(/ collection$/)] : []),
+    ]);
     const radios = screen.getAllByRole('radio');
     expect(radios[0]).toHaveAccessibleName(/^The Final Cut\s*1h 57m/);
     expect(radios[1]).toHaveAccessibleName(/^Director's Cut\s*1h 56m/);
     expect(radios[2]).toHaveAccessibleName(/^Theatrical Cut\s*1h 58m/);
-    radios.forEach((radio) => expect(radio).not.toHaveAccessibleName(/·|null|undefined/));
+    radios.forEach((radio) => expect(radio).not.toHaveAccessibleName(/null|undefined/));
   });
 
-  it('still shows the year and the dot when there is one', async () => {
+  it('still shows the year when there is one', async () => {
     installFetch();
     renderApp('/films/6');
     await screen.findByRole('heading', { name: 'Blade Runner' });
-    expect(screen.getByText('1982')).toBeInTheDocument();
-    expect(screen.getAllByRole('radio')[0]).toHaveAccessibleName(/^The Final Cut\s*2007 · 1h 57m/);
+    expect(metaRows()).toContainEqual(expect.arrayContaining(['1982', '1h 57m']));
+    expect(screen.getAllByRole('radio')[0]).toHaveAccessibleName(/^The Final Cut\s*2007 1h 57m/);
   });
 
   it('has no year in the player header', async () => {
@@ -85,14 +93,14 @@ describe('a film with an unknown year', () => {
     installFetch((m, url) => (/^\/api\/collections\//.test(url) ? respond(collection) : null));
     renderApp('/collections/1');
     const tile = await screen.findByRole('group', { name: 'Aliens, not in your library' });
-    expect(within(tile).getByText('Aliens')).toBeInTheDocument();
-    expect(tile.textContent).not.toMatch(/·|null/);
+    expect(metaRows(tile)).toEqual([['Aliens']]);
+    expect(tile.textContent).not.toMatch(/null/);
   });
 
   it('a missing collection part with a year keeps it', async () => {
     installFetch();
     renderApp('/collections/1');
     const tile = await screen.findByRole('group', { name: 'Aliens, 1986, not in your library' });
-    expect(within(tile).getByText('Aliens · 1986')).toBeInTheDocument();
+    expect(metaRows(tile)).toEqual([['Aliens', '1986']]);
   });
 });

@@ -1,6 +1,7 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { captionTitle, labelTitle } from '../state/titles.js';
+import { captionParts, labelTitle } from '../state/titles.js';
 import { imageUrl } from '../api/images.js';
+import Meta from '../components/Meta.jsx';
 import { Poster } from '../components/Poster.jsx';
 import { GridSkeleton } from '../components/Skeleton.jsx';
 import { ErrorState } from '../components/StateMessages.jsx';
@@ -19,7 +20,7 @@ function MissingTile({ part }) {
         {url ? <img src={url} alt="" loading="lazy" className="missing__img" /> : null}
         <span className="missing__label">Not in your library</span>
       </div>
-      <span className="poster__caption">{captionTitle(part.title, part.year)}</span>
+      <Meta as="span" className="poster__caption" parts={captionParts(part.title, part.year)} />
     </div>
   );
 }
@@ -39,7 +40,7 @@ export default function Collection() {
   return (
     <div className="page__stack">
       <button type="button" className="backlink" onClick={() => navigate(-1)}>
-        &larr; Back
+        Back
       </button>
       <div className="library__heading">
         <h1 className="page-title">{displayName(collection.name)}</h1>

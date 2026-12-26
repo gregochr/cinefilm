@@ -5,6 +5,7 @@ import { formatLeft } from '../player/time.js';
 import { ERROR_TEXT, LOADING_TEXT, filmCount, initials } from '../state/useSearchCombobox.js';
 import Art from './Art.jsx';
 import CollectionFan from './CollectionFan.jsx';
+import Meta from './Meta.jsx';
 
 /** `text` with each `{ start, end }` range (offsets on `text`) in a `<mark class="search-hit">`. */
 export function Highlighted({ text, ranges = [] }) {
@@ -61,9 +62,9 @@ function Lead({ row }) {
 function subtitle({ item, groupKey }) {
   if (groupKey === 'titles') return item.subtitle;
   if (groupKey === 'collections')
-    return `Collection · ${item.ownedCount} of ${item.totalCount} films`;
-  if (groupKey === 'actors') return `Actor · ${filmCount(item.actorCount)}`;
-  return `Director · ${filmCount(item.directorCount)}`;
+    return ['Collection', `${item.ownedCount} of ${item.totalCount} films`];
+  if (groupKey === 'actors') return ['Actor', filmCount(item.actorCount)];
+  return ['Director', filmCount(item.directorCount)];
 }
 
 /** One option. Memoised: hovering changes `active` on two rows only (every other prop is stable). */
@@ -88,9 +89,12 @@ const Row = memo(function Row({ row, active, onHover, onOpen }) {
         <span className="search-row__name" data-testid="search-name">
           <Highlighted text={name} ranges={item.ranges} />
         </span>
-        <span className="search-row__meta" data-testid="search-meta">
-          {subtitle(row)}
-        </span>
+        <Meta
+          as="span"
+          className="search-row__meta"
+          data-testid="search-meta"
+          parts={subtitle(row)}
+        />
       </span>
       {row.groupKey === 'titles' && item.leftMs != null ? (
         <span className="search-row__left">{formatLeft(0, item.leftMs)}</span>
@@ -127,7 +131,11 @@ export default function SearchResults({
       {status === 'loading' ? <p className="search-note">{LOADING_TEXT}</p> : null}
       {status === 'error' ? <p className="search-note">{ERROR_TEXT}</p> : null}
       {ready && result.fuzzy ? (
-        <p className="search-note">No exact match for “{query}” · showing close matches</p>
+        <Meta
+          as="p"
+          className="search-note"
+          parts={[`No exact match for “${query}”`, 'showing close matches']}
+        />
       ) : null}
       {ready && result.total === 0 ? (
         <div className="search-empty">
@@ -162,7 +170,11 @@ export default function SearchResults({
       {ready && result.total > 0 ? (
         <div className="search-footer">
           {size === 'lg' ? null : (
-            <span className="search-footer__hints">↑↓ move · Enter open · Esc close</span>
+            <Meta
+              as="span"
+              className="search-footer__hints"
+              parts={['↑↓ move', 'Enter open', 'Esc close']}
+            />
           )}
           {capped ? (
             <Link

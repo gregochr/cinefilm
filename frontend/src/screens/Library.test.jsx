@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 import { installStorage } from '../test/storage.js';
+import { findMeta, metaRows, partsOf } from '../test/meta.js';
 
 let storage;
 beforeEach(() => {
@@ -18,14 +19,10 @@ describe('Library filters', () => {
   it('lists every film with a count and the default sort', async () => {
     installFetch();
     renderApp('/library');
-    expect(
-      await screen.findByText(`${fixtures.films.total} films · sorted by recently added`),
-    ).toBeInTheDocument();
+    await findMeta(`${fixtures.films.total} films`, 'sorted by recently added');
     // The Undo toast is a status region too: the count is the one with the film count in it.
-    const count = screen
-      .getAllByRole('status')
-      .find((el) => /films · sorted by/.test(el.textContent));
-    expect(count).toHaveTextContent('films · sorted by recently added');
+    const count = screen.getAllByRole('status').find((el) => partsOf(el).length === 2);
+    expect(partsOf(count)).toEqual([`${fixtures.films.total} films`, 'sorted by recently added']);
     expect(screen.getByRole('link', { name: 'Heat, 1995' })).toBeInTheDocument();
   });
 
@@ -110,7 +107,7 @@ describe('Library search', () => {
   it('starts from the q in the URL', async () => {
     installFetch();
     renderApp('/library?q=heat');
-    expect(await screen.findByText('1 film · sorted by recently added')).toBeInTheDocument();
+    await findMeta('1 film', 'sorted by recently added');
     expect(screen.getByRole('searchbox', { name: /Search/ })).toHaveValue('heat');
   });
 
@@ -121,7 +118,7 @@ describe('Library search', () => {
     box.focus();
     await userEvent.keyboard('{Escape}');
     expect(box).toHaveValue('');
-    await screen.findByText(`${fixtures.films.total} films · sorted by recently added`);
+    await findMeta(`${fixtures.films.total} films`, 'sorted by recently added');
   });
 
   it('Escape in an already empty box does nothing', async () => {
@@ -162,7 +159,7 @@ describe('Library states', () => {
   it('says "1 film" in the singular', async () => {
     installFetch();
     renderApp('/library?q=heat');
-    expect(await screen.findByText('1 film · sorted by recently added')).toBeInTheDocument();
+    await findMeta('1 film', 'sorted by recently added');
   });
 
   it('shows the empty-library state when there are no films and no filters', async () => {
@@ -218,7 +215,7 @@ describe('Library states', () => {
     await waitFor(() => expect(release).toBeDefined());
     expect(screen.getByRole('link', { name: 'Alien, 1979, watched' })).toBeInTheDocument();
     release(respond({ ...fixtures.films, total: 1, films: [fixtures.films.films[0]] }));
-    await screen.findByText('1 film · sorted by recently added');
+    await findMeta('1 film', 'sorted by recently added');
     expect(screen.queryByRole('link', { name: 'Alien, 1979, watched' })).not.toBeInTheDocument();
   });
 });
@@ -242,15 +239,11 @@ describe('Group collections', () => {
   it('turning it on folds each collection into one tile and says so in the count', async () => {
     installFetch();
     renderApp('/library');
-    await screen.findByText(`${fixtures.films.total} films · sorted by recently added`);
+    await findMeta(`${fixtures.films.total} films`, 'sorted by recently added');
     await userEvent.click(screen.getByRole('switch', { name: 'Group collections' }));
     // Alien + Alien 3 become one tile, the three Three Colours films another: 27 films, 24 - 2 ... tiles.
     const tiles = fixtures.films.total - 1 - 2;
-    expect(
-      await screen.findByText(
-        `${fixtures.films.total} films in ${tiles} tiles · sorted by recently added`,
-      ),
-    ).toBeInTheDocument();
+    await findMeta(`${fixtures.films.total} films in ${tiles} tiles`, 'sorted by recently added');
     expect(screen.getByRole('link', { name: 'Alien, collection of 2 films' })).toHaveAttribute(
       'href',
       '/collections/1',
@@ -258,7 +251,7 @@ describe('Group collections', () => {
     expect(
       screen.getByRole('link', { name: 'The Three Colours, collection of 3 films' }),
     ).toHaveAttribute('href', '/collections/3');
-    expect(screen.getByText('Collection · 3 films')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['Collection', '3 films']);
     expect(screen.queryByRole('link', { name: 'Alien, 1979, watched' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Heat, 1995' })).toBeInTheDocument();
     expect(storage.getItem('cinefilm.library.groupCollections')).toBe('1');
@@ -290,7 +283,7 @@ describe('Group collections', () => {
     storage.setItem('cinefilm.library.groupCollections', '1');
     installFetch();
     renderApp('/library?q=alien');
-    expect(await screen.findByText(/^2 films · sorted by/)).toBeInTheDocument();
+    await findMeta('2 films', expect.stringMatching(/^sorted by /));
     expect(screen.getByRole('link', { name: 'Alien, 1979, watched' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Alien 3, 1992' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /collection of/ })).not.toBeInTheDocument();
@@ -329,11 +322,9 @@ describe('Group collections', () => {
     expect(
       await screen.findByRole('link', { name: 'Alien, collection of 1 film' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Collection · 1 film')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['Collection', '1 film']);
     expect(screen.queryByRole('link', { name: /Three Colours/ })).not.toBeInTheDocument();
-    expect(
-      await screen.findByText('2 films in 2 tiles · sorted by recently added'),
-    ).toBeInTheDocument();
+    await findMeta('2 films in 2 tiles', 'sorted by recently added');
   });
 
   it('puts a collection under the title sort at its display name among the films', async () => {
@@ -374,7 +365,7 @@ describe('Group collections', () => {
     renderApp('/library?sort=title');
     await screen.findByRole('link', { name: 'Alien, collection of 2 films' });
     expect(tileNames().map((n) => n.split(',')[0])).toEqual(['Aardvark', 'Alien', 'Zodiac']);
-    expect(await screen.findByText('4 films in 3 tiles · sorted by title')).toBeInTheDocument();
+    await findMeta('4 films in 3 tiles', 'sorted by title');
   });
 
   it('says "1 film in 1 tile" in the singular', async () => {
@@ -389,9 +380,7 @@ describe('Group collections', () => {
         : null,
     );
     renderApp('/library');
-    expect(
-      await screen.findByText('1 film in 1 tile · sorted by recently added'),
-    ).toBeInTheDocument();
+    await findMeta('1 film in 1 tile', 'sorted by recently added');
   });
 
   it('shows plain films while the collections are unavailable', async () => {

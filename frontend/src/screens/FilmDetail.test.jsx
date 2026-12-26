@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { findMeta, metaRows } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -34,7 +35,7 @@ describe('FilmDetail preferences', () => {
       f.editions[0].qualities.find((q) => q.id === '720p').premade = true;
     });
     renderApp('/films/1');
-    expect(await screen.findByRole('option', { name: '720p · pre-made' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: '720p, pre-made' })).toBeInTheDocument();
   });
 
   it('picking a subtitle saves its stream id, and Off saves "off"', async () => {
@@ -43,7 +44,7 @@ describe('FilmDetail preferences', () => {
     const subtitles = await screen.findByLabelText('Subtitles');
     await userEvent.selectOptions(subtitles, 'English (forced)');
     expect(subtitles).toHaveDisplayValue('English (forced)');
-    await userEvent.selectOptions(subtitles, 'Off · forced when needed');
+    await userEvent.selectOptions(subtitles, 'Off, forced when needed');
     expect(putsTo(fetchMock, '/api/films/1/preferences')).toEqual([
       { subtitle: 114 },
       { subtitle: 'off' },
@@ -60,7 +61,7 @@ describe('FilmDetail preferences', () => {
       within(subtitles)
         .getAllByRole('option')
         .map((o) => o.textContent),
-    ).toEqual(['Off · forced when needed', 'English (full)', 'English', 'English (forced)']);
+    ).toEqual(['Off, forced when needed', 'English (full)', 'English', 'English (forced)']);
 
     await userEvent.selectOptions(subtitles, 'English (full)');
 
@@ -100,9 +101,7 @@ describe('FilmDetail preferences', () => {
     });
     renderApp('/films/1');
 
-    expect(await screen.findByLabelText('Subtitles')).toHaveDisplayValue(
-      'Off · forced when needed',
-    );
+    expect(await screen.findByLabelText('Subtitles')).toHaveDisplayValue('Off, forced when needed');
   });
 
   it('the Off subtitle reads plainly when no stream is forced', async () => {
@@ -122,11 +121,11 @@ describe('FilmDetail preferences', () => {
     const subtitles = await screen.findByLabelText('Subtitles');
     expect(within(subtitles).getByRole('option', { name: 'Off' })).toBeInTheDocument();
     expect(
-      within(subtitles).queryByRole('option', { name: 'Off · forced when needed' }),
+      within(subtitles).queryByRole('option', { name: 'Off, forced when needed' }),
     ).not.toBeInTheDocument();
   });
 
-  it('an edition with only a forced sidecar still has a Subtitles picker, Off · forced when needed', async () => {
+  it('an edition with only a forced sidecar still has a Subtitles picker, Off, forced when needed', async () => {
     filmServer(1, fixtures.heat, (f) => {
       f.editions[0].subtitleStreams = [];
       f.editions[0].forcedSubtitle = { source: 'SIDECAR', ownerVerified: false, version: 1 };
@@ -134,7 +133,7 @@ describe('FilmDetail preferences', () => {
     renderApp('/films/1');
     const subtitles = await screen.findByLabelText('Subtitles');
     expect(
-      within(subtitles).getByRole('option', { name: 'Off · forced when needed' }),
+      within(subtitles).getByRole('option', { name: 'Off, forced when needed' }),
     ).toBeInTheDocument();
     expect(screen.queryByText('None for this film')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Find subtitles in Admin' })).not.toBeInTheDocument();
@@ -148,7 +147,7 @@ describe('FilmDetail preferences', () => {
     renderApp('/films/1');
     const subtitles = await screen.findByLabelText('Subtitles');
     expect(
-      within(subtitles).getByRole('option', { name: 'Off · forced when needed' }),
+      within(subtitles).getByRole('option', { name: 'Off, forced when needed' }),
     ).toBeInTheDocument();
   });
 
@@ -165,9 +164,9 @@ describe('FilmDetail preferences', () => {
     const fetchMock = filmServer(1, fixtures.heat);
     renderApp('/films/1');
     const audio = await screen.findByLabelText('Audio');
-    expect(audio).toHaveDisplayValue('English 5.1 · DTS');
-    await userEvent.selectOptions(audio, 'Commentary — Michael Mann · AAC');
-    expect(audio).toHaveDisplayValue('Commentary — Michael Mann · AAC');
+    expect(audio).toHaveDisplayValue('English 5.1, DTS');
+    await userEvent.selectOptions(audio, 'Commentary — Michael Mann, AAC');
+    expect(audio).toHaveDisplayValue('Commentary — Michael Mann, AAC');
     expect(putsTo(fetchMock, '/api/films/1/preferences')).toEqual([{ audioStreamId: 112 }]);
   });
 
@@ -178,7 +177,7 @@ describe('FilmDetail preferences', () => {
     renderApp('/films/1');
     await screen.findByRole('heading', { name: 'Heat' });
     expect(screen.queryByLabelText('Audio')).not.toBeInTheDocument();
-    expect(screen.getByText('English 5.1 · DTS')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['English 5.1', 'DTS']);
   });
 
   it('shows a dash when the film has no audio track at all', async () => {
@@ -195,7 +194,7 @@ describe('FilmDetail preferences', () => {
       f.preferences.audioStreamId = 999;
     });
     renderApp('/films/1');
-    expect(await screen.findByLabelText('Audio')).toHaveDisplayValue('English 5.1 · DTS');
+    expect(await screen.findByLabelText('Audio')).toHaveDisplayValue('English 5.1, DTS');
   });
 
   it('falls back to the first audio track when none is marked default', async () => {
@@ -204,7 +203,7 @@ describe('FilmDetail preferences', () => {
       for (const s of f.editions[0].audioStreams) s.isDefault = false;
     });
     renderApp('/films/1');
-    expect(await screen.findByLabelText('Audio')).toHaveDisplayValue('English 5.1 · DTS');
+    expect(await screen.findByLabelText('Audio')).toHaveDisplayValue('English 5.1, DTS');
   });
 
   it('shows remembered quality and subtitle choices', async () => {
@@ -353,7 +352,7 @@ describe('FilmDetail content', () => {
       f.editions[0].file = { width: 1920, height: 796, videoCodec: 'H.264', audioSummary: '5.1' };
     });
     renderApp('/films/8');
-    expect(await screen.findByText('Original file · 1080p H.264 · 5.1')).toBeInTheDocument();
+    await findMeta('Original file', '1080p H.264', '5.1');
   });
 
   it('shows no resolution when the file width is unknown, never the height', async () => {
@@ -361,7 +360,7 @@ describe('FilmDetail content', () => {
       f.editions[0].file = { height: 796, videoCodec: 'H.264' };
     });
     renderApp('/films/8');
-    expect(await screen.findByText('Original file · H.264')).toBeInTheDocument();
+    await findMeta('Original file', 'H.264');
   });
 
   it('describes the original file, leaving out what is unknown', async () => {
@@ -369,7 +368,7 @@ describe('FilmDetail content', () => {
       f.editions[0].file = { width: 1280, height: 536 };
     });
     renderApp('/films/8');
-    expect(await screen.findByText('Original file · 720p')).toBeInTheDocument();
+    await findMeta('Original file', '720p');
   });
 
   it('describes an edition split across several files as one: name, part count, runtime, picture', async () => {
@@ -384,9 +383,7 @@ describe('FilmDetail content', () => {
       };
     });
     renderApp('/films/8');
-    expect(
-      await screen.findByText('Extended Edition · 2 parts · 3h 55m · 1080p HEVC'),
-    ).toBeInTheDocument();
+    await findMeta('Extended Edition', '2 parts', '3h 55m', '1080p HEVC');
     expect(screen.queryByText(/Original file/)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/part\s*\d|pt\s*\d|cd\s*\d/i);
   });
@@ -396,7 +393,7 @@ describe('FilmDetail content', () => {
       delete f.editions[0].file;
     });
     renderApp('/films/8');
-    expect(await screen.findByText('Original file')).toBeInTheDocument();
+    await findMeta('Original file');
   });
 
   it('leaves out the added date when it is missing or not a date', async () => {
@@ -404,7 +401,7 @@ describe('FilmDetail content', () => {
       f.editions[0].file.addedAt = 'not a date';
     });
     renderApp('/films/8');
-    expect(await screen.findByText('Original file · 1080p HEVC · 2.0')).toBeInTheDocument();
+    await findMeta('Original file', '1080p HEVC', '2.0');
   });
 
   it('titles a cast link with the character played', async () => {
@@ -457,5 +454,19 @@ describe('FilmDetail states', () => {
     renderApp('/films/6');
     expect(await screen.findByRole('radio', { name: /The Final Cut/ })).toBeChecked();
     expect(screen.getByText('Restored; the definitive version')).toBeInTheDocument();
+  });
+});
+
+describe('FilmDetail metadata with parts missing', () => {
+  it('leaves out an unknown running time, genres and collection, with no gap or mark', async () => {
+    filmServer(8, fixtures.wickerMan, (f) => {
+      f.genres = [];
+      f.collection = null;
+      f.editions[0].runtimeMs = null;
+    });
+    renderApp('/films/8');
+    await screen.findByRole('heading', { level: 1 });
+    expect(metaRows()).toContainEqual([String(fixtures.wickerMan.year)]);
+    expect(document.body).not.toHaveTextContent(/·|null|undefined|\b0m\b/);
   });
 });

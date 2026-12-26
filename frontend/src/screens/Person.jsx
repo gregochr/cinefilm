@@ -1,5 +1,6 @@
 import { useNavigate, useParams } from 'react-router-dom';
 import { PROFILE_SIZE, imageUrl } from '../api/images.js';
+import Meta from '../components/Meta.jsx';
 import { initials } from '../components/placeholder.js';
 import { Poster } from '../components/Poster.jsx';
 import { GridSkeleton } from '../components/Skeleton.jsx';
@@ -12,7 +13,7 @@ function describe(person) {
   const acts = roles.some((r) => !/director/i.test(r));
   const kind = directs && acts ? 'Actor and director' : directs ? 'Director' : 'Actor';
   const n = person.films.length;
-  return `${kind} · ${n} ${n === 1 ? 'film' : 'films'} in your library`;
+  return [kind, `${n} ${n === 1 ? 'film' : 'films'} in your library`];
 }
 
 export default function Person() {
@@ -28,7 +29,7 @@ export default function Person() {
   return (
     <div className="page__stack">
       <button type="button" className="backlink" onClick={() => navigate(-1)}>
-        &larr; Back
+        Back
       </button>
       <div className="person__head">
         {photo ? (
@@ -47,7 +48,7 @@ export default function Person() {
         )}
         <div className="person__text">
           <h1 className="person__name">{person.name}</h1>
-          <div className="person__sub">{describe(person)}</div>
+          <Meta className="person__sub" parts={describe(person)} />
         </div>
       </div>
       <section className="row" aria-labelledby="person-films">

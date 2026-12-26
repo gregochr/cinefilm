@@ -67,13 +67,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  row-gap: 6px;
   font-size: 15px;
   color: var(--cf-text-2);
-}
-.detail__metaitem {
-  display: inline-flex;
-  gap: 14px;
 }
 .detail__collection {
   color: var(--cf-text-2);

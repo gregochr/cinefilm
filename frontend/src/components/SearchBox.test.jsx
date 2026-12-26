@@ -8,6 +8,7 @@ import { prepareIndex, useSearchIndex } from '../state/searchIndex.js';
 import Header from './Header.jsx';
 import { panelPlacement } from './SearchBox.jsx';
 import SearchResults, { Highlighted } from './SearchResults.jsx';
+import { metaRows, partsOf } from '../test/meta.js';
 
 vi.mock('../state/searchIndex.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -173,11 +174,11 @@ describe('groups and rows', () => {
     const { user, box } = setup();
     await user.type(box, 'war');
     const warrior = screen.getByRole('option', { name: /Warrior/ });
-    expect(warrior).toHaveTextContent("2011 · Gavin O'Connor");
+    expect(partsOf(warrior)).toEqual(['2011', "Gavin O'Connor"]);
     expect(warrior).toHaveTextContent('2h 3m left');
     expect(within(warrior).getByTestId('art')).toBeInTheDocument();
     const horse = screen.getByRole('option', { name: /War Horse/ });
-    expect(horse).toHaveTextContent('2011 · Steven Spielberg');
+    expect(partsOf(horse)).toEqual(['2011', 'Steven Spielberg']);
     expect(horse).not.toHaveTextContent('left');
   });
 
@@ -209,18 +210,21 @@ describe('groups and rows', () => {
     const { user, box } = setup();
     await user.type(box, 'alp');
     const meta = (name) => within(screen.getByRole('option', { name })).getByTestId('search-meta');
+    expect(partsOf(meta(/Alpha/))).toEqual(['2001']);
     expect(meta(/Alpha/).textContent).toBe('2001');
+    expect(partsOf(meta(/Alpine/))).toEqual(['Jo Director']);
     expect(meta(/Alpine/).textContent).toBe('Jo Director');
+    expect(partsOf(meta(/Alps/))).toEqual([]);
     expect(meta(/Alps/).textContent).toBe('');
   });
 
-  it('collection rows: a fan, the display name, and "Collection · n of m films"', async () => {
+  it('collection rows: a fan, the display name, and "Collection", "n of m films"', async () => {
     const { user, box } = setup();
     await user.type(box, 'star wa');
     const row = within(screen.getByRole('group', { name: 'Collections' })).getByRole('option');
     expect(row).toHaveTextContent('Star Wars');
     expect(row).not.toHaveTextContent('Star Wars Collection');
-    expect(row).toHaveTextContent('Collection · 2 of 9 films');
+    expect(partsOf(row)).toEqual(['Collection', '2 of 9 films']);
     expect(within(row).getByTestId('fan')).toBeInTheDocument();
     expect(within(row).getAllByTestId('fan-poster')).toHaveLength(2);
   });
@@ -230,10 +234,10 @@ describe('groups and rows', () => {
     await user.type(box, 'tom');
     const row = screen.getByRole('option', { name: /Tom Hanks/ });
     expect(row).toHaveTextContent('TH');
-    expect(row).toHaveTextContent('Actor · 9 films');
+    expect(partsOf(row)).toEqual(['Actor', '9 films']);
     await user.clear(box);
     await user.type(box, 'gavin');
-    expect(screen.getByRole('option', { name: /Gavin/ })).toHaveTextContent('Director · 1 film');
+    expect(partsOf(screen.getByRole('option', { name: /Gavin/ }))).toEqual(['Director', '1 film']);
   });
 
   it('a person who is an actor and a director has distinct option ids in both groups', async () => {
@@ -486,7 +490,7 @@ describe('footer', () => {
   it('shows the hints, and no See all when nothing is capped', async () => {
     const { user, box } = setup();
     await user.type(box, 'warrior');
-    expect(screen.getByText('↑↓ move · Enter open · Esc close')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['↑↓ move', 'Enter open', 'Esc close']);
     expect(screen.queryByRole('link', { name: /See all/ })).not.toBeInTheDocument();
   });
 
@@ -519,9 +523,7 @@ describe('states', () => {
   it('shows the fuzzy notice above the groups', async () => {
     const { user, box } = setup();
     await user.type(box, 'warripr');
-    expect(
-      screen.getByText('No exact match for “warripr” · showing close matches'),
-    ).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['No exact match for “warripr”', 'showing close matches']);
     expect(optionNames()).toEqual(['Warrior']);
     await user.keyboard('{Enter}');
     expect(where()).toBe('/films/204');
@@ -542,7 +544,7 @@ describe('states', () => {
     ).toBeInTheDocument();
     expect(options()).toHaveLength(0);
     expect(box).not.toHaveAttribute('aria-activedescendant');
-    expect(screen.queryByText('↑↓ move · Enter open · Esc close')).not.toBeInTheDocument();
+    expect(screen.queryByText('Esc close')).not.toBeInTheDocument();
     await user.keyboard('{Enter}');
     expect(where()).toBe('/library?q=qzxqzx');
   });
@@ -677,7 +679,7 @@ describe('SearchResults size', () => {
           key: 'titles',
           label: 'Titles',
           total: 9,
-          items: [{ id: 1, title: 'Alpha', subtitle: '', ranges: [], leftMs: null }],
+          items: [{ id: 1, title: 'Alpha', subtitle: [], ranges: [], leftMs: null }],
         },
       ],
     };

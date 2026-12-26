@@ -1,12 +1,13 @@
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { formatLeft } from '../player/time.js';
-import { captionTitle, labelTitle } from '../state/titles.js';
+import { captionParts, labelTitle } from '../state/titles.js';
 import Art from './Art.jsx';
 import { CheckIcon } from './icons.jsx';
+import Meta from './Meta.jsx';
 
 /**
- * A 2:3 poster tile linking to the film, with the "Title · Year" caption. A film that is in progress (only
+ * A 2:3 poster tile linking to the film, with the title and year as its caption. A film that is in progress (only
  * `film.inProgress` says so, never `film.progress`, which a film below the minimum watch time also has) also shows a
  * progress fill along the bottom edge and "time left" under the caption.
  */
@@ -42,7 +43,7 @@ export function Poster({ film, caption, linkRef }) {
           </span>
         ) : null}
       </Art>
-      <span className="poster__caption">{captionTitle(film.title, film.year)}</span>
+      <Meta as="span" className="poster__caption" parts={captionParts(film.title, film.year)} />
       {left ? (
         <span id={leftId} className="poster__left">
           {left}

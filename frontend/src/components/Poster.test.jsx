@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { Poster } from './Poster.jsx';
+import { metaRows } from '../test/meta.js';
 
 const wrap = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
@@ -12,7 +13,7 @@ describe('Poster', () => {
     wrap(<Poster film={FILM} />);
     const link = screen.getByRole('link', { name: 'Alien, 1979' });
     expect(link).toHaveAttribute('href', '/films/3');
-    expect(link).toHaveTextContent('Alien · 1979');
+    expect(metaRows(link)).toEqual([['Alien', '1979']]);
   });
 
   it('says "watched" in the name and shows the tick for a watched film', () => {
@@ -38,7 +39,7 @@ describe('Poster', () => {
       wrap(<Poster film={{ ...FILM, inProgress: true, progress }} />);
       const link = screen.getByRole('link', { name: 'Alien, 1979' });
       expect(screen.getByTestId('poster-fill')).toHaveStyle({ width: '36%' });
-      expect(link).toHaveTextContent('Alien · 1979');
+      expect(metaRows(link)).toEqual([['Alien', '1979']]);
       expect(within(link).getByText('1h 10m left')).toBeInTheDocument();
       expect(link).toHaveAccessibleDescription('1h 10m left');
     });
@@ -53,8 +54,7 @@ describe('Poster', () => {
     it('captions a film with no year with its title alone', () => {
       wrap(<Poster film={{ ...FILM, year: null, inProgress: true, progress }} />);
       const link = screen.getByRole('link', { name: 'Alien' });
-      expect(link).toHaveTextContent(/^Alien/);
-      expect(link).not.toHaveTextContent('·');
+      expect(metaRows(link)).toEqual([['Alien']]);
       expect(within(link).getByText('1h 10m left')).toBeInTheDocument();
     });
 
@@ -80,6 +80,7 @@ describe('Poster', () => {
 
   it('shows the title on a placeholder when there is no poster', () => {
     wrap(<Poster film={{ ...FILM, posterPath: null }} />);
-    expect(screen.getAllByText('Alien')).toHaveLength(1); // the placeholder title; caption reads "Alien · 1979"
+    expect(within(screen.getByTestId('art')).getByText('Alien')).toBeInTheDocument();
+    expect(metaRows()).toEqual([['Alien', '1979']]);
   });
 });

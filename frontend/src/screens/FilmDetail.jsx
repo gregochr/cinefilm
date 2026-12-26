@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { fileLine } from '../state/fileLine.js';
-import { joinMeta } from '../state/titles.js';
 import { Link, useParams } from 'react-router-dom';
 import { BACKDROP_SIZE, POSTER_SIZE_LARGE } from '../api/images.js';
 import Art from '../components/Art.jsx';
 import { Button, ButtonLink } from '../components/Button.jsx';
 import { Picker, Switch } from '../components/Controls.jsx';
 import { CheckIcon, PlayIcon, RestartIcon } from '../components/icons.jsx';
+import Meta from '../components/Meta.jsx';
 import RatingsRow from '../components/RatingsRow.jsx';
 import EditEditions from '../components/EditEditions.jsx';
 import FilmSubtitlesFix from '../components/FilmSubtitlesFix.jsx';
@@ -17,6 +17,7 @@ import { formatLeft, formatResume, formatRuntime, fraction } from '../player/tim
 import {
   FULL_KEY,
   SUBTITLE_OFF,
+  audioLabel,
   audioText,
   editionHasForced,
   effectiveSubtitleChoice,
@@ -39,15 +40,26 @@ function qualityOptions(edition) {
     label:
       q.id === 'auto'
         ? 'Auto — Original at home'
-        : `${qualityName(q.id)}${q.premade ? ' · pre-made' : ''}`,
+        : `${qualityName(q.id)}${q.premade ? ', pre-made' : ''}`,
     disabled: !q.available,
   }));
+}
+
+/** A running time, or nothing when it is unknown. */
+const runtimeText = (ms) => (ms ? formatRuntime(ms) : null);
+
+/** The name and codec of an audio stream, for a row of its own (an `<option>` takes `audioText`). */
+function audioParts(stream) {
+  const { name, detail } = audioLabel(stream);
+  return [name, detail];
 }
 
 function EditionPicker({ editions, value, onChange }) {
   return (
     <fieldset className="editions">
-      <legend className="field__label">Edition &middot; {editions.length} in your library</legend>
+      <legend className="field__label">
+        <Meta as="span" parts={['Edition', `${editions.length} in your library`]} />
+      </legend>
       <div className="editions__grid">
         {editions.map((e) => (
           <label key={e.id} className={`edition${e.id === value ? ' edition--on' : ''}`}>
@@ -60,7 +72,7 @@ function EditionPicker({ editions, value, onChange }) {
               />
               <span className="edition__name">{e.name}</span>
             </span>
-            <span className="edition__meta">{joinMeta(e.year, formatRuntime(e.runtimeMs))}</span>
+            <Meta as="span" className="edition__meta" parts={[e.year, runtimeText(e.runtimeMs)]} />
             {e.note ? <span className="edition__note">{e.note}</span> : null}
           </label>
         ))}
@@ -144,15 +156,15 @@ export default function FilmDetail() {
     : `Play${multi ? ` ${edition.name}` : ''}`;
 
   const meta = [
-    film.year ? <span key="y">{film.year}</span> : null,
-    <span key="r">{formatRuntime(edition.runtimeMs)}</span>,
-    film.genres?.length ? <span key="g">{film.genres.join(', ')}</span> : null,
+    film.year,
+    runtimeText(edition.runtimeMs),
+    film.genres?.join(', '),
     film.collection ? (
-      <Link key="c" to={`/collections/${film.collection.id}`} className="detail__collection">
+      <Link to={`/collections/${film.collection.id}`} className="detail__collection">
         {displayName(film.collection.name)} collection
       </Link>
     ) : null,
-  ].filter(Boolean);
+  ];
 
   return (
     <div className="detail">
@@ -177,14 +189,7 @@ export default function FilmDetail() {
         />
         <div className="detail__main">
           <h1 className="detail__title">{film.title}</h1>
-          <div className="detail__meta">
-            {meta.map((m, i) => (
-              <span key={m.key} className="detail__metaitem">
-                {i > 0 ? <span aria-hidden="true">&middot;</span> : null}
-                {m}
-              </span>
-            ))}
-          </div>
+          <Meta className="detail__meta" parts={meta} />
           <RatingsRow ratings={film.ratings} />
           {film.overview ? <p className="detail__plot">{film.overview}</p> : null}
 
@@ -256,7 +261,7 @@ export default function FilmDetail() {
                 options={subtitleChoices.map((o) => ({
                   value: String(o.value),
                   label:
-                    o.value === SUBTITLE_OFF && hasForced ? 'Off · forced when needed' : o.label,
+                    o.value === SUBTITLE_OFF && hasForced ? 'Off, forced when needed' : o.label,
                 }))}
                 onChange={(v) => {
                   setSubtitle(v);
@@ -285,7 +290,11 @@ export default function FilmDetail() {
               <div className="field">
                 <span className="field__label">Audio</span>
                 <span className="field__value">
-                  {edition.audioStreams[0] ? audioText(edition.audioStreams[0]) : '—'}
+                  {edition.audioStreams[0] ? (
+                    <Meta as="span" parts={audioParts(edition.audioStreams[0])} />
+                  ) : (
+                    '—'
+                  )}
                 </span>
               </div>
             )}
@@ -317,7 +326,7 @@ export default function FilmDetail() {
               </div>
             </div>
           </div>
-          <p className="detail__file">{fileLine(edition)}</p>
+          <Meta className="detail__file" parts={fileLine(edition)} />
           {owner ? (
             <div className="detail__edit">
               <Button onClick={(event) => setEditing({ opener: event.currentTarget })}>
