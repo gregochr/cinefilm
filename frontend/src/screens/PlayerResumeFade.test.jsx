@@ -242,9 +242,10 @@ describe('the fade after the credits', () => {
       expect(location()).toBe('/films/1/play?edition=11');
       release();
       await waitFor(() => expect(location()).toBe('/films/1'));
-      // One navigation, not two: one step back is the player's entry, not a second copy of the film page.
+      // Opened by its address: the film's page takes the player's entry, so no step back reopens the film.
+      expect(screen.getByTestId('navigation-type')).toHaveTextContent('REPLACE');
       await userEvent.click(screen.getByRole('button', { name: 'History back' }));
-      expect(location()).toBe('/films/1/play?edition=11');
+      expect(location()).toBe('/films/1');
     });
   });
 

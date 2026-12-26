@@ -191,6 +191,28 @@ p {
 .header__search + .header__actions {
   margin-left: -16px; /* 12px from the field, not the bar's 28px */
 }
+/* The back button, in the header and on the player: a chevron and where it goes. */
+.back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 16px 0 10px;
+  border: 1px solid transparent; /* shows only in forced colours */
+  border-radius: var(--cf-radius-control);
+  background: var(--cf-chip);
+  backdrop-filter: blur(8px);
+  color: var(--cf-text);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.back:hover {
+  background: var(--cf-chip-hover);
+}
 /* Icon buttons and a viewer's Sign out: filled, never outlined. The clear border shows only in forced colours. */
 .header__button {
   display: flex;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
+import NavHistoryProvider from './components/NavHistoryProvider.jsx';
 import SignInCard from './components/SignInCard.jsx';
 import { SkeletonBlock } from './components/Skeleton.jsx';
 import { FrameMark } from './components/Wordmark.jsx';
@@ -123,7 +124,9 @@ export default function App({ initialIdentity }) {
   );
   return (
     <RoleContext.Provider value={session.role}>
-      {leaving ? null : <ViewerDesk>{routes}</ViewerDesk>}
+      <NavHistoryProvider person={session.person}>
+        {leaving ? null : <ViewerDesk>{routes}</ViewerDesk>}
+      </NavHistoryProvider>
       {session.expired ? (
         <SignInCard
           reason={session.reason}

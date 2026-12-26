@@ -86,13 +86,6 @@
   gap: 16px;
   padding: 24px 24px 0;
 }
-.player__back {
-  background: var(--cf-chip);
-  backdrop-filter: blur(8px);
-}
-.player__back:hover:where(:not(:disabled)) {
-  background: var(--cf-chip-hover);
-}
 .player__title {
   display: flex;
   flex-direction: column;
