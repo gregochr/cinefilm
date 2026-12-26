@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ADMIN_TIMEOUT_MS } from '../api/timeout.js';
 import App from '../App.jsx';
 import { measureThroughput } from '../player/probe.js';
+import { LEAVE_REPORT_CAP_MS } from './Player.jsx';
 import { resetThroughputState } from '../player/throughput.js';
 import { OWNER } from '../state/identity.js';
 import { FakeHls } from '../test/fakeHls.js';
@@ -163,6 +164,20 @@ describe('leaving the player for the film', () => {
     });
     expect(back).not.toHaveBeenCalled();
     expect(location()).toBe('/library');
+  });
+
+  it('asks for one step only when Details is pressed as "Mark as watched" leaves', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    routes();
+    const dialog = await reachEnd(await playInBrowser());
+    const button = details();
+    // Held back, so the browser has been asked to move and has not: the player is still up.
+    const steps = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as watched' }));
+    await waitFor(() => expect(steps).toHaveBeenCalledTimes(1));
+    await userEvent.click(button);
+    await act(async () => vi.advanceTimersByTimeAsync(LEAVE_REPORT_CAP_MS + 100));
+    expect(steps.mock.calls).toEqual([[-1]]);
   });
 
   it('lets Details leave while "Mark as watched" gets no answer, and drops the late one', async () => {

@@ -746,6 +746,8 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       if (leavingRef.current === leave) leavingRef.current = null;
       return;
     }
+    // Answered: this leave is now on its way, and gives way to no other.
+    leave.awaitingWatched = false;
     goToFilm(leave);
   };
 
