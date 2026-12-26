@@ -46,140 +46,142 @@ function FixFile({ item, runtimeMs, busy, problem, actions, onRemoved, onDone })
   const served = servedLine(item);
   const drift = driftLine(item, runtimeMs);
   return (
-    <li className="admin__item">
-      <div className="admin__item-head">
-        {isDownload(item) ? (
-          <>
-            <span className="admin__item-title">{origin.title}</span>
-            {origin.release ? (
-              <span className="admin__mono subs__release">{origin.release}</span>
-            ) : null}
-          </>
-        ) : (
-          <>
-            <span className="admin__item-title">{copy.yourFile}</span>
-            <span className="admin__mono subs__release">{fileName(item.path)}</span>
-          </>
-        )}
-        <span className="admin__tag">{kindTag(item)}</span>
-        {item.served ? <span className="admin__tag">{copy.playing}</span> : null}
-      </div>
-      {served ? <p className="subs__served">{served}</p> : null}
-      <Meta className="admin__item-detail" parts={placement(item)} />
-      <Meta className="admin__item-files admin__mono" parts={reportLine(item)} />
-      {warningsFor(item).map((warning) => (
-        <p key={warning} className="admin__warning" role="status">
-          {warning}
-        </p>
-      ))}
-      {isDownload(item) && item.rateLine ? <p className="subs__served">{item.rateLine}</p> : null}
-      {drift ? <p className="subs__served">{drift}</p> : null}
-      {problem ? (
-        <p className="admin__warning" role="alert">
-          {problem}
-        </p>
-      ) : null}
-      {tools.undoCheck ? <p className="admin__text">{check.checked}</p> : null}
-      <div className="fix__actions">
-        {tools.looksRight ? (
-          <ActionWithHint
-            layout="line"
-            hint={check.hint}
-            aria-label={`${check.label}: ${name}`}
-            aria-disabled={busy || undefined}
-            onClick={async () => {
-              if (busy) return;
-              if (await actions.verify(item.id)) onDone(check.done);
-            }}
-          >
-            {check.label}
-          </ActionWithHint>
-        ) : null}
-        {tools.undoCheck ? (
-          <Button
-            aria-label={`${check.undo}: ${check.label}, ${name}`}
-            aria-disabled={busy || undefined}
-            onClick={async () => {
-              if (busy) return;
-              // The server's answer says whether the download plays again (it recomputes the row).
-              const row = await actions.unverify(item.id);
-              if (row)
-                onDone(row.replacedByDownload === true ? check.undoneReplaced : check.undone);
-            }}
-          >
-            {check.undo}
-          </Button>
-        ) : null}
-        {tools.useMine ? (
-          <ActionWithHint
-            layout="line"
-            hint={buttons.useMyFileInstead.hint}
-            aria-label={`${buttons.useMyFileInstead.label}: ${name}`}
-            aria-disabled={busy || undefined}
-            onClick={async () => {
-              if (busy) return;
-              if (await actions.verify(item.id)) onDone(copy.usedMine);
-            }}
-          >
-            {buttons.useMyFileInstead.label}
-          </ActionWithHint>
-        ) : null}
-        {tools.letDecide ? (
-          <ActionWithHint
-            layout="line"
-            hint={buttons.letCineFilmDecide.hint}
-            aria-label={`${buttons.letCineFilmDecide.label}: ${name}`}
-            aria-disabled={busy || undefined}
-            onClick={async () => {
-              if (busy) return;
-              if (await actions.detach(item.id)) onDone(copy.decided);
-            }}
-          >
-            {buttons.letCineFilmDecide.label}
-          </ActionWithHint>
-        ) : null}
-        <ActionWithHint
-          layout="line"
-          hint={previewing ? undefined : buttons.previewLines.hint}
-          aria-label={`${previewing ? copy.hideLines : buttons.previewLines.label}: ${name}`}
-          aria-expanded={previewing}
-          aria-controls={previewing ? cuesId : undefined}
-          onClick={() => setPreviewing(!previewing)}
-        >
-          {previewing ? copy.hideLines : buttons.previewLines.label}
-        </ActionWithHint>
-        <RetimeControl item={item} name={name} busy={busy} actions={actions} />
-        {driftUndoable(item) ? (
-          <ActionWithHint
-            layout="line"
-            hint={driftCheck.undo.hint}
-            aria-label={driftCheck.undo.spoken(name)}
-            aria-disabled={busy || undefined}
-            onClick={async () => {
-              if (busy) return;
-              if (await actions.undoDrift(item.id)) onDone(driftCheck.undo.done);
-            }}
-          >
-            {driftCheck.undo.label}
-          </ActionWithHint>
-        ) : null}
-        {tools.deleteDownload ? (
-          <RemoveDownload
-            item={item}
-            name={name}
-            busy={busy}
-            failed={problem !== null}
-            actions={actions}
-            onRemoved={onRemoved}
-          />
-        ) : null}
-      </div>
-      {previewing ? (
-        <div className="subs__details">
-          {/* A new key remounts the list, so lines for another attachment, offset or version are never shown. */}
-          <SubtitleCueList key={cueResourceKey(item)} item={item} id={cuesId} />
+    <li className="admin__row">
+      <div className="admin__row-text">
+        <div className="admin__row-head">
+          {isDownload(item) ? (
+            <>
+              <span className="admin__row-title">{origin.title}</span>
+              {origin.release ? (
+                <span className="admin__figures subs__release">{origin.release}</span>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <span className="admin__row-title">{copy.yourFile}</span>
+              <span className="admin__figures subs__release">{fileName(item.path)}</span>
+            </>
+          )}
+          <span className="admin__tag">{kindTag(item)}</span>
+          {item.served ? <span className="admin__tag">{copy.playing}</span> : null}
         </div>
-      ) : null}
+        {served ? <p className="subs__served">{served}</p> : null}
+        <Meta className="admin__row-line" parts={placement(item)} />
+        <Meta className="admin__row-line admin__figures" parts={reportLine(item)} />
+        {warningsFor(item).map((warning) => (
+          <p key={warning} className="admin__warning" role="status">
+            {warning}
+          </p>
+        ))}
+        {isDownload(item) && item.rateLine ? <p className="subs__served">{item.rateLine}</p> : null}
+        {drift ? <p className="subs__served">{drift}</p> : null}
+        {problem ? (
+          <p className="admin__warning" role="alert">
+            {problem}
+          </p>
+        ) : null}
+        {tools.undoCheck ? <p className="admin__text">{check.checked}</p> : null}
+        <div className="fix__actions">
+          {tools.looksRight ? (
+            <ActionWithHint
+              layout="line"
+              hint={check.hint}
+              aria-label={`${check.label}: ${name}`}
+              aria-disabled={busy || undefined}
+              onClick={async () => {
+                if (busy) return;
+                if (await actions.verify(item.id)) onDone(check.done);
+              }}
+            >
+              {check.label}
+            </ActionWithHint>
+          ) : null}
+          {tools.undoCheck ? (
+            <Button
+              aria-label={`${check.undo}: ${check.label}, ${name}`}
+              aria-disabled={busy || undefined}
+              onClick={async () => {
+                if (busy) return;
+                // The server's answer says whether the download plays again (it recomputes the row).
+                const row = await actions.unverify(item.id);
+                if (row)
+                  onDone(row.replacedByDownload === true ? check.undoneReplaced : check.undone);
+              }}
+            >
+              {check.undo}
+            </Button>
+          ) : null}
+          {tools.useMine ? (
+            <ActionWithHint
+              layout="line"
+              hint={buttons.useMyFileInstead.hint}
+              aria-label={`${buttons.useMyFileInstead.label}: ${name}`}
+              aria-disabled={busy || undefined}
+              onClick={async () => {
+                if (busy) return;
+                if (await actions.verify(item.id)) onDone(copy.usedMine);
+              }}
+            >
+              {buttons.useMyFileInstead.label}
+            </ActionWithHint>
+          ) : null}
+          {tools.letDecide ? (
+            <ActionWithHint
+              layout="line"
+              hint={buttons.letCineFilmDecide.hint}
+              aria-label={`${buttons.letCineFilmDecide.label}: ${name}`}
+              aria-disabled={busy || undefined}
+              onClick={async () => {
+                if (busy) return;
+                if (await actions.detach(item.id)) onDone(copy.decided);
+              }}
+            >
+              {buttons.letCineFilmDecide.label}
+            </ActionWithHint>
+          ) : null}
+          <ActionWithHint
+            layout="line"
+            hint={previewing ? undefined : buttons.previewLines.hint}
+            aria-label={`${previewing ? copy.hideLines : buttons.previewLines.label}: ${name}`}
+            aria-expanded={previewing}
+            aria-controls={previewing ? cuesId : undefined}
+            onClick={() => setPreviewing(!previewing)}
+          >
+            {previewing ? copy.hideLines : buttons.previewLines.label}
+          </ActionWithHint>
+          <RetimeControl item={item} name={name} busy={busy} actions={actions} />
+          {driftUndoable(item) ? (
+            <ActionWithHint
+              layout="line"
+              hint={driftCheck.undo.hint}
+              aria-label={driftCheck.undo.spoken(name)}
+              aria-disabled={busy || undefined}
+              onClick={async () => {
+                if (busy) return;
+                if (await actions.undoDrift(item.id)) onDone(driftCheck.undo.done);
+              }}
+            >
+              {driftCheck.undo.label}
+            </ActionWithHint>
+          ) : null}
+          {tools.deleteDownload ? (
+            <RemoveDownload
+              item={item}
+              name={name}
+              busy={busy}
+              failed={problem !== null}
+              actions={actions}
+              onRemoved={onRemoved}
+            />
+          ) : null}
+        </div>
+        {previewing ? (
+          <div className="subs__details">
+            {/* A new key remounts the list, so lines for another attachment, offset or version are never shown. */}
+            <SubtitleCueList key={cueResourceKey(item)} item={item} id={cuesId} />
+          </div>
+        ) : null}
+      </div>
     </li>
   );
 }
@@ -250,7 +252,7 @@ function Files({ subtitles, files, runtimes, onRemoved, onDone }) {
       {files.length === 0 ? (
         <p className="admin__text">{copy.none}</p>
       ) : (
-        <ul className="admin__list" aria-label={copy.listLabel}>
+        <ul className="admin__row-list" aria-label={copy.listLabel}>
           {files.map((item) => (
             <FixFile
               key={item.id}

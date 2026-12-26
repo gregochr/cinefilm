@@ -81,38 +81,40 @@ function Item({ item }) {
   const origin = originLine(item);
   const served = servedLine(item);
   return (
-    <li className="admin__item">
-      <div className="admin__item-head">
-        {download ? (
-          <>
-            <span className="admin__item-title">{origin.title}</span>
-            {origin.release ? (
-              <span className="admin__mono subs__release">{origin.release}</span>
-            ) : null}
-          </>
-        ) : (
-          <span className="admin__item-title admin__mono">{origin.title}</span>
-        )}
-        {isFull(item) ? <span className="admin__tag">Full</span> : null}
-        {item.verified && !isFull(item) ? <span className="admin__tag">Checked</span> : null}
-        {item.served ? <span className="admin__tag">Playing</span> : null}
+    <li className="admin__row">
+      <div className="admin__row-text">
+        <div className="admin__row-head">
+          {download ? (
+            <>
+              <span className="admin__row-title">{origin.title}</span>
+              {origin.release ? (
+                <span className="admin__figures subs__release">{origin.release}</span>
+              ) : null}
+            </>
+          ) : (
+            <span className="admin__row-title admin__figures">{origin.title}</span>
+          )}
+          {isFull(item) ? <span className="admin__tag">Full</span> : null}
+          {item.verified && !isFull(item) ? <span className="admin__tag">Checked</span> : null}
+          {item.served ? <span className="admin__tag">Playing</span> : null}
+        </div>
+        {served ? <p className="subs__served">{served}</p> : null}
+        <Meta className="admin__row-line" parts={placement(item)} />
+        <Meta className="admin__row-line admin__figures" parts={reportLine(item)} />
+        {/* An offset the timing line below already tells (its automatic note) is not told twice. */}
+        {item.filmId != null && item.offsetMs !== 0 && !alignmentSummary(item)?.note ? (
+          <p className="admin__row-line">
+            {subtitlesPage.files.offset(formatOffset(item.offsetMs))}
+          </p>
+        ) : null}
+        <CheckLine item={item} />
+        <TimingLine item={item} />
+        {warningsFor(item).map((warning) => (
+          <p key={warning} className="admin__warning" role="status">
+            {warning}
+          </p>
+        ))}
       </div>
-      {served ? <p className="subs__served">{served}</p> : null}
-      <Meta className="admin__item-detail" parts={placement(item)} />
-      <Meta className="admin__item-files admin__mono" parts={reportLine(item)} />
-      {/* An offset the timing line below already tells (its automatic note) is not told twice. */}
-      {item.filmId != null && item.offsetMs !== 0 && !alignmentSummary(item)?.note ? (
-        <p className="admin__item-detail">
-          {subtitlesPage.files.offset(formatOffset(item.offsetMs))}
-        </p>
-      ) : null}
-      <CheckLine item={item} />
-      <TimingLine item={item} />
-      {warningsFor(item).map((warning) => (
-        <p key={warning} className="admin__warning" role="status">
-          {warning}
-        </p>
-      ))}
     </li>
   );
 }
@@ -181,7 +183,7 @@ export default function SubtitlesPanel({ version }) {
             <h3 className="admin__subtitle">
               {group.title} ({group.items.length})
             </h3>
-            <ul className="admin__list" aria-label={`${group.title} subtitles`}>
+            <ul className="admin__row-list" aria-label={`${group.title} subtitles`}>
               {group.items.map((item) => (
                 <Item key={item.id} item={item} />
               ))}

@@ -1014,39 +1014,6 @@
   color: var(--cf-text-muted);
   font-size: var(--cf-size-ui);
 }
-.admin__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.admin__item {
-  padding: 14px 0;
-}
-.admin__item:first-child {
-  padding-top: 0;
-}
-.admin__item:last-child {
-  padding-bottom: 0;
-}
-.admin__item-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-.admin__item-title {
-  font-size: 16px;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-/* A title that links to its film: a 44px target on a touch screen (the ring is the global :focus-visible). */
-@media (any-pointer: coarse) {
-  a.admin__item-title {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-}
 /* A small filled label: what kind of thing a row is. */
 .admin__tag {
   display: inline-flex;
@@ -1059,16 +1026,6 @@
   color: var(--cf-text-2);
   font-size: 13px;
   font-weight: 600;
-}
-.admin__item-detail {
-  margin-top: 2px;
-  color: var(--cf-text-muted);
-  font-size: var(--cf-size-ui);
-}
-.admin__item-files {
-  margin-top: 4px;
-  color: var(--cf-text-muted);
-  overflow-wrap: anywhere;
 }
 .admin__candidates {
   margin: 8px 0 0;
@@ -1771,6 +1728,21 @@
   font-size: 16px;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+/* A title with its tags and figures beside it, under one another where there is no room. */
+.admin__row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+/* A title that links to its film: a 44px target on a touch screen (the ring is the global :focus-visible). */
+@media (any-pointer: coarse) {
+  a.admin__row-title {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 .admin__row-year {
   font-weight: 400;

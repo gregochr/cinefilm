@@ -29,6 +29,18 @@ describe('Admin Library file lists', () => {
     expect(within(items[0]).queryByRole('link')).toBeNull();
   });
 
+  it('shows each file problem with its film’s poster', async () => {
+    installFetch();
+    renderApp('/admin/library/files/needs-conversion');
+
+    const list = await screen.findByRole('list', { name: 'Files that need converting' });
+    const poster = within(within(list).getByRole('listitem')).getByTestId('row-poster');
+    expect(within(poster).getByAltText('')).toHaveAttribute(
+      'src',
+      'https://image.tmdb.org/t/p/w92/poster-33.jpg',
+    );
+  });
+
   it('lists only the films of its own kind', async () => {
     installFetch();
     renderApp('/admin/library/files/needs-conversion');
