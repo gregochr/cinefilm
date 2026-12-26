@@ -244,7 +244,7 @@ describe('FilmDetail watched state', () => {
       'href',
       '/films/1/play?edition=11',
     );
-    expect(screen.queryByRole('link', { name: /Start from beginning/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Play from the start/ })).not.toBeInTheDocument();
     const toggle = screen.getByRole('button', { name: 'Mark as unwatched' });
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(toggle);
@@ -256,7 +256,7 @@ describe('FilmDetail watched state', () => {
     expect(JSON.parse(post[1].body)).toEqual({ watched: false });
   });
 
-  it('a watched edition being re-watched offers Resume and Start from beginning', async () => {
+  it('a watched edition being re-watched offers Resume and Play from the start', async () => {
     filmServer(1, fixtures.heat, (f) => {
       f.editions[0].watched = true;
     });
@@ -265,7 +265,7 @@ describe('FilmDetail watched state', () => {
       'href',
       '/films/1/play?edition=11',
     );
-    expect(screen.getByRole('link', { name: /Start from beginning/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Play from the start/ })).toHaveAttribute(
       'href',
       '/films/1/play?edition=11&start=0',
     );
@@ -302,19 +302,19 @@ describe('FilmDetail watched state', () => {
     expect(screen.queryByRole('link', { name: /Resume/ })).not.toBeInTheDocument();
   });
 
-  it('the Resume link and Start from beginning carry the edition and the dim choice', async () => {
+  it('the Resume link and Play from the start carry the edition and the dim choice', async () => {
     installFetch();
     renderApp('/films/1');
     expect(await screen.findByRole('link', { name: /Resume from 1:04:31/ })).toHaveAttribute(
       'href',
       '/films/1/play?edition=11',
     );
-    expect(screen.getByRole('link', { name: /Start from beginning/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Play from the start/ })).toHaveAttribute(
       'href',
       '/films/1/play?edition=11&start=0',
     );
     await userEvent.click(screen.getByRole('switch', { name: 'Dim the lights' }));
-    expect(screen.getByRole('link', { name: /Start from beginning/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Play from the start/ })).toHaveAttribute(
       'href',
       '/films/1/play?edition=11&dim=0&start=0',
     );
@@ -330,6 +330,7 @@ describe('FilmDetail content', () => {
     expect(screen.getByText('2h 50m')).toBeInTheDocument();
     expect(screen.getByText('Crime, Thriller')).toBeInTheDocument();
     expect(screen.getByText(/A meticulous crew of professional thieves/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Story' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Directed by' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Starring' })).toBeInTheDocument();
   });
@@ -345,6 +346,7 @@ describe('FilmDetail content', () => {
     expect(screen.queryByText(/A devout policeman/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /collection$/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Horror')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Story' })).not.toBeInTheDocument();
   });
 
   it('labels a letterboxed 1920x796 file 1080p, not 796p', async () => {
@@ -441,7 +443,10 @@ describe('FilmDetail states', () => {
       f.preferences.editionId = 62;
     });
     renderApp('/films/6');
-    expect(await screen.findByRole('radio', { name: /Director's Cut/ })).toBeChecked();
+    expect(await screen.findByRole('button', { name: /^Director's Cut/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(
       screen.getByRole('link', { name: "Resume Director's Cut from 20:00" }),
     ).toBeInTheDocument();
@@ -452,27 +457,51 @@ describe('FilmDetail states', () => {
       f.preferences.editionId = 999;
     });
     renderApp('/films/6');
-    expect(await screen.findByRole('radio', { name: /The Final Cut/ })).toBeChecked();
+    expect(await screen.findByRole('button', { name: /^The Final Cut/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(screen.getByText('Restored; the definitive version')).toBeInTheDocument();
   });
 });
 
 describe('FilmDetail edition choices', () => {
-  it('names each radio by its row, comma-joined, leaving missing parts out', async () => {
+  it('names each button by its visible parts, comma-joined, leaving missing ones out', async () => {
     filmServer(6, fixtures.bladeRunner, (f) => {
       f.editions[2].runtimeMs = null;
     });
     renderApp('/films/6');
 
     expect(
-      await screen.findByRole('radio', {
-        name: 'The Final Cut, 2007, 1h 57m, Restored; the definitive version',
+      await screen.findByRole('button', {
+        name: 'The Final Cut, Default, 2007, 1h 57m, Restored; the definitive version, Not started',
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('radio', { name: "Director's Cut, 1992, 1h 56m, No voice-over" }),
+      screen.getByRole('button', {
+        name: "Director's Cut, 1992, 1h 56m, No voice-over, 1h 36m left",
+      }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Theatrical Cut, 1982' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Theatrical Cut, 1982, Not started' }),
+    ).toBeInTheDocument();
+  });
+
+  it('says so on the edition once it is marked as watched', async () => {
+    installFetch();
+    renderApp('/films/6');
+    await userEvent.click(await screen.findByRole('button', { name: /^Director's Cut/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mark as watched' }));
+    expect(screen.getByRole('button', { name: /^Director's Cut/ })).toHaveAccessibleName(
+      /, Watched$/,
+    );
+  });
+
+  it('gives a film with one edition no chooser', async () => {
+    installFetch();
+    renderApp('/films/1');
+    await screen.findByRole('heading', { name: 'Heat' });
+    expect(screen.queryByRole('group', { name: 'Edition' })).not.toBeInTheDocument();
   });
 });
 
@@ -495,13 +524,32 @@ describe('FilmDetail metadata with parts missing', () => {
       f.editions[1].runtimeMs = 0;
     });
     renderApp('/films/6');
-    const editions = await screen.findByRole('group', { name: 'Edition, 3 in your library' });
-    expect(metaRows(editions)).toEqual([
-      ['Edition', '3 in your library'],
-      ['2007', '1h 57m'],
-      ['1992'],
-      ['1982', '1h 58m'],
-    ]);
+    const editions = await screen.findByRole('group', { name: 'Edition' });
+    expect(metaRows(editions)).toEqual([['2007', '1h 57m'], ['1992'], ['1982', '1h 58m']]);
     expect(editions).not.toHaveTextContent(/\b0m\b/);
+  });
+});
+
+describe('FilmDetail artwork and header', () => {
+  it('lays the header on the artwork once the film is there, not before', async () => {
+    installFetch();
+    renderApp('/films/1');
+    expect(screen.getByTestId('app')).not.toHaveClass('app--hero');
+    await screen.findByRole('heading', { name: 'Heat' });
+    expect(screen.getByTestId('app')).toHaveClass('app--hero');
+    expect(screen.getByTestId('hero-backdrop')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['#2A3018', '#2A3018'],
+    [null, '#141416'],
+    ['red; background: url(x)', '#141416'],
+  ])('tints the page from %s as %s', async (tint, used) => {
+    filmServer(1, fixtures.heat, (f) => {
+      f.tint = tint;
+    });
+    renderApp('/films/1');
+    await screen.findByRole('heading', { name: 'Heat' });
+    expect(screen.getByTestId('film').style.getPropertyValue('--film-tint')).toBe(used);
   });
 });

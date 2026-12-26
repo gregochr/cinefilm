@@ -48,13 +48,13 @@ describe('a film with an unknown year', () => {
       genres,
       ...(film.collection ? [expect.stringMatching(/ collection$/)] : []),
     ]);
-    const radios = screen.getAllByRole('radio');
-    expect(radios[0]).toHaveAccessibleName(
-      'The Final Cut, 1h 57m, Restored; the definitive version',
+    const buttons = within(screen.getByRole('group', { name: 'Edition' })).getAllByRole('button');
+    expect(buttons[0]).toHaveAccessibleName(
+      'The Final Cut, Default, 1h 57m, Restored; the definitive version, Not started',
     );
-    expect(radios[1]).toHaveAccessibleName("Director's Cut, 1h 56m, No voice-over");
-    expect(radios[2]).toHaveAccessibleName('Theatrical Cut, 1h 58m');
-    radios.forEach((radio) => expect(radio).not.toHaveAccessibleName(/null|undefined/));
+    expect(buttons[1]).toHaveAccessibleName("Director's Cut, 1h 56m, No voice-over, 1h 36m left");
+    expect(buttons[2]).toHaveAccessibleName('Theatrical Cut, 1h 58m, Not started');
+    buttons.forEach((button) => expect(button).not.toHaveAccessibleName(/null|undefined/));
   });
 
   it('still shows the year when there is one', async () => {
@@ -62,8 +62,8 @@ describe('a film with an unknown year', () => {
     renderApp('/films/6');
     await screen.findByRole('heading', { name: 'Blade Runner' });
     expect(metaRows()).toContainEqual(expect.arrayContaining(['1982', '1h 57m']));
-    expect(screen.getAllByRole('radio')[0]).toHaveAccessibleName(
-      'The Final Cut, 2007, 1h 57m, Restored; the definitive version',
+    expect(screen.getByRole('button', { name: /^The Final Cut/ })).toHaveAccessibleName(
+      'The Final Cut, Default, 2007, 1h 57m, Restored; the definitive version, Not started',
     );
   });
 
