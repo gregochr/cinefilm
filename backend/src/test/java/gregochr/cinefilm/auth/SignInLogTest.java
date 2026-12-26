@@ -111,6 +111,13 @@ class SignInLogTest {
     }
 
     @Test
+    void clearingRemovesTheTriesThatAreNoViewersThroughTheInstantGiven() {
+        log.clearUnknown(TestData.NOW);
+
+        verify(events).deleteUnknownThrough(TestData.NOW);
+    }
+
+    @Test
     void pruningRemovesWhatIsOlderThanNinetyDays() {
         log.prune();
 

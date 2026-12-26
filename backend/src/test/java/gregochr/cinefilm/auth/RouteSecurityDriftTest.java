@@ -157,7 +157,8 @@ class RouteSecurityDriftTest {
             "PUT /api/admin/editions/{id}/credits", "DELETE /api/admin/editions/{id}/credits",
             "POST /api/admin/journeys", "PUT /api/admin/journeys/{id}/train",
             "DELETE /api/admin/journeys/{id}/train", "GET /api/admin/journeys",
-            "DELETE /api/admin/journeys/{id}");
+            "DELETE /api/admin/journeys/{id}", "GET /api/admin/people/{id}/activity",
+            "DELETE /api/admin/people/sign-ins");
     }
 
     @Test

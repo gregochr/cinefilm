@@ -2832,6 +2832,14 @@
 .people__agent {
   font-size: 12px;
 }
+.people__film {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.people__head-action {
+  margin-left: auto;
+}
 @media (min-width: 601px) {
   .people__what {
     display: none;

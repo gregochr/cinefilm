@@ -94,6 +94,7 @@ const WRITES = [
   ['adminApi.setFullNeed', 'PUT', '/api/admin/films/:filmId/full-need', HELD],
   ['adminApi.downloadOpenSubtitles', 'POST', '/api/admin/editions/:editionId/opensubtitles/download', HELD],
   ['viewersApi.create', 'POST', '/api/admin/people', HELD],
+  ['viewersApi.clearUnknownSignIns', 'DELETE', '/api/admin/people/sign-ins', HELD],
   ['viewersApi.newPassword', 'POST', '/api/admin/people/:id/password', HELD],
   ['viewersApi.disable', 'POST', '/api/admin/people/:id/disable', HELD],
   ['viewersApi.enable', 'POST', '/api/admin/people/:id/enable', HELD],

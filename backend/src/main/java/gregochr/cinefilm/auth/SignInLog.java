@@ -155,6 +155,14 @@ public class SignInLog {
     }
 
     /**
+     * Removes the events that are no viewer's up to and at {@code through}; a later one stays, as do all of every
+     * viewer's. The login throttle keeps its own count and is not touched.
+     */
+    public void clearUnknown(Instant through) {
+        transactions.executeWithoutResult(status -> events.deleteUnknownThrough(through));
+    }
+
+    /**
      * How many refused tries aimed at a viewer's name there have been in the last {@link #ALERT_WINDOW}. One stamped
      * later than now, by a clock since set back, is not among them.
      */

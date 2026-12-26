@@ -410,6 +410,21 @@ class PeopleServiceTest {
         verifyNoInteractions(log);
     }
 
+    @Test
+    void clearingTheOtherTriesGoesThroughTheInstantGiven() {
+        people.clearUnknownSignIns(NOW);
+
+        verify(log).clearUnknown(NOW);
+    }
+
+    @Test
+    void clearingWithNoInstantIsRefused() {
+        assertThatThrownBy(() -> people.clearUnknownSignIns(null)).isInstanceOf(BadRequestException.class)
+            .hasMessage("Invalid request");
+
+        verifyNoInteractions(log);
+    }
+
     @ParameterizedTest
     @CsvSource({"0,1", "0,100", "21474836,100"})
     void thePageAndSizeAtTheirLimitsReachTheLog(int page, int size) {

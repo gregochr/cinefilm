@@ -5,6 +5,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -15,6 +17,33 @@ public interface PlaybackStateRepository extends JpaRepository<PlaybackState, Pl
 
     /** Every state of one user. */
     List<PlaybackState> findByUserId(Long userId);
+
+    /**
+     * One edition a user has played or marked watched, with the film it is of.
+     *
+     * @param lastPlayedAt when it was last played, or null when it never was
+     * @param watchedAt when it became watched, or null when it is not
+     */
+    record ActivityRow(Long filmId, String title, Integer year, String posterPath, String editionName,
+                       long runtimeMs, long positionMs, boolean watched, Instant lastPlayedAt, Instant watchedAt) {
+    }
+
+    /** A row that says something was played or watched: one that only hides or remembers nothing does not. */
+    String ACTIVE = "s.userId = :userId and (s.lastPlayedAt is not null or s.watchedAt is not null)";
+
+    /**
+     * What a user has played or marked watched, newest first by the later of the two times, then by edition id,
+     * highest first. The page's total counts them all.
+     */
+    @Query(value = "select new gregochr.cinefilm.playback.PlaybackStateRepository$ActivityRow(f.id, f.title, "
+        + "f.year, f.posterPath, e.name, e.runtimeMs, s.positionMs, s.watched, s.lastPlayedAt, s.watchedAt) "
+        + "from PlaybackState s join Edition e on e.id = s.editionId join e.film f where " + ACTIVE
+        // Spelt out: the later of two times either of which may be missing.
+        + " order by case when s.watchedAt is null then s.lastPlayedAt "
+        + "when s.lastPlayedAt is null then s.watchedAt "
+        + "when s.watchedAt > s.lastPlayedAt then s.watchedAt else s.lastPlayedAt end desc, s.editionId desc",
+        countQuery = "select count(s) from PlaybackState s where " + ACTIVE)
+    Page<ActivityRow> findActivity(long userId, Pageable page);
 
     /** Every user's state of the given editions, in one query. */
     List<PlaybackState> findByEditionIdIn(Collection<Long> editionIds);

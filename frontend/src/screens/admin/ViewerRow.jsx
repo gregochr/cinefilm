@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button.jsx';
 import {
+  activityCopy,
   dateValue,
   endOfDay,
   peopleCopy as copy,
   signInCopy,
   viewerLine,
 } from '../../state/viewers.js';
+import ActivityList from './ActivityList.jsx';
 import RowConfirm from './RowConfirm.jsx';
 import SignInList from './SignInList.jsx';
 import Meta from '../../components/Meta.jsx';
@@ -131,6 +133,8 @@ export default function ViewerRow({
   // Reading is no write: the list opens and closes whatever else is running.
   const [log, setLog] = useState(false);
   const logId = useId();
+  const [activity, setActivity] = useState(false);
+  const activityId = useId();
   const problemFor = (kind) => (failure?.action === kind ? failure.message : null);
   const toggling = action === 'disable' || action === 'enable';
   let toggleText = person.disabled ? copy.enable : copy.disable;
@@ -187,10 +191,23 @@ export default function ViewerRow({
         >
           {log ? signInCopy.close : signInCopy.open}
         </Button>
+        <Button
+          aria-label={`${activity ? activityCopy.close : activityCopy.open} ${person.name}`}
+          aria-expanded={activity}
+          aria-controls={activity ? activityId : undefined}
+          onClick={() => setActivity((shown) => !shown)}
+        >
+          {activity ? activityCopy.close : activityCopy.open}
+        </Button>
       </div>
       {log ? (
         <div id={logId}>
           <SignInList id={person.id} name={person.name} onGone={onGone} />
+        </div>
+      ) : null}
+      {activity ? (
+        <div id={activityId}>
+          <ActivityList id={person.id} name={person.name} onGone={onGone} />
         </div>
       ) : null}
       {problemFor('disable') || problemFor('enable') ? (

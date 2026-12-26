@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { respond } from '../../test/mockApi.jsx';
 import ViewerRow from './ViewerRow.jsx';
 
 process.env.TZ = 'Europe/London';
@@ -145,5 +146,32 @@ describe('ViewerRow', () => {
     await userEvent.click(button('Cancel'));
     expect(calls.onUntil).toHaveBeenCalledTimes(1);
     expect(calls.onClose).not.toHaveBeenCalled();
+  });
+
+  it('puts Activity last, naming the viewer, with the sign-ins open beside it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) =>
+        respond(url.includes('activity') ? { films: [], total: 0 } : { events: [], total: 0 }),
+      ),
+    );
+    show();
+    const open = button('Activity Robin');
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    expect(open).not.toHaveAttribute('aria-controls');
+    expect(screen.getAllByRole('button').at(-1)).toBe(open);
+
+    await userEvent.click(button('Sign-ins Robin'));
+    await userEvent.click(open);
+    expect(await screen.findByText('Nothing watched yet.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing recorded.')).toBeInTheDocument();
+    const hide = button('Hide activity Robin');
+    expect(hide).toHaveAttribute('aria-expanded', 'true');
+    expect(hide.getAttribute('aria-controls')).not.toBeNull();
+
+    await userEvent.click(hide);
+    expect(screen.queryByText('Nothing watched yet.')).not.toBeInTheDocument();
+    expect(screen.getByText('Nothing recorded.')).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });

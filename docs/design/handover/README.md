@@ -129,6 +129,9 @@ Home, Library, Collections and the Admin sections don't have one.
 **Admin** (only I see it). A rail of sections on desktop, tabs that scroll sideways on phone: To do, Subtitles,
 Library, Christmas films, Playback, People and Settings. What each holds is in `docs/design/admin-redesign/README.md`,
 `docs/design/christmas-films/README.md` and `docs/engineering/second-user-plan.md`.
+- **People** also has, on each viewer, **Activity** (after "Sign-ins"): the 50 editions they last played or marked
+  watched, with how far and when. "Other refused tries" has **Clear…** beside its title, which asks first and never
+  touches a viewer's own sign-ins.
 - **Every section is built from the same groups and rows:** a wide title with its count, a plain sentence saying why
   the group is there where it needs one, then rows of poster, title, a plain-language reason and the actions, with a
   hint under an action that needs one. On phone the actions go full width below the text.

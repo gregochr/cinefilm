@@ -11,8 +11,9 @@ import Meta from '../../components/Meta.jsx';
  * One log of sign-ins: a viewer's (`id`) or, with no `id`, the tries that are no viewer's; `name` says whose for a
  * screen reader. The address and user agent come from strangers: they are drawn as plain text, each in its own `bdi`
  * so that neither can reorder what is around it. `onGone` runs when the viewer turns out to have been removed.
+ * `onNewest` is told the newest shown entry's `at`, as sent, or null when none is shown.
  */
-export default function SignInList({ id, name, onGone }) {
+export default function SignInList({ id, name, onGone, onNewest }) {
   const signedIn = useSignInRecovery();
   const { rows, busy, error, note, hasMore, more, refresh } = useSignIns(id, signedIn);
   const gone = error?.status === 404;
@@ -21,6 +22,10 @@ export default function SignInList({ id, name, onGone }) {
   useEffect(() => {
     if (gone) tell.current?.();
   }, [gone]);
+  const newest = rows?.[0]?.at ?? null;
+  useEffect(() => {
+    onNewest?.(newest);
+  }, [newest, onNewest]);
   // The last "Show more" takes its button with it: the focus it had goes to "Show the newest".
   const pressed = useRef(false);
   const newestRef = useRef(null);

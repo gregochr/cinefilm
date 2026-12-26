@@ -35,6 +35,11 @@ public interface SignInEventRepository extends JpaRepository<SignInEvent, Long> 
         + "order by e.id asc")
     List<Long> oldestIds(long userId, SignInOutcome outcome, Pageable page);
 
+    /** Removes the events that are no viewer's up to and at {@code through}. */
+    @Modifying
+    @Query("delete from SignInEvent e where e.userId is null and e.happenedAt <= :through")
+    void deleteUnknownThrough(Instant through);
+
     /** Removes what happened before {@code cutoff}. */
     @Modifying
     @Query("delete from SignInEvent e where e.happenedAt < :cutoff")

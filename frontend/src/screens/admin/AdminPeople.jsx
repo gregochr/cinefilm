@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import AdminErrorBanner from '../../components/AdminErrorBanner.jsx';
 import { viewersApi } from '../../api/resources.js';
 import { useAdminContext } from '../../state/adminContext.js';
 import { useViewerDesk } from '../../state/viewerDesk.js';
 import { useViewers } from '../../state/useViewers.js';
-import { peopleCopy as copy, signInCopy } from '../../state/viewers.js';
+import { clearTriesCopy, peopleCopy as copy, signInCopy } from '../../state/viewers.js';
 import AddViewer from './AddViewer.jsx';
 import AdminTodoNotice from './AdminTodoNotice.jsx';
+import RowConfirm from './RowConfirm.jsx';
 import SectionTitle from './SectionTitle.jsx';
 import SignInList from './SignInList.jsx';
 import { useFallbackFocus } from './useFallbackFocus.js';
@@ -22,6 +23,11 @@ export default function AdminPeople({ now = Date.now() }) {
   const { people, loading, error, reload } = useViewers(writes.done);
   const { showToast, armFocusFallback } = useAdminContext();
   const [opened, setOpened] = useState(null);
+  // The other tries: the newest one shown, and how often they have been cleared (each reads the list afresh).
+  const [newestTry, setNewestTry] = useState(null);
+  const [cleared, setCleared] = useState(0);
+  const triesHead = useRef(null);
+  const triesTitle = useRef(null);
   useFallbackFocus(people);
 
   const open = (next) => {
@@ -86,6 +92,22 @@ export default function AdminPeople({ now = Date.now() }) {
     showToast(copy.removed(person.name));
   };
 
+  const clearTries = async () => {
+    const outcome = await writes.run('tries', 'clear', '', (signal) =>
+      viewersApi.clearUnknownSignIns(newestTry, { signal }),
+    );
+    if (!outcome.ok) return;
+    // The button goes with the list being read again: the heading takes the focus it had.
+    const focused = document.activeElement;
+    if (focused === document.body || triesHead.current?.contains(focused)) {
+      triesTitle.current?.focus();
+    }
+    setOpened(null);
+    setNewestTry(null);
+    setCleared((n) => n + 1);
+    showToast(clearTriesCopy.done);
+  };
+
   const { busy, failure } = writes;
   // A lost answer is said above the list when its row is not there to say it: gone, or its panel closed.
   const saidInRow =
@@ -93,7 +115,8 @@ export default function AdminPeople({ now = Date.now() }) {
     people?.some((person) => person.id === failure.id) &&
     (['disable', 'enable'].includes(failure.action) ||
       (opened?.id === failure.id && opened.kind === failure.action));
-  const stray = failure?.kind === 'lost' && failure.action !== 'add' && !saidInRow;
+  const stray =
+    failure?.kind === 'lost' && !['add', 'clear'].includes(failure.action) && !saidInRow;
   let list;
   if (people === null) {
     list = (
@@ -176,14 +199,32 @@ export default function AdminPeople({ now = Date.now() }) {
         {list}
       </section>
       <section className="admin__group" aria-labelledby="admin-tries-title">
-        <div className="admin__group-head">
-          <h2 id="admin-tries-title" className="admin__group-title">
+        <div className="admin__group-head" ref={triesHead}>
+          <h2 id="admin-tries-title" className="admin__group-title" ref={triesTitle} tabIndex={-1}>
             {signInCopy.otherTitle}
           </h2>
+          {newestTry ? (
+            <RowConfirm
+              opener={{
+                id: 'admin-tries-clear',
+                className: 'people__head-action',
+                label: clearTriesCopy.open,
+                name: clearTriesCopy.name,
+              }}
+              confirmClassName="people__confirm"
+              words={clearTriesCopy.words}
+              open={opened?.kind === 'clear'}
+              busy={busy !== null}
+              problem={failure?.action === 'clear' ? failure.message : null}
+              onOpen={() => open({ id: 'tries', kind: 'clear' })}
+              onKeep={() => open(null)}
+              onConfirm={clearTries}
+            />
+          ) : null}
         </div>
         <div className="admin__group-body people__body">
           <p className="admin__set-hint">{signInCopy.otherLead}</p>
-          <SignInList name={signInCopy.otherTitle} />
+          <SignInList key={cleared} name={signInCopy.otherTitle} onNewest={setNewestTry} />
         </div>
       </section>
     </>

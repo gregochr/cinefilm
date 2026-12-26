@@ -1,6 +1,7 @@
 // The People page's words and pure rules. No JSX: the Apple TV and native clients reuse it. Who may sign in is the
 // server's to decide; this only words what it sent.
 import { ApiError, serverText } from '../api/client.js';
+import { formatRuntime } from '../player/time.js';
 
 export const peopleCopy = {
   title: 'People',
@@ -67,6 +68,7 @@ const LOST = {
   password: (name) =>
     `The answer didn’t arrive, so ${name}’s password may have changed. Make a new password again to get one you can read.`,
   remove: (name) => `The answer didn’t arrive, so ${name} may or may not have been removed.`,
+  clear: () => 'The answer didn’t arrive, so the tries may or may not have been cleared.',
   other: () =>
     'The answer didn’t arrive. This page has been read again to show where things stand.',
 };
@@ -79,7 +81,8 @@ const LOST = {
 export function writeFailure(error, action, name) {
   const status = error instanceof ApiError ? error.status : 0;
   if (status === 401) return { kind: 'signed-out', message: null };
-  if (status === 404) return { kind: 'gone', message: peopleCopy.gone };
+  // Clearing the tries names no viewer who could have gone.
+  if (status === 404 && action !== 'clear') return { kind: 'gone', message: peopleCopy.gone };
   if (status === 0 || status >= 500) {
     return { kind: 'lost', message: (LOST[action] ?? LOST.other)(name) };
   }
@@ -149,6 +152,44 @@ export const signInCopy = {
   todoLine: (n) => `${n} refused tries at your viewers’ names in the last 24 hours.`,
   todoLink: 'See sign-ins',
 };
+
+export const clearTriesCopy = {
+  open: 'Clear…',
+  name: 'Clear… other refused tries',
+  done: 'Refused tries cleared',
+  words: {
+    group: 'Clear the other refused tries',
+    sentence: 'Clear these refused tries? They can’t be brought back.',
+    confirm: 'Clear',
+    busy: 'Clearing…',
+    keep: 'Cancel',
+  },
+};
+
+export const activityCopy = {
+  open: 'Activity',
+  close: 'Hide activity',
+  listName: 'the activity',
+  loadError: 'Couldn’t load the activity.',
+  empty: 'Nothing watched yet.',
+  watched: 'Watched',
+  marked: 'Marked as watched',
+  started: 'Started',
+  most: (shown, total) => `The ${shown} most recent of ${total}.`,
+};
+
+/**
+ * How far a viewer is in an edition. A position says part way even when it is watched: they are watching it again.
+ * Played with no position and not watched is one they marked as not watched afterwards, or only just began.
+ */
+export function howFar({ positionMs, runtimeMs, watched, played }) {
+  if (positionMs > 0) {
+    const at = formatRuntime(positionMs);
+    return runtimeMs === null ? `${at} in` : `${at} of ${formatRuntime(runtimeMs)}`;
+  }
+  if (!played) return activityCopy.marked;
+  return watched ? activityCopy.watched : activityCopy.started;
+}
 
 /** "25 Dec 2026, 14:03:09", in local time. */
 export function momentText(instant) {
