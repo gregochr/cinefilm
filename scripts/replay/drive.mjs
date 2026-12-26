@@ -593,7 +593,9 @@ export const SAMPLE = `(() => {
     video: true, t: Math.round(t * 10) / 10, paused: v.paused, ended: v.ended, duration: Math.round(v.duration * 10) / 10, readyState: v.readyState,
     ahead: Math.round(ahead * 10) / 10, ranges: b.length, height: v.videoHeight,
     sound: (v.webkitAudioDecodedByteCount ?? 0) > 0,
-    pill: quality || null, buffering: text('.buffering__text'), toast: text('.toast'),
+    // The viewer (viewer.mjs --film) runs this on the live site, which may hold an older release, or be rolled back to
+    // one, where the corner indicator is still \`.pill\`.
+    pill: quality || text('.pill'), buffering: text('.buffering__text'), toast: text('.toast'),
     card: text('.slow-card__title'), reconnecting: /Reconnecting/.test(document.body.innerText),
   };
 })()`;

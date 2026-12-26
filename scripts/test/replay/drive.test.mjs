@@ -7,10 +7,12 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import {
   buildCommand, claimPort, cleanSample, consoleText, createStop, cutShort, distFor, exitCodeFor, notePageError, options,
   pickFinal, upgradeSeries, portError, progressLine, shouldWriteResults, standStillWarning, summarise, templateFor, traceFor,
   writeFailure,
+  SAMPLE,
 } from '../../replay/drive.mjs';
 import { WIRE, jitterTrace, loadRecord, traces } from '../../replay/trace.mjs';
 
@@ -884,6 +886,9 @@ describe('the classes the rig samples are the app\'s own', () => {
     }
   });
 
+  // The one selector the app no longer has: the corner indicator of an older release, which the viewer may meet.
+  const OLDER_RELEASES = ['pill'];
+
   test('the rig looks for those and no others', () => {
     const selectors = [...read('../../replay/drive.mjs').matchAll(/(?:text|querySelector(?:All)?)\('([^']+)'\)/g)]
       .map((found) => found[1]);
@@ -891,6 +896,28 @@ describe('the classes the rig samples are the app\'s own', () => {
       ...[...selector.matchAll(/\.([\w-]+)/g)].map((found) => found[1]),
       ...[...selector.matchAll(/data-testid="([^"]+)"/g)].map((found) => found[1]),
     ]);
-    assert.deepEqual([...new Set(looked)].sort(), Object.keys(PAIRS).sort());
+    assert.deepEqual([...new Set(looked)].sort(), [...Object.keys(PAIRS), ...OLDER_RELEASES].sort());
+  });
+});
+
+describe('the quality is read from this release and from an older one', () => {
+  const PARTS = '.player__quality [data-testid="meta-part"]';
+  // A page with the video, and whichever of the quality line's parts and the old indicator it is given.
+  const pill = ({ parts = [], old }) => runInNewContext(SAMPLE, {
+    navigator: {},
+    document: {
+      body: { innerText: '' },
+      querySelector: (selector) => {
+        if (selector === 'video') return { buffered: { length: 0 }, currentTime: 0 };
+        return selector === '.pill' && old ? { textContent: old } : null;
+      },
+      querySelectorAll: (selector) => (selector === PARTS ? parts.map((textContent) => ({ textContent })) : []),
+    },
+  }).pill;
+
+  test('the quality line, then the old indicator, then nothing', () => {
+    assert.equal(pill({ parts: ['Quality 720p', 'Remote'] }), 'Quality 720p, Remote');
+    assert.equal(pill({ old: ' Auto 352p Remote ' }), 'Auto 352p Remote');
+    assert.equal(pill({}), null);
   });
 });
