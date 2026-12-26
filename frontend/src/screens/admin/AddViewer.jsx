@@ -40,7 +40,7 @@ export default function AddViewer({ busy, adding, failure, onAdd, onEdit }) {
     }
   };
   const error = (message) => (
-    <p id={errorId} className="admin__todo-problem" role="alert">
+    <p id={errorId} className="admin__problem" role="alert">
       {message}
     </p>
   );

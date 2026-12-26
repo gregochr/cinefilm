@@ -173,6 +173,10 @@ describe.each([
     expect(
       ratio(colour(cssValue('base.css', '.searchbox', 'color')), field),
     ).toBeGreaterThanOrEqual(4.5);
+    const hint = over(fillOf('.searchbox__hint'), field);
+    expect(
+      ratio(colour(cssValue('base.css', '.searchbox__hint', 'color')), hint),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it('gives a viewer’s sign-out error, which hangs below the shade, its own ground', () => {

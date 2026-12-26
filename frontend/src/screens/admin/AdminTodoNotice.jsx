@@ -17,7 +17,7 @@ export default function AdminTodoNotice({ label, error, onRetry }) {
   }
   return (
     <div role="status" aria-label={`${todoRow.loadingLabel} ${label}`}>
-      <SkeletonBlock className="admin__todo-skeleton" />
+      <SkeletonBlock className="admin__group-skeleton" />
     </div>
   );
 }

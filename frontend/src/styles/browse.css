@@ -771,8 +771,9 @@
   gap: 20px;
   align-items: start;
 }
+/* A group whose contents bring their own padding: the group's look for a card. */
 .admin__card {
-  padding: 24px;
+  padding: 20px;
   background: var(--cf-surface);
   border-radius: var(--cf-radius-card);
 }
@@ -783,18 +784,14 @@
   gap: 12px;
   margin-bottom: 16px;
 }
-.admin__title {
-  font-family: var(--cf-font-ui);
-  font-weight: 500;
-  font-size: 20px;
-}
 .admin__text {
   color: var(--cf-text-muted);
   font-size: var(--cf-size-ui);
 }
+/* Figures and file names: the ordinary face, digits in columns. */
 .admin__mono {
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: var(--cf-size-ui);
 }
 .admin__rows {
   display: grid;
@@ -842,7 +839,7 @@
 }
 .admin__counts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: 16px;
   margin: 20px 0;
   padding: 0;
@@ -859,6 +856,9 @@
 }
 .admin__count-value {
   font-variant-numeric: tabular-nums;
+  font-family: var(--cf-font-display);
+  font-weight: 700;
+  font-stretch: 125%;
   font-size: 26px;
 }
 .admin__actions {
@@ -874,7 +874,7 @@
    it wraps under the title, left-aligned. */
 .admin__why {
   color: var(--cf-text-muted);
-  font-size: var(--cf-size-ui);
+  font-size: 15px;
   overflow-wrap: anywhere;
 }
 .admin__head:has(> .admin__why) {
@@ -904,14 +904,11 @@
   align-items: flex-start;
 }
 .admin__quiet {
-  margin-left: auto;
   color: var(--cf-text-muted);
 }
 /* "What the last scan changed": the grouping report, collapsed in the scan card. */
 .admin__changes {
-  margin-top: 20px;
-  padding-top: 4px;
-  border-top: 1px solid var(--cf-line);
+  margin-top: 12px;
   font-size: var(--cf-size-ui);
 }
 /* The title and the counts stay on the line of the disclosure marker. */
@@ -1045,7 +1042,9 @@
   gap: 12px;
 }
 .admin__item-title {
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 /* A title that links to its film: a 44px target on a touch screen (the ring is the global :focus-visible). */
 @media (any-pointer: coarse) {
@@ -1055,9 +1054,18 @@
     min-height: 44px;
   }
 }
+/* A small filled label: what kind of thing a row is. */
 .admin__tag {
-  color: var(--cf-text-muted);
-  font-size: 12px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--cf-tag);
+  color: var(--cf-text-2);
+  font-size: 13px;
+  font-weight: 600;
 }
 .admin__item-detail {
   margin-top: 2px;
@@ -1090,6 +1098,10 @@
 }
 .admin__report-list .admin__candidates {
   margin-top: 0;
+}
+/* The button under a report keeps the card's gap from the list above it. */
+.admin__report-list > .admin__actions:last-child {
+  margin-top: 16px;
 }
 .admin__credit {
   display: flex;
@@ -1532,68 +1544,69 @@
   background: transparent;
 }
 
-/* Admin shell: a sticky rail on desktop, the name and a scrollable row of links on phone */
+/* Admin shell: a sticky rail from 1000px, the name over a row of section tabs below it */
 .admin {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   gap: 48px;
   align-items: start;
+  padding-top: 16px;
 }
 .admin__rail {
   position: sticky;
   top: 24px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 .admin__name {
-  margin: 0 0 20px;
+  margin: 0 0 18px 16px;
   font-family: var(--cf-font-display);
   font-weight: 800;
-  font-size: 40px;
-  line-height: 1.1;
+  font-size: 28px;
+  line-height: 1.2;
   font-stretch: 125%;
 }
 .admin__nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 .admin__link-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-left: 2px solid transparent;
-  border-radius: 8px;
-  color: var(--cf-text-muted);
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 10px;
+  color: var(--cf-text-2);
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .admin__link-nav:hover {
+  background: var(--cf-surface);
   color: var(--cf-text);
+}
+.admin__link-nav[aria-current='page'] {
+  color: var(--cf-text);
+  background: var(--cf-surface-3);
+  box-shadow: inset 3px 0 0 var(--cf-primary);
 }
 .admin__link-nav:focus-visible {
   box-shadow: var(--cf-focus-ring);
 }
-.admin__link-nav[aria-current='page'] {
-  color: var(--cf-text);
-  background: var(--cf-surface);
-  border-left-color: var(--cf-primary);
-  border-radius: 0 8px 8px 0;
+.admin__link-nav[aria-current='page']:focus-visible {
+  box-shadow:
+    inset 3px 0 0 var(--cf-primary),
+    var(--cf-focus-ring);
 }
-.admin__note {
-  margin: 18px 14px 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--cf-text-hint);
+.admin__nav-count {
+  font-variant-numeric: tabular-nums;
 }
 .admin__main {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 20px;
   min-width: 0;
 }
 .admin__section-title {
@@ -1604,30 +1617,22 @@
   font-stretch: 125%;
   overflow-wrap: break-word;
 }
-/* A rail count: a quiet number. */
-.admin__count-pill {
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--cf-text-muted);
-}
-/* "1 live" is brighter than the other counts (AR1 .cnt.live). */
-.admin__count-pill--live {
-  color: var(--cf-text);
-}
-/* To do: heading with its muted count, the intro line and the status strip (AR1) */
+/* To do: heading with its muted count, the intro line and the status strip */
 .admin__ttl {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 16px;
+  gap: 4px 16px;
 }
 .admin__ttl-count {
   color: var(--cf-text-muted);
+  font-size: 15px;
+  font-weight: 600;
 }
 .admin__lead {
-  margin: -14px 0 0;
+  margin: -10px 0 0;
   max-width: 720px;
-  font-size: 15px;
+  font-size: var(--cf-size-body);
   line-height: 1.5;
   color: var(--cf-text-2);
 }
@@ -1643,7 +1648,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 16px 18px;
+  padding: 16px 20px 6px;
   background: var(--cf-surface);
   border-radius: var(--cf-radius-card);
 }
@@ -1670,230 +1675,331 @@
   align-self: flex-start;
   min-height: 44px;
   margin-top: auto;
-  font-size: 13px;
+  font-size: var(--cf-size-ui);
+  font-weight: 600;
   color: var(--cf-text-2);
-}
-.admin__strip-link:focus-visible {
   border-radius: 6px;
-  box-shadow: var(--cf-focus-ring);
-}
-.admin__strip-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 18px;
-  border: 1px solid var(--cf-problem);
-  border-radius: var(--cf-radius-card);
-}
-.admin__strip-error-text {
-  margin: 0;
-  font-size: 14px;
-  color: var(--cf-problem);
 }
 
-/* To do groups (AR1): a card per group with a heading, rows and a footer */
-.admin__todo-group {
+/* The shared pieces of every Admin section: group, row, footer, tag, error. */
+/* A filled, borderless card of one kind of thing. */
+.admin__group {
   background: var(--cf-surface);
   border-radius: var(--cf-radius-card);
 }
-.admin__todo-head {
+/* The group's wide title, with its count beside it and an optional why line under both. */
+.admin__group-head {
   display: flex;
-  align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  padding: 18px 22px 4px;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 20px 20px 8px;
 }
-.admin__todo-heading {
+.admin__group-title,
+.admin__title {
   margin: 0;
-  font-size: 17px;
+  font-family: var(--cf-font-display);
+  font-weight: 700;
+  font-size: 20px;
+  line-height: 1.25;
+  font-stretch: 125%;
+  letter-spacing: -0.01em;
+}
+/* The muted count beside a group's title. */
+.admin__group-count {
+  margin: 0;
+  color: var(--cf-text-muted);
+  font-size: 15px;
   font-weight: 600;
 }
-.admin__todo-why {
+/* A line saying why the group is here. */
+.admin__group-why {
+  flex: 0 0 100%;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--cf-size-ui);
   color: var(--cf-text-muted);
 }
-.admin__todo-rows {
+/* Inside a card, which has its own padding, a row and the pager line up with the card's words. */
+.admin__card .admin__row,
+.admin__card .credits-pager {
+  padding-inline: 0;
+}
+/* What a group holds when it is not a list of rows. */
+.admin__group-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 0;
+  padding: 12px 20px 16px;
+}
+.admin__group-body > .admin__counts {
+  align-self: stretch;
+  margin: 0;
+}
+/* The list of a group's rows. */
+.admin__row-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.admin__todo-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 16px;
+/* One thing: poster, title and reason, the action on the right. Anything else in it takes a line of its own. */
+.admin__row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 14px 22px;
+  gap: 12px 18px;
+  padding: 14px 20px;
 }
-.admin__todo-title {
+.admin__row > :not(.admin__row-poster, .admin__row-text, .admin__row-actions) {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+/* The row's 2:3 artwork, or its blank block where the film is not known. */
+.admin__row-poster {
+  flex: none;
+  width: 48px;
+  aspect-ratio: 2 / 3;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--cf-surface-2);
+}
+/* The row's title and reason line. */
+.admin__row-text {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.admin__row-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
-.admin__todo-line {
+.admin__row-year {
+  font-weight: 400;
+  color: var(--cf-text-muted);
+}
+.admin__row-line {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--cf-size-ui);
   line-height: 1.45;
   color: var(--cf-text-muted);
   overflow-wrap: anywhere;
 }
-.admin__todo-actions {
+/* The row's buttons: side by side on the right, each with its hint under it, wrapping only when they do not fit. */
+.admin__row-actions {
   display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: flex-end;
-  gap: 8px;
-  max-width: 480px;
+  gap: 12px;
+  min-width: 0;
+  margin-left: auto;
 }
-/* Above the phone layout a row's buttons go under its text when there is no room beside it, and wrap among
-   themselves, so they never spill over the text. Train journeys lay their rows out themselves. */
+.admin__row-actions .btn {
+  height: auto;
+  min-height: 48px;
+  max-width: 100%;
+  padding-block: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+/* Where buttons stand side by side a long hint wraps under its own button instead of pushing the next one away. */
+.admin__row-actions:has(> :nth-child(2)) .action-hint__text {
+  max-width: 210px;
+}
+/* The buttons' own hints stay beside them when the row wraps. */
+.admin__row-actions > .action-hint {
+  margin-left: 0;
+}
+/* Three or more actions always take their own line under the text (past the poster, where there is one), each hint
+   under its button, so rows do not differ with the length of a title. */
 @media (min-width: 601px) {
-  .admin__todo-row:not(.journey-row):has(> .admin__todo-actions) {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .admin__todo-row:not(.journey-row) > .admin__todo-text {
-    flex: 1 1 240px;
-    min-width: 0;
-  }
-  .admin__todo-row:not(.journey-row) > .admin__todo-actions {
-    flex-wrap: wrap;
-    min-width: 0;
-    margin-left: auto;
-  }
-  /* A problem, the add-a-file form and the end credits panel keep a line of their own. */
-  .admin__todo-row:not(.journey-row):has(> .admin__todo-actions)
-    > :not(.admin__todo-text, .admin__todo-actions) {
+  .admin__row-actions:has(> :nth-child(3)) {
     flex: 0 0 100%;
-    min-width: 0;
+    justify-content: flex-start;
+    margin-left: 0;
   }
-  .admin__todo-row:not(.journey-row) .admin__todo-actions .btn {
-    height: auto;
-    min-height: 48px;
-    max-width: 100%;
-    padding-block: 8px;
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .admin__row-poster ~ .admin__row-actions:has(> :nth-child(3)) {
+    padding-left: 66px; /* the 48px poster and the row's 18px gap */
+  }
+  .admin__row-actions:has(> :nth-child(3)) .action-hint {
+    align-items: flex-start;
+  }
+  .admin__row-actions:has(> :nth-child(3)) .action-hint__text {
+    text-align: left;
   }
 }
-/* "Find the film…" beside "Yes, it's …": a quiet button with no fill until it is hovered. */
-.admin__todo-quiet {
+/* A button with no fill until it is hovered: the lesser of a row's or a group's actions. */
+.admin__btn-quiet {
   background: transparent;
   color: var(--cf-text-2);
   padding: 0 10px;
 }
-.admin__todo-problem {
-  grid-column: 1 / -1;
+/* What a failed action says, on a line of its own. */
+.admin__problem {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--cf-size-ui);
   color: var(--cf-problem);
 }
-.admin__todo-foot {
+/* The bar under a group's rows: a count, and the "Show all" control. */
+.admin__group-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 22px;
-  font-size: 14px;
+  gap: 0 12px;
+  padding: 0 20px;
+  font-size: 15px;
   border-radius: 0 0 var(--cf-radius-card) var(--cf-radius-card);
-  background: var(--cf-surface);
+  background: rgba(255, 255, 255, 0.03);
 }
-.admin__todo-count {
+.admin__foot-count {
   color: var(--cf-text-muted);
 }
-.admin__todo-count--phone {
+.admin__foot-count--phone {
   display: none;
 }
-.admin__todo-year {
-  font-weight: 400;
-  color: var(--cf-text-muted);
-}
-/* The phone header (AR6) shows a count where the wide one shows the why-line. */
-.admin__todo-group-count {
-  display: none;
-  margin: 0;
-  font-size: 13px;
-  color: var(--cf-text-muted);
-}
-.admin__todo-more {
+.admin__group-more {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  gap: 0.25em;
+  min-height: 52px;
   padding: 0;
   border: 0;
+  border-radius: 6px;
   background: none;
   font: inherit;
+  font-weight: 600;
   color: var(--cf-text-2);
   cursor: pointer;
 }
-.admin__todo-more:focus-visible {
-  border-radius: 6px;
-  outline: none;
-  box-shadow: var(--cf-focus-ring);
+/* The same control as a group's title, folding the list under it. */
+.admin__group-title .admin__group-more {
+  min-height: 44px;
+  font-weight: inherit;
+  color: var(--cf-text);
 }
-.admin__todo-skeleton {
+.admin__group-skeleton {
   min-height: 160px;
   border-radius: var(--cf-radius-card);
 }
-.admin__todo-error {
+/* A failed read, with its retry. The clear border shows only in forced colours. */
+.admin__error,
+.admin__strip-error {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 14px 18px;
-  border: 1px solid var(--cf-problem);
+  gap: 12px 16px;
+  padding: 14px 20px;
+  border: 1px solid transparent;
   border-radius: var(--cf-radius-card);
+  background: var(--cf-problem-bg);
 }
-.admin__todo-error-text {
+.admin__error-text,
+.admin__strip-error-text {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--cf-size-ui);
   color: var(--cf-problem);
 }
+
+/* From 601px to 999px the rail would squeeze the content: the sections are tabs over it, wrapping to a second line. */
+@media (max-width: 999px) {
+  .admin {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    align-items: stretch;
+    padding-top: 0;
+  }
+  .admin__rail {
+    position: static;
+  }
+  .admin__name {
+    margin: 0 0 14px;
+    font-size: 34px;
+  }
+  .admin__nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .admin__link-nav {
+    flex: none;
+    justify-content: flex-start;
+    min-height: 44px;
+    gap: 6px;
+    padding: 0 14px;
+    background: var(--cf-surface-2);
+    color: var(--cf-text);
+    white-space: nowrap;
+  }
+  .admin__link-nav:hover {
+    background: var(--cf-surface-3);
+  }
+  .admin__link-nav[aria-current='page'],
+  .admin__link-nav[aria-current='page']:hover {
+    background: var(--cf-primary);
+    color: var(--cf-on-primary);
+    box-shadow: none;
+  }
+  .admin__link-nav[aria-current='page']:focus-visible {
+    box-shadow: var(--cf-focus-ring);
+  }
+}
+/* A selected tab is told by more than its fill in forced colours too. */
+@media (forced-colors: active) {
+  .admin__link-nav[aria-current='page'],
+  .admin__tab[aria-selected='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 @media (max-width: 600px) {
-  .admin__todo-row {
-    grid-template-columns: minmax(0, 1fr);
+  .admin__row {
+    align-items: flex-start;
+    gap: 12px 14px;
     padding: 14px 16px;
   }
-  .admin__todo-head {
-    padding: 16px;
+  .admin__row-text {
+    flex: 1 1 0;
   }
-  .admin__todo-actions {
+  .admin__row-actions {
+    flex: 0 0 100%;
     flex-direction: column;
     align-items: stretch;
+  }
+  .admin__row-actions .btn,
+  .admin__row-actions .action-hint .btn {
+    width: 100%;
+  }
+  /* A quiet button gets a faint fill: stacked full width, its words alone would not look pressable. */
+  .admin__row-actions .admin__btn-quiet {
+    background: var(--cf-surface);
+  }
+  .admin__row-actions:has(> :nth-child(2)) .action-hint__text {
     max-width: none;
   }
-  /* A long dynamic label ("Yes, it's The Lord of the Rings: The Two Towers (2002)") wraps and the button grows, never
-     shorter than its usual 48px. The three-class selector beats `.action-hint .btn` further down. */
-  .admin__todo-actions .btn,
-  .admin__todo-actions .action-hint .btn {
-    width: 100%;
-    height: auto;
-    min-height: 48px;
-    padding-block: 8px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-align: center;
+  .admin__group-head {
+    padding: 16px 16px 8px;
   }
-  .admin__todo-foot {
-    padding: 0 16px;
+  .admin__group-body,
+  .admin__group-foot {
+    padding-inline: 16px;
   }
-  .admin__todo-count--wide {
+  .admin__foot-count--wide,
+  .admin__group-why {
     display: none;
   }
-  .admin__todo-count--phone {
+  .admin__foot-count--phone {
     display: inline;
   }
-  .admin__todo-why {
-    display: none;
-  }
-  .admin__todo-group-count {
-    display: block;
-  }
-  /* The phone footer drops the count after "Show all" and the arrow after "All in Subtitles" (AR6). */
-  .admin__todo-wide {
-    display: none;
-  }
-  /* 06 shows no "To do" heading and no intro: the heading stays for assistive tech and as the focus target. */
+  /* The phone shows no "To do" heading: it stays for assistive tech and as the focus target. */
   .admin__ttl {
     position: absolute;
     width: 1px;
@@ -1902,47 +2008,48 @@
     clip: rect(0 0 0 0);
     white-space: nowrap;
   }
+  /* Of the section leads, the phone shows only To do's. */
   .admin__lead {
     display: none;
   }
+  .admin__lead--phone {
+    display: block;
+    margin-top: 0;
+    font-size: 16px;
+  }
 }
 
-/* Subtitles (AR2): the tablist, its panels and "Everything else" */
+/* Subtitles: the tabs (filter buttons), their panels and "Everything else" */
 .admin__tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 20px;
-  border-bottom: 1px solid var(--cf-line);
+  gap: 8px;
 }
 .admin__tab {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 44px;
-  padding: 0 4px;
-  margin-bottom: -1px;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  background: none;
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--cf-surface-2);
   font: inherit;
   font-size: 15px;
-  font-weight: 500;
-  color: var(--cf-text-muted);
+  font-weight: 600;
+  text-align: left;
+  color: var(--cf-text);
   cursor: pointer;
 }
-.admin__tab[aria-selected='true'] {
-  color: var(--cf-text);
-  border-bottom-color: var(--cf-primary);
+.admin__tab:hover {
+  background: var(--cf-surface-3);
 }
-.admin__tab:focus-visible {
-  border-radius: 6px;
-  outline: none;
-  box-shadow: var(--cf-focus-ring);
+.admin__tab[aria-selected='true'] {
+  background: var(--cf-primary);
+  color: var(--cf-on-primary);
 }
 .admin__tab-count {
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--cf-text-muted);
 }
 .admin__subs-panel {
   display: flex;
@@ -1953,28 +2060,19 @@
   display: none;
 }
 .admin__subs-panel:focus-visible {
-  border-radius: 12px;
-  outline: none;
-  box-shadow: var(--cf-focus-ring);
-}
-.admin__subs-empty {
-  margin: 0;
-  padding: 18px 22px;
+  border-radius: var(--cf-radius-card);
 }
 .admin__addfile {
-  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.admin__else-body {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px 22px;
-}
 .admin__else-actions {
   flex-wrap: wrap;
+}
+/* A quiet button first in its line starts where the text does. */
+.admin__else-actions > .admin__btn-quiet:first-child {
+  margin-left: -10px;
 }
 .admin__else-films {
   margin: 0;
@@ -1983,7 +2081,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--cf-size-ui);
 }
 .admin__else-choice {
   display: flex;
@@ -1991,92 +2089,40 @@
   align-items: center;
   gap: 4px 14px;
 }
-.admin__else-choice .admin__todo-problem {
+.admin__else-choice .admin__problem {
   flex-basis: 100%;
 }
 .admin__else-note {
   margin: 0;
-  padding: 14px 22px;
-  font-size: 13px;
+  padding: 0 20px 16px;
+  font-size: var(--cf-size-ui);
   line-height: 1.5;
   color: var(--cf-text-muted);
 }
-@media (max-width: 600px) {
-  .admin__subs-empty,
-  .admin__else-body,
-  .admin__else-note {
-    padding-inline: 16px;
-  }
-  .admin__tabs {
-    gap: 0 14px;
-  }
-  .admin__tab {
-    height: auto;
-    padding-block: 8px;
-    text-align: left;
-  }
-}
 
 @media (max-width: 600px) {
-  /* Admin has its own section row under the app header, so the tab bar steps aside. */
+  /* Admin has its own section tabs under the app header, so the tab bar steps aside. */
   .app--bare-phone {
     padding-bottom: 40px;
   }
   .app--bare-phone .tabbar {
     display: none;
   }
-  .admin {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    align-items: stretch;
-  }
-  .admin__rail {
-    position: static;
-    gap: 0;
-  }
-  .admin__name {
-    margin: 0 0 8px;
-    font-size: 34px;
-  }
+  /* One line, scrolling sideways to the screen's edges; the padding keeps the focus ring inside the scroller. */
   .admin__nav {
-    flex-direction: row;
-    gap: 16px;
+    flex-wrap: nowrap;
     overflow-x: auto;
-    /* Room above and beside the links, taken back by the negative margin; the bottom stays on the divider. */
-    padding: 4px 4px 0;
-    margin: -4px -4px 0;
-    border-bottom: 1px solid var(--cf-line);
-  }
-  .admin__link-nav {
-    flex: none;
-    padding: 0 6px;
-    border-left: 0;
-    border-bottom: 1px solid transparent;
-    border-radius: 0;
-    font-size: 14px;
-    white-space: nowrap;
-  }
-  .admin__link-nav[aria-current='page'] {
-    background: none;
-    border-left-color: transparent;
-    border-bottom-color: var(--cf-primary);
-    border-radius: 0;
-  }
-  /* The row scrolls, so the ring is drawn inside the link where the scroller cannot clip it. */
-  .admin__link-nav:focus-visible {
-    outline-offset: -4px;
-    box-shadow:
-      inset 0 0 0 3px var(--cf-text),
-      inset 0 0 0 6px var(--cf-bg);
-  }
-  .admin__note {
-    display: none;
+    margin: -8px calc(var(--cf-gutter) * -1);
+    padding: 8px var(--cf-gutter);
+    scroll-padding-inline: var(--cf-gutter);
   }
   .admin__section-title {
     font-size: 28px;
   }
-  /* The phone shows only the Library card (AR6). */
+  .admin__else-note {
+    padding-inline: 16px;
+  }
+  /* The phone shows only the Library status card. */
   .admin__strip {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2104,7 +2150,7 @@
 .action-hint__text {
   margin: 0;
   color: var(--cf-text-hint);
-  font-size: var(--cf-size-label);
+  font-size: var(--cf-size-ui);
   line-height: 1.4;
 }
 .action-hint__text--row {
@@ -2542,7 +2588,6 @@
 }
 /* Admin End credits: the row's inline panel with its two stills, and the pager under the list. */
 .credits-panel {
-  grid-column: 1 / -1;
   padding-top: 8px;
 }
 .credits-panel__stills {
@@ -2589,9 +2634,6 @@
   align-items: center;
   gap: 10px;
   margin-top: 8px;
-}
-.credits-panel__clear {
-  margin-left: 0;
 }
 .credits-pager {
   display: flex;
@@ -2653,9 +2695,13 @@
     flex-wrap: wrap;
     justify-content: flex-end;
   }
-  .journey-row .admin__todo-text {
+  .journey-row .admin__row-text {
     flex: 1 1 100%;
     min-width: 0;
+  }
+  /* A journey's buttons are separate blocks: together at the right, not spread across the line. */
+  .journey-row > .admin__row-actions {
+    margin-left: 0;
   }
   .journey-delete__confirm,
   .journey-remove__confirm,
@@ -2666,7 +2712,7 @@
 }
 /* Room for 280px of text beside three buttons. */
 @media (min-width: 1180px) {
-  .journey-row .admin__todo-text {
+  .journey-row .admin__row-text {
     flex-basis: 280px;
   }
 }

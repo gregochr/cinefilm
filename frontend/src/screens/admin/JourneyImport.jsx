@@ -97,7 +97,7 @@ export default function JourneyImport({ onImported }) {
         />
       </div>
       {problem ? (
-        <p className="admin__todo-problem" role="alert">
+        <p className="admin__problem" role="alert">
           {problem}
         </p>
       ) : null}

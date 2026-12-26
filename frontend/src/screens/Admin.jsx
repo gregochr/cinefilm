@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import EditEditions from '../components/EditEditions.jsx';
 import FixMatchPanel from '../components/FixMatchPanel.jsx';
@@ -10,15 +10,38 @@ import { railCounts } from '../state/adminSummaryFormat.js';
 import { ADMIN_SECTIONS, OLD_SCAN_HASH, SCAN_ROUTE, normalisePath } from '../state/adminRoutes.js';
 import { useAdminShell } from '../state/useAdminShell.js';
 
-/** The rail on desktop, the name and a scrollable row of links on phone: one `nav`, restyled by CSS. */
+/**
+ * On a phone the sections are one row scrolling sideways: brings the current one into it. Only the row's own scroll is
+ * moved, never the page's (`scrollIntoView` would move both, and the page's position is `ScrollMemory`'s).
+ */
+function showCurrentTab(row) {
+  const current = row.querySelector('[aria-current="page"]');
+  if (!current) return;
+  const inset = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+  const frame = row.getBoundingClientRect();
+  const tab = current.getBoundingClientRect();
+  const before = tab.left - (frame.left + inset);
+  const after = tab.right - (frame.right - inset);
+  if (before < 0) row.scrollLeft += before;
+  else if (after > 0) row.scrollLeft += after;
+}
+
+/** The rail on desktop, the name over a row of section tabs below 1000px: one `nav`, restyled by CSS. */
 function AdminNav() {
   const { adminSummary } = useAdminContext();
   // No counts until a summary has been read; a later failed read leaves the last good ones on screen.
   const counts = railCounts(adminSummary.summary);
+  const nav = useRef(null);
+  const { pathname } = useLocation();
+  // The counts widen the tabs when they arrive, which can push the current one out again.
+  const badges = Object.values(counts)
+    .map((count) => count.badge)
+    .join();
+  useLayoutEffect(() => showCurrentTab(nav.current), [pathname, badges]);
   return (
     <div className="admin__rail">
       <p className="admin__name">Admin</p>
-      <nav className="admin__nav" aria-label="Admin sections">
+      <nav ref={nav} className="admin__nav" aria-label="Admin sections">
         {ADMIN_SECTIONS.map((section) => (
           <NavLink
             key={section.key}
@@ -29,19 +52,11 @@ function AdminNav() {
           >
             {section.label}
             {counts[section.key] ? (
-              <span
-                className={`admin__count-pill${section.key === 'playback' ? ' admin__count-pill--live' : ''}`}
-              >
-                {counts[section.key].badge}
-              </span>
+              <span className="admin__nav-count">{counts[section.key].badge}</span>
             ) : null}
           </NavLink>
         ))}
       </nav>
-      <p className="admin__note">
-        Each section has its own address: /admin, /admin/subtitles, /admin/library,
-        /admin/christmas, /admin/playback, /admin/people, /admin/settings.
-      </p>
     </div>
   );
 }
@@ -177,7 +192,7 @@ function AdminShell() {
 }
 
 /**
- * The Admin frame: a rail (desktop) or tab row (phone) of the sections, around whichever section the address
+ * The Admin frame: a rail (desktop) or tabs (narrower) of the sections, around whichever section the address
  * names. The old `/admin#library-scan` address redirects before any section mounts, so To do never fetches.
  */
 export default function AdminLayout() {

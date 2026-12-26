@@ -23,7 +23,7 @@ export default function JourneyTrainRemove({
     <RowConfirm
       opener={{
         id: removeTrainButtonId(journey.id),
-        className: 'admin__actions admin__todo-actions journey-row__remove',
+        className: 'admin__actions admin__row-actions journey-row__remove',
         label: copy.open,
         name: trainRemoveSpoken(journey),
       }}

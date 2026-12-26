@@ -41,13 +41,13 @@ export default function SubtitleEverythingElse({ figures, needs, scan, version }
   const { haveSubtitles, inEnglish, beingChecked } = figures;
   return (
     <>
-      <section className="admin__todo-group" aria-labelledby={ELSE_HEADING_ID}>
-        <div className="admin__todo-head">
-          <h2 id={ELSE_HEADING_ID} className="admin__todo-heading" tabIndex={-1}>
+      <section className="admin__group" aria-labelledby={ELSE_HEADING_ID}>
+        <div className="admin__group-head">
+          <h2 id={ELSE_HEADING_ID} className="admin__group-title" tabIndex={-1}>
             {copy.heading}
           </h2>
         </div>
-        <div className="admin__else-body">
+        <div className="admin__group-body">
           <ul className="admin__counts" aria-label={copy.heading}>
             {haveSubtitles != null ? (
               <Tile value={haveSubtitles} label={copy.haveSubtitles(haveSubtitles)} />
@@ -74,7 +74,7 @@ export default function SubtitleEverythingElse({ figures, needs, scan, version }
               </Button>
             ) : null}
             <Button
-              className="admin__todo-quiet"
+              className="admin__btn-quiet"
               aria-expanded={files}
               aria-controls={files ? filesId : undefined}
               onClick={() => setFiles(!files)}
@@ -91,7 +91,7 @@ export default function SubtitleEverythingElse({ figures, needs, scan, version }
                     as="span"
                     parts={[
                       filmTitle(row),
-                      <span key="line" className="admin__todo-year">
+                      <span key="line" className="admin__row-year">
                         {fullSubtitleLine(row)}
                       </span>,
                     ]}

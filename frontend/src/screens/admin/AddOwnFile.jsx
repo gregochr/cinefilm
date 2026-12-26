@@ -144,7 +144,7 @@ export default function AddOwnFile({
       ) : null}
       {picker.unchanged ? <p className="admin__text">{copy.unchanged}</p> : null}
       {picker.problem ? (
-        <p className="admin__todo-problem" role="alert">
+        <p className="admin__problem" role="alert">
           {picker.problem}
         </p>
       ) : null}

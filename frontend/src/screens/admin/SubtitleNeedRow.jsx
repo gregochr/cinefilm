@@ -62,13 +62,13 @@ export default function SubtitleNeedRow({
   };
   const actions = kind === 'foreign' ? foreignActions(row) : forcedActions(row);
   return (
-    <li className="admin__todo-row">
+    <li className="admin__row">
       <RowText
         row={row}
         line={kind === 'foreign' ? foreignLine(row) : forcedRowLine(row)}
         titleId={titleId}
       />
-      <div className="admin__actions admin__todo-actions">
+      <div className="admin__actions admin__row-actions">
         {actions.map((action) => {
           if (action === 'addFile') {
             return (
@@ -120,7 +120,7 @@ export default function SubtitleNeedRow({
         })}
       </div>
       {problem ? (
-        <p className="admin__todo-problem" role="alert">
+        <p className="admin__problem" role="alert">
           {problem}
         </p>
       ) : null}

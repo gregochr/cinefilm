@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../../test/mockApi.jsx';
+import { applyMediaRules } from '../../test/mediaRules.js';
 import { metaOf } from '../../test/meta.js';
 
 afterEach(() => {
@@ -161,6 +162,21 @@ describe('Admin To do groups', () => {
 
     await screen.findByText('Couldn’t load the films with forced subtitles to find.');
     expect(screen.queryByText('Nothing to do.')).not.toBeInTheDocument();
+  });
+});
+
+describe('Admin To do on a phone', () => {
+  it('keeps its intro, which the other sections drop there', async () => {
+    const remove = applyMediaRules('(max-width: 600px)');
+    try {
+      installFetch();
+      renderApp('/admin');
+
+      const intro = await screen.findByText(/^Only things CineFilm can/);
+      expect(getComputedStyle(intro).display).toBe('block');
+    } finally {
+      remove();
+    }
   });
 });
 

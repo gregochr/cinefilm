@@ -81,17 +81,17 @@ export default function SubtitleNeedPanel({ kind, active, need, rows, onChanged,
             onRetry={need.reload}
           />
         ) : null}
-        <section className="admin__todo-group" aria-labelledby={`admin-subtitles-heading-${kind}`}>
-          <div className="admin__todo-head">
-            <h2 id={`admin-subtitles-heading-${kind}`} className="admin__todo-heading">
+        <section className="admin__group" aria-labelledby={`admin-subtitles-heading-${kind}`}>
+          <div className="admin__group-head">
+            <h2 id={`admin-subtitles-heading-${kind}`} className="admin__group-title">
               {subtitlesPage.panels[kind].heading}
             </h2>
-            <p className="admin__todo-why">{subtitlesPage.filmsCount(rows.length)}</p>
+            <p className="admin__group-count">{subtitlesPage.filmsCount(rows.length)}</p>
           </div>
           {rows.length === 0 ? (
-            <p className="admin__text admin__subs-empty">{subtitlesPage.empty[kind]}</p>
+            <p className="admin__text admin__group-body">{subtitlesPage.empty[kind]}</p>
           ) : (
-            <ul className="admin__todo-rows" aria-label={subtitlesPage.panels[kind].heading}>
+            <ul className="admin__row-list" aria-label={subtitlesPage.panels[kind].heading}>
               {rows.map((row) => (
                 <SubtitleNeedRow
                   key={row.filmId}

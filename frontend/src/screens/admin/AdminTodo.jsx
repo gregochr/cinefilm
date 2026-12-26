@@ -119,7 +119,7 @@ export default function AdminTodo() {
         <SectionTitle>To do</SectionTitle>
         {countText ? <span className="admin__ttl-count">{countText}</span> : null}
       </div>
-      <p className="admin__lead">{todo.intro}</p>
+      <p className="admin__lead admin__lead--phone">{todo.intro}</p>
       <AdminStatusStrip
         summary={adminSummary.summary}
         error={adminSummary.error}

@@ -160,7 +160,7 @@ export default function EndCreditsPanel({ row, id, busy, failure, onSet, onClear
       {row.source === 'OWNER' ? (
         <div className="credits-panel__actions">
           <Button
-            className="btn--bare admin__quiet credits-panel__clear"
+            className="btn--bare admin__quiet"
             aria-describedby={clearHintId}
             aria-disabled={busy || undefined}
             onClick={busy ? undefined : onClear}

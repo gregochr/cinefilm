@@ -59,7 +59,6 @@
 }
 .subs__choice:has(input:checked) {
   background: var(--cf-surface-3);
-  border-color: var(--cf-line-strong);
 }
 .subs__choice:has(input:focus-visible) {
   box-shadow: var(--cf-focus-ring);

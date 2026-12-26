@@ -66,7 +66,7 @@ export default function SubtitleYourChoices({ full, forced }) {
       <div className="admin__actions admin__else-actions">
         <Button
           ref={toggleRef}
-          className="admin__todo-quiet"
+          className="admin__btn-quiet"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
           onClick={() => setOpen(!open)}
@@ -87,13 +87,13 @@ export default function SubtitleYourChoices({ full, forced }) {
                   className="admin__else-film"
                   parts={[
                     filmTitle(row),
-                    <span key="choice" className="admin__todo-year">
+                    <span key="choice" className="admin__row-year">
                       {copy.choiceLine(kind, row.ownerChoice)}
                     </span>,
                   ]}
                 />
                 <Button
-                  className="admin__todo-quiet"
+                  className="admin__btn-quiet"
                   aria-label={copy.letDecide(filmTitle(row), kind)}
                   aria-disabled={saving || undefined}
                   onClick={() => reset(item)}
@@ -101,7 +101,7 @@ export default function SubtitleYourChoices({ full, forced }) {
                   {copy.letDecideLabel}
                 </Button>
                 {problem ? (
-                  <p className="admin__todo-problem" role="alert">
+                  <p className="admin__problem" role="alert">
                     {problem}
                   </p>
                 ) : null}

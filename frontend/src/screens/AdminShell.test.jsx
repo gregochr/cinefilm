@@ -58,7 +58,7 @@ describe('Admin shell: routes and navigation', () => {
     expect(screen.getByText('Admin')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'CineFilm — Home' })).toHaveAttribute('href', '/');
     expect(screen.queryByRole('link', { name: 'Back to Home' })).not.toBeInTheDocument();
-    expect(screen.getByText(/Each section has its own address/)).toBeInTheDocument();
+    expect(screen.queryByText(/Each section has its own address/)).not.toBeInTheDocument();
   });
 
   it('the links go to the five addresses and moving between sections swaps the page', async () => {
@@ -113,6 +113,72 @@ describe('Admin shell: routes and navigation', () => {
     renderApp('/library');
     await screen.findByRole('heading', { level: 1, name: 'Library' });
     expect(screen.getByTestId('app')).not.toHaveClass('app--bare-phone');
+  });
+});
+
+// jsdom lays nothing out: the row of section tabs is 300px from x = 0, and the current tab is where the test puts it.
+function layOutTabs(currentAt) {
+  return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+    if (this.getAttribute('aria-current') === 'page') {
+      return { left: currentAt, right: currentAt + 100 };
+    }
+    return { left: 0, right: 300 };
+  });
+}
+
+describe('Admin shell: the section tabs on a narrow screen', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const open = async (currentAt) => {
+    layOutTabs(currentAt);
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
+    installFetch();
+    renderApp('/admin/settings');
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    const nav = screen.getByRole('navigation', { name: 'Admin sections' });
+    return { nav, scrollTo };
+  };
+
+  it.each([
+    ['past the right edge', 260, 60],
+    ['before the left edge', -40, -40],
+    ['wholly in view', 100, 0],
+  ])('brings a current tab %s into the row', async (_, currentAt, moved) => {
+    const { nav } = await open(currentAt);
+
+    expect(nav.scrollLeft).toBe(moved);
+  });
+
+  it('scrolls only the row, never the page', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const { nav, scrollTo } = await open(260);
+
+      expect(nav.scrollLeft).toBeGreaterThan(0);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      delete Element.prototype.scrollIntoView;
+    }
+  });
+
+  it('looks again when the counts arrive and widen the tabs before the current one', async () => {
+    layOutTabs(260);
+    let answer;
+    installFetch((method, url) =>
+      url === '/api/admin/summary' ? new Promise((resolve) => (answer = resolve)) : null,
+    );
+    renderApp('/admin/settings');
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    const nav = screen.getByRole('navigation', { name: 'Admin sections' });
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+    nav.scrollLeft = 0;
+
+    await act(async () => answer(respond(fixtures.adminSummary)));
+
+    expect(nav.scrollLeft).toBe(60);
   });
 });
 

@@ -6,19 +6,19 @@ import Meta from '../../components/Meta.jsx';
 function LeftRow({ film, busy, problem, onPutBack }) {
   const titleId = useId();
   return (
-    <li className="admin__todo-row">
-      <div className="admin__todo-text">
+    <li className="admin__row">
+      <div className="admin__row-text">
         <Meta
           as="p"
           id={titleId}
-          className="admin__todo-title"
+          className="admin__row-title"
           parts={[
             film.title,
-            film.year ? <span className="admin__todo-year">{film.year}</span> : null,
+            film.year ? <span className="admin__row-year">{film.year}</span> : null,
           ]}
         />
       </div>
-      <div className="admin__actions admin__todo-actions">
+      <div className="admin__actions admin__row-actions">
         {/* aria-disabled, not disabled: the button keeps focus while its request runs; the hook ignores clicks. */}
         <ActionWithHint
           hint={buttons.putBack.hint}
@@ -32,7 +32,7 @@ function LeftRow({ film, busy, problem, onPutBack }) {
         </ActionWithHint>
       </div>
       {problem ? (
-        <p className="admin__todo-problem" role="alert">
+        <p className="admin__problem" role="alert">
           {problem}
         </p>
       ) : null}
@@ -74,13 +74,13 @@ export default function AdminLeftUnmatched({ rows, busy, problems, onPutBack }) 
     });
   };
   return (
-    <section className="admin__todo-group" aria-label={heading}>
-      <div className="admin__todo-head">
-        <h2 className="admin__todo-heading">
+    <section className="admin__group" aria-label={heading}>
+      <div className="admin__group-head">
+        <h2 className="admin__group-title">
           <button
             ref={toggle}
             type="button"
-            className="admin__todo-more"
+            className="admin__group-more"
             aria-expanded={open}
             aria-controls={listId}
             onClick={() => setOpen(!open)}
@@ -88,9 +88,9 @@ export default function AdminLeftUnmatched({ rows, busy, problems, onPutBack }) 
             {heading}
           </button>
         </h2>
-        <p className="admin__todo-why">{todoRow.leftUnmatched.why}</p>
+        <p className="admin__group-why">{todoRow.leftUnmatched.why}</p>
       </div>
-      <ul id={listId} className="admin__todo-rows" hidden={!open}>
+      <ul id={listId} className="admin__row-list" hidden={!open}>
         {rows.map((film) => (
           <LeftRow
             key={film.id}

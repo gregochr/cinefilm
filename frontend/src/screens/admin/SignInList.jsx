@@ -36,7 +36,7 @@ export default function SignInList({ id, name, onGone }) {
 
   if (gone) {
     return (
-      <p className="admin__todo-problem" role="alert">
+      <p className="admin__problem" role="alert">
         {peopleCopy.gone}
       </p>
     );
@@ -70,14 +70,14 @@ export default function SignInList({ id, name, onGone }) {
             />
             <Meta
               as="p"
-              className="admin__todo-line"
+              className="admin__row-line"
               parts={[
                 describeDevice(row.userAgent),
                 <bdi key="address">{row.address ?? copy.noAddress}</bdi>,
               ]}
             />
             {row.userAgent ? (
-              <p className="admin__todo-line people__agent">
+              <p className="admin__row-line people__agent">
                 <bdi>{row.userAgent.slice(0, 300)}</bdi>
               </p>
             ) : null}
@@ -85,7 +85,7 @@ export default function SignInList({ id, name, onGone }) {
         ))}
       </ul>
       {error ? (
-        <p className="admin__todo-problem" role="alert">
+        <p className="admin__problem" role="alert">
           {copy.loadError}
         </p>
       ) : null}

@@ -67,7 +67,7 @@ export default function RowConfirm({
     >
       <p className="admin__text">{words.sentence}</p>
       {problem ? (
-        <p className="admin__todo-problem" role="alert">
+        <p className="admin__problem" role="alert">
           {problem}
         </p>
       ) : null}

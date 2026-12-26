@@ -386,7 +386,6 @@ export const todoGroups = {
 // Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const todoFooter = {
   allInSubtitles: 'All in Subtitles', // AR1, without its arrow
-  showAll: 'Show all', // AR1; the count after it is drawn on wide screens only (AR6: "Show all")
   showFewer: 'Show fewer', // planner, 3c-2 (AR1 shows no way back after "Show all {n}")
   source: 'AR1 (AR6 for the phone forms); planner 3c-2 for "Show fewer"',
 };
@@ -454,7 +453,7 @@ export const footerDesktop = (shown, total) => `Showing ${shown} of ${total}`;
 export const footerPhone = (shown, total) => `${shown} of ${total}`;
 // Stryker restore ArrowFunction
 
-/** The link beside a desktop footer, "Show all {n}". */
+/** The footer button of a film group, "Show all {n}" at every width. */
 // Stryker disable ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const showAll = (total) => `Show all ${total}`;
 // Stryker restore ArrowFunction
