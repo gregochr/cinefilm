@@ -338,8 +338,9 @@ describe('words', () => {
 });
 
 describe('the chart’s tones', () => {
-  // The chart's card: the group's fill laid on the page.
+  // The chart's card (the group's fill on the page) and the bar's solid track on it, which the tones lie on.
   const card = over(colour(token('--cf-surface')), colour(token('--cf-bg')));
+  const track = over(colour(token('--cf-surface-2')), card);
 
   it('run from white down to dim, each the alpha its colour is', () => {
     expect(RUNG_BUCKETS.map((b) => b.tone)).toEqual([1, 0.74, 0.54, 0.36]);
@@ -348,13 +349,13 @@ describe('the chart’s tones', () => {
 
   it('are each at least 3:1 against the card, as is the stall colour', () => {
     for (const { colour: tone } of RUNG_BUCKETS) {
-      expect(ratio(colour(tone), card)).toBeGreaterThanOrEqual(3);
+      expect(ratio(over(colour(tone), track), card)).toBeGreaterThanOrEqual(3);
     }
     expect(ratio(colour(STALL_COLOUR), card)).toBeGreaterThanOrEqual(3);
   });
 
   it('are each at least 1.6:1 against the next one', () => {
-    const solid = RUNG_BUCKETS.map((b) => over(colour(b.colour), card));
+    const solid = RUNG_BUCKETS.map((b) => over(colour(b.colour), track));
     for (let at = 1; at < solid.length; at += 1) {
       expect(ratio(solid[at - 1], solid[at])).toBeGreaterThanOrEqual(1.6);
     }

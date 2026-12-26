@@ -14,7 +14,7 @@ const num = (value) => (Number.isFinite(value) ? value : 0);
 
 /**
  * The four stacked tones, bottom to top: white, then fainter white, bright to dim. 480p, 360p, 352p and 240p are one
- * bucket. Each tone is at least 3:1 against the chart's card and about 1.7:1 against the next one; `tone` is its
+ * bucket. Each tone, on the bar, is at least 3:1 against the chart’s card and over 1.6:1 against the next one; `tone` is its
  * alpha (forced colours draw it as the text colour at that opacity). Stall dots are `STALL_COLOUR`.
  */
 export const RUNG_BUCKETS = [

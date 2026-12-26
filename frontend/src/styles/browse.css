@@ -2293,7 +2293,9 @@
   overflow: hidden;
   border-radius: 3px;
   /* Solid, so that the see-through tones look the same in the selected column as in the rest. */
-  background: linear-gradient(var(--cf-surface-2), var(--cf-surface-2)), var(--cf-bg);
+  background:
+    linear-gradient(var(--cf-surface-2), var(--cf-surface-2)),
+    linear-gradient(var(--cf-surface), var(--cf-surface)), var(--cf-bg);
 }
 .pchart__seg {
   flex-basis: 0;
