@@ -2,6 +2,7 @@ import { conversion as copy } from '../state/adminCopy.js';
 import { encoderStatus, formatBytes, seekIndexText } from '../state/transcodingFormat.js';
 import { SkeletonBlock } from './Skeleton.jsx';
 import AdminErrorBanner from './AdminErrorBanner.jsx';
+import Meta from './Meta.jsx';
 
 /**
  * Admin Playback: the encoder and the keyframe (seek) index. `state` is `useTranscoding()`, read by the Playback
@@ -35,7 +36,7 @@ export default function ConversionPanel({ state }) {
           {copy.title}
         </h2>
         {transcoding ? (
-          <span className="admin__text">{encoderStatus(transcoding.encoder)}</span>
+          <Meta as="span" className="admin__text" parts={encoderStatus(transcoding.encoder)} />
         ) : null}
       </div>
       {body}

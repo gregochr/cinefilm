@@ -5,6 +5,7 @@ import { groupViewings } from '../state/playbackViewings.js';
 import { usePlaybackDelete } from '../state/usePlaybackDelete.js';
 import { usePlaybackLog } from '../state/usePlaybackLog.js';
 import { Button } from './Button.jsx';
+import Meta from './Meta.jsx';
 import PlaybackLogRow from './PlaybackLogRow.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
 import AdminErrorBanner from './AdminErrorBanner.jsx';
@@ -152,7 +153,7 @@ export default function PlaybackLogPanel() {
         <h2 id="admin-playback-log-title" ref={heading} tabIndex={-1} className="admin__title">
           {copy.title}
         </h2>
-        <span className="admin__text">{copy.why}</span>
+        <Meta as="span" className="admin__text" parts={copy.why} />
         <div className="segmented plog__filters" role="group" aria-label={copy.filtersLabel}>
           {copy.filters.map(({ key, label }) => (
             <button

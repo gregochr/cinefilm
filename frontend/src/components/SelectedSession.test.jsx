@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import SelectedSession from './SelectedSession.jsx';
+import { findMeta, metaRows } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -55,9 +56,7 @@ describe('SelectedSession', () => {
   it('names the film and its facts at once, the device read with the touch hint', () => {
     installFetch(() => new Promise(() => {}));
     render(<SelectedSession session={A} />);
-    expect(screen.getByRole('region', { name: 'Selected film session' })).toHaveTextContent(
-      'Alpha · 10 Nov 19:43 · iPad · Home · 1h 12m watched',
-    );
+    expect(metaRows()).toEqual([['Alpha', '10 Nov 19:43', 'iPad', 'Home', '1h 12m watched']]);
     expect(
       screen.getByRole('status', { name: 'Loading the minute by minute view' }),
     ).toBeInTheDocument();
@@ -69,20 +68,16 @@ describe('SelectedSession', () => {
     const region = screen.getByRole('region', { name: 'Selected film session' });
     await within(region).findByRole('img', { name: /Alpha/ });
     expect(region).toHaveTextContent('Home (Virgin Media Limited)');
-    expect(within(region).getByText('19:43–20:55 · Start 1.5 s · No stalls')).toBeInTheDocument();
-    expect(
-      within(region).getByText(/^Original 100% · 0\.8 to 2\.0 Mbit\/s, typically 1\.5$/),
-    ).toBeInTheDocument();
-    expect(within(region).getByText('Virgin Media Limited · 12 ms')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['19:43–20:55', 'Start 1.5 s', 'No stalls']);
+    expect(metaRows(region)).toContainEqual(['Original 100%', '0.8 to 2.0 Mbit/s, typically 1.5']);
+    expect(metaRows()).toContainEqual(['Virgin Media Limited', '12 ms']);
   });
 
   it('leaves the place bare when the record has no operator', async () => {
     installFetch(() => respond(record(A, null)));
     render(<SelectedSession session={A} />);
     await screen.findByRole('img', { name: /Alpha/ });
-    expect(screen.getByRole('region', { name: 'Selected film session' })).toHaveTextContent(
-      'iPad · Home · 1h 12m',
-    );
+    expect(metaRows()[0]).toEqual(['Alpha', '10 Nov 19:43', 'iPad', 'Home', '1h 12m watched']);
   });
 
   it('shows only the newer selection when the older one answers last', async () => {
@@ -130,7 +125,7 @@ describe('SelectedSession', () => {
     delete old.endedAt;
     installFetch(() => respond(record(A)));
     render(<SelectedSession session={old} />);
-    expect(await screen.findByText('19:43 · Start 1.5 s · No stalls')).toBeInTheDocument();
+    await findMeta('19:43', 'Start 1.5 s', 'No stalls');
     expect(screen.queryByText(/in 2 parts|Paused|Picked up/)).not.toBeInTheDocument();
   });
 
@@ -176,20 +171,20 @@ describe('SelectedSession', () => {
     it('heads the viewing with the first part’s time and the total, in 2 parts', () => {
       serve();
       render(<SelectedSession session={two()} />);
-      expect(screen.getByRole('region', { name: 'Selected film session' })).toHaveTextContent(
-        'The Rock · 12 Nov 17:23 · iPad · Train · 2h 18m watched in 2 parts',
-      );
+      expect(metaRows()[0]).toEqual([
+        'The Rock',
+        '12 Nov 17:23',
+        'iPad',
+        'Train',
+        '2h 18m watched in 2 parts',
+      ]);
     });
 
     it('shows each part’s strip and figures, its times first, with the gap line between', async () => {
       serve();
       render(<SelectedSession session={two()} />);
-      expect(
-        await screen.findByText('17:23–17:56 · Start 4.8 s · 4 stalls, 9 s'),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText('17:56–20:33 · Start 6.3 s · 155 stalls, 33m 31s'),
-      ).toBeInTheDocument();
+      await findMeta('17:23–17:56', 'Start 4.8 s', '4 stalls, 9 s');
+      expect(metaRows()).toContainEqual(['17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s']);
       expect(screen.getAllByRole('img', { name: /The Rock/ })).toHaveLength(2);
       expect(screen.getByText('Picked up again after 6 s')).toBeInTheDocument();
     });
@@ -222,15 +217,13 @@ describe('SelectedSession', () => {
       midnight.parts[1] = part(ID2, '2026-11-11T23:40:00Z', '2026-11-12T01:10:00Z', 6_360_000);
       midnight.parts[0] = part(ID1, '2026-11-11T22:00:00Z', '2026-11-11T23:39:50Z', 1_920_000);
       render(<SelectedSession session={midnight} />);
-      expect(await screen.findByText(/^23:40–12 Nov 01:10 · /)).toBeInTheDocument();
+      await findMeta('23:40–12 Nov 01:10', 'Start 6.3 s', '155 stalls, 33m 31s');
     });
 
     it('lets one part’s record be gone (404) while the other still shows its figures', async () => {
       serve({ [ID1]: respond({ error: 'No such playback' }, 404) });
       render(<SelectedSession session={two()} />);
-      expect(
-        await screen.findByText('17:56–20:33 · Start 6.3 s · 155 stalls, 33m 31s'),
-      ).toBeInTheDocument();
+      await findMeta('17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s');
       expect(screen.getByText('No minute by minute figures for this session.')).toBeInTheDocument();
       expect(screen.getAllByRole('img', { name: /The Rock/ })).toHaveLength(1);
       expect(screen.getByText('Picked up again after 6 s')).toBeInTheDocument();
@@ -253,9 +246,7 @@ describe('SelectedSession', () => {
         screen.getByRole('status', { name: 'Loading the minute by minute view, 17:56–20:33' }),
       ).toBeInTheDocument();
       await user.click(within(alert).getByRole('button', { name: /Try again.*17:23/ }));
-      expect(
-        await screen.findByText('17:23–17:56 · Start 4.8 s · 4 stalls, 9 s'),
-      ).toBeInTheDocument();
+      await findMeta('17:23–17:56', 'Start 4.8 s', '4 stalls, 9 s');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(
         screen.getByRole('status', { name: 'Loading the minute by minute view, 17:56–20:33' }),
@@ -287,24 +278,20 @@ describe('SelectedSession', () => {
         return respond(full);
       });
       render(<SelectedSession session={two()} />);
-      expect(
-        await screen.findByText(/^Train \(EE Limited\) · 17:56–20:33 · Start 6\.3 s/),
-      ).toBeInTheDocument();
-      expect(screen.getByText(/^17:23–17:56 · Start/)).toBeInTheDocument();
+      await findMeta('Train (EE Limited)', '17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s');
+      await findMeta('17:23–17:56', 'Start 6.3 s', '155 stalls, 33m 31s');
     });
 
     it('shows no place on a later part that is on the same network as the first', async () => {
       serve();
       render(<SelectedSession session={two()} />);
-      expect(
-        await screen.findByText('17:56–20:33 · Start 6.3 s · 155 stalls, 33m 31s'),
-      ).toBeInTheDocument();
+      await findMeta('17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s');
     });
 
     it('takes the operator for the heading from the first part’s record', async () => {
       serve();
       render(<SelectedSession session={two()} />);
-      await screen.findByText('17:23–17:56 · Start 4.8 s · 4 stalls, 9 s');
+      await findMeta('17:23–17:56', 'Start 4.8 s', '4 stalls, 9 s');
       expect(screen.getByRole('region', { name: 'Selected film session' })).toHaveTextContent(
         'Train (Virgin Media Limited)',
       );

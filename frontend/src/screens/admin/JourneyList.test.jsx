@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installFetch, renderApp, respond } from '../../test/mockApi.jsx';
 import JourneyList from './JourneyList.jsx';
+import { metaRows } from '../../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -112,15 +113,18 @@ describe('JourneyList', () => {
       'listitem',
     );
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent(
-      'No samplesUnit not named · 1 round · no viewingsNo train yet',
-    );
+    expect(rows[0]).toHaveTextContent('No samplesUnit not named 1 round no viewingsNo train yet');
+    expect(metaRows(rows[0])).toEqual([['Unit not named', '1 round', 'no viewings']]);
     expect(rows[1]).toHaveTextContent(
       '4 Mar 2030, 22:00 to 5 Mar 2030, 00:47' +
-        'Unit-001 · Standard · 363 rounds · 2 viewings' +
+        'Unit-001 Standard 363 rounds 2 viewings' +
         'Train 9Z99 on 4 Mar 2030' +
-        'train-feed-example.jsonl · ExampleBook1,1',
+        'train-feed-example.jsonl ExampleBook1,1',
     );
+    expect(metaRows(rows[1])).toEqual([
+      ['Unit-001', 'Standard', '363 rounds', '2 viewings'],
+      ['train-feed-example.jsonl', 'ExampleBook1,1'],
+    ]);
   });
 
   it('shows the failure with its retry in place of the rows, and calls the retry', async () => {

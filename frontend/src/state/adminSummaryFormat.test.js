@@ -86,43 +86,47 @@ describe('libraryCard', () => {
 
   it('says when it was scanned', () => {
     expect(libraryCard(library(), NOW)).toEqual({
-      text: '538 films · scanned 12 min ago',
+      text: ['538 films', 'scanned 12 min ago'],
       failed: false,
     });
   });
 
   it('groups thousands and says "1 film" for one', () => {
-    expect(libraryCard(library({ films: 1412 }), NOW).text).toBe(
-      '1,412 films · scanned 12 min ago',
-    );
-    expect(libraryCard(library({ films: 1 }), NOW).text).toBe('1 film · scanned 12 min ago');
+    expect(libraryCard(library({ films: 1412 }), NOW).text).toEqual([
+      '1,412 films',
+      'scanned 12 min ago',
+    ]);
+    expect(libraryCard(library({ films: 1 }), NOW).text).toEqual(['1 film', 'scanned 12 min ago']);
   });
 
   it('says when no scan has finished', () => {
     expect(libraryCard(library({ lastScanFinishedAt: null }), NOW)).toEqual({
-      text: '538 films · not scanned yet',
+      text: ['538 films', 'not scanned yet'],
       failed: false,
     });
   });
 
   it('says the last scan failed, and when', () => {
     expect(libraryCard(library({ lastScanError: 'Library folder is not readable' }), NOW)).toEqual({
-      text: '538 films · last scan failed 12 min ago',
+      text: ['538 films', 'last scan failed 12 min ago'],
       failed: true,
     });
   });
 
   it('says the last scan failed without a time when none is known', () => {
     expect(libraryCard(library({ lastScanError: 'boom', lastScanFinishedAt: null }), NOW)).toEqual({
-      text: '538 films · last scan failed',
+      text: ['538 films', 'last scan failed'],
       failed: true,
     });
   });
 
   it('moves the time on with the clock, one millisecond either side of a minute', () => {
     const scan = Date.parse(fixture.library.lastScanFinishedAt);
-    expect(libraryCard(library(), scan + 60_000 - 1).text).toBe('538 films · scanned just now');
-    expect(libraryCard(library(), scan + 60_000).text).toBe('538 films · scanned 1 min ago');
+    expect(libraryCard(library(), scan + 60_000 - 1).text).toEqual([
+      '538 films',
+      'scanned just now',
+    ]);
+    expect(libraryCard(library(), scan + 60_000).text).toEqual(['538 films', 'scanned 1 min ago']);
   });
 });
 
@@ -149,44 +153,53 @@ describe('playbackCard', () => {
 
 describe('playingNowCard', () => {
   it('says nothing is playing for none', () => {
-    expect(playingNowCard([])).toBe('Nothing playing');
-    expect(playingNowCard(undefined)).toBe('Nothing playing');
+    expect(playingNowCard([])).toEqual(['Nothing playing']);
+    expect(playingNowCard(undefined)).toEqual(['Nothing playing']);
   });
 
   it('names the film, the device and the quality of one stream', () => {
-    expect(playingNowCard(fixture.playingNow)).toBe('Heat · Mac · 720p');
+    expect(playingNowCard(fixture.playingNow)).toEqual(['Heat', 'Mac', '720p']);
   });
 
   it('names an iPad that reports a desktop Mac user agent by its touch hint', () => {
-    expect(playingNowCard([stream({ touch: true })])).toBe('Heat · iPad · 720p');
-    expect(playingNowCard([stream({ touch: false })])).toBe('Heat · Mac · 720p');
-    expect(playingNowCard([stream({ touch: null })])).toBe('Heat · Mac · 720p');
+    expect(playingNowCard([stream({ touch: true })])).toEqual(['Heat', 'iPad', '720p']);
+    expect(playingNowCard([stream({ touch: false })])).toEqual(['Heat', 'Mac', '720p']);
+    expect(playingNowCard([stream({ touch: null })])).toEqual(['Heat', 'Mac', '720p']);
   });
 
   it('adds "+{k} more" at exactly 2 and 3 streams, and nothing at 1', () => {
     const one = stream();
-    expect(playingNowCard([one])).toBe('Heat · Mac · 720p');
-    expect(playingNowCard([one, stream({ filmTitle: 'Alien' })])).toBe(
-      'Heat · Mac · 720p · +1 more',
-    );
+    expect(playingNowCard([one])).toEqual(['Heat', 'Mac', '720p']);
+    expect(playingNowCard([one, stream({ filmTitle: 'Alien' })])).toEqual([
+      'Heat',
+      'Mac',
+      '720p',
+      '+1 more',
+    ]);
     expect(
       playingNowCard([one, stream({ filmTitle: 'Alien' }), stream({ filmTitle: 'Brazil' })]),
-    ).toBe('Heat · Mac · 720p · +2 more');
+    ).toEqual(['Heat', 'Mac', '720p', '+2 more']);
   });
 
   it('uses the newest (first) stream only', () => {
-    expect(playingNowCard([stream({ filmTitle: 'Alien' }), stream()])).toBe(
-      'Alien · Mac · 720p · +1 more',
-    );
+    expect(playingNowCard([stream({ filmTitle: 'Alien' }), stream()])).toEqual([
+      'Alien',
+      'Mac',
+      '720p',
+      '+1 more',
+    ]);
   });
 
   it('labels the quality as the player does', () => {
-    expect(playingNowCard([stream({ quality: 'original' })])).toBe('Heat · Mac · Original');
-    expect(playingNowCard([stream({ quality: 'auto' })])).toBe('Heat · Mac · Auto');
-    expect(playingNowCard([stream({ quality: '1080p' })])).toBe('Heat · Mac · 1080p');
+    expect(playingNowCard([stream({ quality: 'original' })])).toEqual(['Heat', 'Mac', 'Original']);
+    expect(playingNowCard([stream({ quality: 'auto' })])).toEqual(['Heat', 'Mac', 'Auto']);
+    expect(playingNowCard([stream({ quality: '1080p' })])).toEqual(['Heat', 'Mac', '1080p']);
   });
 
   it('copes with a stream whose report could not be read', () => {
-    expect(playingNowCard([stream({ device: null, quality: null })])).toBe('Heat · Unknown device');
+    expect(playingNowCard([stream({ device: null, quality: null })])).toEqual([
+      'Heat',
+      'Unknown device',
+    ]);
   });
 });

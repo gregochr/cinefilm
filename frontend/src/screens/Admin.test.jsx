@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { findMeta, metaRows } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -373,7 +374,7 @@ describe('Admin: Conversion card', () => {
     installFetch();
     renderApp('/admin/playback');
     const panel = await screen.findByRole('region', { name: 'Conversion' });
-    expect(await within(panel).findByText('VAAPI (hardware) · ready')).toBeInTheDocument();
+    await waitFor(() => expect(metaRows(panel)).toContainEqual(['VAAPI (hardware)', 'ready']));
     expect(within(panel).getByText('412 of 538 films')).toBeInTheDocument();
     expect(within(panel).getByText('1.2 GB')).toBeInTheDocument();
   });
@@ -386,7 +387,7 @@ describe('Admin: Conversion card', () => {
     );
     renderApp('/admin/playback');
     const panel = await screen.findByRole('region', { name: 'Conversion' });
-    expect(await within(panel).findByText('Software (x264) · ready')).toBeInTheDocument();
+    await waitFor(() => expect(metaRows(panel)).toContainEqual(['Software (x264)', 'ready']));
   });
 
   it('shows the projector-jammed error with Try again when the state cannot be read', async () => {
@@ -403,14 +404,14 @@ describe('Admin: Conversion card', () => {
     expect(within(panel).getAllByRole('heading')).toHaveLength(1);
     fail = false;
     await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
-    expect(await within(panel).findByText('VAAPI (hardware) · ready')).toBeInTheDocument();
+    await waitFor(() => expect(metaRows(panel)).toContainEqual(['VAAPI (hardware)', 'ready']));
   });
 
   it('refreshes every 5 s while it is open', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fetchMock = installFetch();
     renderApp('/admin/playback');
-    await screen.findByText('VAAPI (hardware) · ready');
+    await findMeta('VAAPI (hardware)', 'ready');
     const reads = () =>
       fetchMock.mock.calls.filter((c) => c[0] === '/api/admin/transcoding').length;
     expect(reads()).toBe(1);

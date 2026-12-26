@@ -219,7 +219,7 @@ export const playbackChart = {
   stallsAxis: 'stalls', // AR4
   legend: {
     stalled: 'Stalled (bigger = longer)', // AR4
-    letters: 'H Home · A Away · T Train', // AR4
+    letters: ['H Home', 'A Away', 'T Train'], // AR4
   },
   hint: 'Hover or tap a column to see that film below. Plays under 3 minutes count as browsing and aren’t charted — they’re still in the log.', // AR4
   chartLabel: 'Film sessions, oldest to newest', // planner, 5a-2 (AR4: "... for each of the last 28 films watched")
@@ -233,7 +233,7 @@ export const playbackChart = {
   selectedLabel: 'Selected film session', // planner, 5a-2
   stripLabel: (film, times) =>
     `Speed and quality minute by minute for ${film}${times ? `, ${times}` : ''}`, // AR4
-  stripAxis: 'line = speed · strip = quality', // AR4
+  stripAxis: ['line = speed', 'strip = quality'], // AR4
   stripStart: '0:00', // AR4
   loadingStripLabel: 'Loading the minute by minute view', // planner, 5a-2
   stripError: 'Couldn’t load that session’s minutes.', // planner, 5a-2
@@ -255,7 +255,7 @@ export const playbackChart = {
 // Stryker disable ObjectLiteral, ArrayDeclaration, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const playbackLog = {
   title: 'Playback log', // AR4
-  why: 'Every time play was pressed · newest first · keeps the last 2,000', // AR4
+  why: ['Every time play was pressed', 'newest first', 'keeps the last 2,000'], // AR4
   filtersLabel: 'Which plays to show', // planner, 5b
   filters: [
     { key: 'all', label: 'All' }, // AR4
@@ -288,7 +288,7 @@ export const playbackLog = {
   moreError: 'Couldn’t load more. Try again.', // planner, 5b
   // Viewings: a viewing is one row, however many playbacks (parts) it was made of (dip plan, Phase 6).
   parts: (n) => `${n} parts`, // planner, dip plan 6b
-  partTitle: (index, count, started) => `Part ${index} of ${count} · ${started}`, // planner, dip plan 6b
+  partTitle: (index, count, started) => [`Part ${index} of ${count}`, started], // planner, dip plan 6b
   partGroup: (index, count, started) => `Part ${index} of ${count}, ${started}`, // planner, dip plan 6b
   del: {
     open: 'Delete…', // planner, dip plan 6b
@@ -484,13 +484,13 @@ export const railNames = {
 /** The three status cards under the To do intro: eyebrow, link text and the lines AR1 does not show. */
 // Stryker disable ObjectLiteral, ArrowFunction: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const statusStrip = {
-  library: { eyebrow: 'Library', link: 'Library →', source: 'AR1' },
-  playback: { eyebrow: 'Playback', link: 'Playback →', source: 'AR1' },
-  playingNow: { eyebrow: 'Playing now', link: 'See stream →', source: 'AR1' },
-  scanned: (films, ago) => `${films} · scanned ${ago}`, // AR1
-  neverScanned: (films) => `${films} · not scanned yet`, // planner, 3c-1
-  scanFailed: (films, ago) => `${films} · last scan failed ${ago}`, // planner, 3c-1
-  scanFailedUndated: (films) => `${films} · last scan failed`, // planner, 3c-1
+  library: { eyebrow: 'Library', link: 'Library', source: 'AR1' },
+  playback: { eyebrow: 'Playback', link: 'Playback', source: 'AR1' },
+  playingNow: { eyebrow: 'Playing now', link: 'See stream', source: 'AR1' },
+  scanned: (films, ago) => [films, `scanned ${ago}`], // AR1
+  neverScanned: (films) => [films, 'not scanned yet'], // planner, 3c-1
+  scanFailed: (films, ago) => [films, `last scan failed ${ago}`], // planner, 3c-1
+  scanFailedUndated: (films) => [films, 'last scan failed'], // planner, 3c-1
   film: { one: 'film', other: 'films' }, // planner, 3c-1
   unknownDevice: 'Unknown device', // planner, 3c-1 (the Playback log said it first)
   // AR1 says "films played smoothly"; the planner's brief counts film sessions (3 minutes or more).

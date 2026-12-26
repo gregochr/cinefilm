@@ -77,13 +77,13 @@ describe('liveSessionFor with a viewing', () => {
 });
 
 describe('playingNowRow', () => {
-  it('reads "{device} · {environment} · {quality}, converting on the fly" with a live session', () => {
+  it('reads the device, environment and quality, converting on the fly, with a live session', () => {
     const row = playingNowRow(entry(), [session()]);
     expect(row).toEqual({
       playbackId: 'p1',
       filmTitle: 'Heat',
       device: 'Mac',
-      detail: 'Mac · Away · 720p, converting on the fly',
+      detail: ['Mac', 'Away', '720p, converting on the fly'],
       hint: 'Ends playback on Mac; it can resume from here',
       sessionId: 's1',
     });
@@ -91,31 +91,31 @@ describe('playingNowRow', () => {
 
   it('leaves "converting on the fly" out and has no session to stop for direct play', () => {
     const row = playingNowRow(entry({ quality: 'original' }), []);
-    expect(row.detail).toBe('Mac · Away · Original');
+    expect(row.detail).toEqual(['Mac', 'Away', 'Original']);
     expect(row.sessionId).toBeNull();
   });
 
   it('names an iPad that sends a desktop Mac user agent by the touch hint', () => {
     const row = playingNowRow(entry({ device: SAFARI_MAC, touch: true }), [session()]);
     expect(row.device).toBe('Safari on iPad');
-    expect(row.detail).toBe('Safari on iPad · Away · 720p, converting on the fly');
+    expect(row.detail).toEqual(['Safari on iPad', 'Away', '720p, converting on the fly']);
     expect(playingNowRow(entry({ device: SAFARI_MAC, touch: false }), []).device).toBe(
       'Safari on Mac',
     );
   });
 
   it('leaves out an environment or quality the report did not carry', () => {
-    expect(playingNowRow(entry({ environment: null, quality: null }), [session()]).detail).toBe(
+    expect(playingNowRow(entry({ environment: null, quality: null }), [session()]).detail).toEqual([
       'Mac',
-    );
-    expect(playingNowRow(entry({ environment: null }), []).detail).toBe('Mac · 720p');
+    ]);
+    expect(playingNowRow(entry({ environment: null }), []).detail).toEqual(['Mac', '720p']);
   });
 
   it('says "Unknown device" for an unrecognised or missing user agent, with "that device" in the hint', () => {
     for (const device of [null, 'curl/8.4.0']) {
       const row = playingNowRow(entry({ device, touch: null }), [session()]);
       expect(row.device).toBe('Unknown device');
-      expect(row.detail).toBe('Unknown device · Away · 720p, converting on the fly');
+      expect(row.detail).toEqual(['Unknown device', 'Away', '720p, converting on the fly']);
       expect(row.hint).toBe('Ends playback on that device; it can resume from here');
     }
   });

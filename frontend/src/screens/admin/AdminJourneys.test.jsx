@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readTrainFile } from '../../state/trainFile.js';
 import { installFetch, renderApp, respond } from '../../test/mockApi.jsx';
 import { readRepoJson } from '../../test/repoFile.js';
+import { findMeta, metaRows } from '../../test/meta.js';
+import { backLink } from '../../test/backLink.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -14,10 +16,7 @@ describe('Admin: the Train journeys page', () => {
     installFetch();
     renderApp('/admin/playback/journeys');
 
-    expect(screen.getByRole('link', { name: '← Playback' })).toHaveAttribute(
-      'href',
-      '/admin/playback',
-    );
+    expect(backLink('Playback')).toHaveAttribute('href', '/admin/playback');
     expect(screen.getByRole('heading', { level: 1, name: 'Train journeys' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Import a journey' })).toBeInTheDocument();
   });
@@ -83,20 +82,18 @@ describe('Admin: the Train journeys page', () => {
         return readCount === 1 ? respond({ journeys: [OLD] }) : gate;
       });
       renderApp('/admin/playback/journeys');
-      await screen.findByText('Unit-001 · Standard · 363 rounds · 2 viewings');
+      await findMeta('Unit-001', 'Standard', '363 rounds', '2 viewings');
 
       await importLog();
 
       await screen.findByText('Imported 1 journey: 6 rounds, no viewings linked');
       expect(reads(fetchMock)).toHaveLength(2);
-      expect(screen.getByText('Unit-001 · Standard · 363 rounds · 2 viewings')).toBeInTheDocument();
+      expect(metaRows()).toContainEqual(['Unit-001', 'Standard', '363 rounds', '2 viewings']);
       expect(screen.queryByRole('status', { name: 'Loading journeys' })).not.toBeInTheDocument();
 
       await act(async () => release(respond({ journeys: [NEW, OLD] })));
 
-      expect(
-        await screen.findByText('Unit-002 · Standard · 6 rounds · no viewings'),
-      ).toBeInTheDocument();
+      await findMeta('Unit-002', 'Standard', '6 rounds', 'no viewings');
       expect(screen.getAllByRole('listitem')).toHaveLength(2);
     });
 
@@ -130,9 +127,7 @@ describe('Admin: the Train journeys page', () => {
 
       await act(async () => release(respond({ journeys: [NEW, OLD] })));
 
-      expect(
-        await screen.findByText('Unit-002 · Standard · 6 rounds · no viewings'),
-      ).toBeInTheDocument();
+      await findMeta('Unit-002', 'Standard', '6 rounds', 'no viewings');
       expect(screen.getByRole('heading', { level: 2, name: 'Stored journeys' })).toHaveFocus();
     });
 
@@ -151,9 +146,7 @@ describe('Admin: the Train journeys page', () => {
 
       await importLog();
 
-      expect(
-        await screen.findByText('Unit-002 · Standard · 6 rounds · no viewings'),
-      ).toBeInTheDocument();
+      await findMeta('Unit-002', 'Standard', '6 rounds', 'no viewings');
       expect(screen.getByLabelText('Logger file')).toHaveFocus();
     });
 
@@ -1736,7 +1729,7 @@ describe('Admin: the Train journeys page', () => {
     installFetch();
     renderApp('/admin/playback/journeys');
 
-    await userEvent.click(screen.getByRole('link', { name: '← Playback' }));
+    await userEvent.click(backLink('Playback'));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Playback' })).toBeInTheDocument();
   });

@@ -58,9 +58,9 @@ function filmsText(films) {
 }
 
 /**
- * The Library card: "{n} films · scanned {ago}", "{n} films · not scanned yet" before the first scan, and
- * "{n} films · last scan failed {ago}" (with `failed: true`, so the card is drawn in the error colour) when the last
- * scan finished with an error. `now` is epoch ms.
+ * The Library card, as parts: "{n} films", "scanned {ago}"; "not scanned yet" before the first scan, and
+ * "last scan failed {ago}" (with `failed: true`, so the card is drawn in the error colour) when the last scan
+ * finished with an error. `now` is epoch ms.
  */
 export function libraryCard(library, now) {
   const films = filmsText(library.films);
@@ -82,12 +82,12 @@ export function playbackCard(playback) {
 }
 
 /**
- * The Playing now card: "{film} · {device} · {quality}" for the newest stream, "+{k} more" appended for the others,
+ * The Playing now card, as parts: the film, device and quality of the newest stream, "+{k} more" for the others,
  * "Nothing playing" for none. A stream whose report could not be read has no device or quality: the device falls
  * back to "Unknown device" and the quality is left out.
  */
 export function playingNowCard(playingNow) {
-  if (!playingNow || playingNow.length === 0) return statusStrip.nothingPlaying;
+  if (!playingNow || playingNow.length === 0) return [statusStrip.nothingPlaying];
   const [first, ...others] = playingNow;
   const parts = [
     first.filmTitle,
@@ -95,5 +95,5 @@ export function playingNowCard(playingNow) {
     first.quality ? rungName(first.quality) : null,
   ];
   if (others.length > 0) parts.push(statusStrip.moreStreams(others.length));
-  return parts.filter(Boolean).join(' · ');
+  return parts.filter(Boolean);
 }

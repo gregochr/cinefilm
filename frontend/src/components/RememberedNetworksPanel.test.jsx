@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NETWORKS_KEY } from '../state/networks.js';
 import { installStorage } from '../test/storage.js';
 import RememberedNetworksPanel from './RememberedNetworksPanel.jsx';
+import { partsOf } from '../test/meta.js';
 
 const VIRGIN = 'AS5089 Virgin Media Limited';
 const RAIL = 'AS64500 Example Rail';
@@ -35,8 +36,8 @@ describe('RememberedNetworksPanel', () => {
     const [newest, oldest] = within(
       screen.getByRole('list', { name: 'Remembered networks' }),
     ).getAllByRole('listitem');
-    expect(newest).toHaveTextContent('Train · Example Rail');
-    expect(oldest).toHaveTextContent('Away · Virgin Media Limited');
+    expect(partsOf(newest)).toEqual(['Train', 'Example Rail']);
+    expect(partsOf(oldest)).toEqual(['Away', 'Virgin Media Limited']);
     expect(
       screen.getByText('This browser remembers where you said you were watching'),
     ).toBeInTheDocument();
@@ -88,7 +89,7 @@ describe('RememberedNetworksPanel', () => {
     await userEvent.click(forget);
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t forget that network. Try again.');
     expect(screen.getByRole('alert')).toHaveClass('plog-error');
-    expect(screen.getByRole('listitem')).toHaveTextContent('Train · Example Rail');
+    expect(partsOf(screen.getByRole('listitem'))).toEqual(['Train', 'Example Rail']);
     expect(forget).toHaveFocus();
   });
 
@@ -96,12 +97,12 @@ describe('RememberedNetworksPanel', () => {
     remember([{ operator: 'AS5089 ', environment: 'train' }]);
     render(<RememberedNetworksPanel />);
     expect(screen.getByRole('button', { name: 'Forget AS5089' })).toBeInTheDocument();
-    expect(screen.getByRole('listitem')).toHaveTextContent('Train · AS5089');
+    expect(partsOf(screen.getByRole('listitem'))).toEqual(['Train', 'AS5089 ']);
   });
 
   it('shows an operator name with no AS number as it is', () => {
     remember([{ operator: 'Home broadband', environment: 'away' }]);
     render(<RememberedNetworksPanel />);
-    expect(screen.getByRole('listitem')).toHaveTextContent('Away · Home broadband');
+    expect(partsOf(screen.getByRole('listitem'))).toEqual(['Away', 'Home broadband']);
   });
 });

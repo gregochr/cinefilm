@@ -4,6 +4,7 @@ import { usePlayingNow } from '../state/usePlayingNow.js';
 import { ActionWithHint } from './ActionWithHint.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
 import AdminErrorBanner from './AdminErrorBanner.jsx';
+import Meta from './Meta.jsx';
 
 const rowId = (playbackId) => `playing-${playbackId}`;
 
@@ -31,7 +32,7 @@ function Rows({ rows, stopping, failures, onStop }) {
           <div className="admin__item-head">
             <span className="admin__item-title">{row.filmTitle}</span>
           </div>
-          <div className="admin__item-files admin__mono">{row.detail}</div>
+          <Meta className="admin__item-files admin__mono" parts={row.detail} />
           {row.sessionId ? (
             <div className="admin__actions">
               <ActionWithHint

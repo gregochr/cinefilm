@@ -54,12 +54,16 @@ export function stallDuration(ms) {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-/** "10 Nov 19:43 · 1h 12m watched · Mac". */
+/** The parts: "10 Nov 19:43", "1h 12m watched", "Mac". */
 export function startedLine(row) {
   const report = row.report ?? {};
   const watchedMs = num(report.watchedMs);
   const watched = watchedMs < MINUTE_MS ? 'under 1m' : formatRuntime(watchedMs);
-  return `${formatScanTime(row.startedAt)} · ${watched} watched · ${deviceLabel(report.client?.userAgent, report.client?.touch)}`;
+  return [
+    formatScanTime(row.startedAt),
+    `${watched} watched`,
+    deviceLabel(report.client?.userAgent, report.client?.touch),
+  ];
 }
 
 function startText(report) {
@@ -74,14 +78,14 @@ export function stallText(report) {
   return `${count} ${count === 1 ? 'stall' : 'stalls'}, ${stallDuration(report.stallMs)}`;
 }
 
-/** "Start 2.4 s · 2 stalls, 9 s · 1 reconnect · fell back to direct play". */
+/** The parts: "Start 2.4 s", "2 stalls, 9 s", "1 reconnect", "fell back to direct play". */
 export function playLine(row) {
   const report = row.report ?? {};
   const reconnects = num(report.reconnectCount);
-  let line = `${startText(report)} · ${stallText(report)}`;
-  if (reconnects > 0) line += ` · ${reconnects} ${reconnects === 1 ? 'reconnect' : 'reconnects'}`;
-  if (report.fellBack === true) line += ' · fell back to direct play';
-  return line;
+  const parts = [startText(report), stallText(report)];
+  if (reconnects > 0) parts.push(`${reconnects} ${reconnects === 1 ? 'reconnect' : 'reconnects'}`);
+  if (report.fellBack === true) parts.push('fell back to direct play');
+  return parts;
 }
 
 /**
@@ -111,24 +115,24 @@ export function speedText(report) {
   return `${mbit(report.kbpsLow)} to ${mbit(report.kbpsHigh)} Mbit/s, typically ${mbit(report.kbpsMedian)}`;
 }
 
-/** The rung and speed line; null when nothing was watched. */
+/** The rung shares and the speed, as parts; null when nothing was watched. */
 export function qualityLine(row) {
   const report = row.report ?? {};
   if (num(report.watchedMs) <= 0) return null;
-  return [...rungShares(report), speedText(report)].join(' · ');
+  return [...rungShares(report), speedText(report)];
 }
 
-/** "Virgin Media Limited · 48 ms", either part alone when only one is known, null when neither is. */
+/** "Virgin Media Limited" and "48 ms", either part alone when only one is known, null when neither is. */
 export function networkLine(row) {
   const report = row.report ?? {};
   const parts = [];
   const name = operatorName(report.operator);
   if (name) parts.push(name);
   if (Number.isFinite(report.latencyMs)) parts.push(`${report.latencyMs} ms`);
-  return parts.length > 0 ? parts.join(' · ') : null;
+  return parts.length > 0 ? parts : null;
 }
 
-/** The lines of one list item, in order, the ones with nothing to say left out. */
+/** The lines of one list item, in order, each an array of parts; the ones with nothing to say are left out. */
 export function describePlayback(row) {
   return [startedLine(row), playLine(row), qualityLine(row), networkLine(row)].filter(
     (line) => line !== null,

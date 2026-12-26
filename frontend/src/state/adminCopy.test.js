@@ -205,15 +205,19 @@ describe('the To do count, rail names and status strip copy', () => {
   });
 
   it('words the status cards', () => {
-    expect(statusStrip.library).toMatchObject({ eyebrow: 'Library', link: 'Library →' });
-    expect(statusStrip.playback).toMatchObject({ eyebrow: 'Playback', link: 'Playback →' });
-    expect(statusStrip.playingNow).toMatchObject({ eyebrow: 'Playing now', link: 'See stream →' });
-    expect(statusStrip.scanned('538 films', '12 min ago')).toBe('538 films · scanned 12 min ago');
-    expect(statusStrip.neverScanned('538 films')).toBe('538 films · not scanned yet');
-    expect(statusStrip.scanFailed('538 films', '2 hours ago')).toBe(
-      '538 films · last scan failed 2 hours ago',
-    );
-    expect(statusStrip.scanFailedUndated('538 films')).toBe('538 films · last scan failed');
+    expect(statusStrip.library).toMatchObject({ eyebrow: 'Library', link: 'Library' });
+    expect(statusStrip.playback).toMatchObject({ eyebrow: 'Playback', link: 'Playback' });
+    expect(statusStrip.playingNow).toMatchObject({ eyebrow: 'Playing now', link: 'See stream' });
+    expect(statusStrip.scanned('538 films', '12 min ago')).toEqual([
+      '538 films',
+      'scanned 12 min ago',
+    ]);
+    expect(statusStrip.neverScanned('538 films')).toEqual(['538 films', 'not scanned yet']);
+    expect(statusStrip.scanFailed('538 films', '2 hours ago')).toEqual([
+      '538 films',
+      'last scan failed 2 hours ago',
+    ]);
+    expect(statusStrip.scanFailedUndated('538 films')).toEqual(['538 films', 'last scan failed']);
     expect(statusStrip.film).toEqual({ one: 'film', other: 'films' });
     expect(statusStrip.unknownDevice).toBe('Unknown device');
     expect(statusStrip.playbackSome(27, 28)).toBe(
@@ -418,9 +422,11 @@ describe('the OpenSubtitles picker copy', () => {
 describe('adminCopy: the Playback log, Conversion and Remembered networks cards', () => {
   it('has AR4’s log title, subtitle, filters, columns and buttons', () => {
     expect(playbackLog.title).toBe('Playback log');
-    expect(playbackLog.why).toBe(
-      'Every time play was pressed · newest first · keeps the last 2,000',
-    );
+    expect(playbackLog.why).toEqual([
+      'Every time play was pressed',
+      'newest first',
+      'keeps the last 2,000',
+    ]);
     expect(playbackLog.filters.map((f) => f.label)).toEqual([
       'All',
       'Films only (3 min+)',
