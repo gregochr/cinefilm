@@ -70,7 +70,6 @@
   --cf-hero-height: min(clamp(520px, 47.2vw, 680px), 90svh);
   --cf-gutter: 40px; /* 16px on phone */
   --cf-row-gap: 56px;
-  --cf-grid-gap: 20px;
 
   /* Focus (keyboard + future TV remote) */
   --cf-focus-ring: 0 0 0 3px var(--cf-bg), 0 0 0 6px #ffffff;

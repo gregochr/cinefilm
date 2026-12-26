@@ -50,7 +50,7 @@ export default function Collection() {
           {owned} of {total} films in your library
         </span>
       </div>
-      <div className="poster-grid poster-grid--wide">
+      <div className="poster-grid">
         {collection.parts.map((part, i) =>
           part.owned ? (
             <Poster key={part.film.id} film={part.film} />

@@ -4,8 +4,8 @@ import CollectionFan from './CollectionFan.jsx';
 import Meta from './Meta.jsx';
 
 /**
- * A collection folded into the Films grid: poster-sized, with the poster fan, a count badge, the
- * name over a scrim and "Collection" and "4 films" underneath. `films` are the folded films (earliest first).
+ * A collection folded into the Films grid: poster-sized, with the poster fan and a count badge, and a caption like a
+ * poster's: the name, then "Collection" and "4 films" underneath. `films` are the folded films (earliest first).
  */
 export default function CollectionTile({ collection, films }) {
   const name = displayName(collection.name);
@@ -30,13 +30,17 @@ export default function CollectionTile({ collection, films }) {
         >
           {count}
         </span>
-        <span className="collection-tile__scrim" aria-hidden="true">
-          <span className="collection-tile__name" data-testid="collection-tile-name">
-            {name}
-          </span>
-        </span>
       </div>
-      <Meta as="span" className="poster__caption" parts={['Collection', `${count} ${noun}`]} />
+      <Meta
+        as="span"
+        className="poster__caption poster__caption--stacked"
+        parts={[
+          <span key="name" data-testid="collection-tile-name">
+            {name}
+          </span>,
+          `Collection of ${count} ${noun}`,
+        ]}
+      />
     </Link>
   );
 }

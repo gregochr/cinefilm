@@ -13,7 +13,8 @@ const lastFilmsUrl = (fetchMock) =>
     .map((c) => c[0])
     .filter((u) => u.startsWith('/api/films?'))
     .at(-1);
-const inProgressLabel = [`${fixtures.films.total} films in progress`, 'sorted by last watched'];
+const inProgressLabel = [`${fixtures.films.total} films in progress`];
+const sort = () => screen.getByRole('combobox', { name: 'Sort' });
 
 describe('Library: In progress and Last watched', () => {
   it('offers In progress after All in Show', async () => {
@@ -32,21 +33,21 @@ describe('Library: In progress and Last watched', () => {
     renderApp('/library?show=in-progress&sort=last-watched');
     await findMeta(...inProgressLabel);
     expect(pressed('Show', 'In progress')).toHaveAttribute('aria-pressed', 'true');
-    expect(pressed('Sort', 'Last watched')).toHaveAttribute('aria-pressed', 'true');
+    expect(sort()).toHaveDisplayValue('Last watched');
     expect(pressed('Show', 'All')).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('choosing In progress switches the sort to Last watched, and Watched keeps it', async () => {
     const fetchMock = installFetch();
     renderApp('/library');
-    await screen.findByText(/sorted by recently added/);
+    await findMeta(`${fixtures.films.total} films`);
     await userEvent.click(pressed('Show', 'In progress'));
     await findMeta(...inProgressLabel);
     expect(lastFilmsUrl(fetchMock)).toBe('/api/films?sort=last-watched&show=in-progress');
 
     await userEvent.click(pressed('Show', 'Watched'));
-    await findMeta(expect.stringMatching(/ films$/), 'sorted by last watched');
-    expect(pressed('Sort', 'Last watched')).toHaveAttribute('aria-pressed', 'true');
+    await findMeta(expect.stringMatching(/ films$/));
+    expect(sort()).toHaveDisplayValue('Last watched');
     expect(pressed('Show', 'Watched')).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -55,7 +56,7 @@ describe('Library: In progress and Last watched', () => {
     renderApp('/library?show=in-progress&sort=last-watched');
     await findMeta(...inProgressLabel);
     await userEvent.click(pressed('Show', 'All'));
-    await findMeta(`${fixtures.films.total} films`, 'sorted by last watched');
+    await findMeta(`${fixtures.films.total} films`);
   });
 
   it('shows individual films even with Group collections on', async () => {

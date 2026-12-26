@@ -307,8 +307,8 @@ p {
 .searchbox--lg {
   height: 44px;
   width: 100%;
-  border: 0;
-  box-shadow: 0 0 0 1px var(--cf-line);
+  border-color: transparent; /* shows only in forced colours */
+  border-radius: var(--cf-radius-control);
   font-size: 15px;
 }
 .searchbox__input {
@@ -458,6 +458,58 @@ p {
 .segmented__btn[aria-pressed='true'] {
   background: var(--cf-primary);
   color: var(--cf-on-primary);
+}
+/* A native select as a filter button (Controls.jsx): the select is unseen, over the face that shows its value. */
+.fselect {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.fselect__select {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  font-size: 16px; /* so iOS does not zoom the page on focus */
+  cursor: pointer;
+}
+.fselect__face {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid transparent; /* shows only in forced colours */
+  border-radius: 10px;
+  background: var(--cf-surface-2);
+  color: var(--cf-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.fselect__face svg {
+  flex: none;
+}
+.fselect__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fselect__select:hover + .fselect__face {
+  background: var(--cf-surface-3);
+}
+.fselect--on .fselect__face,
+.fselect--on .fselect__select:hover + .fselect__face {
+  background: var(--cf-primary);
+  color: var(--cf-on-primary);
+}
+.fselect__select:focus-visible + .fselect__face {
+  box-shadow: var(--cf-focus-ring);
 }
 .switch {
   display: inline-flex;

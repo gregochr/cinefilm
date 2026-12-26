@@ -73,7 +73,7 @@ describe('Library', () => {
   it('debounces live search and sends q', async () => {
     const fetchMock = installFetch();
     renderApp('/library');
-    await findMeta(expect.stringMatching(/ films$/), 'sorted by recently added');
+    await findMeta(expect.stringMatching(/ films$/));
     const box = screen.getByRole('searchbox', { name: /Search/ });
     await userEvent.type(box, 'heat');
     expect(filmsCalls(fetchMock).some((u) => u.includes('q='))).toBe(false);
@@ -81,22 +81,15 @@ describe('Library', () => {
     expect(filmsCalls(fetchMock).filter((u) => u.includes('q='))).toHaveLength(1);
   });
 
-  it('sort uses aria-pressed and refetches', async () => {
+  it('sort is one select, and choosing from it refetches', async () => {
     const fetchMock = installFetch();
     renderApp('/library');
-    await screen.findByText(/sorted by recently added/);
-    const group = screen.getByRole('group', { name: 'Sort' });
-    expect(within(group).getByRole('button', { name: 'Recently added' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await userEvent.click(within(group).getByRole('button', { name: 'Title' }));
-    expect(within(group).getByRole('button', { name: 'Title' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await screen.findByText(/sorted by title/);
-    expect(filmsCalls(fetchMock).at(-1)).toContain('sort=title');
+    await findMeta(expect.stringMatching(/ films$/));
+    const sort = screen.getByRole('combobox', { name: 'Sort' });
+    expect(sort).toHaveDisplayValue('Recently added');
+    await userEvent.selectOptions(sort, 'Title');
+    expect(sort).toHaveDisplayValue('Title');
+    await waitFor(() => expect(filmsCalls(fetchMock).at(-1)).toContain('sort=title'));
   });
 
   it('shows no-results and clears search and filters', async () => {

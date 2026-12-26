@@ -14,22 +14,25 @@ afterEach(() => vi.unstubAllGlobals());
 const filmsUrls = (fetchMock) =>
   fetchMock.mock.calls.map((c) => c[0]).filter((u) => u.startsWith('/api/films?'));
 const lastFilmsUrl = (fetchMock) => filmsUrls(fetchMock).at(-1);
+// The count arrives with the films.
+const loaded = () => screen.findByText(/^\d+ films?( in|$)/);
+const faces = () => screen.getAllByTestId('filter-face').map((face) => face.textContent);
 
 describe('Library filters', () => {
   it('lists every film with a count and the default sort', async () => {
     installFetch();
     renderApp('/library');
-    await findMeta(`${fixtures.films.total} films`, 'sorted by recently added');
+    await findMeta(`${fixtures.films.total} films`);
     // The Undo toast is a status region too: the count is the one with the film count in it.
-    const count = screen.getAllByRole('status').find((el) => partsOf(el).length === 2);
-    expect(partsOf(count)).toEqual([`${fixtures.films.total} films`, 'sorted by recently added']);
+    const count = screen.getAllByRole('status').find((el) => partsOf(el).length === 1);
+    expect(partsOf(count)).toEqual([`${fixtures.films.total} films`]);
     expect(screen.getByRole('link', { name: 'Heat, 1995' })).toBeInTheDocument();
   });
 
   it('the genre and decade pickers offer the facets from the API', async () => {
     installFetch();
     renderApp('/library');
-    await screen.findByText(/sorted by/);
+    await loaded();
     const genre = screen.getByLabelText('Genre');
     expect(
       within(genre)
@@ -44,7 +47,7 @@ describe('Library filters', () => {
   it('choosing a genre and a decade refetches with each and keeps them in the URL', async () => {
     const fetchMock = installFetch();
     renderApp('/library');
-    await screen.findByText(/sorted by/);
+    await loaded();
     await userEvent.selectOptions(screen.getByLabelText('Genre'), 'Sci-fi');
     await waitFor(() => expect(lastFilmsUrl(fetchMock)).toContain('genre=Sci-fi'));
     await userEvent.selectOptions(screen.getByLabelText('Decade'), '1970s');
@@ -56,7 +59,7 @@ describe('Library filters', () => {
   it('choosing All removes a filter again', async () => {
     const fetchMock = installFetch();
     renderApp('/library?genre=Crime');
-    await screen.findByText(/sorted by/);
+    await loaded();
     expect(screen.getByLabelText('Genre')).toHaveDisplayValue('Crime');
     await userEvent.selectOptions(screen.getByLabelText('Genre'), 'All');
     await waitFor(() => expect(lastFilmsUrl(fetchMock)).not.toContain('genre='));
@@ -65,7 +68,7 @@ describe('Library filters', () => {
   it('Show: Watched and Unwatched use aria-pressed and refetch; All clears it', async () => {
     const fetchMock = installFetch();
     renderApp('/library');
-    await screen.findByText(/sorted by/);
+    await loaded();
     const group = screen.getByRole('group', { name: 'Show' });
     expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute(
       'aria-pressed',
@@ -86,20 +89,35 @@ describe('Library filters', () => {
   it('Sort: choosing Recently added returns to the default sort', async () => {
     const fetchMock = installFetch();
     renderApp('/library?sort=year');
-    await screen.findByText(/sorted by year/);
-    await userEvent.click(screen.getByRole('button', { name: 'Recently added' }));
-    await screen.findByText(/sorted by recently added/);
-    expect(lastFilmsUrl(fetchMock)).toBe('/api/films?sort=added');
-    expect(screen.getByRole('button', { name: 'Recently added' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await loaded();
+    expect(screen.getByLabelText('Sort')).toHaveDisplayValue('Year');
+    await userEvent.selectOptions(screen.getByLabelText('Sort'), 'Recently added');
+    await waitFor(() => expect(lastFilmsUrl(fetchMock)).toBe('/api/films?sort=added'));
+    expect(screen.getByLabelText('Sort')).toHaveDisplayValue('Recently added');
+    expect(faces()).toEqual(['Genre', 'Decade', 'Sort: Recently added']);
   });
 
   it('an unknown sort in the URL is described as recently added', async () => {
     installFetch();
     renderApp('/library?sort=bogus');
-    expect(await screen.findByText(/sorted by recently added/)).toBeInTheDocument();
+    await loaded();
+    expect(screen.getByLabelText('Sort')).toHaveDisplayValue('Recently added');
+    expect(faces()).toContain('Sort: Recently added');
+  });
+
+  it('a genre and a decade that are on say so on their buttons', async () => {
+    installFetch();
+    renderApp('/library?genre=Crime&decade=1990');
+    await loaded();
+    expect(faces()).toEqual(['Genre: Crime', 'Decade: 1990s', 'Sort: Recently added']);
+  });
+
+  it('a genre from the address that the facets lack is still the one selected', async () => {
+    installFetch();
+    renderApp('/library?genre=Horror&decade=1920');
+    await loaded();
+    expect(screen.getByLabelText('Genre')).toHaveDisplayValue('Horror');
+    expect(screen.getByLabelText('Decade')).toHaveDisplayValue('1920s');
   });
 });
 
@@ -107,7 +125,7 @@ describe('Library search', () => {
   it('starts from the q in the URL', async () => {
     installFetch();
     renderApp('/library?q=heat');
-    await findMeta('1 film', 'sorted by recently added');
+    await findMeta('1 film');
     expect(screen.getByRole('searchbox', { name: /Search/ })).toHaveValue('heat');
   });
 
@@ -118,7 +136,7 @@ describe('Library search', () => {
     box.focus();
     await userEvent.keyboard('{Escape}');
     expect(box).toHaveValue('');
-    await findMeta(`${fixtures.films.total} films`, 'sorted by recently added');
+    await findMeta(`${fixtures.films.total} films`);
   });
 
   it('Escape in an already empty box does nothing', async () => {
@@ -134,7 +152,7 @@ describe('Library search', () => {
   it('trims the typed text before it is sent', async () => {
     const fetchMock = installFetch();
     renderApp('/library');
-    await screen.findByText(/sorted by/);
+    await loaded();
     await userEvent.type(screen.getByRole('searchbox', { name: /Search/ }), ' heat ');
     await waitFor(() => expect(lastFilmsUrl(fetchMock)).toBe('/api/films?q=heat&sort=added'));
   });
@@ -159,7 +177,7 @@ describe('Library states', () => {
   it('says "1 film" in the singular', async () => {
     installFetch();
     renderApp('/library?q=heat');
-    await findMeta('1 film', 'sorted by recently added');
+    await findMeta('1 film');
   });
 
   it('shows the empty-library state when there are no films and no filters', async () => {
@@ -199,7 +217,7 @@ describe('Library states', () => {
         : null,
     );
     renderApp('/library');
-    await screen.findByText(/sorted by/);
+    await loaded();
     expect(within(screen.getByLabelText('Genre')).getAllByRole('option')).toHaveLength(1);
   });
 
@@ -215,7 +233,7 @@ describe('Library states', () => {
     await waitFor(() => expect(release).toBeDefined());
     expect(screen.getByRole('link', { name: 'Alien, 1979, watched' })).toBeInTheDocument();
     release(respond({ ...fixtures.films, total: 1, films: [fixtures.films.films[0]] }));
-    await findMeta('1 film', 'sorted by recently added');
+    await findMeta('1 film');
     expect(screen.queryByRole('link', { name: 'Alien, 1979, watched' })).not.toBeInTheDocument();
   });
 });
@@ -230,7 +248,7 @@ describe('Group collections', () => {
   it('has a switch, off by default, and no tiles', async () => {
     installFetch();
     renderApp('/library');
-    await screen.findByText(/sorted by/);
+    await loaded();
     expect(screen.getByRole('switch', { name: 'Group collections' })).not.toBeChecked();
     expect(screen.queryByRole('link', { name: /collection of/ })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Alien, 1979, watched' })).toBeInTheDocument();
@@ -239,11 +257,11 @@ describe('Group collections', () => {
   it('turning it on folds each collection into one tile and says so in the count', async () => {
     installFetch();
     renderApp('/library');
-    await findMeta(`${fixtures.films.total} films`, 'sorted by recently added');
+    await findMeta(`${fixtures.films.total} films`);
     await userEvent.click(screen.getByRole('switch', { name: 'Group collections' }));
     // Alien + Alien 3 become one tile, the three Three Colours films another: 27 films, 24 - 2 ... tiles.
     const tiles = fixtures.films.total - 1 - 2;
-    await findMeta(`${fixtures.films.total} films in ${tiles} tiles`, 'sorted by recently added');
+    await findMeta(`${fixtures.films.total} films in ${tiles} tiles`);
     expect(screen.getByRole('link', { name: 'Alien, collection of 2 films' })).toHaveAttribute(
       'href',
       '/collections/1',
@@ -251,7 +269,7 @@ describe('Group collections', () => {
     expect(
       screen.getByRole('link', { name: 'The Three Colours, collection of 3 films' }),
     ).toHaveAttribute('href', '/collections/3');
-    expect(metaRows()).toContainEqual(['Collection', '3 films']);
+    expect(metaRows()).toContainEqual(['The Three Colours', 'Collection of 3 films']);
     expect(screen.queryByRole('link', { name: 'Alien, 1979, watched' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Heat, 1995' })).toBeInTheDocument();
     expect(storage.getItem('cinefilm.library.groupCollections')).toBe('1');
@@ -260,7 +278,7 @@ describe('Group collections', () => {
   it('turning it off again unfolds them', async () => {
     installFetch();
     renderApp('/library');
-    await screen.findByText(/sorted by/);
+    await loaded();
     const toggle = screen.getByRole('switch', { name: 'Group collections' });
     await userEvent.click(toggle);
     await screen.findByRole('link', { name: 'Alien, collection of 2 films' });
@@ -283,7 +301,7 @@ describe('Group collections', () => {
     storage.setItem('cinefilm.library.groupCollections', '1');
     installFetch();
     renderApp('/library?q=alien');
-    await findMeta('2 films', expect.stringMatching(/^sorted by /));
+    await findMeta('2 films');
     expect(screen.getByRole('link', { name: 'Alien, 1979, watched' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Alien 3, 1992' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /collection of/ })).not.toBeInTheDocument();
@@ -322,9 +340,9 @@ describe('Group collections', () => {
     expect(
       await screen.findByRole('link', { name: 'Alien, collection of 1 film' }),
     ).toBeInTheDocument();
-    expect(metaRows()).toContainEqual(['Collection', '1 film']);
+    expect(metaRows()).toContainEqual(['Alien', 'Collection of 1 film']);
     expect(screen.queryByRole('link', { name: /Three Colours/ })).not.toBeInTheDocument();
-    await findMeta('2 films in 2 tiles', 'sorted by recently added');
+    await findMeta('2 films in 2 tiles');
   });
 
   it('puts a collection under the title sort at its display name among the films', async () => {
@@ -365,7 +383,7 @@ describe('Group collections', () => {
     renderApp('/library?sort=title');
     await screen.findByRole('link', { name: 'Alien, collection of 2 films' });
     expect(tileNames().map((n) => n.split(',')[0])).toEqual(['Aardvark', 'Alien', 'Zodiac']);
-    await findMeta('4 films in 3 tiles', 'sorted by title');
+    await findMeta('4 films in 3 tiles');
   });
 
   it('says "1 film in 1 tile" in the singular', async () => {
@@ -380,7 +398,7 @@ describe('Group collections', () => {
         : null,
     );
     renderApp('/library');
-    await findMeta('1 film in 1 tile', 'sorted by recently added');
+    await findMeta('1 film in 1 tile');
   });
 
   it('shows plain films while the collections are unavailable', async () => {

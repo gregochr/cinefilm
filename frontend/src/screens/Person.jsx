@@ -53,7 +53,7 @@ export default function Person() {
         <h2 id="person-films" className="row__title">
           In your library
         </h2>
-        <div className="poster-grid poster-grid--wide">
+        <div className="poster-grid">
           {person.films.map(({ film, roles }) => (
             <Poster key={film.id} film={film} caption={roles.join(', ')} />
           ))}
