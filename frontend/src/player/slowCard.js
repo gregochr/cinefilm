@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const KEY = 'cinefilm.slowCardShown';
 
@@ -20,14 +20,21 @@ function remember() {
 
 /**
  * The slow-connection card shows once per browser session (decision 11). `active` is true while Auto is
- * playing a slow rung on a remote link. Returns whether the card is open and a function to close it.
+ * playing a slow rung on a remote link. Returns whether the card is open, whether it is about to open (`due`: so
+ * that nothing else is shown for the same step down, even for one frame) and a function to close it.
  */
 export function useSlowCard(active) {
   const [open, setOpen] = useState(false);
+  const opened = useRef(false); // storage may be blocked: this player still knows
   useEffect(() => {
     if (!active || alreadyShown()) return;
+    opened.current = true;
     remember();
     setOpen(true);
   }, [active]);
-  return { open, close: () => setOpen(false) };
+  return {
+    open,
+    due: active && !opened.current && !alreadyShown(),
+    close: () => setOpen(false),
+  };
 }

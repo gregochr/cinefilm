@@ -97,3 +97,19 @@ describe.each([
     });
   },
 );
+
+describe('the player’s messages over a white picture', () => {
+  const wash = () => over(colour(css('.buffering', 'background')), WHITE);
+  const panel = () => over(colour(css('.stepdown', 'background')), WHITE);
+
+  it('keeps the words under the buffering mark at 4.5:1 on its wash', () => {
+    expect(ratio(white, wash())).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps the step-down message and its button, resting or hovered, at 4.5:1', () => {
+    expect(ratio(white, panel())).toBeGreaterThanOrEqual(4.5);
+    for (const fill of ['--cf-button', '--cf-button-hover']) {
+      expect(ratio(white, over(colour(token(fill)), panel()))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

@@ -22,6 +22,7 @@ import {
   QualityLine,
   ReconnectingNotice,
   SlowConnectionCard,
+  StepDownMessage,
   Toast,
   StoppedCard,
   UnavailableCard,
@@ -36,7 +37,16 @@ import { exitFullscreen, toggleFullscreen } from '../player/fullscreen.js';
 import { QUESTION, isAway, questionText } from '../player/environment.js';
 import { clampVolume, keyToAction, resolveEscape } from '../player/keymap.js';
 import { indicatorModel } from '../player/indicator.js';
-import { AUTO, ORIGINAL, resolveQuality, rungName, topRung } from '../player/ladder.js';
+import {
+  AUTO,
+  ORIGINAL,
+  loadingText,
+  mergeStepDown,
+  resolveQuality,
+  rungName,
+  stepDownText,
+  topRung,
+} from '../player/ladder.js';
 import { hasReachedEnd, parseStartAt, seekLanded, startPosition } from '../player/resume.js';
 import { STILL_FADE_MS, initialStill, stillReducer, stillRendered } from '../player/resumeStill.js';
 import { useSlowCard } from '../player/slowCard.js';
@@ -234,6 +244,17 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     };
   }, []);
   const [toast, setToast] = useState(null);
+  // The rungs of the step-down message, or null. Any other change drops it: a toast here, the rest below.
+  const [stepDown, setStepDown] = useState(null);
+  const dropStepDown = useCallback(() => setStepDown(null), []);
+  const showToast = useCallback((text) => {
+    setStepDown(null);
+    setToast(text);
+  }, []);
+  const showStepDown = useCallback((change) => {
+    setToast(null);
+    setStepDown((shown) => mergeStepDown(shown, change));
+  }, []);
   const [quality, setQuality] = useState(() => resolveQuality(prefs.quality, edition.qualities));
   const [audio, setAudio] = useState(() => {
     const preferredKey = resolveAudioChoice(film.editions, edition, prefs.audioStreamId);
@@ -281,7 +302,8 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     audioStreamId,
     getPositionMs: () => positionRef.current,
     initialSeekMs,
-    onToast: setToast,
+    onToast: showToast,
+    onStepDown: showStepDown,
     health,
     lookahead,
     onTrain: environment.environment === 'train',
@@ -354,6 +376,21 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     stream.mode !== 'unavailable' &&
     stream.mode !== 'stopped';
   const questionName = questionDue ? operatorName(environment.question.operator) : null;
+  // The step-down message gives way: to the panel, to either card while it is on screen, to anything that ends or interrupts
+  // the film. It is dropped, not put off.
+  const stepDownBlocked =
+    menu !== null ||
+    slowCard.open ||
+    slowCard.due ||
+    questionShowing ||
+    endOverlay ||
+    fadingOut ||
+    stream.reconnecting ||
+    stream.mode !== 'hls';
+  const shownStepDown = stepDownBlocked ? null : stepDown;
+  useEffect(() => {
+    if (stepDownBlocked) setStepDown(null);
+  }, [stepDownBlocked, stepDown]);
 
   // Before the source has loaded, positionRef is only the display value (the resume point, 10 s before the
   // saved position): reporting it would move the saved position back.
@@ -498,10 +535,10 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       const label = subtitleOptions(edition.subtitleStreams, fullSubtitle).find(
         (o) => String(o.value) === String(value),
       )?.label;
-      setToast(`Subtitles: ${label ?? 'Off'}`);
+      showToast(`Subtitles: ${label ?? 'Off'}`);
       playback.savePreferences({ subtitle: value });
     },
-    [edition.subtitleStreams, fullSubtitle, playback],
+    [edition.subtitleStreams, fullSubtitle, playback, showToast],
   );
 
   // The download on screen, if any: only a downloaded subtitle is offered "Subtitles are wrong", never the owner's file.
@@ -576,11 +613,12 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       // Only the choice that showed the download falls back to Off: a pick made while the request ran stays.
       if (kind === 'FULL')
         setChosenSubtitle((c) => (c === null || c === FULL_KEY ? SUBTITLE_OFF : c));
-      setToast(subtitlesWrong.done);
+      showToast(subtitlesWrong.done);
     }
   };
 
   const chooseAudio = (key) => {
+    dropStepDown();
     setAudio(key);
     playback.savePreferences({ audioStreamId: key });
     // The server picks the audio when it makes the session, so a new one starts at the current position.
@@ -590,6 +628,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   const chooseQuality = (qualityId) => {
     // Stopped from Admin: a new quality would start a new session behind the card.
     if (stoppedAtRef.current !== null) return;
+    dropStepDown();
     setQuality(qualityId);
     setMenu(null);
     playback.savePreferences({ quality: qualityId });
@@ -610,7 +649,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     // Read before the answer closes the question.
     const shown = environment.question;
     const stored = environment.answer(value);
-    if (stored) setToast(`Remembered for ${operatorName(shown.operator) ?? shown.operator}`);
+    if (stored) showToast(`Remembered for ${operatorName(shown.operator) ?? shown.operator}`);
     containerRef.current?.focus();
   };
 
@@ -728,6 +767,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     if (leavingRef.current && !leavingRef.current.awaitingWatched) return null;
     const leave = { fade };
     leavingRef.current = leave;
+    dropStepDown();
     return leave;
   };
 
@@ -782,6 +822,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
 
   const leaveToLibrary = () => {
     leavingRef.current = null;
+    dropStepDown();
     navigate('/library');
   };
 
@@ -803,6 +844,9 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     containerRef.current?.focus();
   };
 
+  // Just after a new quality is chosen, the rung is still the old session's: it is not named.
+  const playingRung = stream.rungQuality === quality ? stream.rung : null;
+  const keptQuality = edition.qualities.find((q) => q.id === shownStepDown?.from);
   const hidden = !visible && !endOverlay;
   const progressPct = durationMs ? Math.min(100, (positionMs / durationMs) * 100) : 0;
 
@@ -862,12 +906,15 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         }}
         // The source taken away by a stop is not a reload.
         onEmptied={() => {
+          // A new source (a restarted session, a reload): what the message said is no longer the news.
+          dropStepDown();
           if (stoppedAtRef.current === null) health.sourceChanged();
         }}
         onEnded={() => {
           setPlaying(false);
           setPositionMs(durationMs);
           health.ended();
+          dropStepDown();
           if (endDismissed && !stoppedByAdmin) setFadingOut(true);
         }}
       >
@@ -954,9 +1001,18 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       ) : stream.reconnecting ? (
         <ReconnectingNotice />
       ) : buffering ? (
-        <BufferingIndicator label={started ? 'Buffering' : 'Preparing'} />
+        <BufferingIndicator label={started ? loadingText(playingRung) : 'Preparing'} />
       ) : null}
       {toast ? <Toast>{toast}</Toast> : null}
+      {shownStepDown ? (
+        <StepDownMessage
+          from={shownStepDown.from}
+          to={shownStepDown.to}
+          onKeep={keptQuality?.available ? () => chooseQuality(shownStepDown.from) : null}
+          onExpire={dropStepDown}
+          onFocusLost={() => containerRef.current?.focus()}
+        />
+      ) : null}
       {questionShowing ? (
         <EnvironmentCard
           operator={questionName}
@@ -966,14 +1022,18 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         />
       ) : null}
       {/* Mounted for the whole life of the player: a live region inserted already filled is often not spoken, and
-          the card takes no focus to be read from. */}
+          neither the card nor the step-down message takes focus to be read from. */}
       <div
         className="sr-only"
         aria-live="polite"
         aria-atomic="true"
         data-testid="player-announcement"
       >
-        {questionShowing ? `${QUESTION} ${questionText(questionName)}` : ''}
+        {questionShowing
+          ? `${QUESTION} ${questionText(questionName)}`
+          : shownStepDown
+            ? stepDownText(shownStepDown.to)
+            : ''}
       </div>
 
       <div className="player__chrome">

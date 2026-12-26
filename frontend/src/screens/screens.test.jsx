@@ -345,19 +345,19 @@ describe('Player', () => {
       act(() => {
         fireEvent.waiting(video);
       });
-      expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(399);
       });
-      expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(1);
       });
-      expect(screen.getByText('Buffering')).toBeInTheDocument();
+      expect(screen.getByText('Loading at Original')).toBeInTheDocument();
       act(() => {
         fireEvent.playing(video);
       });
-      expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -374,7 +374,7 @@ describe('Player', () => {
         fireEvent.playing(video);
         vi.advanceTimersByTime(1000);
       });
-      expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

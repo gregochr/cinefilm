@@ -1,7 +1,9 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import BufferingIndicator from './BufferingIndicator.jsx';
 import Meta from './Meta.jsx';
 import { QUESTION, questionText } from '../player/environment.js';
+import { AUTOHIDE_MS } from '../player/autohide.js';
+import { STEP_DOWN_MS, rungName, stepDownText } from '../player/ladder.js';
 import { Button } from './Button.jsx';
 
 /** The quality line under the film's title: the only mark of how the film is arriving (handover decision 7). */
@@ -19,6 +21,78 @@ export function QualityLine({ parts, limited = false }) {
 /** Shown while the connection is down and the player keeps retrying; polite, never an error. */
 export function ReconnectingNotice() {
   return <BufferingIndicator label="Reconnecting…" delay={0} />;
+}
+
+/**
+ * "The picture dropped to 720p": shown for 8 s after an automatic step down, at the top. It never takes focus. The
+ * 8 s do not run while the focus is on it or a pointer is at work on it (moved or pressed there, until it leaves or
+ * has been still as long as the controls take to hide), and start again when both have gone, so it cannot vanish
+ * under a finger. A pointer only resting where the message appears holds nothing. `onKeep` is null when the rung left is not on offer. If it goes while the focus is inside,
+ * `onFocusLost` gives the player the keys back. The words are announced by the player's own live region.
+ */
+export function StepDownMessage({ from, to, onKeep, onExpire, onFocusLost }) {
+  const ref = useRef(null);
+  const textId = useId();
+  // Counts the pointer's moves and presses here; 0 when none holds the message.
+  const [stirred, setStirred] = useState(0);
+  const at = useRef(null);
+  const [focused, setFocused] = useState(false);
+  const held = stirred > 0 || focused;
+  useEffect(() => {
+    if (!stirred) return undefined;
+    const id = setTimeout(() => setStirred(0), AUTOHIDE_MS);
+    return () => clearTimeout(id);
+  }, [stirred]);
+  const stir = () => setStirred((n) => n + 1);
+  // An enter, or a move to where the pointer already was, is the message arriving under it: not a move.
+  const onPointerMove = ({ clientX, clientY }) => {
+    const from = at.current;
+    at.current = { x: clientX, y: clientY };
+    if (from && (from.x !== clientX || from.y !== clientY)) stir();
+  };
+  const latest = useRef({ onExpire, onFocusLost });
+  useEffect(() => {
+    latest.current = { onExpire, onFocusLost };
+  });
+  useEffect(() => {
+    if (held) return undefined;
+    const id = setTimeout(() => latest.current.onExpire(), STEP_DOWN_MS);
+    return () => clearTimeout(id);
+  }, [held, from, to]);
+  // A layout effect: its clean-up runs while the focused button is still in the page.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    return () => {
+      if (node.contains(document.activeElement)) latest.current.onFocusLost();
+    };
+  }, []);
+  return (
+    <div
+      className="stepdown"
+      ref={ref}
+      data-testid="step-down"
+      onPointerEnter={({ clientX, clientY }) => {
+        at.current = { x: clientX, y: clientY };
+      }}
+      onPointerMove={onPointerMove}
+      onPointerDown={stir}
+      onPointerLeave={() => {
+        at.current = null;
+        setStirred(0);
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
+      <span id={textId} className="stepdown__text">
+        {stepDownText(to)}
+      </span>
+      {onKeep ? (
+        <Button className="stepdown__keep" aria-describedby={textId} onClick={onKeep}>
+          Keep {rungName(from)}
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 /** The one-off card per session on a slow connection (decision 11). */

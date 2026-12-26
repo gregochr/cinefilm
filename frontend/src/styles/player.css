@@ -421,143 +421,88 @@
   border-radius: 8px;
 }
 
-/* Buffering (the Gate animation), toast, hairline */
+/* Buffering, step-down message, toast, hairline */
 .buffering {
   position: absolute;
   inset: 0;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 18px;
+  /* Enough for the white words over a white picture (playerContrast.test.js). */
+  background: rgba(0, 0, 0, 0.55);
   pointer-events: none;
 }
-.buffering__gate {
-  width: 160px;
-  height: 96px;
+.buffering__mark {
+  position: relative;
+  width: 72px;
+  height: 56px;
+}
+.buffering__outline {
+  display: block;
+  opacity: 0.25;
+}
+/* The arc: a turning wedge of white seen only through the outline's own shape. Only a transform moves, so nothing
+   over the film is repainted; reduced motion leaves it where the board draws it. */
+.buffering__arc {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  border-radius: 6px;
-  color: var(--cf-text);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 56'%3E%3Crect x='4' y='4' width='64' height='48' rx='10' fill='none' stroke='black' stroke-width='6'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 56'%3E%3Crect x='4' y='4' width='64' height='48' rx='10' fill='none' stroke='black' stroke-width='6'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
 }
-.buffering__strip {
-  display: flex;
-  flex-direction: column;
-  animation: buffering-pull 2.2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-}
-.buffering__frame {
-  height: 96px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.buffering__frame-line {
-  width: 160px;
-  height: 16px;
-  background: var(--cf-surface-2);
+.buffering__arc::before {
+  content: '';
+  position: absolute;
+  top: -22px;
+  left: -14px;
+  width: 100px;
+  height: 100px;
+  background: conic-gradient(from -43deg, var(--cf-text) 0 150deg, transparent 150deg);
+  animation: buffering-turn 1.2s linear infinite;
 }
 .buffering__text {
-  font-size: var(--cf-size-eyebrow);
-  color: var(--cf-text-2);
+  font-size: 18px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.buffering__lamp {
-  animation: buffering-lamp 1.1s linear infinite;
-}
-.buffering__beam {
-  animation: buffering-flick 1.6s linear infinite;
-}
-.buffering__dust {
-  fill: var(--cf-text);
-}
-.buffering__dust--1 {
-  animation: buffering-dust 1.8s linear infinite;
-}
-.buffering__dust--2 {
-  animation: buffering-dust 2.3s linear 0.6s infinite;
-}
-.buffering__dust--3 {
-  animation: buffering-dust 2s linear 1.1s infinite;
-}
-/* Frame advance: hold, then pull up one frame (96px = frame + frame line). The strip has two
-   identical frames, so the jump back to the start is invisible. */
-@keyframes buffering-pull {
-  0%,
-  45% {
-    transform: translateY(0);
-  }
-  75%,
-  100% {
-    transform: translateY(-96px);
+@keyframes buffering-turn {
+  to {
+    transform: rotate(360deg);
   }
 }
-@keyframes buffering-lamp {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  20% {
-    opacity: 0.35;
-  }
-  24% {
-    opacity: 1;
-  }
-  60% {
-    opacity: 0.5;
-  }
-  63% {
-    opacity: 1;
-  }
-}
-@keyframes buffering-flick {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  6% {
-    opacity: 0.4;
-  }
-  8% {
-    opacity: 0.95;
-  }
-  40% {
-    opacity: 0.75;
-  }
-  42% {
-    opacity: 0.3;
-  }
-  44% {
-    opacity: 1;
-  }
-  75% {
-    opacity: 0.85;
-  }
-}
-@keyframes buffering-dust {
-  0% {
-    transform: translate(0, 0);
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate(20px, -4px);
-    opacity: 0;
-  }
-}
-/* Reduced motion: a still mark, beam at full strength (no animation leaves opacity at 1), no dust. */
 @media (prefers-reduced-motion: reduce) {
-  .buffering__strip,
-  .buffering__lamp,
-  .buffering__beam,
-  .buffering__dust--1,
-  .buffering__dust--2,
-  .buffering__dust--3 {
+  .buffering__arc::before {
     animation: none;
   }
-  .buffering__dust {
-    opacity: 0;
-  }
+}
+/* Under the top bar, clear of the quality line whether or not the controls show. */
+.stepdown {
+  position: absolute;
+  z-index: 4;
+  top: calc(88px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 8px 8px 8px 20px;
+  border-radius: 14px;
+  background: var(--cf-overlay);
+  font-size: 15px;
+  backdrop-filter: blur(16px);
+}
+.stepdown__keep {
+  height: 44px;
 }
 .slow-card {
   position: absolute;
@@ -712,6 +657,11 @@
   .player__hints {
     display: none;
   }
+  .stepdown {
+    top: calc(72px + env(safe-area-inset-top));
+    padding: 12px;
+    text-align: center;
+  }
   .menu {
     max-height: calc(100vh - 210px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     max-height: calc(100dvh - 210px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
@@ -762,6 +712,28 @@
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(20px, env(safe-area-inset-right));
   }
+  /* Too short for the message to wrap its button under it: the words take two lines beside it. */
+  .stepdown {
+    top: calc(68px + env(safe-area-inset-top));
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 6px 6px 6px 14px;
+    font-size: var(--cf-size-ui);
+    text-align: left;
+  }
+  .stepdown__keep {
+    flex: none;
+    padding: 0 14px;
+  }
+  /* The mark and its words move into what is left between the message and the bottom bar. */
+  .player:has(.stepdown) .buffering {
+    gap: 8px;
+    padding-top: calc(128px + env(safe-area-inset-top));
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  .player:has(.stepdown) .buffering__text {
+    line-height: 1.2;
+  }
   .player__bottom {
     gap: 8px;
     padding-left: max(20px, env(safe-area-inset-left));
@@ -789,7 +761,7 @@
    buffering indicator, so while a card shows the indicator is centred in the upper half instead. */
 @media (max-width: 900px) and (orientation: portrait) {
   .player:has(.slow-card) .buffering {
-    bottom: 50%;
+    padding-bottom: 50dvh;
   }
 }
 

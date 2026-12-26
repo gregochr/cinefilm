@@ -316,8 +316,8 @@ function oneSpell({ first, last, rows, old, link, samples, start }) {
 
 /**
  * The seconds the pill named a floor rung, 352p or 240p (and how many of them with the link at 2 Mbit/s or more), the seconds it said 360p
- * with the link at 2 Mbit/s or more, and the toasts the samples caught, as `[text, count]`. Each sample counts for
- * five seconds.
+ * with the link at 2 Mbit/s or more, and the toasts and step-down messages the samples caught, as `[text, count]`.
+ * Each sample counts for five seconds.
  */
 export function screenAgainstLink(samples) {
   let floorShown = 0;
@@ -330,16 +330,21 @@ export function screenAgainstLink(samples) {
     if (floor && good) floorOnGoodLink += SAMPLE_SECONDS;
     if (HOLD_PILL.test(s.pill ?? '') && good) holdOnGoodLink += SAMPLE_SECONDS;
   }
-  return { floorShown, floorOnGoodLink, holdOnGoodLink, toasts: toastCounts(samples) };
+  return {
+    floorShown, floorOnGoodLink, holdOnGoodLink,
+    toasts: textCounts(samples, 'toast'), stepDowns: textCounts(samples, 'stepDown'),
+  };
 }
 
-// The toasts the samples caught, as [text, count], in the order first seen.
-function toastCounts(samples) {
-  const toasts = new Map();
+// The texts the samples caught under `field` (a record from before the field has none), as [text, count], in the
+// order first seen.
+function textCounts(samples, field) {
+  const counts = new Map();
   for (const s of samples) {
-    if (s.toast) toasts.set(s.toast, (toasts.get(s.toast) ?? 0) + 1);
+    const text = s[field];
+    if (text) counts.set(text, (counts.get(text) ?? 0) + 1);
   }
-  return [...toasts];
+  return [...counts];
 }
 
 /** The segments fetched: bytes by rung, the count, and those the player cut short with their bytes. */
@@ -539,13 +544,14 @@ function screenLines({ screen, fetched, report, before, restarts, upgrade }) {
   const then = before
     ? [`  ${totalsLine('12 Nov', before)}`, `          seconds on each rung: ${listRungs(before.rungMs)}`]
     : [];
-  const toasts = screen.toasts.map(([text, n]) => `${n} x "${text}"`).join('; ') || 'none';
+  const caught = (counts) => counts.map(([text, n]) => `${n} x "${text}"`).join('; ') || 'none';
   const bytes = fetched.bytes.map(([rung, b]) => `${rung} ${(b / 1e6).toFixed(0)} MB`).join(', ');
   return [
     '', '== 4. Screen, rungs and bytes ==',
     `  floor rung (${FLOOR_IDS.join(' or ')}) on screen ${screen.floorShown} s, ${screen.floorOnGoodLink} s of it with the link at 2 Mbit/s or more; `
       + `360p on screen with the link at 2 Mbit/s or more: ${screen.holdOnGoodLink} s`,
-    `  toasts caught by the five-second samples: ${toasts}`,
+    `  toasts caught by the five-second samples: ${caught(screen.toasts)}`,
+    `  step-down messages caught by the five-second samples: ${caught(screen.stepDowns)}`,
     `  ${totalsLine('replay', report)}`,
     `          seconds on each rung: ${listRungs(report.rungMs)}`,
     ...then,

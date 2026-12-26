@@ -78,6 +78,7 @@ function mount(overrides = {}) {
   const video = document.createElement('video');
   const health = makeHealth();
   const onToast = vi.fn();
+  const onStepDown = vi.fn();
   const props = {
     videoRef: { current: video },
     edition: { id: 11, parts: 1, qualities: [], file: { height: 1080 } },
@@ -86,11 +87,12 @@ function mount(overrides = {}) {
     getPositionMs: () => 0,
     initialSeekMs: 0,
     onToast,
+    onStepDown,
     health,
     ...overrides,
   };
   const hook = renderHook((p) => useStream(p), { initialProps: props });
-  return { ...hook, video, health, onToast, props };
+  return { ...hook, video, health, onToast, onStepDown, props };
 }
 
 const hlsReady = (hook) => vi.waitFor(() => expect(hook.result.current.mode).toBe('hls'));
@@ -411,16 +413,19 @@ describe('what the running engine reports', () => {
     return { calls, hook };
   }
 
-  it('shows a level change and, on Auto, says so when it steps down or up', async () => {
+  it('shows a level change and, on Auto, hands over a step down and says a step up', async () => {
     const { hook } = await running({ quality: AUTO });
 
     act(() => handlersOf().onLevel('720p', { initial: false }));
     expect(hook.result.current.rung).toBe('720p');
-    expect(hook.onToast).toHaveBeenLastCalledWith('Switching to 720p for smoother playback');
+    expect(hook.result.current.rungQuality).toBe(AUTO);
+    expect(hook.onStepDown.mock.calls).toEqual([[{ from: 'original', to: '720p' }]]);
+    expect(hook.onToast).not.toHaveBeenCalled();
     expect(hook.health.rung).toHaveBeenLastCalledWith('720p', 720);
 
     act(() => handlersOf().onLevel('original', { initial: false }));
-    expect(hook.onToast).toHaveBeenLastCalledWith('Back to Original');
+    expect(hook.onToast.mock.calls).toEqual([['Back to Original']]);
+    expect(hook.onStepDown).toHaveBeenCalledTimes(1);
   });
 
   it('keeps quiet about the first level on Auto', async () => {
@@ -430,6 +435,7 @@ describe('what the running engine reports', () => {
 
     expect(hook.result.current.rung).toBe('720p');
     expect(hook.onToast).not.toHaveBeenCalled();
+    expect(hook.onStepDown).not.toHaveBeenCalled();
   });
 
   it('keeps quiet about any level change on a fixed quality', async () => {
@@ -438,6 +444,7 @@ describe('what the running engine reports', () => {
     act(() => handlersOf().onLevel('480p', { initial: false }));
 
     expect(hook.result.current.rung).toBe('480p');
+    expect(hook.onStepDown).not.toHaveBeenCalled();
     expect(hook.onToast).not.toHaveBeenCalled();
   });
 

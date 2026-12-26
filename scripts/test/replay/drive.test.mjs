@@ -452,9 +452,9 @@ describe('cleanSample', () => {
     const raw = {
       video: true, t: 12.3, paused: false, ended: false, readyState: 4, ahead: 40.5, ranges: 1, height: 360,
       sound: true, pill: 'Auto - 480p', buffering: null, toast: 'Slow\nlink', card: 'Where are you watching?',
-      reconnecting: false,
+      stepDown: 'Dropped\nto 480p', reconnecting: false,
     };
-    assert.deepEqual(cleanSample(raw), { ...raw, toast: 'Slow link' });
+    assert.deepEqual(cleanSample(raw), { ...raw, toast: 'Slow link', stepDown: 'Dropped to 480p' });
   });
 
   test('keeps the film\'s duration when it is finite, and makes it null when it is NaN or infinite', () => {
@@ -868,6 +868,7 @@ describe('the classes the rig samples are the app\'s own', () => {
     'meta-part': ['meta', '<span data-testid="meta-part">'],
     buffering__text: ['buffering', '<span className="buffering__text">'],
     toast: ['overlays', '<div className="toast" role="status">'],
+    stepdown__text: ['overlays', 'className="stepdown__text"'],
     'slow-card__title': ['overlays', 'className="slow-card__title"'],
     'slow-card__actions': ['overlays', '<div className="slow-card__actions">'],
   };

@@ -211,13 +211,15 @@ describe('starting a session', () => {
 describe('automatic level changes: toasts, indicator, quality menu', () => {
   it('says nothing about the level hls.js starts on', async () => {
     await open({ startLevel: P480 });
-    expect(screen.queryByText(/Switching to|Back to/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Back to/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('step-down')).not.toBeInTheDocument();
   });
 
-  it('toasts a step down: "Switching to 720p for smoother playback"', async () => {
+  it('tells a step down with the message, not a toast', async () => {
     const { hls } = await open();
     await hlsEvent(() => hls().switchTo(P720));
-    expect(await screen.findByText('Switching to 720p for smoother playback')).toBeInTheDocument();
+    expect(screen.getByTestId('step-down')).toHaveTextContent('dropped to 720p');
+    expect(screen.queryByText(/Back to/)).not.toBeInTheDocument();
   });
 
   it('toasts a step up: "Back to Original" and "Back to 720p"', async () => {
@@ -231,7 +233,8 @@ describe('automatic level changes: toasts, indicator, quality menu', () => {
   it('does not toast level changes for a pinned quality', async () => {
     const { hls } = await open({ film: heat({ quality: '720p' }), startLevel: P720 });
     await hlsEvent(() => hls().switchTo(P480));
-    expect(screen.queryByText(/Switching to|Back to/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Back to/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('step-down')).not.toBeInTheDocument();
   });
 
   it('reads Auto, Original, Home on a fast link', async () => {
@@ -490,12 +493,12 @@ describe('changing quality or audio restarts the session at the current position
 });
 
 describe('a dropped connection', () => {
-  it('shows Reconnecting… (polite) instead of Buffering, then goes away when video flows again', async () => {
+  it('shows Reconnecting… (polite) instead of Loading, then goes away when video flows again', async () => {
     const { hls } = await open();
     await hlsEvent(() => hls().error({ fatal: true, type: 'networkError', response: { code: 0 } }));
     const notice = screen.getByText('Reconnecting…');
     expect(notice.closest('[role="status"]')).toBeInTheDocument();
-    expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
     await hlsEvent(() =>
       hls().fragLoaded({ loaded: 1_250_000, loading: { start: 0, first: 0, end: 1000 } }),
     );
@@ -1124,9 +1127,10 @@ describe('iPhone Safari: native HLS', () => {
   it('reads the rung from the video height: the first is silent, a drop toasts', async () => {
     const { video } = await nativeOpen();
     await resize(video, 1080);
-    expect(screen.queryByText(/Switching to|Back to/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Back to/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('step-down')).not.toBeInTheDocument();
     await resize(video, 720);
-    expect(await screen.findByText('Switching to 720p for smoother playback')).toBeInTheDocument();
+    expect(screen.getByTestId('step-down')).toHaveTextContent('dropped to 720p');
     await resize(video, 1080);
     expect(await screen.findByText('Back to Original')).toBeInTheDocument();
   });
