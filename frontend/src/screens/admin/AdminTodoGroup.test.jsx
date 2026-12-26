@@ -131,6 +131,23 @@ describe('AdminTodoGroup: Pick the right film', () => {
     expect(screen.getByTestId('row-poster')).toBeEmptyDOMElement();
   });
 
+  it.each([
+    ['the guess’s poster over the film’s own', '/guess.jpg', '/guess.jpg'],
+    ['the film’s own when the guess has none', null, '/own.jpg'],
+  ])('shows, on a confident row, %s', (_, guessPoster, expected) => {
+    const item = {
+      ...attention.items[5],
+      posterPath: '/own.jpg',
+      candidates: [{ ...attention.items[5].candidates[0], posterPath: guessPoster }],
+    };
+    renderGroup(find(groups({ attention: [item] }), 'pickFilm'));
+
+    expect(within(screen.getByTestId('row-poster')).getByAltText('')).toHaveAttribute(
+      'src',
+      `https://image.tmdb.org/t/p/w92${expected}`,
+    );
+  });
+
   it('has no footer at two rows', () => {
     renderGroup(find(film, 'pickFilm'));
 
