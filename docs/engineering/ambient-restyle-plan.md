@@ -1,5 +1,8 @@
 # Ambient restyle plan
 
+> **Built.** The handover (`docs/design/handover/README.md`) is the spec again; this records the decisions and how the
+> work was split. Several phases came out as more than one PR.
+
 Restyle CineFilm in the Ambient look: black and white, no accent colour, wide Archivo titles, and one new behaviour, a
 back button. The brief is `docs/design/ambient/PROMPT.md` (called "the brief" here), the boards are
 `docs/design/handover/screens/ambient/*.png`, and exact values are in `docs/design/ambient/reference/*.dc.html` (read
@@ -72,6 +75,8 @@ whether two may be built at once (`CLAUDE.md` step 7).
 | A2 | Admin Playback, charts and journeys | A1 |
 | A3 | Admin Christmas films, Edit editions, Fix match, the subtitle dialogs | A1 |
 | A4 | Admin People, Settings, End credits | A1 |
+| A5 | A poster on every Admin row about a film (backend and frontend) | A4 |
+| Z0 | What the screen phases left: pickers, the last lines and dashed boxes, older Admin rows, unused tokens | A2, A5 |
 | Z1 | Docs: handover §2 to §5, the retired tokens and screens | all |
 
 B1 runs beside everything. W1 and W2 are built together, W3 beside C1, and F2, P1 and H3 beside F1, only while their

@@ -13,7 +13,7 @@ Everything else goes in `docs/engineering/`:
 |---|---|
 | Architecture, domain model, API contract, phases and roadmap | `docs/engineering/foundation-plan.md` |
 | The UX spec (visual language, screens, behaviour, decisions) | `docs/design/handover/README.md` |
-| Screen targets and exact values | `docs/design/handover/screens/*.png`, `docs/design/handover/reference-markup/*.dc.html` |
+| Screen targets and exact values | `docs/design/handover/screens/ambient/*.png`, `docs/design/ambient/reference/*.dc.html` |
 | Test standards (backend and frontend), coverage floors | `docs/engineering/test-standards.md` |
 | Dev setup, build ladder, gates, review cadence | `docs/engineering/dev-and-testing.md` |
 | Production host setup, release, rollback (dockermacmini, Tailscale, SMB media) | `docs/engineering/operations.md` |
@@ -86,8 +86,7 @@ migrations; locally, also boot the `dev` profile against Homebrew Postgres (`doc
   decisions are settled. Don't port the `.dc.html` template format: build idiomatic React.
 - **No accent colour.** White is the only emphasis (the primary button, progress, current nav). The films supply the
   colour. Never remove a focus outline without the `--cf-focus-ring` replacement.
-- **Sentence case, no middots, no monospace.** Screens move to this look (Ambient) phase by phase:
-  `docs/engineering/ambient-restyle-plan.md`, which wins over the handover until its last phase.
+- **Sentence case, no middots, no monospace** (the Ambient look, handover §2; a guard test checks it).
 - **Data and UI stay separable:** `frontend/src/api` and `frontend/src/state` contain no JSX; Apple TV and a native
   app will reuse the API and that logic.
 - **The owner's password** (`CINEFILM_PASSWORD`, dev fallback `changeme`) **plus viewer accounts** (`SECURITY.md`

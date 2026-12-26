@@ -6,8 +6,8 @@ Reviewers (human, Codex, Claude) check every PR against these.
    copy that differs from the handover without a note in the PR.
    - **No accent colour.** White is the only emphasis; `--cf-problem` marks problems only.
    - **Sentence case, no middots, no monospace.**
-   - While the Ambient restyle is under way, `docs/engineering/ambient-restyle-plan.md` and `docs/design/ambient/` win
-     over the handover. A phase is judged on its own part: what a later phase changes is not a finding.
+   - The boards are in `screens/ambient/`. The older pictures, tokens and markup there are retired: they say nothing
+     about colour, type, shape or separators.
 2. **Accessibility (§7 of the handover).** Real elements with labels; icon-only buttons have `aria-label`;
    segmented controls use `aria-pressed`; player menus use `menuitemradio` + `aria-checked`; the scrubber is a
    `role="slider"` with `aria-valuetext` in words; status messages are `role="status"`; touch targets ≥ 44px; no
