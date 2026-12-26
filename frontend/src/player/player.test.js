@@ -160,13 +160,15 @@ describe('tracks', () => {
   });
 
   it('describes quality rows', () => {
-    expect(qualityDetail({ id: 'auto' })).toBe('now Original');
-    expect(qualityDetail({ id: 'original', bitrate: 24000000 }, { width: 1920 })).toBe(
-      '1080p · 24 Mbps',
-    );
-    expect(qualityDetail({ id: '480p', bitrate: 1500000, premade: true })).toBe(
-      '1.5 Mbps · pre-made',
-    );
-    expect(qualityDetail({ id: 'auto' }, { activeRung: '720p' })).toBe('now 720p');
+    expect(qualityDetail({ id: 'auto' })).toEqual(['now Original']);
+    expect(qualityDetail({ id: 'original', bitrate: 24000000 }, { width: 1920 })).toEqual([
+      '1080p',
+      '24 Mbps',
+    ]);
+    expect(qualityDetail({ id: '480p', bitrate: 1500000, premade: true })).toEqual([
+      '1.5 Mbps',
+      'pre-made',
+    ]);
+    expect(qualityDetail({ id: 'auto' }, { activeRung: '720p' })).toEqual(['now 720p']);
   });
 });

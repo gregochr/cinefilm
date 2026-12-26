@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { metaOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -292,7 +293,7 @@ describe('Player menus', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
     await userEvent.click(screen.getByRole('menuitemradio', { name: /^Original/ }));
     expect(screen.queryByRole('menu', { name: 'Quality' })).not.toBeInTheDocument();
-    expect(screen.getByText('Original · Home')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Original', 'Home'))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quality' })).toHaveTextContent('Original');
     expect(prefsSaved(fetchMock)).toEqual([{ quality: 'original' }]);
     expect(player).toHaveFocus();
@@ -305,7 +306,7 @@ describe('Player menus', () => {
         f.preferences.quality = 'original';
       }),
     );
-    expect(screen.getByText('Original · Home')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Original', 'Home'))).toBeInTheDocument();
   });
 
   it('the Audio and subtitles button opens the panel and toggles aria-expanded', async () => {
@@ -562,7 +563,7 @@ describe('Player end of film', () => {
 
   it('shows the director on the card, from the directors list or the legacy field', async () => {
     const { dialog } = await reachEnd();
-    expect(within(dialog).getByText('1995 · Michael Mann')).toBeInTheDocument();
+    expect(within(dialog).getByText(metaOf('1995', 'Michael Mann'))).toBeInTheDocument();
   });
 
   it('falls back to the film director field when there is no directors list', async () => {
@@ -576,7 +577,9 @@ describe('Player end of film', () => {
       fireEvent.timeUpdate(video);
     });
     expect(
-      within(await screen.findByRole('dialog', { name: 'Heat' })).getByText('1995 · Michael Mann'),
+      within(await screen.findByRole('dialog', { name: 'Heat' })).getByText(
+        metaOf('1995', 'Michael Mann'),
+      ),
     ).toBeInTheDocument();
   });
 

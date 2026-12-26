@@ -906,7 +906,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
             ) : null}
           </div>
           <div className="player__spacer" />
-          <IndicatorPill text={indicator.text} amber={indicator.amber} />
+          <IndicatorPill parts={indicator.parts} amber={indicator.amber} />
         </div>
 
         <div className="player__bottom">

@@ -157,21 +157,22 @@ describe('tracks: quality', () => {
   });
 
   it('labels the Original row by width, so a letterboxed file reads 1080p', () => {
-    expect(qualityDetail({ id: 'original', bitrate: 8_000_000 }, { width: 1920 })).toBe(
-      '1080p · 8 Mbps',
-    );
+    expect(qualityDetail({ id: 'original', bitrate: 8_000_000 }, { width: 1920 })).toEqual([
+      '1080p',
+      '8 Mbps',
+    ]);
   });
 
   it('shows the file resolution (by width) only on the Original row, and only when known', () => {
-    expect(qualityDetail({ id: 'original', bitrate: 24_000_000 })).toBe('24 Mbps');
-    expect(qualityDetail({ id: '720p', bitrate: 4_000_000 }, { width: 1920 })).toBe('4 Mbps');
-    expect(qualityDetail({ id: '720p' })).toBe('');
-    expect(qualityDetail({ id: '720p', premade: true })).toBe('pre-made');
+    expect(qualityDetail({ id: 'original', bitrate: 24_000_000 })).toEqual(['24 Mbps']);
+    expect(qualityDetail({ id: '720p', bitrate: 4_000_000 }, { width: 1920 })).toEqual(['4 Mbps']);
+    expect(qualityDetail({ id: '720p' })).toEqual([]);
+    expect(qualityDetail({ id: '720p', premade: true })).toEqual(['pre-made']);
   });
 
   it('the Auto row names the rung playing now, the original until told otherwise', () => {
-    expect(qualityDetail({ id: 'auto' })).toBe('now Original');
-    expect(qualityDetail({ id: 'auto' }, { activeRung: '480p' })).toBe('now 480p');
-    expect(qualityDetail({ id: 'auto' }, { activeRung: 'original' })).toBe('now Original');
+    expect(qualityDetail({ id: 'auto' })).toEqual(['now Original']);
+    expect(qualityDetail({ id: 'auto' }, { activeRung: '480p' })).toEqual(['now 480p']);
+    expect(qualityDetail({ id: 'auto' }, { activeRung: 'original' })).toEqual(['now Original']);
   });
 });

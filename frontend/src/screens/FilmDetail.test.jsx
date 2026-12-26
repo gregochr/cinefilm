@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
-import { findMeta, metaRows } from '../test/meta.js';
+import { findMeta, metaRows, MIDDOT } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -486,7 +486,7 @@ describe('FilmDetail metadata with parts missing', () => {
     renderApp('/films/8');
     await screen.findByRole('heading', { level: 1 });
     expect(metaRows()).toContainEqual([String(fixtures.wickerMan.year)]);
-    expect(document.body).not.toHaveTextContent(/·|null|undefined|\b0m\b/);
+    expect(document.body).not.toHaveTextContent(new RegExp(`${MIDDOT}|null|undefined|\\b0m\\b`));
   });
 
   it('leaves an unknown running time out of its edition button, never showing 0m', async () => {

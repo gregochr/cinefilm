@@ -5,6 +5,7 @@ import { measureThroughput } from '../player/probe.js';
 import { FakeHls } from '../test/fakeHls.js';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 import { resetThroughputState } from '../player/throughput.js';
+import { metaOf } from '../test/meta.js';
 
 // hls.js at its event API, and the probe as a number: both have unit tests of their own.
 vi.mock('hls.js/light', async () => ({ default: (await import('../test/fakeHls.js')).FakeHls }));
@@ -232,21 +233,21 @@ describe('automatic level changes: toasts, indicator, quality menu', () => {
     expect(screen.queryByText(/Switching to|Back to/)).not.toBeInTheDocument();
   });
 
-  it('reads Auto · Original · Home on a fast link', async () => {
+  it('reads Auto, Original, Home on a fast link', async () => {
     const { hls } = await open();
     await hlsEvent(() =>
       hls().fragLoaded({ loaded: 3_750_000, loading: { start: 0, first: 0, end: 1000 } }),
     );
-    expect(screen.getByText('Auto · Original · Home')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Auto', 'Original', 'Home'))).toBeInTheDocument();
   });
 
-  it('reads Auto · 480p · Remote · slow after a step down on a slow link, with an amber dot', async () => {
+  it('reads Auto, 480p, Remote, slow after a step down on a slow link, with an amber dot', async () => {
     const { hls } = await open();
     await hlsEvent(() => {
       hls().fragLoaded({ loaded: 250_000, loading: { start: 0, first: 0, end: 1000 } }); // 2,000 kbit/s
       hls().switchTo(P480);
     });
-    expect(screen.getByText('Auto · 480p · Remote · slow')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Auto', '480p', 'Remote', 'slow'))).toBeInTheDocument();
     // The dot is decorative; its meaning is the hidden text beside it.
     expect(screen.getByText('Connection is limited.')).toBeInTheDocument();
     expect(screen.queryByText('Connection is good.')).not.toBeInTheDocument();
@@ -257,7 +258,7 @@ describe('automatic level changes: toasts, indicator, quality menu', () => {
     await hlsEvent(() =>
       hls().fragLoaded({ loaded: 3_750_000, loading: { start: 0, first: 0, end: 1000 } }),
     );
-    expect(screen.getByText('Auto · Original · Home')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Auto', 'Original', 'Home'))).toBeInTheDocument();
     expect(screen.getByText('Connection is good.')).toBeInTheDocument();
     expect(screen.queryByText('Connection is limited.')).not.toBeInTheDocument();
   });
@@ -319,7 +320,7 @@ describe('the slow-connection card (decision 11)', () => {
     await instances(1);
     await hlsEvent(() => FakeHls.last.manifest(LEVELS, ORIGINAL));
     await hlsEvent(() => FakeHls.last.switchTo(P480));
-    expect(screen.getByText(/480p · .*slow/)).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Auto', '480p', 'Remote', 'slow'))).toBeInTheDocument();
     expect(
       screen.queryByRole('dialog', { name: 'You’re on a slow connection' }),
     ).not.toBeInTheDocument();
@@ -378,7 +379,7 @@ describe('360p', () => {
   it('is remembered: a film saved at 360p starts pinned to it', async () => {
     const { log } = await open({ film: heat({ quality: '360p' }), startLevel: P360 });
     expect(log.posted[0].quality).toBe('360p');
-    expect(screen.getByText('360p · Remote · slow')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('360p', 'Remote', 'slow'))).toBeInTheDocument();
   });
 });
 
@@ -1527,9 +1528,9 @@ describe('the start rung: reuse a measured speed, probe, or start low', () => {
     await hlsEvent(() =>
       hls().fragLoaded({ loaded: 3_750_000, loading: { start: 0, first: 0, end: 1000 } }),
     ); // 30,000 kbit/s
-    expect(screen.getByText('Auto · 720p · Home')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Auto', '720p', 'Home'))).toBeInTheDocument();
     await act(async () => window.dispatchEvent(new Event('offline')));
-    expect(screen.getByText('Auto · 720p · Remote')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Auto', '720p', 'Remote'))).toBeInTheDocument();
   });
 
   it('a slow speed measured before a network change does not open the slow card', async () => {
@@ -1549,7 +1550,7 @@ describe('the start rung: reuse a measured speed, probe, or start low', () => {
     FakeHls.reset();
     // Below the top rung, where only a known speed makes it Home.
     await open({ startLevel: P720 });
-    expect(screen.getByText('Auto · 720p · Home')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Auto', '720p', 'Home'))).toBeInTheDocument();
   });
 
   it('reuses its own samples when the remembered speed cannot be read', async () => {

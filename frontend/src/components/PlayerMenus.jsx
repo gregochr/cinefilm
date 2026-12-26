@@ -10,6 +10,7 @@ import { workerOffline } from '../player/ladder.js';
 import { subtitleTiming, subtitlesWrong } from '../state/subtitleFixCopy.js';
 import { EARLIER, LATER, timingReadout } from '../state/subtitleTiming.js';
 import { CheckIcon } from './icons.jsx';
+import Meta from './Meta.jsx';
 
 /**
  * Moves focus between enabled menu items with the arrow keys. The position comes from every item, so the focused one
@@ -45,6 +46,7 @@ function useFocusChecked(ref) {
 }
 
 function Item({ checked, disabled, locked = false, onSelect, children, detail }) {
+  // One string, or separate parts.
   return (
     <button
       type="button"
@@ -61,7 +63,9 @@ function Item({ checked, disabled, locked = false, onSelect, children, detail })
         {checked ? <CheckIcon size={14} /> : null}
       </span>
       <span className="menu__name">{children}</span>
-      {detail ? <span className="menu__detail">{detail}</span> : null}
+      {detail?.length ? (
+        <Meta as="span" className="menu__detail" parts={[].concat(detail)} />
+      ) : null}
     </button>
   );
 }

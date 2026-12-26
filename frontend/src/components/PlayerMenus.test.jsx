@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { AudioSubtitlesPanel, QualityMenu } from './PlayerMenus.jsx';
+import { metaOf } from '../test/meta.js';
 
 const QUALITIES = [
   { id: 'auto', available: true },
@@ -130,8 +131,8 @@ describe('QualityMenu', () => {
   it('shows the detail for each row and disables unavailable qualities', () => {
     const { menu } = setup();
     expect(within(menu).getByText('now Original')).toBeInTheDocument();
-    expect(within(menu).getByText('1080p · 18.4 Mbps')).toBeInTheDocument();
-    expect(within(menu).getByText('4 Mbps · pre-made')).toBeInTheDocument();
+    expect(within(menu).getByText(metaOf('1080p', '18.4 Mbps'))).toBeInTheDocument();
+    expect(within(menu).getByText(metaOf('4 Mbps', 'pre-made'))).toBeInTheDocument();
     expect(within(menu).getByRole('menuitemradio', { name: /^1080p/ })).toBeDisabled();
   });
 

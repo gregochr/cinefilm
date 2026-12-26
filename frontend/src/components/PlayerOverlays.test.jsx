@@ -10,11 +10,17 @@ import {
   Toast,
   UnavailableCard,
 } from './PlayerOverlays.jsx';
+import { metaOf, partsOf } from '../test/meta.js';
 
 describe('status overlays', () => {
   it('the indicator pill is a status carrying its text', () => {
-    render(<IndicatorPill text="Original · Home" />);
-    expect(screen.getByRole('status')).toHaveTextContent('Original · Home');
+    render(<IndicatorPill parts={['Original', 'Home']} />);
+    expect(partsOf(screen.getByRole('status'))).toEqual(['Original', 'Home']);
+  });
+
+  it('leaves a missing year or director out of the end card, with no empty item', () => {
+    render(<EndOverlay title="Heat" year={null} director="Michael Mann" />);
+    expect(partsOf(screen.getByRole('dialog', { name: 'Heat' }))).toEqual(['Michael Mann']);
   });
 
   it('a dropped connection is announced at once as a status reading Reconnecting…, not Buffering', () => {
@@ -82,7 +88,7 @@ describe('EndOverlay', () => {
     const { dialog } = setup();
     expect(dialog).toHaveAttribute('aria-modal', 'false');
     expect(within(dialog).getByText('The end')).toBeInTheDocument();
-    expect(within(dialog).getByText('1995 · Michael Mann')).toBeInTheDocument();
+    expect(within(dialog).getByText(metaOf('1995', 'Michael Mann'))).toBeInTheDocument();
   });
 
   it('shows only the year when the director is unknown', () => {

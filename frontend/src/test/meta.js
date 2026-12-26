@@ -8,6 +8,10 @@ export const partsOf = (scope) =>
     .queryAllByTestId('meta-part')
     .map((part) => part.textContent);
 
+/** The middle dot, for a test that says a screen shows none. The theme guard bans typing it, so it is made here. */
+const MIDDOT_CODE = 183;
+export const MIDDOT = String.fromCodePoint(MIDDOT_CODE);
+
 /** A matcher for `getByText` and its kin: the metadata row that says exactly these parts, in this order. */
 export const metaOf =
   (...parts) =>

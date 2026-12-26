@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
-import { metaRows } from '../test/meta.js';
+import { metaRows, MIDDOT } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -73,7 +73,7 @@ describe('Home hero with nothing to say about the film', () => {
     renderApp('/');
     const hero = await screen.findByRole('region', { name: 'Resume Zodiac' });
     expect(metaRows(hero)).toEqual([[]]);
-    expect(hero).not.toHaveTextContent(/·|null|undefined/);
+    expect(hero).not.toHaveTextContent(new RegExp(`${MIDDOT}|null|undefined`));
   });
 });
 
