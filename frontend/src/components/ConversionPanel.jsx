@@ -30,16 +30,16 @@ export default function ConversionPanel({ state }) {
     );
   }
   return (
-    <section className="admin__card" aria-labelledby="admin-conversion-title">
-      <div className="admin__head">
-        <h2 id="admin-conversion-title" className="admin__title">
+    <section className="admin__group" aria-labelledby="admin-conversion-title">
+      <div className="admin__group-head">
+        <h2 id="admin-conversion-title" className="admin__group-title">
           {copy.title}
         </h2>
         {transcoding ? (
           <Meta as="span" className="admin__text" parts={encoderStatus(transcoding.encoder)} />
         ) : null}
       </div>
-      {body}
+      <div className="admin__group-body admin__group-body--stretch">{body}</div>
     </section>
   );
 }

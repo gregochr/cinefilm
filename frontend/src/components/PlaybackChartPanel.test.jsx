@@ -136,6 +136,9 @@ describe('PlaybackChartPanel', () => {
       '2.0 stypical start',
       '67%of time at Original or 1080p',
     ]);
+    // Only a count of stalled sessions is in the problem colour (a variant only CSS tells).
+    expect(screen.getByText('1')).toHaveClass('admin__count-value--problem');
+    expect(screen.getByText('2')).not.toHaveClass('admin__count-value--problem');
     // 30 days back from the clock.
     expect(api.charts()).toEqual([
       `/api/admin/playback-health/chart?since=${encodeURIComponent('2026-10-15T12:00:00.000Z')}`,
@@ -146,6 +149,14 @@ describe('PlaybackChartPanel', () => {
     expect(screen.getByText('Stalled (bigger = longer)')).toBeInTheDocument();
     expect(metaRows()).toContainEqual(['H Home', 'A Away', 'T Train']);
     expect(screen.getByText(/Hover or tap a column/)).toBeInTheDocument();
+  });
+
+  it('keeps the problem colour off a count of no stalled sessions', async () => {
+    server({ sessions: [SESSIONS[0], SESSIONS[2]] });
+    await ready();
+
+    const tile = screen.getAllByRole('listitem').find((li) => li.textContent === '0stalled');
+    expect(within(tile).getByText('0')).not.toHaveClass('admin__count-value--problem');
   });
 
   it('shows the selected session at once and its minutes once the record arrives', async () => {

@@ -1,4 +1,10 @@
-import { bucketColour, minuteStrip, STALL_COLOUR, STRIP } from '../state/playbackChart.js';
+import {
+  bucketColour,
+  bucketTone,
+  minuteStrip,
+  STALL_COLOUR,
+  STRIP,
+} from '../state/playbackChart.js';
 import { playbackChart as copy } from '../state/adminCopy.js';
 import Meta from './Meta.jsx';
 
@@ -26,6 +32,9 @@ export default function PlaybackMinuteStrip({ minutes, film, times = null }) {
             width={band.width}
             height={STRIP.bandHeight}
             fill={bucketColour(band.bucket)}
+            // Where a stroke is drawn (forced colours), only the top and bottom edges: a narrow band keeps its fill.
+            strokeDasharray={`${band.width} ${STRIP.bandHeight}`}
+            style={{ '--pchart-mix': bucketTone(band.bucket) }}
           />
         ))}
         {strip.line ? (

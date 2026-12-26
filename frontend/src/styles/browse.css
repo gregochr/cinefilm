@@ -1730,6 +1730,10 @@
   align-self: stretch;
   margin: 0;
 }
+/* A group body whose contents are as wide as the group: a skeleton, a banner, a table of terms. */
+.admin__group-body--stretch {
+  align-items: stretch;
+}
 /* The list of a group's rows. */
 .admin__row-list {
   margin: 0;
@@ -2178,16 +2182,14 @@
   }
 }
 
-/* Playback: How films played (AR4) */
+/* Playback: How films played (AR4). The group, its head and its figures are the shared ones. */
 .pchart {
   grid-column: 1 / -1;
+  --pchart-bar: 184px;
 }
 .pchart__head {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  margin-bottom: 20px;
 }
 .pchart__filters {
   display: flex;
@@ -2197,37 +2199,13 @@
 }
 .pchart__skeleton {
   min-height: 320px;
-  border-radius: 12px;
+  border-radius: var(--cf-radius-control);
 }
-.pchart__tiles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 28px;
-  margin: 0 0 20px;
-  padding: 0;
-  list-style: none;
+.pchart .admin__counts {
+  grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr));
 }
-.pchart__tile {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.pchart__tile-n {
-  font-variant-numeric: tabular-nums;
-  font-size: 22px;
-}
-.pchart__tile-n--ok {
-  color: var(--cf-text);
-}
-.pchart__tile-n--err {
+.pchart .admin__count-value--problem {
   color: var(--cf-problem);
-}
-.pchart__tile-t {
-  font-size: 12px;
-  color: var(--cf-text-muted);
-}
-.pchart {
-  --pchart-bar: 184px;
 }
 .pchart__plot {
   display: flex;
@@ -2238,8 +2216,8 @@
   flex: none;
   padding-top: 4px;
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--cf-text-hint);
+  font-size: var(--cf-size-label);
+  color: var(--cf-text-muted);
 }
 .pchart__ticks {
   display: flex;
@@ -2254,7 +2232,6 @@
   display: flex;
   align-items: center;
   height: 16px;
-  font-family: var(--cf-font-ui);
 }
 .pchart__scroll {
   position: relative; /* the columns' offsetLeft is measured from here */
@@ -2277,11 +2254,11 @@
   min-height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--cf-text-hint);
+  color: var(--cf-text-muted);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: var(--cf-size-label);
   cursor: pointer;
 }
 @media (any-pointer: coarse) {
@@ -2289,8 +2266,20 @@
     flex-basis: 44px;
   }
 }
+/* The selected column: a fill, and its letter on a white block (more than the fill alone tells it). */
 .pchart__col[aria-pressed='true'] {
-  box-shadow: 0 0 0 1.5px var(--cf-text);
+  background: var(--cf-surface-3);
+}
+.pchart__env {
+  min-width: 18px;
+  border-radius: 4px;
+  line-height: 18px;
+  text-align: center;
+}
+.pchart__col[aria-pressed='true'] .pchart__env {
+  background: var(--cf-primary);
+  color: var(--cf-on-primary);
+  font-weight: 700;
 }
 .pchart__col:focus-visible {
   box-shadow: var(--cf-focus-ring);
@@ -2298,13 +2287,19 @@
 .pchart__bar {
   display: flex;
   flex-direction: column-reverse;
+  gap: 2px; /* between two tones, so that neighbours are told apart */
   width: 100%;
   height: var(--pchart-bar);
-  border-radius: 1px;
-  background: var(--cf-surface-2);
+  overflow: hidden;
+  border-radius: 3px;
+  /* Solid, so that the see-through tones look the same in the selected column as in the rest. */
+  background:
+    linear-gradient(var(--cf-surface-2), var(--cf-surface-2)),
+    linear-gradient(var(--cf-surface), var(--cf-surface)), var(--cf-bg);
 }
 .pchart__seg {
   flex-basis: 0;
+  background: var(--pchart-tone);
 }
 .pchart__stall {
   display: flex;
@@ -2314,13 +2309,14 @@
 }
 .pchart__dot {
   border-radius: 50%;
+  background: var(--pchart-tone);
 }
 .pchart__legend {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
-  margin: 12px 0 0;
-  font-size: 12px;
+  margin: 0;
+  font-size: var(--cf-size-label);
   color: var(--cf-text-muted);
 }
 .pchart__legend-item i {
@@ -2329,54 +2325,89 @@
   height: 10px;
   margin-right: 6px;
   border-radius: 2px;
+  background: var(--pchart-tone);
 }
 .pchart__legend-item i.pchart__legend-dot {
   border-radius: 50%;
 }
 .pchart__hint {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--cf-text-hint);
+  margin: 0;
+  font-size: var(--cf-size-label);
+  color: var(--cf-text-muted);
   line-height: 1.4;
 }
 .pchart__selected {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 20px;
-  padding-top: 18px;
-  border-top: 1px solid var(--cf-line);
+  margin-top: 6px;
+  padding: 16px;
+  border-radius: var(--cf-radius-control);
+  background: var(--cf-surface);
 }
 .pchart__heading {
   align-items: baseline;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--cf-size-ui);
   color: var(--cf-text-muted);
 }
 .pchart__film {
-  font-size: 15px;
+  font-size: 16px;
   color: var(--cf-text);
 }
 .pchart__strip-skeleton {
   min-height: 124px;
-  border-radius: 12px;
+  border-radius: var(--cf-radius-control);
 }
 .pchart__strip-axis {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 11px;
-  color: var(--cf-text-hint);
+  font-size: var(--cf-size-label);
+  color: var(--cf-text-muted);
 }
 .pchart__gap {
   margin: 0;
-  font-size: 12px;
-  color: var(--cf-text-hint);
+  font-size: var(--cf-size-label);
+  color: var(--cf-text-muted);
 }
 .pchart__line {
   margin: 0;
   color: var(--cf-text-2);
   overflow-wrap: anywhere;
+}
+/* Forced colours would drop every fill: the tones are then the text colour mixed into the ground at the same
+   strengths, each with a full-strength edge, so that a dim one still shows on a light ground. */
+@media (forced-colors: active) {
+  .pchart__seg,
+  .pchart__legend-item i {
+    forced-color-adjust: none;
+    background: color-mix(in srgb, CanvasText calc(var(--pchart-mix, 1) * 100%), Canvas);
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  .pchart__dot,
+  .pchart__legend-item i.pchart__legend-dot {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .pchart__strip rect {
+    fill: color-mix(in srgb, CanvasText calc(var(--pchart-mix, 1) * 100%), Canvas);
+    /* In the box's own units, as the dash lengths are (PlaybackMinuteStrip). */
+    stroke: CanvasText;
+    stroke-width: 2;
+  }
+  .pchart__strip path {
+    stroke: CanvasText;
+  }
+  .pchart__strip circle {
+    fill: CanvasText;
+  }
+  .pchart__col[aria-pressed='true'] .pchart__env {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 @media (max-width: 600px) {
   .pchart__filters {
@@ -2387,16 +2418,14 @@
   }
 }
 
-/* Playback: Playback log, Conversion and Remembered networks (AR4) */
+/* Playback: the Playback log. Rows are told apart by a faint fill and the space between them. */
 .plog {
   grid-column: 1 / -1;
+  container-type: inline-size;
 }
 .plog__head {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  margin-bottom: 20px;
 }
 .plog__filters {
   display: flex;
@@ -2404,13 +2433,17 @@
   gap: 8px;
   margin-left: auto;
 }
+.plog__wrap {
+  padding: 0 12px 12px;
+}
 .plog__table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0 4px;
   font-size: var(--cf-size-ui);
 }
 .plog__table th {
-  padding: 8px 12px 8px 0;
+  padding: 8px 8px 4px;
   text-align: left;
   font-weight: 600;
   font-size: var(--cf-size-eyebrow);
@@ -2419,15 +2452,21 @@
 /* Inline, so that a cell's phone label (`::before`) stays on the same line as its parts. */
 .plog__table td .mrow {
   display: inline-flex;
+  flex-wrap: wrap;
 }
 .plog__table td {
-  padding: 10px 12px 10px 0;
-  border-top: 1px solid var(--cf-line);
+  padding: 8px;
+  background: var(--cf-surface);
   vertical-align: middle;
+}
+.plog__table td:first-child {
+  border-radius: 10px 0 0 10px;
+}
+.plog__table td:last-child {
+  border-radius: 0 10px 10px 0;
 }
 .plog__table td:last-child,
 .plog__table th:last-child {
-  padding-right: 0;
   text-align: right;
 }
 .plog__sr {
@@ -2438,21 +2477,15 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.plog__pill {
-  display: inline-block;
+.plog__tag {
   margin-left: 8px;
-  padding: 1px 8px;
-  border: 0;
-  border-radius: 8px;
-  font-size: var(--cf-size-label);
-  color: var(--cf-text-muted);
-  background: var(--cf-tag);
 }
 .plog__stalls--err {
   color: var(--cf-problem);
 }
 .plog__table .plog__details td {
   padding: 12px 16px 16px;
+  border-radius: 10px;
   background: var(--cf-surface-2);
   text-align: left;
 }
@@ -2479,9 +2512,7 @@
   color: var(--cf-text-muted);
 }
 .plog__part + .plog__part {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--cf-line);
+  margin-top: 28px;
 }
 .plog__part-title {
   margin: 0 0 8px;
@@ -2502,22 +2533,15 @@
 .plog__details .plog__confirm p {
   margin: 0 0 8px;
 }
-.plog__more {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-top: 16px;
+.plog .admin__group-foot {
+  min-height: 52px;
 }
-.plog-error {
-  margin: 0;
-  font-size: var(--cf-size-ui);
-  color: var(--cf-problem);
+.plog .admin__group-more[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
 }
-@media (max-width: 600px) {
-  .plog__filters {
-    margin-left: 0;
-  }
+/* Eight columns need about 700px of card: below that (whatever the window) each playback is a stacked block. */
+@container (max-width: 699px) {
   .plog__table,
   .plog__table tbody,
   .plog__table tr,
@@ -2535,13 +2559,16 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px 12px;
-    padding: 14px 0;
-    border-top: 1px solid var(--cf-line);
+    margin-bottom: 8px;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--cf-surface);
   }
   .plog__table td,
   .plog__table td:last-child {
     padding: 0;
-    border-top: 0;
+    border-radius: 0;
+    background: none;
     text-align: left;
   }
   .plog__table .plog__started {
@@ -2563,17 +2590,26 @@
     grid-column: 1 / -1;
   }
   .plog__table .plog__details td {
+    margin-bottom: 8px;
     padding: 12px 16px 16px;
-  }
-  .plog__action .btn,
-  .plog__details .btn {
-    width: 100%;
+    border-radius: 10px;
+    background: var(--cf-surface-2);
   }
   .plog__kv {
     grid-template-columns: minmax(0, 1fr);
   }
   .plog__kv-row {
     display: block;
+  }
+}
+/* On a phone a playback's buttons are as wide as it is. */
+@media (max-width: 600px) {
+  .plog__action .btn,
+  .plog__details .btn {
+    width: 100%;
+  }
+  .plog__delete {
+    flex: 1 1 100%;
   }
 }
 /* Admin End credits: the row's inline panel with its two stills, and the pager under the list. */
@@ -2674,6 +2710,16 @@
 }
 .journey-import__row {
   display: contents;
+}
+/* In the import card the group's own gap spaces these. */
+.admin__group-body > .journey-import__field,
+.admin__group-body > .journey-import__sent {
+  margin: 0;
+}
+/* A confirmation's sentence stands clear of its buttons. */
+.journey-delete__confirm > p,
+.journey-remove__confirm > p {
+  margin-bottom: 8px;
 }
 /* A stored journey's row above the phone width is a line that wraps, so that its buttons never squeeze its text. The
    text has the first line to itself until there is room for it beside all the buttons (below); the buttons follow at the

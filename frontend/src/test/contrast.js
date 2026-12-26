@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const STYLES = join(dirname(fileURLToPath(import.meta.url)), '..', 'styles');
 
 /** Splits at top-level commas, leaving those inside brackets. */
-function commaList(text) {
+export function commaList(text) {
   const parts = [''];
   let depth = 0;
   for (const char of text) {

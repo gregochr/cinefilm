@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { colour, commaList, cssValue, over, ratio, token } from '../test/contrast.js';
 import {
   bucketColour,
   bucketShares,
+  bucketTone,
   chartSummary,
   differentPlace,
   chartTiles,
@@ -15,12 +17,14 @@ import {
   partGap,
   partTimes,
   percentText,
+  RUNG_BUCKETS,
   sessionDotSize,
   sessionHeading,
   sessionParts,
   stalledNote,
   stallDotSize,
   startupText,
+  STALL_COLOUR,
   STRIP,
   watchedTileLabel,
 } from './playbackChart.js';
@@ -325,9 +329,68 @@ describe('words', () => {
     );
   });
 
-  it('knows the colour of a bucket', () => {
+  it('knows the colour and the tone of a bucket', () => {
     expect(bucketColour('original')).toBe('#FFFFFF');
     expect(bucketColour('nope')).toBeUndefined();
+    expect(bucketTone('low')).toBe(0.36);
+    expect(bucketTone('nope')).toBeUndefined();
+  });
+});
+
+describe('the chart’s tones', () => {
+  // The chart's card (the group's fill on the page), and the layers of the bar's track, which the tones lie on.
+  const card = over(colour(token('--cf-surface')), colour(token('--cf-bg')));
+  const layers = commaList(cssValue('browse.css', '.pchart__bar', 'background'));
+  // A layer is a colour, or a flat gradient of one (CSS's way to lay one colour on another).
+  const layerColour = (layer) => {
+    const flat = /^linear-gradient\((.*)\)$/.exec(layer);
+    if (!flat) return colour(layer);
+    const [from, to] = commaList(flat[1]);
+    expect(to).toBe(from);
+    return colour(from);
+  };
+  const base = layerColour(layers.at(-1));
+  const track = layers
+    .slice(0, -1)
+    .reduceRight((under, layer) => over(layerColour(layer), under), base);
+
+  it('lie on a solid track, whatever is behind the column', () => {
+    expect(base[3]).toBe(1);
+  });
+
+  it('run from white down to dim, each the alpha its colour is', () => {
+    expect(RUNG_BUCKETS.map((b) => b.tone)).toEqual([1, 0.74, 0.54, 0.36]);
+    expect(RUNG_BUCKETS.map((b) => colour(b.colour)[3])).toEqual([1, 0.74, 0.54, 0.36]);
+  });
+
+  it('are each at least 3:1 against the card, as is the stall colour', () => {
+    for (const { colour: tone } of RUNG_BUCKETS) {
+      expect(ratio(over(colour(tone), track), card)).toBeGreaterThanOrEqual(3);
+    }
+    expect(ratio(colour(STALL_COLOUR), card)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('are each at least 1.6:1 against the next one', () => {
+    const solid = RUNG_BUCKETS.map((b) => over(colour(b.colour), track));
+    for (let at = 1; at < solid.length; at += 1) {
+      expect(ratio(solid[at - 1], solid[at])).toBeGreaterThanOrEqual(1.6);
+    }
+  });
+
+  it('are mixed from the text colour with a full-strength edge in forced colours, which drop fills', () => {
+    const media = '(forced-colors: active)';
+    const value = (selector, property) => cssValue('browse.css', selector, property, media);
+    const mix = 'color-mix(in srgb, CanvasText calc(var(--pchart-mix, 1) * 100%), Canvas)';
+    for (const selector of ['.pchart__seg', '.pchart__legend-item i']) {
+      expect(value(selector, 'background')).toBe(mix);
+      expect(value(selector, 'outline')).toBe('1px solid CanvasText');
+      // Opacity would fade the edge with the fill.
+      expect(() => value(selector, 'opacity')).toThrow();
+    }
+    expect(value('.pchart__strip rect', 'fill')).toBe(mix);
+    expect(value('.pchart__strip rect', 'stroke')).toBe('CanvasText');
+    expect(() => value('.pchart__strip rect', 'fill-opacity')).toThrow();
+    expect(value('.pchart__dot', 'background')).toBe('CanvasText');
   });
 });
 

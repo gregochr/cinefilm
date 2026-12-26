@@ -14,15 +14,15 @@ export default function RememberedNetworksPanel() {
     if (forget(operator)) heading.current?.focus();
   };
   return (
-    <section className="admin__card" aria-labelledby="admin-networks-title">
-      <div className="admin__head">
-        <h2 id="admin-networks-title" className="admin__title" ref={heading} tabIndex={-1}>
+    <section className="admin__group" aria-labelledby="admin-networks-title">
+      <div className="admin__group-head">
+        <h2 id="admin-networks-title" className="admin__group-title" ref={heading} tabIndex={-1}>
           {copy.title}
         </h2>
         <span className="admin__why">{copy.why}</span>
       </div>
       {networks.length === 0 ? (
-        <p className="admin__text">{copy.empty}</p>
+        <p className="admin__text admin__group-body">{copy.empty}</p>
       ) : (
         <>
           <ul className="admin__row-list" aria-label={copy.title}>
@@ -32,14 +32,10 @@ export default function RememberedNetworksPanel() {
                 <li key={operator} className="admin__row">
                   <div className="admin__row-text">
                     <Meta
+                      as="p"
                       className="admin__row-title"
                       parts={[environmentLabel(environment), name]}
                     />
-                    {failed === operator ? (
-                      <p className="plog-error" role="alert">
-                        {copy.forgetFailed}
-                      </p>
-                    ) : null}
                   </div>
                   <div className="admin__row-actions">
                     <Button
@@ -49,11 +45,18 @@ export default function RememberedNetworksPanel() {
                       {buttons.forget.label}
                     </Button>
                   </div>
+                  {failed === operator ? (
+                    <p className="admin__problem" role="alert">
+                      {copy.forgetFailed}
+                    </p>
+                  ) : null}
                 </li>
               );
             })}
           </ul>
-          <p className="admin__notice">{rememberedNetworksNote}</p>
+          <div className="admin__group-body">
+            <p className="admin__notice">{rememberedNetworksNote}</p>
+          </div>
         </>
       )}
     </section>

@@ -109,23 +109,29 @@ export default function JourneyList({
   let body;
   if (error || retrying) {
     body = (
-      <AdminErrorBanner
-        onRetry={retry}
-        busy={retrying}
-        announceKey={failures}
-        retryLabel={copy.checkAgain}
-      >
-        {copy.loadError}
-      </AdminErrorBanner>
+      <div className="admin__group-body admin__group-body--stretch">
+        <AdminErrorBanner
+          onRetry={retry}
+          busy={retrying}
+          announceKey={failures}
+          retryLabel={copy.checkAgain}
+        >
+          {copy.loadError}
+        </AdminErrorBanner>
+      </div>
     );
   } else if (journeys === null) {
     body = (
-      <div role="status" aria-label={copy.loadingLabel}>
+      <div
+        className="admin__group-body admin__group-body--stretch"
+        role="status"
+        aria-label={copy.loadingLabel}
+      >
         <SkeletonBlock style={{ height: 60 }} />
       </div>
     );
   } else if (journeys.length === 0) {
-    body = <p className="admin__text">{copy.empty}</p>;
+    body = <p className="admin__text admin__group-body">{copy.empty}</p>;
   } else {
     body = (
       <ul className="admin__row-list" aria-label={copy.label}>
@@ -143,9 +149,14 @@ export default function JourneyList({
     );
   }
   return (
-    <section className="admin__card" aria-labelledby="admin-journey-list-title">
-      <div className="admin__head">
-        <h2 ref={heading} tabIndex={-1} id="admin-journey-list-title" className="admin__title">
+    <section className="admin__group" aria-labelledby="admin-journey-list-title">
+      <div className="admin__group-head">
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          id="admin-journey-list-title"
+          className="admin__group-title"
+        >
           {copy.title}
         </h2>
       </div>

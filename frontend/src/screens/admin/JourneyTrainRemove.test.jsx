@@ -31,6 +31,8 @@ describe('JourneyTrainRemove', () => {
     render(shown());
 
     expect(screen.getByRole('button', { name: NAME })).toHaveTextContent('Remove train…');
+    // The lesser of the row's actions: no fill (a variant only CSS tells).
+    expect(screen.getByRole('button', { name: NAME })).toHaveClass('admin__btn-quiet');
   });
 
   it('names a journey with no samples as having none', () => {

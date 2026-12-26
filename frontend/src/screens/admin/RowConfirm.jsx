@@ -3,7 +3,8 @@ import { Button } from '../../components/Button.jsx';
 
 /**
  * A row's action button and the inline confirmation it opens, with the words, ids and class names of the one using it:
- * `opener` is `{ id, className, label, name }` (the button's id, its wrapper's classes, its text and its spoken name),
+ * `opener` is `{ id, className, label, name, quiet }` (the button's id, its wrapper's classes, its text, its spoken
+ * name and, for the lesser of a row's actions, a quiet button),
  * `confirmClassName` the group's class, and `words` is `{ group, sentence, confirm, busy, keep }`. Focus goes to the safe
  * choice ("Keep") when the owner opens it, and back to the opener when "Keep" or Escape closes it. The page owns which
  * group is open (`open`), the request (`busy`) and a refusal (`problem`, its sentence, or null). While the request runs
@@ -43,6 +44,7 @@ export default function RowConfirm({
         <Button
           id={opener.id}
           ref={openRef}
+          className={opener.quiet ? 'admin__btn-quiet' : undefined}
           aria-label={opener.name}
           aria-disabled={busy || undefined}
           onClick={() => {

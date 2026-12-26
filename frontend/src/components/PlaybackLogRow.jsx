@@ -43,6 +43,8 @@ function PartDetails({ part, title, onCopy, remove }) {
   );
 }
 
+/* eslint-disable jsx-a11y/no-interactive-element-to-noninteractive-role -- the rule takes a td for a grid's cell;
+   these are a plain table's, their roles written out for the stacked layout (see PlaybackLogPanel). */
 /**
  * One viewing of the log: its table row (the newest part's film, time and state, with "2 parts" under the film when
  * it has more than one) and, when `open`, a second row of Details in words (never the report's JSON) for each part,
@@ -60,36 +62,37 @@ export default function PlaybackLogRow({ viewing, open, onToggle, remove }) {
     showToast((await copyRawReport(part)) ? copy.copied : copy.copyFailed);
   return (
     <>
-      <tr className="plog__row">
-        <td className="plog__started admin__mono" data-label={copy.columns[0]}>
+      <tr className="plog__row" role="row">
+        <td role="cell" className="plog__started admin__mono" data-label={copy.columns[0]}>
           {cells.started}
         </td>
-        <td className="plog__film">
+        <td role="cell" className="plog__film">
           {cells.film}
-          {cells.browsing ? <span className="plog__pill">{copy.browsing}</span> : null}
+          {cells.browsing ? <span className="admin__tag plog__tag">{copy.browsing}</span> : null}
           {parts.length > 1 ? (
             <span className="plog__parts admin__text">{copy.parts(parts.length)}</span>
           ) : null}
         </td>
-        <td className="admin__mono" data-label={copy.columns[2]}>
+        <td role="cell" className="admin__mono" data-label={copy.columns[2]}>
           {cells.watched}
         </td>
-        <td data-label={copy.columns[3]}>
+        <td role="cell" data-label={copy.columns[3]}>
           <Meta as="span" parts={cells.where} />
         </td>
-        <td className="admin__mono" data-label={copy.columns[4]}>
+        <td role="cell" className="admin__mono" data-label={copy.columns[4]}>
           {cells.start}
         </td>
         <td
+          role="cell"
           className={`admin__mono${cells.stalled ? ' plog__stalls--err' : ''}`}
           data-label={copy.columns[5]}
         >
           {cells.stalls}
         </td>
-        <td className="admin__mono" data-label={copy.columns[6]}>
+        <td role="cell" className="admin__mono" data-label={copy.columns[6]}>
           {cells.quality}
         </td>
-        <td className="plog__action">
+        <td role="cell" className="plog__action">
           <Button
             aria-expanded={open}
             aria-controls={detailsId}
@@ -101,8 +104,8 @@ export default function PlaybackLogRow({ viewing, open, onToggle, remove }) {
         </td>
       </tr>
       {open ? (
-        <tr id={detailsId} className="plog__details">
-          <td colSpan={LOG_COLUMNS}>
+        <tr id={detailsId} className="plog__details" role="row">
+          <td role="cell" colSpan={LOG_COLUMNS} aria-colspan={LOG_COLUMNS}>
             {parts.map((part, index) => {
               const started = logRow(part).started;
               return (

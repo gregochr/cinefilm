@@ -23,7 +23,7 @@ describe('PlaybackMinuteStrip', () => {
     const bands = screen.getAllByTestId('strip-band');
     expect(bands).toHaveLength(6);
     // 480p and below are the darkest bucket.
-    expect(bands.every((band) => band.getAttribute('fill') === 'rgba(255, 255, 255, 0.25)')).toBe(
+    expect(bands.every((band) => band.getAttribute('fill') === 'rgba(255, 255, 255, 0.36)')).toBe(
       true,
     );
     expect(screen.getByTestId('strip-line').getAttribute('d')).toMatch(/^M/);
@@ -46,9 +46,20 @@ describe('PlaybackMinuteStrip', () => {
     render(<PlaybackMinuteStrip film="Rocky" minutes={rows} />);
     expect(screen.getAllByTestId('strip-band').map((b) => b.getAttribute('fill'))).toEqual([
       '#FFFFFF',
-      'rgba(255, 255, 255, 0.7)',
-      'rgba(255, 255, 255, 0.45)',
+      'rgba(255, 255, 255, 0.74)',
+      'rgba(255, 255, 255, 0.54)',
     ]);
+  });
+
+  it('dashes a band’s stroke so that only its top and bottom edges are drawn', () => {
+    render(<PlaybackMinuteStrip film="Rocky" minutes={sevenFigures().slice(0, 2)} />);
+    for (const band of screen.getAllByTestId('strip-band')) {
+      // Along the outline: the top (dash), the side (gap), the bottom (dash), the side (gap).
+      expect(band).toHaveAttribute(
+        'stroke-dasharray',
+        `${band.getAttribute('width')} ${band.getAttribute('height')}`,
+      );
+    }
   });
 
   it('draws the speed line in the secondary text colour of the AR4 board', () => {

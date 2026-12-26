@@ -25,6 +25,7 @@ export default function JourneyTrainRemove({
         id: removeTrainButtonId(journey.id),
         className: 'admin__actions admin__row-actions journey-row__remove',
         label: copy.open,
+        quiet: true,
         name: trainRemoveSpoken(journey),
       }}
       confirmClassName="journey-remove__confirm"
