@@ -325,6 +325,15 @@ a.ratings__link:hover .ratings__tag {
   .film__hero {
     min-height: 0;
   }
+  /* So short a hero has no room for Home's last stops, which would end it in a hard line. */
+  .film__hero .hero__body::before {
+    background: linear-gradient(
+      180deg,
+      rgba(11, 11, 12, 0) 0,
+      rgba(11, 11, 12, 0.6) 96px,
+      var(--film-tint) 100%
+    );
+  }
   .film__hero .hero__body {
     padding-top: 96px; /* clear of the header's shade, which would grey the top of the title */
     padding-bottom: 8px;

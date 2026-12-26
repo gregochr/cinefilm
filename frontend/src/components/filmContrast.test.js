@@ -71,6 +71,15 @@ describe.each([
   });
 });
 
+it('fades a landscape phone’s short hero in one even run from where the words start', () => {
+  const short = '(min-width: 601px) and (max-height: 500px)';
+  const fade = cssValue('detail.css', '.film__hero .hero__body::before', 'background', short);
+  // 0.6 at 96px is as dark as Home's where the title starts.
+  expect(tidy(fade)).toBe(
+    'linear-gradient(180deg, rgba(11, 11, 12, 0) 0, rgba(11, 11, 12, 0.6) 96px, var(--film-tint) 100%)',
+  );
+});
+
 it('keeps the title no wider than Home’s, whose darkening is worked out for it', () => {
   expect(() => cssValue('detail.css', '.film .film__title', 'max-width', DESKTOP)).toThrow();
 });
