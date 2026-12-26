@@ -474,6 +474,12 @@ describe('AdminPeople', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('may or may not have been cleared');
   });
 
+  it('says nothing on the page come back to when a clear it left finds the sign-in ended', async () => {
+    const { answer } = await leaveMidClear();
+    await answer(401);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows none once the owner has signed out meanwhile', async () => {
     const answer = await leaveMidRequest();
     act(() => announceSignedOut());
@@ -624,6 +630,29 @@ describe('AdminPeople: clearing the other tries', () => {
     expect(button('Show the newest: Other refused tries')).toHaveFocus();
     await act(async () => release());
     expect(await screen.findByText(new RegExp(words))).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Other refused tries' })).toHaveFocus();
+  });
+
+  it('focuses the heading after a clear whose press left the focus on the page', async () => {
+    let release;
+    withTries(
+      [entry(AT)],
+      (tries) =>
+        new Promise((resolve) => {
+          release = () => {
+            tries.rows = [];
+            resolve(respond(null, 204));
+          };
+        }),
+    );
+    await openIt();
+    await userEvent.click(button('Clear'));
+    // As Safari leaves it: a clicked button is not focused there.
+    act(() => document.activeElement.blur());
+    expect(document.body).toHaveFocus();
+    await act(async () => release());
+    expect(await screen.findByText('Nothing recorded.')).toBeInTheDocument();
+    await waitFor(() => expect(opener()).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'Other refused tries' })).toHaveFocus();
   });
 

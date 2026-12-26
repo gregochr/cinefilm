@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AdminErrorBanner from '../../components/AdminErrorBanner.jsx';
 import { viewersApi } from '../../api/resources.js';
 import { useAdminContext } from '../../state/adminContext.js';
@@ -25,6 +25,14 @@ export default function AdminPeople({ now = Date.now() }) {
   const [opened, setOpened] = useState(null);
   // The newest of the other tries shown: undefined until they have been read, null when there are none.
   const [newestTry, setNewestTry] = useState();
+  // False once this page is left: a write it sent may still be running.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   useFallbackFocus(people);
 
   // With none left there is nothing to confirm, and a failed clear has nothing to say.
@@ -109,7 +117,10 @@ export default function AdminPeople({ now = Date.now() }) {
     const title = document.getElementById('admin-tries-title');
     // A lost answer leaves the confirmation where it is, so only the list goes.
     const going = problem ? document.getElementById('admin-tries-list') : title?.closest('section');
-    if (going?.contains(document.activeElement)) title.focus();
+    // Focus on the page itself is this page's to move too, after a success: Safari leaves it there on a click, and
+    // closing the confirmation would give it to a button that goes with the list.
+    const adrift = !problem && here.current && document.activeElement === document.body;
+    if (adrift || going?.contains(document.activeElement)) title.focus();
   };
 
   const clearTries = async () => {
@@ -242,7 +253,7 @@ export default function AdminPeople({ now = Date.now() }) {
         </div>
         <div className="admin__group-body people__body">
           <p className="admin__set-hint">{signInCopy.otherLead}</p>
-          {failure?.action === 'clear' && !confirmingClear ? (
+          {failure?.action === 'clear' && failure.message && !confirmingClear ? (
             <p className="admin__problem" role="alert">
               {failure.message}
             </p>

@@ -60,6 +60,18 @@ describe('useViewerWrites', () => {
     expect(result.current).toMatchObject({ busy: null, failure: null, done: 2 });
   });
 
+  it.each([
+    ['a clear that worked', 'clear', () => Promise.resolve(null), 1],
+    ['a clear whose answer was lost', 'clear', () => Promise.reject(new ApiError(502, '')), 1],
+    ['a clear that was refused', 'clear', () => Promise.reject(new ApiError(400, '')), 0],
+    ['another write that worked', 'enable', () => Promise.resolve(null), 0],
+  ])('says the tries may have changed after %s only if they may', async (_, action, send, rise) => {
+    const { result } = renderHook(() => useViewerWrites());
+    expect(result.current.triesChanged).toBe(0);
+    await act(() => result.current.run('tries', action, '', send));
+    expect(result.current.triesChanged).toBe(rise);
+  });
+
   it('runs one write at a time and hands its answer back without keeping it', async () => {
     let answer;
     const { result } = renderHook(() => useViewerWrites());
