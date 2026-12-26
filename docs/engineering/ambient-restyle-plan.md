@@ -53,26 +53,29 @@ whether two may be built at once (`CLAUDE.md` step 7).
 
 | Phase | What | Needs |
 |---|---|---|
-| D0 | This plan and the design bundle | none |
+| D0 | The design bundle, this plan, and the brief's rules in `CLAUDE.md` and `AGENTS.md` | none |
 | B1 | Backend: the film tint | D0 |
 | T1 | Tokens, Archivo, the CSS sweep, `<Meta>` | D0 |
 | W1 | Words: browse, film page, search | T1 |
 | W2 | Words: Admin playback, health, journeys | T1 |
-| W3 | Words: the rest of Admin, dialogs, the player; the middot guard | W1, W2 merged |
-| C1 | Components: buttons, ratings, cards, filters, toasts | T1 |
+| W3 | Words: the rest of Admin, dialogs, the player; the middot guard | W1, W2 |
+| C1 | Components: buttons, ratings, cards, filters, toasts | W1, W2 |
 | H1 | Wordmark, header, icons | C1 |
-| H2 | Back button, history, scroll | H1, W1 |
+| H2 | The player's exits, then history, labels and the back button | H1, W3 |
+| H3 | Scroll | H2 |
 | F1 | Home | H2, B1 |
-| F2 | Film page | H2, B1, W1 |
-| P1 | Player: top bar, clock, scrubber, one panel | H2, W3 |
+| F2 | Film page | H2, B1 |
+| P1 | Player: top bar, clock, scrubber, one panel | H2 |
 | P2 | Player: buffering, the step-down message | P1 |
 | L1 | Library, Collections, Person, Search | F1 |
 | A1 | Admin shell, To do, Subtitles, Library | L1 |
-| A2 | Admin Playback and charts, Christmas, People, Settings, credits, journeys, dialogs | A1 |
-| Z1 | Docs: handover §2 to §5, `CLAUDE.md`, `AGENTS.md` | all |
+| A2 | Admin Playback, charts and journeys | A1 |
+| A3 | Admin Christmas films, Edit editions, Fix match, the subtitle dialogs | A1 |
+| A4 | Admin People, Settings, End credits | A1 |
+| Z1 | Docs: handover §2 to §5, the retired tokens and screens | all |
 
-B1 runs beside everything. W1, W2 and C1 are built together, and F2 and P1 beside F1, provided their diffs share no
-file; the later one to merge moves onto `main` first. A phase that comes out over the limit is split, not trimmed.
+B1 runs beside everything. W1 and W2 are built together, W3 beside C1, and F2, P1 and H3 beside F1, only while their
+diffs share no file; the later one to merge moves onto `main` first. A phase that comes out over the limit is split.
 
 ### B1: the film tint
 
@@ -82,13 +85,17 @@ file; the later one to merge moves onto `main` first. A phase that comes out ove
   near-black, near-white and grey pixels; weigh the rest by saturation in 24 hue bins; take the winning bin's mean hue.
   Output saturation at most 0.35 and lightness 0.14, as `#RRGGBB`. When under 5% of pixels have a colour, the answer
   is `#141416`. White at 66% on any output is at least 4.5:1: tested over the whole range of hues.
-- `TintService`: films whose `backdrop_path` is set and differs from `backdrop_tint_path`, in small batches. Stored
-  artwork is read through `ArtworkStore`. A TMDB path must match `/[A-Za-z0-9]+\.(jpg|png)`; only then is
-  `https://image.tmdb.org/t/p/w300{path}` fetched, with no token, no redirects, timeouts, a 2 MB cap and the resizer's
-  pixel limits before decoding. The fetch happens outside any transaction; the write happens only if the film's
-  backdrop is still the one read. A failure leaves the film for the next run and logs no more than the film id. An
-  image that arrives but cannot be decoded is stored as `#141416`, so it is not fetched for ever.
-- A scheduler runs it after the scan and shortly after start-up, one run at a time, paced; off in tests.
+- `TintService`: films with a `backdrop_path` whose `backdrop_tint_path` is null or differs from it, paged by id through
+  the whole list on each run, so that no film can block those after it. Stored artwork is read through `ArtworkStore`.
+  A TMDB path must match `/[A-Za-z0-9]+\.(jpg|png)`; only then is `https://image.tmdb.org/t/p/w300{path}` fetched, with
+  no token, no redirects, timeouts, a 2 MB cap and the resizer's pixel limits before decoding. The fetch is outside any
+  transaction; the write happens only if the film's backdrop is still the one read.
+- **Nothing is fetched for ever.** A 404 or 410, a path that fails the pattern, a stored file that is missing, and an
+  image that can't be decoded or is over the limits are settled: `#141416` is stored with the path. A timeout, 429 or
+  5xx is not settled and ends the run (as `LanguagesRefresher` does). Logs hold no more than the film id.
+- It runs shortly after start-up and on `ScanFinished`, `PlexImportFinished` and `FilmMatchFixed`, with
+  `LanguagesRefresher`'s running and pending pair: one run at a time, and a request during a run is not lost. Off in
+  tests.
 - `FilmCard` (Home needs it for the hero) and `FilmDetail` gain `tint`: the stored colour only when it belongs to the
   current backdrop, else null. `LibraryCard` does not. `foundation-plan.md`, the HTTP contract tests, `SECURITY.md`
   (the new outbound host) and the frontend fixture change in the same PR.
@@ -117,8 +124,7 @@ A helper that joined with " · " returns an array and its callers draw `<Meta>`;
 change with it and assert the parts, not a loosened match. Middots in comments that quote copy are updated; in maths
 they become "×". W3 adds ` · ` and `&middot;` to the guard, over tests too.
 
-- **W1:** `state/titles.js`, `fileLine.js`, `searchIndex.js`, `christmas.js` (`yearSuffix` only if unshared), the Home,
-  Library, Film, Person and Collection screens, `Poster`, `CollectionTile`, `ContinueMenu`, `SearchResults`.
+- **W1:** `state/titles.js`, `fileLine.js`, `searchIndex.js`, the Home, Library, Film, Person and Collection screens, `Poster`, `CollectionTile`, `ContinueMenu`, `SearchResults`.
 - **W2:** `healthFormat`, `playbackLog`, `playingNowFormat`, `journeysFormat`, `adminSummaryFormat`,
   `transcodingFormat`, `SelectedSession`, `SelectedPart`, `RememberedNetworksPanel` and their screens.
 - **W3:** `adminCopy`, `adminTodo`, `adminSubtitles`, `subtitleAdmin`, `editEditions`, `fixMatch`, `scanFormat`,
@@ -131,44 +137,60 @@ they become "×". W3 adds ` · ` and `&middot;` to the guard, over tests too.
 The brief's §3 for buttons, ratings tags, cards and groups, filter buttons, progress, toasts and panels, in the shared
 CSS and components. No outline or pill buttons are left. `Segmented` becomes filter buttons (`aria-pressed` kept).
 Focus uses the new ring; a focused poster lifts by 1.04 with the shadow. Where a screen shows two primary buttons, the
-lesser one becomes secondary; a dialog counts as its own screen.
+lesser one becomes secondary in that screen's own phase; a dialog counts as its own screen.
 
 ### H1: wordmark, header, icons
 
 - `Wordmark`: "CineFilm" in wide Archivo 800 beside a rounded-rectangle outline (3px white). `LogoMark` goes
   everywhere, the sign-in card and "Nothing here" included. `favicon.svg` and the PNG icons are redrawn from it.
 - The header: 80px tall, 1320px, 40px gutters, the segmented nav, icon buttons on `--cf-chip`. Solid `--cf-bg` except
-  over a hero, where it is transparent and lies on the artwork. A page says it has a hero; Home without one doesn't.
+  over a hero, where it is transparent and lies on the artwork, with a darkening gradient from the top behind it (the
+  brief's `--cf-chip` alone gives white text about 2.4:1 on a white backdrop). A page says it has a hero; Home without one doesn't.
 - Phone: 16px gutters, wordmark, then the icons. Admin on phone uses this header.
 
-### H2: back button, history, scroll
+### H2: the player's exits, history, labels and the back button
+
+First, in the same PR, the player's exits, or the new button would reopen a film just finished. Every way from the
+player to its film page ("Details", "Mark as watched", the end-of-film fade) uses one rule behind one latch that fires
+once: when the entry before the player is that film's page, go back to it, otherwise replace the player's entry. A
+second press while the last progress report is being sent does nothing. "Back to library" keeps its push.
 
 - `state/navHistory.js` (pure, no DOM): a list of entries `{ key, pathname, search, label }` and the current index.
   PUSH drops what is ahead and adds; REPLACE swaps the current one; POP moves to a known key, or starts afresh for an
-  unknown one. `previous()` skips entries that are the search sheet over the same page.
-- `state/backTarget.js` (pure): whether a path has a back button, and its label. Home, Library, Collections and the
-  Admin rail sections have none; films, people, collections, the player and Admin's sub-pages do. From Home "Home",
-  the Library "Library", its tab "Collections", search results "Search", a person their short name, a collection its
-  name; "Back" from another film or when a name is over 18 characters. With no history the label is "Library".
-  Admin's sub-pages always name and open their section.
-- `BackButton`: pressing it goes back one real history step when there is one (filters are in the URL), else opens
-  `/library` in place of the current entry. It replaces `.backlink` and `.admin__back`. Enter, Space, a double press
-  (goes back once) and focus are tested. On phone it takes the wordmark's place.
-- **The player's "Details"** always ends on the film page and never leaves two film pages in a row: when the entry
-  before the player is that film's page it goes back, otherwise it replaces the player's entry. The film page's own
-  back button then still names Home or the Library. The player's other exits keep their behaviour.
-- **Scroll:** `history.scrollRestoration = 'manual'`. The position is kept per history key in `sessionStorage`. A PUSH
-  to another path starts at the top; one that changes only the query, and every REPLACE, leaves the page alone; a POP
-  restores the position as soon as the page is tall enough, and gives up after 2 s or when the viewer scrolls, taps or
-  presses a key.
-- A different person signing in clears the history and the positions.
+  unknown one. `previous()` gives the nearest earlier entry that is not the player and not the current pathname, and
+  **how many steps back it is**; the button goes back exactly that many, so its label and destination agree.
+- `state/backTarget.js` (pure): whether a path has a back button, and its label. Films, people, collections, search
+  results, the player and Admin's sub-pages have one; Home, Library, Collections and the Admin rail sections don't.
+  "Search results" is the Library with a search (`/library?q=`).
+- Labels, by where you came from: "Home", "Library", "Collections", "Search" (the Library with a search), the Admin
+  section's name, a person's short name, a collection's name; "Back" from another film or when a name is over 18
+  characters. With no history the label is "Library" and the button opens `/library` in place of the current entry.
+- Admin's sub-pages always name their section. They go back when `previous()` is that section, otherwise replace.
+- `BackButton` replaces `.backlink`, `.admin__back` and the Christmas page's `.xmas-head__back`. On phone it takes the
+  wordmark's place. Enter, Space, a double press (goes back once) and focus are tested.
+- A different person signing in clears the history to the entry they are on.
+
+### H3: scroll
+
+- `history.scrollRestoration = 'manual'`. Positions are kept in `sessionStorage` per history key as `{ pathname, y }`
+  and restored only when the pathname matches: the first entry of every page load has the same key.
+- A position is saved while scrolling and before the next route renders, never after. A REPLACE that keeps the pathname
+  copies it to the new key (the Library's filters replace the entry, which changes its key).
+- A PUSH **or REPLACE** to another pathname starts at the top (the phone's search sheet opens films with a replace);
+  one that keeps the pathname leaves the page alone. A link with a hash keeps its own scrolling
+  (`/admin/library#scan`).
+- A POP restores as soon as the page is tall enough, and gives up after 2 s or when the viewer scrolls, taps or presses
+  a key. Cleared when a different person signs in.
+- Tested: Home scrolled, search sheet, film (at the top), back (where it was); Library scrolled, a filter changed, film,
+  back; reload; an address typed in the same tab.
 
 ### F1: Home. F2: the film page
 
 The brief's §4 and §5, boards 01, 01p, 02 and 02p. The hero is full-bleed, behind the header. F2 sets `--film-tint` on
 the page from `film.tint`, accepted only as `#RRGGBB`, `#141416` otherwise. Contrast is worked out in a test for
 white and muted text over the darkening gradient on a pure white backdrop, at the text's far edge; where the brief's
-gradient falls short of 4.5:1 (3:1 for the title) it is strengthened, and the PR says so. Long titles wrap.
+gradient falls short of 4.5:1 (3:1 for the title) it is strengthened, and the PR says so. The same test covers the back
+button, nav, search field, wordmark and icons, on desktop and phone. Long titles wrap.
 The edition chooser is a fieldset of `aria-pressed` buttons. The collection row comes from the existing collection
 request and shows only owned films; the page does not wait for it, and a failure leaves the row out.
 
@@ -176,9 +198,11 @@ request and shows only owned films; the page does not wait for it, and a failure
 
 Boards 03, 03b, 03p; decisions 4 to 7. The top bar uses the header's container. The clock reads "1:12:04 of 2:44:00".
 The buffering mark is the frame outline with a white arc going round it, still under reduced motion. P1 and P2 change
-no streaming logic: `useStream` hands over the rung left and the rung joined, nothing else.
+no streaming logic: `useStream` hands over the rung left and the rung joined, nothing else. If the focus is inside the
+step-down message when it goes, it returns to the player, or its keys stop working. When the slow-connection card opens
+on the same step down, the card shows and the message doesn't.
 
-### L1, A1, A2
+### L1, A1 to A4
 
 The brief's §5 and boards 04, 04p, 05, 05p. Eight columns at 1320px, three on phone, with sensible steps between
 (measured at 601, 768, 900 and 1180px). Admin rows, groups, buttons and tags are one set of classes for every section.
@@ -186,7 +210,7 @@ Chart colours as the brief, each line also told apart by its label or key.
 
 ### Z1: docs
 
-The brief's §6. The old Projection Booth screens and tokens are marked retired, not deleted.
+The rest of the brief's §6. The old Projection Booth screens and tokens are marked retired, not deleted.
 
 ## How each phase is built and checked
 
@@ -197,6 +221,19 @@ onto the current `main` first, so that none needs a second Codex review only bec
 A phase that changes a screen is looked at in a real browser before its PR, on the fixture data, at 390, 768, 1180 and
 1440px, beside its board: focus ring, long titles, empty and error states. What was not looked at is said. Safari's
 handling of Archivo's width axis can't be checked in a cloud session; the owner checks it once after T1.
+
+### Rules for a builder
+
+- Read `CLAUDE.md`, `AGENTS.md`, `test-standards.md`, this plan's decisions and your phase, the brief and your boards.
+  Build only your phase. Where the plan and the code disagree, stop and report rather than guess.
+- Go through "Self-check in every Sonnet brief" in `dev-and-testing.md` against your own diff before finishing.
+- Never weaken, skip or delete a test to get a gate green. A changed assertion checks the new words just as exactly.
+- 1,500 changed lines at most, tests included (`git diff --shortstat origin/main...HEAD`). If it goes over, stop at a
+  natural seam and push the parts as separate branches.
+- One changelog entry. Conventional commits. Push your own branch only: no PR, no tag, no push to `main`, no
+  force-push of anyone else's branch.
+- The last thing you push is a commit whose gates passed. Then report: the head commit, each gate's exit code, the
+  changed line count, what you looked at in a browser, and what you could not check.
 
 ## Done when
 

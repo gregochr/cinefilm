@@ -1,5 +1,9 @@
 # CineFilm — UX handover (direction: Projection Booth)
 
+> **Projection Booth is being retired.** CineFilm is moving to the Ambient look (`docs/design/ambient/PROMPT.md`,
+> boards in `screens/ambient/`), phase by phase: `docs/engineering/ambient-restyle-plan.md`. Until that ends, the plan
+> wins over §2 to §5 here. The numbered decisions still stand.
+
 CineFilm is a private, single-user, Plex-style movie server for a few hundred self-ripped films. It's the companion to CineLight, which dims the Philips Hue lights when a film starts. There are no accounts, no social features and no "content provider" feel: it should feel like **my own cinema**.
 
 This bundle is the design handover for the **web front end** (React). It contains:
