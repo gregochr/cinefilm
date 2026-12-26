@@ -419,14 +419,15 @@ tailscale serve status                                         # nothing listed 
 ```
 
 **2. Name the site and deploy.** Without this line the public site refuses everything. The name is lower case, with no
-`https://`, port, quotes or trailing dot; `deploy.sh` stops with exit 4 if it is not.
+`https://`, port, quotes or trailing dot; `deploy.sh` stops with exit 4 if it is not. Keep the line plain: no `export`
+in front and no comment after it. `deploy.sh` and Docker Compose do not read those alike.
 
 ```bash
 cd ~/cinefilm && touch .env && chmod 600 .env
 [ -z "$(tail -c1 .env)" ] || echo >> .env
 sed -i '/^CINEFILM_PUBLIC_HOST=/d' .env
-echo "CINEFILM_PUBLIC_HOST=$(tailscale status --json | jq -r '.Self.DNSName' | sed 's/\.$//')" >> .env
-grep '^CINEFILM_PUBLIC_HOST=' .env                             # ....ts.net
+echo "CINEFILM_PUBLIC_HOST=$(tailscale status --json | jq -r '.Self.DNSName // empty' | sed 's/\.$//')" >> .env
+grep '^CINEFILM_PUBLIC_HOST=' .env                             # ....ts.net (nothing after the =: Tailscale gave no name)
 ```
 
 The next deploy picks it up. If that release is already running:
@@ -492,8 +493,9 @@ curl -sS -b ~/cf-jar -H 'X-CineFilm: 1' -X DELETE http://127.0.0.1:8097/api/sess
 sudo tailscale funnel --https=10000 off                        # then: tailscale funnel status lists nothing on 10000
 ```
 
-**Turn it off before rolling the app back** to an older release, and check again after. To shut the site as well, blank
-the line (`CINEFILM_PUBLIC_HOST=`) and `docker compose up -d cinefilm-proxy`.
+**Turn it off before rolling the app back** to an older release ("Roll back" below says why), and check
+again after. To shut the site as well, blank the line (`CINEFILM_PUBLIC_HOST=`) and recreate the proxy as in step 2
+("If that release is already running").
 
 **Add a viewer:** on the tailnet site, Admin → People, under "Add a viewer" type their name (and, if you want one, the
 last day of access) and press "Add viewer". The password is made by the server and shown once. Send the viewer the address `https://<name>:10000`, the name exactly as you typed it and the password, the
@@ -547,15 +549,46 @@ It checks you are on a clean `main`, fast-forwards it if it is only behind `orig
 refuses a `main` that is ahead of or diverged from `origin/main`. Then it tags, pushes the tag and watches the **Deploy** workflow:
 CI (reused, includes `Docker — image builds`), build and push to GHCR, then on dockermacmini `scripts/deploy.sh`:
 
-1. guards (a database must exist at `$CINEFILM_DATA_DIR/postgres`, default `/home/gregochr/cinefilm-data`, once something was deployed before);
+1. guards (never to v0.15.12 or older while a release after it is recorded or its proxy is there, or when it cannot tell: "Roll back" below; a database must exist at `$CINEFILM_DATA_DIR/postgres`, default `/home/gregochr/cinefilm-data`, once something was deployed before);
 2. `pg_dump` (starting `cinefilm-db` first if it is stopped on an existing deployment; skipped only on a genuine first deploy) of the live database into `cinefilm-backups/pre-release/<version>-<timestamp>.dump` (a failed dump stops the deploy);
-3. pull the app and proxy images, `docker compose up -d`, wait for the app container to be healthy;
+3. pull the app and proxy images, `docker compose up -d` (the app first, the proxy and the rest only if it started), wait for the app container to be healthy;
 4. smoke on `http://127.0.0.1:8090`: `/actuator/health` 200 UP, `/` serves the SPA, `/api/home` is 401 JSON, `/actuator/info` reports the tagged commit (sent with `X-CineFilm-Trusted`, from `CINEFILM_INGRESS_SECRET`, which `deploy.sh` reads from `.env` and never prints: the app refuses `/actuator/info` to any request without it); then `/` and `/api/home` again through `https://cinefilm.chrisjgregory.dev` (exit 3, never a rollback, if only those fail);
 5. smoke failed and `SMOKE_ENFORCE=true`: automatic image-only rollback (below). Otherwise the job just fails and says so.
 
 Changelog promotion (`changelog.d/` into `CHANGELOG.md`) is not automated yet.
 
 ## Roll back
+
+**Turn Funnel off first**, before any rollback or restore done by hand:
+
+```bash
+sudo tailscale funnel --https=10000 off                        # then: tailscale funnel status lists nothing on 10000
+```
+
+**v0.15.12 and every release before it cannot tell a stranger from the owner**: behind Funnel, anyone on the internet
+could try the owner's password there and, with it, sign in as the owner. `auto-rollback.sh` (Plan A and the manual image
+rollback) therefore closes the public site before it starts one of those releases:
+
+- It puts `cinefilm-proxy` back on that release too, which has no public site. The tailnet site keeps working, but the
+  recovery site on 8097 is gone until a newer release is deployed (that release has none).
+- If it cannot confirm that, it stops the proxy. The public site is then closed, but **the tailnet address and the
+  recovery site on 8097 are down too** until a newer release is deployed.
+- If it cannot confirm that either, it leaves the app as it is and exits 2, and will again until the proxy can be stopped.
+  Turn Funnel off, run `docker stop cinefilm-proxy`, check that `docker ps -a` shows it as Exited, then roll back again.
+
+While one of those releases runs, with or without its proxy, `ssh -L 18090:127.0.0.1:8090 dockermacmini` and then
+http://localhost:18090 reaches the app: it does not ask for the proxy's secret.
+
+It cannot turn Funnel off itself (that needs `sudo`), so do that after an automatic rollback as well. The next deploy of a
+newer release opens the public site again, new app first. Rolling back to a release after v0.15.12 leaves the proxy alone.
+
+**Never go back by deploying an old release**: no "Re-run jobs" on an old tag's Deploy run on GitHub, and no
+`deploy.sh <old version>` from an old checkout. Those run the old scripts, which know nothing of the public site. The
+current `deploy.sh` refuses v0.15.12 or older when `.deployed-version` or the `cinefilm-proxy` container names a
+release after v0.15.12, or when it cannot tell.
+
+While one of those releases runs, Admin's playback list shows the viewers' films among the owner's: that release knows
+only one person.
 
 **Automatic (Plan A).** With `SMOKE_ENFORCE=true`, a release whose smoke fails is replaced by the previous tag
 (`~/cinefilm/.previous-version`), the container is recreated and re-smoked. The deploy job still fails: a rolled-back
@@ -658,21 +691,27 @@ as in step 2. To roll the release back, use `restore` first, as above.
 `off` restores nothing: it stops the job and leaves the rewritten cues as they are, which is right while the image
 stays.
 
-**Manual image rollback.** On dockermacmini:
+**Manual image rollback.** Funnel off first (above). On dockermacmini:
 
 ```bash
 cd ~/cinefilm
 cat .deployed-version .previous-version
-~/actions-runner-cinefilm/_work/cinefilm/cinefilm/scripts/auto-rollback.sh <failed-version>   # from any checkout of the repo
+S=~/actions-runner-cinefilm/_work/cinefilm/cinefilm/scripts/auto-rollback.sh   # the runner's checkout: the release deployed last
+if grep -q shut_public_site "$S"; then "$S" <failed-version>; else echo "TOO OLD OR MISSING, nothing done: use a newer checkout"; fi
 ```
 
-The script lives in the repo, so run it from any checkout of the tag (`git clone`/`git archive`); it needs only
-`docker` and the files in `~/cinefilm`.
+The script lives in the repo. Run it from a checkout of the **failed** release or of current `main` (`git clone`/`git
+archive`), **never from the release you are going back to**: the script in v0.15.12 and older changes only the app and
+leaves the public site open in front of it, which is what the `grep` is for. It needs only `docker` and the files in
+`~/cinefilm`.
 
 **Plan B: restore data (only if a migration or the app damaged data).** Restore a dump into a new, empty database, swap
 it in only if the whole restore succeeded, then start the previous version. Do not restore over the live database
 (`pg_restore --clean`): it drops only what the dump knows, so a table added since (`user_playback_state`) stops the old
 ones being dropped and the restore is left half done. Nothing may be deploying at the same time.
+
+**Funnel off first** (top of "Roll back"), and off until step 3: these commands start the app and the proxy without the
+rollback script's checks, and the dump brings old viewers and old passwords back.
 
 **1. Pick the dump, and the version to start with it** (nothing stops yet). Each dump's `.txt` says which version was
 `running:` when it was taken. Pick one taken before the damaging release went out, with a `running:` version older than
@@ -732,7 +771,13 @@ Then put the version you noted back (`echo vX.Y.Z > .deployed-version`): it is t
 that, either drop `cinefilm_restore` (the command above) and run steps 1 and 2 again with another dump, or run the
 give-up line above.
 
-**3. Once happy**, and only then, drop the old copy. Until then it takes disk space, no backup includes it (the
+**3. Before Funnel goes back on, put the viewers right.** The dump holds the people as they were when it was taken: a
+viewer removed or disabled since is back and can sign in, and a password replaced since works again. On the tailnet
+site, Admin → People: remove or disable everyone who should not be there, then press "New password…" for **every**
+viewer who stays and send them the new one. That also signs out any device the dump would let back in. A release
+without Admin → People cannot do this: leave Funnel off until a newer one is running.
+
+**4. Once happy**, and only then, drop the old copy. Until then it takes disk space, no backup includes it (the
 pre-release dump takes only `cinefilm`), and a second Plan B cannot swap while a `cinefilm_damaged` exists:
 
 ```bash

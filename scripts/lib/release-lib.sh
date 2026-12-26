@@ -31,6 +31,17 @@ version_gt() {
     [[ "$a" != "$b" ]] && [[ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -n 1)" = "$a" ]]
 }
 
+# The newest release whose app has no IngressFilter: behind the proxy's public site (127.0.0.1:8750, published by
+# Tailscale Funnel) it would take the owner's password from the internet, with no wait after wrong ones.
+export LAST_VERSION_WITHOUT_INGRESS=v0.15.12
+
+# version_needs_public_site_shut VERSION: true when the app of VERSION must never stand behind a proxy that has the
+# public site, i.e. VERSION is not strictly newer than LAST_VERSION_WITHOUT_INGRESS, or is not a version at all.
+version_needs_public_site_shut() {
+    is_valid_version "${1:-}" || return 0
+    ! version_gt "$1" "$LAST_VERSION_WITHOUT_INGRESS"
+}
+
 # token_is_wellformed VALUE: 0 when it is 40 to 200 characters of A-Z a-z 0-9 _ - only (no whitespace, newline, quotes or
 # braces). Same rule as deploy/caddy/entrypoint.sh. Never prints the value.
 token_is_wellformed() {
@@ -94,6 +105,20 @@ dc() {
     : "${DEPLOY_HOME:?DEPLOY_HOME must be set}"
     docker compose --project-directory "$DEPLOY_HOME" -f "$DEPLOY_HOME/docker-compose.yml" \
         --env-file "$DEPLOY_HOME/.env" "$@"
+}
+
+# proxy_state: prints cinefilm-proxy's status (running, restarting, exited, ...), "gone" when there is no such
+# container, or "unknown" when docker cannot say.
+proxy_state() {
+    local status names
+    if status="$(docker inspect --format '{{.State.Status}}' cinefilm-proxy 2>/dev/null)"; then
+        echo "${status:-unknown}"
+    elif names="$(docker ps -a --filter name=cinefilm-proxy --format '{{.Names}}' 2>/dev/null)" \
+        && ! grep -qx cinefilm-proxy <<<"$names"; then
+        echo gone
+    else
+        echo unknown
+    fi
 }
 
 # wait_healthy CONTAINER TIMEOUT_SECONDS: 0 when Docker reports healthy, 1 when unhealthy or timed out.

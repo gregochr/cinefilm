@@ -9,9 +9,13 @@
 #        DEPLOY_HOME (~/cinefilm), CINEFILM_DATA_DIR (/home/gregochr/cinefilm-data, the same variable and default as
 #        deploy/docker-compose.yml), BACKUP_DIR (/home/gregochr/cinefilm-backups)
 #
-# Order: guards -> pre-release pg_dump -> pull -> up -d -> wait healthy -> smoke -> rollback decision.
+# Order: guards -> pre-release pg_dump -> pull -> up -d cinefilm -> up -d -> wait healthy -> smoke -> rollback decision.
+# The app always starts before the full `up -d`, so a new proxy (with its public site) never stands in front of an old app.
+# Refused (exit 4, nothing changed): a VERSION at or below LAST_VERSION_WITHOUT_INGRESS while .deployed-version or the
+# proxy container's image names a release after LAST_VERSION_WITHOUT_INGRESS, or when either cannot be read as a
+# version, or docker cannot say; only auto-rollback.sh closes the public site first.
 # Exit:  0 deployed and verified; 1 broken release (rolled back => see auto-rollback.sh exit); 3 inconclusive or
-#        infrastructure (pull failed, ...); 4 smoke misconfigured; 2 manual action needed after a failed rollback.
+#        infrastructure (pull failed, ...); 4 smoke misconfigured or refused before anything changed; 2 manual action needed after a failed rollback.
 # This script never writes under /mnt/workhorse-films: the media mount is only ever probed with `mountpoint` and `ls`.
 
 set -euo pipefail
@@ -78,8 +82,48 @@ fi
 proxy_domain="$(sed -n 's/^CINEFILM_DOMAIN=//p' "${DEPLOY_HOME}/.env" | tail -n 1 | tr -d "\"' \r")"
 export SMOKE_PROXY_URL="https://${proxy_domain:-cinefilm.chrisjgregory.dev}"
 
-mkdir -p "${CINEFILM_DATA_DIR}"/{postgres,logs,cache,artwork,caddy/data,caddy/config} "${BACKUP_DIR}/pre-release"
 PREVIOUS="$(cat "${DEPLOY_HOME}/.deployed-version" 2>/dev/null || true)"
+
+# Guard: a plain `up -d` to a release that cannot guard the public site could put the old app behind a proxy that has
+# it. .deployed-version is written only after a full `up`, so the proxy container is asked too.
+# refuse_unguarded_target: returns 1, saying why, when VERSION is such a release and a release after
+# LAST_VERSION_WITHOUT_INGRESS may be running, or it cannot tell.
+refuse_unguarded_target() {
+    local why="" image="" tag state
+    local unknown="docker cannot say what the cinefilm-proxy container runs, so what is running is unknown"
+    version_needs_public_site_shut "$VERSION" || return 0
+    if [[ -n "$PREVIOUS" ]] && ! is_valid_version "$PREVIOUS"; then
+        why="${DEPLOY_HOME}/.deployed-version does not hold a version, so what is running is unknown"
+    elif [[ -n "$PREVIOUS" ]] && ! version_needs_public_site_shut "$PREVIOUS"; then
+        why="${PREVIOUS} is running"
+    else
+        state="$(proxy_state)"
+        if [[ "$state" = unknown ]]; then
+            why="$unknown"
+        # No such container ("gone") is fine.
+        elif [[ "$state" != gone ]]; then
+            if ! image="$(docker inspect --format '{{.Config.Image}}' cinefilm-proxy 2>/dev/null)"; then
+                why="$unknown"
+            else
+                tag="${image##*:}"
+                if ! is_valid_version "$tag"; then
+                    why="the cinefilm-proxy container runs an image whose tag is not a version"
+                elif ! version_needs_public_site_shut "$tag"; then
+                    why="the cinefilm-proxy container is on ${tag}"
+                fi
+            fi
+        fi
+    fi
+    [[ -n "$why" ]] || return 0
+    echo "ERROR: ${VERSION} cannot guard the public site and ${why}: deploy.sh will not go back to it." >&2
+    if [[ "$why" = "$unknown" ]]; then
+        echo "       Check docker first (docker ps -a)." >&2
+    fi
+    echo "       Use scripts/auto-rollback.sh (docs/engineering/operations.md, Roll back)." >&2
+    return 1
+}
+refuse_unguarded_target || exit 4
+mkdir -p "${CINEFILM_DATA_DIR}"/{postgres,logs,cache,artwork,caddy/data,caddy/config} "${BACKUP_DIR}/pre-release"
 
 # Guard: a previous deploy exists, so the Postgres data directory must hold a database. Pointed at an empty
 # directory Postgres silently runs initdb and the app comes up healthy against an EMPTY database.
@@ -112,8 +156,15 @@ if [[ -n "$PREVIOUS" ]] && [[ "$PREVIOUS" != "$VERSION" ]]; then
 fi
 
 # ---- Everything from here on is AFTER the pull: only these steps can cause a rollback. ----
+# up_release: starts the release, the app first. A failed app start leaves the proxy as it was. Runs as an `if`
+# condition, where `set -e` is off, hence the explicit return.
+up_release() {
+    dc up -d cinefilm || return 1
+    dc up -d
+}
+
 check_rc=0
-if dc up -d; then
+if up_release; then
     echo "$VERSION" > "${DEPLOY_HOME}/.deployed-version"
     if ! wait_healthy cinefilm 180; then
         check_rc=1

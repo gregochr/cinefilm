@@ -50,4 +50,14 @@ for v in "" "${SEC32:0:31}" "$(printf 'A%.0s' $(seq 1 201))" "${SEC32} " "${SEC3
     if ingress_secret_is_wellformed "$v"; then bad "ingress secret accepted: length ${#v}"; else ok "ingress secret rejected: length ${#v}"; fi
 done
 
+# version_needs_public_site_shut: v0.15.12 and older, and anything that is not a version.
+# shellcheck disable=SC2154
+assert_eq "the last release without the ingress filter" "v0.15.12" "$LAST_VERSION_WITHOUT_INGRESS"
+for v in v0.1.0 v0.9.99 v0.15.11 v0.15.12 "" garbage v0.16 "v0.16.0 " v1.0.0-rc1; do
+    if version_needs_public_site_shut "$v"; then ok "public site must be shut for '$v'"; else bad "public site must be shut for '$v'"; fi
+done
+for v in v0.15.13 v0.16.0 v0.100.0 v1.0.0; do
+    if version_needs_public_site_shut "$v"; then bad "public site left alone for $v"; else ok "public site left alone for $v"; fi
+done
+
 finish_tests
