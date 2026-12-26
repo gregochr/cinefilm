@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alphaAt, colour, cssValue, gradients, over, ratio, token } from './contrast.js';
+import { alphaAt, colour, cssValue, gradients, lengthAt, over, ratio, token } from './contrast.js';
 
 const WHITE = [255, 255, 255, 1];
 const BLACK = [0, 0, 0, 1];
@@ -39,6 +39,18 @@ describe('the contrast sums', () => {
     expect(alphaAt(stops, 5)).toBe(0.8);
     expect(alphaAt(stops, 15)).toBeCloseTo(0.6);
     expect(alphaAt(stops, 30)).toBe(0.4);
+  });
+
+  it('works out a length for a box of a given width', () => {
+    const vars = {
+      '--edge': 'max(var(--gap), calc((100% - 1000px) / 2 + var(--gap)))',
+      '--gap': '40px',
+    };
+    expect(lengthAt('var(--edge)', 1600, vars)).toBe(340);
+    expect(lengthAt('var(--edge)', 600, vars)).toBe(40);
+    expect(lengthAt('calc(var(--edge) + 480px)', 600, vars)).toBe(520);
+    expect(lengthAt('2px * 3 - 4px', 0, {})).toBe(2);
+    expect(() => lengthAt('var(--nowhere)', 1, {})).toThrow('no value for --nowhere');
   });
 
   it('finds a value in a media query or outside it, and refuses a rule that is not there', () => {

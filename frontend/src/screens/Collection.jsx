@@ -21,7 +21,11 @@ function MissingTile({ part }) {
         {url ? <img src={url} alt="" loading="lazy" className="missing__img" /> : null}
         <span className="missing__label">Not in your library</span>
       </div>
-      <Meta as="span" className="poster__caption" parts={captionParts(part.title, part.year)} />
+      <Meta
+        as="span"
+        className="poster__caption poster__caption--stacked"
+        parts={captionParts(part.title, part.year)}
+      />
     </div>
   );
 }

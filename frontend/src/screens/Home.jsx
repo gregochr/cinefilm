@@ -17,7 +17,9 @@ import { useHome } from '../state/useHome.js';
 function Hero({ film }) {
   const progress = film.progress;
   const playTo = `/films/${film.id}/play${progress?.editionId ? `?edition=${progress.editionId}` : ''}`;
-  const meta = [film.year, film.director, progress ? formatRuntime(progress.runtimeMs) : null];
+  // A running time of 0 is not known: no time, and nothing worked out from it.
+  const runtimeMs = progress?.runtimeMs;
+  const meta = [film.year, film.director, runtimeMs ? formatRuntime(runtimeMs) : null];
   return (
     <section className="hero" aria-label={`Resume ${film.title}`}>
       <HeroBackdrop film={film} />
@@ -26,7 +28,7 @@ function Hero({ film }) {
         <h1 className="hero__title">{film.title}</h1>
         <div className="hero__details">
           <Meta className="hero__meta" parts={meta} />
-          {progress ? (
+          {runtimeMs ? (
             <div className="hero__watched">
               <div className="hero__progress" aria-hidden="true">
                 <div
@@ -75,10 +77,9 @@ function ContinueRow({ films, total, onAct, linkRef, headingRef }) {
   return (
     <FilmRow
       title="Continue watching"
-      sub={seeAll ? undefined : `${total} in progress`}
+      sub={`${total} in progress`}
       seeAllTo={seeAll ? '/library?show=in-progress&sort=last-watched' : undefined}
-      seeAllLabel={`See all ${total} films in progress`}
-      seeAllText={`See all ${total}`}
+      seeAllLabel="See all films in progress"
       headingRef={headingRef}
       variant="stills"
     >

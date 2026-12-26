@@ -141,7 +141,9 @@ p {
 /* A viewer's Sign out error hangs below the shade: it brings its own ground. */
 .app--hero .header__problem {
   width: fit-content;
-  margin-right: var(--cf-gutter);
+  /* Its right edge on the bar's, in any window. */
+  margin-right: max(var(--cf-gutter), calc((100% - var(--cf-content-max)) / 2 + var(--cf-gutter)));
+  margin-left: auto;
   padding: 4px 10px;
   border-radius: 8px;
   background: var(--cf-overlay);
@@ -621,6 +623,13 @@ p {
 .signin__error {
   color: var(--cf-text-2);
   font-size: 13px;
+}
+
+/* A tablet's words take most of the width: a taller hero leaves the picture clear above them. */
+@media (min-width: 601px) and (max-width: 1199px) {
+  :root {
+    --cf-hero-height: min(660px, 90svh);
+  }
 }
 
 /* Phone */

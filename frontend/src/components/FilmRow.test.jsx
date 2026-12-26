@@ -60,14 +60,6 @@ describe('FilmRow', () => {
     expect(heading).toHaveAttribute('tabindex', '-1');
   });
 
-  it('shows seeAllText, and "See all" without one', () => {
-    const { unmount } = wrap({ seeAllTo: '/library', seeAllText: 'See all 9' });
-    expect(screen.getByRole('link')).toHaveTextContent(/^See all 9$/);
-    unmount();
-    wrap({ seeAllTo: '/library' });
-    expect(screen.getByRole('link')).toHaveTextContent(/^See all$/);
-  });
-
   it('marks its grid to wrap on a phone only when asked', () => {
     const { unmount } = wrap({ wrapOnPhone: true });
     expect(screen.getByTestId('row-grid')).toHaveClass('row__grid--posters', 'row__grid--wrap');

@@ -134,3 +134,55 @@ export function alphaAt(stops, position) {
   const share = (position - from.at) / (to.at - from.at);
   return from.colour[3] + (to.colour[3] - from.colour[3]) * share;
 }
+
+/** Splits a length expression into numbers with units, names and symbols. */
+const lex = (text) => text.match(/[\d.]+(?:px|%)?|max|calc|[()+\-*/,]/g);
+
+/**
+ * A CSS length in px for a box `width` px wide: px, %, + - * /, `max()`, `calc()` and `var()`, whose values come from
+ * `variables` (name to CSS text).
+ */
+export function lengthAt(value, width, variables) {
+  let text = value;
+  while (text.includes('var(')) {
+    text = text.replace(/var\((--[a-z0-9-]+)\)/g, (_, name) => {
+      if (!(name in variables)) throw new Error(`no value for ${name}`);
+      return `(${variables[name]})`;
+    });
+  }
+  const parts = lex(text.replace(/\s+/g, ' '));
+  let at = 0;
+  const next = () => parts[at++];
+  function sum() {
+    let total = product();
+    while (parts[at] === '+' || parts[at] === '-') {
+      total += (next() === '+' ? 1 : -1) * product();
+    }
+    return total;
+  }
+  function product() {
+    let total = single();
+    while (parts[at] === '*' || parts[at] === '/') {
+      total = next() === '*' ? total * single() : total / single();
+    }
+    return total;
+  }
+  function single() {
+    const part = next();
+    if (part === 'calc') return single();
+    if (part === 'max') {
+      next();
+      const values = [sum()];
+      while (next() === ',') values.push(sum());
+      return Math.max(...values);
+    }
+    if (part === '(') {
+      const inner = sum();
+      next();
+      return inner;
+    }
+    const number = parseFloat(part);
+    return part.endsWith('%') ? (number / 100) * width : number;
+  }
+  return sum();
+}

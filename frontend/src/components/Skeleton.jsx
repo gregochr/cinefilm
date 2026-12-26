@@ -10,30 +10,44 @@ export function SkeletonBlock({ className = '', style }) {
   );
 }
 
-export function SkeletonRow({ count = 7, variant = 'posters' }) {
+export function SkeletonRow({ count = 7, variant = 'posters', wrap = false }) {
   return (
     <div
-      className={`row__grid row__grid--${variant}`}
+      className={`row__grid row__grid--${variant}${wrap ? ' row__grid--wrap' : ''}`}
       aria-hidden="true"
       data-testid="skeleton-row"
     >
       {Array.from({ length: count }, (_, i) => (
-        <SkeletonBlock
-          key={i}
-          className={variant === 'stills' ? 'skeleton--still' : 'skeleton--poster'}
-        />
+        // The cell is what the row's rules size; the space under the picture is its caption's.
+        <div className={`skeleton-card skeleton-card--${variant}`} key={i}>
+          <SkeletonBlock
+            className={variant === 'stills' ? 'skeleton--still' : 'skeleton--poster'}
+          />
+        </div>
       ))}
     </div>
   );
 }
 
+/** Home's rows while it loads, on the page's own row rules so that nothing moves when the films arrive. */
+const HOME_ROWS = [
+  { variant: 'stills', count: 4 },
+  { variant: 'posters', count: 6, wrap: true },
+  { variant: 'posters', count: 6 },
+];
+
 export function HomeSkeleton() {
   return (
-    <div className="page__stack home-skeleton" role="status" aria-label="Loading">
+    <div className="page__stack home home-skeleton" role="status" aria-label="Loading">
       <SkeletonBlock className="skeleton--hero" />
-      <SkeletonRow count={4} variant="stills" />
-      <SkeletonRow />
-      <SkeletonRow />
+      {HOME_ROWS.map((row, at) => (
+        <div className="row" key={at}>
+          <div className="row__head" aria-hidden="true">
+            <SkeletonBlock className="skeleton--heading" />
+          </div>
+          <SkeletonRow {...row} />
+        </div>
+      ))}
     </div>
   );
 }

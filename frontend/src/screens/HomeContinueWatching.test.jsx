@@ -341,14 +341,13 @@ const shown = () =>
     .getAllByRole('link', { name: /^Film / })
     .map((l) => l.getAttribute('href').replace('/films/', ''));
 const named = (n) => cardLink(new RegExp(`^Film ${n},`));
-/** The count in the row's head: "See all {n}" where there is more to see, else "{n} in progress". */
+/** The row's head: "{n} in progress" at any count, and a plain "See all" when films are left out. */
 const expectCount = (n) => {
+  expect(within(row()).getByText(`${n} in progress`)).toBeInTheDocument();
   if (n > 5) {
-    const all = within(row()).getByRole('link', { name: `See all ${n} films in progress` });
-    expect(all).toHaveTextContent(new RegExp(`^See all ${n}$`));
-    expect(within(row()).queryByText(/in progress$/)).not.toBeInTheDocument();
+    const all = within(row()).getByRole('link', { name: 'See all films in progress' });
+    expect(all).toHaveTextContent(/^See all$/);
   } else {
-    expect(within(row()).getByText(`${n} in progress`)).toBeInTheDocument();
     expect(within(row()).queryByRole('link', { name: /See all/ })).not.toBeInTheDocument();
   }
 };
@@ -376,9 +375,10 @@ describe('Home: one row of Continue watching', () => {
     renderApp('/');
     await screen.findByRole('region', { name: 'Resume Heat' });
     expect(shown()).toEqual(['10', '11', '12', '13']);
-    expect(
-      within(row()).getByRole('link', { name: 'See all 6 films in progress' }),
-    ).toHaveAttribute('href', '/library?show=in-progress&sort=last-watched');
+    expect(within(row()).getByRole('link', { name: 'See all films in progress' })).toHaveAttribute(
+      'href',
+      '/library?show=in-progress&sort=last-watched',
+    );
   });
 
   it('takes the count down on Remove and up again on Undo, and drops See all at five', async () => {
@@ -392,7 +392,7 @@ describe('Home: one row of Continue watching', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expectCount(6);
     expect(
-      within(row()).getByRole('link', { name: 'See all 6 films in progress' }),
+      within(row()).getByRole('link', { name: 'See all films in progress' }),
     ).toBeInTheDocument();
   });
 
@@ -539,7 +539,7 @@ describe('Home: one row of Continue watching', () => {
     crowded(6, SPARES.slice(0, 5));
     renderApp('/');
     await screen.findByRole('region', { name: 'Resume Heat' });
-    await userEvent.click(within(row()).getByRole('link', { name: 'See all 6 films in progress' }));
+    await userEvent.click(within(row()).getByRole('link', { name: 'See all films in progress' }));
 
     await findMeta(expect.stringMatching(/ films in progress$/), 'sorted by last watched');
     const show = screen.getByRole('group', { name: 'Show' });

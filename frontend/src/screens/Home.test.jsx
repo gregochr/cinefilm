@@ -71,6 +71,17 @@ describe('Home hero', () => {
   });
 });
 
+describe('Home hero with a running time of 0', () => {
+  it('leaves the time and what is worked out from it out', async () => {
+    homeWith({ hero: film(5, 'Zodiac', { progress: { positionMs: 60000, runtimeMs: 0 } }) });
+    renderApp('/');
+    const hero = await screen.findByRole('region', { name: 'Resume Zodiac' });
+    expect(metaRows(hero)).toEqual([['2005']]);
+    expect(within(hero).queryByText(/left$|0m/)).not.toBeInTheDocument();
+    expect(within(hero).getByRole('link', { name: 'Resume' })).toBeInTheDocument();
+  });
+});
+
 describe('Home hero with nothing to say about the film', () => {
   it('has no year, director or time left, and no mark in their place', async () => {
     homeWith({ hero: film(5, 'Zodiac', { year: null }) });
@@ -154,6 +165,40 @@ describe('Home and the header', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Details' }));
     await screen.findByRole('link', { name: /Resume from/ });
     expect(app()).not.toHaveClass('app--hero');
+  });
+});
+
+describe('Home rows’ spacing, from the real stylesheet', () => {
+  const themeGrid = () =>
+    within(screen.getByRole('region', { name: 'Recently added' })).getByTestId('row-grid');
+
+  it.each([
+    ['(min-width: 601px)', '24px 16px'],
+    ['(max-width: 600px)', '12px'],
+  ])('under %s has a gap of %s', async (query, gap) => {
+    const remove = applyMediaRules(query);
+    try {
+      installFetch();
+      renderApp('/');
+      await screen.findByRole('region', { name: 'Recently added' });
+      expect(getComputedStyle(themeGrid()).gap).toBe(gap);
+    } finally {
+      remove();
+    }
+  });
+
+  it('keeps Home’s own gap out of a phone’s way', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/browse.css', 'utf8');
+    document.head.appendChild(style);
+    try {
+      const outside = [...style.sheet.cssRules].filter((rule) =>
+        rule.selectorText?.startsWith('.home '),
+      );
+      expect(outside).toEqual([]);
+    } finally {
+      style.remove();
+    }
   });
 });
 

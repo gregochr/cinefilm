@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 
 /**
  * A Home row: serif heading (focusable by script only, `headingRef`), muted sub-line, optional "See all"
- * (shown as `seeAllText`, named `seeAllLabel` or "See all: {title}"), and a grid that on a phone is a scroller, or
+ * (named `seeAllLabel`, or "See all: {title}"), and a grid that on a phone is a scroller, or
  * three columns with `wrapOnPhone`.
  */
 export default function FilmRow({
@@ -10,7 +10,6 @@ export default function FilmRow({
   sub,
   seeAllTo,
   seeAllLabel,
-  seeAllText = 'See all',
   headingRef,
   variant = 'posters',
   wrapOnPhone = false,
@@ -27,7 +26,7 @@ export default function FilmRow({
         <span className="row__spacer" />
         {seeAllTo ? (
           <Link to={seeAllTo} className="row__all" aria-label={seeAllLabel ?? `See all: ${title}`}>
-            {seeAllText}
+            See all
           </Link>
         ) : null}
       </div>

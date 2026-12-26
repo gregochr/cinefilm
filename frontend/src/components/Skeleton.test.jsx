@@ -20,6 +20,18 @@ describe('skeletons', () => {
     expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
   });
 
+  it('the home skeleton has the rows Home has: four stills, a theme that wraps on a phone, and posters', () => {
+    render(<HomeSkeleton />);
+    expect(screen.getByRole('status')).toHaveClass('home');
+    const [continuing, theme, recent] = screen.getAllByTestId('skeleton-row');
+    expect(continuing).toHaveClass('row__grid--stills');
+    expect(theme).toHaveClass('row__grid--posters', 'row__grid--wrap');
+    expect(recent).toHaveClass('row__grid--posters');
+    expect(recent).not.toHaveClass('row__grid--wrap');
+    // The hero and a heading for each row, then 4, 6 and 6 cards.
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(1 + 3 + 16);
+  });
+
   it('a block is hidden from assistive technology and keeps its class and size', () => {
     render(<SkeletonBlock className="skeleton--hero" style={{ height: 96 }} />);
     const block = screen.getByTestId('skeleton');

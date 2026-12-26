@@ -43,7 +43,11 @@ export function Poster({ film, caption, linkRef }) {
           </span>
         ) : null}
       </Art>
-      <Meta as="span" className="poster__caption" parts={captionParts(film.title, film.year)} />
+      <Meta
+        as="span"
+        className="poster__caption poster__caption--stacked"
+        parts={captionParts(film.title, film.year)}
+      />
       {left ? (
         <span id={leftId} className="poster__left">
           {left}
