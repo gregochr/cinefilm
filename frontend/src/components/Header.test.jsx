@@ -4,8 +4,10 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_EXPIRED_EVENT } from '../api/client.js';
+import { applyMediaRules } from '../test/mediaRules.js';
 import { installFetch, respond } from '../test/mockApi.jsx';
 import { OWNER, RoleContext, VIEWER } from '../state/identity.js';
+import { NavHistoryContext } from '../state/navContext.js';
 import Header from './Header.jsx';
 
 function Where() {
@@ -228,5 +230,53 @@ describe('Header', () => {
     renderHeader('/library');
     expect(screen.queryByRole('search')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+});
+
+describe('Header with a back button', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const film = {
+    entries: [{ key: 'a', pathname: '/films/1', search: '' }],
+    index: 0,
+  };
+  const renderOnFilm = () =>
+    render(
+      <RoleContext.Provider value={OWNER}>
+        <NavHistoryContext.Provider value={{ history: film }}>
+          <MemoryRouter initialEntries={['/films/1']}>
+            <Header />
+            <Where />
+          </MemoryRouter>
+        </NavHistoryContext.Provider>
+      </RoleContext.Provider>,
+    );
+  const backButton = () => screen.getByRole('button', { name: 'Back to Library' });
+  const wordmark = () => screen.queryByRole('link', { name: 'CineFilm — Home' });
+
+  it('puts it first, before the wordmark', async () => {
+    renderOnFilm();
+    await userEvent.tab();
+    expect(backButton()).toHaveFocus();
+    await userEvent.tab();
+    expect(wordmark()).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent('/library');
+  });
+
+  it('leaves no room for the wordmark on a tablet, by the stylesheet', () => {
+    renderOnFilm();
+    expect(wordmark()).toBeVisible();
+    const remove = applyMediaRules('(min-width: 601px) and (max-width: 999px)', 'base.css');
+    expect(wordmark()).toBeNull();
+    remove();
+  });
+
+  it('takes the wordmark’s place on a phone', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    renderOnFilm();
+    expect(backButton()).toBeInTheDocument();
+    expect(wordmark()).not.toBeInTheDocument();
   });
 });

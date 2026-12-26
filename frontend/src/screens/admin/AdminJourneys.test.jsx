@@ -5,18 +5,18 @@ import { readTrainFile } from '../../state/trainFile.js';
 import { installFetch, renderApp, respond } from '../../test/mockApi.jsx';
 import { readRepoJson } from '../../test/repoFile.js';
 import { findMeta, metaRows } from '../../test/meta.js';
-import { backLink } from '../../test/backLink.js';
+import { backButton } from '../../test/backLink.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('Admin: the Train journeys page', () => {
-  it('has a back link to Playback, the title and the import card', () => {
+  it('has a back button to Playback, the title and the import card', () => {
     installFetch();
     renderApp('/admin/playback/journeys');
 
-    expect(backLink('Playback')).toHaveAttribute('href', '/admin/playback');
+    expect(backButton('Playback')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Train journeys' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Import a journey' })).toBeInTheDocument();
   });
@@ -1725,11 +1725,11 @@ describe('Admin: the Train journeys page', () => {
     });
   });
 
-  it('goes back to Playback from the link', async () => {
+  it('goes back to Playback from the button', async () => {
     installFetch();
     renderApp('/admin/playback/journeys');
 
-    await userEvent.click(backLink('Playback'));
+    await userEvent.click(backButton('Playback'));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Playback' })).toBeInTheDocument();
   });

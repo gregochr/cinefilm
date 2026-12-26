@@ -1,8 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import App from '../App.jsx';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 import { findMeta, metaRows } from '../test/meta.js';
 
@@ -78,14 +76,12 @@ describe('Person', () => {
     expect(screen.queryByText('RD')).not.toBeInTheDocument();
   });
 
-  it('Back returns to the previous page', async () => {
+  it('Back returns to the film it was opened from', async () => {
     installFetch();
-    render(
-      <MemoryRouter initialEntries={['/films/1', '/people/11']} initialIndex={1}>
-        <App />
-      </MemoryRouter>,
-    );
-    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    renderApp('/films/1');
+    await userEvent.click(await screen.findByRole('link', { name: 'Robert De Niro' }));
+    await screen.findByRole('heading', { level: 1, name: 'Robert De Niro' });
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
   });
 
@@ -137,15 +133,11 @@ describe('Collection', () => {
     expect(screen.getByText('0 of 1 films in your library')).toBeInTheDocument();
   });
 
-  it('Back returns to the previous page', async () => {
+  it('Back opens the Library for a collection opened by its address', async () => {
     installFetch();
-    render(
-      <MemoryRouter initialEntries={['/films/1', '/collections/1']} initialIndex={1}>
-        <App />
-      </MemoryRouter>,
-    );
-    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
+    renderApp('/collections/1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to Library' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
   });
 
   it('shows a Loading status, then an error with Try again', async () => {

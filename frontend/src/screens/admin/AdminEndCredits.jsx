@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import AdminErrorBanner from '../../components/AdminErrorBanner.jsx';
 import { Button } from '../../components/Button.jsx';
 import { SkeletonBlock } from '../../components/Skeleton.jsx';
@@ -232,9 +232,6 @@ export default function AdminEndCredits() {
   }
   return (
     <>
-      <Link to="/admin/library" className="admin__back">
-        {creditsPage.back}
-      </Link>
       <SectionTitle>{creditsPage.title}</SectionTitle>
       <AdminTabList
         label={creditsPage.tabsLabel}

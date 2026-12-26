@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useAdminContext } from '../../state/adminContext.js';
 import {
   journeyDelete as deleteCopy,
@@ -122,9 +121,6 @@ export default function AdminJourneys() {
 
   return (
     <>
-      <Link to="/admin/playback" className="admin__back">
-        {journeysPage.back}
-      </Link>
       <SectionTitle>{journeysPage.title}</SectionTitle>
       <JourneyImport onImported={reload} />
       <JourneyList

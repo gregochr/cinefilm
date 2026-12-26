@@ -34,21 +34,15 @@ const serve = (answer) =>
     return answer(params.get('filter'), Number(params.get('page')));
   });
 
-/** The page's own back link: the header and the rail have links of the same name, each inside a nav. */
-const backLinks = (name) =>
-  screen.queryAllByRole('link', { name }).filter((link) => !link.closest('nav'));
-
 describe('End credits list: the page and its tabs', () => {
-  it('has a back link to Library, its own title and the rows with their lines', async () => {
+  it('has a back button to Library, its own title and the rows with their lines', async () => {
     installFetch();
     renderApp(PATH);
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'End credits' }),
     ).toBeInTheDocument();
-    expect(backLinks('Library').map((link) => link.getAttribute('href'))).toEqual([
-      '/admin/library',
-    ]);
+    expect(screen.getByRole('button', { name: 'Back to Library' })).toBeInTheDocument();
     const list = await screen.findByRole('list', { name: 'End credits' });
     const [alien, heat, kes] = within(list).getAllByRole('listitem');
     // The edition's name only where the film has more than one; the year muted, none when unknown.

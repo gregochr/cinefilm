@@ -2,9 +2,11 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { OWNER, VIEWER, useRole } from '../state/identity.js';
 import { HEADER_SHEET_STATE, sheetTo } from '../state/searchSheet.js';
 import { useSignOut } from '../state/useSignOut.js';
+import BackButton from './BackButton.jsx';
 import { SearchIcon, SettingsIcon } from './icons.jsx';
 import SearchBox from './SearchBox.jsx';
 import { raiseKeyboard } from './searchKeyboard.js';
+import { useBack } from './useBack.js';
 import { usePhoneLayout } from './usePhoneLayout.js';
 import Wordmark from './Wordmark.jsx';
 
@@ -30,15 +32,20 @@ export default function Header() {
   const showSearch = !pathname.startsWith('/library');
   const phone = usePhoneLayout();
   const role = useRole();
+  const back = useBack();
   // A viewer has no Admin, where the owner signs out, so theirs is here.
   const { signingOut, error, signOut } = useSignOut();
 
   return (
     <header className="header">
       <div className="header__bar">
-        <Link to="/" className="wordmark header__wordmark" aria-label="CineFilm — Home">
-          <Wordmark />
-        </Link>
+        {back ? <BackButton label={back.label} onPress={back.goBack} /> : null}
+        {/* On a phone there is room for one of them: the back button takes the wordmark's place. */}
+        {back && phone ? null : (
+          <Link to="/" className="wordmark header__wordmark" aria-label="CineFilm — Home">
+            <Wordmark />
+          </Link>
+        )}
         <nav className="header__nav" aria-label="Primary">
           <NavLink to="/" end className="header__link">
             Home

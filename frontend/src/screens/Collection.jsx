@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { captionParts, labelTitle } from '../state/titles.js';
 import { imageUrl } from '../api/images.js';
 import Meta from '../components/Meta.jsx';
@@ -6,6 +6,7 @@ import { Poster } from '../components/Poster.jsx';
 import { GridSkeleton } from '../components/Skeleton.jsx';
 import { ErrorState } from '../components/StateMessages.jsx';
 import { displayName } from '../state/collections.js';
+import { usePageName } from '../components/usePageName.js';
 import { useCollection } from '../state/usePeopleAndCollections.js';
 
 function MissingTile({ part }) {
@@ -27,8 +28,8 @@ function MissingTile({ part }) {
 
 export default function Collection() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { data: collection, error, loading, reload } = useCollection(id);
+  usePageName(String(collection?.id) === id ? displayName(collection.name) : null);
 
   if (loading && !collection) return <GridSkeleton count={4} />;
   if (error && !collection) return <ErrorState onRetry={reload} />;
@@ -39,9 +40,6 @@ export default function Collection() {
 
   return (
     <div className="page__stack">
-      <button type="button" className="backlink" onClick={() => navigate(-1)}>
-        Back
-      </button>
       <div className="library__heading">
         <h1 className="page-title">{displayName(collection.name)}</h1>
         <span className="library__count">

@@ -557,7 +557,6 @@ export const libraryPage = {
         : `${withCredits} of ${total} ${total === 1 ? 'film has' : 'films have'} credits`,
   },
   files: {
-    back: 'Library', // planner, 6
     empty: 'Nothing here.', // planner, 6
     loadError: 'Couldn’t load these files.', // planner, 6
   },
