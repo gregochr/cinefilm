@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { cssValue, lengthAt } from '../test/contrast.js';
 import { metaRows } from '../test/meta.js';
 import FilmEditions from './FilmEditions.jsx';
 
@@ -79,6 +80,22 @@ describe('FilmEditions', () => {
       edition(2, 'Long', { year: null, parts: 3, runtimeMs: 0 }),
     ]);
     expect(metaRows()).toEqual([['2 parts, 3h 55m in all'], ['3 parts']]);
+  });
+
+  // As a browser fills an `auto-fit` grid: as many tracks of the least width as fit, no more than there are buttons.
+  it.each([
+    [288, 1],
+    [571, 1],
+    [572, 2],
+    [700, 2],
+    [1100, 2],
+    [1240, 2],
+  ])('lays the editions out %ipx wide in at most two columns (%i)', (width, columns) => {
+    const rule = (property) => cssValue('detail.css', '.editions__grid', property);
+    const template = rule('grid-template-columns').replace(/\s+/g, ' ');
+    const least = lengthAt(/minmax\( ?(.*), 1fr\)/.exec(template)[1], width, {});
+    const gap = lengthAt(rule('gap'), width, {});
+    expect(Math.min(5, Math.floor((width + gap) / (least + gap)))).toBe(columns);
   });
 
   it('gives the chosen edition’s id to onChange, by pointer and by keyboard', async () => {

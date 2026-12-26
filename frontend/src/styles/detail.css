@@ -210,8 +210,12 @@ a.ratings__link:hover .ratings__tag {
 }
 .editions__grid {
   display: grid;
-  /* Side by side only where there is room for a name: narrower and it would break mid-word. */
-  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  /* Two side by side at most, and only where there is room for a name: narrower and it would break mid-word. A track
+     is never less than half the grid less the gap, so a third cannot fit. */
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(max(min(280px, 100%), calc((100% - 12px) / 2)), 1fr)
+  );
   gap: 12px;
 }
 .edition {

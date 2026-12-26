@@ -50,6 +50,7 @@ describe('the contrast sums', () => {
     expect(lengthAt('var(--edge)', 600, vars)).toBe(40);
     expect(lengthAt('calc(var(--edge) + 480px)', 600, vars)).toBe(520);
     expect(lengthAt('2px * 3 - 4px', 0, {})).toBe(2);
+    expect(lengthAt('max(min(280px, 100%), 100px)', 200, {})).toBe(200);
     expect(() => lengthAt('var(--nowhere)', 1, {})).toThrow('no value for --nowhere');
   });
 
