@@ -331,21 +331,6 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // Stopped from Admin: the stopped card is the only card (the slow-connection card and the end card would cover it).
   const stoppedByAdmin = stream.mode === 'stopped';
   const endOverlay = atEnd && !endDismissed && !stoppedByAdmin;
-  // The step-down message gives way: to the panel, to either card, to anything that ends or interrupts the film. It is
-  // dropped, not put off.
-  const stepDownBlocked =
-    menu !== null ||
-    slowCard.open ||
-    slowCard.due ||
-    questionDue ||
-    endOverlay ||
-    fadingOut ||
-    stream.reconnecting ||
-    stream.mode !== 'hls';
-  const shownStepDown = stepDownBlocked ? null : stepDown;
-  useEffect(() => {
-    if (stepDownBlocked) setStepDown(null);
-  }, [stepDownBlocked, stepDown]);
   // A menu open when Admin stops the playback goes: the stopped card takes focus, and Escape and focus must not be
   // left to a menu behind it. (Opening one afterwards is the viewer's own act.)
   useEffect(() => {
@@ -391,6 +376,21 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     stream.mode !== 'unavailable' &&
     stream.mode !== 'stopped';
   const questionName = questionDue ? operatorName(environment.question.operator) : null;
+  // The step-down message gives way: to the panel, to either card while it is on screen, to anything that ends or interrupts
+  // the film. It is dropped, not put off.
+  const stepDownBlocked =
+    menu !== null ||
+    slowCard.open ||
+    slowCard.due ||
+    questionShowing ||
+    endOverlay ||
+    fadingOut ||
+    stream.reconnecting ||
+    stream.mode !== 'hls';
+  const shownStepDown = stepDownBlocked ? null : stepDown;
+  useEffect(() => {
+    if (stepDownBlocked) setStepDown(null);
+  }, [stepDownBlocked, stepDown]);
 
   // Before the source has loaded, positionRef is only the display value (the resume point, 10 s before the
   // saved position): reporting it would move the saved position back.
@@ -844,6 +844,8 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     containerRef.current?.focus();
   };
 
+  // Just after a new quality is chosen, the rung is still the old session's: it is not named.
+  const playingRung = quality === AUTO || stream.rung === quality ? stream.rung : null;
   const keptQuality = edition.qualities.find((q) => q.id === shownStepDown?.from);
   const hidden = !visible && !endOverlay;
   const progressPct = durationMs ? Math.min(100, (positionMs / durationMs) * 100) : 0;
@@ -999,7 +1001,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       ) : stream.reconnecting ? (
         <ReconnectingNotice />
       ) : buffering ? (
-        <BufferingIndicator label={started ? loadingText(stream.rung) : 'Preparing'} />
+        <BufferingIndicator label={started ? loadingText(playingRung) : 'Preparing'} />
       ) : null}
       {toast ? <Toast>{toast}</Toast> : null}
       {shownStepDown ? (

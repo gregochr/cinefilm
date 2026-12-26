@@ -260,18 +260,61 @@ describe('StepDownMessage', () => {
     expect(given.onExpire).toHaveBeenCalledTimes(1);
   });
 
-  it('does not expire under a pointer, and gets the whole 8 s once it has left', async () => {
+  const moveTo = (user, clientX) =>
+    user.pointer({ target: screen.getByText(/dropped to 720p/), coords: { clientX, clientY: 5 } });
+
+  it('expires at 8 s under a pointer that only rests where it appeared', async () => {
+    const user = setup();
+    const given = props();
+    render(<StepDownMessage {...given} />);
+    await user.hover(keep());
+    advance(7999);
+    expect(given.onExpire).not.toHaveBeenCalled();
+    advance(1);
+    expect(given.onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not expire under a moving pointer, and gets the whole 8 s once it has left', async () => {
     const user = setup();
     const given = props();
     render(<StepDownMessage {...given} />);
     advance(7000);
-    await user.hover(keep());
-    advance(20000);
+    await moveTo(user, 10);
+    await moveTo(user, 20);
+    advance(2000);
+    await moveTo(user, 30);
+    advance(2999);
     expect(given.onExpire).not.toHaveBeenCalled();
-    await user.unhover(keep());
+    await user.unhover(screen.getByText(/dropped to 720p/));
     advance(7999);
     expect(given.onExpire).not.toHaveBeenCalled();
     advance(1);
+    expect(given.onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets go of a pointer that has been still for 3 s, and then runs the 8 s', async () => {
+    const user = setup();
+    const given = props();
+    render(<StepDownMessage {...given} />);
+    await moveTo(user, 10);
+    await moveTo(user, 20);
+    advance(3000);
+    advance(7999);
+    expect(given.onExpire).not.toHaveBeenCalled();
+    advance(1);
+    expect(given.onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds for a press, as a finger’s, for 3 s before the 8 s run', async () => {
+    const user = setup();
+    const given = props();
+    render(<StepDownMessage {...given} />);
+    advance(7000);
+    await user.pointer({ keys: '[TouchA>]', target: screen.getByText(/dropped to 720p/) });
+    advance(2999);
+    expect(given.onExpire).not.toHaveBeenCalled();
+    advance(1);
+    advance(8000);
     expect(given.onExpire).toHaveBeenCalledTimes(1);
   });
 

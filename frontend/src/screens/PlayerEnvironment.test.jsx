@@ -185,7 +185,7 @@ describe('the question', () => {
     expect(card()).toBeInTheDocument();
   });
 
-  it('keeps the step-down message away while it asks', async () => {
+  it('keeps the step-down message away while its card is on screen', async () => {
     await open({ film: heat({ direct: false }) });
     await vi.waitFor(() => expect(FakeHls.instances).toHaveLength(1));
     await inAct(() => FakeHls.last.manifest(LEVELS, ORIGINAL));
@@ -195,6 +195,18 @@ describe('the question', () => {
     await inAct(() => FakeHls.last.switchTo(P480));
     expect(screen.queryByTestId('step-down')).not.toBeInTheDocument();
     expect(announcement()).toHaveTextContent(`${NAME} ${NEW_NETWORK}`);
+  });
+
+  it('drops a showing step-down message when its card opens', async () => {
+    await open({ film: heat({ direct: false }) });
+    await vi.waitFor(() => expect(FakeHls.instances).toHaveLength(1));
+    await inAct(() => FakeHls.last.manifest(LEVELS, ORIGINAL));
+    await inAct(() => FakeHls.last.switchTo(ORIGINAL));
+    await inAct(() => FakeHls.last.switchTo(P480));
+    expect(screen.getByTestId('step-down')).toBeInTheDocument();
+    await answerLookup(RAIL);
+    await screen.findByRole('group', { name: NAME });
+    expect(screen.queryByTestId('step-down')).not.toBeInTheDocument();
   });
 
   it('has Tab from the player reach its buttons before the controls, and Space there answers and does not pause', async () => {

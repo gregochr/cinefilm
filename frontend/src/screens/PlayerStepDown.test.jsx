@@ -42,7 +42,12 @@ function heat(without = []) {
   return film;
 }
 
-async function open({ film = heat(), startLevel = ORIGINAL, progress } = {}) {
+// `hold` keeps every session request after the first unanswered until the returned `release` is called.
+async function open({ film = heat(), startLevel = ORIGINAL, progress, hold = false } = {}) {
+  let release;
+  const released = new Promise((resolve) => {
+    release = resolve;
+  });
   const log = { qualities: [], preferences: [] };
   installFetch((method, url, init = {}) => {
     if (url === '/api/films/1') return respond(film);
@@ -53,10 +58,11 @@ async function open({ film = heat(), startLevel = ORIGINAL, progress } = {}) {
     if (method === 'POST' && url === '/api/editions/11/sessions') {
       log.qualities.push(JSON.parse(init.body).quality);
       const n = log.qualities.length;
-      return respond(
+      const answer = respond(
         { ...fixtures.session, sessionId: `s${n}`, masterUrl: `/api/sessions/s${n}/master.m3u8` },
         201,
       );
+      return hold && n > 1 ? released.then(() => answer) : answer;
     }
     if (method === 'DELETE' && url.startsWith('/api/sessions/')) return respond(null, 204);
     return null;
@@ -66,7 +72,7 @@ async function open({ film = heat(), startLevel = ORIGINAL, progress } = {}) {
   await vi.waitFor(() => expect(FakeHls.instances).toHaveLength(1));
   await act(async () => FakeHls.last.manifest(LEVELS, startLevel));
   await act(async () => FakeHls.last.switchTo(startLevel));
-  return { log, video };
+  return { log, video, release };
 }
 
 const hlsEvent = (fn) => act(async () => fn());
@@ -253,5 +259,37 @@ describe('what takes the message away', () => {
     expect(announcement()).toBeEmptyDOMElement();
     await userEvent.click(within(card).getByRole('button', { name: 'OK' }));
     expect(message()).not.toBeInTheDocument();
+  });
+});
+
+describe('the words under the buffering mark after a new quality is chosen', () => {
+  // A stall, on a film that has played: the mark shows after 400 ms.
+  async function stalled(options) {
+    const opened = await open({ ...options, hold: true });
+    await hlsEvent(() => fireEvent.playing(opened.video));
+    await hlsEvent(() => fireEvent.waiting(opened.video));
+    return opened;
+  }
+
+  it('does not name the old rung: Original to 480p while the new session is awaited', async () => {
+    const film = heat();
+    film.preferences.quality = 'original';
+    const { log } = await stalled({ film });
+    expect(await screen.findByText('Loading at Original')).toBeInTheDocument();
+    await userEvent.keyboard('q');
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /^480p/ }));
+    await vi.waitFor(() => expect(log.qualities).toEqual(['original', '480p']));
+    expect(screen.getByText('Loading')).toBeInTheDocument();
+    expect(screen.queryByText(/Loading at/)).not.toBeInTheDocument();
+  });
+
+  it('does not name 480p once "Keep Original" is pressed there', async () => {
+    const { log } = await stalled();
+    await switchTo(P480);
+    expect(await screen.findByText('Loading at 480p')).toBeInTheDocument();
+    await userEvent.click(keep());
+    await vi.waitFor(() => expect(log.qualities).toEqual(['auto', 'original']));
+    expect(screen.getByText('Loading')).toBeInTheDocument();
+    expect(screen.queryByText(/Loading at/)).not.toBeInTheDocument();
   });
 });

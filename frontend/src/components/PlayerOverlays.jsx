@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import BufferingIndicator from './BufferingIndicator.jsx';
 import Meta from './Meta.jsx';
 import { QUESTION, questionText } from '../player/environment.js';
+import { AUTOHIDE_MS } from '../player/autohide.js';
 import { STEP_DOWN_MS, rungName, stepDownText } from '../player/ladder.js';
 import { Button } from './Button.jsx';
 
@@ -24,16 +25,31 @@ export function ReconnectingNotice() {
 
 /**
  * "The picture dropped to 720p": shown for 8 s after an automatic step down, at the top. It never takes focus. The
- * 8 s do not run while a pointer or the focus is on it, and start again when both have gone, so it cannot vanish
- * under a finger. `onKeep` is null when the rung left is not on offer. If it goes while the focus is inside,
+ * 8 s do not run while the focus is on it or a pointer is at work on it (moved or pressed there, until it leaves or
+ * has been still as long as the controls take to hide), and start again when both have gone, so it cannot vanish
+ * under a finger. A pointer only resting where the message appears holds nothing. `onKeep` is null when the rung left is not on offer. If it goes while the focus is inside,
  * `onFocusLost` gives the player the keys back. The words are announced by the player's own live region.
  */
 export function StepDownMessage({ from, to, onKeep, onExpire, onFocusLost }) {
   const ref = useRef(null);
   const textId = useId();
-  const [hovered, setHovered] = useState(false);
+  // Counts the pointer's moves and presses here; 0 when none holds the message.
+  const [stirred, setStirred] = useState(0);
+  const at = useRef(null);
   const [focused, setFocused] = useState(false);
-  const held = hovered || focused;
+  const held = stirred > 0 || focused;
+  useEffect(() => {
+    if (!stirred) return undefined;
+    const id = setTimeout(() => setStirred(0), AUTOHIDE_MS);
+    return () => clearTimeout(id);
+  }, [stirred]);
+  const stir = () => setStirred((n) => n + 1);
+  // An enter, or a move to where the pointer already was, is the message arriving under it: not a move.
+  const onPointerMove = ({ clientX, clientY }) => {
+    const from = at.current;
+    at.current = { x: clientX, y: clientY };
+    if (from && (from.x !== clientX || from.y !== clientY)) stir();
+  };
   const latest = useRef({ onExpire, onFocusLost });
   useEffect(() => {
     latest.current = { onExpire, onFocusLost };
@@ -55,8 +71,15 @@ export function StepDownMessage({ from, to, onKeep, onExpire, onFocusLost }) {
       className="stepdown"
       ref={ref}
       data-testid="step-down"
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
+      onPointerEnter={({ clientX, clientY }) => {
+        at.current = { x: clientX, y: clientY };
+      }}
+      onPointerMove={onPointerMove}
+      onPointerDown={stir}
+      onPointerLeave={() => {
+        at.current = null;
+        setStirred(0);
+      }}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
     >

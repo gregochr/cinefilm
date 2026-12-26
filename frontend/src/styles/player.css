@@ -712,8 +712,27 @@
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(20px, env(safe-area-inset-right));
   }
+  /* Too short for the message to wrap its button under it: the words take two lines beside it. */
   .stepdown {
-    top: calc(72px + env(safe-area-inset-top));
+    top: calc(68px + env(safe-area-inset-top));
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 6px 6px 6px 14px;
+    font-size: var(--cf-size-ui);
+    text-align: left;
+  }
+  .stepdown__keep {
+    flex: none;
+    padding: 0 14px;
+  }
+  /* The mark and its words move into what is left between the message and the bottom bar. */
+  .player:has(.stepdown) .buffering {
+    gap: 8px;
+    padding-top: calc(128px + env(safe-area-inset-top));
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  .player:has(.stepdown) .buffering__text {
+    line-height: 1.2;
   }
   .player__bottom {
     gap: 8px;
