@@ -42,4 +42,37 @@ describe('the slow-connection card shows once per session (decision 11)', () => 
     const { result } = renderHook(() => useSlowCard(true));
     expect(result.current.open).toBe(true);
   });
+
+  it('says it is due on the very render that turns slow, and not once it has opened', () => {
+    const due = [];
+    const { result } = renderHook(() => {
+      const card = useSlowCard(true);
+      due.push(card.due);
+      return card;
+    });
+    expect(due[0]).toBe(true);
+    expect(result.current.due).toBe(false);
+    act(() => result.current.close());
+    expect(result.current.due).toBe(false);
+  });
+
+  it('is not due again when storage is blocked, once this player has opened it', () => {
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    const { result } = renderHook(() => useSlowCard(true));
+    expect(result.current.open).toBe(true);
+    act(() => result.current.close());
+    expect(result.current.due).toBe(false);
+  });
+
+  it('is not due while the connection is not slow', () => {
+    const { result } = renderHook(() => useSlowCard(false));
+    expect(result.current.due).toBe(false);
+  });
 });

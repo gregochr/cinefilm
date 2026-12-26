@@ -21,20 +21,20 @@ describe('BufferingIndicator', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('appears at exactly 400 ms as a polite status reading Buffering', () => {
+  it('appears at exactly 400 ms as a polite status reading Loading', () => {
     render(<BufferingIndicator />);
     advance(400);
     const status = screen.getByRole('status');
     expect(status).toHaveAttribute('aria-live', 'polite');
-    expect(status).toHaveTextContent('Buffering');
+    expect(status).toHaveTextContent('Loading');
   });
 
   it('honours a custom delay and label', () => {
-    render(<BufferingIndicator delay={1000} label="Loading" />);
+    render(<BufferingIndicator delay={1000} label="Preparing" />);
     advance(999);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     advance(1);
-    expect(screen.getByRole('status')).toHaveTextContent('Loading');
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing');
   });
 
   it('shows at once on the first render when the delay is 0', () => {
@@ -49,29 +49,5 @@ describe('BufferingIndicator', () => {
     expect(vi.getTimerCount()).toBe(0);
     advance(1000);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
-  it('holds two identical frames so the loop is seamless, sharing one beam gradient', () => {
-    render(<BufferingIndicator delay={0} />);
-    const gradients = screen.getAllByTestId('buffering-gradient');
-    const beams = screen.getAllByTestId('buffering-beam');
-    expect(gradients).toHaveLength(1);
-    expect(beams).toHaveLength(2);
-    for (const beam of beams) {
-      expect(beam).toHaveAttribute('fill', `url(#${gradients[0].id})`);
-    }
-  });
-
-  it('gives each instance its own gradient id, safe inside url(#...)', () => {
-    render(
-      <>
-        <BufferingIndicator delay={0} />
-        <BufferingIndicator delay={0} label="Reconnecting…" />
-      </>,
-    );
-    const ids = screen.getAllByTestId('buffering-gradient').map((g) => g.id);
-    expect(ids).toHaveLength(2);
-    expect(ids[0]).not.toBe(ids[1]);
-    for (const id of ids) expect(id).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 });

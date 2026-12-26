@@ -973,10 +973,10 @@ describe('Player starting state', () => {
     expect(screen.queryByText('Preparing')).not.toBeInTheDocument();
   });
 
-  it('reads Preparing until the first frame plays, then Buffering for a stall', async () => {
+  it('reads Preparing until the first frame plays, then Loading for a stall', async () => {
     const video = await openUnloaded('/films/1/play?edition=11');
     expect(await screen.findByText('Preparing')).toBeInTheDocument();
-    expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
     act(() => {
       fireEvent.playing(video);
     });
@@ -986,11 +986,11 @@ describe('Player starting state', () => {
       act(() => {
         fireEvent.waiting(video);
       });
-      expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(400);
       });
-      expect(screen.getByText('Buffering')).toBeInTheDocument();
+      expect(screen.getByText('Loading at Original')).toBeInTheDocument();
       expect(screen.queryByText('Preparing')).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();

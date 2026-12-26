@@ -1,11 +1,12 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EndOverlay,
   EnvironmentCard,
   ReconnectingNotice,
   QualityLine,
+  StepDownMessage,
   StoppedCard,
   Toast,
   UnavailableCard,
@@ -30,10 +31,10 @@ describe('status overlays', () => {
     expect(partsOf(screen.getByRole('dialog', { name: 'Heat' }))).toEqual(['Michael Mann']);
   });
 
-  it('a dropped connection is announced at once as a status reading Reconnecting…, not Buffering', () => {
+  it('a dropped connection is announced at once as a status reading Reconnecting…, not Loading', () => {
     render(<ReconnectingNotice />);
     expect(screen.getByRole('status')).toHaveTextContent('Reconnecting…');
-    expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
   });
 
   it('a toast is a status carrying its message', () => {
@@ -185,5 +186,128 @@ describe('EnvironmentCard', () => {
       h.onAway.mock.calls.length,
       h.onNotNow.mock.calls.length,
     ]).toEqual([1, 1, 1]);
+  });
+});
+
+describe('StepDownMessage', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const props = () => ({
+    from: '1080p',
+    to: '720p',
+    onKeep: vi.fn(),
+    onExpire: vi.fn(),
+    onFocusLost: vi.fn(),
+  });
+  // userEvent waits on timers of its own, which the fake clock must run.
+  const setup = () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.stubGlobal('jest', { advanceTimersByTime: (ms) => vi.advanceTimersByTime(ms) });
+    return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  };
+  const advance = (ms) => act(() => vi.advanceTimersByTime(ms));
+  const keep = () => screen.getByRole('button', { name: 'Keep 1080p' });
+
+  it('says which rung the picture dropped to, offers the one left, and takes no focus', () => {
+    render(<StepDownMessage {...props()} />);
+    expect(screen.getByTestId('step-down')).toHaveTextContent(
+      'The connection is slow, so the picture dropped to 720p to keep playing.',
+    );
+    expect(keep()).toHaveAccessibleDescription(/dropped to 720p/);
+    expect(keep()).not.toHaveFocus();
+    // The player announces the words: a second live region would say them twice.
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('names Original with a capital', () => {
+    render(<StepDownMessage {...props()} from="original" />);
+    expect(screen.getByRole('button', { name: 'Keep Original' })).toBeInTheDocument();
+  });
+
+  it('has no button when the rung left is not on offer', () => {
+    render(<StepDownMessage {...props()} onKeep={null} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('Keep calls onKeep', async () => {
+    const given = props();
+    render(<StepDownMessage {...given} />);
+    await userEvent.click(keep());
+    expect(given.onKeep).toHaveBeenCalledTimes(1);
+  });
+
+  it('expires after 8 s, and not a moment before', () => {
+    setup();
+    const given = props();
+    render(<StepDownMessage {...given} />);
+    advance(7999);
+    expect(given.onExpire).not.toHaveBeenCalled();
+    advance(1);
+    expect(given.onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the 8 s again when it names another rung', () => {
+    setup();
+    const given = props();
+    const { rerender } = render(<StepDownMessage {...given} />);
+    advance(5000);
+    rerender(<StepDownMessage {...given} to="480p" />);
+    advance(7999);
+    expect(given.onExpire).not.toHaveBeenCalled();
+    advance(1);
+    expect(given.onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not expire under a pointer, and gets the whole 8 s once it has left', async () => {
+    const user = setup();
+    const given = props();
+    render(<StepDownMessage {...given} />);
+    advance(7000);
+    await user.hover(keep());
+    advance(20000);
+    expect(given.onExpire).not.toHaveBeenCalled();
+    await user.unhover(keep());
+    advance(7999);
+    expect(given.onExpire).not.toHaveBeenCalled();
+    advance(1);
+    expect(given.onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('is reached by Tab, and does not expire while it holds the focus', async () => {
+    const user = setup();
+    const given = props();
+    render(
+      <>
+        <StepDownMessage {...given} />
+        <button type="button">elsewhere</button>
+      </>,
+    );
+    await user.tab();
+    expect(keep()).toHaveFocus();
+    advance(20000);
+    expect(given.onExpire).not.toHaveBeenCalled();
+    await user.tab();
+    advance(8000);
+    expect(given.onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the focus back when it goes with the focus inside', async () => {
+    const given = props();
+    const { unmount } = render(<StepDownMessage {...given} />);
+    await userEvent.tab();
+    unmount();
+    expect(given.onFocusLost).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the focus alone when it goes without it, and stops its clock', () => {
+    setup();
+    const given = props();
+    const { unmount } = render(<StepDownMessage {...given} />);
+    unmount();
+    expect(given.onFocusLost).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(given.onExpire).not.toHaveBeenCalled();
   });
 });

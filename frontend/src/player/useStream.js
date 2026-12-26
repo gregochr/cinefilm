@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { editionsApi, sessionApi, sessionsApi } from '../api/resources.js';
-import { AUTO, ORIGINAL, levelToast, workerOffline } from './ladder.js';
+import { AUTO, ORIGINAL, isStepDown, levelToast, workerOffline } from './ladder.js';
 import { REACH_TIMEOUT_MS, createSession } from './createSession.js';
 import { measureThroughput } from './probe.js';
 import { leaveNativeFullscreen } from './fullscreen.js';
@@ -64,6 +64,7 @@ export const RECOVERY_WINDOW_MS = 60000;
  * `pendingSeekRef` holds the film position (ms) to seek to once the new source has loaded metadata; the
  * caller applies it and clears it. Returns the active rung, its renditions, the reconnecting flag, the median
  * measured throughput and `restart()` (a new session at the current position, e.g. after an audio change).
+ * On Auto, a change of rung that is not the engine's first is told: up through `onToast`, down as `onStepDown({ from, to })`.
  *
  * `onTrain` is the place answer `train` while it stands (`useEnvironment`); the gear caps quality at 480p on it
  * (gearing-plan.md, decision 4). The gear's memory (the link estimate, K and the train flag) is the playback's: every
@@ -77,6 +78,7 @@ export function useStream({
   getPositionMs,
   initialSeekMs,
   onToast,
+  onStepDown = noop,
   health = NO_HEALTH,
   lookahead = null,
   onTrain = false,
@@ -109,9 +111,25 @@ export function useStream({
   // after a restart or reload whatever the viewer had at that moment (a paused film stays paused).
   const resumeRef = useRef({ play: true, held: false });
   // Stryker disable next-line ObjectLiteral: the effect below assigns it from this render's props before any effect or handler reads it, and render never reads it
-  const latest = useRef({ edition, audioStreamId, getPositionMs, onToast, health, lookahead });
+  const latest = useRef({
+    edition,
+    audioStreamId,
+    getPositionMs,
+    onToast,
+    onStepDown,
+    health,
+    lookahead,
+  });
   useEffect(() => {
-    latest.current = { edition, audioStreamId, getPositionMs, onToast, health, lookahead };
+    latest.current = {
+      edition,
+      audioStreamId,
+      getPositionMs,
+      onToast,
+      onStepDown,
+      health,
+      lookahead,
+    };
   });
   // The place answer reaches the gear at its next step: it can come after the engine is built.
   useEffect(() => {
@@ -370,9 +388,14 @@ export function useStream({
             const previous = rung;
             rung = next;
             setStream((s) => ({ ...s, rung: next }));
-            const text =
-              initial || quality !== AUTO ? null : levelToast(created.renditions, previous, next);
-            if (text) latest.current.onToast(text);
+            if (!initial && quality === AUTO) {
+              if (isStepDown(created.renditions, previous, next)) {
+                latest.current.onStepDown({ from: previous, to: next });
+              } else {
+                const text = levelToast(created.renditions, previous, next);
+                if (text) latest.current.onToast(text);
+              }
+            }
             latest.current.health.rung(next, heightOf(created.renditions, next));
           },
           onFetching(next) {

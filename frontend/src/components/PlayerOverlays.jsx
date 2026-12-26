@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import BufferingIndicator from './BufferingIndicator.jsx';
 import Meta from './Meta.jsx';
 import { QUESTION, questionText } from '../player/environment.js';
+import { STEP_DOWN_MS, rungName, stepDownText } from '../player/ladder.js';
 import { Button } from './Button.jsx';
 
 /** The quality line under the film's title: the only mark of how the film is arriving (handover decision 7). */
@@ -19,6 +20,54 @@ export function QualityLine({ parts, limited = false }) {
 /** Shown while the connection is down and the player keeps retrying; polite, never an error. */
 export function ReconnectingNotice() {
   return <BufferingIndicator label="Reconnecting…" delay={0} />;
+}
+
+/**
+ * "The picture dropped to 720p": shown for 8 s after an automatic step down, at the top. It never takes focus. The
+ * 8 s do not run while a pointer or the focus is on it, and start again when both have gone, so it cannot vanish
+ * under a finger. `onKeep` is null when the rung left is not on offer. If it goes while the focus is inside,
+ * `onFocusLost` gives the player the keys back. The words are announced by the player's own live region.
+ */
+export function StepDownMessage({ from, to, onKeep, onExpire, onFocusLost }) {
+  const ref = useRef(null);
+  const textId = useId();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const held = hovered || focused;
+  const latest = useRef({ onExpire, onFocusLost });
+  useEffect(() => {
+    latest.current = { onExpire, onFocusLost };
+  });
+  useEffect(() => {
+    if (held) return undefined;
+    const id = setTimeout(() => latest.current.onExpire(), STEP_DOWN_MS);
+    return () => clearTimeout(id);
+  }, [held, from, to]);
+  // A layout effect: its clean-up runs while the focused button is still in the page.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    return () => {
+      if (node.contains(document.activeElement)) latest.current.onFocusLost();
+    };
+  }, []);
+  return (
+    <div
+      className="stepdown"
+      ref={ref}
+      data-testid="step-down"
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
+      <span id={textId}>{stepDownText(to)}</span>
+      {onKeep ? (
+        <Button className="stepdown__keep" aria-describedby={textId} onClick={onKeep}>
+          Keep {rungName(from)}
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 /** The one-off card per session on a slow connection (decision 11). */

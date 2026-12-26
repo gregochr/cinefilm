@@ -185,6 +185,18 @@ describe('the question', () => {
     expect(card()).toBeInTheDocument();
   });
 
+  it('keeps the step-down message away while it asks', async () => {
+    await open({ film: heat({ direct: false }) });
+    await vi.waitFor(() => expect(FakeHls.instances).toHaveLength(1));
+    await inAct(() => FakeHls.last.manifest(LEVELS, ORIGINAL));
+    await inAct(() => FakeHls.last.switchTo(ORIGINAL));
+    await answerLookup(RAIL);
+    await screen.findByRole('group', { name: NAME });
+    await inAct(() => FakeHls.last.switchTo(P480));
+    expect(screen.queryByTestId('step-down')).not.toBeInTheDocument();
+    expect(announcement()).toHaveTextContent(`${NAME} ${NEW_NETWORK}`);
+  });
+
   it('has Tab from the player reach its buttons before the controls, and Space there answers and does not pause', async () => {
     const { video } = await open();
     await answerLookup(RAIL);

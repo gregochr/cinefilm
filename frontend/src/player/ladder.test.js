@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   isSlowRung,
+  isStepDown,
   levelToast,
+  loadingText,
+  mergeStepDown,
   resolveQuality,
   rungForHeight,
   rungForLevel,
@@ -129,24 +132,46 @@ describe('topRung', () => {
   });
 });
 
-describe('levelToast', () => {
-  it('says "Switching to 720p for smoother playback" on a step down', () => {
-    expect(levelToast(renditions, 'original', '720p')).toBe(
-      'Switching to 720p for smoother playback',
-    );
-    expect(levelToast(renditions, '720p', '480p')).toBe('Switching to 480p for smoother playback');
+describe('a change of rung', () => {
+  it('is a step down only towards a lower picture', () => {
+    expect(isStepDown(renditions, 'original', '720p')).toBe(true);
+    expect(isStepDown(renditions, '720p', '480p')).toBe(true);
+    expect(isStepDown(renditions, '480p', '720p')).toBe(false);
+    const level = [...renditions, { id: 'twin', height: 720 }];
+    expect(isStepDown(level, '720p', 'twin')).toBe(false);
   });
 
-  it('says "Back to 720p" on a step up, and "Back to Original" at the top', () => {
+  it('says "Back to 720p" on a step up, "Back to Original" at the top, and nothing on a step down', () => {
     expect(levelToast(renditions, '480p', '720p')).toBe('Back to 720p');
     expect(levelToast(renditions, '720p', 'original')).toBe('Back to Original');
+    expect(levelToast(renditions, 'original', '720p')).toBeNull();
   });
 
-  it('says nothing when the rung did not change or either is unknown', () => {
-    expect(levelToast(renditions, '720p', '720p')).toBeNull();
-    expect(levelToast(renditions, null, '720p')).toBeNull();
-    expect(levelToast(renditions, '720p', null)).toBeNull();
-    expect(levelToast(renditions, '1080p', '720p')).toBeNull();
-    expect(levelToast(renditions, '720p', '1080p')).toBeNull();
+  it.each([
+    ['720p', '720p'],
+    [null, '720p'],
+    ['720p', null],
+    ['1080p', '720p'],
+    ['720p', '1080p'],
+  ])('is neither when nothing changed or a rung is unknown (%s to %s)', (from, to) => {
+    expect(levelToast(renditions, from, to)).toBeNull();
+    expect(isStepDown(renditions, from, to)).toBe(false);
+  });
+});
+
+describe('the step-down message', () => {
+  it('keeps the first rung left and names the latest one', () => {
+    const first = mergeStepDown(null, { from: 'original', to: '720p' });
+    expect(first).toEqual({ from: 'original', to: '720p' });
+    expect(mergeStepDown(first, { from: '720p', to: '480p' })).toEqual({
+      from: 'original',
+      to: '480p',
+    });
+  });
+
+  it('names the rung now playing under the buffering mark, when it is known', () => {
+    expect(loadingText('720p')).toBe('Loading at 720p');
+    expect(loadingText('original')).toBe('Loading at Original');
+    expect(loadingText(null)).toBe('Loading');
   });
 });

@@ -1,5 +1,5 @@
 // The quality ladder as the client sees it: rung ids, how a level or a video height maps to a rung, which
-// remembered quality is usable, and the toast words for an automatic change.
+// remembered quality is usable, and the words for an automatic change.
 
 export const ORIGINAL = 'original';
 export const AUTO = 'auto';
@@ -53,16 +53,38 @@ export function topRung(renditions) {
   return renditions.reduce((top, r) => (r.height > top.height ? r : top)).id;
 }
 
-/**
- * The toast for an automatic change from rung `from` to rung `to`, or null when nothing changed or either
- * rung is unknown. Down: "Switching to 720p for smoother playback". Up: "Back to Original" (decision 3).
- */
-export function levelToast(renditions, from, to) {
+/** How long the step-down message stays. */
+export const STEP_DOWN_MS = 8000;
+
+/** `from` to `to`, looked up in the session's rungs, or null when nothing changed or either is unknown. */
+function change(renditions, from, to) {
   if (!from || !to || from === to) return null;
   const before = renditions.find((r) => r.id === from);
   const after = renditions.find((r) => r.id === to);
-  if (!before || !after) return null;
-  return after.height < before.height
-    ? `Switching to ${rungName(to)} for smoother playback`
-    : `Back to ${rungName(to)}`;
+  return before && after ? after.height - before.height : null;
 }
+
+/** Whether a change of rung is a step down. */
+export function isStepDown(renditions, from, to) {
+  return change(renditions, from, to) < 0;
+}
+
+/** The toast for an automatic step up, "Back to Original" (decision 3), else null. */
+export function levelToast(renditions, from, to) {
+  const by = change(renditions, from, to);
+  return by === null || by < 0 ? null : `Back to ${rungName(to)}`;
+}
+
+/**
+ * The step-down message's two rungs. A second step while it shows keeps the first rung left (what the viewer was
+ * watching before the connection slowed, so what "Keep" should bring back) and names the rung now playing.
+ */
+export function mergeStepDown(shown, { from, to }) {
+  return { from: shown?.from ?? from, to };
+}
+
+export const stepDownText = (to) =>
+  `The connection is slow, so the picture dropped to ${rungName(to)} to keep playing.`;
+
+/** The words under the buffering mark: the rung now playing, when it is known. */
+export const loadingText = (rung) => (rung ? `Loading at ${rungName(rung)}` : 'Loading');
