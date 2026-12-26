@@ -112,6 +112,18 @@ describe('Header', () => {
     expect(screen.queryByTestId('search-scrim')).not.toBeInTheDocument();
   });
 
+  it('keeps the results, and the field open, when the focus is lost to nowhere', async () => {
+    renderHeader('/');
+    await userEvent.type(searchBox(), 'heat');
+    act(() => searchBox().blur()); // as when a tablet's keyboard is put away
+    expect(searchBox()).not.toHaveFocus();
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('search')).toHaveAttribute('data-open', 'true');
+    await userEvent.click(screen.getByTestId('search-scrim'));
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('search')).not.toHaveAttribute('data-open');
+  });
+
   it.each(['search-glass', 'search-hint'])(
     'keeps the focus in the field while its %s is pressed',
     async (part) => {

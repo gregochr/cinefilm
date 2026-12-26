@@ -26,7 +26,7 @@
 }
 /*
  * Between the phone and a wide window there is no room for the field: it folds to its icon, still there for "/" and
- * a press, and opens leftwards over the nav while it has the focus. The negative margin keeps the buttons still (the
+ * a press, and opens leftwards over the nav while it has the focus or shows results. The negative margin keeps the buttons still (the
  * free space is the nav's, so none of it moves to the other side).
  */
 @media (min-width: 601px) and (max-width: 719px) {
@@ -52,24 +52,28 @@
   .header__search .searchbox__hint {
     display: none;
   }
-  .header__search:focus-within {
+  .header__search:focus-within,
+  .header__search[data-open] {
     flex-basis: 240px; /* over the nav, clear of the wordmark */
     width: 240px;
     margin-left: -196px; /* 240 less the folded 44 */
   }
-  .header__search:focus-within .searchbox {
+  .header__search:focus-within .searchbox,
+  .header__search[data-open] .searchbox {
     justify-content: flex-start;
     padding: 0 12px;
     background: var(--cf-panel);
     color: var(--cf-text-muted);
     cursor: text;
   }
-  .header__search:focus-within .searchbox__input {
+  .header__search:focus-within .searchbox__input,
+  .header__search[data-open] .searchbox__input {
     flex: 1;
     width: auto;
     opacity: 1;
   }
-  .header__search:focus-within .searchbox__hint {
+  .header__search:focus-within .searchbox__hint,
+  .header__search[data-open] .searchbox__hint {
     display: inline;
   }
 }
