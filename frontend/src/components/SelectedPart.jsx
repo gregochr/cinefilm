@@ -56,7 +56,7 @@ export default function SelectedPart({ part, film, onRecord, first = null, named
         <Meta
           key={line.join(' ')}
           as="p"
-          className="admin__mono pchart__line"
+          className="admin__figures pchart__line"
           parts={at === 0 ? [...lead, ...line] : line}
         />
       ))}

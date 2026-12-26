@@ -14,7 +14,7 @@ import {
 import { nextSubtitle, qualityDetail, subtitleOptions } from './tracks.js';
 
 describe('time formatting', () => {
-  it('formats the mono clock and resume label', () => {
+  it('formats the clock and resume label', () => {
     expect(formatClock(3871000)).toBe('01:04:31');
     expect(formatResume(3871000)).toBe('1:04:31');
     expect(formatResume(271000)).toBe('4:31');

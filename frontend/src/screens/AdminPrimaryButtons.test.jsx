@@ -123,7 +123,7 @@ const CASES = [
   { name: 'Settings', path: '/admin/settings', buttons: ['Sign out'] },
 ];
 
-describe('Admin: the only amber button', () => {
+describe('Admin: the only primary button', () => {
   it.each(CASES)(
     'is "Scan library now" alone on $name: every button these fixtures render',
     async (c) => {

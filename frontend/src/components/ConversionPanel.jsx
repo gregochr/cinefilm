@@ -23,9 +23,9 @@ export default function ConversionPanel({ state }) {
     body = (
       <dl className="admin__rows">
         <dt>{copy.seekIndex}</dt>
-        <dd className="admin__mono">{seekIndexText(transcoding.index)}</dd>
+        <dd className="admin__figures">{seekIndexText(transcoding.index)}</dd>
         <dt>{copy.streamCache}</dt>
-        <dd className="admin__mono">{formatBytes(transcoding.hlsBytes)}</dd>
+        <dd className="admin__figures">{formatBytes(transcoding.hlsBytes)}</dd>
       </dl>
     );
   }

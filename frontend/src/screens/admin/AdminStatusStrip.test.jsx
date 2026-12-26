@@ -72,7 +72,7 @@ describe('AdminStatusStrip', () => {
     expect(metaRows()).toContainEqual(['538 films', 'not scanned yet']);
   });
 
-  it('says the last scan failed, in the error colour rather than amber', () => {
+  it('says the last scan failed, in the error colour', () => {
     renderStrip({
       summary: { ...fixture, library: { ...fixture.library, lastScanError: 'boom' } },
       error: null,

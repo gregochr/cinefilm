@@ -245,19 +245,19 @@ describe('automatic level changes: toasts, indicator, quality menu', () => {
     expect(screen.getByText(metaOf('Quality Auto (Original)'))).toBeInTheDocument();
   });
 
-  it('reads Auto, 480p, Remote, slow after a step down on a slow link, with an amber dot', async () => {
+  it('reads Auto, 480p, Remote, slow after a step down on a slow link', async () => {
     const { hls } = await open();
     await hlsEvent(() => {
       hls().fragLoaded({ loaded: 250_000, loading: { start: 0, first: 0, end: 1000 } }); // 2,000 kbit/s
       hls().switchTo(P480);
     });
     expect(screen.getByText(metaOf('Quality Auto (480p)', 'Remote', 'Slow'))).toBeInTheDocument();
-    // The dot is decorative; its meaning is the hidden text beside it.
+    // What "Slow" means is also said in hidden text.
     expect(screen.getByText('Connection is limited.')).toBeInTheDocument();
     expect(screen.queryByText('Connection is good.')).not.toBeInTheDocument();
   });
 
-  it('shows the dot green at home on the top rung', async () => {
+  it('says the connection is good at home on the top rung', async () => {
     const { hls } = await open();
     await hlsEvent(() =>
       hls().fragLoaded({ loaded: 3_750_000, loading: { start: 0, first: 0, end: 1000 } }),

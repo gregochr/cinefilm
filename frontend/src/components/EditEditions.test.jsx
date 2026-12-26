@@ -151,7 +151,7 @@ describe('Edit editions: opening', () => {
     expect(name).toHaveFocus();
   });
 
-  it('lists the editions after saving with the default selected and not amber-marked', async () => {
+  it('lists the editions after saving with the default selected', async () => {
     installFetch();
     await open();
 

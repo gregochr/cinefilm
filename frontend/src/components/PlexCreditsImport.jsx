@@ -96,13 +96,13 @@ function CreditsStatus({ credits }) {
             />
           </div>
           <div className="admin__progress-line">
-            <span className="admin__mono">{creditsProgressText(credits.progress)}</span>
+            <span className="admin__figures">{creditsProgressText(credits.progress)}</span>
           </div>
         </div>
       ) : null}
       <dl className="admin__rows">
         <dt>Last credits import</dt>
-        <dd className="admin__mono">
+        <dd className="admin__figures">
           <Meta as="span" parts={describeLastCreditsImport(last)} />
         </dd>
       </dl>

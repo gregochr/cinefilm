@@ -789,7 +789,7 @@
   font-size: var(--cf-size-ui);
 }
 /* Figures and file names: the ordinary face, digits in columns. */
-.admin__mono {
+.admin__figures {
   font-variant-numeric: tabular-nums;
   font-size: var(--cf-size-ui);
 }

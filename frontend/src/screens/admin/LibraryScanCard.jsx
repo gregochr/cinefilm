@@ -30,9 +30,9 @@ function ScanProgress({ progress }) {
         <div className="admin__fill" style={{ width: `${progressPercent(figures)}%` }} />
       </div>
       <div className="admin__progress-line">
-        <span className="admin__mono">{progressText(figures)}</span>
+        <span className="admin__figures">{progressText(figures)}</span>
         {figures.current ? (
-          <span className="admin__mono admin__now">Now: {figures.current}</span>
+          <span className="admin__figures admin__now">Now: {figures.current}</span>
         ) : null}
       </div>
     </div>
@@ -66,7 +66,7 @@ function CountTile({ tile }) {
 
 /**
  * The Library scan card (`#scan`): when the last scan ran and how long it took, the count tiles, "Scan library now"
- * (the one amber button in Admin) or, while a scan runs, its progress in the button's place, and what the last scan
+ * (the one primary button in Admin) or, while a scan runs, its progress in the button's place, and what the last scan
  * changed. `now` (epoch ms) is the moment "{ago}" counts from. `changes` is the grouping report's resource.
  */
 export default function LibraryScanCard({
@@ -125,7 +125,7 @@ export default function LibraryScanCard({
       <>
         <dl className="admin__rows">
           <dt>Folder</dt>
-          <dd className="admin__mono">{scan.folder}</dd>
+          <dd className="admin__figures">{scan.folder}</dd>
         </dl>
         {scan.lastScan?.error ? (
           <p className="admin__warning" role="status">

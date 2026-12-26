@@ -63,7 +63,7 @@ export default function PlaybackLogRow({ viewing, open, onToggle, remove }) {
   return (
     <>
       <tr className="plog__row" role="row">
-        <td role="cell" className="plog__started admin__mono" data-label={copy.columns[0]}>
+        <td role="cell" className="plog__started admin__figures" data-label={copy.columns[0]}>
           {cells.started}
         </td>
         <td role="cell" className="plog__film">
@@ -73,23 +73,23 @@ export default function PlaybackLogRow({ viewing, open, onToggle, remove }) {
             <span className="plog__parts admin__text">{copy.parts(parts.length)}</span>
           ) : null}
         </td>
-        <td role="cell" className="admin__mono" data-label={copy.columns[2]}>
+        <td role="cell" className="admin__figures" data-label={copy.columns[2]}>
           {cells.watched}
         </td>
         <td role="cell" data-label={copy.columns[3]}>
           <Meta as="span" parts={cells.where} />
         </td>
-        <td role="cell" className="admin__mono" data-label={copy.columns[4]}>
+        <td role="cell" className="admin__figures" data-label={copy.columns[4]}>
           {cells.start}
         </td>
         <td
           role="cell"
-          className={`admin__mono${cells.stalled ? ' plog__stalls--err' : ''}`}
+          className={`admin__figures${cells.stalled ? ' plog__stalls--err' : ''}`}
           data-label={copy.columns[5]}
         >
           {cells.stalls}
         </td>
-        <td role="cell" className="admin__mono" data-label={copy.columns[6]}>
+        <td role="cell" className="admin__figures" data-label={copy.columns[6]}>
           {cells.quality}
         </td>
         <td role="cell" className="plog__action">

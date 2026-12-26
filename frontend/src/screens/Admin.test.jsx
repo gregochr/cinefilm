@@ -40,7 +40,7 @@ describe('Admin: Library scan panel', () => {
     expect(scan).toHaveAccessibleDescription(
       'Looks through your movie folders for new, changed and removed files. A few minutes; you can keep watching.',
     );
-    // In Admin only this button is amber.
+    // In Admin only this button is primary.
     expect(scan).toHaveClass('btn--primary');
     for (const other of screen.getAllByRole('button')) {
       if (other !== scan) expect(other).not.toHaveClass('btn--primary');

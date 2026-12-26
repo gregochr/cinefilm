@@ -62,7 +62,7 @@ describe('SelectedSession', () => {
     ).toBeInTheDocument();
   });
 
-  it('adds the operator and the figures lines in mono once the record arrives', async () => {
+  it('adds the operator and the figures lines once the record arrives', async () => {
     installFetch((m, url) => (url.endsWith(A.playbackId) ? respond(record(A)) : null));
     render(<SelectedSession session={A} />);
     const region = screen.getByRole('region', { name: 'Selected film session' });

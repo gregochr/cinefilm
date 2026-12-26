@@ -64,7 +64,7 @@ function ContinueWatchingCard() {
           <p id={helpId} className="admin__row-line">
             {settingsPage.continueHint}
           </p>
-          <p className="admin__row-line admin__mono">
+          <p className="admin__row-line admin__figures">
             {describeInProgress(settings.inProgressCount)}
           </p>
         </div>
