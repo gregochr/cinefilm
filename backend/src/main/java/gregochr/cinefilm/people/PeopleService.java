@@ -97,6 +97,19 @@ public class PeopleService {
         return events(null, page, size);
     }
 
+    /**
+     * Clears the refused tries and lockouts that are no viewer's, up to and at {@code through}: the newest one the
+     * owner was shown, so that one arriving since is not removed unseen.
+     *
+     * @throws BadRequestException when {@code through} is missing
+     */
+    public void clearUnknownSignIns(Instant through) {
+        if (through == null) {
+            throw new BadRequestException("Invalid request");
+        }
+        log.clearUnknown(through);
+    }
+
     private SignIns events(Long id, Integer page, Integer size) {
         int number = page == null ? 0 : page;
         int rows = size == null ? DEFAULT_PAGE_SIZE : size;
@@ -249,7 +262,7 @@ public class PeopleService {
         }
     }
 
-    private static NotFoundException noSuchPerson() {
+    static NotFoundException noSuchPerson() {
         return new NotFoundException("No such person");
     }
 

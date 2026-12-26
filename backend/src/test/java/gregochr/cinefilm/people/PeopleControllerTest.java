@@ -3,6 +3,7 @@ package gregochr.cinefilm.people;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,6 +21,8 @@ import gregochr.cinefilm.auth.SignInOutcome;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.people.PeopleDtos.Activities;
+import gregochr.cinefilm.people.PeopleDtos.Activity;
 import gregochr.cinefilm.people.PeopleDtos.NewPassword;
 import gregochr.cinefilm.people.PeopleDtos.People;
 import gregochr.cinefilm.people.PeopleDtos.Person;
@@ -55,6 +58,9 @@ class PeopleControllerTest {
 
     @MockitoBean
     private PeopleService people;
+
+    @MockitoBean
+    private ActivityService activity;
 
     @Test
     void theListHasExactlyTheShapeThePageReads() throws Exception {
@@ -176,6 +182,49 @@ class PeopleControllerTest {
     }
 
     @Test
+    void theActivityHasTheShapeThePageReads() throws Exception {
+        when(activity.of(7)).thenReturn(new Activities(List.of(new Activity(3, "A film", null, "/p.jpg", "Cut",
+            true, MADE, 1000, null, false, true)), 51));
+
+        mvc.perform(get("/api/admin/people/7/activity").with(SignedIn.owner()))
+            .andExpect(status().isOk())
+            .andExpect(content().json("""
+                {"films":[{"filmId":3,"title":"A film","year":null,"posterPath":"/p.jpg","editionName":"Cut",
+                 "browsable":true,"at":"2024-03-30T02:00:00Z","positionMs":1000,"runtimeMs":null,"watched":false,
+                 "played":true}],"total":51}""", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void clearingPassesTheInstantOnToTheMicrosecondAndRemovesNobody() throws Exception {
+        mvc.perform(delete("/api/admin/people/sign-ins?through=2024-03-30T02:00:00.123456Z")
+                .with(SignedIn.owner()).header("X-CineFilm", "1"))
+            .andExpect(status().isNoContent());
+
+        verify(people).clearUnknownSignIns(Instant.parse("2024-03-30T02:00:00.123456Z"));
+        verifyNoMoreInteractions(people);
+    }
+
+    @Test
+    void clearingWithAMalformedInstantIs400() throws Exception {
+        mvc.perform(delete("/api/admin/people/sign-ins?through=yesterday").with(SignedIn.owner())
+                .header("X-CineFilm", "1"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Invalid request"));
+
+        verifyNoInteractions(people);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/api/admin/people/sign-ins", "/api/admin/people/sign-ins?through="})
+    void clearingWithNoInstantReachesTheServicesRefusal(String path) throws Exception {
+        doThrow(new BadRequestException("Invalid request")).when(people).clearUnknownSignIns(null);
+
+        mvc.perform(delete(path).with(SignedIn.owner()).header("X-CineFilm", "1"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Invalid request"));
+    }
+
+    @Test
     void aPageThatIsNotANumberIs400() throws Exception {
         mvc.perform(get("/api/admin/people/sign-ins?page=two").with(SignedIn.owner()))
             .andExpect(status().isBadRequest())
@@ -186,7 +235,8 @@ class PeopleControllerTest {
     @CsvSource({"GET,/api/admin/people/7/sign-ins", "GET,/api/admin/people/sign-ins", "GET,/api/admin/people",
         "POST,/api/admin/people", "POST,/api/admin/people/7/password",
         "POST,/api/admin/people/7/disable", "POST,/api/admin/people/7/enable",
-        "PUT,/api/admin/people/7/access-until", "DELETE,/api/admin/people/7"})
+        "PUT,/api/admin/people/7/access-until", "DELETE,/api/admin/people/7",
+        "GET,/api/admin/people/7/activity", "DELETE,/api/admin/people/sign-ins"})
     void everyRouteRefusesASignedOutCallerAndAViewer(String method, String path) throws Exception {
         mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path).header("X-CineFilm", "1"))
             .andExpect(status().isUnauthorized())
@@ -196,11 +246,12 @@ class PeopleControllerTest {
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error").value("Not allowed"));
 
-        verifyNoInteractions(people);
+        verifyNoInteractions(people, activity);
     }
 
     @ParameterizedTest
-    @CsvSource({"POST,/api/admin/people", "POST,/api/admin/people/7/password", "POST,/api/admin/people/7/disable",
+    @CsvSource({"DELETE,/api/admin/people/sign-ins", "POST,/api/admin/people", "POST,/api/admin/people/7/password",
+        "POST,/api/admin/people/7/disable",
         "POST,/api/admin/people/7/enable", "PUT,/api/admin/people/7/access-until", "DELETE,/api/admin/people/7"})
     void everyChangeNeedsTheCineFilmHeader(String method, String path) throws Exception {
         mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path).with(SignedIn.owner()))

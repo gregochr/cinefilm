@@ -59,7 +59,8 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    `/api/session`); every other `/api/**` route is the owner's (403 `Not allowed` to a viewer), and a new route is the
    owner's until it is added both there and to `RouteSecurityDriftTest`'s own copy. Widening the allowlist needs a note
    in the PR. **Each user's progress and choices are their own:** every request reads and writes the signed-in user's,
-   taken from the session's principal, never from the request; the memoised search index is kept per user; a viewer's
+   taken from the session's principal, never from the request (the one exception: the owner alone may read one
+   viewer's activity by their id, read-only); the memoised search index is kept per user; a viewer's
    choice never sets the default edition everybody sees; and library changes fold, split and clamp each user's progress
    on its own. **Playback records and streaming sessions are per user:** a record is stamped from the signed-in
    session, another user's id is refused (404) and Admin and the journeys read the owner's alone (Admin's "playing
@@ -67,6 +68,7 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
    one that does not exist), and a viewer can never push the owner's session out.
    **Sign-ins are logged** (`sign_in_event`, 90 days): a viewer's sign-ins, refused passwords and the start of each
    lockout, with the client address and user agent (length-capped, control characters removed, shown as text only).
+   The owner can clear the rows that are no viewer's, up to the newest one shown; never a viewer's.
    **What was typed as a name is never stored.** A stranger cannot fill the table or slow sign-in with it: tries refused
    on their input, by a busy check or during a lockout add no row (one per lockout), rows that are no viewer's are
    capped at 1,000 and each viewer's sign-ins and refusals at 200 each, so refusals never push out a sign-in. No

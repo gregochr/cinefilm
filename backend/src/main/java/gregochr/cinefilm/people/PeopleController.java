@@ -1,11 +1,13 @@
 package gregochr.cinefilm.people;
 
 import gregochr.cinefilm.people.PeopleDtos.AccessRequest;
+import gregochr.cinefilm.people.PeopleDtos.Activities;
 import gregochr.cinefilm.people.PeopleDtos.CreateRequest;
 import gregochr.cinefilm.people.PeopleDtos.NewPassword;
 import gregochr.cinefilm.people.PeopleDtos.People;
 import gregochr.cinefilm.people.PeopleDtos.Person;
 import gregochr.cinefilm.people.PeopleDtos.SignIns;
+import java.time.Instant;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,9 +27,12 @@ public class PeopleController {
 
     private final PeopleService people;
 
+    private final ActivityService activity;
+
     /** Creates the controller. */
-    public PeopleController(PeopleService people) {
+    public PeopleController(PeopleService people, ActivityService activity) {
         this.people = people;
+        this.activity = activity;
     }
 
     @GetMapping("/api/admin/people")
@@ -45,6 +50,17 @@ public class PeopleController {
     SignIns unknownSignIns(@RequestParam(required = false) Integer page,
                            @RequestParam(required = false) Integer size) {
         return people.unknownSignIns(page, size);
+    }
+
+    @DeleteMapping("/api/admin/people/sign-ins")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void clearUnknownSignIns(@RequestParam(required = false) Instant through) {
+        people.clearUnknownSignIns(through);
+    }
+
+    @GetMapping("/api/admin/people/{id}/activity")
+    Activities activity(@PathVariable long id) {
+        return activity.of(id);
     }
 
     @PostMapping("/api/admin/people")

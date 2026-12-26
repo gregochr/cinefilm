@@ -264,6 +264,11 @@ export const viewersApi = {
       `/api/admin/people${id == null ? '' : `/${pathSegment(id)}`}/sign-ins?page=${page}&size=${size}`,
       options,
     ),
+  /** Clears the tries that are no viewer's up to and at `through`, an entry's `at` as it was sent. */
+  clearUnknownSignIns: (through, options) =>
+    del(`/api/admin/people/sign-ins?through=${encodeURIComponent(through)}`, options),
+  /** What a viewer has watched, newest first: `{ films, total }`, at most the 50 most recent. */
+  activity: (id, options) => get(`/api/admin/people/${pathSegment(id)}/activity`, options),
   create: (viewer, options) => post('/api/admin/people', viewer, options),
   newPassword: (id, options) =>
     post(`/api/admin/people/${pathSegment(id)}/password`, undefined, options),

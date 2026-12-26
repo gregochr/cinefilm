@@ -70,6 +70,35 @@ public final class PeopleDtos {
     }
 
     /**
+     * One edition a viewer has played or marked watched.
+     *
+     * @param filmId the film
+     * @param title its title
+     * @param year its year, or null
+     * @param posterPath its poster, or null
+     * @param editionName the edition, when the film has more than one to choose from; else null
+     * @param browsable whether the film has a page to go to
+     * @param at when it was last played or marked watched, whichever is later
+     * @param positionMs where they are in it; 0 on becoming watched, and above 0 again if it is played again
+     * @param runtimeMs the edition's length, or null when unknown
+     * @param watched whether it is watched
+     * @param played false when it was only marked watched
+     */
+    public record Activity(long filmId, String title, Integer year, String posterPath, String editionName,
+                           boolean browsable, Instant at, long positionMs, Long runtimeMs, boolean watched,
+                           boolean played) {
+    }
+
+    /**
+     * What a viewer has watched, newest first.
+     *
+     * @param films the most recent of them
+     * @param total all there are
+     */
+    public record Activities(List<Activity> films, long total) {
+    }
+
+    /**
      * A viewer and the password just made for them: the only time it can be read.
      *
      * @param person the viewer

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client.js';
-import { dateValue, dayText, endOfDay, viewerLine, writeFailure } from './viewers.js';
+import { dateValue, dayText, endOfDay, viewerLine, writeFailure, howFar } from './viewers.js';
 
 process.env.TZ = 'Europe/London';
 
@@ -101,5 +101,36 @@ describe('viewerLine', () => {
       NOW,
     );
     expect(line).toEqual(['Disabled', 'Access ends 3 January 2027', 'Added 1 December 2026']);
+  });
+});
+
+describe('howFar', () => {
+  const row = (over) => ({
+    positionMs: 0,
+    runtimeMs: 6_600_000,
+    watched: false,
+    played: true,
+    ...over,
+  });
+
+  it.each([
+    [{ positionMs: 2_520_000 }, '42m of 1h 50m'],
+    [{ positionMs: 2_520_000, watched: true }, '42m of 1h 50m'],
+    [{ positionMs: 1, runtimeMs: null }, '0m in'],
+    [{ watched: true }, 'Watched'],
+    [{ watched: true, played: false }, 'Marked as watched'],
+    [{}, 'Started'],
+  ])('words %o', (over, words) => {
+    expect(howFar(row(over))).toBe(words);
+  });
+});
+
+describe('writeFailure when clearing the tries', () => {
+  it('never says a viewer has gone, and says a lost answer in its own words', () => {
+    expect(writeFailure(new ApiError(404, 'nope'), 'clear', '').kind).toBe('refused');
+    expect(writeFailure(new ApiError(502, ''), 'clear', '')).toEqual({
+      kind: 'lost',
+      message: 'The answer didn’t arrive, so the tries may or may not have been cleared.',
+    });
   });
 });
