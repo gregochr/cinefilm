@@ -47,7 +47,6 @@
   --cf-on-primary: #0b0b0c; /* text on a white fill */
   --cf-problem: #f0876a; /* a failed request or a refusal: problem lines and banners */
   --cf-problem-bg: rgba(240, 135, 106, 0.12);
-  --cf-problem-line: rgba(240, 135, 106, 0.36);
 
   /* Type */
   --cf-font-display: 'Archivo Variable', system-ui, sans-serif; /* with font-stretch: 125% */
@@ -74,8 +73,4 @@
   /* Focus (keyboard + future TV remote) */
   --cf-focus-ring: 0 0 0 3px var(--cf-bg), 0 0 0 6px #ffffff;
   --cf-focus-scale: 1.04;
-
-  /* Motion */
-  --cf-controls-autohide-ms: 3000;
-  --cf-toast-ms: 4000;
 }
