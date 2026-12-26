@@ -83,6 +83,12 @@ describe('Art', () => {
     expect(screen.queryByText('Zodiac')).not.toBeInTheDocument();
   });
 
+  it('gives a plain placeholder no colour of its own', () => {
+    render(<Art kind="backdrop" path={null} id={7} title="Zodiac" plain />);
+    expect(screen.getByTestId('art')).toHaveClass('art--placeholder');
+    expect(screen.getByTestId('art')).not.toHaveAttribute('style');
+  });
+
   it('adds a caller class', () => {
     render(
       <Art path={null} id={1} title="T" className="hero__art">

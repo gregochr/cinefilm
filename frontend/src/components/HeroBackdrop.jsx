@@ -2,7 +2,7 @@ import { tintOf } from '../state/tint.js';
 import Art from './Art.jsx';
 
 /**
- * A film's full-bleed backdrop behind a hero's words: the film's tint while the picture loads or if it fails, the
+ * A film's full-bleed backdrop behind a hero's words: the film's tint while there is no picture to show, the
  * picture, and the gradient that keeps the words readable (`.hero__scrim`). Its parent sets the height.
  */
 export default function HeroBackdrop({ film }) {
@@ -19,6 +19,7 @@ export default function HeroBackdrop({ film }) {
         title={film.title}
         className="hero__art"
         showTitle={false}
+        plain
       />
       <div className="hero__scrim" aria-hidden="true" />
     </div>

@@ -5,7 +5,8 @@ const DEFAULT_SIZES = { poster: POSTER_SIZE, still: STILL_SIZE, backdrop: BACKDR
 
 /**
  * Poster (2:3), still (16:9) or backdrop artwork. Reserves its aspect ratio, lazy-loads, and
- * falls back to a stable warm colour block with the title in serif.
+ * falls back to a stable warm colour block with the title in serif. A `plain` one has no colour of its own when there
+ * is no picture: the caller's stylesheet paints it.
  */
 export default function Art({
   kind = 'poster',
@@ -14,6 +15,7 @@ export default function Art({
   title,
   size,
   showTitle = true,
+  plain = false,
   className = '',
   children,
 }) {
@@ -32,7 +34,7 @@ export default function Art({
     <div
       className={`${classes} art--placeholder`}
       data-testid="art"
-      style={{ background: placeholderColor(id, title) }}
+      style={plain ? undefined : { background: placeholderColor(id, title) }}
     >
       {showTitle && kind === 'poster' ? <span className="art__title">{title}</span> : null}
       {children}

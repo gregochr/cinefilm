@@ -307,6 +307,7 @@
   inset: 0;
   border-radius: 0;
   aspect-ratio: auto;
+  background: var(--film-tint); /* shows when there is no picture, or one that does not arrive */
 }
 .hero__art .art__img {
   /* The hero box can be much wider than 16:9. Anchor the image at its top edge so nothing is cut from the top and the
