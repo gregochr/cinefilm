@@ -282,7 +282,12 @@ describe('leaving the player for the film', () => {
       await act(async () => go('/films/1/play'));
       await screen.findByRole('button', { name: 'Back to Details' });
       const steps = vi.spyOn(window.history, 'go');
-      await userEvent.dblClick(details());
+      // Two presses before the screen can change. A double click would not do: the button itself drops the second.
+      const button = details();
+      await act(async () => {
+        button.click();
+        button.click();
+      });
       await waitFor(() => expect(location()).toBe('/films/1'));
       expect(steps.mock.calls).toEqual([[-1]]);
     });
