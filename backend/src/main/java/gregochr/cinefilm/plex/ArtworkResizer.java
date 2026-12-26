@@ -3,6 +3,7 @@ package gregochr.cinefilm.plex;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -15,10 +16,11 @@ import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 /**
- * Scales a stored artwork image down with the JDK's own {@code javax.imageio} (no dependency). The header is read first
+ * Decodes and scales artwork images with the JDK's own {@code javax.imageio} (no dependency). The header is read first
  * and the limits checked before any pixel is decoded; a reader warning (the JDK decodes a truncated JPEG with only a
  * warning and pads it grey) counts as "cannot be resized", and the caller then serves the stored file. Readers and
  * writers are created per call and disposed, because neither is thread-safe.
@@ -55,11 +57,12 @@ public class ArtworkResizer {
         private boolean warned;
 
         /**
-         * Opens the file with the reader its name's extension says (the JDK always has both). A file the JDK cannot
-         * open as an image stream is a {@link NullPointerException}, which the callers treat as "cannot be resized".
+         * Reads the stream with the reader the name's extension says (the JDK always has both). A file the JDK cannot
+         * open as an image stream is a null stream, so a {@link NullPointerException}, which the callers treat as
+         * "cannot be resized".
          */
-        private Session(Path file, String name) throws IOException {
-            this.input = Objects.requireNonNull(ImageIO.createImageInputStream(file.toFile()));
+        private Session(ImageInputStream stream, String name) {
+            this.input = Objects.requireNonNull(stream);
             this.reader = ImageIO.getImageReadersByFormatName(isPng(name) ? "png" : "jpeg").next();
             reader.addIIOReadWarningListener((source, warning) -> warned = true);
             reader.setInput(input, true, true);
@@ -105,7 +108,7 @@ public class ArtworkResizer {
      * @return what the header says; never decodes a pixel
      */
     public Probe probe(Path file, String name, int targetWidth) {
-        try (Session session = new Session(file, name)) {
+        try (Session session = new Session(ImageIO.createImageInputStream(file.toFile()), name)) {
             Optional<Header> header = session.header();
             if (header.isEmpty()) {
                 return Probe.CANNOT_RESIZE;
@@ -125,7 +128,7 @@ public class ArtworkResizer {
      * @return the encoded copy, or empty when the image cannot be resized (the limits, a reader warning, a failure)
      */
     public Optional<byte[]> resize(Path file, String name, int targetWidth) {
-        try (Session session = new Session(file, name)) {
+        try (Session session = new Session(ImageIO.createImageInputStream(file.toFile()), name)) {
             Optional<Header> header = session.header();
             if (header.isEmpty() || header.get().width() <= targetWidth) {
                 return Optional.empty();
@@ -137,6 +140,25 @@ public class ArtworkResizer {
             // Alpha from the decoded image: a tRNS chunk gives alpha that the raw image type does not show.
             boolean png = isPng(name);
             return Optional.of(encode(scale(source, targetWidth, png && source.getColorModel().hasAlpha()), png));
+        } catch (IOException | RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Decodes an image held in memory, under the same limits: the header is read and checked before any pixel.
+     *
+     * @param bytes the image
+     * @param name a name or path ending in {@code .png} for a PNG, anything else for a JPEG
+     * @return the image, or empty when it cannot be decoded (not an image, over the limits, a reader warning)
+     */
+    public Optional<BufferedImage> decode(byte[] bytes, String name) {
+        try (Session session = new Session(new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes)), name)) {
+            if (session.header().isEmpty()) {
+                return Optional.empty();
+            }
+            BufferedImage image = session.read();
+            return session.warned() ? Optional.empty() : Optional.of(image);
         } catch (IOException | RuntimeException e) {
             return Optional.empty();
         }

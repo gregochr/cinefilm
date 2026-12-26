@@ -261,6 +261,12 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
     off while either is blank. The key, username, password and token never appear in a log, an error message, a cause, a
     URL or a response. Downloads are counted per UTC day (`cinefilm.opensubtitles.daily-download-limit`, 90) in the
     database and stop when OpenSubtitles says its limit is reached, until the time it gave.
+13. **TMDB images (outbound).** For the film tint the server fetches each TMDB backdrop once from
+    `https://image.tmdb.org/t/p/w300{path}` (`cinefilm.tint.image-base-url`). The path must match
+    `/[A-Za-z0-9]+\.(jpg|png)`, or nothing is requested. The request carries no token and no cookie, redirects are not
+    followed, the connection times out at 10 s and the read at 30 s, and at most 2 MB is read (enforced while reading).
+    The image is untrusted: size and bit depth are read from the header under the resizer's limits (rule 1) before any
+    pixel is decoded, and only the colour worked out from it is stored. Logs name the film id, never the address.
 
 ## Reporting
 

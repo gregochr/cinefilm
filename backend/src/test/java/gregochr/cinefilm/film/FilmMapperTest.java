@@ -27,6 +27,8 @@ import gregochr.cinefilm.transcode.Transcoder;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class FilmMapperTest {
 
@@ -41,6 +43,23 @@ class FilmMapperTest {
         assertThat(card.lastWatchedAt()).isNull();
         assertThat(card.hiddenFromContinueWatching()).isFalse();
         assertThat(card.progress()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "none", value = {
+        "/now.jpg, /now.jpg, #181830, #181830",
+        "/new.jpg, /old.jpg, #181830, none",
+        "none, /old.jpg, #181830, none",
+        "/now.jpg, none, none, none"
+    })
+    void aCardAndTheDetailCarryTheTintOnlyWhenItBelongsToTheCurrentBackdrop(String backdrop, String tintedFrom,
+                                                                           String stored, String shown) {
+        film.setBackdropPath(backdrop);
+        film.setBackdropTintPath(tintedFrom);
+        film.setBackdropTint(stored);
+
+        assertThat(FilmMapper.card(view(film), 0).tint()).isEqualTo(shown);
+        assertThat(FilmMapper.detail(view(film), null, false, EncoderMode.SOFTWARE).tint()).isEqualTo(shown);
     }
 
     @Test

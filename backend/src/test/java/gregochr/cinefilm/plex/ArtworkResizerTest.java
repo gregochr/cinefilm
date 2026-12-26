@@ -239,6 +239,31 @@ class ArtworkResizerTest {
     }
 
     @Test
+    void bytesInMemoryAreDecodedWhetherJpegOrPng() throws IOException {
+        byte[] jpg = Files.readAllBytes(jpeg(30, 20));
+        byte[] png = Files.readAllBytes(write("a.png", picture(20, 30, BufferedImage.TYPE_INT_RGB), "png"));
+
+        assertThat(resizer.decode(jpg, "/a.jpg")).hasValueSatisfying(image -> {
+            assertThat(image.getWidth()).isEqualTo(30);
+            assertThat(image.getHeight()).isEqualTo(20);
+        });
+        assertThat(resizer.decode(png, "/a.png")).hasValueSatisfying(image -> assertThat(image.getWidth())
+            .isEqualTo(20));
+    }
+
+    @Test
+    void bytesThatAreCutShortCorruptOrOverTheLimitsAreNotDecoded() throws IOException {
+        byte[] jpg = Files.readAllBytes(jpeg(300, 300));
+        byte[] tooWide = Files.readAllBytes(write("wide.png", new BufferedImage(4097, 1,
+            BufferedImage.TYPE_INT_RGB), "png"));
+
+        assertThat(resizer.decode(Arrays.copyOf(jpg, jpg.length / 2), "/cut.jpg")).isEmpty();
+        assertThat(resizer.decode(new byte[] {1, 2, 3}, "/noise.jpg")).isEmpty();
+        assertThat(resizer.decode(new byte[0], "/empty.png")).isEmpty();
+        assertThat(resizer.decode(tooWide, "/wide.png")).isEmpty();
+    }
+
+    @Test
     void halvingsCountsWhileTheWidthIsAtLeastTwiceTheTarget() {
         assertThat(ArtworkResizer.halvings(199, 100)).isZero();
         assertThat(ArtworkResizer.halvings(200, 100)).isEqualTo(1);

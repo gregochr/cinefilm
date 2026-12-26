@@ -51,7 +51,7 @@ class FilmControllerTest {
         when(service.detail(AppUser.OWNER_ID, 7L))
             .thenReturn(new FilmDetail(7L, "Heat", 1995, null, null, false, null, null, null,
             List.of(), null, List.of(), List.of(), List.of(), null, new Ratings(null, null),
-            "UNSURE"));
+            "UNSURE", "#181830"));
     }
 
     @Test
@@ -118,6 +118,7 @@ class FilmControllerTest {
         mvc.perform(get("/api/films/{id}", 7).with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.title").value("Heat"))
+            .andExpect(jsonPath("$.tint").value("#181830"))
             .andExpect(header().string("ETag", matchesPattern("W/\"[0-9a-f]{16}\"")))
             .andExpect(header().string("Cache-Control", "no-cache, private"))
             .andExpect(header().doesNotExist("Pragma"))

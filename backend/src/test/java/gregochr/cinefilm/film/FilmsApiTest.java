@@ -47,6 +47,8 @@ class FilmsApiTest extends ApiTestBase {
         heat.setOverview("Thieves and a cop.");
         heat.setPosterPath("/heat.jpg");
         heat.setBackdropPath("/heat-bg.jpg");
+        heat.setBackdropTint("#181830");
+        heat.setBackdropTintPath("/heat-bg.jpg");
         credit(heat, mann, CreditRole.DIRECTOR, null, 0);
         credit(heat, deNiro, CreditRole.CAST, "Neil McCauley", 2);
         credit(heat, pacino, CreditRole.CAST, "Vincent Hanna", 1);
@@ -136,9 +138,22 @@ class FilmsApiTest extends ApiTestBase {
     void onlyTheLibraryListLeavesOutTheBackdropWhileHomeAndDetailKeepIt() throws Exception {
         mvc.perform(get("/api/home"))
             .andExpect(jsonPath("$.hero.title").value("Heat"))
-            .andExpect(jsonPath("$.hero.backdropPath").value("/heat-bg.jpg"));
+            .andExpect(jsonPath("$.hero.backdropPath").value("/heat-bg.jpg"))
+            .andExpect(jsonPath("$.hero.tint").value("#181830"));
         mvc.perform(get("/api/films/{id}", heat.getId()))
-            .andExpect(jsonPath("$.backdropPath").value("/heat-bg.jpg"));
+            .andExpect(jsonPath("$.backdropPath").value("/heat-bg.jpg"))
+            .andExpect(jsonPath("$.tint").value("#181830"));
+        mvc.perform(get("/api/films").param("q", "heat"))
+            .andExpect(jsonPath("$.films[0].tint").doesNotExist());
+    }
+
+    @Test
+    void aTintMadeFromAnOlderBackdropIsNull() throws Exception {
+        heat.setBackdropPath("/heat-new.jpg");
+        save(heat);
+
+        mvc.perform(get("/api/home")).andExpect(jsonPath("$.hero.tint").value(nullValue()));
+        mvc.perform(get("/api/films/{id}", heat.getId())).andExpect(jsonPath("$.tint").value(nullValue()));
     }
 
     @Test

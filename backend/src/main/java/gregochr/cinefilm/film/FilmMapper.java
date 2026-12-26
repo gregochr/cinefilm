@@ -54,7 +54,14 @@ public final class FilmMapper {
         return new FilmCard(film.getId(), film.getTitle(), film.getYear(), film.getPosterPath(),
             film.getBackdropPath(), view.watched(), view.progress().orElse(null),
             director.isEmpty() ? null : director, collectionId, film.getSortTitle(),
-            BrowseRules.inProgress(view, minMs), view.lastPlayedAt(), BrowseRules.hiddenFromContinueWatching(view));
+            BrowseRules.inProgress(view, minMs), view.lastPlayedAt(), BrowseRules.hiddenFromContinueWatching(view),
+            tint(film));
+    }
+
+    /** The stored tint, only when it was made from the backdrop the film has now. */
+    private static String tint(Film film) {
+        return film.getBackdropPath() != null && film.getBackdropPath().equals(film.getBackdropTintPath())
+            ? film.getBackdropTint() : null;
     }
 
     /** The Library list's card: {@link #card(FilmView, Set, long)} without the backdrop. */
@@ -131,7 +138,7 @@ public final class FilmMapper {
             film.getEditions().stream().filter(e -> !e.hiddenFromBrowse())
                 .map(e -> edition(e, view.state(e), mode, cuts, forced.apply(e), full.apply(e))).toList(),
             preferences,
-            ratings(film), fullNeed);
+            ratings(film), fullNeed, card.tint());
     }
 
     /** The ratings block: a source with no score is null; the IMDb url comes from the IMDb id. */
