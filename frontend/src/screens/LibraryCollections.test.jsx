@@ -34,7 +34,7 @@ describe('Collections tab', () => {
     renderApp('/library/collections');
     await screen.findByText('3 collections');
     expect(cardNames()).toEqual(['Alien', 'Harry Potter', 'The Lord of the Rings']);
-    expect(screen.getByRole('link', { name: 'Alien 2 of 4 films' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Alien, 2 of 4 films' })).toHaveAttribute(
       'href',
       '/collections/2',
     );
@@ -163,7 +163,7 @@ describe('Collections tab', () => {
     installFetch();
     renderApp('/library/collections');
     await screen.findByText(`${fixtures.collections.collections.length} collections`);
-    const potter = screen.getByRole('link', { name: 'Harry Potter 7 of 8 films' });
+    const potter = screen.getByRole('link', { name: 'Harry Potter, 7 of 8 films' });
     expect(within(potter).getAllByAltText('')).toHaveLength(3);
   });
 });

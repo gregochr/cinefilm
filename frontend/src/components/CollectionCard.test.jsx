@@ -19,7 +19,7 @@ describe('CollectionCard', () => {
       totalCount: 4,
       posterPaths: ['/a.jpg', '/b.jpg'],
     });
-    const link = screen.getByRole('link', { name: 'Alien 2 of 4 films' });
+    const link = screen.getByRole('link', { name: 'Alien, 2 of 4 films' });
     expect(link).toHaveAttribute('href', '/collections/2');
     expect(screen.queryByText(/Complete/)).not.toBeInTheDocument();
   });
@@ -33,7 +33,7 @@ describe('CollectionCard', () => {
       posterPaths: ['/a.jpg', '/b.jpg'],
     });
     expect(
-      screen.getByRole('link', { name: 'Anchorman 2 of 2 films Complete' }),
+      screen.getByRole('link', { name: 'Anchorman, 2 of 2 films, Complete' }),
     ).toBeInTheDocument();
   });
 

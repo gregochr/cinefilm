@@ -7,8 +7,14 @@ import CollectionFan from './CollectionFan.jsx';
 export default function CollectionCard({ collection }) {
   const name = displayName(collection.name);
   const complete = isComplete(collection);
+  const count = `${collection.ownedCount} of ${collection.totalCount} films`;
   return (
-    <Link to={`/collections/${collection.id}`} className="collection-card">
+    <Link
+      to={`/collections/${collection.id}`}
+      className="collection-card"
+      // From its content the three parts would run together: as one name they need commas.
+      aria-label={[name, count, complete ? 'Complete' : null].filter(Boolean).join(', ')}
+    >
       <span className="collection-card__art">
         <CollectionFan
           posters={collection.posterPaths}
@@ -20,7 +26,7 @@ export default function CollectionCard({ collection }) {
         {name}
       </span>{' '}
       <span className="collection-card__count">
-        {collection.ownedCount} of {collection.totalCount} films
+        {count}
         {complete ? (
           <>
             {' '}

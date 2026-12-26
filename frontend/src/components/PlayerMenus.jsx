@@ -46,11 +46,14 @@ function useFocusChecked(ref) {
 }
 
 function Item({ checked, disabled, locked = false, onSelect, children, detail }) {
-  // One string, or separate parts.
+  // `children` is the row's name; `detail` is one string, or separate parts.
+  const parts = [].concat(detail ?? []);
   return (
     <button
       type="button"
       role="menuitemradio"
+      // From its content the name and detail would run together: as one name they need commas.
+      aria-label={[children, ...parts].filter(Boolean).join(', ')}
       aria-checked={checked}
       disabled={disabled}
       aria-disabled={locked || undefined}
@@ -63,9 +66,7 @@ function Item({ checked, disabled, locked = false, onSelect, children, detail })
         {checked ? <CheckIcon size={14} /> : null}
       </span>
       <span className="menu__name">{children}</span>
-      {detail?.length ? (
-        <Meta as="span" className="menu__detail" parts={[].concat(detail)} />
-      ) : null}
+      {detail?.length ? <Meta as="span" className="menu__detail" parts={parts} /> : null}
     </button>
   );
 }

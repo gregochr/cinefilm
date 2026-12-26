@@ -23,6 +23,44 @@ describe('QualityMenu: transcoding', () => {
     expect(screen.getByRole('menuitemradio', { name: /Auto/ })).toHaveTextContent('now 720p');
   });
 
+  it('names each row by its name and detail, comma-joined, leaving a missing detail out', () => {
+    render(
+      <QualityMenu
+        qualities={[...QUALITIES, { id: '360p', available: true }]}
+        value="auto"
+        width={1920}
+        activeRung="720p"
+        onSelect={vi.fn()}
+      />,
+    );
+    const item = (name) => screen.getByRole('menuitemradio', { name });
+    expect(item('Auto, now 720p')).toHaveAttribute('aria-checked', 'true');
+    expect(item('Original, 1080p, 18.4 Mbps')).toBeEnabled();
+    expect(item('720p, 4 Mbps, pre-made')).toBeEnabled();
+    expect(item('360p')).toBeEnabled();
+  });
+
+  it('names audio and subtitle rows comma-joined, with no comma where there is no detail', () => {
+    render(
+      <AudioSubtitlesPanel
+        audioStreams={[
+          { id: 1, language: 'English', channels: '5.1', codec: 'AC3' },
+          { id: 2, title: 'Commentary' },
+        ]}
+        audioValue="1"
+        subtitleStreams={[{ id: 3, language: 'French' }]}
+        subtitleValue="off"
+        onAudio={vi.fn()}
+        onSubtitle={vi.fn()}
+      />,
+    );
+    const item = (name) => screen.getByRole('menuitemradio', { name });
+    expect(item('English 5.1, AC3')).toHaveAttribute('aria-checked', 'true');
+    expect(item('Commentary')).toHaveAttribute('aria-checked', 'false');
+    expect(item('Off, forced if needed')).toHaveAttribute('aria-checked', 'true');
+    expect(item('French')).toHaveAttribute('aria-checked', 'false');
+  });
+
   it('lists 360p like any other rung', () => {
     render(
       <QualityMenu
