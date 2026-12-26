@@ -6,11 +6,14 @@
   --cf-bg: #0b0b0c; /* page ground */
   --cf-bg-deep: #000000; /* player */
   --cf-surface: rgba(255, 255, 255, 0.06); /* cards and groups */
-  --cf-surface-2: rgba(255, 255, 255, 0.08); /* inputs, segmented controls, skeletons */
+  --cf-surface-2: rgba(255, 255, 255, 0.08); /* inputs, filter buttons, skeletons */
   --cf-surface-3: rgba(255, 255, 255, 0.14); /* selected row */
   --cf-panel: #161618; /* solid ground for what floats over the page: dialogs, dropdowns, sheets */
   --cf-line: rgba(255, 255, 255, 0.1); /* hairlines: use rarely */
-  --cf-line-strong: rgba(255, 255, 255, 0.24); /* secondary button border */
+  --cf-line-strong: rgba(255, 255, 255, 0.24); /* dashed "not here" marks and inner edges */
+  --cf-button: rgba(255, 255, 255, 0.16); /* secondary button fill */
+  --cf-button-hover: rgba(255, 255, 255, 0.24);
+  --cf-tag: rgba(255, 255, 255, 0.12); /* tags and icon buttons */
   --cf-track: rgba(255, 255, 255, 0.24); /* the unfilled part of a progress bar */
   --cf-overlay: rgba(20, 20, 22, 0.92); /* player menus, toast; with blur(16px) */
   --cf-chip: rgba(0, 0, 0, 0.34); /* buttons over artwork; with blur(8px) */

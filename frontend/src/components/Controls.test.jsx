@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -28,6 +29,40 @@ describe('Segmented', () => {
     { value: 'a', label: 'Alpha' },
     { value: 'b', label: 'Beta' },
   ];
+
+  it('brings a filter button wholly into view when it takes focus', async () => {
+    const scrolled = vi.fn();
+    // jsdom has no scrollIntoView of its own.
+    Element.prototype.scrollIntoView = function scrollIntoView(how) {
+      scrolled(this.textContent, how);
+    };
+    try {
+      render(<Segmented label="Sort" options={options} value="b" onChange={() => {}} />);
+      await userEvent.tab();
+      await userEvent.tab();
+      expect(scrolled.mock.calls).toEqual([
+        ['Alpha', { block: 'nearest', inline: 'nearest' }],
+        ['Beta', { block: 'nearest', inline: 'nearest' }],
+      ]);
+    } finally {
+      delete Element.prototype.scrollIntoView;
+    }
+  });
+
+  it('keeps every filter button at a 44px touch target with the real stylesheet', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/base.css', 'utf8');
+    document.head.appendChild(style);
+    try {
+      render(<Segmented label="Sort" options={options} value="b" onChange={() => {}} />);
+      screen.getAllByRole('button').forEach((button) => {
+        expect(getComputedStyle(button).minHeight).toBe('44px');
+        expect(getComputedStyle(button).minWidth).toBe('44px');
+      });
+    } finally {
+      style.remove();
+    }
+  });
 
   it('is a named group of toggle buttons with aria-pressed on the current value', () => {
     render(<Segmented label="Sort" options={options} value="b" onChange={() => {}} />);

@@ -15,8 +15,8 @@
   max-height: 360px;
   overflow-y: auto;
   list-style: none;
-  border: 1px solid var(--cf-line);
-  border-radius: 8px;
+  border-radius: var(--cf-radius-card);
+  background: var(--cf-surface);
 }
 .subs__cue {
   display: grid;
@@ -24,11 +24,7 @@
   align-items: center;
   gap: 12px;
   padding: 6px 12px;
-  border-bottom: 1px solid var(--cf-line);
   font-size: var(--cf-size-ui);
-}
-.subs__cue:last-child {
-  border-bottom: 0;
 }
 .subs__time {
   color: var(--cf-text-muted);
@@ -56,9 +52,10 @@
   gap: 12px;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--cf-line);
+  border: 1px solid transparent;
   border-radius: var(--cf-radius-card);
   cursor: pointer;
+  background: var(--cf-surface);
 }
 .subs__choice:has(input:checked) {
   background: var(--cf-surface-3);
@@ -77,14 +74,9 @@
   box-shadow: none;
 }
 
-/* The file list's filter chips, 44px targets. */
+/* The file list's filter buttons. */
 .subs__segmented {
-  height: auto;
-  flex-wrap: wrap;
   margin: 12px 0;
-}
-.subs__segmented .segmented__btn {
-  min-height: 44px;
 }
 
 @media (max-width: 600px) {

@@ -3,9 +3,14 @@
   position: relative;
   overflow: hidden;
   border-radius: var(--cf-radius-poster);
-  transition:
-    transform 120ms,
-    box-shadow 120ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .art,
+  .collection-card__art {
+    transition:
+      transform 120ms,
+      box-shadow 120ms;
+  }
 }
 .art--poster {
   aspect-ratio: 2 / 3;
@@ -94,7 +99,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 3px;
+  height: 4px;
   background: rgba(0, 0, 0, 0.45);
 }
 .continue-card__fill {
@@ -117,7 +122,7 @@
   right: 10px;
   width: 36px;
   height: 36px;
-  border-radius: 50%;
+  border-radius: 10px;
   background: var(--cf-chip);
   color: var(--cf-text);
   display: flex;
@@ -299,7 +304,7 @@
   color: var(--cf-text-2);
 }
 .hero__progress {
-  height: 3px;
+  height: 4px;
   background: var(--cf-track);
   border-radius: 2px;
   max-width: 420px;
@@ -328,10 +333,15 @@
   color: var(--cf-text);
 }
 .collection-card:hover .collection-card__art {
-  border-color: var(--cf-line-strong);
+  transform: scale(var(--cf-focus-scale));
+  box-shadow: var(--cf-shadow-lift);
 }
 .collection-card:focus-visible {
+  box-shadow: none; /* the ring and scale are drawn on the art */
+}
+.collection-card:focus-visible .collection-card__art {
   transform: scale(var(--cf-focus-scale));
+  box-shadow: var(--cf-focus-ring), var(--cf-shadow-lift);
 }
 .collection-card__art {
   display: block;
@@ -339,7 +349,6 @@
   height: 190px;
   margin-bottom: 8px;
   background: var(--cf-surface);
-  border: 1px solid var(--cf-line);
   border-radius: var(--cf-radius-card);
   overflow: hidden;
   --fan-inset: 18px 0 0;
@@ -369,7 +378,6 @@
 /* Collection tile in the Films grid */
 .collection-tile__art {
   background: var(--cf-surface);
-  border: 1px solid var(--cf-line);
   border-radius: var(--cf-radius-poster);
   --fan-inset: 14px 0 56px;
 }
@@ -384,7 +392,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--cf-radius-control);
+  border-radius: 8px;
   background: var(--cf-bg);
   color: var(--cf-text);
   font-variant-numeric: tabular-nums;
@@ -601,8 +609,7 @@
 .admin__card {
   padding: 24px;
   background: var(--cf-surface);
-  border: 1px solid var(--cf-line);
-  border-radius: var(--cf-radius-panel);
+  border-radius: var(--cf-radius-card);
 }
 .admin__head {
   display: flex;
@@ -647,7 +654,7 @@
   margin-bottom: 16px;
 }
 .admin__bar {
-  height: 3px;
+  height: 4px;
   border-radius: 2px;
   background: var(--cf-track);
 }
@@ -869,13 +876,11 @@
 }
 .admin__item {
   padding: 14px 0;
-  border-bottom: 1px solid var(--cf-line);
 }
 .admin__item:first-child {
   padding-top: 0;
 }
 .admin__item:last-child {
-  border-bottom: 0;
   padding-bottom: 0;
 }
 .admin__item-head {
@@ -1033,8 +1038,9 @@
   gap: 16px;
   padding: 12px 16px;
   border-radius: var(--cf-radius-card);
-  border: 1px solid var(--cf-line);
+  border: 1px solid transparent;
   cursor: pointer;
+  background: var(--cf-surface);
 }
 .fixmatch__result--on {
   background: var(--cf-surface-3);
@@ -1156,26 +1162,21 @@
     grid-template-columns: repeat(2, 1fr);
     gap: 20px 12px;
   }
+  /* The filter buttons scroll sideways. The padding leaves room for a focus ring inside the scroller and the
+     margin takes it back, so that nothing moves. */
   .filters .field,
   .filters .segmented {
-    width: 100%;
     overflow-x: auto;
-  }
-  /* Room for a picker's focus ring inside the scroller, taken back by the margin so that nothing moves. */
-  .filters .field {
     width: calc(100% + 12px);
     margin: -6px;
     padding: 6px;
+    scroll-padding-inline: 6px;
   }
-  /* The segmented row has its own ground, so its ring is drawn inside the button, where it cannot be clipped. */
-  .filters .segmented__btn:focus-visible {
-    box-shadow:
-      inset 0 0 0 3px var(--cf-text),
-      inset 0 0 0 6px var(--cf-bg);
+  .filters .segmented {
+    flex-wrap: nowrap;
   }
   .filters .segmented__btn {
-    flex: 1 0 auto;
-    white-space: nowrap;
+    flex: none;
   }
   .hints {
     display: none;
@@ -1192,7 +1193,7 @@
   padding: 8px;
   border-radius: var(--cf-radius-card);
   background: var(--cf-overlay);
-  border: 1px solid var(--cf-line-strong);
+  border: 1px solid transparent;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(16px);
 }
@@ -1238,7 +1239,6 @@
 }
 .sheet__head {
   padding: 18px 20px 14px;
-  border-bottom: 1px solid var(--cf-line);
 }
 .sheet__title {
   font-family: var(--cf-font-display);
@@ -1256,10 +1256,6 @@
   min-height: 56px;
   padding: 14px 20px;
   border-radius: 0;
-  border-top: 1px solid var(--cf-line);
-}
-.sheet .cmenu__item:first-child {
-  border-top: 0;
 }
 .sheet__cancel {
   min-height: 56px;
@@ -1287,29 +1283,26 @@
   align-items: center;
   gap: 16px;
   max-width: calc(100vw - 32px);
-  padding: 8px 8px 8px 28px;
-  border-radius: var(--cf-radius-control);
-  background: var(--cf-text);
-  color: var(--cf-bg);
+  padding: 8px 8px 8px 22px;
+  border-radius: 16px;
+  background: var(--cf-overlay);
+  color: var(--cf-text);
   font-size: 16px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--cf-shadow-panel);
   pointer-events: auto;
+  border: 1px solid transparent;
+  backdrop-filter: blur(16px);
 }
 .undo-toast--plain {
-  padding: 14px 28px;
+  padding: 14px 22px;
 }
 .undo-toast__btn {
   height: 44px;
   padding: 0 22px;
-  border-radius: var(--cf-radius-control);
-  background: var(--cf-bg);
+  border-radius: 10px;
+  background: var(--cf-button);
   color: var(--cf-text);
-  font-weight: 600;
-}
-.undo-toast__btn:focus-visible {
-  box-shadow:
-    0 0 0 2px var(--cf-text),
-    0 0 0 5px var(--cf-bg);
+  font-weight: 700;
 }
 @media (prefers-reduced-motion: no-preference) {
   .undo-toast {
@@ -1415,15 +1408,12 @@
   font-stretch: 125%;
   overflow-wrap: break-word;
 }
-/* A rail count: a quiet pill (AR1 .cnt). */
+/* A rail count: a quiet number. */
 .admin__count-pill {
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   line-height: 1.4;
   color: var(--cf-text-muted);
-  border: 1px solid var(--cf-line);
-  border-radius: var(--cf-radius-control);
-  padding: 1px 8px;
 }
 /* "1 live" is brighter than the other counts (AR1 .cnt.live). */
 .admin__count-pill--live {
@@ -1459,12 +1449,11 @@
   gap: 6px;
   padding: 16px 18px;
   background: var(--cf-surface);
-  border: 1px solid var(--cf-line);
-  border-radius: 12px;
+  border-radius: var(--cf-radius-card);
 }
 .admin__strip-skeleton {
   min-height: 104px;
-  border-radius: 12px;
+  border-radius: var(--cf-radius-card);
 }
 .admin__strip-eyebrow {
   margin: 0;
@@ -1499,7 +1488,7 @@
   gap: 16px;
   padding: 14px 18px;
   border: 1px solid var(--cf-problem);
-  border-radius: 12px;
+  border-radius: var(--cf-radius-card);
 }
 .admin__strip-error-text {
   margin: 0;
@@ -1510,16 +1499,14 @@
 /* To do groups (AR1): a card per group with a heading, rows and a footer */
 .admin__todo-group {
   background: var(--cf-surface);
-  border: 1px solid var(--cf-line);
-  border-radius: 12px;
+  border-radius: var(--cf-radius-card);
 }
 .admin__todo-head {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 14px;
-  padding: 18px 22px;
-  border-bottom: 1px solid var(--cf-line);
+  padding: 18px 22px 4px;
 }
 .admin__todo-heading {
   margin: 0;
@@ -1542,10 +1529,6 @@
   gap: 8px 16px;
   align-items: center;
   padding: 14px 22px;
-  border-top: 1px solid var(--cf-line);
-}
-.admin__todo-row:first-child {
-  border-top: 0;
 }
 .admin__todo-title {
   margin: 0;
@@ -1590,16 +1573,16 @@
   }
   .admin__todo-row:not(.journey-row) .admin__todo-actions .btn {
     height: auto;
-    min-height: 44px;
+    min-height: 48px;
     max-width: 100%;
     padding-block: 8px;
     white-space: normal;
     overflow-wrap: anywhere;
   }
 }
-/* "Find the film…" beside "Yes, it's …": a quiet button with no outline until it is hovered or focused. */
+/* "Find the film…" beside "Yes, it's …": a quiet button with no fill until it is hovered. */
 .admin__todo-quiet {
-  border-color: transparent;
+  background: transparent;
   color: var(--cf-text-2);
   padding: 0 10px;
 }
@@ -1615,8 +1598,9 @@
   justify-content: space-between;
   gap: 12px;
   padding: 0 22px;
-  border-top: 1px solid var(--cf-line);
   font-size: 14px;
+  border-radius: 0 0 var(--cf-radius-card) var(--cf-radius-card);
+  background: var(--cf-surface);
 }
 .admin__todo-count {
   color: var(--cf-text-muted);
@@ -1653,7 +1637,7 @@
 }
 .admin__todo-skeleton {
   min-height: 160px;
-  border-radius: 12px;
+  border-radius: var(--cf-radius-card);
 }
 .admin__todo-error {
   display: flex;
@@ -1662,7 +1646,7 @@
   gap: 16px;
   padding: 14px 18px;
   border: 1px solid var(--cf-problem);
-  border-radius: 12px;
+  border-radius: var(--cf-radius-card);
 }
 .admin__todo-error-text {
   margin: 0;
@@ -1683,12 +1667,12 @@
     max-width: none;
   }
   /* A long dynamic label ("Yes, it's The Lord of the Rings: The Two Towers (2002)") wraps and the button grows, never
-     shorter than the 44px target. The three-class selector beats `.action-hint .btn` further down. */
+     shorter than its usual 48px. The three-class selector beats `.action-hint .btn` further down. */
   .admin__todo-actions .btn,
   .admin__todo-actions .action-hint .btn {
     width: 100%;
     height: auto;
-    min-height: 44px;
+    min-height: 48px;
     padding-block: 8px;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1763,9 +1747,6 @@
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--cf-text-muted);
-  border: 1px solid var(--cf-line);
-  border-radius: var(--cf-radius-control);
-  padding: 1px 8px;
 }
 .admin__subs-panel {
   display: flex;
@@ -1820,7 +1801,6 @@
 .admin__else-note {
   margin: 0;
   padding: 14px 22px;
-  border-top: 1px solid var(--cf-line);
   font-size: 13px;
   line-height: 1.5;
   color: var(--cf-text-muted);
@@ -1961,7 +1941,6 @@
   }
   .action-hint .btn {
     width: 100%;
-    height: 44px;
   }
   .action-hint__text--row {
     text-align: left;
@@ -1982,19 +1961,8 @@
 .pchart__filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 24px; /* wider between groups than between a group's buttons */
   margin-left: auto;
-}
-.pchart__segmented .segmented__btn:focus-visible {
-  box-shadow: var(--cf-focus-ring);
-}
-@media (any-pointer: coarse) {
-  .pchart__segmented {
-    height: 50px;
-  }
-  .pchart__segmented .segmented__btn {
-    min-height: 44px;
-  }
 }
 .pchart__skeleton {
   min-height: 320px;
@@ -2243,10 +2211,11 @@
   display: inline-block;
   margin-left: 8px;
   padding: 1px 8px;
-  border: 1px solid var(--cf-line-strong);
-  border-radius: var(--cf-radius-control);
+  border: 0;
+  border-radius: 8px;
   font-size: var(--cf-size-label);
   color: var(--cf-text-muted);
+  background: var(--cf-tag);
 }
 .plog__stalls--err {
   color: var(--cf-problem);
@@ -2385,32 +2354,6 @@
     align-items: flex-start;
   }
 }
-.plog__filters .segmented__btn {
-  white-space: nowrap;
-}
-.plog__filters .segmented__btn:focus-visible {
-  box-shadow: var(--cf-focus-ring);
-}
-@media (any-pointer: coarse) {
-  .plog__filters {
-    height: auto;
-  }
-  .plog__filters .segmented__btn {
-    min-height: 44px;
-  }
-}
-@media (max-width: 600px) {
-  .plog__filters {
-    flex-direction: column;
-    height: auto;
-    width: 100%;
-  }
-  .plog__filters .segmented__btn {
-    min-height: 44px;
-    text-align: left;
-  }
-}
-
 /* Admin End credits: the row's inline panel with its two stills, and the pager under the list. */
 .credits-panel {
   grid-column: 1 / -1;
@@ -2470,7 +2413,6 @@
   justify-content: space-between;
   gap: 16px;
   padding: 14px 22px;
-  border-top: 1px solid var(--cf-line);
 }
 @media (max-width: 600px) {
   .credits-panel__stills {
@@ -2499,10 +2441,11 @@
   margin-right: 12px;
   padding: 0 16px;
   color: var(--cf-text);
-  background: var(--cf-surface-2);
-  border: 1px solid var(--cf-line);
-  border-radius: var(--cf-radius-card);
+  background: var(--cf-button);
+  border: 1px solid transparent;
+  border-radius: var(--cf-radius-control);
   font: inherit;
+  font-weight: 700;
   cursor: pointer;
 }
 .journey-import__sent {
@@ -2581,8 +2524,7 @@
   list-style: none;
 }
 .people__row {
-  padding: 16px 0;
-  border-top: 1px solid var(--cf-line);
+  padding: 14px 0;
   min-width: 0;
 }
 .people__name {
@@ -2612,7 +2554,7 @@
 /* A button that carries a name wraps inside the row rather than being cut off. */
 .people__actions .btn {
   height: auto;
-  min-height: 44px;
+  min-height: 48px;
   max-width: 100%;
   padding-block: 8px;
   white-space: normal;
@@ -2657,8 +2599,7 @@
   list-style: none;
 }
 .people__event {
-  padding: 10px 0;
-  border-top: 1px solid var(--cf-line);
+  padding: 14px 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }

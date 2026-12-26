@@ -10,7 +10,7 @@ import { Button } from './Button.jsx';
  * To do row grows past that when its label wraps), hint on the left.
  * `describedBy` adds more ids to the description (a row's title, so a button names its film without changing its label).
  * `buttonClassName` is an extra class on the button itself (`className` is the wrapper's).
- * `variant` is the Button's: the one amber button in Admin is "Scan library now".
+ * `variant` is the Button's: the one primary button in Admin is "Scan library now".
  */
 export function ActionWithHint({
   hint,

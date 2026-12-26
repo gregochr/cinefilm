@@ -25,8 +25,7 @@
 
 /* Status card */
 .xmas-card {
-  border: 1px solid var(--cf-line);
-  border-radius: var(--cf-radius-panel);
+  border-radius: var(--cf-radius-card);
   background: var(--cf-surface);
 }
 .xmas-card__top {
@@ -79,7 +78,6 @@
   align-items: center;
   gap: 16px;
   padding: 12px 20px;
-  border-top: 1px solid var(--cf-line);
   font-size: 13px;
   color: var(--cf-text-muted);
 }
@@ -89,7 +87,7 @@
 .xmas-progress {
   flex: none;
   width: 108px;
-  height: 3px;
+  height: 4px;
   background: var(--cf-track);
   border-radius: 2px;
 }
@@ -106,7 +104,6 @@
   align-self: flex-start;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--cf-line);
   border-radius: var(--cf-radius-control);
   background: var(--cf-surface-2);
 }
@@ -154,8 +151,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--cf-line);
-  border-radius: var(--cf-radius-panel);
+  border-radius: var(--cf-radius-card);
   background: var(--cf-surface);
   overflow: hidden;
 }
@@ -165,14 +161,10 @@
   align-items: center;
   gap: 16px;
   min-height: 76px;
-  padding: 8px 12px 8px 20px;
-  border-top: 1px solid var(--cf-line);
+  padding: 14px 12px 14px 20px;
 }
 .xmas-row--plain {
   grid-template-columns: 40px minmax(0, 1fr) auto auto;
-}
-.xmas-row:first-child {
-  border-top: 0;
 }
 .xmas-row--cut {
   background: var(--cf-bg);
@@ -221,18 +213,19 @@
   align-items: center;
   height: 24px;
   padding: 0 10px;
-  border: 1px solid var(--cf-line-strong);
-  border-radius: var(--cf-radius-control);
+  border: 1px solid transparent;
+  border-radius: 8px;
   font-size: 12px;
   white-space: nowrap;
   color: var(--cf-text-muted);
+  background: var(--cf-tag);
 }
 .xmas-chip--added {
-  border-color: var(--cf-text-muted);
+  background: var(--cf-surface-3);
   color: var(--cf-text);
 }
 .xmas-chip--left-out {
-  border-style: dashed;
+  background: transparent;
 }
 .xmas-cut {
   display: flex;
@@ -240,7 +233,6 @@
   gap: 14px;
   min-height: 44px;
   padding: 0 20px;
-  border-top: 1px solid var(--cf-line);
   font-size: 13px;
   color: var(--cf-text-muted);
 }
@@ -257,7 +249,6 @@
   align-items: center;
   gap: 16px;
   padding: 16px 20px;
-  border-bottom: 1px solid var(--cf-line);
 }
 .xmas-skeleton__head {
   flex-direction: column;
@@ -265,8 +256,7 @@
 }
 .xmas-empty {
   padding: 36px 28px;
-  border: 1px solid var(--cf-line);
-  border-radius: var(--cf-radius-panel);
+  border-radius: var(--cf-radius-card);
   background: var(--cf-surface);
   color: var(--cf-text-2);
 }
@@ -323,7 +313,6 @@
   margin: 20px 0 0;
 }
 .xmas-chip--pending {
-  border-color: transparent;
   background: var(--cf-surface-3);
 }
 
@@ -347,7 +336,7 @@
   gap: 10px;
   height: 44px;
   padding: 0 16px;
-  border: 1px solid var(--cf-line-strong);
+  border: 1px solid transparent;
   border-radius: var(--cf-radius-control);
   background: var(--cf-surface-2);
   color: var(--cf-text-muted);
@@ -391,7 +380,7 @@
   max-height: min(640px, calc(100vh - 160px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--cf-line);
+  border: 1px solid transparent;
   border-radius: var(--cf-radius-panel);
   background: var(--cf-panel);
   box-shadow: var(--cf-shadow-panel);
@@ -425,10 +414,6 @@
   gap: 14px;
   min-height: 64px;
   padding: 8px 12px 8px 16px;
-  border-top: 1px solid var(--cf-line);
-}
-.xmas-add-row:first-child {
-  border-top: 0;
 }
 .xmas-add-row__poster {
   flex: none;
@@ -557,8 +542,8 @@
   max-width: calc(100vw - 32px);
   padding: 6px 6px 6px 22px;
   min-height: 56px;
-  border: 1px solid var(--cf-line-strong);
-  border-radius: var(--cf-radius-control);
+  border: 1px solid transparent;
+  border-radius: 16px;
   background: var(--cf-overlay);
   color: var(--cf-text);
   font-size: 15px;
@@ -659,7 +644,6 @@
   flex-direction: column;
   gap: 14px;
   padding: 18px 20px 22px;
-  border-top: 1px solid var(--cf-line);
   border-radius: 0 0 var(--cf-radius-panel) var(--cf-radius-panel);
   background: var(--cf-bg);
 }
@@ -763,13 +747,14 @@
     align-items: center;
     justify-content: space-between;
     width: 100%;
-    height: 44px;
+    height: 48px;
     padding: 0 16px;
-    border: 1px solid var(--cf-line-strong);
-    border-radius: 12px;
-    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--cf-radius-control);
+    background: var(--cf-button);
     color: var(--cf-text);
     font: inherit;
     cursor: pointer;
+    font-weight: 700;
   }
 }

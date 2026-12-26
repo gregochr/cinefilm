@@ -31,6 +31,11 @@ export function Segmented({ label, options, value, onChange }) {
             type="button"
             className="segmented__btn"
             aria-pressed={value === o.value}
+            // A phone's row scrolls sideways, and a browser leaves a half-shown button where it is when it takes
+            // focus: bring all of it, ring included, into view.
+            onFocus={(e) =>
+              e.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+            }
             onClick={() => onChange(o.value)}
           >
             {o.label}

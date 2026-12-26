@@ -17,7 +17,7 @@ import { SkeletonBlock } from './Skeleton.jsx';
 
 function Segmented({ label, options, value, onChange }) {
   return (
-    <div className="segmented pchart__segmented" role="group" aria-label={label}>
+    <div className="segmented" role="group" aria-label={label}>
       {options.map(({ key, label: text }) => (
         <button
           key={key}

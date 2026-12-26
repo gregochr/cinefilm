@@ -17,10 +17,9 @@ export function formatRtScore(score) {
 }
 
 /**
- * The items of the ratings row, IMDb first: `{ key, label, score, suffix, href, accessibleName }`.
+ * The items of the ratings row, IMDb first: `{ key, label, score, href, accessibleName }`.
  * A source without a score is left out, so the result is empty (and the row hidden) when there are none.
- * `href` is null for an item that is not a link (Rotten Tomatoes without a page); `suffix` is null when the
- * score stands alone.
+ * `href` is null for an item that is not a link (Rotten Tomatoes without a page).
  */
 export function ratingItems(ratings) {
   const items = [];
@@ -31,7 +30,6 @@ export function ratingItems(ratings) {
       key: 'imdb',
       label: 'IMDb',
       score,
-      suffix: '/10',
       href: imdb.url || null,
       accessibleName: `IMDb rating ${score} out of 10 ${OPENS}`,
     });
@@ -43,7 +41,6 @@ export function ratingItems(ratings) {
       key: 'rt',
       label: 'Rotten Tomatoes',
       score,
-      suffix: null,
       href: rt.url || null,
       accessibleName: `Rotten Tomatoes score ${score} ${OPENS}`,
     });
