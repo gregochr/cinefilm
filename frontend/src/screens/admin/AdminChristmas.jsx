@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '../../components/Button.jsx';
+import AdminErrorBanner from '../../components/AdminErrorBanner.jsx';
 import { SkeletonBlock } from '../../components/Skeleton.jsx';
 import {
   EMPTY_NONE_TEXT,
@@ -25,7 +25,7 @@ import SectionTitle from './SectionTitle.jsx';
 
 function ChristmasSkeleton() {
   return (
-    <div className="xmas-card xmas-skeleton" role="status" aria-label="Loading">
+    <div className="admin__group xmas-skeleton" role="status" aria-label="Loading">
       <div className="xmas-skeleton__head">
         <SkeletonBlock style={{ height: 20, width: '60%' }} />
         <SkeletonBlock style={{ height: 14, width: '40%' }} />
@@ -34,7 +34,9 @@ function ChristmasSkeleton() {
         <div className="xmas-skeleton__row" key={i}>
           <SkeletonBlock style={{ width: 40, height: 60 }} />
           <SkeletonBlock style={{ height: 16, width: '30%' }} />
-          <SkeletonBlock style={{ height: 44, width: 104, borderRadius: 999 }} />
+          <SkeletonBlock
+            style={{ height: 48, width: 104, borderRadius: 'var(--cf-radius-control)' }}
+          />
         </div>
       ))}
     </div>
@@ -45,15 +47,25 @@ function ChristmasSkeleton() {
 function EmptyPanel({ kind, keywords, panelRef }) {
   if (kind === 'none') {
     return (
-      <section ref={panelRef} tabIndex={-1} className="xmas-empty" aria-label="No Christmas films">
-        <h2 className="xmas-empty__title">No Christmas films yet</h2>
+      <section
+        ref={panelRef}
+        tabIndex={-1}
+        className="admin__group xmas-empty"
+        aria-label="No Christmas films"
+      >
+        <h2 className="admin__group-title xmas-empty__title">No Christmas films yet</h2>
         <p>{EMPTY_NONE_TEXT}</p>
       </section>
     );
   }
   return (
-    <section ref={panelRef} tabIndex={-1} className="xmas-empty" aria-label="No Christmas films">
-      <h2 className="xmas-empty__title">No Christmas films yet</h2>
+    <section
+      ref={panelRef}
+      tabIndex={-1}
+      className="admin__group xmas-empty"
+      aria-label="No Christmas films"
+    >
+      <h2 className="admin__group-title xmas-empty__title">No Christmas films yet</h2>
       {/* Polite: the 30-second polls change these numbers as keywords arrive. */}
       <p role="status">{emptyPendingText(keywords)}</p>
       <div className="xmas-empty__progress">
@@ -284,19 +296,10 @@ export default function AdminChristmas() {
     );
   } else if (error) {
     body = (
-      <div className="xmas-error">
-        <div className="xmas-error__banner" role="alert">
-          <strong>Couldn&rsquo;t load Christmas films.</strong> CineFilm didn&rsquo;t answer. Your
-          choices are safe; nothing was changed.
-        </div>
-        <Button
-          aria-busy={loading || undefined}
-          aria-disabled={loading || undefined}
-          onClick={loading ? undefined : state.reload}
-        >
-          Try again
-        </Button>
-      </div>
+      <AdminErrorBanner onRetry={state.reload} busy={loading}>
+        <strong>Couldn&rsquo;t load Christmas films.</strong> CineFilm didn&rsquo;t answer. Your
+        choices are safe; nothing was changed.
+      </AdminErrorBanner>
     );
   } else if (loading) {
     body = <ChristmasSkeleton />;
@@ -305,7 +308,6 @@ export default function AdminChristmas() {
   return (
     <>
       <header className="xmas-head">
-        <p className="xmas-head__eyebrow">Admin</p>
         <SectionTitle>Christmas films</SectionTitle>
         <p className="xmas-head__rule">{RULE_TEXT}</p>
       </header>

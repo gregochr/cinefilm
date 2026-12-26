@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { Button } from '../../components/Button.jsx';
 import { containTab } from '../../components/useDialog.js';
 import { PREVIEW_LABEL } from '../../state/christmas.js';
 import { useSignInRecovery } from './useSignInRecovery.js';
@@ -58,9 +59,9 @@ export default function ChristmasPreviewSheet({ onClose, toast, children }) {
     >
       <div className="xmas-preview-sheet__bar">
         <Meta as="span" className="xmas-preview__label" parts={PREVIEW_LABEL} />
-        <button ref={close} type="button" className="xmas-add-sheet__cancel" onClick={onClose}>
+        <Button ref={close} className="xmas-add-sheet__cancel" onClick={onClose}>
           Close
-        </button>
+        </Button>
       </div>
       <div className="xmas-preview-sheet__body">{children}</div>
       {toast}

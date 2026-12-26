@@ -69,11 +69,11 @@ const row = (title) => screen.getByRole('listitem', { name: title });
 const toast = () => screen.getByRole('status', { name: 'Christmas notification' });
 
 describe('Christmas films: the page', () => {
-  it('shows the eyebrow, title, rule line, status card, meter and keyword strip', async () => {
+  it('shows the title, rule line, status card, meter and keyword strip', async () => {
     serve();
     await open();
-    // The rail's name and the page's eyebrow.
-    expect(screen.getAllByText('Admin')).toHaveLength(2);
+    // Only the rail's name: the page has no eyebrow over its title, as no other section does.
+    expect(screen.getAllByText('Admin')).toHaveLength(1);
     expect(
       screen.getByText(/A film counts if TMDB tags it with the “christmas” keyword/),
     ).toBeInTheDocument();

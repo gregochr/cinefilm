@@ -1177,12 +1177,12 @@
   width: 120px;
 }
 .fixmatch__input {
-  height: 44px;
+  height: 48px;
   padding: 0 12px;
   background: var(--cf-surface-2);
   color: var(--cf-text);
-  border: 1px solid var(--cf-line);
-  border-radius: 8px;
+  border: 1px solid transparent; /* shows only in forced colours */
+  border-radius: 10px;
   font-size: 15px;
   font-weight: 400;
 }
@@ -1211,9 +1211,9 @@
 }
 .fixmatch__result--on {
   background: var(--cf-surface-3);
-  border-color: var(--cf-line-strong);
 }
 .fixmatch__result:has(input:focus-visible) {
+  outline: 2px solid transparent; /* the ring, also in forced colours */
   box-shadow: var(--cf-focus-ring);
 }
 .fixmatch__result input {

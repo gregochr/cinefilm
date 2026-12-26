@@ -36,13 +36,15 @@ function ResultRow({ row, busy, onAct, buttonRef }) {
       <div className="xmas-add-row__text">
         <Meta
           as="p"
-          className="xmas-add-row__title"
+          className="admin__row-title"
           parts={[row.title, row.year ? <span className="xmas-year">{row.year}</span> : null]}
         />
         {view?.chip ? (
-          <span className={`xmas-chip xmas-chip--${view.chip.variant}`}>{view.chip.label}</span>
+          <span className={`admin__tag xmas-chip xmas-chip--${view.chip.variant}`}>
+            {view.chip.label}
+          </span>
         ) : null}
-        {view?.line ? <p className="xmas-add-row__line">{view.line}</p> : null}
+        {view?.line ? <p className="admin__row-line">{view.line}</p> : null}
       </div>
       {view ? (
         <Button

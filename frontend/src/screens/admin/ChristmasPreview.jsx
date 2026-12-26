@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Button } from '../../components/Button.jsx';
 import FilmRow from '../../components/FilmRow.jsx';
 import { Poster } from '../../components/Poster.jsx';
 import {
@@ -43,16 +44,15 @@ export default function ChristmasPreview({ data, phone, sheetOpen, onSheetOpenCh
     };
     return (
       <div className="xmas-preview xmas-preview--phone">
-        <button
+        <Button
           ref={opener}
-          type="button"
           className="xmas-preview__open"
           aria-haspopup="dialog"
           aria-controls={PREVIEW_SHEET_ID}
           onClick={() => onSheetOpenChange(true)}
         >
-          <span>Preview Home in Christmas week</span>
-        </button>
+          Preview Home in Christmas week
+        </Button>
         {sheetOpen ? (
           <ChristmasPreviewSheet onClose={closeSheet} toast={toast}>
             <PreviewRow data={data} phone />
@@ -70,15 +70,14 @@ export default function ChristmasPreview({ data, phone, sheetOpen, onSheetOpenCh
     <div className="xmas-preview">
       <div className="xmas-preview__head">
         <Meta as="span" className="xmas-preview__label" parts={PREVIEW_LABEL} />
-        <button
-          type="button"
-          className="xmas-preview__toggle"
+        <Button
+          className="admin__btn-quiet xmas-preview__toggle"
           aria-expanded={open}
           aria-controls={PREVIEW_ROW_ID}
           onClick={toggle}
         >
           {open ? 'Hide preview' : 'Show preview'}
-        </button>
+        </Button>
       </div>
       {open ? (
         <div id={PREVIEW_ROW_ID}>

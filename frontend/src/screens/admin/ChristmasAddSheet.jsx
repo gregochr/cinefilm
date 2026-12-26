@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { Button } from '../../components/Button.jsx';
 import { SearchIcon } from '../../components/icons.jsx';
 import { containTab } from '../../components/useDialog.js';
 import { hasQuery } from '../../state/useSearchCombobox.js';
@@ -85,9 +86,9 @@ export default function ChristmasAddSheet({
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <button type="button" className="xmas-add-sheet__cancel" onClick={onClose}>
+        <Button className="xmas-add-sheet__cancel" onClick={onClose}>
           Cancel
-        </button>
+        </Button>
       </div>
       <div className="xmas-add-sheet__body">
         {open ? (
