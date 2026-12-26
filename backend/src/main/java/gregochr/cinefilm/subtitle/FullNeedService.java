@@ -301,7 +301,8 @@ public class FullNeedService {
 
     private static FullNeedRow row(Film film, FullNeedChoice choice) {
         return new FullNeedRow(film.getId(), film.getTitle(), film.getYear(), film.getTmdbId(),
-            film.getOriginalLanguage(), film.getSpokenLanguages(), film.getLanguagesFetchedAt(), choice);
+            film.getOriginalLanguage(), film.getSpokenLanguages(), film.getLanguagesFetchedAt(), choice,
+            film.getPosterPath());
     }
 
     /** A film is in scope when the owner chose for it, or TMDB says it was made in a language other than English. */
@@ -423,7 +424,7 @@ public class FullNeedService {
             row.originalLanguage(), AdminTodoRules.unresolvedFull(facts), AdminTodoRules.beingCheckedFull(facts),
             browsable && AdminTodoRules.subtitledFull(facts),
             picker == null ? null : picker.id(),
-            picker == null || eval.editions().size() < 2 ? null : picker.name());
+            picker == null || eval.editions().size() < 2 ? null : picker.name(), row.posterPath());
     }
 
     /** The edition the picker searches: {@link FullNeed#pickerIndex} over the editions' audio labels, or null. */

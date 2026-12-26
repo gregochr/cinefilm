@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import Art from './Art.jsx';
 import { placeholderColor } from './placeholder.js';
 
@@ -10,6 +10,14 @@ describe('Art', () => {
     const img = screen.getByAltText('');
     expect(img).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w342/a.jpg');
     expect(img).toHaveAttribute('loading', 'lazy');
+  });
+
+  it('tells the caller when the picture fails to load', () => {
+    const onError = vi.fn();
+    render(<Art path="/a.jpg" id={1} title="Alien" onError={onError} />);
+    // jsdom loads no images: the failure is the element's own error event.
+    fireEvent.error(screen.getByAltText(''));
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it('uses the still size for stills and the backdrop size for backdrops', () => {

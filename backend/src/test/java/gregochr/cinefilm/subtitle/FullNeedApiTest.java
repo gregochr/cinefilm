@@ -63,6 +63,8 @@ class FullNeedApiTest extends SubtitleTestBase {
     void theListHoldsTheFilmsNotMadeInEnglishWithTheirNeedFromTheAudio() throws Exception {
         Film foreign = withLanguages("A Foreign", "fr");
         audioOf(foreign, 1, "English", "*French");
+        foreign.setPosterPath("/api/art/foreign.jpg");
+        films.saveAndFlush(foreign);
         Film dubbed = withLanguages("B Dubbed", "fr");
         audioOf(dubbed, 1, "*English", "French");
         Film unlabelled = withLanguages("C Unlabelled", "ja");
@@ -77,6 +79,8 @@ class FullNeedApiTest extends SubtitleTestBase {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.films.length()").value(4))
             .andExpect(jsonPath("$.films[0].title").value("A Foreign"))
+            .andExpect(jsonPath("$.films[0].posterPath").value("/api/art/foreign.jpg"))
+            .andExpect(jsonPath("$.films[1].posterPath").value((Object) null))
             .andExpect(jsonPath("$.films[0].need").value("NEEDED"))
             .andExpect(jsonPath("$.films[0].reason").value("FOREIGN_AUDIO"))
             .andExpect(jsonPath("$.films[0].ownerChoice").value((Object) null))

@@ -67,7 +67,7 @@ class FullNeedServiceUnresolvedUnitTest {
     }
 
     private static FullNeedRow row(long id, String original) {
-        return new FullNeedRow(id, "Film " + id, 2000, id * 10, original, original, ASKED, null);
+        return new FullNeedRow(id, "Film " + id, 2000, id * 10, original, original, ASKED, null, null);
     }
 
     private static Edition editionOf(long film, long id) {

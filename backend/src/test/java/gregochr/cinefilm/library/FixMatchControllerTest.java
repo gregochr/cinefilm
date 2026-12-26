@@ -151,8 +151,9 @@ class FixMatchControllerTest {
 
     @Test
     void leftUnmatchedListsTheFilms() throws Exception {
-        when(fixMatch.leftUnmatched()).thenReturn(List.of(new AdminDtos.LeftUnmatchedDto(7L, "Home video", 1999),
-            new AdminDtos.LeftUnmatchedDto(8L, "Untitled", null)));
+        when(fixMatch.leftUnmatched()).thenReturn(List.of(new AdminDtos.LeftUnmatchedDto(7L, "Home video", 1999,
+            "/api/art/home.jpg"),
+            new AdminDtos.LeftUnmatchedDto(8L, "Untitled", null, null)));
 
         mvc.perform(get("/api/admin/films/left-unmatched").with(SignedIn.owner()))
             .andExpect(status().isOk())
@@ -160,7 +161,9 @@ class FixMatchControllerTest {
             .andExpect(jsonPath("$[0].id").value(7))
             .andExpect(jsonPath("$[0].title").value("Home video"))
             .andExpect(jsonPath("$[0].year").value(1999))
-            .andExpect(jsonPath("$[1].year").value(org.hamcrest.Matchers.nullValue()));
+            .andExpect(jsonPath("$[1].year").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$[0].posterPath").value("/api/art/home.jpg"))
+            .andExpect(jsonPath("$[1].posterPath").value((Object) null));
     }
 
     @Test

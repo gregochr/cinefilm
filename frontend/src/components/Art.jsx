@@ -6,7 +6,7 @@ const DEFAULT_SIZES = { poster: POSTER_SIZE, still: STILL_SIZE, backdrop: BACKDR
 /**
  * Poster (2:3), still (16:9) or backdrop artwork. Reserves its aspect ratio, lazy-loads, and
  * falls back to a stable warm colour block with the title in serif. A `plain` one has no colour of its own when there
- * is no picture: the caller's stylesheet paints it.
+ * is no picture: the caller's stylesheet paints it. `onError` tells the caller the picture failed.
  */
 export default function Art({
   kind = 'poster',
@@ -17,6 +17,7 @@ export default function Art({
   showTitle = true,
   plain = false,
   className = '',
+  onError,
   children,
 }) {
   const defaultSize = DEFAULT_SIZES[kind] ?? BACKDROP_SIZE;
@@ -25,7 +26,14 @@ export default function Art({
   if (url) {
     return (
       <div className={classes} data-testid="art">
-        <img className="art__img" src={url} alt="" loading="lazy" decoding="async" />
+        <img
+          className="art__img"
+          src={url}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={onError}
+        />
         {children}
       </div>
     );

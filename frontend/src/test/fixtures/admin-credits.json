@@ -7,6 +7,7 @@
     {
       "editionId": 33,
       "filmId": 3,
+      "posterPath": "/poster-3.jpg",
       "title": "Alien",
       "year": 1979,
       "editionName": "Director’s Cut",
@@ -19,6 +20,7 @@
     {
       "editionId": 11,
       "filmId": 1,
+      "posterPath": null,
       "title": "Heat",
       "year": 1995,
       "editionName": "Theatrical",
@@ -31,6 +33,7 @@
     {
       "editionId": 44,
       "filmId": 4,
+      "posterPath": "/poster-4.jpg",
       "title": "Kes",
       "year": null,
       "editionName": "Theatrical",

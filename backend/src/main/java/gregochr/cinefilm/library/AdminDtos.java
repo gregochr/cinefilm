@@ -103,10 +103,11 @@ public final class AdminDtos {
      *     {@code AdminTodoRules.confident}); false for every other kind
      * @param browsable true when the film has a detail page ({@code Film#browsable}, the rule
      *     {@code FilmService.detail} uses); false for a film whose every edition is missing or unplayable
+     * @param posterPath the film's poster as library cards carry it (a TMDB path or our own artwork URL), or null
      */
     public record AttentionItem(String kind, Long filmId, String title, Integer year, String detail,
                                 List<String> files, List<CandidateDto> candidates, boolean confident,
-                                boolean browsable) {
+                                boolean browsable, String posterPath) {
     }
 
     /**
@@ -176,8 +177,9 @@ public final class AdminDtos {
      * @param id the film's id
      * @param title the film's title
      * @param year the release year, or null
+     * @param posterPath the film's poster as library cards carry it (a TMDB path or our own artwork URL), or null
      */
-    public record LeftUnmatchedDto(Long id, String title, Integer year) {
+    public record LeftUnmatchedDto(Long id, String title, Integer year, String posterPath) {
     }
 
     /**

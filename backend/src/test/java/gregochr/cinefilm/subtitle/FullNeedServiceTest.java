@@ -99,7 +99,7 @@ class FullNeedServiceTest {
     }
 
     private static FullNeedRow row(long id, String title, String original, FullNeedChoice owner) {
-        return new FullNeedRow(id, title, 2000, id * 10, original, original, ASKED, owner);
+        return new FullNeedRow(id, title, 2000, id * 10, original, original, ASKED, owner, null);
     }
 
     /** One audio track of one file of an edition. */
@@ -124,6 +124,16 @@ class FullNeedServiceTest {
     }
 
     @Test
+    void aListedRowCarriesTheFilmsPosterAndNullWhenItHasNone() {
+        FullNeedRow pictured = new FullNeedRow(1L, "Amelie", 2000, 10L, "fr", "fr", ASKED, null, "/amelie.jpg");
+        when(films.findFullNeedRows()).thenReturn(List.of(pictured, row(2, "Ran", "ja", null)));
+        when(files.findAudioRows(List.of(1L, 2L))).thenReturn(List.of());
+
+        assertThat(service.list().films()).extracting(FullNeedFilmDto::posterPath)
+            .containsExactly("/amelie.jpg", null);
+    }
+
+    @Test
     void onlyFilmsNotMadeInEnglishOrWithAnOwnerChoiceAreListedAndTheirAudioIsReadInOneQuery() {
         when(films.findFullNeedRows()).thenReturn(List.of(
             row(1, "Amelie", "fr", null),
@@ -139,7 +149,7 @@ class FullNeedServiceTest {
 
         assertThat(list.films()).extracting(FullNeedFilmDto::filmId).containsExactly(1L, 5L);
         assertThat(list.films().get(0)).isEqualTo(new FullNeedFilmDto(1L, "Amelie", 2000, "NEEDED", "FOREIGN_AUDIO",
-            null, List.of(new EditionAudioDto("Original", "French")), null, "fr", true, false, false, 10L, null));
+            null, List.of(new EditionAudioDto("Original", "French")), null, "fr", true, false, false, 10L, null, null));
         assertThat(list.films().get(1).reason()).isEqualTo("OWNER");
         assertThat(list.films().get(1).ownerChoice()).isEqualTo("NEEDED");
         assertThat(list.counts().needed()).isEqualTo(2);
@@ -292,7 +302,8 @@ class FullNeedServiceTest {
 
     @Test
     void aFilmTmdbHasNotBeenAskedAboutIsUnknownWhenTheOwnerChoseButAudioCannotHelp() {
-        FullNeedRow unasked = new FullNeedRow(1L, "Unasked", null, null, null, null, null, FullNeedChoice.NOT_NEEDED);
+        FullNeedRow unasked = new FullNeedRow(1L, "Unasked", null, null, null, null, null, FullNeedChoice.NOT_NEEDED,
+            null);
         when(films.findFullNeedRows()).thenReturn(List.of(unasked));
         when(files.findAudioRows(List.of(1L))).thenReturn(List.of());
 
@@ -306,7 +317,7 @@ class FullNeedServiceTest {
     @Test
     void aFilmWithALanguageButNoTmdbIdIsUnknownAndCounted() {
         when(films.findFullNeedRows()).thenReturn(List.of(
-            new FullNeedRow(1L, "Rematched", 2000, null, "fr", "fr", ASKED, null)));
+            new FullNeedRow(1L, "Rematched", 2000, null, "fr", "fr", ASKED, null, null)));
         when(files.findAudioRows(List.of(1L))).thenReturn(List.of());
 
         FullNeedListDto list = service.list();
@@ -319,6 +330,7 @@ class FullNeedServiceTest {
     @Test
     void choosingStoresTheChoiceAndAnswersTheRowWithTheLockHeldUntilTheCommit() {
         Film amelie = stored(7L, "fr", null);
+        amelie.setPosterPath("/amelie.jpg");
         when(films.findByIdForUpdate(7L)).thenReturn(Optional.of(amelie));
         when(files.findAudioRows(List.of(7L))).thenReturn(List.of(
             track(7, 70, "Original", 700, 1, Presence.PRESENT, "French", true)));
@@ -327,7 +339,8 @@ class FullNeedServiceTest {
 
         assertThat(amelie.getFullNeedOwner()).isEqualTo(FullNeedChoice.NOT_NEEDED);
         assertThat(dto).isEqualTo(new FullNeedFilmDto(7L, "Amelie", 2001, "NOT_NEEDED", "OWNER", "NOT_NEEDED",
-            List.of(new EditionAudioDto("Original", "French")), null, "fr", false, false, false, 70L, null));
+            List.of(new EditionAudioDto("Original", "French")), null, "fr", false, false, false, 70L, null,
+            "/amelie.jpg"));
         assertThat(events).containsExactly("begin, lock subtitle", "commit, lock subtitle");
         assertThat(lock.holder()).isNull();
     }

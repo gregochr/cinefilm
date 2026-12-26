@@ -42,8 +42,10 @@ import tools.jackson.databind.json.JsonMapper;
 class CreditsAdminControllerTest {
 
     private static final CreditsRow ROW = new CreditsRow(11, 5, "Heat", 1995, "Original", 2, 6_000_000L,
-        5_000_000L, CreditsMarkerSource.PLEX, new Plex(PlexState.USABLE, 5_000_000L));
-    private static final CreditsList LIST = new CreditsList(new Counts(4, 3, 1, 2, 9), 1, 25, 4, List.of(ROW));
+        5_000_000L, CreditsMarkerSource.PLEX, new Plex(PlexState.USABLE, 5_000_000L), "/heat.jpg");
+    private static final CreditsList LIST = new CreditsList(new Counts(4, 3, 1, 2, 9), 1, 25, 4, List.of(ROW,
+        new CreditsRow(12, 6, "Untitled", null, "Original", 1, null, null, null, new Plex(PlexState.NONE, null),
+            null)));
 
     @Autowired
     private MockMvc mvc;
@@ -150,7 +152,9 @@ class CreditsAdminControllerTest {
             .andExpect(jsonPath("$.items[0].markerMs").value(5_000_000))
             .andExpect(jsonPath("$.items[0].source").value("PLEX"))
             .andExpect(jsonPath("$.items[0].plex.state").value("USABLE"))
-            .andExpect(jsonPath("$.items[0].plex.markerMs").value(5_000_000));
+            .andExpect(jsonPath("$.items[0].plex.markerMs").value(5_000_000))
+            .andExpect(jsonPath("$.items[0].posterPath").value("/heat.jpg"))
+            .andExpect(jsonPath("$.items[1].posterPath").value((Object) null));
     }
 
     @Test
@@ -164,7 +168,7 @@ class CreditsAdminControllerTest {
         assertThat(names(json)).containsExactlyInAnyOrder("counts", "page", "size", "total", "items");
         assertThat(names(json.get("counts"))).containsExactlyInAnyOrder("none", "plex", "auto", "owner", "all");
         assertThat(names(json.get("items").get(0))).containsExactlyInAnyOrder("editionId", "filmId", "title", "year",
-            "editionName", "editionCount", "runtimeMs", "markerMs", "source", "plex");
+            "editionName", "editionCount", "runtimeMs", "markerMs", "source", "plex", "posterPath");
         assertThat(names(json.get("items").get(0).get("plex"))).containsExactlyInAnyOrder("state", "markerMs");
     }
 

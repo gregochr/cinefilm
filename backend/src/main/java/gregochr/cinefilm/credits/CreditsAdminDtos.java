@@ -45,10 +45,11 @@ public final class CreditsAdminDtos {
      * @param markerMs the edition's credits marker; null when none
      * @param source where the marker came from; null when none or not settled yet
      * @param plex Plex's row as it stands
+     * @param posterPath the film's poster as library cards carry it (a TMDB path or our own artwork URL), or null
      */
     public record CreditsRow(long editionId, long filmId, String title, Integer year, String editionName,
                              int editionCount, Long runtimeMs, Long markerMs, CreditsMarkerSource source,
-                             Plex plex) {
+                             Plex plex, String posterPath) {
     }
 
     /**

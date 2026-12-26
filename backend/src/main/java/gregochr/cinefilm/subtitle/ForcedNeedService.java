@@ -206,7 +206,7 @@ public class ForcedNeedService {
         return new NeedRow(film.getId(), film.getTitle(), film.getYear(), film.getTmdbId(),
             film.getOriginalLanguage(), film.getSpokenLanguages(), film.getLanguagesFetchedAt(), choice,
             film.getImdbId(), film.getOsForcedCount(), film.getOsSearchedAt(), film.getOsSearchedImdbId(),
-            film.getOsCandidates() == null, "[]".equals(film.getOsCandidates()));
+            film.getOsCandidates() == null, "[]".equals(film.getOsCandidates()), film.getPosterPath());
     }
 
     private FilmNeedDto chooseLocked(Long filmId, ForcedNeedChoice choice) {
@@ -335,7 +335,8 @@ public class ForcedNeedService {
             eval.decision().reason().name(), row.owner() == null ? null : row.owner().name(), row.originalLanguage(),
             eval.spoken(), eval.served(), eval.openSubtitles(), eval.openSubtitlesAt(),
             AdminTodoRules.unresolvedForced(facts), AdminTodoRules.beingCheckedForced(facts),
-            picker == null ? null : picker.id(), picker == null ? null : picker.name(), onlyInParts(eval));
+            picker == null ? null : picker.id(), picker == null ? null : picker.name(), onlyInParts(eval),
+            row.posterPath());
     }
 
     /**

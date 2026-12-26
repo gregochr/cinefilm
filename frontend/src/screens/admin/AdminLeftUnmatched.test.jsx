@@ -271,3 +271,18 @@ describe('AdminLeftUnmatched: where focus goes when a put back lands', () => {
     expect(screen.getByRole('button', { name: 'Left unmatched (1)' })).toHaveFocus();
   });
 });
+
+describe('Admin To do: Left unmatched posters', () => {
+  it('shows a film’s own artwork, and a blank block for a film with none', async () => {
+    const stored = `/api/art/${'c'.repeat(64)}.jpg`;
+    server({ left: [{ ...HOME_VIDEO, posterPath: stored }, HOLIDAY] });
+    renderApp('/admin');
+
+    await userEvent.click(await sectionButton(2));
+    const region = screen.getByRole('region', { name: 'Left unmatched (2)' });
+    const [video, holiday] = within(region).getAllByRole('listitem');
+
+    expect(within(video).getByAltText('')).toHaveAttribute('src', `${stored}?w=342`);
+    expect(within(holiday).getByTestId('row-poster')).toBeEmptyDOMElement();
+  });
+});

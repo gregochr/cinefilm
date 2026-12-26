@@ -217,15 +217,16 @@ class ForcedNeedQueriesTest extends SubtitleTestBase {
         alien.setSpokenLanguages("en,es");
         alien.setLanguagesFetchedAt(LATER);
         alien.setForcedNeedOwner(ForcedNeedChoice.NEEDED);
+        alien.setPosterPath("/alien.jpg");
         films.saveAndFlush(alien);
 
         List<NeedRow> rows = films.findNeedRows();
 
         assertThat(rows).extracting(NeedRow::title).containsExactly("Alien", "Zulu");
         assertThat(rows.get(0)).isEqualTo(new NeedRow(alien.getId(), "Alien", 2000, 348L, "en", "en,es", LATER,
-            ForcedNeedChoice.NEEDED, null, null, null, null, true, false));
+            ForcedNeedChoice.NEEDED, null, null, null, null, true, false, "/alien.jpg"));
         assertThat(rows.get(1)).isEqualTo(new NeedRow(zulu.getId(), "Zulu", 2000, null, null, null, null, null,
-            null, null, null, null, true, false));
+            null, null, null, null, true, false, null));
     }
 
     @Test

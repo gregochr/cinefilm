@@ -3,6 +3,7 @@
     {
       "kind": "needs-match",
       "filmId": 100,
+      "posterPath": null,
       "title": "Match film 1",
       "year": 1977,
       "detail": "1 possible match",
@@ -23,6 +24,7 @@
     {
       "kind": "needs-match",
       "filmId": 101,
+      "posterPath": null,
       "title": "Match film 2",
       "year": null,
       "detail": "2 possible matches",
@@ -51,6 +53,7 @@
     {
       "kind": "needs-match",
       "filmId": 102,
+      "posterPath": null,
       "title": "Match film 3",
       "year": null,
       "detail": "2 possible matches",
@@ -79,6 +82,7 @@
     {
       "kind": "needs-match",
       "filmId": 103,
+      "posterPath": null,
       "title": "Match film 4",
       "year": null,
       "detail": "2 possible matches",
@@ -107,6 +111,7 @@
     {
       "kind": "needs-match",
       "filmId": 104,
+      "posterPath": null,
       "title": "Match film 5",
       "year": null,
       "detail": "2 possible matches",
@@ -135,6 +140,7 @@
     {
       "kind": "needs-match",
       "filmId": 105,
+      "posterPath": null,
       "title": "Match film 6",
       "year": null,
       "detail": "2 possible matches",
@@ -163,6 +169,7 @@
     {
       "kind": "needs-match",
       "filmId": 106,
+      "posterPath": null,
       "title": "Match film 7",
       "year": null,
       "detail": "2 possible matches",
@@ -191,6 +198,7 @@
     {
       "kind": "multiple-files",
       "filmId": 200,
+      "posterPath": "/poster-200.jpg",
       "title": "Files film 1",
       "year": 1982,
       "detail": "2 untagged versions of one film, runtimes differ by 22%",
@@ -202,6 +210,7 @@
     {
       "kind": "parts-mismatch",
       "filmId": 201,
+      "posterPath": "/poster-201.jpg",
       "title": "Files film 2",
       "year": 2002,
       "detail": "Part 2: video codec is h264, part 1 has hevc",
@@ -213,6 +222,7 @@
     {
       "kind": "multiple-files",
       "filmId": 202,
+      "posterPath": "/poster-202.jpg",
       "title": "Files film 3",
       "year": 1982,
       "detail": "2 untagged versions of one film, runtimes differ by 22%",
@@ -224,6 +234,7 @@
     {
       "kind": "parts-mismatch",
       "filmId": 203,
+      "posterPath": "/poster-203.jpg",
       "title": "Files film 4",
       "year": 2002,
       "detail": "Part 2: video codec is h264, part 1 has hevc",
@@ -235,6 +246,7 @@
     {
       "kind": "multiple-files",
       "filmId": 204,
+      "posterPath": "/poster-204.jpg",
       "title": "Files film 5",
       "year": 1982,
       "detail": "2 untagged versions of one film, runtimes differ by 22%",
@@ -246,6 +258,7 @@
     {
       "kind": "parts-mismatch",
       "filmId": 205,
+      "posterPath": "/poster-205.jpg",
       "title": "Files film 6",
       "year": 2002,
       "detail": "Part 2: video codec is h264, part 1 has hevc",
@@ -257,6 +270,7 @@
     {
       "kind": "protected",
       "filmId": 32,
+      "posterPath": "/poster-32.jpg",
       "title": "Kes",
       "year": 1969,
       "detail": "Protected by FairPlay, so it can't be played",

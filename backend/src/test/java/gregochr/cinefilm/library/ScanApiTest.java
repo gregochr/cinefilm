@@ -313,8 +313,13 @@ class ScanApiTest extends ApiTestBase {
 
         mvc.perform(get("/api/films")).andExpect(jsonPath("$.films[*].title")
             .value(org.hamcrest.Matchers.containsInAnyOrder("Fine", "Mystery Film")));
+        Film pictured = films.findAll().stream().filter(f -> f.getTitle().equals("Old")).findFirst().orElseThrow();
+        pictured.setPosterPath("/old.jpg");
+        films.saveAndFlush(pictured);
         mvc.perform(get("/api/admin/attention"))
             .andExpect(jsonPath("$.items.length()").value(4))
+            .andExpect(jsonPath("$.items[1].posterPath").value((Object) null))
+            .andExpect(jsonPath("$.items[2].posterPath").value("/old.jpg"))
             .andExpect(jsonPath("$.items[0].kind").value("needs-match"))
             .andExpect(jsonPath("$.items[0].title").value("Mystery Film"))
             .andExpect(jsonPath("$.items[0].detail").value("2 possible matches"))

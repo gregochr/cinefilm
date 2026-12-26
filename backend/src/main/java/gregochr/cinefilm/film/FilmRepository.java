@@ -228,11 +228,12 @@ public interface FilmRepository extends JpaRepository<Film, Long> {
      *     scheduler ({@link #findOpenSubtitlesDue}) fills them in whatever the count
      * @param osCandidatesEmpty true when the search stored no single-file candidate ({@code os_candidates} is
      *     {@code '[]'}); false when some are stored and when none are stored yet
+     * @param posterPath its poster as library cards carry it, or null
      */
     record NeedRow(Long id, String title, Integer year, Long tmdbId, String originalLanguage, String spokenLanguages,
                    java.time.Instant languagesFetchedAt, ForcedNeedChoice owner, String imdbId,
                    Integer osForcedCount, java.time.Instant osSearchedAt, String osSearchedImdbId,
-                   boolean osCandidatesMissing, boolean osCandidatesEmpty) {
+                   boolean osCandidatesMissing, boolean osCandidatesEmpty, String posterPath) {
     }
 
     /**
@@ -406,7 +407,7 @@ public interface FilmRepository extends JpaRepository<Film, Long> {
             + "f.originalLanguage, f.spokenLanguages, f.languagesFetchedAt, f.forcedNeedOwner, "
             + "f.imdbId, f.osForcedCount, f.osSearchedAt, f.osSearchedImdbId, "
             + "case when f.osCandidates is null then true else false end, "
-            + "case when f.osCandidates = '[]' then true else false end) from Film f "
+            + "case when f.osCandidates = '[]' then true else false end, f.posterPath) from Film f "
             + "order by f.sortTitle, f.id")
     List<NeedRow> findNeedRows();
 
@@ -421,15 +422,18 @@ public interface FilmRepository extends JpaRepository<Film, Long> {
      * @param spokenLanguages TMDB's spoken languages as stored, or null
      * @param languagesFetchedAt when TMDB was last asked, or null
      * @param owner the owner's choice, or null
+     * @param posterPath its poster as library cards carry it, or null
      */
     record FullNeedRow(Long id, String title, Integer year, Long tmdbId, String originalLanguage,
-                       String spokenLanguages, java.time.Instant languagesFetchedAt, FullNeedChoice owner) {
+                       String spokenLanguages, java.time.Instant languagesFetchedAt, FullNeedChoice owner,
+                       String posterPath) {
     }
 
     /** Every film with the columns the full-subtitles need is worked out from, by sort title. */
     @org.springframework.data.jpa.repository.Query(
         "select new gregochr.cinefilm.film.FilmRepository$FullNeedRow(f.id, f.title, f.year, f.tmdbId, "
-            + "f.originalLanguage, f.spokenLanguages, f.languagesFetchedAt, f.fullNeedOwner) from Film f "
+            + "f.originalLanguage, f.spokenLanguages, f.languagesFetchedAt, f.fullNeedOwner, f.posterPath) "
+            + "from Film f "
             + "order by f.sortTitle, f.id")
     List<FullNeedRow> findFullNeedRows();
 

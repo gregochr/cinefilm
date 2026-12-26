@@ -154,6 +154,7 @@ class CreditsAdminServiceTest {
     @Test
     void aRowCarriesTheFilmTheEditionTheCountTheRuntimeAndPlexsState() {
         Edition edition = seeded(7, "Heat", 1995, 5_000_000L, CreditsMarkerSource.PLEX);
+        edition.getFilm().setPosterPath("/heat.jpg");
         page(CreditsFilter.PLEX, List.of(edition));
         when(editions.countVisibleBySource()).thenReturn(List.of());
         when(editions.countVisibleByFilmIdIn(List.of(7L))).thenReturn(List.of(new FilmEditionCount(7L, 2)));
@@ -162,7 +163,7 @@ class CreditsAdminServiceTest {
         List<CreditsRow> items = service().list(CreditsFilter.PLEX, 0, 25).items();
 
         assertThat(items).containsExactly(new CreditsRow(7, 7, "Heat", 1995, "Original", 2, 100 * MIN, 5_000_000L,
-            CreditsMarkerSource.PLEX, new CreditsAdminDtos.Plex(PlexState.USABLE, 5_000_000L)));
+            CreditsMarkerSource.PLEX, new CreditsAdminDtos.Plex(PlexState.USABLE, 5_000_000L), "/heat.jpg"));
     }
 
     @Test
@@ -393,7 +394,7 @@ class CreditsAdminServiceTest {
         assertThat(edition.getCreditsMarkerMs()).isEqualTo(5_500_000L);
         assertThat(edition.getCreditsMarkerSource()).isEqualTo(CreditsMarkerSource.OWNER);
         assertThat(row).isEqualTo(new CreditsRow(7, 7, "Heat", 1995, "Original", 1, 100 * MIN, 5_500_000L,
-            CreditsMarkerSource.OWNER, new CreditsAdminDtos.Plex(PlexState.USABLE, MARKER)));
+            CreditsMarkerSource.OWNER, new CreditsAdminDtos.Plex(PlexState.USABLE, MARKER), null));
         verify(editions).save(edition);
     }
 

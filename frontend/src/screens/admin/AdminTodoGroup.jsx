@@ -1,8 +1,6 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { POSTER_SIZE_THUMB } from '../../api/images.js';
 import { ActionWithHint } from '../../components/ActionWithHint.jsx';
-import Art from '../../components/Art.jsx';
 import { Button } from '../../components/Button.jsx';
 import {
   buttons,
@@ -23,6 +21,7 @@ import {
   visibleRows,
 } from '../../state/adminTodo.js';
 import RowText from './AdminRowText.jsx';
+import RowPoster from './RowPoster.jsx';
 import SubtitleNeedRow from './SubtitleNeedRow.jsx';
 
 // The group keys of `adminTodo.js` (they follow the summary's `todo` figures) and their entries in `todoGroups`.
@@ -32,15 +31,6 @@ const COPY_KEY = {
   fullMissing: 'englishSubtitlesMissing',
   forcedQuestion: 'forcedNotFound',
 };
-
-/** The confident guess's poster; a blank block while the film is not known. Decorative: the title names the row. */
-function MatchPoster({ path }) {
-  return (
-    <div className="admin__row-poster" data-testid="row-poster">
-      {path ? <Art path={path} size={POSTER_SIZE_THUMB} /> : null}
-    </div>
-  );
-}
 
 /**
  * A film the scanner could not match: "Yes, it's …" when the server is confident, and always "Find the film…" and the
@@ -60,7 +50,8 @@ function MatchRow({ item, busy, problem, onConfirm, onFindFilm, onLeave }) {
   const titleId = useId();
   return (
     <li className="admin__row">
-      <MatchPoster path={guess?.posterPath} />
+      {/* The confident guess is what the row asks about; otherwise the film's own, usually none. */}
+      <RowPoster path={guess?.posterPath ?? item.posterPath} />
       <RowText row={item} line={matchLine(item)} titleId={titleId} />
       <div className="admin__actions admin__row-actions">
         {guess ? (
@@ -117,6 +108,7 @@ function FilesRow({ item, onSortOut }) {
   const titleId = useId();
   return (
     <li className="admin__row">
+      <RowPoster path={item.posterPath} />
       <RowText row={item} line={filesLine(item)} titleId={titleId} />
       <div className="admin__actions admin__row-actions">
         <ActionWithHint
@@ -143,6 +135,7 @@ function SubtitleRow({ row, line, kind, onFindSubtitles }) {
   const titleId = useId();
   return (
     <li className="admin__row">
+      <RowPoster path={row.posterPath} />
       <RowText row={row} line={line} titleId={titleId} />
       {button ? (
         <div className="admin__actions admin__row-actions">
