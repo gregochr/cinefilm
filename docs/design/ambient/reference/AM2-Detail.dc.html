@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <title>Film detail</title>
-<script src="./support.js"></script>
 </head>
 <body>
 <x-dc>
@@ -14,13 +13,11 @@ body{margin:0}
 *{box-sizing:border-box}
 a{text-decoration:none;color:inherit}
 button{font:inherit;cursor:pointer}
-
 .mrow{display:flex;flex-wrap:wrap;column-gap:18px}
 .pa{position:relative;overflow:hidden;aspect-ratio:2/3;width:100%}
 .pa .m{position:absolute}
 .pa .t{position:absolute;left:9%;right:9%;bottom:7%;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:13px;line-height:1.05;letter-spacing:-.01em;color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.35)}
 .bd{position:relative;overflow:hidden}
-
 .C{font-family:'Archivo',system-ui,sans-serif;font-stretch:100%;background:#0B0B0C;color:#fff;min-height:100%}
 .C .x{font-stretch:125%}
 .C .bar{max-width:1320px;margin:0 auto;padding:0 40px;height:80px;display:flex;align-items:center;gap:28px;position:relative;z-index:2}
@@ -58,7 +55,6 @@ button{font:inherit;cursor:pointer}
 .C .chip{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;background:rgba(255,255,255,.1);font-size:13px;font-weight:600;color:rgba(255,255,255,.86)}
 .C .chip.me{background:#fff;color:#0B0B0C}
 .C .lr{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:14px;align-items:center;background:rgba(255,255,255,.06);padding:12px 14px;border-radius:12px;margin-bottom:8px}
-
 html,body{background:#0B0B0C}
 .C .lbl{font-size:15px;font-weight:600;color:rgba(255,255,255,.66)}
 .C .rt{display:inline-flex;align-items:baseline;gap:6px;height:30px;padding:0 12px;border-radius:8px;background:rgba(255,255,255,.12);font-size:14px;font-weight:600;align-items:center}
@@ -78,7 +74,6 @@ html,body{background:#0B0B0C}
 .C .chipf.on{background:#fff;color:#0B0B0C}
 .C .back{display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 16px 0 10px;border-radius:12px;background:rgba(0,0,0,.34);backdrop-filter:blur(8px);color:#fff;font-weight:600;font-size:15px;border:0}
 .C .sk{background:rgba(255,255,255,.08);border-radius:10px}
-
 </style>
 </helmet>
 <div class="C" style="background:linear-gradient(180deg,#1E2418 0px,#0B0B0C 900px)"><header class="bar"><a href="#" class="back foc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Home</a><a href="#" class="wm" aria-label="CineFilm, home"><i></i>CineFilm</a><nav aria-label="Main"><a href="#">Home</a><a href="#" aria-current="page">Library</a><a href="#">Collections</a></nav><div class="ico"><a href="#" aria-label="Search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></a><a href="#" aria-label="Admin"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg></a></div></header>
@@ -105,8 +100,5 @@ html,body{background:#0B0B0C}
 <div><h3 style="margin-bottom:14px">The Lord of the Rings collection</h3><div style="display:flex;gap:14px"><a href="#" style="width:150px"><div style="border-radius:10px;overflow:hidden"><div class="pa" style="border-radius:10px;background:#2A2214;"><div class="m" style="width:60%;aspect-ratio:1;border-radius:50%;left:20%;top:18%;border:10px solid #C9A45C"></div><div class="t" style="">The Fellowship of the Ring</div></div></div><div class="ft">The Fellowship of the Ring</div><div class="fm">2001</div></a><a href="#" style="width:150px"><div style="border-radius:10px;overflow:hidden"><div class="pa" style="border-radius:10px;background:#1E2418;"><div class="m" style="left:-10%;right:-10%;top:34%;bottom:0;background:#7C8C62;clip-path:polygon(0 100%,38% 18%,52% 40%,70% 6%,100% 100%)"></div><div class="t" style="">The Two Towers</div></div></div><div class="ft">The Two Towers</div><div class="fm">2002</div></a><a href="#" style="width:150px"><div style="border-radius:10px;overflow:hidden"><div class="pa" style="border-radius:10px;background:#1F1410;"><div class="m" style="left:-10%;right:-10%;top:34%;bottom:0;background:#D46A3A;clip-path:polygon(0 100%,38% 18%,52% 40%,70% 6%,100% 100%)"></div><div class="t" style="">The Return of the King</div></div></div><div class="ft">The Return of the King</div><div class="fm">2003</div></a></div></div>
 </aside></main></div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
-class Component extends DCLogic { renderVals() { return {}; } }
-</script>
 </body>
 </html>

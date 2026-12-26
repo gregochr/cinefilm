@@ -119,12 +119,13 @@ diffs share no file; the later one to merge moves onto `main` first. A phase tha
 
 ### W1, W2, W3: words
 
-Every ` · `, `&middot;` and separator arrow ("Library →", "← Playback", "See stream →") in the phase's own files goes.
+Every ` · `, `&middot;` and separator arrow ("Library →", "← Playback") in the phase's own files goes.
 A helper that joined with " · " returns an array and its callers draw `<Meta>`; a missing part leaves no gap. Tests
 change with it and assert the parts, not a loosened match. Middots in comments that quote copy are updated; in maths
 they become "×". W3 adds ` · ` and `&middot;` to the guard, over tests too.
 
-- **W1:** `state/titles.js`, `fileLine.js`, `searchIndex.js`, the Home, Library, Film, Person and Collection screens, `Poster`, `CollectionTile`, `ContinueMenu`, `SearchResults`.
+- **W1:** `state/titles.js`, `fileLine.js`, `searchIndex.js`, the Home, Library, Film, Person
+  and Collection screens, `Poster`, `CollectionTile`, `ContinueMenu`, `SearchResults`.
 - **W2:** `healthFormat`, `playbackLog`, `playingNowFormat`, `journeysFormat`, `adminSummaryFormat`,
   `transcodingFormat`, `SelectedSession`, `SelectedPart`, `RememberedNetworksPanel` and their screens.
 - **W3:** `adminCopy`, `adminTodo`, `adminSubtitles`, `subtitleAdmin`, `editEditions`, `fixMatch`, `scanFormat`,
@@ -145,7 +146,8 @@ lesser one becomes secondary in that screen's own phase; a dialog counts as its 
   everywhere, the sign-in card and "Nothing here" included. `favicon.svg` and the PNG icons are redrawn from it.
 - The header: 80px tall, 1320px, 40px gutters, the segmented nav, icon buttons on `--cf-chip`. Solid `--cf-bg` except
   over a hero, where it is transparent and lies on the artwork, with a darkening gradient from the top behind it (the
-  brief's `--cf-chip` alone gives white text about 2.4:1 on a white backdrop). A page says it has a hero; Home without one doesn't.
+  brief's `--cf-chip` alone gives white text about 2.4:1 on a white backdrop). A page says it has a hero;
+  Home without one doesn't.
 - Phone: 16px gutters, wordmark, then the icons. Admin on phone uses this header.
 
 ### H2: the player's exits, history, labels and the back button
