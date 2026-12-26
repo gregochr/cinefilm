@@ -217,8 +217,8 @@ When resuming, the frame at the resume point is shown behind the startup indicat
 
 **Auto step-down:** a message at the top centre reads "The connection is slow, so the picture dropped to 720p to keep
 playing.", with a button that keeps the quality it left ("Keep 1080p"). The button does what choosing that quality in the
-panel does, and is remembered for the film. The message shows for 8 s (longer while the
-pointer or focus is on it), never takes focus and plays no sound. It goes at once when another change, a choice in the
+panel does, and is remembered for the film. The message shows for 8 s (starting again
+once focus has left it, or a pointer moving or pressing on it has left or been still for 3 s), never takes focus and plays no sound. It goes at once when another change, a choice in the
 panel or Admin's stop arrives, and gives way to the panel, the slow-connection card and the network question. The button
 is left out when that quality isn't available. On a phone held upright a toast sits just under the top bar.
 
@@ -338,9 +338,9 @@ is left out when that quality isn't available. On a phone held upright a toast s
 - Use real elements: `<button>`, `<a href>`, `<input>` with a `<label>`, `<select>`. Icon-only buttons get an `aria-label` (Back, Settings, Mark as watched, Fullscreen…).
 - Filter buttons (Show) are button groups with `aria-pressed`; Genre, Decade and Sort are native selects drawn as buttons. Player menus use `role="menu"` with `menuitemradio` and `aria-checked`.
 - The scrubber is `role="slider"`, with `aria-valuetext` in words ("1 hour 4 minutes 31 seconds").
-- Status messages (toast, step-down message, buffering) are `role="status"` (polite). The network question (decision 18)
-  takes no focus, so it is spoken through a polite live region the player keeps mounted; the card itself is a
-  group named by the question and described by its text.
+- Status messages (toast, buffering, the quality line) are `role="status"` (polite). The step-down message and the
+  network question (decision 18) take no focus, so they are spoken through a polite live region the player keeps
+  mounted; the question's card is a group named by the question and described by its text.
 - Text contrast is at least 4.5:1, over artwork too. `--cf-text-muted` on `--cf-bg` passes, so don't go dimmer for body
   text.
 - Touch targets are at least 44px.
