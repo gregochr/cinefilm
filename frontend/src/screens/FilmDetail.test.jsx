@@ -469,4 +469,20 @@ describe('FilmDetail metadata with parts missing', () => {
     expect(metaRows()).toContainEqual([String(fixtures.wickerMan.year)]);
     expect(document.body).not.toHaveTextContent(/·|null|undefined|\b0m\b/);
   });
+
+  it('leaves an unknown running time out of its edition button, never showing 0m', async () => {
+    filmServer(6, fixtures.bladeRunner, (f) => {
+      // The server sends 0 for a running time it does not know.
+      f.editions[1].runtimeMs = 0;
+    });
+    renderApp('/films/6');
+    const editions = await screen.findByRole('group', { name: 'Edition, 3 in your library' });
+    expect(metaRows(editions)).toEqual([
+      ['Edition', '3 in your library'],
+      ['2007', '1h 57m'],
+      ['1992'],
+      ['1982', '1h 58m'],
+    ]);
+    expect(editions).not.toHaveTextContent(/\b0m\b/);
+  });
 });

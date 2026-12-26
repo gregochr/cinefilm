@@ -56,7 +56,8 @@ function audioParts(stream) {
 
 function EditionPicker({ editions, value, onChange }) {
   return (
-    <fieldset className="editions">
+    // The legend is two items on screen; as one name they need a comma, or it reads as the third edition.
+    <fieldset className="editions" aria-label={`Edition, ${editions.length} in your library`}>
       <legend className="field__label">
         <Meta as="span" parts={['Edition', `${editions.length} in your library`]} />
       </legend>

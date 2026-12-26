@@ -155,7 +155,7 @@ describe('Film detail', () => {
       'Blade Runner collection',
     ];
     expect(metaRows()).toContainEqual(about('1h 57m'));
-    const editions = screen.getByRole('group', { name: 'Edition 3 in your library' });
+    const editions = screen.getByRole('group', { name: 'Edition, 3 in your library' });
     expect(metaRows(editions)[0]).toEqual(['Edition', '3 in your library']);
     const collectionLink = screen.getByRole('link', { name: 'Blade Runner collection' });
     expect(collectionLink).toHaveAttribute('href', '/collections/2');
