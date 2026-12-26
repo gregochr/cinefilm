@@ -42,12 +42,7 @@ describe('a film with an unknown year', () => {
     renderApp('/films/6');
     await screen.findByRole('heading', { name: 'Blade Runner' });
     expect(screen.queryByText('1982')).not.toBeInTheDocument();
-    const genres = film.genres.join(', ');
-    expect(metaRows()).toContainEqual([
-      '1h 57m',
-      genres,
-      ...(film.collection ? [expect.stringMatching(/ collection$/)] : []),
-    ]);
+    expect(metaRows()).toContainEqual([film.director, film.genres.join(', ')]);
     const buttons = within(screen.getByRole('group', { name: 'Edition' })).getAllByRole('button');
     expect(buttons[0]).toHaveAccessibleName(
       'The Final Cut, Default, 1h 57m, Restored; the definitive version, Not started',
@@ -61,7 +56,7 @@ describe('a film with an unknown year', () => {
     installFetch();
     renderApp('/films/6');
     await screen.findByRole('heading', { name: 'Blade Runner' });
-    expect(metaRows()).toContainEqual(expect.arrayContaining(['1982', '1h 57m']));
+    expect(metaRows()).toContainEqual(expect.arrayContaining(['1982', 'Ridley Scott']));
     expect(screen.getByRole('button', { name: /^The Final Cut/ })).toHaveAccessibleName(
       'The Final Cut, Default, 2007, 1h 57m, Restored; the definitive version, Not started',
     );

@@ -118,6 +118,9 @@ export function resolveSubtitleChoice(editions, edition, saved) {
 
 const isEnglishOrUnlabelled = (stream) => !stream.language || /^english$/i.test(stream.language);
 
+/** A stream of the forced English lines, language unknown counting: what a forced file of the edition's stands in for. */
+export const isForcedEnglish = (stream) => Boolean(stream.forced) && isEnglishOrUnlabelled(stream);
+
 /**
  * The subtitle track key that should be showing. A chosen stream shows (and hides the forced track). When
  * Subtitles is Off the forced English lines show by themselves, because they translate the foreign-language
@@ -140,7 +143,7 @@ export function activeSubtitleKey(
   }
   if (forcedNotNeeded) return null;
   if (forcedSubtitle) return FORCED_KEY;
-  const forced = streams.find((s) => s.forced && isEnglishOrUnlabelled(s));
+  const forced = streams.find(isForcedEnglish);
   return forced ? streamKey(forced) : null;
 }
 

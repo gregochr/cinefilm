@@ -5,6 +5,7 @@ import {
   activeSubtitleKey,
   editionHasForced,
   hasSubtitleTracks,
+  isForcedEnglish,
 } from './tracks.js';
 
 const english = { id: 10, index: 3, language: 'English', forced: false };
@@ -135,5 +136,17 @@ describe('editionHasForced', () => {
         forcedNotNeeded: true,
       }),
     ).toBe(false);
+  });
+});
+
+describe('isForcedEnglish', () => {
+  it.each([
+    [{ forced: true, language: 'English' }, true],
+    [{ forced: true, language: null }, true],
+    [{ forced: true, language: 'German' }, false],
+    [{ forced: false, language: 'English' }, false],
+    [{ language: 'English' }, false],
+  ])('%o: %s', (stream, is) => {
+    expect(isForcedEnglish(stream)).toBe(is);
   });
 });

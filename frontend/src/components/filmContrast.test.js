@@ -102,6 +102,7 @@ describe('the page on the film’s tint', () => {
 
   it.each([
     ['text on the bare tint', null, ['--cf-text', '--cf-text-2', '--cf-text-muted']],
+    ['the details list', ['.facts'], ['--cf-text', '--cf-text-muted']],
     ['an edition', ['.edition'], ['--cf-text', '--cf-text-muted']],
     ['the chosen edition', [".edition[aria-pressed='true']"], ['--cf-text', '--cf-text-muted']],
   ])('keeps %s readable on every tint', (_what, surface, names) => {
@@ -113,11 +114,12 @@ describe('the page on the film’s tint', () => {
     }
   });
 
-  it('keeps the secondary button, the icon button and a list readable', () => {
+  it('keeps the secondary button, the icon button, a list and an initial readable', () => {
     for (const [file, selector] of [
       ['base.css', '.btn'],
       ['base.css', '.btn--icon'],
       ['base.css', '.picker'],
+      ['detail.css', '.cast__face'],
     ]) {
       const paint = fill(file, selector);
       const on = (tint) => over(paint, tint);

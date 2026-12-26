@@ -416,12 +416,6 @@ p {
   color: var(--cf-text-muted);
   font-weight: 600;
 }
-.field__value {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  font-size: 15px;
-}
 .picker {
   height: 44px;
   min-width: 150px;

@@ -4,7 +4,10 @@ import { Link, useParams } from 'react-router-dom';
 import { Button, ButtonLink } from '../components/Button.jsx';
 import { Picker, Switch } from '../components/Controls.jsx';
 import { CheckIcon, PlayIcon, RestartIcon } from '../components/icons.jsx';
+import FilmCast from '../components/FilmCast.jsx';
+import FilmCollection from '../components/FilmCollection.jsx';
 import FilmEditions from '../components/FilmEditions.jsx';
+import FilmFacts from '../components/FilmFacts.jsx';
 import HeroBackdrop from '../components/HeroBackdrop.jsx';
 import { useHeroHeader } from '../components/heroHeader.js';
 import Meta from '../components/Meta.jsx';
@@ -14,11 +17,10 @@ import FilmSubtitlesFix from '../components/FilmSubtitlesFix.jsx';
 import { DetailSkeleton } from '../components/Skeleton.jsx';
 import Toast from '../components/Toast.jsx';
 import { ErrorState } from '../components/StateMessages.jsx';
-import { formatLeft, formatResume, formatRuntime, fraction } from '../player/time.js';
+import { formatLeft, formatResume, fraction } from '../player/time.js';
 import {
   FULL_KEY,
   SUBTITLE_OFF,
-  audioLabel,
   audioText,
   editionHasForced,
   effectiveSubtitleChoice,
@@ -29,7 +31,6 @@ import {
   hasSubtitleTracks,
   subtitleOptions,
 } from '../player/tracks.js';
-import { displayName } from '../state/collections.js';
 import { tintOf } from '../state/tint.js';
 import { useFilm, useFilmActions } from '../state/useFilms.js';
 import { subtitleFix } from '../state/subtitleFixCopy.js';
@@ -45,12 +46,6 @@ function qualityOptions(edition) {
         : `${qualityName(q.id)}${q.premade ? ', pre-made' : ''}`,
     disabled: !q.available,
   }));
-}
-
-/** The name and codec of an audio stream, for a row of its own (an `<option>` takes `audioText`). */
-function audioParts(stream) {
-  const { name, detail } = audioLabel(stream);
-  return [name, detail];
 }
 
 /** One film's page. Another film is another page: nothing chosen, opened or fetched for the last one comes over. */
@@ -135,17 +130,6 @@ function FilmPage({ id }) {
     : `Play${multi ? ` ${edition.name}` : ''}`;
   const defaultId = (film.editions.find((e) => e.id === prefs.editionId) || film.editions[0]).id;
 
-  const meta = [
-    film.year,
-    edition.runtimeMs ? formatRuntime(edition.runtimeMs) : null,
-    film.genres?.join(', '),
-    film.collection ? (
-      <Link to={`/collections/${film.collection.id}`} className="film__collection">
-        {displayName(film.collection.name)} collection
-      </Link>
-    ) : null,
-  ];
-
   return (
     <div className="film" data-testid="film" style={{ '--film-tint': tintOf(film.tint) }}>
       <div className="hero film__hero">
@@ -153,7 +137,10 @@ function FilmPage({ id }) {
         <div className="hero__body">
           <h1 className="hero__title film__title">{film.title}</h1>
           <div className="hero__details">
-            <Meta className="film__meta" parts={meta} />
+            <Meta
+              className="film__meta"
+              parts={[film.year, film.director, film.genres?.join(', ')]}
+            />
             <RatingsRow ratings={film.ratings} />
           </div>
         </div>
@@ -262,18 +249,7 @@ function FilmPage({ id }) {
                     actions.savePreferences({ audioStreamId: Number(v) });
                   }}
                 />
-              ) : (
-                <div className="field">
-                  <span className="field__label">Audio</span>
-                  <span className="field__value">
-                    {edition.audioStreams[0] ? (
-                      <Meta as="span" parts={audioParts(edition.audioStreams[0])} />
-                    ) : (
-                      '—'
-                    )}
-                  </span>
-                </div>
-              )}
+              ) : null}
             </div>
 
             {film.overview ? (
@@ -282,32 +258,7 @@ function FilmPage({ id }) {
                 <p className="film__plot">{film.overview}</p>
               </section>
             ) : null}
-            <div className="credits">
-              <div className="credits__col">
-                <h2 className="credits__label">Directed by</h2>
-                <div className="credits__directors">
-                  {film.directors.map((d) => (
-                    <Link key={d.id} to={`/people/${d.id}`} className="credits__director">
-                      {d.name}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-              <div className="credits__col">
-                <h2 className="credits__label">Starring</h2>
-                <div className="credits__cast">
-                  {film.cast.map((c) => (
-                    <Link
-                      key={c.person.id}
-                      to={`/people/${c.person.id}`}
-                      title={c.character || undefined}
-                    >
-                      {c.person.name}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <FilmCast cast={film.cast} />
             <Meta className="film__file" parts={fileLine(edition)} />
             {owner ? (
               <div>
@@ -317,6 +268,16 @@ function FilmPage({ id }) {
               </div>
             ) : null}
           </div>
+          <aside className="film__aside">
+            <FilmFacts directors={film.directors} genres={film.genres} edition={edition} />
+            {film.collection ? (
+              <FilmCollection
+                key={film.collection.id}
+                collection={film.collection}
+                revision={actions.saved}
+              />
+            ) : null}
+          </aside>
         </div>
       </div>
       {owner && editing ? (
