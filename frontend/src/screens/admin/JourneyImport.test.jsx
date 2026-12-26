@@ -480,7 +480,7 @@ describe('Admin: the Train journeys import card', () => {
     renderApp(PATH);
     await choose(EXAMPLE);
     await userEvent.click(await screen.findByRole('button', { name: 'Import' }));
-    await userEvent.click(screen.getByRole('link', { name: '← Playback' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Playback' }));
     await screen.findByRole('heading', { level: 1, name: 'Playback' });
 
     await act(async () => release(respond(CREATED, 201)));
@@ -496,7 +496,7 @@ describe('Admin: the Train journeys import card', () => {
     renderApp(PATH);
     await choose(EXAMPLE);
     await userEvent.click(await screen.findByRole('button', { name: 'Import' }));
-    await userEvent.click(screen.getByRole('link', { name: '← Playback' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Playback' }));
     await screen.findByRole('heading', { level: 1, name: 'Playback' });
 
     await act(async () => release(respond(null, 500)));

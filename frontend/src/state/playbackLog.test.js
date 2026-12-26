@@ -85,7 +85,7 @@ describe('logRow', () => {
       started: '14 Nov 11:58',
       browsing: true,
       watched: '1m 58s',
-      where: 'Home · Mac',
+      where: ['Home', 'Mac'],
       start: '0.9 s',
       stalls: 0,
       stalled: false,
@@ -97,7 +97,7 @@ describe('logRow', () => {
     expect(logRow(HEAT_TRAIN)).toMatchObject({
       browsing: false,
       watched: '1h 12m',
-      where: 'Train · Mac',
+      where: ['Train', 'Mac'],
       start: '2.4 s',
       stalls: 2,
       stalled: true,
@@ -107,7 +107,7 @@ describe('logRow', () => {
 
   it('names an iPhone and Original', () => {
     expect(logRow(BLADE_RUNNER)).toMatchObject({
-      where: 'Home · iPhone',
+      where: ['Home', 'iPhone'],
       quality: 'Original',
       stalled: false,
     });
@@ -115,7 +115,7 @@ describe('logRow', () => {
 
   it('shows a dash where nothing started or was watched', () => {
     expect(logRow(WICKER_MAN)).toMatchObject({
-      where: 'Unknown · Windows',
+      where: ['Unknown', 'Windows'],
       start: '—',
       watched: '0 s',
       quality: '—',
@@ -139,8 +139,8 @@ describe('logRow', () => {
 describe('logRow for a headless run', () => {
   it('says "Headless run" where a person row has the device', () => {
     const robot = fixtures.adminPlaybackHealth.playbacks.find((row) => row.source === 'robot');
-    expect(logRow(robot).where).toBe('Home · Headless run');
-    expect(logRow(HEAT_NOW).where).toBe('Home · Mac');
+    expect(logRow(robot).where).toEqual(['Home', 'Headless run']);
+    expect(logRow(HEAT_NOW).where).toEqual(['Home', 'Mac']);
   });
 });
 
@@ -184,50 +184,59 @@ describe('reportDetails', () => {
       {
         key: 'player',
         label: 'Player',
-        value: 'hls.js · quality Auto · Mac · 1512×982',
+        value: ['hls.js', 'quality Auto', 'Mac', '1512×982'],
       },
       {
         key: 'network',
         label: 'Network',
-        value: 'Train · Virgin Media Limited · 48 ms · 0.4 to 2.4 Mbit/s, typically 0.9',
+        value: ['Train', 'Virgin Media Limited', '48 ms', '0.4 to 2.4 Mbit/s, typically 0.9'],
       },
       {
         key: 'quality',
         label: 'Quality',
-        value: '480p 34% · 360p 66% · 1 step down · 0 up',
+        value: ['480p 34%', '360p 66%', '1 step down', '0 up'],
       },
       {
         key: 'interruptions',
         label: 'Interruptions',
-        value: '2 stalls, 9 s · 1 seek wait · 0 reloads · 1 reconnect · 4 errors',
+        value: ['2 stalls, 9 s', '1 seek wait', '0 reloads', '1 reconnect', '4 errors'],
       },
     ]);
   });
 
   it('words a native, quiet play and names the quality the viewer chose', () => {
     const [player, network, quality, interruptions] = reportDetails(BLADE_RUNNER);
-    expect(player.value).toBe('native player · quality Original · iPhone · 390×844');
-    expect(network.value).toBe('Home · 4 ms · no speed samples');
-    expect(quality.value).toBe('Original 100% · 0 steps down · 0 up');
-    expect(interruptions.value).toBe(
-      '0 stalls · 0 seek waits · 0 reloads · 0 reconnects · 0 errors',
-    );
+    expect(player.value).toEqual(['native player', 'quality Original', 'iPhone', '390×844']);
+    expect(network.value).toEqual(['Home', '4 ms', 'no speed samples']);
+    expect(quality.value).toEqual(['Original 100%', '0 steps down', '0 up']);
+    expect(interruptions.value).toEqual([
+      '0 stalls',
+      '0 seek waits',
+      '0 reloads',
+      '0 reconnects',
+      '0 errors',
+    ]);
   });
 
   it('leaves out what the report lacks and says so for a play that never started', () => {
     const [player, network, quality] = reportDetails(WICKER_MAN);
-    expect(player.value).toBe('quality Auto · Windows · 1920×1080');
-    expect(network.value).toBe('Unknown · no speed samples');
-    expect(quality.value).toBe('no quality recorded · 0 steps down · 0 up');
+    expect(player.value).toEqual(['quality Auto', 'Windows', '1920×1080']);
+    expect(network.value).toEqual(['Unknown', 'no speed samples']);
+    expect(quality.value).toEqual(['no quality recorded', '0 steps down', '0 up']);
   });
 
   it('shows an engine it does not know as it came, and the fall back to direct play', () => {
     const row = withReport(HEAT_NOW, { engine: 'shaka', fellBack: true, reconnectCount: 1 });
     const [player, , , interruptions] = reportDetails(row);
-    expect(player.value.startsWith('shaka · ')).toBe(true);
-    expect(interruptions.value).toBe(
-      '0 stalls · 0 seek waits · 0 reloads · 1 reconnect · 0 errors · fell back to direct play',
-    );
+    expect(player.value[0]).toBe('shaka');
+    expect(interruptions.value).toEqual([
+      '0 stalls',
+      '0 seek waits',
+      '0 reloads',
+      '1 reconnect',
+      '0 errors',
+      'fell back to direct play',
+    ]);
   });
 
   it('counts timeouts with the errors and says one error in the singular', () => {
@@ -235,13 +244,13 @@ describe('reportDetails', () => {
     const [, , quality, interruptions] = reportDetails(row);
     expect(interruptions.value).toContain('1 error');
     expect(interruptions.value).not.toContain('1 errors');
-    expect(quality.value).toBe('720p 100% · 1 step down · 2 up');
+    expect(quality.value).toEqual(['720p 100%', '1 step down', '2 up']);
   });
 
   it('never holds raw JSON, only words', () => {
     for (const row of fixtures.adminPlaybackHealth.playbacks) {
       for (const { value } of reportDetails(row)) {
-        expect(value).not.toMatch(/[{}"[\]]/);
+        expect(value.join(' ')).not.toMatch(/[{}"[\]]/);
       }
     }
   });

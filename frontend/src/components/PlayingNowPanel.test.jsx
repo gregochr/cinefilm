@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { findMeta, metaRows } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -60,7 +61,7 @@ describe('Admin Playback: Now playing', () => {
     const panel = await card();
     expect(await within(panel).findByText('Film 1')).toBeInTheDocument();
     expect(within(panel).getByText('1 stream')).toBeInTheDocument();
-    expect(within(panel).getByText('Mac · Home · 720p, converting on the fly')).toBeInTheDocument();
+    expect(metaRows(panel)).toEqual([['Mac', 'Home', '720p, converting on the fly']]);
     expect(
       within(panel).getByRole('button', { name: 'Stop this stream: Film 1 (Mac)' }),
     ).toHaveAccessibleDescription('Ends playback on Mac; it can resume from here');
@@ -70,7 +71,7 @@ describe('Admin Playback: Now playing', () => {
     server({ playing: [stream(1, { touch: true })], sessions: [live(1)] });
     renderApp('/admin/playback');
     const panel = await card();
-    expect(await within(panel).findByText(/^iPad · Home/)).toBeInTheDocument();
+    await findMeta('iPad', 'Home', '720p, converting on the fly');
     expect(
       within(panel).getByRole('button', { name: 'Stop this stream: Film 1 (iPad)' }),
     ).toHaveAccessibleDescription('Ends playback on iPad; it can resume from here');
@@ -89,8 +90,12 @@ describe('Admin Playback: Now playing', () => {
     expect(
       within(panel).getByRole('button', { name: 'Stop this stream: Film 1 (Mac)' }),
     ).toBeInTheDocument();
-    expect(within(panel).getByText('iPhone · Home · Original')).toBeInTheDocument();
-    expect(within(panel).getByText('Mac · Home · 720p')).toBeInTheDocument();
+    expect(metaRows(panel)).toEqual(
+      expect.arrayContaining([
+        ['iPhone', 'Home', 'Original'],
+        ['Mac', 'Home', '720p'],
+      ]),
+    );
   });
 
   it('says "Nothing playing." for none, with no count', async () => {

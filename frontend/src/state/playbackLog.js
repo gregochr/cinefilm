@@ -56,7 +56,7 @@ export function mainRung(report) {
   return parts.reduce((best, part) => (part.ms > best.ms ? part : best), parts[0]).name;
 }
 
-/** The cells of one table row, as text: `stalled` is true when the stall count is above zero. */
+/** The cells of one table row, as text (`where` as parts): `stalled` is true when the stall count is above zero. */
 export function logRow(row) {
   const report = row.report ?? {};
   const stalls = num(report.stallCount);
@@ -66,7 +66,12 @@ export function logRow(row) {
     started: formatScanTime(row.startedAt),
     browsing: isBrowsing(row),
     watched: watchedText(report.watchedMs),
-    where: `${environmentLabel(report.environment)} · ${isHeadless(row) ? copy.headlessRun : deviceLabel(report.client?.userAgent, report.client?.touch)}`,
+    where: [
+      environmentLabel(report.environment),
+      isHeadless(row)
+        ? copy.headlessRun
+        : deviceLabel(report.client?.userAgent, report.client?.touch),
+    ],
     start: report.startupMs == null ? '—' : `${(num(report.startupMs) / 1000).toFixed(1)} s`,
     stalls,
     stalled: stalls > 0,
@@ -82,7 +87,7 @@ function playerValue(report) {
   if (typeof report.quality === 'string') parts.push(`quality ${rungName(report.quality)}`);
   parts.push(deviceLabel(report.client?.userAgent, report.client?.touch));
   if (typeof report.client?.screen === 'string') parts.push(report.client.screen.replace('x', '×'));
-  return parts.join(' · ');
+  return parts;
 }
 
 function networkValue(report) {
@@ -91,7 +96,7 @@ function networkValue(report) {
   if (operator) parts.push(operator);
   if (Number.isFinite(report.latencyMs)) parts.push(`${report.latencyMs} ms`);
   parts.push(speedText(report));
-  return parts.join(' · ');
+  return parts;
 }
 
 function qualityValue(report) {
@@ -100,7 +105,7 @@ function qualityValue(report) {
     ...(shares.length > 0 ? shares : ['no quality recorded']),
     `${plural(num(report.stepsDown), 'step', 'steps')} down`,
     `${num(report.stepsUp)} up`,
-  ].join(' · ');
+  ];
 }
 
 function interruptionsValue(report) {
@@ -115,12 +120,12 @@ function interruptionsValue(report) {
     plural(num(report.netErrors) + num(report.timeouts), 'error', 'errors'),
   ];
   if (report.fellBack === true) parts.push('fell back to direct play');
-  return parts.join(' · ');
+  return parts;
 }
 
 /**
  * The four lines of a row's Details, `[{ key, label, value }]`: Player, Network, Quality and Interruptions, each
- * one line of words (never the report's JSON). Written from the report whatever it lacks.
+ * `value` an array of words (never the report's JSON). Written from the report whatever it lacks.
  */
 export function reportDetails(row) {
   const report = row.report ?? {};

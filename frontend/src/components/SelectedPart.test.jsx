@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import SelectedPart from './SelectedPart.jsx';
+import { findMeta } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -46,9 +47,7 @@ describe('SelectedPart', () => {
   it('shows the strip, and the part’s times at the front of its figures line, from its own record', async () => {
     serve(() => respond(full()));
     render(<SelectedPart part={part} film="The Rock" />);
-    expect(
-      await screen.findByText('17:56–20:33 · Start 6.3 s · 155 stalls, 33m 31s'),
-    ).toBeInTheDocument();
+    await findMeta('17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s');
     expect(
       screen.getByRole('img', { name: 'Speed and quality minute by minute for The Rock' }),
     ).toBeInTheDocument();
@@ -91,7 +90,7 @@ describe('SelectedPart', () => {
       name: 'Couldn’t load the minutes for 17:56–20:33.',
     });
     await user.click(within(alert).getByRole('button', { name: 'Try again, 17:56–20:33' }));
-    expect(await screen.findByText(/^17:56–20:33 · Start 6\.3 s/)).toBeInTheDocument();
+    await findMeta('17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s');
     expect(tries).toBe(2);
   });
 
@@ -121,7 +120,7 @@ describe('SelectedPart', () => {
       const onRecord = vi.fn();
       serve(() => respond(full()));
       render(<SelectedPart part={part} film="The Rock" onRecord={onRecord} />);
-      await screen.findByText(/^17:56–20:33 · /);
+      await findMeta('17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s');
       expect(onRecord).toHaveBeenCalledTimes(1);
       expect(onRecord).toHaveBeenCalledWith(expect.objectContaining({ playbackId: ID }));
     });
@@ -133,11 +132,7 @@ describe('SelectedPart', () => {
     it('leads the figures line when it differs from the first part’s', async () => {
       serve(() => respond(full({ operator: 'AS12576 EE Limited' })));
       render(<SelectedPart part={part} film="The Rock" first={first} />);
-      expect(
-        await screen.findByText(
-          'Train (EE Limited) · 17:56–20:33 · Start 6.3 s · 155 stalls, 33m 31s',
-        ),
-      ).toBeInTheDocument();
+      await findMeta('Train (EE Limited)', '17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s');
     });
 
     it('is left out when the part is on the same place as the first', async () => {
@@ -149,9 +144,7 @@ describe('SelectedPart', () => {
           first={{ environment: 'train', operator: 'Virgin Media Limited' }}
         />,
       );
-      expect(
-        await screen.findByText('17:56–20:33 · Start 6.3 s · 155 stalls, 33m 31s'),
-      ).toBeInTheDocument();
+      await findMeta('17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s');
     });
 
     it('shows the place alone when only the environment differs and no operator is known', async () => {
@@ -163,7 +156,7 @@ describe('SelectedPart', () => {
           first={{ environment: 'home', operator: null }}
         />,
       );
-      expect(await screen.findByText(/^Train · 17:56–20:33 · /)).toBeInTheDocument();
+      await findMeta('Train', '17:56–20:33', 'Start 6.3 s', '155 stalls, 33m 31s');
     });
   });
 });

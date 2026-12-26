@@ -3,6 +3,7 @@ import { buttons, networks as copy, rememberedNetworksNote } from '../state/admi
 import { environmentLabel, operatorName } from '../state/healthFormat.js';
 import { useRememberedNetworks } from '../state/useRememberedNetworks.js';
 import { Button } from './Button.jsx';
+import Meta from './Meta.jsx';
 
 /** Admin Playback: the answers to "Where are you watching?" this browser holds, one row per network, each with Forget. */
 export default function RememberedNetworksPanel() {
@@ -30,9 +31,10 @@ export default function RememberedNetworksPanel() {
               return (
                 <li key={operator} className="admin__item plog-network">
                   <div>
-                    <div className="admin__item-title">
-                      {environmentLabel(environment)} · {name}
-                    </div>
+                    <Meta
+                      className="admin__item-title"
+                      parts={[environmentLabel(environment), name]}
+                    />
                     {failed === operator ? (
                       <p className="plog-error" role="alert">
                         {copy.forgetFailed}

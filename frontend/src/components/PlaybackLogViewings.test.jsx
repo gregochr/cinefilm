@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdminContext } from '../state/adminContext.js';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import PlaybackLogPanel from './PlaybackLogPanel.jsx';
+import { metaRows } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -72,7 +73,7 @@ describe('PlaybackLogPanel viewings', () => {
     const first = screen.getByRole('region', { name: 'Part 1 of 2, 10 Nov 19:43' });
     const second = screen.getByRole('region', { name: 'Part 2 of 2, 14 Nov 11:58' });
     expect(screen.getAllByRole('region', { name: /^Part \d of 2/ })).toEqual([first, second]);
-    expect(within(first).getByText('Part 1 of 2 · 10 Nov 19:43')).toBeInTheDocument();
+    expect(metaRows(first)).toContainEqual(['Part 1 of 2', '10 Nov 19:43']);
     expect(within(first).getAllByRole('term')).toHaveLength(4);
     expect(
       within(first).getByRole('button', { name: 'Delete the playback of Heat, 10 Nov 19:43' }),

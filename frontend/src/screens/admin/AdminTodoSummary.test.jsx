@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../../test/mockApi.jsx';
+import { metaRows } from '../../test/meta.js';
 
 beforeEach(() => {
   // Only the clock: "scanned {ago}" counts from here, 12 min after the fixture's scan.
@@ -32,9 +33,9 @@ describe('Admin To do: heading, intro and status strip', () => {
     ).toBeInTheDocument();
     const cards = within(screen.getByRole('list', { name: 'Status' })).getAllByRole('listitem');
     expect(cards.map((card) => card.textContent)).toEqual([
-      'Library538 films · scanned 12 min agoLibrary →',
-      'PlaybackLast 30 days: 2 of 3 film sessions played smoothlyPlayback →',
-      'Playing nowHeat · Mac · 720pSee stream →',
+      'Library538 films scanned 12 min agoLibrary',
+      'PlaybackLast 30 days: 2 of 3 film sessions played smoothlyPlayback',
+      'Playing nowHeat Mac 720pSee stream',
     ]);
   });
 
@@ -241,14 +242,15 @@ describe('Admin To do: heading, intro and status strip', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(within(rail()).getByRole('link', { name: 'To do, 6 things' })).toBeInTheDocument();
     expect(screen.getByText('6 things need you')).toBeInTheDocument();
-    expect(screen.getByText('538 films · scanned 12 min ago')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['538 films', 'scanned 12 min ago']);
   });
 
   it('follows each card to its section', async () => {
     installFetch();
     renderApp('/admin');
 
-    await userEvent.click(await screen.findByRole('link', { name: 'Library →' }));
+    const status = await screen.findByRole('list', { name: 'Status' });
+    await userEvent.click(within(status).getByRole('link', { name: 'Library' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
   });

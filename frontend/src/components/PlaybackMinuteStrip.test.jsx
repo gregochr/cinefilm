@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { fixtures } from '../test/mockApi.jsx';
 import PlaybackMinuteStrip from './PlaybackMinuteStrip.jsx';
+import { metaRows } from '../test/meta.js';
 
 /** The minutes of the API-shaped record fixture: seven figures a row, 480p and 360p, one stalled minute. */
 const sevenFigures = () => structuredClone(fixtures.adminPlaybackRecord.report.minutes);
@@ -13,7 +14,7 @@ describe('PlaybackMinuteStrip', () => {
       screen.getByRole('img', { name: 'Speed and quality minute by minute for Rocky' }),
     ).toBeInTheDocument();
     expect(screen.getByText('0:00')).toBeInTheDocument();
-    expect(screen.getByText('line = speed · strip = quality')).toBeInTheDocument();
+    expect(metaRows()).toEqual([['line = speed', 'strip = quality']]);
     expect(screen.getByText('0:06')).toBeInTheDocument();
   });
 

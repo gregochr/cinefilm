@@ -2111,6 +2111,7 @@
   border-top: 1px solid var(--cf-line);
 }
 .pchart__heading {
+  align-items: baseline;
   margin: 0;
   font-size: 13px;
   color: var(--cf-text-muted);
@@ -2177,6 +2178,10 @@
   font-weight: 600;
   font-size: var(--cf-size-eyebrow);
   color: var(--cf-text-muted);
+}
+/* Inline, so that a cell's phone label (`::before`) stays on the same line as its parts. */
+.plog__table td .mrow {
+  display: inline-flex;
 }
 .plog__table td {
   padding: 10px 12px 10px 0;

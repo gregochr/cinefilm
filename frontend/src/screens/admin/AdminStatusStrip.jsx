@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/Button.jsx';
+import Meta from '../../components/Meta.jsx';
 import { SkeletonBlock } from '../../components/Skeleton.jsx';
 import { statusStrip } from '../../state/adminCopy.js';
 import { libraryCard, playbackCard, playingNowCard } from '../../state/adminSummaryFormat.js';
@@ -8,7 +9,11 @@ function Card({ eyebrow, text, failed = false, to, link, phone = false }) {
   return (
     <li className={`admin__strip-card${phone ? '' : ' admin__strip-card--wide-only'}`}>
       <p className="admin__strip-eyebrow">{eyebrow}</p>
-      <p className={`admin__strip-text${failed ? ' admin__strip-text--error' : ''}`}>{text}</p>
+      <Meta
+        as="p"
+        className={`admin__strip-text${failed ? ' admin__strip-text--error' : ''}`}
+        parts={text}
+      />
       <Link to={to} className="admin__strip-link">
         {link}
       </Link>
@@ -53,7 +58,7 @@ export default function AdminStatusStrip({ summary, error, onRetry, now = Date.n
       />
       <Card
         eyebrow={statusStrip.playback.eyebrow}
-        text={playbackCard(summary.playback)}
+        text={[playbackCard(summary.playback)]}
         to="/admin/playback"
         link={statusStrip.playback.link}
       />

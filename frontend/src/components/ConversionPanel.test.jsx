@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtures } from '../test/mockApi.jsx';
 import ConversionPanel from './ConversionPanel.jsx';
+import { metaRows } from '../test/meta.js';
 
 const ready = (over = {}) => ({
   transcoding: { ...structuredClone(fixtures.adminTranscoding), ...over },
@@ -15,7 +16,7 @@ describe('ConversionPanel', () => {
   it('shows the encoder with its status, the seek index and the stream cache', () => {
     render(<ConversionPanel state={ready()} />);
     const card = screen.getByRole('region', { name: 'Conversion' });
-    expect(within(card).getByText('VAAPI (hardware) · ready')).toBeInTheDocument();
+    expect(metaRows(card)).toEqual([['VAAPI (hardware)', 'ready']]);
     expect(within(card).getByText('Seek index').nextElementSibling).toHaveTextContent(
       '412 of 538 films',
     );
@@ -29,7 +30,7 @@ describe('ConversionPanel', () => {
 
   it('says Unavailable, with no ready, when the server found no encoder', () => {
     render(<ConversionPanel state={ready({ encoder: 'unavailable' })} />);
-    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(metaRows()).toEqual([['Unavailable']]);
     expect(screen.queryByText(/ready/)).not.toBeInTheDocument();
   });
 

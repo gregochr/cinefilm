@@ -9,7 +9,7 @@ export const journeysCard = {
 };
 
 export const journeysPage = {
-  back: '← Playback',
+  back: 'Playback',
   title: 'Train journeys',
 };
 

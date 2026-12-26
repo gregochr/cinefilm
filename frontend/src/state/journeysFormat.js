@@ -52,8 +52,8 @@ function journeyTitle(journey) {
 
 /**
  * The lines of a stored journey's row; `all` is every journey in the list (a run's other segments are told by their
- * `runStartedMs`). `second` is the parts that have something to say, joined with " · "; `fourth` is null when neither
- * the file's name nor the laptop's model is known.
+ * `runStartedMs`). `second` is the parts that have something to say; `fourth` (also parts) is null when neither the
+ * file's name nor the laptop's model is known.
  */
 export function journeyLines(journey, all) {
   const { device } = journey;
@@ -64,17 +64,15 @@ export function journeyLines(journey, all) {
     journeyList.classes[journey.travelClass],
     journeyList.rounds(journey.samples),
     journeyList.viewings(journey.linked),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  const fourth = [journey.sourceFile, device?.model].filter(Boolean).join(' · ');
+  ].filter(Boolean);
+  const fourth = [journey.sourceFile, device?.model].filter(Boolean);
   return {
     title: journeyTitle(journey),
     second,
     third: journey.train
       ? journeyList.train(journey.train.headcode, calendarDate(journey.train.date))
       : journeyList.noTrain,
-    fourth: fourth || null,
+    fourth: fourth.length > 0 ? fourth : null,
   };
 }
 

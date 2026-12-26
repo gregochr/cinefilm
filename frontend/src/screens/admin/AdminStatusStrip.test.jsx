@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import fixture from '../../test/fixtures/admin-summary.json';
 import AdminStatusStrip from './AdminStatusStrip.jsx';
+import { metaRows, partsOf } from '../../test/meta.js';
 
 const NOW = Date.parse('2026-11-08T12:53:10Z'); // 12 min after the fixture's scan
 
@@ -21,20 +22,22 @@ describe('AdminStatusStrip', () => {
 
     const cards = within(screen.getByRole('list', { name: 'Status' })).getAllByRole('listitem');
     expect(cards).toHaveLength(3);
-    expect(cards[0]).toHaveTextContent('Library538 films · scanned 12 min agoLibrary →');
+    expect(cards[0]).toHaveTextContent('Library538 films scanned 12 min agoLibrary');
     expect(cards[1]).toHaveTextContent(
-      'PlaybackLast 30 days: 2 of 3 film sessions played smoothlyPlayback →',
+      'PlaybackLast 30 days: 2 of 3 film sessions played smoothlyPlayback',
     );
-    expect(cards[2]).toHaveTextContent('Playing nowHeat · Mac · 720pSee stream →');
-    expect(screen.getByRole('link', { name: 'Library →' })).toHaveAttribute(
-      'href',
-      '/admin/library',
-    );
-    expect(screen.getByRole('link', { name: 'Playback →' })).toHaveAttribute(
+    expect(cards[2]).toHaveTextContent('Playing nowHeat Mac 720pSee stream');
+    expect(cards.map(partsOf)).toEqual([
+      ['538 films', 'scanned 12 min ago'],
+      ['Last 30 days: 2 of 3 film sessions played smoothly'],
+      ['Heat', 'Mac', '720p'],
+    ]);
+    expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('href', '/admin/library');
+    expect(screen.getByRole('link', { name: 'Playback' })).toHaveAttribute(
       'href',
       '/admin/playback',
     );
-    expect(screen.getByRole('link', { name: 'See stream →' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'See stream' })).toHaveAttribute(
       'href',
       '/admin/playback',
     );
@@ -57,7 +60,7 @@ describe('AdminStatusStrip', () => {
       error: null,
     });
 
-    expect(screen.getByText('Heat · Mac · 720p · +1 more')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['Heat', 'Mac', '720p', '+1 more']);
   });
 
   it('says when no scan has finished', () => {
@@ -66,7 +69,7 @@ describe('AdminStatusStrip', () => {
       error: null,
     });
 
-    expect(screen.getByText('538 films · not scanned yet')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['538 films', 'not scanned yet']);
   });
 
   it('says the last scan failed, in the error colour rather than amber', () => {
@@ -75,16 +78,17 @@ describe('AdminStatusStrip', () => {
       error: null,
     });
 
-    const text = screen.getByText('538 films · last scan failed 12 min ago');
+    const [text] = screen.getAllByTestId('meta');
+    expect(partsOf(text)).toEqual(['538 films', 'last scan failed 12 min ago']);
     expect(text).toHaveClass('admin__strip-text--error');
   });
 
   it('does not colour a successful scan as an error', () => {
     renderStrip({ summary: fixture, error: null });
 
-    expect(screen.getByText('538 films · scanned 12 min ago')).not.toHaveClass(
-      'admin__strip-text--error',
-    );
+    const [text] = screen.getAllByTestId('meta');
+    expect(partsOf(text)).toEqual(['538 films', 'scanned 12 min ago']);
+    expect(text).not.toHaveClass('admin__strip-text--error');
   });
 
   it('keeps the Playback and Playing now cards off the phone and the Library card on it', () => {
@@ -109,7 +113,7 @@ describe('AdminStatusStrip', () => {
     renderStrip({ summary: fixture, error: new Error('boom') });
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('538 films · scanned 12 min ago')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['538 films', 'scanned 12 min ago']);
   });
 
   it('shows an error banner with a retry that calls onRetry', async () => {

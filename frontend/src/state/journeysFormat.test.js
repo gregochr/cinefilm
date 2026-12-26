@@ -285,54 +285,79 @@ describe('journeyLines', () => {
   it('writes every line of a journey that has everything', () => {
     expect(linesOf(stored())).toEqual({
       title: '4 Mar 2030, 22:00 to 5 Mar 2030, 00:47',
-      second: 'Unit-001 · Standard · 363 rounds · 2 viewings',
+      second: ['Unit-001', 'Standard', '363 rounds', '2 viewings'],
       third: 'Train 9Z99 on 4 Mar 2030',
-      fourth: 'train-feed-example.jsonl · ExampleBook1,1',
+      fourth: ['train-feed-example.jsonl', 'ExampleBook1,1'],
     });
   });
 
   it('says No samples for a journey with none, and still counts its rounds', () => {
     const lines = linesOf(stored({ from: null, to: null, samples: 0, linked: 0 }));
     expect(lines.title).toBe('No samples');
-    expect(lines.second).toBe('Unit-001 · Standard · 0 rounds · no viewings');
+    expect(lines.second).toEqual(['Unit-001', 'Standard', '0 rounds', 'no viewings']);
   });
 
   it('says Unit not named when there is no unit', () => {
-    expect(linesOf(stored({ trainUnit: null })).second).toBe(
-      'Unit not named · Standard · 363 rounds · 2 viewings',
-    );
+    expect(linesOf(stored({ trainUnit: null })).second).toEqual([
+      'Unit not named',
+      'Standard',
+      '363 rounds',
+      '2 viewings',
+    ]);
   });
 
   it('leaves the class out when there is none and writes First', () => {
-    expect(linesOf(stored({ travelClass: null })).second).toBe(
-      'Unit-001 · 363 rounds · 2 viewings',
-    );
-    expect(linesOf(stored({ travelClass: 'first' })).second).toBe(
-      'Unit-001 · First · 363 rounds · 2 viewings',
-    );
+    expect(linesOf(stored({ travelClass: null })).second).toEqual([
+      'Unit-001',
+      '363 rounds',
+      '2 viewings',
+    ]);
+    expect(linesOf(stored({ travelClass: 'first' })).second).toEqual([
+      'Unit-001',
+      'First',
+      '363 rounds',
+      '2 viewings',
+    ]);
   });
 
   it('says 1 round and 1 viewing, and no viewings', () => {
-    expect(linesOf(stored({ samples: 1, linked: 1 })).second).toBe(
-      'Unit-001 · Standard · 1 round · 1 viewing',
-    );
-    expect(linesOf(stored({ linked: 0 })).second).toBe(
-      'Unit-001 · Standard · 363 rounds · no viewings',
-    );
+    expect(linesOf(stored({ samples: 1, linked: 1 })).second).toEqual([
+      'Unit-001',
+      'Standard',
+      '1 round',
+      '1 viewing',
+    ]);
+    expect(linesOf(stored({ linked: 0 })).second).toEqual([
+      'Unit-001',
+      'Standard',
+      '363 rounds',
+      'no viewings',
+    ]);
   });
 
   it('numbers the segments of one run from part 1, and leaves the part out of a journey alone', () => {
     const first = stored({ id: 12, segment: 0 });
     const second = stored({ id: 13, segment: 1 });
-    expect(linesOf(first, [second]).second).toBe(
-      'Unit-001 · part 1 · Standard · 363 rounds · 2 viewings',
-    );
-    expect(linesOf(second, [first]).second).toBe(
-      'Unit-001 · part 2 · Standard · 363 rounds · 2 viewings',
-    );
-    expect(linesOf(first, [stored({ id: 14, runStartedMs: 1898000000000 })]).second).toBe(
-      'Unit-001 · Standard · 363 rounds · 2 viewings',
-    );
+    expect(linesOf(first, [second]).second).toEqual([
+      'Unit-001',
+      'part 1',
+      'Standard',
+      '363 rounds',
+      '2 viewings',
+    ]);
+    expect(linesOf(second, [first]).second).toEqual([
+      'Unit-001',
+      'part 2',
+      'Standard',
+      '363 rounds',
+      '2 viewings',
+    ]);
+    expect(linesOf(first, [stored({ id: 14, runStartedMs: 1898000000000 })]).second).toEqual([
+      'Unit-001',
+      'Standard',
+      '363 rounds',
+      '2 viewings',
+    ]);
   });
 
   it('says No train yet when it has none', () => {
@@ -345,8 +370,8 @@ describe('journeyLines', () => {
   });
 
   it('writes the fourth line from the file and the model, from either, or leaves it null', () => {
-    expect(linesOf(stored({ device: null })).fourth).toBe('train-feed-example.jsonl');
-    expect(linesOf(stored({ sourceFile: null })).fourth).toBe('ExampleBook1,1');
+    expect(linesOf(stored({ device: null })).fourth).toEqual(['train-feed-example.jsonl']);
+    expect(linesOf(stored({ sourceFile: null })).fourth).toEqual(['ExampleBook1,1']);
     expect(linesOf(stored({ sourceFile: null, device: null })).fourth).toBeNull();
   });
 });

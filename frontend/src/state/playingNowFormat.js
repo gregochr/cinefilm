@@ -26,7 +26,7 @@ export function liveSessionFor(editionId, sessions, playbackId = null) {
 }
 
 /**
- * One entry as the card draws it: the film, the device label, the detail line "{device} · {environment} · {quality}"
+ * One entry as the card draws it: the film, the device label, the detail parts (device, environment, quality)
  * (the quality gains ", converting on the fly" while an HLS session exists; an unknown environment or quality is left
  * out), the Stop hint, and the id of the session to stop (null: no Stop).
  */
@@ -40,7 +40,7 @@ export function playingNowRow(entry, sessions) {
     playbackId: entry.playbackId,
     filmTitle: entry.filmTitle,
     device,
-    detail: [device, environment, quality].filter(Boolean).join(' · '),
+    detail: [device, environment, quality].filter(Boolean),
     hint: playingNow.stopHint(device),
     sessionId: session ? session.id : null,
   };

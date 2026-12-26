@@ -4,6 +4,7 @@ import { describePlayback, operatorName } from '../state/healthFormat.js';
 import { differentPlace, partTimes } from '../state/playbackChart.js';
 import { usePlaybackRecord } from '../state/usePlaybackRecord.js';
 import { Button } from './Button.jsx';
+import Meta from './Meta.jsx';
 import PlaybackMinuteStrip from './PlaybackMinuteStrip.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
 
@@ -47,14 +48,17 @@ export default function SelectedPart({ part, film, onRecord, first = null, named
   // The record's first line (when, how long, on what) is the heading above; its times lead the next one.
   const [, ...lines] = describePlayback(record);
   const place = first ? differentPlace(part, operatorName(record.report.operator), first) : null;
-  const lead = [place, partTimes(part)].filter(Boolean).join(' · ');
+  const lead = [place, partTimes(part)];
   return (
     <>
       <PlaybackMinuteStrip minutes={record.report.minutes} film={film} times={times} />
       {lines.map((line, at) => (
-        <p key={line} className="admin__mono pchart__line">
-          {at === 0 ? `${lead} · ${line}` : line}
-        </p>
+        <Meta
+          key={line.join(' ')}
+          as="p"
+          className="admin__mono pchart__line"
+          parts={at === 0 ? [...lead, ...line] : line}
+        />
       ))}
     </>
   );

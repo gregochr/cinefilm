@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AdminErrorBanner from '../../components/AdminErrorBanner.jsx';
+import Meta from '../../components/Meta.jsx';
 import { SkeletonBlock } from '../../components/Skeleton.jsx';
 import { journeyList as copy } from '../../state/journeysCopy.js';
 import { journeyLines } from '../../state/journeysFormat.js';
@@ -15,9 +16,9 @@ function JourneyRow({ journey, all, deleting, training, removing }) {
     <li className="admin__todo-row journey-row">
       <div className="admin__todo-text">
         <p className="admin__todo-title">{title}</p>
-        <p className="admin__todo-line admin__mono">{second}</p>
+        <Meta as="p" className="admin__todo-line admin__mono" parts={second} />
         <p className="admin__todo-line">{third}</p>
-        {fourth ? <p className="admin__todo-line admin__mono">{fourth}</p> : null}
+        {fourth ? <Meta as="p" className="admin__todo-line admin__mono" parts={fourth} /> : null}
       </div>
       {/* Before "Remove train…" and "Delete…": when one opens its confirmation, focus goes to "Keep" after this panel has closed. */}
       <JourneyTrain

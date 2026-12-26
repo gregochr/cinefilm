@@ -10,6 +10,7 @@ import {
 } from '../state/playbackChart.js';
 import { usePlaybackChart } from '../state/usePlaybackChart.js';
 import AdminErrorBanner from './AdminErrorBanner.jsx';
+import Meta from './Meta.jsx';
 import PlaybackColumns from './PlaybackColumns.jsx';
 import SelectedSession from './SelectedSession.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
@@ -73,7 +74,11 @@ function Legend() {
         <i className="pchart__legend-dot" style={{ background: STALL_COLOUR }} aria-hidden="true" />
         {copy.legend.stalled}
       </span>
-      <span className="pchart__legend-item pchart__legend-letters">{copy.legend.letters}</span>
+      <Meta
+        as="span"
+        className="pchart__legend-item pchart__legend-letters"
+        parts={copy.legend.letters}
+      />
     </p>
   );
 }

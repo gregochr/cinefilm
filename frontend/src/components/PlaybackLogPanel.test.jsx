@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdminContext } from '../state/adminContext.js';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import PlaybackLogPanel from './PlaybackLogPanel.jsx';
+import { metaRows, partsOf } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -51,9 +52,9 @@ describe('PlaybackLogPanel', () => {
     expect(
       within(card).getByRole('status', { name: 'Loading the playback log' }),
     ).toBeInTheDocument();
-    expect(
-      within(card).getByText('Every time play was pressed · newest first · keeps the last 2,000'),
-    ).toBeInTheDocument();
+    expect(metaRows(card)).toEqual([
+      ['Every time play was pressed', 'newest first', 'keeps the last 2,000'],
+    ]);
   });
 
   it('lists the plays with AR4’s columns, in the order the server sent them', async () => {
@@ -71,7 +72,8 @@ describe('PlaybackLogPanel', () => {
       within(rows[1])
         .getAllByRole('cell')
         .map((c) => c.textContent),
-    ).toEqual(['10 Nov 19:43', 'Heat', '1h 12m', 'Train · Mac', '2.4 s', '2', '360p', 'Details']);
+    ).toEqual(['10 Nov 19:43', 'Heat', '1h 12m', 'Train Mac', '2.4 s', '2', '360p', 'Details']);
+    expect(partsOf(within(rows[1]).getAllByRole('cell')[3])).toEqual(['Train', 'Mac']);
     expect(within(rows[3]).getAllByRole('cell')[4]).toHaveTextContent('—');
     expect(screen.getByText('Showing 6 of 6')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show 50 more' })).not.toBeInTheDocument();
@@ -156,7 +158,7 @@ describe('PlaybackLogPanel', () => {
       'aria-pressed',
       'true',
     );
-    expect(within(dataRows()[0]).getByText('Home · Headless run')).toBeInTheDocument();
+    expect(metaRows(dataRows()[0])).toEqual([['Home', 'Headless run']]);
     expect(fetchMock.mock.calls.map((c) => c[0]).at(-1)).toBe(robots);
   });
 
@@ -309,10 +311,15 @@ describe('PlaybackLogPanel', () => {
           .getAllByRole('term')
           .map((t) => t.textContent),
       ).toEqual(['Player', 'Network', 'Quality', 'Interruptions']);
-      expect(details).toHaveTextContent('hls.js · quality Auto · Mac · 1512×982');
-      expect(details).toHaveTextContent(
-        '2 stalls, 9 s · 1 seek wait · 0 reloads · 1 reconnect · 4 errors',
-      );
+      const [player, , , interruptions] = metaRows(details);
+      expect(player).toEqual(['hls.js', 'quality Auto', 'Mac', '1512×982']);
+      expect(interruptions).toEqual([
+        '2 stalls, 9 s',
+        '1 seek wait',
+        '0 reloads',
+        '1 reconnect',
+        '4 errors',
+      ]);
 
       await userEvent.click(toggle);
       const closed = screen.getByRole('button', { name: 'Details: Heat, 10 Nov 19:43' });

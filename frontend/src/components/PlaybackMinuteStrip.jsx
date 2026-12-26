@@ -1,5 +1,6 @@
 import { bucketColour, minuteStrip, STALL_COLOUR, STRIP } from '../state/playbackChart.js';
 import { playbackChart as copy } from '../state/adminCopy.js';
+import Meta from './Meta.jsx';
 
 /**
  * The per-minute view of one record's `minutes`: stall dots on top at the minute they happened, the median speed as
@@ -52,7 +53,7 @@ export default function PlaybackMinuteStrip({ minutes, film, times = null }) {
       </svg>
       <div className="pchart__strip-axis admin__mono" aria-hidden="true">
         <span>{copy.stripStart}</span>
-        <span>{copy.stripAxis}</span>
+        <Meta as="span" parts={copy.stripAxis} />
         <span>{strip.durationLabel}</span>
       </div>
     </div>

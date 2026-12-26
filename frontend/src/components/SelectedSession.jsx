@@ -2,6 +2,7 @@ import { Fragment, useCallback, useState } from 'react';
 import { playbackChart as copy } from '../state/adminCopy.js';
 import { operatorName } from '../state/healthFormat.js';
 import { partGap, sessionHeading, sessionParts } from '../state/playbackChart.js';
+import Meta from './Meta.jsx';
 import SelectedPart from './SelectedPart.jsx';
 
 /**
@@ -21,10 +22,16 @@ export default function SelectedSession({ session }) {
   const heading = sessionHeading(session, operator);
   return (
     <section className="pchart__selected" aria-label={copy.selectedLabel}>
-      <p className="pchart__heading">
-        <strong className="pchart__film">{session.filmTitle}</strong>
-        {heading.map((part) => ` · ${part}`).join('')}
-      </p>
+      <Meta
+        as="p"
+        className="pchart__heading"
+        parts={[
+          <strong key="film" className="pchart__film">
+            {session.filmTitle}
+          </strong>,
+          ...heading,
+        ]}
+      />
       {parts.map((part, at) => {
         const gap = at > 0 ? partGap(parts[at - 1], part) : null;
         return (

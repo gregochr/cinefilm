@@ -10,11 +10,11 @@ const ENCODERS = {
 export const encoderLabel = (encoder) => ENCODERS[encoder] ?? encoder;
 
 /**
- * "ready" with the encoder's name; "Unavailable" alone when the server found no encoder. The server reports no
- * further status, so "ready" means an encoder was found.
+ * The parts: the encoder's name and "ready"; "Unavailable" alone when the server found no encoder. The server reports
+ * no further status, so "ready" means an encoder was found.
  */
 export const encoderStatus = (encoder) =>
-  encoder === 'unavailable' ? encoderLabel(encoder) : `${encoderLabel(encoder)} · ready`;
+  encoder === 'unavailable' ? [encoderLabel(encoder)] : [encoderLabel(encoder), 'ready'];
 
 /** "1,409 of 1,412 films": how many films have their keyframe (seek) index. */
 export const seekIndexText = ({ indexed, total }) =>

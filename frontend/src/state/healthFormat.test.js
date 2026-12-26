@@ -133,41 +133,59 @@ describe('startedLine', () => {
   const mac = { client: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' } };
 
   it('reads start, time watched and device', () => {
-    expect(startedLine(row({ ...mac, watchedMs: 4_320_000 }))).toBe(
-      '10 Nov 19:43 · 1h 12m watched · Mac',
-    );
+    expect(startedLine(row({ ...mac, watchedMs: 4_320_000 }))).toEqual([
+      '10 Nov 19:43',
+      '1h 12m watched',
+      'Mac',
+    ]);
   });
 
   it('names an iPad that sends a desktop Mac user agent by the touch hint', () => {
     const safari =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
     const watchedMs = 4_320_000;
-    expect(startedLine(row({ client: { userAgent: safari, touch: true }, watchedMs }))).toBe(
-      '10 Nov 19:43 · 1h 12m watched · Safari on iPad',
-    );
-    expect(startedLine(row({ client: { userAgent: safari, touch: false }, watchedMs }))).toBe(
-      '10 Nov 19:43 · 1h 12m watched · Safari on Mac',
-    );
-    expect(startedLine(row({ client: { userAgent: safari }, watchedMs }))).toBe(
-      '10 Nov 19:43 · 1h 12m watched · Safari on Mac',
-    );
+    expect(startedLine(row({ client: { userAgent: safari, touch: true }, watchedMs }))).toEqual([
+      '10 Nov 19:43',
+      '1h 12m watched',
+      'Safari on iPad',
+    ]);
+    expect(startedLine(row({ client: { userAgent: safari, touch: false }, watchedMs }))).toEqual([
+      '10 Nov 19:43',
+      '1h 12m watched',
+      'Safari on Mac',
+    ]);
+    expect(startedLine(row({ client: { userAgent: safari }, watchedMs }))).toEqual([
+      '10 Nov 19:43',
+      '1h 12m watched',
+      'Safari on Mac',
+    ]);
   });
 
   it('says under 1m below 60,000 ms and writes minutes from 60,000', () => {
-    expect(startedLine(row({ ...mac, watchedMs: 59_999 }))).toBe(
-      '10 Nov 19:43 · under 1m watched · Mac',
-    );
-    expect(startedLine(row({ ...mac, watchedMs: 60_000 }))).toBe('10 Nov 19:43 · 1m watched · Mac');
-    expect(startedLine(row({ ...mac, watchedMs: 0 }))).toBe(
-      '10 Nov 19:43 · under 1m watched · Mac',
-    );
+    expect(startedLine(row({ ...mac, watchedMs: 59_999 }))).toEqual([
+      '10 Nov 19:43',
+      'under 1m watched',
+      'Mac',
+    ]);
+    expect(startedLine(row({ ...mac, watchedMs: 60_000 }))).toEqual([
+      '10 Nov 19:43',
+      '1m watched',
+      'Mac',
+    ]);
+    expect(startedLine(row({ ...mac, watchedMs: 0 }))).toEqual([
+      '10 Nov 19:43',
+      'under 1m watched',
+      'Mac',
+    ]);
   });
 
   it('copes with a report that has no watched time or client', () => {
-    expect(startedLine(row({}))).toBe('10 Nov 19:43 · under 1m watched · Unknown device');
-    expect(startedLine({ startedAt: '2026-11-10T19:43:05Z' })).toBe(
-      '10 Nov 19:43 · under 1m watched · Unknown device',
-    );
+    expect(startedLine(row({}))).toEqual(['10 Nov 19:43', 'under 1m watched', 'Unknown device']);
+    expect(startedLine({ startedAt: '2026-11-10T19:43:05Z' })).toEqual([
+      '10 Nov 19:43',
+      'under 1m watched',
+      'Unknown device',
+    ]);
   });
 });
 
@@ -175,61 +193,71 @@ describe('playLine', () => {
   const played = { startupMs: 2380, stallCount: 0 };
 
   it('reads the start to one decimal', () => {
-    expect(playLine(row(played))).toBe('Start 2.4 s · No stalls');
-    expect(playLine(row({ ...played, startupMs: 900 }))).toBe('Start 0.9 s · No stalls');
-    expect(playLine(row({ ...played, startupMs: 0 }))).toBe('Start 0.0 s · No stalls');
-    expect(playLine(row({ ...played, startupMs: 12_340 }))).toBe('Start 12.3 s · No stalls');
+    expect(playLine(row(played))).toEqual(['Start 2.4 s', 'No stalls']);
+    expect(playLine(row({ ...played, startupMs: 900 }))).toEqual(['Start 0.9 s', 'No stalls']);
+    expect(playLine(row({ ...played, startupMs: 0 }))).toEqual(['Start 0.0 s', 'No stalls']);
+    expect(playLine(row({ ...played, startupMs: 12_340 }))).toEqual(['Start 12.3 s', 'No stalls']);
   });
 
   it('says Not played yet or Did not start when there is no start', () => {
-    expect(playLine(row({ startupMs: null, autoplayRefused: true }))).toBe(
-      'Not played yet · No stalls',
-    );
-    expect(playLine(row({ startupMs: null, autoplayRefused: false }))).toBe(
-      'Did not start · No stalls',
-    );
-    expect(playLine(row({ startupMs: null }))).toBe('Did not start · No stalls');
-    expect(playLine(row({}))).toBe('Did not start · No stalls');
+    expect(playLine(row({ startupMs: null, autoplayRefused: true }))).toEqual([
+      'Not played yet',
+      'No stalls',
+    ]);
+    expect(playLine(row({ startupMs: null, autoplayRefused: false }))).toEqual([
+      'Did not start',
+      'No stalls',
+    ]);
+    expect(playLine(row({ startupMs: null }))).toEqual(['Did not start', 'No stalls']);
+    expect(playLine(row({}))).toEqual(['Did not start', 'No stalls']);
   });
 
   it('shows a start even when autoplay was refused', () => {
-    expect(playLine(row({ ...played, autoplayRefused: true }))).toBe('Start 2.4 s · No stalls');
+    expect(playLine(row({ ...played, autoplayRefused: true }))).toEqual([
+      'Start 2.4 s',
+      'No stalls',
+    ]);
   });
 
   it('counts one stall and several', () => {
-    expect(playLine(row({ ...played, stallCount: 1, stallMs: 6000 }))).toBe(
-      'Start 2.4 s · 1 stall, 6 s',
-    );
-    expect(playLine(row({ ...played, stallCount: 2, stallMs: 9400 }))).toBe(
-      'Start 2.4 s · 2 stalls, 9 s',
-    );
-    expect(playLine(row({ ...played, stallCount: 3, stallMs: 125_000 }))).toBe(
-      'Start 2.4 s · 3 stalls, 2m 5s',
-    );
+    expect(playLine(row({ ...played, stallCount: 1, stallMs: 6000 }))).toEqual([
+      'Start 2.4 s',
+      '1 stall, 6 s',
+    ]);
+    expect(playLine(row({ ...played, stallCount: 2, stallMs: 9400 }))).toEqual([
+      'Start 2.4 s',
+      '2 stalls, 9 s',
+    ]);
+    expect(playLine(row({ ...played, stallCount: 3, stallMs: 125_000 }))).toEqual([
+      'Start 2.4 s',
+      '3 stalls, 2m 5s',
+    ]);
   });
 
   it('switches to minutes at a stall total of 60 s, after rounding', () => {
     const line = (stallMs) => playLine(row({ ...played, stallCount: 2, stallMs }));
-    expect(line(59_499)).toBe('Start 2.4 s · 2 stalls, 59 s');
-    expect(line(59_500)).toBe('Start 2.4 s · 2 stalls, 1m 0s');
-    expect(line(60_000)).toBe('Start 2.4 s · 2 stalls, 1m 0s');
+    expect(line(59_499)).toEqual(['Start 2.4 s', '2 stalls, 59 s']);
+    expect(line(59_500)).toEqual(['Start 2.4 s', '2 stalls, 1m 0s']);
+    expect(line(60_000)).toEqual(['Start 2.4 s', '2 stalls, 1m 0s']);
   });
 
   it('adds reconnects only when there are some', () => {
     const line = (reconnectCount) => playLine(row({ ...played, reconnectCount }));
-    expect(line(0)).toBe('Start 2.4 s · No stalls');
-    expect(line(1)).toBe('Start 2.4 s · No stalls · 1 reconnect');
-    expect(line(2)).toBe('Start 2.4 s · No stalls · 2 reconnects');
+    expect(line(0)).toEqual(['Start 2.4 s', 'No stalls']);
+    expect(line(1)).toEqual(['Start 2.4 s', 'No stalls', '1 reconnect']);
+    expect(line(2)).toEqual(['Start 2.4 s', 'No stalls', '2 reconnects']);
   });
 
   it('adds the fallback last, only when it happened', () => {
-    expect(playLine(row({ ...played, fellBack: true }))).toBe(
-      'Start 2.4 s · No stalls · fell back to direct play',
-    );
-    expect(playLine(row({ ...played, fellBack: false }))).toBe('Start 2.4 s · No stalls');
+    expect(playLine(row({ ...played, fellBack: true }))).toEqual([
+      'Start 2.4 s',
+      'No stalls',
+      'fell back to direct play',
+    ]);
+    expect(playLine(row({ ...played, fellBack: false }))).toEqual(['Start 2.4 s', 'No stalls']);
     expect(
       playLine(row({ ...played, stallCount: 2, stallMs: 9400, reconnectCount: 1, fellBack: true })),
-    ).toBe('Start 2.4 s · 2 stalls, 9 s · 1 reconnect · fell back to direct play');
+    ).toEqual(['Start 2.4 s', '2 stalls, 9 s', '1 reconnect', 'fell back to direct play']);
   });
 });
 
@@ -354,14 +382,14 @@ describe('qualityLine', () => {
           kbpsHigh: 2400,
         }),
       ),
-    ).toBe('480p 34% · 360p 66% · 0.4 to 2.4 Mbit/s, typically 0.9');
+    ).toEqual(['480p 34%', '360p 66%', '0.4 to 2.4 Mbit/s, typically 0.9']);
   });
 
   it('is the speed text alone when no rung holds 1%', () => {
-    expect(qualityLine(row({ watchedMs: 100_000, rungMs: { '480p': 900 } }))).toBe(
+    expect(qualityLine(row({ watchedMs: 100_000, rungMs: { '480p': 900 } }))).toEqual([
       'no speed samples',
-    );
-    expect(qualityLine(row({ watchedMs: 5000 }))).toBe('no speed samples');
+    ]);
+    expect(qualityLine(row({ watchedMs: 5000 }))).toEqual(['no speed samples']);
   });
 
   it('is null when nothing was watched or the figure is missing', () => {
@@ -373,17 +401,18 @@ describe('qualityLine', () => {
 
 describe('networkLine', () => {
   it('joins the operator name and the latency', () => {
-    expect(networkLine(row({ operator: 'AS5089 Virgin Media Limited', latencyMs: 48 }))).toBe(
-      'Virgin Media Limited · 48 ms',
-    );
+    expect(networkLine(row({ operator: 'AS5089 Virgin Media Limited', latencyMs: 48 }))).toEqual([
+      'Virgin Media Limited',
+      '48 ms',
+    ]);
   });
 
   it('shows either part alone', () => {
-    expect(networkLine(row({ operator: 'AS5089 Virgin Media Limited', latencyMs: null }))).toBe(
+    expect(networkLine(row({ operator: 'AS5089 Virgin Media Limited', latencyMs: null }))).toEqual([
       'Virgin Media Limited',
-    );
-    expect(networkLine(row({ operator: null, latencyMs: 4 }))).toBe('4 ms');
-    expect(networkLine(row({ operator: '  ', latencyMs: 0 }))).toBe('0 ms');
+    ]);
+    expect(networkLine(row({ operator: null, latencyMs: 4 }))).toEqual(['4 ms']);
+    expect(networkLine(row({ operator: '  ', latencyMs: 0 }))).toEqual(['0 ms']);
   });
 
   it('is null when neither is known', () => {
@@ -398,33 +427,33 @@ describe('describePlayback', () => {
 
   it('gives all four lines for a train viewing', () => {
     expect(describePlayback(train)).toEqual([
-      '10 Nov 19:43 · 1h 12m watched · Mac',
-      'Start 2.4 s · 2 stalls, 9 s · 1 reconnect',
-      '480p 34% · 360p 66% · 0.4 to 2.4 Mbit/s, typically 0.9',
-      'Virgin Media Limited · 48 ms',
+      ['10 Nov 19:43', '1h 12m watched', 'Mac'],
+      ['Start 2.4 s', '2 stalls, 9 s', '1 reconnect'],
+      ['480p 34%', '360p 66%', '0.4 to 2.4 Mbit/s, typically 0.9'],
+      ['Virgin Media Limited', '48 ms'],
     ]);
   });
 
   it('gives a clean home viewing on an iPhone', () => {
     expect(describePlayback(home)).toEqual([
-      '09 Nov 18:10 · 1h 51m watched · iPhone',
-      'Start 0.9 s · No stalls',
-      'Original 100% · no speed samples',
-      '4 ms',
+      ['09 Nov 18:10', '1h 51m watched', 'iPhone'],
+      ['Start 0.9 s', 'No stalls'],
+      ['Original 100%', 'no speed samples'],
+      ['4 ms'],
     ]);
   });
 
   it('leaves out the lines with nothing to say for a viewing that has not played', () => {
     expect(describePlayback(unplayed)).toEqual([
-      '08 Nov 21:15 · under 1m watched · Windows',
-      'Not played yet · No stalls',
+      ['08 Nov 21:15', 'under 1m watched', 'Windows'],
+      ['Not played yet', 'No stalls'],
     ]);
   });
 
   it('copes with a report that has every field missing', () => {
     expect(describePlayback(row({}))).toEqual([
-      '10 Nov 19:43 · under 1m watched · Unknown device',
-      'Did not start · No stalls',
+      ['10 Nov 19:43', 'under 1m watched', 'Unknown device'],
+      ['Did not start', 'No stalls'],
     ]);
   });
 });

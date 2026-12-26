@@ -2,6 +2,7 @@ import { useAdminContext } from '../state/adminContext.js';
 import { playbackLog as copy } from '../state/adminCopy.js';
 import { copyRawReport, logRow, reportDetails } from '../state/playbackLog.js';
 import { Button } from './Button.jsx';
+import Meta from './Meta.jsx';
 import PlaybackPartDelete from './PlaybackPartDelete.jsx';
 
 /** The columns' count: the seven of the table and the Details button's. */
@@ -12,12 +13,14 @@ function PartDetails({ part, title, onCopy, remove }) {
   const cells = logRow(part);
   return (
     <section className="plog__part" aria-label={title?.group}>
-      {title ? <p className="plog__part-title admin__text">{title.text}</p> : null}
+      {title ? <Meta as="p" className="plog__part-title admin__text" parts={title.text} /> : null}
       <dl className="plog__kv">
         {reportDetails(part).map(({ key, label: term, value }) => (
           <div key={key} className="plog__kv-row">
             <dt>{term}</dt>
-            <dd>{value}</dd>
+            <dd>
+              <Meta parts={value} />
+            </dd>
           </div>
         ))}
       </dl>
@@ -71,7 +74,9 @@ export default function PlaybackLogRow({ viewing, open, onToggle, remove }) {
         <td className="admin__mono" data-label={copy.columns[2]}>
           {cells.watched}
         </td>
-        <td data-label={copy.columns[3]}>{cells.where}</td>
+        <td data-label={copy.columns[3]}>
+          <Meta as="span" parts={cells.where} />
+        </td>
         <td className="admin__mono" data-label={copy.columns[4]}>
           {cells.start}
         </td>

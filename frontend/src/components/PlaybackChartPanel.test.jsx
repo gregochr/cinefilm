@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import PlaybackChartPanel from './PlaybackChartPanel.jsx';
+import { metaRows } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -143,6 +144,7 @@ describe('PlaybackChartPanel', () => {
       screen.getByText(/Quality and stalls for each of the last 3 sessions in 30 days/),
     ).toBeInTheDocument();
     expect(screen.getByText('Stalled (bigger = longer)')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['H Home', 'A Away', 'T Train']);
     expect(screen.getByText(/Hover or tap a column/)).toBeInTheDocument();
   });
 
@@ -151,7 +153,9 @@ describe('PlaybackChartPanel', () => {
     await ready();
     const selected = screen.getByRole('region', { name: 'Selected film session' });
     // The record has not answered: the heading comes from the chart's row alone, and the strip is a skeleton.
-    expect(selected).toHaveTextContent(/^Gamma · 03 Nov 20:00 · Mac · Away · 1h 12m watched$/);
+    expect(metaRows(selected)).toEqual([
+      ['Gamma', '03 Nov 20:00', 'Mac', 'Away', '1h 12m watched'],
+    ]);
     expect(
       within(selected).getByRole('status', { name: 'Loading the minute by minute view' }),
     ).toBeInTheDocument();
@@ -164,11 +168,18 @@ describe('PlaybackChartPanel', () => {
       }),
     ).toBeInTheDocument();
     expect(selected).toHaveTextContent('Away (EE Limited)');
-    expect(
-      within(selected).getByText(/^20:00–21:13 · Start 3\.0 s · No stalls/),
-    ).toBeInTheDocument();
+    expect(metaRows(selected)).toContainEqual([
+      '20:00–21:13',
+      'Start 3.0 s',
+      'No stalls',
+      '1 reconnect',
+    ]);
     // The record's own first line is the heading, not repeated.
-    expect(within(selected).queryByText(/watched · Mac/)).not.toBeInTheDocument();
+    expect(
+      metaRows(selected)
+        .flat()
+        .filter((part) => part.endsWith('watched')),
+    ).toEqual(['1h 12m watched']);
     expect(api.records()).toEqual([
       '/api/admin/playback-health/00000000-0000-4000-8000-000000000003',
     ]);

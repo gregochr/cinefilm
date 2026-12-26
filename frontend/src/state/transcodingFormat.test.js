@@ -12,9 +12,9 @@ describe('encoderLabel', () => {
 
 describe('encoderStatus', () => {
   it('adds "ready" to a found encoder and says only "Unavailable" when there is none', () => {
-    expect(encoderStatus('vaapi')).toBe('VAAPI (hardware) · ready');
-    expect(encoderStatus('software')).toBe('Software (x264) · ready');
-    expect(encoderStatus('unavailable')).toBe('Unavailable');
+    expect(encoderStatus('vaapi')).toEqual(['VAAPI (hardware)', 'ready']);
+    expect(encoderStatus('software')).toEqual(['Software (x264)', 'ready']);
+    expect(encoderStatus('unavailable')).toEqual(['Unavailable']);
   });
 });
 
