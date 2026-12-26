@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAdminContext } from '../../state/adminContext.js';
+import { useRestoredArrival } from '../../state/scrollContext.js';
 import { useGroupingReport } from '../../state/useAdmin.js';
 import EndCreditsCard from './EndCreditsCard.jsx';
 import LibraryCastCard from './LibraryCastCard.jsx';
@@ -12,7 +13,7 @@ import SectionTitle from './SectionTitle.jsx';
 /**
  * Library: the scan (with what it changed), the ratings, the Plex import (with the credits-marker import), End
  * credits and Cast & crew. Opens on `#scan` or
- * `#plex-import` when asked.
+ * `#plex-import` when asked, unless a saved scroll position is being restored.
  */
 export default function AdminLibrary() {
   const {
@@ -32,6 +33,7 @@ export default function AdminLibrary() {
   } = useAdminContext();
   const grouping = useGroupingReport(`${settledAt}|${changed}`);
   const { hash } = useLocation();
+  const restored = useRestoredArrival();
 
   // Scrolls to a card named by the address once the card is there (a background refresh of the status does not
   // move the page): the scan card for `#scan`, the Plex card for `#plex-import`.
@@ -40,16 +42,18 @@ export default function AdminLibrary() {
   const plexShown =
     Boolean(plexImport.plex?.configured) || (!plexImport.plex && Boolean(plexImport.error));
   useEffect(() => {
-    if (hash === '#scan' && scanShown) document.getElementById('scan')?.scrollIntoView?.();
-  }, [hash, scanShown]);
+    if (hash === '#scan' && scanShown && !restored()) {
+      document.getElementById('scan')?.scrollIntoView?.();
+    }
+  }, [hash, scanShown, restored]);
   // Once only: a failed "Try again" briefly un-shows the error card, and must not scroll the page again.
   const plexScrolled = useRef(false);
   useEffect(() => {
-    if (hash === '#plex-import' && plexShown && !plexScrolled.current) {
+    if (hash === '#plex-import' && plexShown && !plexScrolled.current && !restored()) {
       plexScrolled.current = true;
       document.getElementById('plex-import')?.scrollIntoView?.();
     }
-  }, [hash, plexShown]);
+  }, [hash, plexShown, restored]);
 
   return (
     <>
