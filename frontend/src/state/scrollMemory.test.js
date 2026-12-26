@@ -3,7 +3,9 @@ import {
   arriveByLoad,
   arriveByMove,
   forget,
-  parsePositions,
+  holderOf,
+  isTheirs,
+  parseStored,
   recall,
   remember,
   SCROLL_CAP,
@@ -41,9 +43,10 @@ describe('the positions', () => {
   it.each([
     ['nothing stored', null],
     ['not JSON', '{'],
-    ['not a list', '{"key":"a"}'],
+    ['no list', '{"holder":"OWNER:o"}'],
+    ['a list alone', '[]'],
   ])('reads %s as none', (_, text) => {
-    expect(parsePositions(text)).toEqual([]);
+    expect(parseStored(text)).toEqual({ holder: null, positions: [] });
   });
 
   it('leaves out what is not a position, and what is past the cap', () => {
@@ -55,9 +58,22 @@ describe('the positions', () => {
       { key: 'a', y: 1 },
       saved('b', '/', '9'),
     ];
-    expect(parsePositions(JSON.stringify([...bad, good]))).toEqual([good]);
+    const stored = (positions, holder) => parseStored(JSON.stringify({ holder, positions }));
+    expect(stored([...bad, good], 7)).toEqual({ holder: null, positions: [good] });
     const many = Array.from({ length: SCROLL_CAP + 3 }, (_, i) => saved(`k${i}`, '/', i));
-    expect(parsePositions(JSON.stringify(many))).toEqual(many.slice(3));
+    expect(stored(many, 'OWNER:o')).toEqual({ holder: 'OWNER:o', positions: many.slice(3) });
+  });
+
+  it('are one person’s, by role and name', () => {
+    const owner = { name: 'o', role: 'OWNER' };
+    const viewer = { name: 'v', role: 'VIEWER' };
+    expect(holderOf(viewer)).toBe('VIEWER:v');
+    expect(isTheirs('VIEWER:v', viewer)).toBe(true);
+    expect(isTheirs('VIEWER:v', owner)).toBe(false);
+    expect(isTheirs('VIEWER:w', viewer)).toBe(false);
+    // None recorded: the owner's, as for the remembered networks.
+    expect(isTheirs(null, owner)).toBe(true);
+    expect(isTheirs(null, viewer)).toBe(false);
   });
 });
 

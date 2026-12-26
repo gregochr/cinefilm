@@ -1,29 +1,43 @@
 // The browser half of `state/scrollMemory.js`: scroll events, `sessionStorage`, the navigation type and waiting for a
 // page to be tall enough. Entries are those React has drawn, never `window.history.state`: the router moves the
 // address first and renders afterwards, and the page on screen until then is still the old one.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
-import { arriveByLoad, arriveByMove, parsePositions, remember } from '../state/scrollMemory.js';
+import {
+  arriveByLoad,
+  arriveByMove,
+  holderOf,
+  isTheirs,
+  parseStored,
+  remember,
+} from '../state/scrollMemory.js';
 
 export const SCROLL_STORE_KEY = 'cinefilm.scroll';
 export const RESTORE_LIMIT_MS = 2000;
+export const WRITE_DELAY_MS = 200;
 const RESTORE_POLL_MS = 50;
 
 // Storage may be refused or full: the positions then live only as long as the page.
 function readStored() {
   try {
-    return parsePositions(window.sessionStorage.getItem(SCROLL_STORE_KEY));
+    return parseStored(window.sessionStorage.getItem(SCROLL_STORE_KEY));
   } catch {
-    return [];
+    return parseStored(null);
   }
 }
 
-function writeStored(positions) {
+function writeStored(stored) {
   try {
-    window.sessionStorage.setItem(SCROLL_STORE_KEY, JSON.stringify(positions));
+    window.sessionStorage.setItem(SCROLL_STORE_KEY, JSON.stringify(stored));
   } catch {
     // Kept in memory.
   }
+}
+
+/** Whether the page is tall enough to be scrolled to `y`. */
+function fits(y) {
+  const root = document.documentElement;
+  return root.scrollHeight - root.clientHeight >= y - 1;
 }
 
 /** At once, never smoothly, and not at all when the page is already there. */
@@ -39,33 +53,67 @@ const VIEWER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 const LISTENING = { capture: true, passive: true };
 
 function createScroller() {
-  let positions = readStored();
+  let { holder, positions } = readStored();
   let here = null; // the entry drawn
-  let holding = null; // `{ y }` while a restore's window is open: two seconds, or until the viewer acts
-  let pending = false; // that position is still out of reach: the page has to grow
+  let holding = null; // `{ y, reached }` while a restore's window is open: two seconds, or until the viewer acts
+  let pending = false; // that position is out of reach: the page has to grow
+  let unmoved = false; // a restore was given up: nothing is saved until the window really scrolls
+  let still = 0; // where the window was then
+  let last = 0; // where a waiting restore last left the window, or a shorter page pulled it to
   let restored = false;
   let disarm = () => {};
+  let writing; // the timer of a write to come
 
-  const keep = (next) => {
-    positions = next;
-    writeStored(positions);
+  const flush = () => {
+    window.clearTimeout(writing);
+    writing = undefined;
+    writeStored({ holder, positions });
   };
 
-  // While a restore is waiting, the window's position is not the viewer's: the page is too short to hold it.
+  // A page that got shorter after the position was reached, with the viewer still not having acted: the browser
+  // pulled the window back, and the restore waits for the height again.
+  const noticeClamp = () => {
+    if (!holding || pending) return;
+    if (window.scrollY < holding.y - 1 && !fits(holding.y)) {
+      pending = true;
+      last = window.scrollY;
+    }
+  };
+
+  // While a restore is waiting or was given up, the window's position is not the viewer's.
+  const record = () => {
+    noticeClamp();
+    if (here && !pending && !unmoved) {
+      positions = remember(positions, here.key, here.pathname, window.scrollY);
+    }
+  };
+
   const save = () => {
-    if (here && !pending) keep(remember(positions, here.key, here.pathname, window.scrollY));
+    record();
+    flush();
   };
 
   const end = () => {
+    if (pending) {
+      unmoved = true;
+      still = window.scrollY;
+    }
     disarm();
     holding = null;
     pending = false;
   };
 
+  /** Ends any restore and everything that came of one: what follows is the viewer's, or another page's. */
+  const settle = () => {
+    end();
+    unmoved = false;
+  };
+
   const reach = () => {
-    const root = document.documentElement;
-    if (!pending || root.scrollHeight - root.clientHeight < holding.y - 1) return;
+    noticeClamp();
+    if (!pending || !fits(holding.y)) return;
     pending = false;
+    holding.reached = true;
     jump(holding.y);
   };
 
@@ -78,9 +126,14 @@ function createScroller() {
     const giveUp = (event) => {
       if (!isSideways(event)) end();
     };
+    // Out of time without ever getting there: the page was not restored, so it may scroll itself.
+    const timeUp = () => {
+      if (pending && !holding.reached) restored = false;
+      end();
+    };
     root.style.overflowAnchor = 'none';
     const poll = window.setInterval(reach, RESTORE_POLL_MS);
-    const limit = window.setTimeout(end, RESTORE_LIMIT_MS);
+    const limit = window.setTimeout(timeUp, RESTORE_LIMIT_MS);
     VIEWER_EVENTS.forEach((type) => window.addEventListener(type, giveUp, LISTENING));
     disarm = () => {
       root.style.overflowAnchor = '';
@@ -91,9 +144,48 @@ function createScroller() {
     };
   };
 
+  // A screen reader's gesture scrolls with no wheel, touch, pointer or key event: a position this hook did not put
+  // there is the viewer's. A shorter page pulling the window back is not.
+  const followRestore = () => {
+    const y = window.scrollY;
+    if (!pending) {
+      if (Math.abs(y - holding.y) > 1) settle();
+      return;
+    }
+    const root = document.documentElement;
+    const clamped = y < last && y >= root.scrollHeight - root.clientHeight - 1;
+    if (y !== last && !clamped && y > 0) settle();
+    last = y;
+  };
+
+  const onScroll = () => {
+    if (unmoved && window.scrollY === still) return;
+    unmoved = false;
+    noticeClamp();
+    if (holding) followRestore();
+    record();
+    writing ??= window.setTimeout(flush, WRITE_DELAY_MS);
+  };
+
+  const onHidden = () => {
+    if (document.visibilityState === 'hidden') save();
+  };
+
   return {
     save,
     restored: () => restored,
+
+    /** The positions are this person's from now on; somebody else's are dropped. */
+    hold(person) {
+      if (!isTheirs(holder, person) && positions.length > 0) {
+        settle();
+        restored = false;
+        positions = [];
+        jump(0);
+      }
+      holder = holderOf(person);
+      flush();
+    },
 
     move(type, to) {
       const from = here;
@@ -105,60 +197,58 @@ function createScroller() {
       const outcome = from
         ? arriveByMove(positions, type, from, to)
         : arriveByLoad(positions, window.performance.getEntriesByType?.('navigation')[0]?.type, to);
-      keep(outcome.positions);
+      positions = outcome.positions;
+      flush();
       // A page left alone keeps waiting for the restore it was waiting for.
       if (outcome.kind === 'keep') {
         restored = pending;
         return;
       }
-      end();
+      settle();
       restored = outcome.kind === 'restore';
       if (!restored) {
         jump(0);
         return;
       }
-      holding = { y: outcome.y };
+      holding = { y: outcome.y, reached: false };
       pending = true;
       arm();
       reach();
-      if (pending) jump(0);
-    },
-
-    forgetAll() {
-      end();
-      restored = false;
-      keep([]);
-      jump(0);
+      if (pending) {
+        jump(0);
+        last = window.scrollY;
+      }
     },
 
     listen() {
       if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
-      window.addEventListener('scroll', save, { passive: true });
+      window.addEventListener('scroll', onScroll, { passive: true });
       window.addEventListener('pagehide', save);
+      document.addEventListener('visibilitychange', onHidden);
       if (holding) arm();
       return () => {
-        window.removeEventListener('scroll', save);
+        window.removeEventListener('scroll', onScroll);
         window.removeEventListener('pagehide', save);
+        document.removeEventListener('visibilitychange', onHidden);
         disarm();
+        flush();
       };
     },
   };
 }
 
 /**
- * Scrolls as the router moves. `person` goes up when somebody else signs in, and every position is then forgotten.
- * `beforeLeave` must be called before the next route's DOM is in place.
+ * Scrolls as the router moves. `name` and `role` are who is signed in (`role` null until the server has said):
+ * positions saved for somebody else are dropped. `beforeLeave` must be called before the next route's DOM is in place.
  */
-export function useScrollMemory(person) {
+export function useScrollMemory(name, role) {
   const { key, pathname, search } = useLocation();
   const type = useNavigationType();
   const [scroller] = useState(createScroller);
-  const seen = useRef(person);
+  // Before the move, so that somebody else's position is never restored when the person is already known.
   useLayoutEffect(() => {
-    if (seen.current === person) return;
-    seen.current = person;
-    scroller.forgetAll();
-  }, [person, scroller]);
+    if (role !== null) scroller.hold({ name, role });
+  }, [name, role, scroller]);
   useLayoutEffect(() => {
     scroller.move(type, { key, pathname, search });
   }, [type, key, pathname, search, scroller]);

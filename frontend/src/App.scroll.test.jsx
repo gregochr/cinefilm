@@ -1,13 +1,14 @@
 // Scroll positions over the app's real routes, with the browser's own history and strict mode, as in main.jsx.
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.jsx';
+import { SCROLL_STORE_KEY } from './components/useScrollMemory.js';
 import { OWNER } from './state/identity.js';
 import { fakeScroll, navigationType } from './test/fakeScroll.js';
-import { installFetch } from './test/mockApi.jsx';
+import { installFetch, respond } from './test/mockApi.jsx';
 
 let page;
 let go;
@@ -20,13 +21,13 @@ function Probe() {
   return <p data-testid="location">{`${pathname}${search}`}</p>;
 }
 
-function load(type = 'navigate') {
+function load(type = 'navigate', { route, identity = { name: 'owner', role: OWNER } } = {}) {
   unstub = navigationType(type);
-  installFetch();
+  installFetch(route);
   return render(
     <StrictMode>
       <BrowserRouter>
-        <App initialIdentity={{ name: 'owner', role: OWNER }} />
+        <App initialIdentity={identity} />
         <Probe />
       </BrowserRouter>
     </StrictMode>,
@@ -114,21 +115,78 @@ describe('scroll', () => {
     expect(page.y).toBe(350);
   });
 
-  it('restores after a reload, and not when the address is typed again', async () => {
+  it('restores after a reload', async () => {
     const view = open('/library');
     await loaded();
     await move('/library?sort=year', { replace: true });
     await scroll(450);
     view.unmount();
     unstub();
+    page.drift(0);
 
-    const again = load('reload');
+    load('reload');
     await loaded();
     expect(page.y).toBe(450);
-    again.unmount();
-    unstub();
+  });
 
+  it('does not give the next person the last one’s place, after a sign-out and a reload', async () => {
+    const view = open('/library');
+    await loaded();
+    await scroll(450);
+    view.unmount();
+    unstub();
     page.drift(0);
+
+    let signedIn = false;
+    load('reload', {
+      identity: null,
+      route: (method, url) => {
+        if (method === 'POST' && url === '/api/session') {
+          signedIn = true;
+          return respond({ authenticated: true, name: 'friend', role: 'VIEWER' });
+        }
+        return signedIn ? null : respond({ authenticated: false }, 401);
+      },
+    });
+    const card = await screen.findByRole('dialog', { name: 'Signed out' });
+    await userEvent.type(within(card).getByLabelText('Name'), 'friend');
+    await userEvent.type(within(card).getByLabelText('Password'), 'words');
+    await userEvent.click(within(card).getByRole('button', { name: 'Sign in' }));
+    await loaded();
+    expect(page.y).toBe(0);
+    const stored = JSON.parse(window.sessionStorage.getItem(SCROLL_STORE_KEY));
+    expect(stored.holder).toBe('VIEWER:friend');
+    expect(stored.positions.map((p) => p.y)).not.toContain(450);
+  });
+
+  it('saves nothing for a page that was left by a click while it was still being restored', async () => {
+    let height = 5000;
+    page.restore();
+    page = fakeScroll(() => height);
+    open('/');
+    await screen.findAllByRole('link', { name: 'Details' });
+    await scroll(2000);
+    await move('/library');
+    height = 800;
+    await back();
+    await at('/');
+    const [details] = await screen.findAllByRole('link', { name: 'Details' });
+    await userEvent.click(details);
+    await at('/films/1');
+    height = 5000;
+    await back();
+    await at('/');
+    await waitFor(() => expect(page.y).toBe(2000));
+  });
+
+  it('starts at the top when the same address is typed again', async () => {
+    const view = open('/library');
+    await loaded();
+    await scroll(300);
+    view.unmount();
+    unstub();
+    page.drift(0);
+
     open('/library');
     await loaded();
     expect(page.y).toBe(0);

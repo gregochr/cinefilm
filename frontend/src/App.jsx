@@ -126,7 +126,7 @@ export default function App({ initialIdentity }) {
   return (
     <RoleContext.Provider value={session.role}>
       <NavHistoryProvider person={session.person}>
-        <ScrollMemory person={session.person}>
+        <ScrollMemory session={session}>
           {leaving ? null : <ViewerDesk>{routes}</ViewerDesk>}
         </ScrollMemory>
       </NavHistoryProvider>

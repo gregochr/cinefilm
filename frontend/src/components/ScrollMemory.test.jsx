@@ -1,52 +1,57 @@
+// The real component and hook: the order in which it saves, and what a page is told.
 import { act, render, screen } from '@testing-library/react';
 import { useEffect } from 'react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useRestoredArrival } from '../state/scrollContext.js';
+import { fakeScroll } from '../test/fakeScroll.js';
 import ScrollMemory from './ScrollMemory.jsx';
-import { useScrollMemory } from './useScrollMemory.js';
-
-vi.mock('./useScrollMemory.js', () => ({ useScrollMemory: vi.fn() }));
+import { SCROLL_STORE_KEY } from './useScrollMemory.js';
 
 let nav;
-const seen = [];
-const beforeLeave = vi.fn(() => seen.push(screen.getByTestId('page').textContent));
+let page;
+const told = [];
 
 function Page() {
   nav = useNavigate();
+  const { pathname } = useLocation();
   const restored = useRestoredArrival();
   useEffect(() => {
-    seen.push(`restored ${restored()}`);
-  }, [restored]);
-  return null;
+    told.push(`${pathname} ${restored()}`);
+  }, [pathname, restored]);
+  // The next page is shorter than the window: drawing it pulls the position back to the top.
+  return <p data-testid="page" data-height={pathname === '/' ? 5000 : 600} />;
 }
 
-describe('ScrollMemory', () => {
-  beforeEach(() => {
-    seen.length = 0;
-    beforeLeave.mockClear();
-  });
+const height = () => Number(screen.queryByTestId('page')?.dataset.height ?? 100_000);
+const savedFor = (pathname) =>
+  JSON.parse(window.sessionStorage.getItem(SCROLL_STORE_KEY)).positions.find(
+    (p) => p.pathname === pathname,
+  )?.y;
 
-  it('asks for the position to be saved while the old page is still drawn', () => {
-    const restored = () => true;
-    let entry = 'a';
-    useScrollMemory.mockImplementation(() => ({ entry, beforeLeave, restored }));
-    const view = (text) => (
+beforeEach(() => {
+  window.sessionStorage.clear();
+  told.length = 0;
+  page = fakeScroll(height);
+});
+afterEach(() => page.restore());
+
+describe('ScrollMemory', () => {
+  it('saves the position while the old page is still drawn, and tells a page it is restored', async () => {
+    render(
       <MemoryRouter>
-        <ScrollMemory person={3}>
-          <p data-testid="page">{text}</p>
+        <ScrollMemory session={{ name: 'owner', role: 'OWNER' }}>
           <Page />
         </ScrollMemory>
-      </MemoryRouter>
+      </MemoryRouter>,
     );
-    const rendered = render(view('old page'));
-    rendered.rerender(view('same entry'));
-    expect(beforeLeave).not.toHaveBeenCalled();
-    entry = 'b';
-    act(() => rendered.rerender(view('new page')));
-    expect(beforeLeave).toHaveBeenCalledTimes(1);
-    expect(seen).toEqual(['restored true', 'same entry']);
-    expect(useScrollMemory).toHaveBeenLastCalledWith(3);
-    expect(nav).toBeTypeOf('function');
+    // No scroll event: only the look taken before the page changes can have this.
+    page.drift(600);
+    await act(async () => nav('/short'));
+    expect(page.y).toBe(0);
+    expect(savedFor('/')).toBe(600);
+    await act(async () => nav(-1));
+    expect(page.y).toBe(600);
+    expect(told).toEqual(['/ false', '/short false', '/ true']);
   });
 });

@@ -21,8 +21,8 @@ class BeforeLeaving extends Component {
 }
 
 /** Keeps the scroll position of each history entry and puts it back (the rules are in `state/scrollMemory.js`). */
-export default function ScrollMemory({ person, children }) {
-  const { entry, beforeLeave, restored } = useScrollMemory(person);
+export default function ScrollMemory({ session, children }) {
+  const { entry, beforeLeave, restored } = useScrollMemory(session.name, session.role);
   return (
     <ScrollContext.Provider value={restored}>
       <BeforeLeaving entry={entry} onLeave={beforeLeave} />

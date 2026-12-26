@@ -2,6 +2,7 @@
 // `positions` is a list of `{ key, pathname, y }`, `key` the router's location key, oldest first. An arrival is
 // `{ positions, kind, y }`: `top` starts at the top, `keep` leaves the page where it is, `restore` goes to `y`.
 import { normalisePath } from './adminRoutes.js';
+import { OWNER } from './identity.js';
 import { isSearchResults } from './navHistory.js';
 import { isSheetOpen } from './searchSheet.js';
 
@@ -23,20 +24,31 @@ export function remember(positions, key, pathname, y) {
   return [...forget(positions, key), entry].slice(-SCROLL_CAP);
 }
 
-/** The list from what was stored: anything that is not a well-formed position is left out. */
-export function parsePositions(text) {
+const isPosition = (p) =>
+  typeof p?.key === 'string' && typeof p.pathname === 'string' && Number.isFinite(p.y);
+
+/**
+ * `{ holder, positions }` from what was stored, `holder` naming whose they are (null when none is recorded). Anything
+ * that is not well formed counts as absent.
+ */
+export function parseStored(text) {
   try {
-    const list = JSON.parse(text);
-    if (!Array.isArray(list)) return [];
-    return list
-      .filter(
-        (p) => typeof p?.key === 'string' && typeof p.pathname === 'string' && Number.isFinite(p.y),
-      )
-      .slice(-SCROLL_CAP);
+    const { holder, positions } = JSON.parse(text);
+    return {
+      holder: typeof holder === 'string' ? holder : null,
+      positions: positions.filter(isPosition).slice(-SCROLL_CAP),
+    };
   } catch {
-    return [];
+    return { holder: null, positions: [] };
   }
 }
+
+/** Who holds the positions: the same name for a person as `networks.js` records. */
+export const holderOf = ({ name, role }) => `${role}:${name}`;
+
+/** Whether what `holder` holds is this person's. With no holder recorded it is the owner's, as for the networks. */
+export const isTheirs = (holder, person) =>
+  holder === null ? person.role === OWNER : holder === holderOf(person);
 
 const query = (search) => new URLSearchParams(search).get('q')?.trim();
 
