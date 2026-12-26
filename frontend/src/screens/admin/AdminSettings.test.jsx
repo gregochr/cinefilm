@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RANGE_ERROR } from '../../state/useSettings.js';
 import { installFetch, renderApp, respond } from '../../test/mockApi.jsx';
 
 afterEach(() => {
@@ -35,6 +36,23 @@ describe('Admin Settings section', () => {
       'IMDb and Rotten Tomatoes ratings from OMDb, licensed CC BY-NC 4.0.',
       'Network lookup by IPinfo.',
     ]);
+  });
+
+  it('keeps the range error and the status in one box, so the control never holds three things', async () => {
+    installFetch();
+    renderApp('/admin/settings');
+    const field = await screen.findByRole('spinbutton', { name: 'Continue watching starts after' });
+    const said = screen.getByTestId('settings-said');
+    const status = within(said).getByRole('status');
+
+    await userEvent.clear(field);
+    await userEvent.type(field, '99');
+    await userEvent.tab();
+
+    expect(within(said).getByText(RANGE_ERROR)).toBeInTheDocument();
+    expect(within(said).getByRole('status')).toBe(status);
+    expect(said).not.toContainElement(field);
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(RANGE_ERROR));
   });
 
   it.each([

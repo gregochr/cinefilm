@@ -938,26 +938,26 @@
   flex-direction: column;
   gap: 20px;
 }
-.admin__card--rows {
-  padding: 0;
-}
-/* The loading skeleton or error inside a rows card, which has no padding of its own. */
-.admin__card-pad {
-  padding: 18px 22px;
-}
-/* AR5: label and description on the left, the control on the right; one column on a phone. */
-.admin__set {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 20px;
-  align-items: center;
-  padding: 18px 22px;
-}
-.admin__set-text {
+/* A setting's control stands at the right of its row, its problem and status under it. */
+.settings__said {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 0;
+  align-items: inherit;
+  gap: 6px;
+}
+.admin__group-body.settings__body {
+  align-items: stretch;
+}
+@media (min-width: 601px) {
+  .admin__row-actions.settings__control {
+    /* A set width: a long range error wraps inside it instead of pushing the field to its own line. */
+    flex: 0 0 200px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    margin-left: auto;
+    text-align: right;
+  }
 }
 .admin__set-label {
   margin: 0;
@@ -972,21 +972,6 @@
   line-height: 1.45;
   color: var(--cf-text-muted);
 }
-.admin__set-control {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-@media (max-width: 600px) {
-  .admin__set {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 16px;
-  }
-  .admin__set-control {
-    align-items: flex-start;
-  }
-}
 .admin__setting-row {
   display: flex;
   align-items: center;
@@ -997,11 +982,19 @@
   height: 44px;
   background: var(--cf-surface-2);
   color: var(--cf-text);
-  border: 1px solid var(--cf-line);
+  border: 1px solid transparent; /* shows only in forced colours */
   border-radius: 8px;
   padding: 0 12px;
   font-variant-numeric: tabular-nums;
   font-size: 15px;
+}
+@media (max-width: 600px) {
+  /* 16px or more, so iOS does not zoom the page on focus. */
+  .admin__number,
+  .people__field input,
+  .people__until input {
+    font-size: 16px;
+  }
 }
 .admin__number:focus-visible {
   box-shadow: var(--cf-focus-ring);
@@ -1950,15 +1943,6 @@
     box-shadow: var(--cf-focus-ring);
   }
 }
-/* A selected tab is told by more than its fill in forced colours too. */
-@media (forced-colors: active) {
-  .admin__link-nav[aria-current='page'],
-  .admin__tab[aria-selected='true'] {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
-  }
-}
 
 @media (max-width: 600px) {
   .admin__row {
@@ -2050,6 +2034,21 @@
 }
 .admin__tab-count {
   font-variant-numeric: tabular-nums;
+}
+/* The current section and the selected tab are told by more than their fill in forced colours too. This stands after the
+   rules it overrides. With the adjustment off, the transparent focus outline needs a colour of its own. */
+@media (forced-colors: active) {
+  .admin__link-nav[aria-current='page'],
+  .admin__link-nav[aria-current='page']:hover,
+  .admin__tab[aria-selected='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .admin__link-nav[aria-current='page']:focus-visible,
+  .admin__tab[aria-selected='true']:focus-visible {
+    outline-color: CanvasText;
+  }
 }
 .admin__subs-panel {
   display: flex;
@@ -2515,12 +2514,6 @@
   font-size: var(--cf-size-ui);
   color: var(--cf-problem);
 }
-.plog-network {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
 @media (max-width: 600px) {
   .plog__filters {
     margin-left: 0;
@@ -2581,9 +2574,6 @@
   }
   .plog__kv-row {
     display: block;
-  }
-  .plog-network {
-    align-items: flex-start;
   }
 }
 /* Admin End credits: the row's inline panel with its two stills, and the pager under the list. */
@@ -2743,6 +2733,7 @@
   width: 100%;
   max-width: 360px;
   min-width: 0;
+  border-color: transparent; /* shows only in forced colours */
   color-scheme: dark;
 }
 .people__add input:focus-visible,
@@ -2750,25 +2741,9 @@
 .people__password:focus-visible {
   box-shadow: var(--cf-focus-ring);
 }
-.people__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.people__row {
-  padding: 14px 0;
-  min-width: 0;
-}
-.people__name {
-  margin: 0;
-  font-size: 17px;
-  overflow-wrap: anywhere;
-}
-.people__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
+/* Notices, the loading block and a log fill the group's width. */
+.people__body {
+  align-items: stretch;
 }
 .people__confirm,
 .people__until {
@@ -2783,15 +2758,6 @@
 .people__confirm p {
   overflow-wrap: anywhere;
 }
-/* A button that carries a name wraps inside the row rather than being cut off. */
-.people__actions .btn {
-  height: auto;
-  min-height: 48px;
-  max-width: 100%;
-  padding-block: 8px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 .people__confirm .admin__actions {
   flex-wrap: wrap;
 }
@@ -2804,8 +2770,14 @@
 .ee__title.people__name {
   font-size: 22px;
   min-width: 0;
+  overflow-wrap: anywhere;
   font-stretch: 125%;
   font-weight: 700;
+}
+/* The password dialog has no rules across it, whatever the other dialogs draw. */
+.people__dialog .ee__header,
+.people__dialog .ee__footer {
+  border: 0;
 }
 .people__password {
   width: 100%;
@@ -2813,7 +2785,7 @@
   padding: 0 12px;
   background: var(--cf-surface-2);
   color: var(--cf-text);
-  border: 1px solid var(--cf-line-strong);
+  border: 1px solid transparent; /* shows only in forced colours */
   border-radius: 8px;
   font-size: clamp(16px, 5vw, 24px);
   text-align: center;

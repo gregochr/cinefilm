@@ -21,7 +21,7 @@ function Still({ editionId, atMs, caption }) {
           <div className="credits-still__failed">
             <p className="admin__text">{creditsPanel.noStill}</p>
             <Button
-              className="btn--bare admin__quiet"
+              className="admin__btn-quiet"
               onClick={() => setState((s) => ({ attempt: s.attempt + 1, status: 'loading' }))}
             >
               {creditsPanel.tryAgain}
@@ -160,7 +160,7 @@ export default function EndCreditsPanel({ row, id, busy, failure, onSet, onClear
       {row.source === 'OWNER' ? (
         <div className="credits-panel__actions">
           <Button
-            className="btn--bare admin__quiet"
+            className="admin__btn-quiet"
             aria-describedby={clearHintId}
             aria-disabled={busy || undefined}
             onClick={busy ? undefined : onClear}

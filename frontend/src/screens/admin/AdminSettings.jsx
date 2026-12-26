@@ -56,19 +56,19 @@ function ContinueWatchingCard() {
   if (settings) {
     const value = draft ?? String(settings.continueWatchingMinMinutes);
     body = (
-      <div className="admin__set">
-        <div className="admin__set-text">
-          <label htmlFor={inputId} className="admin__set-label">
+      <div className="admin__row">
+        <div className="admin__row-text">
+          <label htmlFor={inputId} className="admin__row-title">
             {settingsPage.continueLabel}
           </label>
-          <p id={helpId} className="admin__set-hint">
+          <p id={helpId} className="admin__row-line">
             {settingsPage.continueHint}
           </p>
-          <p className="admin__mono admin__ratings-line">
+          <p className="admin__row-line admin__mono">
             {describeInProgress(settings.inProgressCount)}
           </p>
         </div>
-        <div className="admin__set-control">
+        <div className="admin__row-actions settings__control">
           <div className="admin__setting-row">
             <input
               id={inputId}
@@ -94,20 +94,24 @@ function ContinueWatchingCard() {
               {settingsPage.continueUnit}
             </span>
           </div>
-          {rangeError ? (
-            <p id={errorId} className="admin__field-error">
-              {error}
-            </p>
-          ) : null}
-          <span className="admin__notice" role="status">
-            {status ?? (rangeError ? null : error)}
-          </span>
+          {/* One wrapper for what is said under the field: as a third child of the control, the range error would make
+              the shared "three or more actions" rule move the field to its own line. */}
+          <div className="settings__said" data-testid="settings-said">
+            {rangeError ? (
+              <p id={errorId} className="admin__field-error">
+                {error}
+              </p>
+            ) : null}
+            <span className="admin__notice" role="status">
+              {status ?? (rangeError ? null : error)}
+            </span>
+          </div>
         </div>
       </div>
     );
   } else {
     body = (
-      <div className="admin__card-pad">
+      <div className="admin__group-body settings__body">
         <AdminTodoNotice
           label={settingsPage.loadingLabel}
           error={loadError && !loading ? settingsPage.loadError : null}
@@ -117,7 +121,7 @@ function ContinueWatchingCard() {
     );
   }
   return (
-    <section className="admin__card admin__card--rows" aria-label={settingsPage.continueCardLabel}>
+    <section className="admin__group" aria-label={settingsPage.continueCardLabel}>
       {body}
     </section>
   );
@@ -127,15 +131,15 @@ function SignedInCard() {
   const { signingOut, error, signOut } = useSignOut();
   const hintId = useId();
   return (
-    <section className="admin__card admin__card--rows" aria-label={settingsPage.signedInLabel}>
-      <div className="admin__set">
-        <div className="admin__set-text">
-          <p className="admin__set-label">{settingsPage.signedInLabel}</p>
-          <p id={hintId} className="admin__set-hint">
+    <section className="admin__group" aria-label={settingsPage.signedInLabel}>
+      <div className="admin__row">
+        <div className="admin__row-text">
+          <p className="admin__row-title">{settingsPage.signedInLabel}</p>
+          <p id={hintId} className="admin__row-line">
             {buttons.signOut.hint}
           </p>
         </div>
-        <div className="admin__set-control">
+        <div className="admin__row-actions settings__control">
           {/* aria-disabled, not disabled: the button keeps focus while the request runs; the hook ignores a second press. */}
           <Button
             aria-describedby={hintId}

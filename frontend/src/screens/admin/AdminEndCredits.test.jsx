@@ -65,7 +65,8 @@ describe('End credits list: the page and its tabs', () => {
     renderApp(PATH);
 
     expect(await screen.findByRole('tablist', { name: 'End credits lists' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Needs a look 3' })).toHaveAttribute(
+    // The tabs are there before the list: their counts arrive with it.
+    expect(await screen.findByRole('tab', { name: 'Needs a look 3' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -104,6 +105,8 @@ describe('End credits list: the page and its tabs', () => {
     renderApp(PATH);
 
     const tablist = await screen.findByRole('tablist', { name: 'End credits lists' });
+    // The tabs are there before the list: their counts arrive with it.
+    await within(tablist).findByRole('tab', { name: 'All 7' });
     expect(
       within(tablist)
         .getAllByRole('tab')

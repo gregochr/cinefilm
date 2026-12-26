@@ -96,6 +96,19 @@ describe('AdminPeople', () => {
     }
   });
 
+  it('says on a phone too what the other refused tries are', async () => {
+    const remove = applyMediaRules('(max-width: 600px)');
+    try {
+      server([]);
+      renderApp('/admin/people');
+
+      const why = await screen.findByText(/^What matches no viewer/);
+      expect(getComputedStyle(why).display).not.toBe('none');
+    } finally {
+      remove();
+    }
+  });
+
   it('offers a retry when the list cannot be read', async () => {
     let fail = true;
     server(undefined, {

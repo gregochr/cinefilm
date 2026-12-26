@@ -154,11 +154,13 @@ export default function ViewerRow({
     />
   );
   return (
-    <li className="people__row">
-      <h3 className="people__name">{person.name}</h3>
-      <Meta as="p" className="admin__row-line" parts={viewerLine(person, now)} />
-      {person.disabled ? <p className="admin__row-line">{copy.disabledNote}</p> : null}
-      <div className="people__actions">
+    <li className="admin__row">
+      <div className="admin__row-text">
+        <h3 className="admin__row-title">{person.name}</h3>
+        <Meta as="p" className="admin__row-line" parts={viewerLine(person, now)} />
+        {person.disabled ? <p className="admin__row-line">{copy.disabledNote}</p> : null}
+      </div>
+      <div className="admin__row-actions people__actions">
         {confirm('password', copy.passwordOpen, copy.passwordWords(person.name), onPassword)}
         <Button
           aria-label={`${toggleText} ${person.name}`}
