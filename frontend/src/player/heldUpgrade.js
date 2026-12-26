@@ -150,7 +150,7 @@ export function guessTransferPerFilmS(lastBytesPerS, targetBitrateBps) {
 /** The restart cost to use: the last pass's measured figure, else the first guess. */
 export const restartCost = (lastMeasuredS) => lastMeasuredS ?? UPGRADE_RESTART_S;
 
-/** Film seconds that pass between two run restarts: 180 · v_e / (v_e − v_f); Infinity when v_f >= v_e. */
+/** Film seconds that pass between two run restarts: 180 × v_e / (v_e − v_f); Infinity when v_f >= v_e. */
 export function runRestartEveryS(vE, vF) {
   // Stryker disable next-line EqualityOperator: `>` is equivalent (at v_f == v_e the other branch divides by zero and is Infinity too); this also disables `<`, which the runRestartEveryS cases in heldUpgrade.test.js kill
   return vF >= vE ? Infinity : (LOOK_AHEAD_S * vE) / (vE - vF);
@@ -187,7 +187,7 @@ export const isRestart = ({ status, firstByteS }) =>
 export const restartCostS = ({ startedMs, firstByteMs }) => (firstByteMs - startedMs) / 1000;
 
 /**
- * v_e from the film L between two detected run restarts and v_f: L · v_f / (L − 180). null when there is no
+ * v_e from the film L between two detected run restarts and v_f: L × v_f / (L − 180). null when there is no
  * measurement (L at most 180 or not finite, v_f not finite and above 0): the caller keeps its last figure, or the
  * first guess (UPGRADE_ENCODER_SPEED) before any.
  */

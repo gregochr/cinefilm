@@ -191,16 +191,16 @@ export function qualityName(id) {
   return id;
 }
 
-/** The mono detail shown on the right of a quality row. */
+/** The parts of the detail shown on the right of a quality row. */
 export function qualityDetail(quality, { width, activeRung = 'original' } = {}) {
-  if (quality.id === 'auto') return `now ${qualityName(activeRung)}`;
+  if (quality.id === 'auto') return [`now ${qualityName(activeRung)}`];
   const bitrate = formatBitrate(quality.bitrate);
   const parts = [];
   const resolution = quality.id === 'original' ? resolutionLabel(width) : null;
   if (resolution) parts.push(resolution);
   if (bitrate) parts.push(bitrate);
   if (quality.premade) parts.push('pre-made');
-  return parts.join(' · ');
+  return parts;
 }
 
 export function currentQualityLabel(quality = 'auto') {

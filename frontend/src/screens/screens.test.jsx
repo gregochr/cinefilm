@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond, owner } from '../test/mockApi.jsx';
-import { findMeta, metaRows } from '../test/meta.js';
+import { findMeta, metaRows, metaOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -256,7 +256,7 @@ describe('Player', () => {
     expect(video).toHaveAttribute('src', '/api/editions/11/stream'); // direct play: the default API makes no session
     expect(video.currentTime).toBe(3861);
     expect(screen.getByText('Heat')).toBeInTheDocument();
-    expect(screen.getByText('Auto · Original · Home')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Auto', 'Original', 'Home'))).toBeInTheDocument();
     expect(screen.getByText('01:04:21')).toBeInTheDocument();
     expect(screen.getByText('−01:45:39')).toBeInTheDocument();
     const slider = screen.getByRole('slider', { name: 'Seek' });
@@ -330,7 +330,7 @@ describe('Player', () => {
     fireEvent.timeUpdate(video);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('The end')).toBeInTheDocument();
-    expect(within(dialog).getByText('1995 · Michael Mann')).toBeInTheDocument();
+    expect(within(dialog).getByText(metaOf('1995', 'Michael Mann'))).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Mark as watched' })).toHaveFocus();
     expect(within(dialog).getByRole('button', { name: 'Back to library' })).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');

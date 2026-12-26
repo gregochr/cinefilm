@@ -1,4 +1,4 @@
-// The corner indicator (handover §4): `Auto · Original · Home`, `720p · Remote`, `480p · Remote · slow`.
+// The corner indicator (handover §4), as parts: "Auto", "Original", "Home"; "720p", "Remote"; "480p", "Remote", "slow".
 import { AUTO, isSlowRung, rungName } from './ladder.js';
 import { HOME_KBPS } from './throughput.js';
 
@@ -17,7 +17,7 @@ export function indicatorModel({ quality, rung, top, kbps }) {
   parts.push(home ? 'Home' : 'Remote');
   if (slow) parts.push('slow');
   return {
-    text: parts.join(' · '),
+    parts,
     amber: !home || slow || (quality === AUTO && rung !== top),
     slow,
     // Slow *and* a known speed below home: the slow-connection card needs a measurement, not a cautious start.

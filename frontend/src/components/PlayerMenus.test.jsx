@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { AudioSubtitlesPanel, QualityMenu } from './PlayerMenus.jsx';
+import { metaOf } from '../test/meta.js';
 
 const QUALITIES = [
   { id: 'auto', available: true },
@@ -20,6 +21,44 @@ describe('QualityMenu: transcoding', () => {
   it('names the rung Auto is using now', () => {
     render(<QualityMenu qualities={QUALITIES} value="auto" activeRung="720p" onSelect={vi.fn()} />);
     expect(screen.getByRole('menuitemradio', { name: /Auto/ })).toHaveTextContent('now 720p');
+  });
+
+  it('names each row by its name and detail, comma-joined, leaving a missing detail out', () => {
+    render(
+      <QualityMenu
+        qualities={[...QUALITIES, { id: '360p', available: true }]}
+        value="auto"
+        width={1920}
+        activeRung="720p"
+        onSelect={vi.fn()}
+      />,
+    );
+    const item = (name) => screen.getByRole('menuitemradio', { name });
+    expect(item('Auto, now 720p')).toHaveAttribute('aria-checked', 'true');
+    expect(item('Original, 1080p, 18.4 Mbps')).toBeEnabled();
+    expect(item('720p, 4 Mbps, pre-made')).toBeEnabled();
+    expect(item('360p')).toBeEnabled();
+  });
+
+  it('names audio and subtitle rows comma-joined, with no comma where there is no detail', () => {
+    render(
+      <AudioSubtitlesPanel
+        audioStreams={[
+          { id: 1, language: 'English', channels: '5.1', codec: 'AC3' },
+          { id: 2, title: 'Commentary' },
+        ]}
+        audioValue="1"
+        subtitleStreams={[{ id: 3, language: 'French' }]}
+        subtitleValue="off"
+        onAudio={vi.fn()}
+        onSubtitle={vi.fn()}
+      />,
+    );
+    const item = (name) => screen.getByRole('menuitemradio', { name });
+    expect(item('English 5.1, AC3')).toHaveAttribute('aria-checked', 'true');
+    expect(item('Commentary')).toHaveAttribute('aria-checked', 'false');
+    expect(item('Off, forced if needed')).toHaveAttribute('aria-checked', 'true');
+    expect(item('French')).toHaveAttribute('aria-checked', 'false');
   });
 
   it('lists 360p like any other rung', () => {
@@ -130,8 +169,8 @@ describe('QualityMenu', () => {
   it('shows the detail for each row and disables unavailable qualities', () => {
     const { menu } = setup();
     expect(within(menu).getByText('now Original')).toBeInTheDocument();
-    expect(within(menu).getByText('1080p · 18.4 Mbps')).toBeInTheDocument();
-    expect(within(menu).getByText('4 Mbps · pre-made')).toBeInTheDocument();
+    expect(within(menu).getByText(metaOf('1080p', '18.4 Mbps'))).toBeInTheDocument();
+    expect(within(menu).getByText(metaOf('4 Mbps', 'pre-made'))).toBeInTheDocument();
     expect(within(menu).getByRole('menuitemradio', { name: /^1080p/ })).toBeDisabled();
   });
 

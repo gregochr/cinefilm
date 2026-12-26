@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef } from 'react';
 import BufferingIndicator from './BufferingIndicator.jsx';
+import Meta from './Meta.jsx';
 import { QUESTION, questionText } from '../player/environment.js';
 import { Button } from './Button.jsx';
 
-export function IndicatorPill({ text, amber = false }) {
+export function IndicatorPill({ parts, amber = false }) {
   return (
     <div className="pill" role="status">
       <span className={`pill__dot${amber ? ' pill__dot--limited' : ''}`} aria-hidden="true" />
       <span className="sr-only">{amber ? 'Connection is limited. ' : 'Connection is good. '}</span>
-      {text}
+      <Meta as="span" parts={parts} />
     </div>
   );
 }
@@ -139,7 +140,7 @@ export function EndOverlay({ title, year, director, onWatched, onLibrary, onKeep
       <h2 id="end-title" className="end__title">
         {title}
       </h2>
-      <div className="end__meta">{[year, director].filter(Boolean).join(' · ')}</div>
+      <Meta className="end__meta" parts={[year, director]} />
       <div className="end__actions">
         <Button variant="primary" size="lg" ref={primary} onClick={onWatched}>
           Mark as watched

@@ -4,43 +4,55 @@ import { indicatorModel } from './indicator.js';
 const model = (over) =>
   indicatorModel({ quality: 'auto', rung: 'original', top: 'original', kbps: null, ...over });
 
-describe('the corner indicator text', () => {
-  it('reads "Auto · Original · Home" for Auto at the top rung at home', () => {
-    expect(model({ kbps: 30000 }).text).toBe('Auto · Original · Home');
+describe('the corner indicator parts', () => {
+  it('reads Auto, Original, Home for Auto at the top rung at home', () => {
+    expect(model({ kbps: 30000 }).parts).toEqual(['Auto', 'Original', 'Home']);
   });
 
-  it('reads "Original · Home" when Original is chosen', () => {
-    expect(model({ quality: 'original', kbps: 30000 }).text).toBe('Original · Home');
+  it('reads Original, Home when Original is chosen', () => {
+    expect(model({ quality: 'original', kbps: 30000 }).parts).toEqual(['Original', 'Home']);
   });
 
-  it('reads "720p · Remote" for a pinned 720p on a link under 20 Mbps', () => {
-    expect(model({ quality: '720p', rung: '720p', kbps: 8000 }).text).toBe('720p · Remote');
+  it('reads 720p, Remote for a pinned 720p on a link under 20 Mbps', () => {
+    expect(model({ quality: '720p', rung: '720p', kbps: 8000 }).parts).toEqual(['720p', 'Remote']);
   });
 
-  it('reads "480p · Remote · slow" for a pinned 480p', () => {
-    expect(model({ quality: '480p', rung: '480p', kbps: 2000 }).text).toBe('480p · Remote · slow');
+  it('reads 480p, Remote, slow for a pinned 480p', () => {
+    expect(model({ quality: '480p', rung: '480p', kbps: 2000 }).parts).toEqual([
+      '480p',
+      'Remote',
+      'slow',
+    ]);
   });
 
-  it('puts Auto first when Auto has stepped down: "Auto · 480p · Remote · slow"', () => {
-    expect(model({ rung: '480p', kbps: 2000 }).text).toBe('Auto · 480p · Remote · slow');
+  it('puts Auto first when Auto has stepped down: Auto, 480p, Remote, slow', () => {
+    expect(model({ rung: '480p', kbps: 2000 }).parts).toEqual(['Auto', '480p', 'Remote', 'slow']);
   });
 
   it('calls 360p and 240p slow too, and 720p not', () => {
-    expect(model({ quality: '360p', rung: '360p', kbps: 900 }).text).toBe('360p · Remote · slow');
-    expect(model({ quality: '240p', rung: '240p', kbps: 900 }).text).toBe('240p · Remote · slow');
+    expect(model({ quality: '360p', rung: '360p', kbps: 900 }).parts).toEqual([
+      '360p',
+      'Remote',
+      'slow',
+    ]);
+    expect(model({ quality: '240p', rung: '240p', kbps: 900 }).parts).toEqual([
+      '240p',
+      'Remote',
+      'slow',
+    ]);
     expect(model({ quality: '720p', rung: '720p', kbps: 900 }).slow).toBe(false);
   });
 });
 
 describe('Home is a median of 20 Mbps or more', () => {
   it('19,999 kbit/s is Remote and 20,000 is Home', () => {
-    expect(model({ kbps: 19999 }).text).toBe('Auto · Original · Remote');
-    expect(model({ kbps: 20000 }).text).toBe('Auto · Original · Home');
+    expect(model({ kbps: 19999 }).parts).toEqual(['Auto', 'Original', 'Remote']);
+    expect(model({ kbps: 20000 }).parts).toEqual(['Auto', 'Original', 'Home']);
   });
 
   it('with nothing measured yet, only the top rung counts as home', () => {
-    expect(model({ kbps: null }).text).toBe('Auto · Original · Home');
-    expect(model({ rung: '720p', kbps: null }).text).toBe('Auto · 720p · Remote');
+    expect(model({ kbps: null }).parts).toEqual(['Auto', 'Original', 'Home']);
+    expect(model({ rung: '720p', kbps: null }).parts).toEqual(['Auto', '720p', 'Remote']);
   });
 });
 

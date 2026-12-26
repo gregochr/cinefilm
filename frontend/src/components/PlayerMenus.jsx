@@ -10,6 +10,7 @@ import { workerOffline } from '../player/ladder.js';
 import { subtitleTiming, subtitlesWrong } from '../state/subtitleFixCopy.js';
 import { EARLIER, LATER, timingReadout } from '../state/subtitleTiming.js';
 import { CheckIcon } from './icons.jsx';
+import Meta from './Meta.jsx';
 
 /**
  * Moves focus between enabled menu items with the arrow keys. The position comes from every item, so the focused one
@@ -45,10 +46,14 @@ function useFocusChecked(ref) {
 }
 
 function Item({ checked, disabled, locked = false, onSelect, children, detail }) {
+  // `children` is the row's name; `detail` is one string, or separate parts.
+  const parts = [].concat(detail ?? []);
   return (
     <button
       type="button"
       role="menuitemradio"
+      // From its content the name and detail would run together: as one name they need commas.
+      aria-label={[children, ...parts].filter(Boolean).join(', ')}
       aria-checked={checked}
       disabled={disabled}
       aria-disabled={locked || undefined}
@@ -61,7 +66,7 @@ function Item({ checked, disabled, locked = false, onSelect, children, detail })
         {checked ? <CheckIcon size={14} /> : null}
       </span>
       <span className="menu__name">{children}</span>
-      {detail ? <span className="menu__detail">{detail}</span> : null}
+      {detail?.length ? <Meta as="span" className="menu__detail" parts={parts} /> : null}
     </button>
   );
 }
