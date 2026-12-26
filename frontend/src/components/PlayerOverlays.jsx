@@ -142,10 +142,10 @@ export function EndOverlay({ title, year, director, onWatched, onLibrary, onKeep
       </h2>
       <Meta className="end__meta" parts={[year, director]} />
       <div className="end__actions">
-        <Button variant="primary" size="lg" ref={primary} onClick={onWatched}>
+        <Button variant="primary" size="xl" ref={primary} onClick={onWatched}>
           Mark as watched
         </Button>
-        <Button size="lg" onClick={onLibrary}>
+        <Button size="xl" onClick={onLibrary}>
           Back to library
         </Button>
       </div>

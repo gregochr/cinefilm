@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -5,6 +6,25 @@ import { describe, expect, it, vi } from 'vitest';
 import { Button, ButtonLink } from './Button.jsx';
 
 describe('Button', () => {
+  it.each([
+    ['a button', {}, '48px', 'auto'],
+    ['a main action', { size: 'xl' }, '52px', 'auto'],
+    ['an icon button', { variant: 'icon' }, '48px', '48px'],
+    ['a large icon button', { variant: 'icon', size: 'xl' }, '52px', '52px'],
+  ])('sizes %s by the real stylesheet', (_name, props, height, width) => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/base.css', 'utf8');
+    document.head.appendChild(style);
+    try {
+      render(<Button {...props}>Go</Button>);
+      const button = screen.getByRole('button', { name: 'Go' });
+      expect(getComputedStyle(button).height).toBe(height);
+      expect(getComputedStyle(button).width).toBe(width);
+    } finally {
+      style.remove();
+    }
+  });
+
   it('is a type=button so it never submits a surrounding form by accident', async () => {
     const onSubmit = vi.fn((e) => e.preventDefault());
     render(
@@ -31,11 +51,11 @@ describe('Button', () => {
     const { rerender } = render(<Button>A</Button>);
     expect(screen.getByRole('button')).toHaveClass('btn', 'btn--secondary');
     rerender(
-      <Button variant="primary" size="lg" className="extra">
+      <Button variant="primary" size="xl" className="extra">
         A
       </Button>,
     );
-    expect(screen.getByRole('button')).toHaveClass('btn--primary', 'btn--lg', 'extra');
+    expect(screen.getByRole('button')).toHaveClass('btn--primary', 'btn--xl', 'extra');
   });
 
   it('does not fire when disabled', async () => {

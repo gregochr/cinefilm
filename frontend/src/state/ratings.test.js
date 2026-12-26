@@ -21,13 +21,12 @@ describe('ratingItems', () => {
     rottenTomatoes: { score: 84, url: 'https://www.rottentomatoes.com/m/heat_1995' },
   };
 
-  it('lists IMDb then Rotten Tomatoes, each with its label, score, suffix, link and accessible name', () => {
+  it('lists IMDb then Rotten Tomatoes, each with its label, score, link and accessible name', () => {
     expect(ratingItems(both)).toEqual([
       {
         key: 'imdb',
         label: 'IMDb',
         score: '8.3',
-        suffix: '/10',
         href: 'https://www.imdb.com/title/tt0113277/',
         accessibleName: 'IMDb rating 8.3 out of 10 (opens in a new tab)',
       },
@@ -35,7 +34,6 @@ describe('ratingItems', () => {
         key: 'rt',
         label: 'Rotten Tomatoes',
         score: '84%',
-        suffix: null,
         href: 'https://www.rottentomatoes.com/m/heat_1995',
         accessibleName: 'Rotten Tomatoes score 84% (opens in a new tab)',
       },

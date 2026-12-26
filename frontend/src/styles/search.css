@@ -30,7 +30,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--cf-panel);
-  border: 1px solid var(--cf-line);
+  border: 1px solid transparent;
   border-radius: var(--cf-radius-panel);
   box-shadow: var(--cf-shadow-panel);
 }

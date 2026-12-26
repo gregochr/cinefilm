@@ -87,11 +87,11 @@
   padding: 24px 24px 0;
 }
 .player__back {
-  width: 48px;
-  height: 48px;
-  border: 0;
   background: var(--cf-chip);
   backdrop-filter: blur(8px);
+}
+.player__back:hover:where(:not(:disabled)) {
+  background: var(--cf-chip-hover);
 }
 .player__title {
   display: flex;
@@ -557,9 +557,9 @@
   transform: translateX(-50%);
   width: min(440px, calc(100% - 32px));
   padding: 20px 22px;
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--cf-overlay);
-  border: 1px solid var(--cf-line-strong);
+  border: 1px solid transparent;
   backdrop-filter: blur(16px);
 }
 .slow-card__title {
@@ -584,9 +584,9 @@
   left: 50%;
   transform: translateX(-50%);
   padding: 10px 18px;
-  border-radius: var(--cf-radius-control);
+  border-radius: var(--cf-radius-card);
   background: var(--cf-overlay);
-  border: 1px solid var(--cf-line);
+  border: 1px solid transparent;
   font-size: var(--cf-size-ui);
   pointer-events: none;
   overflow-wrap: anywhere;

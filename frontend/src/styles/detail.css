@@ -77,11 +77,11 @@
   text-underline-offset: 3px;
   text-decoration-color: var(--cf-line-strong);
 }
+/* Ratings: one tag each, "IMDb 8.8". */
 .ratings {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 28px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -91,37 +91,40 @@
 }
 .ratings__link {
   display: inline-flex;
-  align-items: baseline;
-  /* A 44px touch target (AGENTS.md); the negative margin hands the extra height back so the row looks unchanged. */
-  box-sizing: border-box;
+  align-items: center;
+  /* A 44px touch target (AGENTS.md) round a 30px tag; the negative margin hands the extra height back. */
   min-height: 44px;
-  padding: 8px 0;
-  margin: -6px 0;
-  border-radius: 4px;
+  margin: -7px 0;
   color: var(--cf-text);
-  text-decoration: none;
+}
+a.ratings__link:hover {
+  color: var(--cf-text);
+}
+.ratings__link:focus-visible {
+  box-shadow: none; /* the ring is drawn on the tag */
+}
+.ratings__link:focus-visible .ratings__tag {
+  box-shadow: var(--cf-focus-ring);
+}
+.ratings__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--cf-tag);
+  font-size: var(--cf-size-ui);
+}
+a.ratings__link:hover .ratings__tag {
+  background: var(--cf-button-hover);
 }
 .ratings__label {
-  margin-right: 10px;
-  font-size: var(--cf-size-eyebrow);
   color: var(--cf-text-muted);
-  font-weight: 600;
 }
 .ratings__score {
   font-variant-numeric: tabular-nums;
-  font-size: 20px;
-  color: var(--cf-text);
-}
-.ratings__suffix {
-  margin-left: 4px;
-  font-size: 13px;
-  color: var(--cf-text-muted);
-}
-a.ratings__link:hover .ratings__score {
-  color: var(--cf-text-2);
-}
-a.ratings__link:hover .ratings__label {
-  color: var(--cf-text-2);
+  font-weight: 700;
 }
 .detail__plot {
   max-width: 640px;
@@ -144,7 +147,7 @@ a.ratings__link:hover .ratings__label {
 }
 .detail__track {
   flex: 0 1 484px;
-  height: 3px;
+  height: 4px;
   border-radius: 2px;
   background: var(--cf-track);
 }
@@ -185,11 +188,6 @@ a.ratings__link:hover .ratings__label {
 .settings__fix {
   align-self: flex-start;
   margin-top: 2px;
-}
-@media (any-pointer: coarse) {
-  .settings__fix {
-    min-height: 44px;
-  }
 }
 
 /* Edition picker */

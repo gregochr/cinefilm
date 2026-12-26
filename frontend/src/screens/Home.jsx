@@ -45,11 +45,11 @@ function Hero({ film }) {
           </div>
         ) : null}
         <div className="hero__actions">
-          <ButtonLink variant="primary" size="lg" to={playTo}>
+          <ButtonLink variant="primary" size="xl" to={playTo}>
             <PlayIcon size={16} />
             {progress ? `Resume from ${formatResume(progress.positionMs)}` : 'Play'}
           </ButtonLink>
-          <ButtonLink size="lg" to={`/films/${film.id}`}>
+          <ButtonLink size="xl" to={`/films/${film.id}`}>
             Details
           </ButtonLink>
         </div>

@@ -9,12 +9,12 @@ const BOTH = {
 };
 
 describe('RatingsRow', () => {
-  it('shows both scores as text: IMDb with /10, Rotten Tomatoes as a percentage', () => {
+  it('shows both scores as text: IMDb to one decimal, Rotten Tomatoes as a percentage', () => {
     render(<RatingsRow ratings={BOTH} />);
     const items = within(screen.getByRole('list', { name: 'Ratings' })).getAllByRole('listitem');
     expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent('IMDb8.3/10');
-    expect(items[1]).toHaveTextContent('Rotten Tomatoes84%');
+    expect(items[0]).toHaveTextContent(/^IMDb 8\.3$/);
+    expect(items[1]).toHaveTextContent(/^Rotten Tomatoes 84%$/);
   });
 
   it('opens each source in a new tab, safely, with a descriptive name', () => {
