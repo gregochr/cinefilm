@@ -210,7 +210,7 @@ lasts seven days at most however much it is used; every request re-checks it. Wr
 `SECURITY.md` rule 1). Spring Security, form-less:
 `POST /api/session` sets an HTTP-only, `SameSite=Lax`, `Secure`-when-HTTPS session cookie with a long idle timeout
 (30 days, "remember this Mac"). A 401 from any API makes the frontend show the §5 "signed out while you were away"
-card and, after sign-in, return to the same route and playback position. The card asks for a name (blank is the owner)
+card (on a page load that never knew anyone, a plain "Sign in" card) and, after sign-in, return to the same route and playback position. The card asks for a name (blank is the owner)
 and a password; a sign-in by somebody else starts at Home instead, with nothing of the person before kept. CSRF: the SPA sends a custom header
 (`X-CineFilm: 1`) on mutating requests and the backend rejects mutating requests without it.
 

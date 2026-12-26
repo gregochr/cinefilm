@@ -2,7 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from './Button.jsx';
 import Wordmark from './Wordmark.jsx';
 
-/** The §5 "signed out while you were away" card, shown over whatever the user was doing. */
+const TEXT = {
+  nobody: 'Sign in to start watching.',
+  'signed-out': 'You’ve signed out of CineFilm. Sign in to come back.',
+  expired:
+    'You’ve been signed out while you were away. Sign in again and you’ll be back where you were.',
+};
+
+/**
+ * The sign-in card, shown over whatever the user was doing: the §5 "signed out while you were away" words, those
+ * after signing out, or a plain "Sign in" when nobody was known on this page load (`reason` 'nobody').
+ */
 export default function SignInCard({ reason = 'expired', error, submitting, onSignIn }) {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -24,17 +34,16 @@ export default function SignInCard({ reason = 'expired', error, submitting, onSi
         <div className="wordmark">
           <Wordmark />
         </div>
-        <h2 id="signin-title" className="signin__title">
-          Signed out
-        </h2>
-        {reason === 'signed-out' ? (
-          <p className="signin__text">You&rsquo;ve signed out of CineFilm. Sign in to come back.</p>
+        {reason === 'nobody' ? (
+          <h2 id="signin-title" className="signin__title">
+            Sign in
+          </h2>
         ) : (
-          <p className="signin__text">
-            You&rsquo;ve been signed out while you were away. Sign in again and you&rsquo;ll be back
-            where you were.
-          </p>
+          <h2 id="signin-title" className="signin__title">
+            Signed out
+          </h2>
         )}
+        <p className="signin__text">{TEXT[reason]}</p>
         <label className="field">
           <span className="field__label">Name</span>
           <input

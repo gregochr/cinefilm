@@ -148,7 +148,7 @@ describe('scroll', () => {
         return signedIn ? null : respond({ authenticated: false }, 401);
       },
     });
-    const card = await screen.findByRole('dialog', { name: 'Signed out' });
+    const card = await screen.findByRole('dialog', { name: 'Sign in' });
     await userEvent.type(within(card).getByLabelText('Name'), 'friend');
     await userEvent.type(within(card).getByLabelText('Password'), 'words');
     await userEvent.click(within(card).getByRole('button', { name: 'Sign in' }));
