@@ -370,7 +370,7 @@
 /* "Subtitles are wrong": a quiet action under the subtitle choices, set apart by space. */
 .menu__item--action {
   width: 100%;
-  margin-top: 16px;
+  margin-top: 12px;
   color: var(--cf-text-muted);
 }
 .menu__item--action[aria-disabled='true'] {
@@ -382,7 +382,7 @@
 }
 /* Subtitle timing: quiet actions under the subtitle choices, set apart by space. */
 .menu__timing {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 .menu__readout {
   padding: 6px 12px;

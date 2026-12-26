@@ -471,6 +471,13 @@ a.ratings__link:hover .ratings__tag {
   .settings .picker--inert {
     max-width: 62%;
   }
+  /* No fill to stand in from: the words and arrow sit at the group's edge, which leaves a long value more room. */
+  .settings .selectbox > select {
+    padding: 0 28px 0 8px;
+  }
+  .settings .selectbox__chevron {
+    right: 8px;
+  }
   .settings .picker {
     background: transparent;
     text-align: right;
@@ -480,7 +487,7 @@ a.ratings__link:hover .ratings__tag {
   /* Its words end where the lists' do, though it has no arrow. */
   .settings .picker--inert {
     justify-content: flex-end;
-    padding-right: 40px;
+    padding: 0 28px 0 8px;
     color: var(--cf-text-muted);
   }
   .settings .field__label {
