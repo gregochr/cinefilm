@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
+import { applyMediaRules } from '../test/mediaRules.js';
 import EditEditions from './EditEditions.jsx';
 import { FADE_MS } from './useDialog.js';
 import { metaOf, partsOf } from '../test/meta.js';
@@ -34,6 +35,20 @@ async function open(props = {}) {
   await screen.findByRole('region', { name: 'Edition Extended Edition' });
   return { user, onClose, onSaved };
 }
+
+describe('Edit editions: phone', () => {
+  // Without the stretch a long file name widens its row past the screen, so its middle is never cut.
+  it('stretches a file row to the sheet, so a long name is truncated in the middle (real stylesheet)', async () => {
+    installFetch((m, url) => (isGet(m, url) ? respond(fixtures.adminEditions) : null));
+    const remove = applyMediaRules('(max-width: 600px)', 'editeditions.css');
+    try {
+      await open();
+      expect(getComputedStyle(row(PT1)).alignItems).toBe('stretch');
+    } finally {
+      remove();
+    }
+  });
+});
 
 describe('Edit editions: opening', () => {
   it('names the dialog by the title alone, with no comma or empty item, when the year is unknown', () => {

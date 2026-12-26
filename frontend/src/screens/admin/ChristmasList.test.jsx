@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { christmasFixture } from '../../test/christmasFixture.js';
+import { applyMediaRules } from '../../test/mediaRules.js';
 import ChristmasList from './ChristmasList.jsx';
 import { metaRows } from '../../test/meta.js';
 
@@ -19,6 +20,19 @@ function List(props) {
     />
   );
 }
+
+describe('ChristmasList: phone', () => {
+  it('puts the action full width under the text, as on every Admin row (real stylesheet)', () => {
+    const remove = applyMediaRules('(max-width: 600px)', 'christmas.css');
+    try {
+      render(<List rows={christmasFixture().inWeek} tab="inWeek" />);
+      const button = within(row('Die Hard')).getByRole('button', { name: 'Leave out Die Hard' });
+      expect(getComputedStyle(button).width).toBe('100%');
+    } finally {
+      remove();
+    }
+  });
+});
 
 describe('ChristmasList: the In tab', () => {
   it('numbers the rows and writes the title and year with a reason chip', () => {

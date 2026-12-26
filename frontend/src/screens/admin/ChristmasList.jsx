@@ -36,7 +36,7 @@ function ChristmasRow({ row, number, cut, tab, busy, onAct, buttonRef }) {
       <div className="xmas-row__text">
         <Meta
           as="p"
-          className="xmas-row__title"
+          className="admin__row-title"
           parts={[
             <Fragment key="title">
               {number ? (
@@ -49,9 +49,9 @@ function ChristmasRow({ row, number, cut, tab, busy, onAct, buttonRef }) {
             row.year ? <span className="xmas-year">{row.year}</span> : null,
           ]}
         />
-        {note ? <p className="xmas-row__note">{note}</p> : null}
+        {note ? <p className="admin__row-line">{note}</p> : null}
       </div>
-      <span className={`xmas-chip xmas-chip--${chip.variant}`}>{chip.label}</span>
+      <span className={`admin__tag xmas-chip xmas-chip--${chip.variant}`}>{chip.label}</span>
       <Button
         ref={buttonRef}
         className="xmas-row__action"
@@ -87,7 +87,6 @@ export default function ChristmasList({
     if (numbered && cutCount > 0 && i === cutAt) {
       items.push(
         <li key="cut" className="xmas-cut">
-          <span className="xmas-cut__rule" aria-hidden="true" />
           <span>{cutText(max, cutCount, short, ownerFillsRow(rows, max))}</span>
         </li>,
       );
@@ -105,5 +104,5 @@ export default function ChristmasList({
       />,
     );
   });
-  return <ul className="xmas-list">{items}</ul>;
+  return <ul className="admin__group xmas-list">{items}</ul>;
 }

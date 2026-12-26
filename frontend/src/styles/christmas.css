@@ -1,5 +1,5 @@
-/* Admin: Christmas films (docs/design/christmas-films/). White only on the meter fills and the keyword
-   progress fill. Every target is at least 44px. */
+/* Admin: Christmas films (docs/design/christmas-films/). Groups, rows, tags, tabs and buttons are Admin's shared ones
+   (browse.css); what is here is only where this screen's layout differs. Every target is at least 44px. */
 .xmas-head {
   display: flex;
   flex-direction: column;
@@ -13,7 +13,6 @@
 }
 .xmas-head .admin__section-title {
   margin: 0;
-  font-size: 44px;
 }
 .xmas-head__rule {
   margin: 4px 0 0;
@@ -24,10 +23,6 @@
 }
 
 /* Status card */
-.xmas-card {
-  border-radius: var(--cf-radius-card);
-  background: var(--cf-surface);
-}
 .xmas-card__top {
   display: flex;
   justify-content: space-between;
@@ -55,15 +50,18 @@
 .xmas-meter__seg {
   flex: 1;
   height: 8px;
+  border: 1px solid transparent; /* the slots show in forced colours, where fills go */
   border-radius: 2px;
   background: var(--cf-track);
 }
 .xmas-meter__seg--filled {
   background: var(--cf-primary);
 }
+/* Over the twelve places: thinner and quieter, and the caption says how many. */
 .xmas-meter__seg--over {
-  background: transparent;
-  border: 1px solid var(--cf-line-strong);
+  height: 4px;
+  margin-top: 2px;
+  background: var(--cf-text-hint);
 }
 .xmas-meter__caption {
   display: flex;
@@ -98,49 +96,17 @@
   border-radius: 2px;
 }
 
-/* Tabs: a segmented control */
+/* Tabs: Admin's filter buttons, with shorter words on a phone */
 .xmas-tabs {
-  display: flex;
   align-self: flex-start;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--cf-radius-control);
-  background: var(--cf-surface-2);
-}
-.xmas-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: var(--cf-radius-control);
-  background: transparent;
-  color: var(--cf-text-muted);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.xmas-tab[aria-selected='true'] {
-  background: var(--cf-surface-3);
-  color: var(--cf-text);
-}
-.xmas-tab:focus-visible {
-  box-shadow: var(--cf-focus-ring);
-}
-.xmas-tab__count {
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
 }
 .xmas-tab__short {
   display: none;
 }
 
 /* List */
-.xmas-panel:focus-visible,
-.xmas-empty:focus-visible {
-  outline: none;
-  box-shadow: var(--cf-focus-ring);
+.xmas-panel {
+  border-radius: var(--cf-radius-card);
 }
 .xmas-panel__empty {
   margin: 0;
@@ -151,8 +117,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border-radius: var(--cf-radius-card);
-  background: var(--cf-surface);
   overflow: hidden;
 }
 .xmas-row {
@@ -189,43 +153,18 @@
 }
 .xmas-row__poster {
   width: 40px;
-  border-radius: 4px;
-}
-.xmas-row__title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 500;
-}
-.xmas-row__note {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--cf-text-muted);
+  border-radius: 6px;
 }
 .xmas-row__action {
   min-width: 104px;
 }
-.xmas-row__action:focus-visible,
-.xmas-toast__undo:focus-visible {
-  box-shadow: var(--cf-focus-ring);
-}
 .xmas-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  font-size: 12px;
+  border: 1px solid transparent; /* shows only in forced colours */
   white-space: nowrap;
-  color: var(--cf-text-muted);
-  background: var(--cf-tag);
 }
 .xmas-chip--added {
   background: var(--cf-surface-3);
   color: var(--cf-text);
-}
-.xmas-chip--left-out {
-  background: transparent;
 }
 .xmas-cut {
   display: flex;
@@ -233,13 +172,14 @@
   gap: 14px;
   min-height: 44px;
   padding: 0 20px;
-  font-size: 13px;
+  font-size: var(--cf-size-ui);
   color: var(--cf-text-muted);
-}
-.xmas-cut__rule {
-  flex: none;
-  width: 28px;
-  border-top: 1px solid var(--cf-line-strong);
+  background: rgba(
+    255,
+    255,
+    255,
+    0.03
+  ); /* told from the rows by its fill, as a group's footer is */
 }
 
 /* States */
@@ -256,17 +196,11 @@
 }
 .xmas-empty {
   padding: 36px 28px;
-  border-radius: var(--cf-radius-card);
-  background: var(--cf-surface);
   color: var(--cf-text-2);
 }
 .xmas-empty__title {
   margin: 0 0 12px;
-  font-family: var(--cf-font-display);
-  font-weight: 700;
-  font-size: 26px;
   color: var(--cf-text);
-  font-stretch: 125%;
 }
 .xmas-empty p {
   max-width: 560px;
@@ -290,25 +224,6 @@
   font-size: 13px;
   color: var(--cf-text-muted);
 }
-.xmas-error {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 14px;
-}
-.xmas-error__banner {
-  align-self: stretch;
-  padding: 14px 18px;
-  border: 1px solid var(--cf-problem-line);
-  border-radius: 12px;
-  background: var(--cf-problem-bg);
-  color: var(--cf-problem);
-  font-size: 14px;
-}
-.xmas-error__banner strong {
-  color: var(--cf-text);
-}
-
 .xmas-empty .xmas-empty__add {
   margin: 20px 0 0;
 }
@@ -326,9 +241,9 @@
 }
 .xmas-add {
   position: relative;
+  flex: 1 1 240px; /* gives way beside the tabs before it drops under them */
   margin-left: auto;
-  width: 340px;
-  max-width: 100%;
+  max-width: 340px;
 }
 .xmas-add__field {
   display: flex;
@@ -341,9 +256,8 @@
   background: var(--cf-surface-2);
   color: var(--cf-text-muted);
 }
-.xmas-add__field:focus-within,
-.xmas-add__field--button:focus-visible {
-  outline: none;
+.xmas-add__field:focus-within {
+  outline: 2px solid transparent; /* the ring, also in forced colours */
   box-shadow: var(--cf-focus-ring);
 }
 .xmas-add__field--button {
@@ -393,7 +307,6 @@
 .xmas-add__head {
   margin: 0;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--cf-line);
   font-size: 13px;
   color: var(--cf-text-muted);
 }
@@ -418,7 +331,7 @@
 .xmas-add-row__poster {
   flex: none;
   width: 36px;
-  border-radius: 3px;
+  border-radius: 6px;
 }
 .xmas-add-row__text {
   flex: 1;
@@ -428,30 +341,22 @@
   align-items: flex-start;
   gap: 4px;
 }
-.xmas-add-row__title {
+.xmas-add-row__text .admin__row-line {
   margin: 0;
-  font-size: 15px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
 }
 /* A long chip ("Keywords not fetched yet") shortens with an ellipsis rather than push the button out of the row. */
 .xmas-add-row .xmas-chip {
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
-  line-height: 22px;
+  line-height: 26px;
   text-overflow: ellipsis;
-}
-.xmas-add-row__line {
-  margin: 0;
-  font-size: 13px;
-  color: var(--cf-text-muted);
 }
 .xmas-add-row .xmas-row__action {
   flex: none;
 }
-/* The narrowest phones: the action goes under the text, full width, so the title keeps the whole row. */
-@media (max-width: 360px) {
+/* On a phone the action goes under the text, full width, so the title keeps the whole row. */
+@media (max-width: 600px) {
   .xmas-add-row {
     flex-wrap: wrap;
   }
@@ -479,33 +384,19 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   padding: 8px 8px 8px 12px;
-  border-bottom: 1px solid var(--cf-line);
 }
 .xmas-add-sheet__bar .xmas-add__field {
   flex: 1;
   min-width: 0;
-  height: 52px;
+  height: 48px;
 }
 .xmas-add-sheet__bar .xmas-add__input {
   font-size: 17px; /* 16px or more, so iOS does not zoom the page on focus */
 }
 .xmas-add-sheet__cancel {
   flex: none;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--cf-text);
-  font: inherit;
-  font-size: 17px;
-  cursor: pointer;
-}
-.xmas-add-sheet__cancel:focus-visible {
-  outline: none;
-  box-shadow: var(--cf-focus-ring);
 }
 .xmas-add-sheet__body {
   flex: 1;
@@ -563,9 +454,6 @@
 }
 
 @media (max-width: 600px) {
-  .xmas-head .admin__section-title {
-    font-size: 32px;
-  }
   .xmas-card__top {
     flex-direction: column;
     padding: 16px;
@@ -577,15 +465,8 @@
     flex-wrap: wrap;
     padding: 12px 16px;
   }
-  .xmas-tabs {
-    align-self: stretch;
-  }
   .xmas-tab {
-    flex: 1;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0;
-    padding: 4px 8px;
+    padding-inline: 12px;
   }
   .xmas-tab__long {
     display: none;
@@ -594,10 +475,11 @@
     display: inline;
   }
   .xmas-row {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-columns: 40px minmax(0, 1fr);
     grid-template-areas:
-      'poster text action'
-      'poster chip action';
+      'poster text'
+      'poster chip'
+      'action action';
     gap: 4px 12px;
     padding: 12px;
   }
@@ -619,7 +501,8 @@
   }
   .xmas-row__action {
     grid-area: action;
-    min-width: 88px;
+    width: 100%;
+    margin-top: 8px;
   }
   .xmas-toast-region {
     bottom: calc(16px + env(safe-area-inset-bottom));
@@ -634,7 +517,19 @@
     align-items: stretch;
   }
   .xmas-add {
+    flex: none;
     width: 100%;
+    max-width: none;
+  }
+}
+/* The narrowest phones: the three lists still fit one line. */
+@media (max-width: 360px) {
+  .xmas-tabs {
+    gap: 6px;
+  }
+  .xmas-tab {
+    gap: 6px;
+    padding-inline: 10px;
   }
 }
 
@@ -658,24 +553,6 @@
   color: var(--cf-text-muted);
   font-weight: 600;
 }
-.xmas-preview__toggle {
-  min-height: 44px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--cf-text-2);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.xmas-preview__toggle:hover {
-  color: var(--cf-text);
-}
-.xmas-preview__toggle:focus-visible,
-.xmas-preview__open:focus-visible {
-  outline: none;
-  box-shadow: var(--cf-focus-ring);
-}
 .xmas-preview__fallback {
   margin: 0;
   color: var(--cf-text-2);
@@ -698,7 +575,12 @@
   padding: 6px;
 }
 .row__grid--christmas .art__title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
   font-size: 10px;
+  font-stretch: 100%; /* the wide face does not fit a 44px poster */
   line-height: 1.2;
 }
 .xmas-preview-sheet {
@@ -718,7 +600,6 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 8px 8px 16px;
-  border-bottom: 1px solid var(--cf-line);
 }
 .xmas-preview-sheet__body {
   flex: 1;
@@ -732,18 +613,6 @@
     padding: 12px 16px;
   }
   .xmas-preview__open {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     width: 100%;
-    height: 48px;
-    padding: 0 16px;
-    border: 1px solid transparent;
-    border-radius: var(--cf-radius-control);
-    background: var(--cf-button);
-    color: var(--cf-text);
-    font: inherit;
-    cursor: pointer;
-    font-weight: 700;
   }
 }

@@ -128,14 +128,9 @@ function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
         </select>
       </div>
       <div className="ee__not-cell">
-        <button
-          type="button"
-          className="ee__pill"
-          disabled={locked}
-          onClick={() => onNot(file.id, true)}
-        >
+        <Button disabled={locked} onClick={() => onNot(file.id, true)}>
           Not this film
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -191,14 +186,9 @@ function NotThisFilm({ files, locked, onBack }) {
             <FileName name={file.fileName} muted />
             <Meta as="span" className="ee__meta" parts={fileMeta(file)} />
           </div>
-          <button
-            type="button"
-            className="ee__pill ee__pill--small"
-            disabled={locked}
-            onClick={() => onBack(file.id, false)}
-          >
+          <Button disabled={locked} onClick={() => onBack(file.id, false)}>
             Move back
-          </button>
+          </Button>
         </div>
       ))}
     </section>

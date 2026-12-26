@@ -1,4 +1,5 @@
-/* Edit editions: a modal dialog on desktop, a full-screen sheet on phones. Save is the only filled button. */
+/* The dialogs' one frame (Edit editions here, then the picker, Fix match and Fix subtitles): a solid raised surface on
+   desktop, a full-screen sheet on phones, filled fields, no lines, at most one white button. */
 .ee {
   position: fixed;
   inset: 0;
@@ -32,7 +33,6 @@
   justify-content: space-between;
   gap: 16px;
   padding: 24px 28px 18px;
-  border-bottom: 1px solid var(--cf-line);
 }
 .ee__heading {
   display: flex;
@@ -73,8 +73,9 @@
 }
 .ee__body {
   flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 20px 28px 24px;
+  padding: 8px 28px 24px;
 }
 .ee__stack {
   display: flex;
@@ -87,7 +88,6 @@
   justify-content: space-between;
   gap: 16px;
   padding: 16px 28px;
-  border-top: 1px solid var(--cf-line);
 }
 .ee__foot-note {
   font-size: 13px;
@@ -113,7 +113,7 @@
   padding: 12px 14px;
   border-radius: var(--cf-radius-card);
   background: var(--cf-problem-bg);
-  border: 1px solid var(--cf-problem-line);
+  border: 1px solid transparent; /* shows only in forced colours */
   color: var(--cf-problem);
   line-height: 1.5;
 }
@@ -150,8 +150,9 @@
   border-radius: var(--cf-radius-card);
   background: var(--cf-surface);
 }
+/* Set apart from the editions by its own words and a fainter fill. */
 .ee__group--not {
-  border: 1px dashed var(--cf-line-strong);
+  background: rgba(255, 255, 255, 0.03);
 }
 .ee__group-head {
   display: flex;
@@ -247,17 +248,18 @@
 .ee__input {
   box-sizing: border-box;
   width: 100%;
-  height: 44px;
+  height: 48px;
   padding: 0 10px;
   font: 14px var(--cf-font-ui);
   color: var(--cf-text);
   background: var(--cf-surface-2);
-  border: 1px solid var(--cf-line);
-  border-radius: 8px;
+  border: 1px solid transparent; /* shows only in forced colours */
+  border-radius: 10px;
 }
+/* A field in error is filled with the problem tint; the words beside it say what is wrong. */
 .ee__select--bad,
 .ee__input--bad {
-  border-color: var(--cf-problem);
+  background: var(--cf-problem-bg);
 }
 .ee__namebox {
   position: relative;
@@ -269,25 +271,15 @@
 .ee__count {
   position: absolute;
   right: 10px;
-  top: 13px;
+  top: 15px;
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--cf-text-muted);
 }
+/* Lines the button up with the fields beside it: the height of a label and its gap. */
 .ee__not-cell {
   display: flex;
-  padding-top: 23px;
-}
-.ee__pill {
-  height: 44px;
-  padding: 0 14px;
-  border-radius: var(--cf-radius-control);
-  border: 1px solid transparent;
-  background: var(--cf-button);
-  color: var(--cf-text);
-  font: 700 14px var(--cf-font-ui);
-  white-space: nowrap;
-  cursor: pointer;
+  padding-top: 29px;
 }
 
 /* Not this film */
@@ -346,7 +338,6 @@
 }
 .ee__edition--on {
   background: var(--cf-surface-3);
-  border-color: var(--cf-line-strong);
 }
 .ee__radio {
   flex: none;
@@ -374,18 +365,12 @@
   color: var(--cf-text-2);
 }
 
-/* Focus ring on everything */
-.ee__select:focus-visible,
-.ee__input:focus-visible,
-.ee__close:focus-visible,
-.ee__pill:focus-visible,
-.ee__name:focus-visible,
-.ee__radio:focus-visible,
-.ee .btn:focus-visible {
-  outline: none;
-  box-shadow: var(--cf-focus-ring);
+/* Every control takes the global focus ring; an edition's row carries it for its radio. */
+.ee__radio:focus-visible {
+  box-shadow: none;
 }
 .ee__edition:has(.ee__radio:focus-visible) {
+  outline: 2px solid transparent; /* the ring, also in forced colours */
   box-shadow: var(--cf-focus-ring);
 }
 
@@ -407,8 +392,8 @@
   border-radius: 4px;
 }
 .ee__bone--box {
-  height: 44px;
-  border-radius: 8px;
+  height: 48px;
+  border-radius: 10px;
 }
 .ee__skel-row {
   display: flex;
@@ -457,6 +442,19 @@
 }
 .fixmatch .ee__footer {
   justify-content: flex-end;
+}
+/* browse.css draws Fix match's fields and results; here they lose their lines, as every dialog's do. Two classes, so
+   these win whichever file loads last. */
+.fixmatch .fixmatch__input {
+  height: 48px;
+  border-color: transparent;
+  border-radius: 10px;
+}
+.fixmatch .fixmatch__result--on {
+  border-color: transparent;
+}
+.fixmatch .fixmatch__result:has(input:focus-visible) {
+  outline: 2px solid transparent;
 }
 .sp__lead {
   margin: 0;
@@ -531,13 +529,14 @@
   .ee__row {
     display: flex;
     flex-direction: column;
+    align-items: stretch; /* or a long file name widens the row past the screen, and its middle is never cut */
     gap: 12px;
     padding: 14px 14px 16px;
   }
   .ee__not-cell {
     padding-top: 0;
   }
-  .ee__not-cell .ee__pill {
+  .ee__not-cell .btn {
     width: 100%;
   }
   .ee__footer {
@@ -551,5 +550,35 @@
   }
   .ee__foot-buttons .btn {
     flex: 1;
+  }
+}
+
+/* The narrowest phones: a long film title leaves the dialog's body some room, and Fix match puts each result's running
+   time under its name. */
+@media (max-width: 360px) {
+  .ee__title {
+    font-size: 18px;
+  }
+  .fixmatch .fixmatch__result {
+    grid-template-columns: 20px 48px minmax(0, 1fr);
+  }
+  .fixmatch .fixmatch__runtime {
+    grid-column: 3;
+  }
+}
+
+/* A phone on its side: less room around the title and the actions, so the body between them can be used. */
+@media (max-height: 500px) {
+  .ee__header {
+    padding: 12px 20px 8px;
+  }
+  .ee__title {
+    font-size: 18px;
+  }
+  .ee__body {
+    padding-inline: 20px;
+  }
+  .ee__footer {
+    padding: 10px 20px;
   }
 }

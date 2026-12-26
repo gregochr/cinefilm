@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,6 +33,27 @@ async function open(route) {
 }
 
 const settle = () => act(async () => vi.advanceTimersByTimeAsync(FADE_MS * 3));
+
+describe('FixMatchPanel look', () => {
+  // browse.css still draws these with lines; the dialog's stylesheet has to beat it.
+  it('gives its fields and the picked result no line, and 48px fields (real stylesheets)', async () => {
+    const style = document.createElement('style');
+    style.textContent = ['browse.css', 'editeditions.css']
+      .map((file) => readFileSync(`src/styles/${file}`, 'utf8'))
+      .join('\n');
+    document.head.appendChild(style);
+    try {
+      const { dialog } = await open(() => null);
+      const field = within(dialog).getByRole('searchbox', { name: 'Search TMDB' });
+      expect(getComputedStyle(field).borderTopColor).toBe('rgba(0, 0, 0, 0)');
+      expect(getComputedStyle(field).height).toBe('48px');
+      const picked = within(dialog).getAllByRole('radio')[0].labels[0];
+      expect(getComputedStyle(picked).borderTopColor).toBe('rgba(0, 0, 0, 0)');
+    } finally {
+      style.remove();
+    }
+  });
+});
 
 describe('FixMatchPanel reports once', () => {
   it('reports an apply at once, and Esc and the close button during the fade change nothing', async () => {

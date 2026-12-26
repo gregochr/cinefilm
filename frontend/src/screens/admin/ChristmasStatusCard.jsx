@@ -28,7 +28,7 @@ export default function ChristmasStatusCard({
   const segments = meterSegments(total, max);
   const caption = meterCaption(total, max);
   return (
-    <section className="xmas-card" aria-label="Christmas week status">
+    <section className="admin__group" aria-label="Christmas week status">
       <div className="xmas-card__top">
         <div>
           <p className="xmas-card__headline">
