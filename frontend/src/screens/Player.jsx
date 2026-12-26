@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { SESSION_EXPIRED_EVENT, SIGNED_IN_EVENT } from '../api/client.js';
 import { editionsApi } from '../api/resources.js';
 import BackButton from '../components/BackButton.jsx';
@@ -28,6 +28,7 @@ import {
   UnavailableCard,
 } from '../components/PlayerOverlays.jsx';
 import Scrubber from '../components/Scrubber.jsx';
+import { withTimeout } from '../api/timeout.js';
 import { ErrorState } from '../components/StateMessages.jsx';
 import { bankedAhead } from '../player/buffered.js';
 import { useAutoHide } from '../player/autohide.js';
@@ -150,6 +151,14 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   useEffect(() => {
     historyRef.current = history;
   });
+  // The browser's mark on the player's own entry, noted only when the router's entry changes. The router moves the
+  // browser at once but renders the move in a transition, so the player can still be mounted, and finish a leave, after
+  // the browser has gone elsewhere. A router that keeps its history in memory never changes the mark.
+  const { key: entryKey } = useLocation();
+  const entryMarkRef = useRef();
+  useEffect(() => {
+    entryMarkRef.current = window.history.state?.key;
+  }, [entryKey]);
   // Computed once: the clock, remaining time and scrubber show the start point from the first render. A time in
   // the address (`at`, "Play from here" in Film detail's Fix… panel) beats the resume point.
   const [initialSeekMs] = useState(() =>
@@ -184,7 +193,8 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // the picture fades to the film's page.
   const [fadingOut, setFadingOut] = useState(false);
   // One leave for the film's page at a time, however it was asked for (Details, "Mark as watched", the fade): the leave
-  // under way, or null. It is released when that leave does not happen, and by "Play again".
+  // under way, or null. It is released when that leave does not happen, and by "Play again" and "Back to library". A
+  // leave still only waiting for "watched" to be recorded gives way to any other.
   const leavingRef = useRef(null);
   const leaveAfterFadeRef = useRef(() => {});
   // False once the player has gone: a leave still waiting for its report must not then open the film's page over
@@ -686,7 +696,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   };
 
   const takeLeave = (fade = false) => {
-    if (leavingRef.current) return null;
+    if (leavingRef.current && !leavingRef.current.awaitingWatched) return null;
     const leave = { fade };
     leavingRef.current = leave;
     return leave;
@@ -696,6 +706,11 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // so that neither the browser's Back nor the back button can reopen a film just left.
   const goToFilm = (leave) => {
     if (!mountedRef.current || leavingRef.current !== leave) return;
+    // Already gone elsewhere (the browser's Back), with the player not yet taken down: nothing to leave.
+    if (window.history.state?.key !== entryMarkRef.current) {
+      leavingRef.current = null;
+      return;
+    }
     if (filmIsBehind(historyRef.current, film.id)) navigate(-1);
     else navigate(`/films/${film.id}`, { replace: true });
   };
@@ -721,16 +736,22 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   };
 
   const markWatchedAndLeave = async () => {
+    if (leavingRef.current) return; // a second press while the first is being recorded
     const leave = takeLeave();
-    if (!leave) return;
+    leave.awaitingWatched = true;
     try {
-      await playback.setWatched(true);
+      await withTimeout(() => playback.setWatched(true));
     } catch {
-      // Not recorded: stay, so the choice can be made again.
+      // Not recorded, or no answer: stay, so the choice can be made again.
       if (leavingRef.current === leave) leavingRef.current = null;
       return;
     }
     goToFilm(leave);
+  };
+
+  const leaveToLibrary = () => {
+    leavingRef.current = null;
+    navigate('/library');
   };
 
   const remaining = formatRemaining(positionMs, durationMs);
@@ -1115,7 +1136,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
           year={edition.year ?? film.year}
           director={director}
           onWatched={markWatchedAndLeave}
-          onLibrary={() => navigate('/library')}
+          onLibrary={leaveToLibrary}
           onKeepWatching={() => {
             setEndDismissed(true);
             containerRef.current?.focus();
