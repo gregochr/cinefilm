@@ -1332,7 +1332,7 @@
   background: transparent;
 }
 
-/* Admin shell: a sticky rail on desktop, "Home" and a scrollable row of links on phone */
+/* Admin shell: a sticky rail on desktop, the name and a scrollable row of links on phone */
 .admin {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -1345,9 +1345,6 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-.admin__home {
-  display: none;
 }
 .admin__name {
   margin: 0 0 20px;
@@ -1378,8 +1375,7 @@
 .admin__link-nav:hover {
   color: var(--cf-text);
 }
-.admin__link-nav:focus-visible,
-.admin__home:focus-visible {
+.admin__link-nav:focus-visible {
   box-shadow: var(--cf-focus-ring);
 }
 .admin__link-nav[aria-current='page'] {
@@ -1822,11 +1818,10 @@
 }
 
 @media (max-width: 600px) {
-  /* Admin brings its own "Home" link and section row, so the app header and tab bar step aside. */
+  /* Admin has its own section row under the app header, so the tab bar steps aside. */
   .app--bare-phone {
     padding-bottom: 40px;
   }
-  .app--bare-phone .header,
   .app--bare-phone .tabbar {
     display: none;
   }
@@ -1839,15 +1834,6 @@
   .admin__rail {
     position: static;
     gap: 0;
-  }
-  .admin__home {
-    display: inline-flex;
-    align-items: center;
-    align-self: flex-start;
-    min-height: 44px;
-    padding-top: 8px;
-    color: var(--cf-text-muted);
-    font-size: 15px;
   }
   .admin__name {
     margin: 0 0 8px;

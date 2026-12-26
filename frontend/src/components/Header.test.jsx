@@ -1,6 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_EXPIRED_EVENT } from '../api/client.js';
 import { installFetch, respond } from '../test/mockApi.jsx';
@@ -81,11 +82,114 @@ describe('Header', () => {
     expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin');
   });
 
-  it('the wordmark link is one lockup: the 30px mark beside the CineFilm text', () => {
+  it('the wordmark link is one lockup: the 22px frame beside the CineFilm text', () => {
     renderHeader('/library');
     const home = screen.getByRole('link', { name: 'CineFilm — Home' });
     expect(home).toHaveTextContent('CineFilm');
-    expect(within(home).getByTestId('logo-mark')).toHaveAttribute('width', '30');
+    expect(within(home).getByTestId('frame-mark')).toHaveAttribute('width', '22');
+  });
+
+  it('marks Admin as current on the Admin pages', () => {
+    renderHeader('/admin/subtitles');
+    expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('has a press anywhere on the search field reach its input', async () => {
+    renderHeader('/');
+    await userEvent.click(screen.getByTestId('search-hint'));
+    expect(screen.getByRole('combobox', { name: 'Search the library' })).toHaveFocus();
+  });
+
+  const searchBox = () => screen.getByRole('combobox', { name: 'Search the library' });
+
+  it('closes the results when the focus is tabbed out of the search', async () => {
+    renderHeader('/');
+    await userEvent.type(searchBox(), 'heat');
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'Admin' })).toHaveFocus();
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('search-scrim')).not.toBeInTheDocument();
+  });
+
+  it('keeps the results, and the field open, when the focus is lost to nowhere', async () => {
+    renderHeader('/');
+    await userEvent.type(searchBox(), 'heat');
+    act(() => searchBox().blur()); // as when a tablet's keyboard is put away
+    expect(searchBox()).not.toHaveFocus();
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('search')).toHaveAttribute('data-open', 'true');
+    await userEvent.click(screen.getByTestId('search-scrim'));
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('search')).not.toHaveAttribute('data-open');
+  });
+
+  it.each(['search-glass', 'search-hint'])(
+    'keeps the focus in the field while its %s is pressed',
+    async (part) => {
+      renderHeader('/');
+      await userEvent.type(searchBox(), 'heat');
+      const blurred = vi.fn();
+      searchBox().addEventListener('blur', blurred);
+      await userEvent.click(screen.getByTestId(part));
+      expect(blurred).not.toHaveBeenCalled();
+      expect(searchBox()).toHaveFocus();
+      expect(searchBox()).toHaveAttribute('aria-expanded', 'true');
+    },
+  );
+
+  const onPhone = () =>
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })),
+    );
+
+  it.each([
+    ['the owner', OWNER],
+    ['a viewer', VIEWER],
+  ])('gives %s on a phone a search button that opens the sheet', async (_, role) => {
+    onPhone();
+    renderHeader('/films/3', role);
+    await userEvent.click(screen.getByRole('link', { name: 'Search' }));
+    expect(screen.getByLabelText('Location')).toHaveTextContent('/films/3?search=1');
+  });
+
+  it('has no search button on a wide screen, where the field is', () => {
+    renderHeader('/');
+    expect(screen.queryByRole('link', { name: 'Search' })).not.toBeInTheDocument();
+  });
+
+  it('has no phone search button on the Library, which has its own field', () => {
+    onPhone();
+    renderHeader('/library');
+    expect(screen.queryByRole('link', { name: 'Search' })).not.toBeInTheDocument();
+  });
+
+  it('gives every header control a 44px target and no outline (real stylesheet)', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/base.css', 'utf8');
+    document.head.appendChild(style);
+    onPhone();
+    try {
+      const owner = renderHeader('/', OWNER);
+      for (const name of ['Admin', 'Search']) {
+        const button = getComputedStyle(screen.getByRole('link', { name }));
+        expect(button.height).toBe('44px');
+        expect(button.width).toBe('44px');
+        expect(button.borderTopColor).toBe('rgba(0, 0, 0, 0)');
+      }
+      for (const name of ['Home', 'Library']) {
+        expect(getComputedStyle(screen.getByRole('link', { name })).height).toBe('44px');
+      }
+      owner.unmount();
+      renderHeader('/', VIEWER);
+      const signOutStyle = getComputedStyle(signOutButton());
+      expect(signOutStyle.height).toBe('44px');
+      expect(signOutStyle.minWidth).toBe('44px');
+      expect(signOutStyle.borderTopColor).toBe('rgba(0, 0, 0, 0)');
+    } finally {
+      style.remove();
+    }
   });
 
   it('marks the current section with aria-current', () => {

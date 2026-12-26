@@ -117,10 +117,27 @@ export default function SearchBox() {
 
   const message = announcement({ open, status, result });
 
+  // Tabbing away closes the dropdown. A blur with nowhere to go (a tablet's keyboard put away, another window) leaves
+  // it, and a press on plain page lands on the scrim, which closes it itself.
+  const onBlur = (event) => {
+    const next = event.relatedTarget;
+    if (next && !event.currentTarget.contains(next)) dispatch({ type: 'close' });
+  };
+
+  // A press on the field's own icon or hint must not take the focus from the input: the field would fold under it.
+  const keepFocus = (event) => {
+    const input = inputRef.current;
+    if (event.target !== input && document.activeElement === input) event.preventDefault();
+  };
+
   return (
-    <div className="header__search" role="search">
-      <div className="searchbox" ref={boxRef}>
-        <SearchIcon size={16} />
+    // data-open keeps a folded field open under its results, with or without the focus.
+    <div className="header__search" role="search" data-open={showing || undefined} onBlur={onBlur}>
+      {/* A label, so a press anywhere on it (all of it is the icon when folded) reaches the field. */}
+      {/* The press handler only keeps the focus where it is. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <label className="searchbox" ref={boxRef} onMouseDown={keepFocus}>
+        <SearchIcon size={16} data-testid="search-glass" />
         <input
           ref={inputRef}
           type="text"
@@ -143,7 +160,7 @@ export default function SearchBox() {
         <kbd className="searchbox__hint" aria-hidden="true" data-testid="search-hint">
           {open ? 'Esc' : '/'}
         </kbd>
-      </div>
+      </label>
       <p
         className="sr-only"
         role="status"
@@ -154,7 +171,7 @@ export default function SearchBox() {
       >
         {message}
       </p>
-      {open && hasQuery(state.query) ? (
+      {showing ? (
         <>
           <div
             className="search-scrim"

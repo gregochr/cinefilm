@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSearchIndex } from '../state/searchIndex.js';
-import { openedFromApp, withoutSheet } from '../state/searchSheet.js';
+import { openedFromApp, openedFromHeader, withoutSheet } from '../state/searchSheet.js';
 import {
   announcement,
   hasQuery,
@@ -14,8 +14,25 @@ import { isTypingTarget } from './useSlashFocus.js';
 import { releaseKeyboardProxy } from './searchKeyboard.js';
 import SearchResults from './SearchResults.jsx';
 
+const HEADER_OPENER = '[data-search-opener="header"]';
+const TAB_OPENER = '[data-search-tab]';
+
 /**
- * The phone search: a full-screen sheet over a `?search=1` route (opened by the TabBar's Search tab). The same combobox
+ * Focuses what opened the sheet, else the other way in: the header's button is not on the Library, and the tab bar is
+ * not shown on a phone's Admin pages. A browser ignores focus() on a hidden element, so the focus says which it was.
+ */
+function focusOpener(fromHeader) {
+  const order = fromHeader ? [HEADER_OPENER, TAB_OPENER] : [TAB_OPENER, HEADER_OPENER];
+  for (const selector of order) {
+    const opener = document.querySelector(selector);
+    opener?.focus({ preventScroll: true });
+    if (opener && document.activeElement === opener) return;
+  }
+}
+
+/**
+ * The phone search: a full-screen sheet over a `?search=1` route (opened by the TabBar's Search tab or the header's
+ * search button). The same combobox
  * and results as the header dropdown, in 52px rows. Cancel goes back when the tab pushed this entry, otherwise it drops
  * the param; opening a result replaces the `search=1` entry, so Back from the film returns to where you were.
  */
@@ -30,6 +47,8 @@ export default function SearchSheet() {
   const open = hasQuery(state.query);
   const activeRow = open && status === 'ready' ? (rows[state.active] ?? null) : null;
   const message = announcement({ open, status, result });
+  // Read once: opening a result replaces the entry, and its state with it.
+  const fromHeader = useRef(openedFromHeader(location.state));
 
   // Focus before paint (the Search tab already raised the keyboard); hand the keyboard over from its stand-in input.
   useLayoutEffect(() => {
@@ -37,13 +56,14 @@ export default function SearchSheet() {
     releaseKeyboardProxy();
   }, []);
 
-  // Nothing behind scrolls while the sheet is up; focus goes back to the Search tab when it goes.
+  // Nothing behind scrolls while the sheet is up; focus goes back to what opened it when it goes.
   useEffect(() => {
+    const openedByHeader = fromHeader.current;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previous;
-      document.querySelector('[data-search-tab]')?.focus({ preventScroll: true });
+      focusOpener(openedByHeader);
     };
   }, []);
 

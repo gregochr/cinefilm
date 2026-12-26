@@ -1,17 +1,81 @@
 /* Header search dropdown (SearchBox / SearchResults). It is a utility surface. */
 .header__search {
   position: relative;
+  flex: 0 1 300px;
+  min-width: 0;
 }
-/* The wordmark, nav and settings stay bright and clickable above the scrim. */
+/* The wordmark, nav and buttons stay bright and clickable above the scrim. */
 .header__wordmark,
 .header__nav,
-.header__settings {
+.header__actions {
   position: relative;
   z-index: 2;
 }
 .header__search .searchbox {
   position: relative;
   z-index: 2;
+  width: 100%;
+  height: 44px;
+  border-radius: var(--cf-radius-control);
+  cursor: text;
+}
+.app--hero .header__search .searchbox {
+  background: var(--cf-chip);
+  border-color: transparent;
+  backdrop-filter: blur(8px);
+}
+/*
+ * Between the phone and a wide window there is no room for the field: it folds to its icon, still there for "/" and
+ * a press, and opens leftwards over the nav while it has the focus or shows results. The negative margin keeps the buttons still (the
+ * free space is the nav's, so none of it moves to the other side).
+ */
+@media (min-width: 601px) and (max-width: 719px) {
+  .header__search {
+    flex: 0 0 44px;
+    width: 44px;
+    margin-left: 0;
+  }
+  .header__search .searchbox {
+    justify-content: center;
+    padding: 0;
+    background: var(--cf-chip);
+    border-color: transparent;
+    color: var(--cf-text); /* as bright as the buttons beside it */
+    cursor: pointer;
+  }
+  .header__search .searchbox__input {
+    flex: none;
+    width: 1px;
+    padding: 0;
+    opacity: 0;
+  }
+  .header__search .searchbox__hint {
+    display: none;
+  }
+  .header__search:focus-within,
+  .header__search[data-open] {
+    flex-basis: 240px; /* over the nav, clear of the wordmark */
+    width: 240px;
+    margin-left: -196px; /* 240 less the folded 44 */
+  }
+  .header__search:focus-within .searchbox,
+  .header__search[data-open] .searchbox {
+    justify-content: flex-start;
+    padding: 0 12px;
+    background: var(--cf-panel);
+    color: var(--cf-text-muted);
+    cursor: text;
+  }
+  .header__search:focus-within .searchbox__input,
+  .header__search[data-open] .searchbox__input {
+    flex: 1;
+    width: auto;
+    opacity: 1;
+  }
+  .header__search:focus-within .searchbox__hint,
+  .header__search[data-open] .searchbox__hint {
+    display: inline;
+  }
 }
 .search-scrim {
   position: fixed;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from './Button.jsx';
-import LogoMark from './LogoMark.jsx';
+import Wordmark from './Wordmark.jsx';
 
 /** The §5 "signed out while you were away" card, shown over whatever the user was doing. */
 export default function SignInCard({ reason = 'expired', error, submitting, onSignIn }) {
@@ -22,8 +22,7 @@ export default function SignInCard({ reason = 'expired', error, submitting, onSi
     <div className="signin" role="dialog" aria-modal="true" aria-labelledby="signin-title">
       <form className="signin__card" onSubmit={submit}>
         <div className="wordmark">
-          <LogoMark size={30} />
-          <span>CineFilm</span>
+          <Wordmark />
         </div>
         <h2 id="signin-title" className="signin__title">
           Signed out

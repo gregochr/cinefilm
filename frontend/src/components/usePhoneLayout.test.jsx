@@ -32,6 +32,13 @@ describe('usePhoneLayout', () => {
     expect(() => unmount()).not.toThrow();
   });
 
+  it('reads a list that takes no listeners, without failing', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { result, unmount } = renderHook(() => usePhoneLayout());
+    expect(result.current).toBe(true);
+    expect(() => unmount()).not.toThrow();
+  });
+
   it('asks for 600px and under and follows changes', () => {
     const media = stubMatchMedia(true);
     const { result, unmount } = renderHook(() => usePhoneLayout());

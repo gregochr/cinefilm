@@ -10,8 +10,9 @@ function query() {
 
 function subscribe(onChange) {
   const list = query();
-  list?.addEventListener('change', onChange);
-  return () => list?.removeEventListener('change', onChange);
+  // A list with no listeners (an old Safari) is read once and not watched: the header is on every page and must not fail.
+  list?.addEventListener?.('change', onChange);
+  return () => list?.removeEventListener?.('change', onChange);
 }
 
 /** True at phone width (600px and under), the width where the Admin pages switch to their phone layout. */

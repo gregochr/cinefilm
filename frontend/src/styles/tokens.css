@@ -19,6 +19,15 @@
   --cf-chip: rgba(0, 0, 0, 0.34); /* buttons over artwork; with blur(8px) */
   --cf-chip-hover: rgba(0, 0, 0, 0.56);
   --cf-badge: rgba(11, 11, 12, 0.7); /* a status mark on a poster, dark enough over a light one */
+  --cf-nav: rgba(0, 0, 0, 0.28); /* the header's segmented nav */
+  --cf-nav-current: rgba(255, 255, 255, 0.18); /* its current item */
+  /* Behind the header over a hero: white text on it is over 4.5:1 even on a white backdrop. */
+  --cf-header-shade: linear-gradient(
+    180deg,
+    rgba(11, 11, 12, 0.72) 0%,
+    rgba(11, 11, 12, 0.62) 60%,
+    rgba(11, 11, 12, 0) 100%
+  );
 
   /* Text */
   --cf-text: #ffffff; /* primary */

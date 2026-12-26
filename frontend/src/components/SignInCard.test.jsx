@@ -19,10 +19,10 @@ describe('SignInCard', () => {
     );
   });
 
-  it('shows the 30px mark beside the visible CineFilm wordmark', () => {
+  it('shows the 22px frame beside the visible CineFilm wordmark', () => {
     setup();
     const dialog = screen.getByRole('dialog', { name: 'Signed out' });
-    expect(within(dialog).getByTestId('logo-mark')).toHaveAttribute('width', '30');
+    expect(within(dialog).getByTestId('frame-mark')).toHaveAttribute('width', '22');
     expect(within(dialog).getByText('CineFilm')).toBeVisible();
   });
 

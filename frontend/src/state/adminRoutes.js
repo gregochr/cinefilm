@@ -59,9 +59,9 @@ export function normalisePath(pathname) {
 }
 
 /**
- * True on the Admin pages, the three file lists under Library (`FILE_LISTS`), End credits and Train journeys, where the phone replaces the
- * app header and tab bar with Admin's own "Home" link and section row. An unknown address under /admin is the
- * "Nothing here" page and keeps the app chrome.
+ * True on the Admin pages, the three file lists under Library (`FILE_LISTS`), End credits and Train journeys, where the phone drops the
+ * tab bar, leaving the app header over Admin's own section row. An unknown address under /admin is the
+ * "Nothing here" page and keeps the tab bar.
  */
 export function bareOnPhone(pathname) {
   const path = normalisePath(pathname);

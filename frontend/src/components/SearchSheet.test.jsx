@@ -401,3 +401,47 @@ describe('the / shortcut', () => {
     expect(screen.getByLabelText('Library behind')).toHaveValue('');
   });
 });
+
+describe('the sheet opened from the header', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const onPhone = () =>
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })),
+    );
+
+  it('gives focus back to the header button on Cancel, not to the Search tab', async () => {
+    onPhone();
+    const user = setup('/');
+    // Document order: the header's button comes before the tab bar's tab.
+    const [header] = screen.getAllByRole('link', { name: 'Search' });
+    await user.click(header);
+    expect(input()).toHaveFocus();
+    await user.click(within(sheet()).getByRole('button', { name: 'Cancel' }));
+    expect(sheet()).not.toBeInTheDocument();
+    expect(where()).toBe('/');
+    expect(screen.getAllByRole('link', { name: 'Search' })[0]).toHaveFocus();
+  });
+
+  it('gives focus to the Search tab when it ends on the Library, which has no header button', async () => {
+    onPhone();
+    const user = setup('/');
+    await user.click(screen.getAllByRole('link', { name: 'Search' })[0]);
+    await user.keyboard('{Enter}');
+    expect(where()).toBe('/library');
+    expect(sheet()).not.toBeInTheDocument();
+    expect(tab()).toHaveFocus(); // the only Search link left
+  });
+
+  it('opened by address, goes to the header button when the Search tab cannot take focus', async () => {
+    onPhone();
+    const user = setup('/?search=1');
+    const [header, bar] = screen.getAllByRole('link', { name: 'Search' });
+    // As a browser treats the tab bar it has hidden.
+    vi.spyOn(bar, 'focus').mockImplementation(() => {});
+    await user.click(within(sheet()).getByRole('button', { name: 'Cancel' }));
+    expect(sheet()).not.toBeInTheDocument();
+    expect(header).toHaveFocus();
+  });
+});

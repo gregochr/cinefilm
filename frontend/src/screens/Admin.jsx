@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import EditEditions from '../components/EditEditions.jsx';
 import FixMatchPanel from '../components/FixMatchPanel.jsx';
 import SubtitlePicker from '../components/SubtitlePicker.jsx';
@@ -10,16 +10,13 @@ import { railCounts } from '../state/adminSummaryFormat.js';
 import { ADMIN_SECTIONS, OLD_SCAN_HASH, SCAN_ROUTE, normalisePath } from '../state/adminRoutes.js';
 import { useAdminShell } from '../state/useAdminShell.js';
 
-/** The rail on desktop, "Home" and a scrollable row of links on phone: one `nav`, restyled by CSS. */
+/** The rail on desktop, the name and a scrollable row of links on phone: one `nav`, restyled by CSS. */
 function AdminNav() {
   const { adminSummary } = useAdminContext();
   // No counts until a summary has been read; a later failed read leaves the last good ones on screen.
   const counts = railCounts(adminSummary.summary);
   return (
     <div className="admin__rail">
-      <Link to="/" className="admin__home" aria-label="Back to Home">
-        Home
-      </Link>
       <p className="admin__name">Admin</p>
       <nav className="admin__nav" aria-label="Admin sections">
         {ADMIN_SECTIONS.map((section) => (

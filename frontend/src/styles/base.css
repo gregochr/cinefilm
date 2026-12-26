@@ -100,19 +100,43 @@ p {
   column-gap: 18px;
 }
 
-/* Header */
+/* Header: solid, except over a hero (.app--hero), where it lies on the artwork. */
 .header {
   position: relative;
   z-index: 10; /* above the page's own stacking (2-5), so the search dropdown covers it */
-  max-width: var(--cf-content-max);
-  margin: 0 auto;
-  padding: 24px var(--cf-gutter);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 32px;
+  background: var(--cf-bg);
 }
-.logo-mark {
+.header__bar {
+  max-width: var(--cf-content-max);
+  height: 80px;
+  margin: 0 auto;
+  padding: 0 var(--cf-gutter);
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.app--hero .header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: transparent;
+}
+.app--hero .header::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 140%;
+  background: var(--cf-header-shade);
+  pointer-events: none;
+}
+.app--hero .page {
+  padding-top: 0;
+}
+.frame-mark {
   flex: none;
   color: var(--cf-text);
 }
@@ -120,30 +144,94 @@ p {
 .wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  min-height: 44px;
   font-family: var(--cf-font-display);
   font-size: 24px;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   font-stretch: 125%;
   font-weight: 800;
+  white-space: nowrap;
+}
+.header__wordmark {
+  flex: none;
 }
 .header__nav {
   display: flex;
-  gap: 24px;
-  font-size: var(--cf-size-ui);
-  font-weight: 500;
+  flex: none;
+  /* The bar's free space, on something that never changes: the field can open without moving a button. */
+  margin-right: auto;
+  gap: 6px;
+  padding: 2px;
+  border-radius: var(--cf-radius-control);
+  background: var(--cf-nav);
 }
 .header__link {
-  color: var(--cf-text-muted);
-  padding: 12px 0 4px;
-  border-bottom: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  color: var(--cf-text-2);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .header__link[aria-current='page'] {
   color: var(--cf-text);
-  border-bottom-color: var(--cf-primary);
+  background: var(--cf-nav-current);
 }
-.header__spacer {
-  flex: 1 1 200px;
+.header__actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+.header__search + .header__actions {
+  margin-left: -16px; /* 12px from the field, not the bar's 28px */
+}
+/* Icon buttons and a viewer's Sign out: filled, never outlined. The clear border shows only in forced colours. */
+.header__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--cf-radius-control);
+  background: var(--cf-chip);
+  backdrop-filter: blur(8px);
+  color: var(--cf-text);
+  cursor: pointer;
+}
+.header__button:hover {
+  background: var(--cf-chip-hover);
+  color: var(--cf-text);
+}
+.header__button[aria-current='page'] {
+  background: var(--cf-nav-current);
+}
+.header__button--text {
+  width: auto;
+  min-width: 44px;
+  padding: 0 14px;
+  font-size: var(--cf-size-ui);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.header__button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+.header__problem {
+  max-width: var(--cf-content-max);
+  margin: 0 auto;
+  padding: 0 var(--cf-gutter) 8px;
+  text-align: right;
+  color: var(--cf-text-2);
+  font-size: 13px;
 }
 .searchbox {
   display: flex;
@@ -182,35 +270,6 @@ p {
   border-radius: 4px;
   padding: 1px 6px;
 }
-.header__signout {
-  min-width: 44px;
-  height: 44px;
-  padding: 0 14px;
-  border-radius: 8px;
-  border: 1px solid var(--cf-line);
-  background: transparent;
-  color: var(--cf-text-muted);
-  font-size: var(--cf-size-ui);
-  font-weight: 500;
-  cursor: pointer;
-}
-.header__problem {
-  flex-basis: 100%;
-  text-align: right;
-  color: var(--cf-text-2);
-  font-size: 13px;
-}
-.header__settings {
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  border: 1px solid var(--cf-line);
-  color: var(--cf-text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 /* Bottom tab bar (phone only) */
 .tabbar {
   display: none;
@@ -518,21 +577,21 @@ p {
   .app {
     padding-bottom: calc(88px + env(safe-area-inset-bottom));
   }
-  .header {
+  .header__bar {
+    height: 64px;
     gap: 12px;
-    padding-top: 16px;
-    padding-bottom: 12px;
   }
-  .header__wordmark .logo-mark {
-    width: 26px;
-    height: 26px;
+  .header__wordmark {
+    font-size: 20px;
   }
   .header__nav,
   .header__search {
     display: none;
   }
-  .header__spacer {
-    flex: 1;
+  /* No nav here to hold the free space; both selectors, to beat the rule above. */
+  .header__actions,
+  .header__search + .header__actions {
+    margin-left: auto;
   }
   .tabbar {
     position: fixed;
