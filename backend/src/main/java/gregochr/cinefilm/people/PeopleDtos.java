@@ -79,7 +79,7 @@ public final class PeopleDtos {
      * @param editionName the edition, when the film has more than one to choose from; else null
      * @param browsable whether the film has a page to go to
      * @param at when it was last played or marked watched, whichever is later
-     * @param positionMs where they are in it; 0 once it is watched
+     * @param positionMs where they are in it; 0 on becoming watched, and above 0 again if it is played again
      * @param runtimeMs the edition's length, or null when unknown
      * @param watched whether it is watched
      * @param played false when it was only marked watched

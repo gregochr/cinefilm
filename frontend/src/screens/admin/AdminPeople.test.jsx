@@ -426,6 +426,52 @@ describe('AdminPeople', () => {
     expect(await screen.findByRole('dialog', { name: 'Password for Robin' })).toBeInTheDocument();
   });
 
+  const TRY = {
+    at: '2027-03-10T11:00:00Z',
+    outcome: 'REFUSED',
+    address: '192.0.2.1',
+    userAgent: null,
+  };
+
+  /** A clear of the other tries, asked for, left behind and come back to; `answer(status)` sends it. */
+  async function leaveMidClear() {
+    const log = { rows: [TRY] };
+    let send;
+    server(undefined, {
+      'GET /api/admin/people/sign-ins': () => respond({ events: log.rows, total: log.rows.length }),
+      'DELETE /api/admin/people/sign-ins': () =>
+        new Promise((resolve) => (send = (status) => resolve(respond(null, status)))),
+    });
+    await browse();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Clear… other refused tries' }),
+    );
+    await userEvent.click(button('Clear'));
+    await back();
+    act(() => window.history.forward());
+    await ready();
+    await screen.findByRole('button', { name: 'Clear… other refused tries' });
+    return { log, answer: (status) => act(async () => send(status)) };
+  }
+
+  it('reads the tries again on the page come back to when a clear it left succeeds', async () => {
+    const { log, answer } = await leaveMidClear();
+    log.rows = [];
+    await answer(204);
+    expect(await screen.findByText('Nothing recorded.')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Clear… other refused tries' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says on the page come back to that a clear it left got no answer', async () => {
+    const { log, answer } = await leaveMidClear();
+    log.rows = [TRY, { ...TRY, address: '192.0.2.2' }];
+    await answer(502);
+    expect(await screen.findByText('192.0.2.2')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('may or may not have been cleared');
+  });
+
   it('shows none once the owner has signed out meanwhile', async () => {
     const answer = await leaveMidRequest();
     act(() => announceSignedOut());
@@ -488,7 +534,9 @@ describe('AdminPeople: clearing the other tries', () => {
     });
     await openIt();
     expect(
-      screen.getByText('Clear these refused tries? They can’t be brought back.'),
+      screen.getByText(
+        'Clear all of these refused tries, older ones not shown included? They can’t be brought back.',
+      ),
     ).toBeVisible();
     expect(button('Cancel')).toHaveFocus();
     await userEvent.click(button('Cancel'));
@@ -537,6 +585,44 @@ describe('AdminPeople: clearing the other tries', () => {
     await userEvent.click(button('Clear'));
     expect(await screen.findByText('Refused tries cleared')).toBeInTheDocument();
     expect(log.deleted).toHaveLength(2);
+  });
+
+  it('closes a lost clear’s confirmation once the list is found empty, and keeps it closed', async () => {
+    const { log } = withTries([entry(AT)], (tries) => {
+      tries.rows = [];
+      return respond(null, 502);
+    });
+    await openIt();
+    await userEvent.click(button('Clear'));
+    expect(await screen.findByText('Nothing recorded.')).toBeInTheDocument();
+    // The list is drawn before the page hears that it is empty.
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByRole('group', { name: 'Clear the other refused tries' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Other refused tries' })).toHaveFocus();
+
+    log.rows = [entry('2027-03-10T11:30:00Z')];
+    await userEvent.click(button('Show the newest: Other refused tries'));
+    expect(await screen.findByRole('button', { name: /^Clear… other/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['succeeds', 204, 'Refused tries cleared'],
+    ['gets no answer', 502, 'the tries may or may not have been cleared'],
+  ])('moves focus from the list to the heading when a clear %s', async (_, status, words) => {
+    let release;
+    withTries(
+      [entry(AT)],
+      () => new Promise((resolve) => (release = () => resolve(respond(null, status)))),
+    );
+    await openIt();
+    await userEvent.click(button('Clear'));
+    await userEvent.click(button('Show the newest: Other refused tries'));
+    expect(button('Show the newest: Other refused tries')).toHaveFocus();
+    await act(async () => release());
+    expect(await screen.findByText(new RegExp(words))).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Other refused tries' })).toHaveFocus();
   });
 
   it('gives up a clear that gets no answer', async () => {

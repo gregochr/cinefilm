@@ -159,7 +159,8 @@ export const clearTriesCopy = {
   done: 'Refused tries cleared',
   words: {
     group: 'Clear the other refused tries',
-    sentence: 'Clear these refused tries? They can’t be brought back.',
+    sentence:
+      'Clear all of these refused tries, older ones not shown included? They can’t be brought back.',
     confirm: 'Clear',
     busy: 'Clearing…',
     keep: 'Cancel',
