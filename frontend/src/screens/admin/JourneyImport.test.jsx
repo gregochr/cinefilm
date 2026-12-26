@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readJourneyLog } from '../../state/journeyFile.js';
 import { installFetch, renderApp, respond } from '../../test/mockApi.jsx';
+import { backLink } from '../../test/backLink.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -480,7 +481,7 @@ describe('Admin: the Train journeys import card', () => {
     renderApp(PATH);
     await choose(EXAMPLE);
     await userEvent.click(await screen.findByRole('button', { name: 'Import' }));
-    await userEvent.click(screen.getByRole('link', { name: 'Playback' }));
+    await userEvent.click(backLink('Playback'));
     await screen.findByRole('heading', { level: 1, name: 'Playback' });
 
     await act(async () => release(respond(CREATED, 201)));
@@ -496,7 +497,7 @@ describe('Admin: the Train journeys import card', () => {
     renderApp(PATH);
     await choose(EXAMPLE);
     await userEvent.click(await screen.findByRole('button', { name: 'Import' }));
-    await userEvent.click(screen.getByRole('link', { name: 'Playback' }));
+    await userEvent.click(backLink('Playback'));
     await screen.findByRole('heading', { level: 1, name: 'Playback' });
 
     await act(async () => release(respond(null, 500)));

@@ -5,28 +5,18 @@ import { readTrainFile } from '../../state/trainFile.js';
 import { installFetch, renderApp, respond } from '../../test/mockApi.jsx';
 import { readRepoJson } from '../../test/repoFile.js';
 import { findMeta, metaRows } from '../../test/meta.js';
+import { backLink } from '../../test/backLink.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-/** The page's own link back, not the rail's link of the same name. */
-const backLink = () => {
-  const rail = within(screen.getByRole('navigation', { name: 'Admin sections' }));
-  const inRail = rail.getAllByRole('link');
-  const [back, ...others] = screen
-    .getAllByRole('link', { name: 'Playback' })
-    .filter((link) => !inRail.includes(link));
-  expect(others).toEqual([]);
-  return back;
-};
 
 describe('Admin: the Train journeys page', () => {
   it('has a back link to Playback, the title and the import card', () => {
     installFetch();
     renderApp('/admin/playback/journeys');
 
-    expect(backLink()).toHaveAttribute('href', '/admin/playback');
+    expect(backLink('Playback')).toHaveAttribute('href', '/admin/playback');
     expect(screen.getByRole('heading', { level: 1, name: 'Train journeys' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Import a journey' })).toBeInTheDocument();
   });
@@ -1739,7 +1729,7 @@ describe('Admin: the Train journeys page', () => {
     installFetch();
     renderApp('/admin/playback/journeys');
 
-    await userEvent.click(backLink());
+    await userEvent.click(backLink('Playback'));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Playback' })).toBeInTheDocument();
   });
