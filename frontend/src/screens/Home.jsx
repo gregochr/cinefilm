@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
-import Art from '../components/Art.jsx';
 import { ButtonLink } from '../components/Button.jsx';
 import FilmRow from '../components/FilmRow.jsx';
+import HeroBackdrop from '../components/HeroBackdrop.jsx';
+import { useHeroHeader } from '../components/heroHeader.js';
 import { PlayIcon } from '../components/icons.jsx';
 import { ContinueCard } from '../components/ContinueCard.jsx';
 import Meta from '../components/Meta.jsx';
@@ -9,49 +10,42 @@ import { Poster } from '../components/Poster.jsx';
 import { HomeSkeleton } from '../components/Skeleton.jsx';
 import { EmptyLibrary, ErrorState } from '../components/StateMessages.jsx';
 import UndoToast from '../components/UndoToast.jsx';
-import { formatLeft, formatResume, fraction } from '../player/time.js';
+import { formatLeft, formatRuntime, fraction } from '../player/time.js';
 import { useContinueWatching } from '../state/useContinueWatching.js';
 import { useHome } from '../state/useHome.js';
 
 function Hero({ film }) {
   const progress = film.progress;
   const playTo = `/films/${film.id}/play${progress?.editionId ? `?edition=${progress.editionId}` : ''}`;
-  const meta = [
-    film.year,
-    film.director,
-    progress ? formatLeft(progress.positionMs, progress.runtimeMs) : null,
-  ];
+  const meta = [film.year, film.director, progress ? formatRuntime(progress.runtimeMs) : null];
   return (
     <section className="hero" aria-label={`Resume ${film.title}`}>
-      <Art
-        kind="backdrop"
-        path={film.backdropPath}
-        id={film.id}
-        title={film.title}
-        className="hero__art"
-        showTitle={false}
-      />
-      <div className="hero__scrim" aria-hidden="true" />
+      <HeroBackdrop film={film} />
       <div className="hero__body">
-        <div className="eyebrow">Pick up where you left off</div>
+        <p className="hero__label">Continue watching</p>
         <h1 className="hero__title">{film.title}</h1>
-        <Meta className="hero__meta" parts={meta} />
-        {progress ? (
-          <div className="hero__progress" aria-hidden="true">
-            <div
-              className="hero__fill"
-              style={{ width: `${fraction(progress.positionMs, progress.runtimeMs) * 100}%` }}
-            />
+        <div className="hero__details">
+          <Meta className="hero__meta" parts={meta} />
+          {progress ? (
+            <div className="hero__watched">
+              <div className="hero__progress" aria-hidden="true">
+                <div
+                  className="hero__fill"
+                  style={{ width: `${fraction(progress.positionMs, progress.runtimeMs) * 100}%` }}
+                />
+              </div>
+              <p className="hero__left">{formatLeft(progress.positionMs, progress.runtimeMs)}</p>
+            </div>
+          ) : null}
+          <div className="hero__actions">
+            <ButtonLink variant="primary" size="xl" to={playTo}>
+              <PlayIcon size={16} />
+              {progress ? 'Resume' : 'Play'}
+            </ButtonLink>
+            <ButtonLink size="xl" to={`/films/${film.id}`}>
+              Details
+            </ButtonLink>
           </div>
-        ) : null}
-        <div className="hero__actions">
-          <ButtonLink variant="primary" size="xl" to={playTo}>
-            <PlayIcon size={16} />
-            {progress ? `Resume from ${formatResume(progress.positionMs)}` : 'Play'}
-          </ButtonLink>
-          <ButtonLink size="xl" to={`/films/${film.id}`}>
-            Details
-          </ButtonLink>
         </div>
       </div>
     </section>
@@ -81,9 +75,10 @@ function ContinueRow({ films, total, onAct, linkRef, headingRef }) {
   return (
     <FilmRow
       title="Continue watching"
-      sub={`${total} in progress`}
+      sub={seeAll ? undefined : `${total} in progress`}
       seeAllTo={seeAll ? '/library?show=in-progress&sort=last-watched' : undefined}
       seeAllLabel={`See all ${total} films in progress`}
+      seeAllText={`See all ${total}`}
       headingRef={headingRef}
       variant="stills"
     >
@@ -125,6 +120,9 @@ export default function Home() {
       : (cardLinks.current.get(target) ?? rowHeading.current)
     )?.focus();
   });
+
+  // The header lies over the artwork only while there is a hero to lie on.
+  useHeroHeader(Boolean(cw.hero));
 
   if (loading && !data) return <HomeSkeleton />;
   if (error && !data) return <ErrorState onRetry={reload} />;
@@ -172,42 +170,44 @@ export default function Home() {
   }
 
   return (
-    <div className="page__stack">
+    <div className="home">
       {hero ? <Hero film={seen(hero)} /> : null}
-      {continueWatching.length ? (
-        <ContinueRow
-          films={continueWatching}
-          total={cw.total}
-          onAct={act}
-          linkRef={registerCard}
-          headingRef={rowHeading}
-        />
-      ) : null}
-      {recentlyAdded.length ? (
-        <FilmRow title="Recently added" sub="Last 30 days" seeAllTo="/library?sort=added">
-          {recentlyAdded.map((f) => (
-            <Poster key={f.id} film={seen(f)} />
-          ))}
-        </FilmRow>
-      ) : null}
-      {notWatchedInYears.length ? (
-        <FilmRow
-          title="Not watched in years"
-          sub="Five years or more"
-          seeAllTo="/library?show=watched&sort=title"
-        >
-          {notWatchedInYears.map((f) => (
-            <Poster key={f.id} film={seen(f)} />
-          ))}
-        </FilmRow>
-      ) : null}
-      {theme?.films?.length ? (
-        <FilmRow title={theme.title} sub={theme.caption} seeAllTo="/library">
-          {theme.films.map((f) => (
-            <Poster key={f.id} film={seen(f)} />
-          ))}
-        </FilmRow>
-      ) : null}
+      <div className="page__stack home__body">
+        {continueWatching.length ? (
+          <ContinueRow
+            films={continueWatching}
+            total={cw.total}
+            onAct={act}
+            linkRef={registerCard}
+            headingRef={rowHeading}
+          />
+        ) : null}
+        {theme?.films?.length ? (
+          <FilmRow title={theme.title} sub={theme.caption} seeAllTo="/library" wrapOnPhone>
+            {theme.films.map((f) => (
+              <Poster key={f.id} film={seen(f)} />
+            ))}
+          </FilmRow>
+        ) : null}
+        {recentlyAdded.length ? (
+          <FilmRow title="Recently added" sub="Last 30 days" seeAllTo="/library?sort=added">
+            {recentlyAdded.map((f) => (
+              <Poster key={f.id} film={seen(f)} />
+            ))}
+          </FilmRow>
+        ) : null}
+        {notWatchedInYears.length ? (
+          <FilmRow
+            title="Not watched in years"
+            sub="Five years or more"
+            seeAllTo="/library?show=watched&sort=title"
+          >
+            {notWatchedInYears.map((f) => (
+              <Poster key={f.id} film={seen(f)} />
+            ))}
+          </FilmRow>
+        ) : null}
+      </div>
       {toast}
     </div>
   );

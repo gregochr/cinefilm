@@ -133,8 +133,18 @@ p {
   background: var(--cf-header-shade);
   pointer-events: none;
 }
+/* A page with a hero is as wide as the window; what follows the hero keeps the usual width (e.g. .home__body). */
 .app--hero .page {
-  padding-top: 0;
+  max-width: none;
+  padding: 0;
+}
+/* A viewer's Sign out error hangs below the shade: it brings its own ground. */
+.app--hero .header__problem {
+  width: fit-content;
+  margin-right: var(--cf-gutter);
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--cf-overlay);
 }
 .frame-mark {
   flex: none;
@@ -518,9 +528,11 @@ p {
   aspect-ratio: 16 / 9;
   border-radius: var(--cf-radius-card);
 }
+/* Where the hero will be, under the solid header, so that the rows below do not move when it arrives. */
 .skeleton--hero {
-  min-height: 420px;
-  border-radius: var(--cf-radius-hero);
+  height: calc(var(--cf-hero-height) - 80px);
+  margin: -8px calc(50% - 50vw) 0;
+  border-radius: 0;
 }
 .detail-skeleton {
   display: flex;
@@ -619,6 +631,10 @@ p {
     --cf-size-h1: 34px;
     --cf-size-h2: 22px;
     --cf-row-gap: 36px;
+    --cf-hero-height: min(540px, 80svh);
+  }
+  .skeleton--hero {
+    height: calc(var(--cf-hero-height) - 64px);
   }
   .app {
     padding-bottom: calc(88px + env(safe-area-inset-bottom));

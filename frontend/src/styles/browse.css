@@ -94,12 +94,22 @@
   align-items: center;
   justify-content: center;
 }
+/* Under a Continue watching card's picture; on a poster it lies along the bottom of the artwork, on a dark track. */
 .continue-card__track {
+  display: block;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--cf-track);
+}
+.art .continue-card__track {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 4px;
+  margin: 0;
+  border-radius: 0;
   background: rgba(0, 0, 0, 0.45);
 }
 .continue-card__fill {
@@ -165,12 +175,14 @@
 }
 .continue-card__meta {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 2px;
   font-size: var(--cf-size-ui);
+  overflow-wrap: anywhere;
 }
 .continue-card__title {
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 600;
 }
 .continue-card__left {
   color: var(--cf-text-muted);
@@ -192,20 +204,27 @@
   font-weight: 700;
   font-size: var(--cf-size-h2);
   font-stretch: 125%;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 .row__sub {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--cf-text-muted);
 }
 .row__spacer {
   flex: 1;
 }
 .row__all {
-  font-size: 13px;
-  color: var(--cf-text-muted);
-  min-height: 24px;
-  padding: 6px 8px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -10px -8px -10px 0; /* a 44px target without a taller heading row */
+  padding: 0 8px;
   border-radius: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--cf-text-muted);
+  white-space: nowrap;
 }
 .row__all:focus-visible {
   box-shadow: var(--cf-focus-ring);
@@ -252,14 +271,24 @@
   opacity: 0.6;
 }
 
-/* Hero (Home) */
+/* Hero: full-bleed artwork with the words on it, the header lying on its top. The gradients keep the words readable on
+   a white picture (components/heroContrast.test.js works it out from these rules). */
 .hero {
+  /* Where the words start: the gradient's stops are measured from here, at any window width. */
+  --cf-hero-edge: max(
+    var(--cf-gutter),
+    calc((100% - var(--cf-content-max)) / 2 + var(--cf-gutter))
+  );
   position: relative;
-  border-radius: var(--cf-radius-hero);
-  overflow: hidden;
-  min-height: 420px;
+  min-height: var(--cf-hero-height);
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.hero__backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
 .hero__art {
   position: absolute;
@@ -268,47 +297,66 @@
   aspect-ratio: auto;
 }
 .hero__art .art__img {
-  /* On desktop the hero box is about 3:1, so a 16:9 still overflows it vertically. Anchor the image at its top edge so
-     nothing is cut from the top and the crop comes off the bottom, under the scrim and the text. */
+  /* The hero box can be much wider than 16:9. Anchor the image at its top edge so nothing is cut from the top and the
+     crop comes off the bottom, under the gradient and the words. */
   object-position: 50% 0%;
+  background: var(--film-tint); /* while the picture loads, or if it fails */
 }
 .hero__scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    to top,
-    rgba(11, 11, 12, 0.92),
-    rgba(11, 11, 12, 0.2) 70%,
-    transparent
-  );
+  background:
+    linear-gradient(
+      90deg,
+      rgba(11, 11, 12, 0.8) 0,
+      rgba(11, 11, 12, 0.76) calc(var(--cf-hero-edge) + 480px),
+      rgba(11, 11, 12, 0.5) calc(var(--cf-hero-edge) + 660px),
+      rgba(11, 11, 12, 0) calc(var(--cf-hero-edge) + 1000px)
+    ),
+    linear-gradient(0deg, var(--cf-bg) 0, var(--cf-bg) 8px, rgba(11, 11, 12, 0) 45%);
 }
 .hero__body {
   position: relative;
-  padding: 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 640px;
+  width: 100%;
+  max-width: var(--cf-content-max);
+  margin: 0 auto;
+  padding: 96px var(--cf-gutter) 64px; /* the top keeps clear of the header */
+}
+.hero__label {
+  font-size: var(--cf-size-eyebrow);
+  font-weight: 600;
+  color: var(--cf-text-2);
 }
 .hero__title {
+  max-width: 660px;
+  margin-bottom: 14px;
   font-family: var(--cf-font-display);
   font-weight: 800;
-  font-size: var(--cf-size-hero);
+  font-size: min(var(--cf-size-hero), 8vw);
   line-height: 0.95;
   font-stretch: 125%;
   letter-spacing: -0.035em;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
-.hero__meta {
-  font-size: 15px;
+.hero__details {
+  max-width: 480px;
+}
+.hero__meta,
+.hero__left {
+  font-size: 17px;
   color: var(--cf-text-2);
+}
+.hero__watched {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 22px;
 }
 .hero__progress {
   height: 4px;
+  max-width: 380px;
   background: var(--cf-track);
   border-radius: 2px;
-  max-width: 420px;
-  width: 100%;
 }
 .hero__fill {
   height: 100%;
@@ -319,7 +367,33 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 8px;
+  margin-top: 24px;
+}
+.hero__actions .btn {
+  backdrop-filter: blur(8px);
+}
+/* A short window, such as a phone on its side. */
+@media (min-width: 601px) and (max-height: 500px) {
+  .hero {
+    --cf-size-hero: 42px;
+  }
+  .hero__body {
+    padding-bottom: 24px;
+  }
+}
+
+/* Home: its rows, back at the usual width under a full-bleed hero */
+.app--hero .home__body {
+  max-width: var(--cf-content-max);
+  margin: 0 auto;
+  padding: var(--cf-row-gap) var(--cf-gutter) 0;
+}
+.home .row__grid--posters {
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
+  gap: 24px 16px;
+}
+.home .row__grid--stills {
+  gap: 16px;
 }
 
 /* Collection cards */
@@ -1061,25 +1135,39 @@
 
 /* Phone */
 @media (max-width: 600px) {
-  .hero {
-    min-height: 0;
-    flex-direction: column;
-    align-items: stretch;
-    border-radius: var(--cf-radius-card);
-  }
-  .hero__art {
-    position: relative;
-    aspect-ratio: 16 / 9;
-  }
+  /* The words take the full width, so the darkening comes from the bottom and travels with them. */
   .hero__scrim {
-    display: none;
+    background: linear-gradient(0deg, var(--cf-bg) 0, var(--cf-bg) 8px, rgba(11, 11, 12, 0) 45%);
   }
   .hero__body {
-    padding: 20px 16px 24px;
-    max-width: none;
+    padding-bottom: 8px;
+    background: linear-gradient(
+      180deg,
+      rgba(11, 11, 12, 0) 0,
+      rgba(11, 11, 12, 0.76) 96px,
+      rgba(11, 11, 12, 0.86) 60%,
+      var(--cf-bg) 100%
+    );
   }
   .hero__title {
-    font-size: var(--cf-size-hero);
+    max-width: none;
+    font-size: min(var(--cf-size-hero), 11.5vw);
+  }
+  .hero__details {
+    max-width: none;
+  }
+  .hero__meta {
+    display: none;
+  }
+  .hero__watched {
+    flex-direction: column-reverse; /* the time left, then the bar */
+    margin-top: 0;
+  }
+  .hero__progress {
+    max-width: none;
+  }
+  .hero__actions {
+    margin-top: 16px;
   }
   .hero__actions .btn {
     flex: 1;
@@ -1127,6 +1215,20 @@
   .row__grid--stills > * {
     flex: 0 0 280px;
     scroll-snap-align: start;
+  }
+  .home .row__grid--stills > * {
+    flex-basis: 240px;
+  }
+  .row__grid--posters.row__grid--wrap {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px 12px;
+    overflow: visible;
+    margin: 0;
+    padding: 0;
+  }
+  .row__grid--wrap .art__title {
+    font-size: 13px;
   }
   .person__name {
     font-size: var(--cf-size-h1);

@@ -29,7 +29,7 @@ export function SkeletonRow({ count = 7, variant = 'posters' }) {
 
 export function HomeSkeleton() {
   return (
-    <div className="page__stack" role="status" aria-label="Loading">
+    <div className="page__stack home-skeleton" role="status" aria-label="Loading">
       <SkeletonBlock className="skeleton--hero" />
       <SkeletonRow count={4} variant="stills" />
       <SkeletonRow />

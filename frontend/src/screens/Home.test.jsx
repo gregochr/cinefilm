@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { applyMediaRules } from '../test/mediaRules.js';
 import { metaRows, MIDDOT } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -30,14 +31,15 @@ const homeWith = (patch) =>
   installFetch((m, url) => (url === '/api/home' ? respond({ ...EMPTY, ...patch }) : null));
 
 describe('Home hero', () => {
-  it('offers Resume from the saved time to the saved edition, and Details', async () => {
+  it('offers Resume to the saved edition, how long is left, and Details', async () => {
     installFetch();
     renderApp('/');
     const hero = await screen.findByRole('region', { name: 'Resume Heat' });
-    expect(within(hero).getByText('Pick up where you left off')).toBeInTheDocument();
+    expect(within(hero).getByText('Continue watching')).toBeInTheDocument();
     expect(within(hero).getByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
-    expect(metaRows(hero)).toEqual([['1995', 'Michael Mann', '1h 45m left']]);
-    expect(within(hero).getByRole('link', { name: 'Resume from 1:04:31' })).toHaveAttribute(
+    expect(metaRows(hero)).toEqual([['1995', 'Michael Mann', '2h 50m']]);
+    expect(within(hero).getByText('1h 45m left')).toBeInTheDocument();
+    expect(within(hero).getByRole('link', { name: 'Resume' })).toHaveAttribute(
       'href',
       '/films/1/play?edition=11',
     );
@@ -53,14 +55,16 @@ describe('Home hero', () => {
       '/films/5/play',
     );
     expect(metaRows(hero)).toEqual([['2005', 'David Fincher']]);
+    expect(within(hero).queryByText(/left$/)).not.toBeInTheDocument();
   });
 
   it('leaves out an unknown director and does not invent an edition', async () => {
     homeWith({ hero: film(5, 'Zodiac', { progress: { positionMs: 60000, runtimeMs: 600000 } }) });
     renderApp('/');
     const hero = await screen.findByRole('region', { name: 'Resume Zodiac' });
-    expect(metaRows(hero)).toEqual([['2005', '9m left']]);
-    expect(within(hero).getByRole('link', { name: 'Resume from 1:00' })).toHaveAttribute(
+    expect(metaRows(hero)).toEqual([['2005', '10m']]);
+    expect(within(hero).getByText('9m left')).toBeInTheDocument();
+    expect(within(hero).getByRole('link', { name: 'Resume' })).toHaveAttribute(
       'href',
       '/films/5/play',
     );
@@ -99,6 +103,82 @@ describe('Home hero backdrop crop', () => {
   });
 });
 
+describe('Home and the header', () => {
+  const app = () => screen.getByTestId('app');
+
+  it('lays the header over the hero', async () => {
+    installFetch();
+    renderApp('/');
+    await screen.findByRole('region', { name: 'Resume Heat' });
+    expect(app()).toHaveClass('app--hero');
+  });
+
+  it('keeps the solid header while loading', () => {
+    installFetch(() => new Promise(() => {}));
+    renderApp('/');
+    expect(app()).not.toHaveClass('app--hero');
+  });
+
+  it('keeps the solid header on an error', async () => {
+    installFetch((m, url) => (url === '/api/home' ? respond(null, 500) : null));
+    renderApp('/');
+    await screen.findByRole('alert');
+    expect(app()).not.toHaveClass('app--hero');
+  });
+
+  it('keeps the solid header when there is nothing to resume or feature', async () => {
+    homeWith({ recentlyAdded: [film(7, 'Zodiac')] });
+    renderApp('/');
+    await screen.findByRole('region', { name: 'Recently added' });
+    expect(app()).not.toHaveClass('app--hero');
+  });
+
+  it('gives the header back when the hero film is removed, and takes it again on Undo', async () => {
+    const moon = film(5, 'Moon', {
+      progress: { positionMs: 60000, runtimeMs: 600000, editionId: 50 },
+    });
+    homeWith({ hero: moon, continueWatching: [moon] });
+    renderApp('/');
+    await screen.findByRole('region', { name: 'Resume Moon' });
+    await userEvent.click(screen.getByRole('button', { name: 'More options for Moon' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Remove from Continue watching' }));
+    expect(app()).not.toHaveClass('app--hero');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(app()).toHaveClass('app--hero');
+  });
+
+  it('leaves the header solid again on leaving Home', async () => {
+    installFetch();
+    renderApp('/');
+    await screen.findByRole('region', { name: 'Resume Heat' });
+    await userEvent.click(screen.getByRole('link', { name: 'Details' }));
+    await screen.findByRole('link', { name: /Resume from/ });
+    expect(app()).not.toHaveClass('app--hero');
+  });
+});
+
+describe('Home on a phone, from the real stylesheet', () => {
+  it('lays the theme row out three across and hides the hero details line', async () => {
+    const remove = applyMediaRules('(max-width: 600px)');
+    try {
+      installFetch();
+      renderApp('/');
+      const hero = await screen.findByRole('region', { name: 'Resume Heat' });
+      const theme = screen.getByRole('region', { name: 'This week: the 1970s' });
+      const grid = within(theme).getByTestId('row-grid');
+      expect(getComputedStyle(grid).gridTemplateColumns).toBe('repeat(3, minmax(0px, 1fr))');
+      expect(
+        getComputedStyle(
+          within(screen.getByRole('region', { name: 'Recently added' })).getByTestId('row-grid'),
+        ).display,
+      ).toBe('flex');
+      expect(getComputedStyle(within(hero).getByTestId('meta')).display).toBe('none');
+    } finally {
+      remove();
+    }
+  });
+});
+
 describe('Home rows', () => {
   it('shows every row with its sub-line and See all destination', async () => {
     installFetch();
@@ -106,6 +186,12 @@ describe('Home rows', () => {
     await screen.findByRole('region', { name: 'Resume Heat' });
     const continueRow = screen.getByRole('region', { name: 'Continue watching' });
     expect(within(continueRow).getByText('5 in progress')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Continue watching',
+      'This week: the 1970s',
+      'Recently added',
+      'Not watched in years',
+    ]);
     expect(within(continueRow).queryByRole('link', { name: /See all/ })).not.toBeInTheDocument();
     const recent = screen.getByRole('region', { name: 'Recently added' });
     expect(within(recent).getByText('Last 30 days')).toBeInTheDocument();

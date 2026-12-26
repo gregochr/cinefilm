@@ -341,7 +341,17 @@ const shown = () =>
     .getAllByRole('link', { name: /^Film / })
     .map((l) => l.getAttribute('href').replace('/films/', ''));
 const named = (n) => cardLink(new RegExp(`^Film ${n},`));
-const caption = (text) => within(row()).getByText(text);
+/** The count in the row's head: "See all {n}" where there is more to see, else "{n} in progress". */
+const expectCount = (n) => {
+  if (n > 5) {
+    const all = within(row()).getByRole('link', { name: `See all ${n} films in progress` });
+    expect(all).toHaveTextContent(new RegExp(`^See all ${n}$`));
+    expect(within(row()).queryByText(/in progress$/)).not.toBeInTheDocument();
+  } else {
+    expect(within(row()).getByText(`${n} in progress`)).toBeInTheDocument();
+    expect(within(row()).queryByRole('link', { name: /See all/ })).not.toBeInTheDocument();
+  }
+};
 
 describe('Home: one row of Continue watching', () => {
   it('shows the hero and only four cards when twelve come in, and does not repeat the hero', async () => {
@@ -350,14 +360,14 @@ describe('Home: one row of Continue watching', () => {
     await screen.findByRole('region', { name: 'Resume Heat' });
     expect(shown()).toEqual(['10', '11', '12', '13']);
     expect(maybeCard(/^Heat/)).not.toBeInTheDocument();
-    expect(caption('91 in progress')).toBeInTheDocument();
+    expectCount(91);
   });
 
   it('offers no See all at a total of five, and the hero and four cards are everything', async () => {
     crowded(5, SPARES.slice(0, 4));
     renderApp('/');
     await screen.findByRole('region', { name: 'Resume Heat' });
-    expect(caption('5 in progress')).toBeInTheDocument();
+    expectCount(5);
     expect(within(row()).queryByRole('link', { name: /See all/ })).not.toBeInTheDocument();
   });
 
@@ -376,11 +386,11 @@ describe('Home: one row of Continue watching', () => {
     renderApp('/');
     await screen.findByRole('region', { name: 'Resume Heat' });
     await removeViaMenu('Film 11');
-    expect(caption('5 in progress')).toBeInTheDocument();
+    expectCount(5);
     expect(within(row()).queryByRole('link', { name: /See all/ })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(caption('6 in progress')).toBeInTheDocument();
+    expectCount(6);
     expect(
       within(row()).getByRole('link', { name: 'See all 6 films in progress' }),
     ).toBeInTheDocument();
@@ -391,9 +401,9 @@ describe('Home: one row of Continue watching', () => {
     renderApp('/');
     await screen.findByRole('region', { name: 'Resume Heat' });
     await removeViaMenu('Film 11');
-    expect(caption('90 in progress')).toBeInTheDocument();
+    expectCount(90);
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(caption('91 in progress')).toBeInTheDocument();
+    expectCount(91);
   });
 
   it('backfills: removing the second card brings the fifth film in as the fourth card', async () => {
@@ -424,7 +434,7 @@ describe('Home: one row of Continue watching', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(shown()).toEqual(['10', '12', '13', '14']);
-    expect(caption('90 in progress')).toBeInTheDocument();
+    expectCount(90);
   });
 
   it('a failed Remove puts the row and the count back', async () => {
@@ -444,7 +454,7 @@ describe('Home: one row of Continue watching', () => {
     await removeViaMenu('Film 11');
 
     await vi.waitFor(() => expect(shown()).toEqual(['10', '11', '12', '13']));
-    expect(caption('91 in progress')).toBeInTheDocument();
+    expectCount(91);
     expect(toastRegion()).toBeEmptyDOMElement();
   });
 
@@ -583,7 +593,7 @@ describe('Home: a failed Remove after focus has moved', () => {
     renderApp('/');
     await screen.findByRole('region', { name: 'Resume Heat' });
     await removeViaMenu('Film 13');
-    const resume = screen.getByRole('link', { name: /^Resume from/ });
+    const resume = screen.getByRole('link', { name: 'Resume' });
     resume.focus();
     expect(resume).toHaveFocus();
 

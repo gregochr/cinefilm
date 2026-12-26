@@ -27,7 +27,8 @@ describe('a film with an unknown year', () => {
     );
     renderApp('/');
     const hero = await screen.findByRole('region', { name: 'Resume Heat' });
-    expect(metaRows(hero)).toEqual([['Michael Mann', '1h 45m left']]);
+    expect(metaRows(hero)).toEqual([['Michael Mann', '2h 50m']]);
+    expect(within(hero).getByText('1h 45m left')).toBeInTheDocument();
     expect(hero).not.toHaveTextContent(/null|undefined/);
   });
 

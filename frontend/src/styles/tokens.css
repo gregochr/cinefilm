@@ -64,9 +64,10 @@
   --cf-radius-poster: 10px;
   --cf-radius-card: 14px;
   --cf-radius-panel: 14px;
-  --cf-radius-hero: 14px;
   --cf-radius-control: 12px; /* buttons */
   --cf-content-max: 1320px;
+  /* A full-bleed hero, the header lying on it. It grows if its words need more. */
+  --cf-hero-height: min(clamp(520px, 47.2vw, 680px), 90svh);
   --cf-gutter: 40px; /* 16px on phone */
   --cf-row-gap: 56px;
   --cf-grid-gap: 20px;

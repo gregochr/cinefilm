@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -60,6 +60,8 @@ describe('ContinueCard', () => {
     setup();
     // The fill is decorative (aria-hidden), so it carries a test-id instead of a role.
     expect(screen.getByTestId('continue-fill')).toHaveStyle({ width: '38%' });
+    // The bar is under the picture, not on it.
+    expect(within(screen.getByTestId('art')).queryByTestId('continue-fill')).toBeNull();
   });
 
   it('copes with a film that has no progress yet', () => {
