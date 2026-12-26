@@ -596,6 +596,7 @@ export const SAMPLE = `(() => {
     // The viewer (viewer.mjs --film) runs this on the live site, which may hold an older release, or be rolled back to
     // one, where the corner indicator is still \`.pill\`.
     pill: quality || text('.pill'), buffering: text('.buffering__text'), toast: text('.toast'),
+    stepDown: text('.stepdown__text'),
     card: text('.slow-card__title'), reconnecting: /Reconnecting/.test(document.body.innerText),
   };
 })()`;
@@ -610,7 +611,7 @@ const DISMISS = `(() => {
 
 const SAMPLE_NUMBERS = ['t', 'duration', 'ahead', 'ranges', 'height', 'readyState'];
 const SAMPLE_FLAGS = ['video', 'paused', 'ended', 'sound', 'reconnecting'];
-const SAMPLE_TEXTS = ['pill', 'buffering', 'toast', 'card', 'body', 'error'];
+const SAMPLE_TEXTS = ['pill', 'buffering', 'toast', 'stepDown', 'card', 'body', 'error'];
 
 /**
  * One sample as it is kept, rebuilt field by field from what the page said: numbers that are finite (else null),

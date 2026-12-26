@@ -538,6 +538,19 @@ describe('section 4: screen, rungs and bytes', () => {
     assert.deepEqual(screen.toasts, [['Slow link', 2], ['Back', 1]]);
   });
 
+  test('the step-down messages caught are counted the same way, apart from the toasts', () => {
+    const screen = screenAgainstLink([
+      at(0, { stepDown: 'to 480p' }), at(5000, { stepDown: 'to 480p', toast: 'Back' }), at(10000, { stepDown: null }),
+      at(15000, { stepDown: 'to 360p' }),
+    ]);
+    assert.deepEqual(screen.stepDowns, [['to 480p', 2], ['to 360p', 1]]);
+    assert.deepEqual(screen.toasts, [['Back', 1]]);
+  });
+
+  test('samples from before the step-down field count none', () => {
+    assert.deepEqual(screenAgainstLink([at(0, { toast: 'Switching to 480p' }), at(5000)]).stepDowns, []);
+  });
+
   test('segments are summed by rung in the order met, and those the player cut short are counted apart', () => {
     const requests = [
       { kind: 'api', sent: 999, rung: '480p' },
@@ -604,6 +617,7 @@ describe('describe: the lines of an analysis', () => {
       '== 4. Screen, rungs and bytes ==',
       '  floor rung (352p or 240p) on screen 85 s, 0 s of it with the link at 2 Mbit/s or more; 360p on screen with the link at 2 Mbit/s or more: 0 s',
       '  toasts caught by the five-second samples: 1 x "Slow link"',
+      '  step-down messages caught by the five-second samples: none',
       '  replay: 2 stalls, 5 s stalled, longest 3.5 s, 470 s watched, steps down 1, up 1, timeouts 0',
       '          seconds on each rung: 480p 400, 240p 70',
       '  12 Nov: 155 stalls, 2011 s stalled, longest 192.0 s, 6331 s watched, steps down 39, up 38, timeouts 3',

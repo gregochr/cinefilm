@@ -5,3 +5,4 @@ projector mark, over a darkened picture, and reads "Loading at 720p". When Auto 
 so for 8 s, in place of the toast, with a "Keep 1080p" button that does what choosing that quality in the panel does.
 It takes no focus, waits while a pointer or the focus is on it, and gives way to any other change. Stepping up keeps
 its toast.
+The replay rig samples the message's words, and its report counts them beside the toasts.

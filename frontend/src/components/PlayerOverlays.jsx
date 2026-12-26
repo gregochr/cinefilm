@@ -83,7 +83,9 @@ export function StepDownMessage({ from, to, onKeep, onExpire, onFocusLost }) {
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
     >
-      <span id={textId}>{stepDownText(to)}</span>
+      <span id={textId} className="stepdown__text">
+        {stepDownText(to)}
+      </span>
       {onKeep ? (
         <Button className="stepdown__keep" aria-describedby={textId} onClick={onKeep}>
           Keep {rungName(from)}
