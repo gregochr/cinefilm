@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtures } from '../../test/mockApi.jsx';
 import LibraryChanges from './LibraryChanges.jsx';
+import { partsOf } from '../../test/meta.js';
 
 /** A report of `n` changes, shaped like the fixture, each with its own summary. */
 const reportOf = (n) => ({
@@ -20,9 +21,10 @@ describe('LibraryChanges', () => {
     render(<LibraryChanges report={fixtures.adminGrouping} />);
 
     expect(screen.getByTestId('library-changes')).not.toHaveAttribute('open');
-    expect(screen.getByTestId('library-changes-summary')).toHaveTextContent(
-      'What the last scan changed · 1 split, 1 joined, 1 flagged',
-    );
+    expect(partsOf(screen.getByTestId('library-changes-summary'))).toEqual([
+      'What the last scan changed',
+      '1 split, 1 joined, 1 flagged',
+    ]);
   });
 
   it('opens when the summary is pressed and lists each change with its tag, time and sentence', async () => {

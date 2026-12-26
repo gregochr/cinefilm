@@ -79,20 +79,20 @@ export function guessTitle(item) {
   return guess ? titleWithYear(guess.title, guess.year) : null;
 }
 
-/** The small line under a needs-match row: "{file} · best guess: Heat (1995)", or "… · best guess: none". */
+/** The small line under a needs-match row, as parts: each file, then "best guess: Heat (1995)" or "best guess: none". */
 export function matchLine(item) {
   const guess = guessTitle(item);
-  return `${item.files.join(' · ')} · ${guess ? todoRow.bestGuess(guess) : todoRow.noGuess}`;
+  return [...item.files, guess ? todoRow.bestGuess(guess) : todoRow.noGuess];
 }
 
-/** The small line under a several-files row: "3 files · {the scanner's suggestion}". */
+/** The small line under a several-files row, as parts: "3 files", then the scanner's suggestion. */
 export function filesLine(item) {
-  return `${todoRow.files(item.files.length)} · ${item.detail}`;
+  return [todoRow.files(item.files.length), item.detail];
 }
 
 /**
  * A row's title and its muted year: `{ title, year }`, year a string or null. A needs-match film with no year of its
- * own shows the best guess's year marked with a question mark (AR1: "Heat · 1995?").
+ * own shows the best guess's year marked with a question mark (AR1: "Heat 1995?").
  */
 export function rowTitle(row) {
   if (row.year) return { title: row.title, year: String(row.year) };

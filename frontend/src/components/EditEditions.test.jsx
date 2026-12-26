@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import EditEditions from './EditEditions.jsx';
 import { FADE_MS } from './useDialog.js';
+import { metaOf, partsOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -35,12 +36,21 @@ async function open(props = {}) {
 }
 
 describe('Edit editions: opening', () => {
+  it('names the dialog by the title alone, with no comma or empty item, when the year is unknown', () => {
+    installFetch((m, url) => (isGet(m, url) ? new Promise(() => {}) : null));
+    render(<EditEditions film={{ ...FILM, year: null }} onClose={vi.fn()} onSaved={vi.fn()} />);
+
+    const heading = screen.getByRole('heading', { level: 2 });
+    expect(screen.getByRole('dialog', { name: FILM.title })).toContainElement(heading);
+    expect(partsOf(heading)).toEqual([FILM.title]);
+  });
+
   it('shows the header at once, a static skeleton, a disabled Save and focus on Close while loading', async () => {
     installFetch((m, url) => (isGet(m, url) ? new Promise(() => {}) : null));
     render(<EditEditions film={FILM} onClose={vi.fn()} onSaved={vi.fn()} />);
 
     const dialog = screen.getByRole('dialog', {
-      name: 'The Lord of the Rings: The Two Towers · 2002',
+      name: 'The Lord of the Rings: The Two Towers, 2002',
     });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(within(dialog).getByText('Edit editions')).toBeInTheDocument();
@@ -73,15 +83,17 @@ describe('Edit editions: opening', () => {
     expect(screen.getByText('Suggested')).toBeInTheDocument();
     expect(screen.getByText('From the edition tags and part numbers')).toBeInTheDocument();
     const extended = screen.getByRole('region', { name: 'Edition Extended Edition' });
-    expect(within(extended).getByText('2 parts · 3h 55m')).toBeInTheDocument();
+    expect(within(extended).getByText(metaOf('2 parts', '3h 55m'))).toBeInTheDocument();
     expect(
-      within(extended).getByText('1h 54m · 1080p · HEVC · 14.2 GB · 14 Nov 2026, 09:12'),
+      within(extended).getByText(
+        metaOf('1h 54m', '1080p', 'HEVC', '14.2 GB', '14 Nov 2026, 09:12'),
+      ),
     ).toBeInTheDocument();
     expect(
-      within(extended).getByText('2h 1m · 1080p · HEVC · 15.0 GB · 1 Jul 2026, 09:05'),
+      within(extended).getByText(metaOf('2h 1m', '1080p', 'HEVC', '15.0 GB', '1 Jul 2026, 09:05')),
     ).toBeInTheDocument();
     const theatrical = screen.getByRole('region', { name: 'Edition Theatrical Cut' });
-    expect(within(theatrical).getByText('single file · 2h 59m')).toBeInTheDocument();
+    expect(within(theatrical).getByText(metaOf('single file', '2h 59m'))).toBeInTheDocument();
     expect(editionSelect(PT1)).toHaveValue('e0');
     expect(partSelect(PT2)).toHaveValue('2');
     expect(partSelect(THEATRICAL)).toHaveValue('single');
@@ -130,7 +142,7 @@ describe('Edit editions: opening', () => {
     expect(within(defaults).getByRole('radio', { name: /Theatrical Cut/ })).toBeChecked();
     expect(within(defaults).getByRole('radio', { name: /Extended Edition/ })).not.toBeChecked();
     expect(within(defaults).getAllByText('Default edition')).toHaveLength(2); // the legend and the chosen row
-    expect(within(defaults).getByText('2 parts · 3h 55m')).toBeInTheDocument();
+    expect(within(defaults).getByText(metaOf('2 parts', '3h 55m'))).toBeInTheDocument();
   });
 
   it('marks a missing file, and leaves out the Suggested line when there is nothing to say', async () => {
@@ -199,10 +211,10 @@ describe('Edit editions: editing', () => {
     await user.selectOptions(editionSelect(PT2), 'Theatrical Cut');
 
     const extended = screen.getByRole('region', { name: 'Edition Extended Edition' });
-    expect(within(extended).getByText('1 part · 1h 54m')).toBeInTheDocument();
+    expect(within(extended).getByText(metaOf('1 part', '1h 54m'))).toBeInTheDocument();
     expect(within(extended).queryByRole('group', { name: PT2 })).not.toBeInTheDocument();
     const theatrical = screen.getByRole('region', { name: 'Edition Theatrical Cut' });
-    expect(within(theatrical).getByText('2 parts · 5h 0m')).toBeInTheDocument();
+    expect(within(theatrical).getByText(metaOf('2 parts', '5h 0m'))).toBeInTheDocument();
     expect(within(theatrical).getByRole('group', { name: PT2 })).toBeInTheDocument();
     // Theatrical now holds a single-file row beside a part: the rule says so beside the group.
     expect(
@@ -357,11 +369,11 @@ describe('Edit editions: editing', () => {
     ).toBeInTheDocument();
     expect(within(notThis).getByRole('group', { name: PT2 })).toBeInTheDocument();
     expect(
-      within(notThis).getByText('2h 1m · 1080p · HEVC · 15.0 GB · 1 Jul 2026, 09:05'),
+      within(notThis).getByText(metaOf('2h 1m', '1080p', 'HEVC', '15.0 GB', '1 Jul 2026, 09:05')),
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('region', { name: 'Edition Extended Edition' })).getByText(
-        '1 part · 1h 54m',
+        metaOf('1 part', '1h 54m'),
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('Parts 1 and 3 — part 2 is missing.')).not.toBeInTheDocument();

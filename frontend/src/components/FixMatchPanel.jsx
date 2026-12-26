@@ -12,6 +12,7 @@ import {
 import { Button } from './Button.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
 import { useDialog } from './useDialog.js';
+import Meta from './Meta.jsx';
 
 function Problem({ children }) {
   return (
@@ -73,7 +74,7 @@ function Results({ search, picked, onPick }) {
             )}
             <span className="fixmatch__text">
               <span className="fixmatch__name">{resultTitle(result)}</span>
-              <span className="admin__text">{resultPeople(result)}</span>
+              <Meta as="span" className="admin__text" parts={resultPeople(result)} />
               {note ? <span className="admin__text fixmatch__note">{note}</span> : null}
             </span>
             {runtime ? <span className="admin__mono fixmatch__runtime">{runtime}</span> : null}
@@ -128,9 +129,12 @@ export default function FixMatchPanel({ item, opener, onApplied, onClose }) {
         <header className="ee__header">
           <div className="ee__heading">
             {hasFiles ? (
-              <span id={subId} className="ee__eyebrow admin__mono">
-                {fileLine(item.files, search.fileRuntimeMs)}
-              </span>
+              <Meta
+                as="span"
+                id={subId}
+                className="ee__eyebrow admin__mono"
+                parts={fileLine(item.files, search.fileRuntimeMs)}
+              />
             ) : null}
             <h2 id={titleId} className="ee__title">
               Fix match

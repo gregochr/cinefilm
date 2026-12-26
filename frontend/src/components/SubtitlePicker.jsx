@@ -6,6 +6,7 @@ import { useSubtitlePicker } from '../state/useSubtitlePicker.js';
 import { titleWithYear } from '../state/scanFormat.js';
 import { Button } from './Button.jsx';
 import { useDialog } from './useDialog.js';
+import Meta from './Meta.jsx';
 
 function Problem({ children }) {
   return (
@@ -50,7 +51,7 @@ function ResultRow({ result, downloading, onChoose }) {
     <li className="sp__row">
       <div className="sp__text">
         <span className="sp__name">{name}</span>
-        <span className="sp__meta">{resultDetails(result).join(' · ')}</span>
+        <Meta as="span" className="sp__meta" parts={resultDetails(result)} />
       </div>
       {/* aria-disabled, not disabled: the button keeps focus while its request runs; the hook ignores clicks. */}
       <Button
@@ -124,15 +125,19 @@ export default function SubtitlePicker({
             <span id={subId} className="ee__eyebrow">
               {copy.eyebrow[kind]}
             </span>
-            <h2 id={titleId} className="ee__title">
-              {titleWithYear(film.title, film.year)}
-              {editionName ? (
-                <>
-                  {' '}
-                  <span className="ee__year">{copy.editionSuffix(editionName)}</span>
-                </>
-              ) : null}
-            </h2>
+            <Meta
+              as="h2"
+              id={titleId}
+              className="ee__title"
+              // The dialog's name is this heading: as one string its parts need a comma.
+              aria-label={[titleWithYear(film.title, film.year), editionName]
+                .filter(Boolean)
+                .join(', ')}
+              parts={[
+                titleWithYear(film.title, film.year),
+                editionName ? <span className="ee__year">{editionName}</span> : null,
+              ]}
+            />
           </div>
           <button type="button" className="ee__close" aria-label={copy.close} onClick={dismiss}>
             <svg

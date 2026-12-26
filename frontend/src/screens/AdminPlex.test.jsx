@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLEX_RECHECK_MS, SCAN_POLL_MS, usePlexImport } from '../state/useAdmin.js';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { metaOf, partsOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -65,11 +66,14 @@ describe('Admin: Import from Plex card', () => {
 
     expect(within(panel).getByText('Plex server').nextSibling).toHaveTextContent('Reachable');
     expect(
-      within(panel).getByText('Last import 08 Nov 14:09 · 1037 films paired'),
+      within(panel).getByText(metaOf('Last import 08 Nov 14:09', '1037 films paired')),
     ).toBeInTheDocument();
-    expect(within(panel).getByText('Brought across').nextSibling).toHaveTextContent(
-      '1037 paired · 378 watched · 143 resume points · 1030 posters',
-    );
+    expect(partsOf(within(panel).getByText('Brought across').nextSibling)).toEqual([
+      '1037 paired',
+      '378 watched',
+      '143 resume points',
+      '1030 posters',
+    ]);
     expect(within(panel).queryByRole('list', { name: 'Import report' })).toBeNull();
     await userEvent.click(within(panel).getByRole('button', { name: 'Last report' }));
     const tiles = within(panel).getByRole('list', { name: 'Import report' });
@@ -125,7 +129,7 @@ describe('Admin: Import from Plex card', () => {
     );
     renderApp('/admin/library');
     expect(
-      await screen.findByText('Last import 08 Nov 14:09 · Plex is not reachable'),
+      await screen.findByText(metaOf('Last import 08 Nov 14:09', 'Plex is not reachable')),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Last report' })).toBeNull();
   });

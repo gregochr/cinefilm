@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../../test/mockApi.jsx';
+import { metaOf } from '../../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -56,27 +57,27 @@ describe('Admin To do groups', () => {
 
     const pick = await group('Pick the right film');
     expect(
-      within(pick).getByText('The Wicker Man.m4v · best guess: The Wicker Man (1973)'),
+      within(pick).getByText(metaOf('The Wicker Man.m4v', 'best guess: The Wicker Man (1973)')),
     ).toBeInTheDocument();
     expect(
-      within(pick).getByText('Suspiria.m4v · best guess: Suspiria (1977)'),
+      within(pick).getByText(metaOf('Suspiria.m4v', 'best guess: Suspiria (1977)')),
     ).toBeInTheDocument();
     expect(within(pick).queryByText(/%/)).not.toBeInTheDocument();
     const several = await group('Sort out several files');
     expect(
       within(several).getByText(
-        '2 files · 2 untagged versions of one film, runtimes differ by 22%',
+        metaOf('2 files', '2 untagged versions of one film, runtimes differ by 22%'),
       ),
     ).toBeInTheDocument();
     expect(
-      within(several).getByText('2 files · Part 2: video codec is h264, part 1 has hevc'),
+      within(several).getByText(metaOf('2 files', 'Part 2: video codec is h264, part 1 has hevc')),
     ).toBeInTheDocument();
     const english = await group('English subtitles missing');
     expect(within(english).getByText('Rashomon')).toBeInTheDocument();
-    expect(within(english).getByText('· 1950')).toBeInTheDocument();
+    expect(within(english).getByText('1950')).toBeInTheDocument();
     expect(
       within(english).getByText(
-        'Spoken: Japanese · Set by you · nothing found automatically on OpenSubtitles',
+        metaOf('Spoken: Japanese', 'Set by you', 'nothing found automatically on OpenSubtitles'),
       ),
     ).toBeInTheDocument();
     const forced = await group('Forced subtitles not found');
@@ -620,7 +621,7 @@ describe('Admin To do: more than five rows', () => {
       [forced, '/admin/subtitles#forced'],
     ]) {
       expect(within(region).getByText('Showing 5 of 7')).toBeInTheDocument();
-      expect(within(region).getByRole('link', { name: 'All in Subtitles →' })).toHaveAttribute(
+      expect(within(region).getByRole('link', { name: 'All in Subtitles' })).toHaveAttribute(
         'href',
         href,
       );
@@ -636,7 +637,7 @@ describe('Admin To do: more than five rows', () => {
     expect(within(pick).queryByText(/^Showing/)).not.toBeInTheDocument();
     const english = await group('English subtitles missing');
     expect(within(english).getByText('Showing 1 of 1')).toBeInTheDocument();
-    expect(within(english).getByRole('link', { name: 'All in Subtitles →' })).toBeInTheDocument();
+    expect(within(english).getByRole('link', { name: 'All in Subtitles' })).toBeInTheDocument();
   });
 
   it('expands Show all in place, keeps focus on the same button, and Show fewer folds it back', async () => {
@@ -709,7 +710,7 @@ describe('Admin To do: the dialogs', () => {
     });
 
     await userEvent.click(opener);
-    await screen.findByRole('dialog', { name: 'The Two Towers · 2002' });
+    await screen.findByRole('dialog', { name: 'The Two Towers, 2002' });
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -740,7 +741,7 @@ describe('Admin To do: the dialogs', () => {
         name: 'Sort out editions…',
       }),
     );
-    await screen.findByRole('dialog', { name: 'Blade Runner · 1982' });
+    await screen.findByRole('dialog', { name: 'Blade Runner, 1982' });
 
     await userEvent.click(within(rail()).getByRole('link', { name: 'Settings' }));
 

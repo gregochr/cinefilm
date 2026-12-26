@@ -9,6 +9,7 @@ import {
   describeLastCreditsImport,
 } from '../state/plexCreditsFormat.js';
 import { usePlexCreditsImport } from '../state/useAdmin.js';
+import Meta from './Meta.jsx';
 
 /**
  * "Import credits from Plex", inside the Plex import card: copies Plex's credits markers once and stores them for
@@ -101,7 +102,9 @@ function CreditsStatus({ credits }) {
       ) : null}
       <dl className="admin__rows">
         <dt>Last credits import</dt>
-        <dd className="admin__mono">{describeLastCreditsImport(last)}</dd>
+        <dd className="admin__mono">
+          <Meta as="span" parts={describeLastCreditsImport(last)} />
+        </dd>
       </dl>
       {last?.report ? (
         <>

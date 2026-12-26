@@ -752,6 +752,10 @@
   border-top: 1px solid var(--cf-line);
   font-size: var(--cf-size-ui);
 }
+/* The title and the counts stay on the line of the disclosure marker. */
+.admin__changes > summary .mrow {
+  display: inline-flex;
+}
 .admin__changes > summary {
   display: list-item;
   min-height: 44px;

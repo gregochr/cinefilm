@@ -7,6 +7,7 @@ import { fileChoiceNote } from '../../state/adminSubtitles.js';
 import { kindTag } from '../../state/subtitleFix.js';
 import { editionLabel, fileName, partOptions } from '../../state/subtitleAdmin.js';
 import { useFilmFilePicker } from '../../state/useFilmFilePicker.js';
+import Meta from '../../components/Meta.jsx';
 
 const copy = subtitlesPage.addFile;
 
@@ -72,13 +73,20 @@ export default function AddOwnFile({
                 checked={picker.fileId === file.id}
                 onChange={() => picker.pickFile(file.id)}
               />
-              <span>
-                {fileName(file.path)}{' '}
-                <span className="admin__text">
-                  · {allKinds ? `${kindTag(file)} · ` : ''}
-                  {fileChoiceNote(file, filmId)}
-                </span>
-              </span>
+              <Meta
+                as="span"
+                parts={[
+                  fileName(file.path),
+                  ...[allKinds ? kindTag(file) : null, ...fileChoiceNote(file, filmId)].map(
+                    (part) =>
+                      part ? (
+                        <span key={part} className="admin__text">
+                          {part}
+                        </span>
+                      ) : null,
+                  ),
+                ]}
+              />
             </label>
           ))}
         </fieldset>
@@ -105,7 +113,7 @@ export default function AddOwnFile({
                 checked={picker.edition?.id === edition.id}
                 onChange={() => picker.pickEdition(edition.id)}
               />
-              <span>{editionLabel(edition)}</span>
+              <Meta as="span" parts={editionLabel(edition)} />
             </label>
           ))}
         </fieldset>

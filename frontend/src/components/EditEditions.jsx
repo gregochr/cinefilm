@@ -5,6 +5,7 @@ import { useEditEditions } from '../state/useEditEditions.js';
 import { Button } from './Button.jsx';
 import { ErrorState } from './StateMessages.jsx';
 import { useDialog } from './useDialog.js';
+import Meta from './Meta.jsx';
 
 function FileName({ name, muted = false }) {
   const { head, tail } = splitName(name);
@@ -51,10 +52,14 @@ function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
     <div role="group" aria-label={file.fileName} className="ee__row">
       <div className="ee__file">
         <FileName name={file.fileName} />
-        <span className="ee__meta">
-          {fileMeta(file)}
-          {file.presence === 'MISSING' ? <span className="ee__missing">Missing</span> : null}
-        </span>
+        <Meta
+          as="span"
+          className="ee__meta"
+          parts={[
+            ...fileMeta(file),
+            file.presence === 'MISSING' ? <span className="ee__missing">Missing</span> : null,
+          ]}
+        />
       </div>
       <div className="ee__field">
         <label className="ee__label" htmlFor={`${ids.base}-ed-${file.id}`}>
@@ -144,7 +149,7 @@ function Groups({ edit, ids }) {
       <section key={group.key} aria-label={group.label} className="ee__group">
         <div className="ee__group-head">
           <span className="ee__group-name">{group.name}</span>
-          <span className="ee__group-summary">{group.summary}</span>
+          <Meta as="span" className="ee__group-summary" parts={group.summary} />
         </div>
         {group.error ? (
           <div role="alert" id={partsError} className="ee__group-error">
@@ -184,7 +189,7 @@ function NotThisFilm({ files, locked, onBack }) {
         <div key={file.id} role="group" aria-label={file.fileName} className="ee__not-row">
           <div className="ee__file">
             <FileName name={file.fileName} muted />
-            <span className="ee__meta">{fileMeta(file)}</span>
+            <Meta as="span" className="ee__meta" parts={fileMeta(file)} />
           </div>
           <button
             type="button"
@@ -223,7 +228,7 @@ function Defaults({ edit, ids }) {
             />
             <span className="ee__edition-text">
               <span className="ee__edition-name">{d.name}</span>
-              <span className="ee__edition-meta">{d.meta}</span>
+              <Meta as="span" className="ee__edition-meta" parts={d.meta} />
             </span>
             {d.on ? <span className="ee__default-label">Default edition</span> : null}
           </label>
@@ -357,15 +362,14 @@ export default function EditEditions({ film, opener, onClose, onSaved }) {
             <span id={subId} className="ee__eyebrow">
               Edit editions
             </span>
-            <h2 id={titleId} className="ee__title">
-              {film.title}
-              {film.year ? (
-                <>
-                  {' '}
-                  <span className="ee__year">· {film.year}</span>
-                </>
-              ) : null}
-            </h2>
+            <Meta
+              as="h2"
+              id={titleId}
+              className="ee__title"
+              // The dialog's name is this heading: as one string its parts need a comma.
+              aria-label={[film.title, film.year].filter(Boolean).join(', ')}
+              parts={[film.title, film.year ? <span className="ee__year">{film.year}</span> : null]}
+            />
           </div>
           <button type="button" className="ee__close" aria-label="Close" onClick={dismiss}>
             <svg

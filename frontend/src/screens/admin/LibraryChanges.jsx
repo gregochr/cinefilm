@@ -10,9 +10,10 @@ import {
   formatScanTime,
   groupingPage,
 } from '../../state/scanFormat.js';
+import Meta from '../../components/Meta.jsx';
 
 /**
- * "What the last scan changed · 2 split, 1 joined, 1 flagged": the grouping report in a `<details>` that starts
+ * "What the last scan changed", then "2 split, 1 joined, 1 flagged": the grouping report in a `<details>` that starts
  * closed, inside the scan card. The list shows 25 changes at a time, with a button for the next page. `scanned`
  * is false before any scan has finished (an empty report then says so, instead of "changed nothing") and null while
  * that is not yet known (an empty report then says nothing).
@@ -67,8 +68,16 @@ export default function LibraryChanges({ report, loading, error, onRetry, scanne
   return (
     <details className="admin__changes" data-testid="library-changes">
       <summary data-testid="library-changes-summary">
-        <span className="admin__changes-title">{copy.summary}</span>
-        {report ? ` · ${describeGroupingCounts(items)}` : null}
+        <Meta
+          as="span"
+          className="admin__changes-line"
+          parts={[
+            <span key="title" className="admin__changes-title">
+              {copy.summary}
+            </span>,
+            report ? describeGroupingCounts(items) : null,
+          ]}
+        />
       </summary>
       {body}
     </details>

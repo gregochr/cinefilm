@@ -2,6 +2,7 @@ import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { metaOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -15,7 +16,9 @@ describe('Admin: the Ratings card', () => {
     installFetch();
     renderApp('/admin/library');
     const panel = await panelOf();
-    expect(within(panel).getByText('IMDb and Rotten Tomatoes · updated 8 Nov')).toBeInTheDocument();
+    expect(
+      within(panel).getByText(metaOf('IMDb and Rotten Tomatoes', 'updated 8 Nov')),
+    ).toBeInTheDocument();
     const refresh = within(panel).getByRole('button', { name: 'Refresh all ratings' });
     expect(refresh).toBeEnabled();
     expect(refresh).toHaveAccessibleDescription(
@@ -31,7 +34,7 @@ describe('Admin: the Ratings card', () => {
     );
     renderApp('/admin/library');
     expect(
-      await screen.findByText('IMDb and Rotten Tomatoes · not fetched yet'),
+      await screen.findByText(metaOf('IMDb and Rotten Tomatoes', 'not fetched yet')),
     ).toBeInTheDocument();
   });
 
@@ -76,7 +79,7 @@ describe('Admin: the Ratings card', () => {
     await act(() => vi.advanceTimersByTimeAsync(1500));
     await act(() => vi.advanceTimersByTimeAsync(1500));
     expect(
-      await within(panel).findByText('IMDb and Rotten Tomatoes · updated 9 Nov'),
+      await within(panel).findByText(metaOf('IMDb and Rotten Tomatoes', 'updated 9 Nov')),
     ).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Refresh all ratings' })).toBeEnabled();
   });

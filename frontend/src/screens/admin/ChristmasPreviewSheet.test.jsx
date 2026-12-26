@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { SIGNED_IN_EVENT } from '../../api/client.js';
 import ChristmasPreviewSheet from './ChristmasPreviewSheet.jsx';
+import { metaRows } from '../../test/meta.js';
 
 function setup() {
   const onClose = vi.fn();
@@ -22,7 +23,7 @@ describe('ChristmasPreviewSheet', () => {
     setup();
     const dialog = screen.getByRole('dialog', { name: 'Home in Christmas week' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    expect(dialog).toHaveTextContent('Preview · Home in Christmas week');
+    expect(metaRows(dialog)).toContainEqual(['Preview', 'Home in Christmas week']);
     expect(dialog).toHaveTextContent('The row');
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();

@@ -2,12 +2,12 @@
 import { libraryPage } from './adminCopy.js';
 import { formatScanTime } from './scanFormat.js';
 
-/** "08 Nov 14:09 · 1037 films paired", the error when the last import stopped, "Never" before the first. */
+/** The parts "08 Nov 14:09", "1037 films paired" (or the error that stopped the import), or "Never". */
 export function describeLastImport(last) {
-  if (!last) return 'Never';
+  if (!last) return ['Never'];
   const when = formatScanTime(last.finishedAt);
-  if (last.error) return `${when} · ${last.error}`;
-  return `${when} · ${last.report?.paired ?? 0} films paired`;
+  if (last.error) return [when, last.error];
+  return [when, `${last.report?.paired ?? 0} films paired`];
 }
 
 /** "12 / 40 films" while films are being handled, a neutral line while Plex is still being read. */
@@ -78,21 +78,21 @@ export function plexServerState(status) {
   return status.reachable ? libraryPage.plex.reachable : libraryPage.plex.notReachable;
 }
 
-/** "Last import 08 Nov 14:09 · 1037 films paired", "Not imported yet" before the first. */
+/** The parts "Last import 08 Nov 14:09", "1037 films paired", or "Not imported yet" before the first. */
 export function plexHeaderLine(last) {
-  return last
-    ? libraryPage.plex.lastImport(describeLastImport(last))
-    : libraryPage.plex.neverImported;
+  if (!last) return [libraryPage.plex.neverImported];
+  const [when, ...rest] = describeLastImport(last);
+  return [libraryPage.plex.lastImport(when), ...rest];
 }
 
-/** "1037 paired · 378 watched · 143 resume points · 1020 posters"; "Nothing yet" when no report was made. */
+/** The parts "1037 paired", "378 watched", "143 resume points", "1020 posters"; "Nothing yet" without a report. */
 export function broughtAcross(last) {
   const report = last?.report;
-  if (!report) return libraryPage.plex.nothingYet;
+  if (!report) return [libraryPage.plex.nothingYet];
   return [
     `${report.paired} paired`,
     `${report.watchedImported} watched`,
     `${report.resumePointsImported} resume points`,
     `${report.postersStored} posters`,
-  ].join(' · ');
+  ];
 }

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../../test/mockApi.jsx';
 import { forcedRow, fullRow, serveNeeds, unlabelledRow } from '../../test/needRoutes.js';
+import { metaOf, metaRows } from '../../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -82,8 +83,11 @@ describe('Admin Subtitles section: the page', () => {
     expect(
       within(panel)
         .getAllByRole('listitem')
-        .map((row) => within(row).getByText(/Rashomon|Downfall/).textContent),
-    ).toEqual(['Rashomon · 1950', 'Downfall · 2004']);
+        .map((row) => metaRows(row)[0]),
+    ).toEqual([
+      ['Rashomon', '1950'],
+      ['Downfall', '2004'],
+    ]);
     // Das Boot is settled (a subtitle plays): the server did not flag it, so it is not listed.
     expect(within(panel).queryByText('Das Boot')).not.toBeInTheDocument();
   });
@@ -95,15 +99,15 @@ describe('Admin Subtitles section: the page', () => {
     await tab('Foreign-language films 2');
     const rash = await screen.findByText('Rashomon');
     expect(rash).toBeInTheDocument();
-    expect(screen.getByText('· 1950')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Rashomon', '1950'))).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Spoken: Japanese · Set by you · nothing found automatically on OpenSubtitles',
+        metaOf('Spoken: Japanese', 'Set by you', 'nothing found automatically on OpenSubtitles'),
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Audio isn’t labelled · CineFilm assumed German, the original language TMDB lists',
+        metaOf('Audio isn’t labelled', 'CineFilm assumed German, the original language TMDB lists'),
       ),
     ).toBeInTheDocument();
     const rashomonRow = rowOf('Rashomon');
@@ -142,7 +146,7 @@ describe('Admin Subtitles section: the page', () => {
 
     const panel = screen.getByRole('tabpanel', { name: 'Forced subtitles not found 1' });
     expect(within(panel).getByText('Taken')).toBeInTheDocument();
-    expect(within(panel).getByText('· 2008')).toBeInTheDocument();
+    expect(within(panel).getByText('2008')).toBeInTheDocument();
     expect(
       within(panel).getByText('OpenSubtitles has 2 foreign-parts-only files'),
     ).toBeInTheDocument();
@@ -432,7 +436,9 @@ describe('Admin Subtitles section: Add my own file…', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Attach' }));
 
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
-    expect(await within(files).findByText('Rashomon · Theatrical Cut')).toBeInTheDocument();
+    expect(
+      await within(files).findByText(metaOf('Rashomon', 'Theatrical Cut')),
+    ).toBeInTheDocument();
     expect(within(files).queryByText('Not attached to a film')).not.toBeInTheDocument();
   });
 
@@ -682,7 +688,7 @@ describe('Admin Subtitles section: Everything else', () => {
 
     const list = screen.getByRole('list', { name: 'Foreign films with English subtitles' });
     expect(within(list).getByText('Das Boot (1981)')).toBeInTheDocument();
-    expect(within(list).getByText('· Playing: your file')).toBeInTheDocument();
+    expect(within(list).getByText('Playing: your file')).toBeInTheDocument();
     expect(within(list).queryByRole('button')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Hide the 1 film' }));
     expect(

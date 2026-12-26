@@ -163,32 +163,38 @@ describe('grouping', () => {
 
 describe('placement', () => {
   it('says an unmatched file is not attached', () => {
-    expect(placement(file({ filmId: null, state: 'unmatched' }))).toBe('Not attached to a film');
+    expect(placement(file({ filmId: null, state: 'unmatched' }))).toEqual([
+      'Not attached to a film',
+    ]);
   });
 
   it('names the film and edition of a single-file edition with no part', () => {
-    expect(placement(file())).toBe('Taken · Original');
+    expect(placement(file())).toEqual(['Taken', 'Original']);
   });
 
   it('names the whole film or the part of a split edition', () => {
-    expect(placement(file({ parts: 2, whole: true, part: null, editionName: 'Extended' }))).toBe(
-      'Taken · Extended · whole film',
+    expect(placement(file({ parts: 2, whole: true, part: null, editionName: 'Extended' }))).toEqual(
+      ['Taken', 'Extended', 'whole film'],
     );
-    expect(placement(file({ parts: 2, part: 2, editionName: 'Extended' }))).toBe(
-      'Taken · Extended · part 2',
-    );
+    expect(placement(file({ parts: 2, part: 2, editionName: 'Extended' }))).toEqual([
+      'Taken',
+      'Extended',
+      'part 2',
+    ]);
   });
 });
 
 describe('reportLine', () => {
   it('counts the cues and says how the file was read', () => {
-    expect(reportLine(file())).toBe('12 cues · No problems found');
-    expect(reportLine(file({ cueCount: 1, parseReport: '3 blocks skipped' }))).toBe(
-      '1 cue · 3 blocks skipped',
-    );
-    expect(reportLine(file({ cueCount: 0, parseReport: 'no usable cues' }))).toBe(
-      '0 cues · no usable cues',
-    );
+    expect(reportLine(file())).toEqual(['12 cues', 'No problems found']);
+    expect(reportLine(file({ cueCount: 1, parseReport: '3 blocks skipped' }))).toEqual([
+      '1 cue',
+      '3 blocks skipped',
+    ]);
+    expect(reportLine(file({ cueCount: 0, parseReport: 'no usable cues' }))).toEqual([
+      '0 cues',
+      'no usable cues',
+    ]);
   });
 });
 
@@ -236,8 +242,11 @@ describe('where in an edition a file can go', () => {
   });
 
   it('labels an edition with its file count only when it is split', () => {
-    expect(editionLabel({ name: 'Theatrical Cut', parts: 1 })).toBe('Theatrical Cut');
-    expect(editionLabel({ name: 'Extended Edition', parts: 2 })).toBe('Extended Edition · 2 files');
+    expect(editionLabel({ name: 'Theatrical Cut', parts: 1 })).toEqual(['Theatrical Cut']);
+    expect(editionLabel({ name: 'Extended Edition', parts: 2 })).toEqual([
+      'Extended Edition',
+      '2 files',
+    ]);
   });
 });
 
@@ -317,7 +326,7 @@ describe('checkSummary', () => {
       kind: 'agrees',
       label: 'Agrees with OpenSubtitles',
       lines: ["OpenSubtitles' file is 1.2 s later"],
-      reference: 'Compared with Taken.2008.720p.BluRay · checked 12 Nov 06:10',
+      reference: ['Compared with Taken.2008.720p.BluRay', 'checked 12 Nov 06:10'],
     });
   });
 
@@ -360,12 +369,12 @@ describe('checkSummary', () => {
   });
 
   it('shows only the time when the release is not known, and only the release when there is no time', () => {
-    expect(checkSummary(file({ check: checkOf({ referenceRelease: null }) })).reference).toBe(
+    expect(checkSummary(file({ check: checkOf({ referenceRelease: null }) })).reference).toEqual([
       'checked 12 Nov 06:10',
-    );
-    expect(checkSummary(file({ check: checkOf({ checkedAt: null }) })).reference).toBe(
+    ]);
+    expect(checkSummary(file({ check: checkOf({ checkedAt: null }) })).reference).toEqual([
       'Compared with Taken.2008.720p.BluRay',
-    );
+    ]);
   });
 
   it('says Unchecked, quietly, for a served file with no check', () => {

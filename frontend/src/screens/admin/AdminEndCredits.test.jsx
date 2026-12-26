@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SIGNED_IN_EVENT } from '../../api/client.js';
 import { fixtures, installFetch, renderApp, respond, owner } from '../../test/mockApi.jsx';
+import { metaRows } from '../../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -33,6 +34,10 @@ const serve = (answer) =>
     return answer(params.get('filter'), Number(params.get('page')));
   });
 
+/** The page's own back link: the header and the rail have links of the same name, each inside a nav. */
+const backLinks = (name) =>
+  screen.queryAllByRole('link', { name }).filter((link) => !link.closest('nav'));
+
 describe('End credits list: the page and its tabs', () => {
   it('has a back link to Library, its own title and the rows with their lines', async () => {
     installFetch();
@@ -41,20 +46,24 @@ describe('End credits list: the page and its tabs', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'End credits' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '← Library' })).toHaveAttribute(
-      'href',
+    expect(backLinks('Library').map((link) => link.getAttribute('href'))).toEqual([
       '/admin/library',
-    );
+    ]);
     const list = await screen.findByRole('list', { name: 'End credits' });
     const [alien, heat, kes] = within(list).getAllByRole('listitem');
     // The edition's name only where the film has more than one; the year muted, none when unknown.
-    expect(alien).toHaveTextContent('Alien · 1979 · Director’s Cut');
-    expect(alien).toHaveTextContent('Not settled yet · 1:52:00');
-    expect(heat).toHaveTextContent('Heat · 1995');
+    expect(metaRows(alien)).toEqual([
+      ['Alien', '1979', 'Director’s Cut'],
+      ['Not settled yet', '1:52:00'],
+    ]);
+    expect(metaRows(heat)).toEqual([
+      ['Heat', '1995'],
+      ['No marker', 'the end screen shows at 97%'],
+    ]);
     expect(heat).not.toHaveTextContent('Theatrical');
-    expect(heat).toHaveTextContent('No marker · the end screen shows at 97%');
     expect(heat).toHaveTextContent('Plex has no marker for this film');
     expect(kes).toHaveTextContent('This film’s length isn’t known');
+    expect(metaRows(kes)[0]).toEqual(['Kes']);
   });
 
   it('shows the five tabs with their counts, Needs a look first, and reads that filter', async () => {
@@ -125,7 +134,7 @@ describe('End credits list: the page and its tabs', () => {
     renderApp(`${PATH}?show=auto`);
 
     const list = await screen.findByRole('list', { name: 'End credits' });
-    expect(within(list).getByRole('listitem')).toHaveTextContent('Detected · 1:52:10');
+    expect(metaRows(within(list).getByRole('listitem'))).toContainEqual(['Detected', '1:52:10']);
   });
 
   it('treats an unknown ?show= as Needs a look', async () => {

@@ -30,13 +30,13 @@ describe('creditsProgressText', () => {
 
 describe('describeLastCreditsImport', () => {
   it('says Not run yet before the first import', () => {
-    expect(describeLastCreditsImport(null)).toBe('Not run yet');
-    expect(describeLastCreditsImport(undefined)).toBe('Not run yet');
+    expect(describeLastCreditsImport(null)).toEqual(['Not run yet']);
+    expect(describeLastCreditsImport(undefined)).toEqual(['Not run yet']);
   });
 
   it('names the time and the markers stored', () => {
     const last = { finishedAt: '2026-11-13T14:20:00Z', error: null, report };
-    expect(describeLastCreditsImport(last)).toBe('13 Nov 14:20 · 860 markers stored');
+    expect(describeLastCreditsImport(last)).toEqual(['13 Nov 14:20', '860 markers stored']);
   });
 
   it('names the error when the import stopped', () => {
@@ -45,13 +45,14 @@ describe('describeLastCreditsImport', () => {
       error: 'Plex is not reachable',
       report: null,
     };
-    expect(describeLastCreditsImport(last)).toBe('13 Nov 14:20 · Plex is not reachable');
+    expect(describeLastCreditsImport(last)).toEqual(['13 Nov 14:20', 'Plex is not reachable']);
   });
 
   it('counts zero markers when there is neither an error nor a report', () => {
-    expect(describeLastCreditsImport({ finishedAt: '2026-11-13T14:20:00Z' })).toBe(
-      '13 Nov 14:20 · 0 markers stored',
-    );
+    expect(describeLastCreditsImport({ finishedAt: '2026-11-13T14:20:00Z' })).toEqual([
+      '13 Nov 14:20',
+      '0 markers stored',
+    ]);
   });
 });
 

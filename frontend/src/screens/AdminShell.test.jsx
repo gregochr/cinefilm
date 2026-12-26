@@ -208,7 +208,7 @@ describe('Admin shell: dialogs hosted by the layout', () => {
     renderApp('/admin');
     const opener = (await screen.findAllByRole('button', { name: 'Sort out editions…' }))[0];
     await userEvent.click(opener);
-    await screen.findByRole('dialog', { name: 'Blade Runner · 1982' });
+    await screen.findByRole('dialog', { name: 'Blade Runner, 1982' });
     await act(async () => {});
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));

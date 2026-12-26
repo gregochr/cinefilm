@@ -177,22 +177,27 @@ describe('bestGuess and guessTitle', () => {
 
 describe('the lines under a row', () => {
   it('words a match row with the file and the best guess, never a percentage', () => {
-    expect(matchLine(attention.items[0])).toBe(
-      'The Wicker Man.m4v · best guess: The Wicker Man (1973)',
-    );
-    expect(matchLine(item('needs-match', 1, { files: ['a.m4v', 'b.m4v'] }))).toBe(
-      'a.m4v · b.m4v · best guess: none',
-    );
-    expect(matchLine(attention.items[0])).not.toMatch(/%|sure/);
+    expect(matchLine(attention.items[0])).toEqual([
+      'The Wicker Man.m4v',
+      'best guess: The Wicker Man (1973)',
+    ]);
+    expect(matchLine(item('needs-match', 1, { files: ['a.m4v', 'b.m4v'] }))).toEqual([
+      'a.m4v',
+      'b.m4v',
+      'best guess: none',
+    ]);
+    expect(matchLine(attention.items[0]).join(' ')).not.toMatch(/%|sure/);
   });
 
   it('words a several-files row with the count and the scanner’s suggestion', () => {
-    expect(filesLine(attention.items[3])).toBe(
-      '2 files · 2 untagged versions of one film, runtimes differ by 22%',
-    );
-    expect(filesLine(item('multiple-files', 1, { files: ['a.m4v'], detail: 'one' }))).toBe(
-      '1 file · one',
-    );
+    expect(filesLine(attention.items[3])).toEqual([
+      '2 files',
+      '2 untagged versions of one film, runtimes differ by 22%',
+    ]);
+    expect(filesLine(item('multiple-files', 1, { files: ['a.m4v'], detail: 'one' }))).toEqual([
+      '1 file',
+      'one',
+    ]);
   });
 });
 

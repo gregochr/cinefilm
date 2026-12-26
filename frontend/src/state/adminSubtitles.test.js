@@ -67,51 +67,60 @@ describe('unresolvedRows', () => {
 
 describe('foreignLine', () => {
   it('names the language and says nothing was found', () => {
-    expect(foreignLine(full())).toBe(
-      'Spoken: Japanese · nothing found automatically on OpenSubtitles',
-    );
+    expect(foreignLine(full())).toEqual([
+      'Spoken: Japanese',
+      'nothing found automatically on OpenSubtitles',
+    ]);
   });
 
   it('says what plays instead of "none found" when a subtitle already plays', () => {
-    expect(foreignLine(full({ fullSubtitle: { source: 'DOWNLOAD' } }))).toBe(
-      'Spoken: Japanese · Playing: download (not checked yet)',
-    );
+    expect(foreignLine(full({ fullSubtitle: { source: 'DOWNLOAD' } }))).toEqual([
+      'Spoken: Japanese',
+      'Playing: download (not checked yet)',
+    ]);
   });
 
   it('says so when the owner called the film needed', () => {
-    expect(foreignLine(full({ reason: 'OWNER' }))).toBe(
-      'Spoken: Japanese · Set by you · nothing found automatically on OpenSubtitles',
-    );
+    expect(foreignLine(full({ reason: 'OWNER' }))).toEqual([
+      'Spoken: Japanese',
+      'Set by you',
+      'nothing found automatically on OpenSubtitles',
+    ]);
   });
 
   it('says so when the owner said no English subtitles exist', () => {
-    expect(foreignLine(full({ reason: 'NONE_EXIST' }))).toBe(
-      'Spoken: Japanese · No English subtitles exist (set by you) · nothing found automatically on OpenSubtitles',
-    );
+    expect(foreignLine(full({ reason: 'NONE_EXIST' }))).toEqual([
+      'Spoken: Japanese',
+      'No English subtitles exist (set by you)',
+      'nothing found automatically on OpenSubtitles',
+    ]);
   });
 
   it('says the language is not known when TMDB gave none', () => {
-    expect(foreignLine(full({ originalLanguage: null }))).toBe(
-      'Language not known yet · nothing found automatically on OpenSubtitles',
-    );
+    expect(foreignLine(full({ originalLanguage: null }))).toEqual([
+      'Language not known yet',
+      'nothing found automatically on OpenSubtitles',
+    ]);
   });
 
   it('words unlabelled audio with the language that was assumed', () => {
     const row = full({ reason: 'ORIGINAL_AUDIO_ASSUMED', originalLanguage: 'de' });
-    expect(foreignLine(row)).toBe(
-      'Audio isn’t labelled · CineFilm assumed German, the original language TMDB lists',
-    );
-    expect(foreignLine({ ...row, originalLanguage: null })).toBe(
-      'Audio isn’t labelled · CineFilm assumed the original language',
-    );
+    expect(foreignLine(row)).toEqual([
+      'Audio isn’t labelled',
+      'CineFilm assumed German, the original language TMDB lists',
+    ]);
+    expect(foreignLine({ ...row, originalLanguage: null })).toEqual([
+      'Audio isn’t labelled',
+      'CineFilm assumed the original language',
+    ]);
   });
 });
 
 describe('forcedRowLine', () => {
   it("is the server's reason in words", () => {
-    expect(forcedRowLine({ reason: 'OPENSUBTITLES', openSubtitlesForcedCount: 2 })).toBe(
+    expect(forcedRowLine({ reason: 'OPENSUBTITLES', openSubtitlesForcedCount: 2 })).toEqual([
       'OpenSubtitles has 2 foreign-parts-only files',
-    );
+    ]);
   });
 });
 
@@ -328,19 +337,25 @@ describe('fileChoices', () => {
   });
 
   it('says where a file sits now', () => {
-    expect(fileChoiceNote(file())).toBe('not attached to a film');
-    expect(fileChoiceNote(file({ filmId: 9, filmTitle: 'Other' }))).toBe('on Other');
-    expect(fileChoiceNote(file({ filmId: 9 }))).toBe('on another film');
+    expect(fileChoiceNote(file())).toEqual(['not attached to a film']);
+    expect(fileChoiceNote(file({ filmId: 9, filmTitle: 'Other' }))).toEqual(['on Other']);
+    expect(fileChoiceNote(file({ filmId: 9 }))).toEqual(['on another film']);
   });
 
   it('says where a file of this film sits: its edition and part', () => {
     const own = { filmId: 6, editionName: 'Extended', parts: 2, part: 2, whole: false };
-    expect(fileChoiceNote(file(own), 6)).toBe('on this film · Extended, part 2');
-    expect(fileChoiceNote(file({ ...own, whole: true }), 6)).toBe(
-      'on this film · Extended, whole film',
-    );
-    expect(fileChoiceNote(file({ ...own, parts: 1, part: 1 }), 6)).toBe('on this film · Extended');
-    expect(fileChoiceNote(file({ ...own, editionName: null, parts: 1 }), 6)).toBe('on this film');
+    expect(fileChoiceNote(file(own), 6)).toEqual(['on this film', 'Extended, part 2']);
+    expect(fileChoiceNote(file({ ...own, whole: true }), 6)).toEqual([
+      'on this film',
+      'Extended, whole film',
+    ]);
+    expect(fileChoiceNote(file({ ...own, parts: 1, part: 1 }), 6)).toEqual([
+      'on this film',
+      'Extended',
+    ]);
+    expect(fileChoiceNote(file({ ...own, editionName: null, parts: 1 }), 6)).toEqual([
+      'on this film',
+    ]);
   });
 });
 

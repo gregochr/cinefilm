@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import Art from '../../components/Art.jsx';
 import { Button } from '../../components/Button.jsx';
 import {
@@ -7,8 +8,8 @@ import {
   ownerFillsRow,
   rowAction,
   rowNote,
-  yearSuffix,
 } from '../../state/christmas.js';
+import Meta from '../../components/Meta.jsx';
 
 function ChristmasRow({ row, number, cut, tab, busy, onAct, buttonRef }) {
   const action = rowAction(row);
@@ -33,15 +34,21 @@ function ChristmasRow({ row, number, cut, tab, busy, onAct, buttonRef }) {
         className="xmas-row__poster"
       />
       <div className="xmas-row__text">
-        <p className="xmas-row__title">
-          {number ? (
-            <span className="xmas-row__num-inline" aria-hidden="true" data-testid="rank-inline">
-              {number}
-            </span>
-          ) : null}
-          {row.title}
-          {row.year ? <span className="xmas-year">{yearSuffix(row)}</span> : null}
-        </p>
+        <Meta
+          as="p"
+          className="xmas-row__title"
+          parts={[
+            <Fragment key="title">
+              {number ? (
+                <span className="xmas-row__num-inline" aria-hidden="true" data-testid="rank-inline">
+                  {number}
+                </span>
+              ) : null}
+              {row.title}
+            </Fragment>,
+            row.year ? <span className="xmas-year">{row.year}</span> : null,
+          ]}
+        />
         {note ? <p className="xmas-row__note">{note}</p> : null}
       </div>
       <span className={`xmas-chip xmas-chip--${chip.variant}`}>{chip.label}</span>

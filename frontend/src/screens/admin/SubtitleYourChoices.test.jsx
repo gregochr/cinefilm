@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { forcedRow, fullRow } from '../../test/needRoutes.js';
 import SubtitleYourChoices, { ELSE_HEADING_ID } from './SubtitleYourChoices.jsx';
+import { metaRows } from '../../test/meta.js';
 
 const state = (rows, over = {}) => ({
   rows,
@@ -57,8 +58,8 @@ describe('SubtitleYourChoices', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(toggle).toHaveAttribute('aria-controls', list.id);
     const [full, forced] = within(list).getAllByRole('listitem');
-    expect(full).toHaveTextContent('Downfall (2004) · Full subtitles: you said not needed');
-    expect(forced).toHaveTextContent('Taken (2008) · Forced subtitles: you said not needed');
+    expect(metaRows(full)).toEqual([['Downfall (2004)', 'Full subtitles: you said not needed']]);
+    expect(metaRows(forced)).toEqual([['Taken (2008)', 'Forced subtitles: you said not needed']]);
   });
 
   it('says "you said needed" for an owner’s NEEDED', async () => {

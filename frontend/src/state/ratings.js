@@ -51,7 +51,7 @@ export function ratingItems(ratings) {
   return items;
 }
 
-/** "IMDb and Rotten Tomatoes · updated 9 Nov", or "… not fetched yet". `formatDay` formats the ISO time. */
+/** The parts "IMDb and Rotten Tomatoes", "updated 9 Nov" (or "not fetched yet"). `formatDay` formats the ISO time. */
 export function describeRatingsRefresh(iso, formatDay) {
   return iso ? libraryPage.ratings.updated(formatDay(iso)) : libraryPage.ratings.neverUpdated;
 }

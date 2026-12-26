@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { christmasFixture } from '../../test/christmasFixture.js';
 import ChristmasList from './ChristmasList.jsx';
+import { metaRows } from '../../test/meta.js';
 
 const row = (title) => screen.getByRole('listitem', { name: title });
 
@@ -20,11 +21,11 @@ function List(props) {
 }
 
 describe('ChristmasList: the In tab', () => {
-  it('numbers the rows and writes "Title · year" with a reason chip', () => {
+  it('numbers the rows and writes the title and year with a reason chip', () => {
     const { inWeek } = christmasFixture();
     render(<List rows={inWeek} tab="inWeek" max={12} />);
     expect(row('Die Hard')).toHaveTextContent('6');
-    expect(row('Die Hard')).toHaveTextContent('Die Hard · 1988');
+    expect(metaRows(row('Die Hard'))).toEqual([['6Die Hard', '1988']]);
     expect(row('Die Hard')).toHaveTextContent('TMDB keyword');
     expect(row('Trading Places')).toHaveTextContent('Added by me');
   });
@@ -92,9 +93,15 @@ describe('ChristmasList: the In tab', () => {
 });
 
 describe('ChristmasList: the year', () => {
+  it('leaves a missing year out, with no empty item', () => {
+    const [first] = christmasFixture().inWeek;
+    render(<List rows={[{ ...first, title: 'No Year', year: null }]} tab="added" />);
+    expect(metaRows(row('No Year'))).toEqual([['No Year']]);
+  });
+
   it('sets the year in its own muted span, after the title', () => {
     render(<List rows={christmasFixture().inWeek} tab="inWeek" />);
-    const year = within(row('Die Hard')).getByText('· 1988');
+    const year = within(row('Die Hard')).getByText('1988');
     expect(year).toHaveClass('xmas-year');
   });
 

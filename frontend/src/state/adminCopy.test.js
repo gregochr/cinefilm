@@ -161,7 +161,7 @@ describe('adminCopy sections and footers', () => {
   });
 
   it('words the group footer controls and the row lines', () => {
-    expect(todoFooter.allInSubtitles + ' ' + todoFooter.arrow).toBe('All in Subtitles →');
+    expect(todoFooter.allInSubtitles).toBe('All in Subtitles');
     expect(todoFooter.showAll).toBe('Show all');
     expect(todoFooter.showFewer).toBe('Show fewer');
     expect(todoRow.bestGuess('Heat (1995)')).toBe('best guess: Heat (1995)');
@@ -246,7 +246,7 @@ describe('adminCopy: the Subtitles section', () => {
       'forced subtitles',
     ]);
     expect(joined(subtitlesPage.else.note)).toBe(
-      'Subtitles look wrong on a film? Fix them from that film’s page (Subtitles → Fix…) or in the player — that’s where timing, replacing a file and “Subtitles are wrong” now live, next to the film you’re watching.',
+      'Subtitles look wrong on a film? Fix them from that film’s page (Fix… beside Subtitles) or in the player — that’s where timing, replacing a file and “Subtitles are wrong” now live, next to the film you’re watching.',
     );
   });
 
@@ -350,13 +350,17 @@ describe('adminCopy playingNow', () => {
 
 describe('adminCopy libraryPage', () => {
   it('has the scan, ratings and Plex words of the README and AR3', () => {
-    expect(libraryPage.scan.lastScan('12 min ago', '1m 48s')).toBe(
-      'Last scan 12 min ago · took 1m 48s',
-    );
+    expect(libraryPage.scan.lastScan('12 min ago', '1m 48s')).toEqual([
+      'Last scan 12 min ago',
+      'took 1m 48s',
+    ]);
     expect(libraryPage.changes.summary).toBe('What the last scan changed');
     expect(libraryPage.changes.empty).toBe('The last scan changed nothing.');
     expect(libraryPage.changes.counts(2, 1, 1)).toBe('2 split, 1 joined, 1 flagged');
-    expect(libraryPage.ratings.updated('9 Nov')).toBe('IMDb and Rotten Tomatoes · updated 9 Nov');
+    expect(libraryPage.ratings.updated('9 Nov')).toEqual([
+      'IMDb and Rotten Tomatoes',
+      'updated 9 Nov',
+    ]);
     expect(libraryPage.plex.title).toBe('Import from Plex');
     expect(libraryPage.plex.lastReport).toBe('Last report');
     expect(libraryPage.cast.title).toBe('Cast & crew');
@@ -405,7 +409,6 @@ describe('the OpenSubtitles picker copy', () => {
     expect(subtitlePicker.choose).toEqual({ label: 'Use this file', busyLabel: 'Downloading…' });
     expect(subtitlePicker.chooseName('A.srt')).toBe('Use this file: A.srt');
     expect(subtitlePicker.unnamed(7)).toBe('File 7');
-    expect(subtitlePicker.editionSuffix('Director’s Cut')).toBe('· Director’s Cut');
     expect(subtitlePicker.source).toContain('planner, 4c');
   });
 

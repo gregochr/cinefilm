@@ -7,6 +7,7 @@ import { PREVIEW_OPEN_KEY } from '../../state/christmasPreview.js';
 import { christmasFixture } from '../../test/christmasFixture.js';
 import { installStorage } from '../../test/storage.js';
 import ChristmasPreview from './ChristmasPreview.jsx';
+import { metaOf } from '../../test/meta.js';
 
 let storage;
 beforeEach(() => {
@@ -38,7 +39,7 @@ const FALLBACK = 'Christmas week will show the usual weekly theme — under 5 Ch
 describe('ChristmasPreview on a desktop', () => {
   it('is open by default: the label, Home’s title and caption, and the first 12 posters', () => {
     show();
-    expect(screen.getByText('Preview · Home in Christmas week')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Preview', 'Home in Christmas week'))).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'This week: Christmas' })).toBeInTheDocument();
     expect(screen.getByText('A new theme each week')).toBeInTheDocument();
     // 14 films are in: only 12 show.
@@ -81,7 +82,7 @@ describe('ChristmasPreview on a desktop', () => {
     show();
     expect(posters()).toHaveLength(0);
     expect(toggle('Show preview')).toBeInTheDocument();
-    expect(screen.getByText('Preview · Home in Christmas week')).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Preview', 'Home in Christmas week'))).toBeInTheDocument();
   });
 
   it('renders open and still toggles when storage throws on every read and write', async () => {

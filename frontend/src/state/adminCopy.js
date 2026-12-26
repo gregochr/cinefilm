@@ -385,8 +385,7 @@ export const todoGroups = {
 /** The footer controls under a To do group. */
 // Stryker disable ObjectLiteral: module-level, built when the test file imports it, before Stryker's runtime activation (ignoreStatic, stryker.config.mjs)
 export const todoFooter = {
-  allInSubtitles: 'All in Subtitles', // AR1; the arrow is drawn on wide screens only (AR6 has none)
-  arrow: '→', // AR1
+  allInSubtitles: 'All in Subtitles', // AR1, without its arrow
   showAll: 'Show all', // AR1; the count after it is drawn on wide screens only (AR6: "Show all")
   showFewer: 'Show fewer', // planner, 3c-2 (AR1 shows no way back after "Show all {n}")
   source: 'AR1 (AR6 for the phone forms); planner 3c-2 for "Show fewer"',
@@ -409,7 +408,7 @@ export const todoRow = {
     pickFilm: (n) => `${n} ${n === 1 ? 'file' : 'files'}`, // AR6
     other: (n) => `${n} ${n === 1 ? 'film' : 'films'}`, // AR6 (planner, 3c-2, for the groups it does not show)
   },
-  // A guess that the file's own year did not give is marked with a question mark (AR1: "Heat · 1995?").
+  // A guess that the file's own year did not give is marked with a question mark (AR1: "Heat 1995?").
   guessedYear: (year) => `${year}?`,
   // The full-subtitles line (AR1); the language-less wording is the planner's, 3c-2.
   spoken: (language) => `Spoken: ${language}`,
@@ -507,7 +506,7 @@ export const statusStrip = {
 // Stryker restore ObjectLiteral, ArrowFunction
 
 /**
- * The Library section (README "3 · Library", AR3, `screens/03-library.png`). Strings marked "planner, 6" are not on a
+ * The Library section (README section 3, Library; AR3, `screens/03-library.png`). Strings marked "planner, 6" are not on a
  * board. Button labels and hints are in `buttons` (07). The board's "Download TMDB credits" is not built (Q1), and its
  * hints for "Refresh all ratings", "Import from Plex again" and "Import credits from Plex" give way to 07's and the
  * existing, accurate ones: Plex's credits markers say where the end credits start, not who is in the film.
@@ -516,8 +515,8 @@ export const statusStrip = {
 export const libraryPage = {
   scan: {
     title: 'Library scan', // AR3
-    lastScan: (ago, took) => `Last scan ${ago} · took ${took}`, // README
-    neverScanned: 'Not scanned yet', // planner, 6
+    lastScan: (ago, took) => [`Last scan ${ago}`, `took ${took}`], // README
+    neverScanned: ['Not scanned yet'], // planner, 6
     countsLabel: 'Library counts', // existing
     openList: (label, value) => `${label}: ${value}, open the list`, // planner, 6
   },
@@ -531,8 +530,8 @@ export const libraryPage = {
   },
   ratings: {
     title: 'Ratings', // AR3
-    updated: (day) => `IMDb and Rotten Tomatoes · updated ${day}`, // README
-    neverUpdated: 'IMDb and Rotten Tomatoes · not fetched yet', // planner, 6
+    updated: (day) => ['IMDb and Rotten Tomatoes', `updated ${day}`], // README
+    neverUpdated: ['IMDb and Rotten Tomatoes', 'not fetched yet'], // planner, 6
     needsKey: 'Ratings need an OMDb API key', // existing
   },
   plex: {
@@ -558,7 +557,7 @@ export const libraryPage = {
         : `${withCredits} of ${total} ${total === 1 ? 'film has' : 'films have'} credits`,
   },
   files: {
-    back: '‹ Library', // planner, 6
+    back: 'Library', // planner, 6
     empty: 'Nothing here.', // planner, 6
     loadError: 'Couldn’t load these files.', // planner, 6
   },
@@ -615,8 +614,8 @@ export const subtitlesPage = {
   // (it assumes the original language, so the film is needed), so the line says what actually happened.
   unlabelled: (language) =>
     language
-      ? `Audio isn’t labelled · CineFilm assumed ${language}, the original language TMDB lists`
-      : 'Audio isn’t labelled · CineFilm assumed the original language',
+      ? ['Audio isn’t labelled', `CineFilm assumed ${language}, the original language TMDB lists`]
+      : ['Audio isn’t labelled', 'CineFilm assumed the original language'],
   addFile: {
     heading: (title) => `Add a subtitle file for ${title}`,
     file: 'Subtitle file',
@@ -638,7 +637,7 @@ export const subtitlesPage = {
     editionsError: 'Couldn’t load that film’s editions.',
     attachedTo: (film) => `on ${film}`,
     // planner, 8b-2: a file already on the film, so it can be moved to another edition or part
-    onThisFilm: (where) => (where ? `on this film · ${where}` : 'on this film'),
+    onThisFilm: (where) => (where ? ['on this film', where] : ['on this film']),
     unattached: 'not attached to a film',
   }, // planner, 4a
   else: {
@@ -662,7 +661,7 @@ export const subtitlesPage = {
       `${buttons.letCineFilmDecide.label}: ${title}, ${kind === 'full' ? 'full' : 'forced'} subtitles`,
     note: [
       { text: 'Subtitles look wrong on a film? Fix them from that film’s page (' },
-      { text: 'Subtitles → Fix…', bold: true },
+      { text: 'Fix… beside Subtitles', bold: true },
       {
         text: ') or in the player — that’s where timing, replacing a file and “Subtitles are wrong” now live, next to the film you’re watching.',
       },
@@ -778,7 +777,6 @@ export const subtitlePicker = {
     forced:
       'Only files that hold the foreign lines. Choosing one downloads it and it plays with the film.',
   }, // planner, 4c
-  editionSuffix: (name) => `· ${name}`, // planner, 4c: which cut, for a film with several
   loading: 'Searching OpenSubtitles…', // planner, 4c
   searchError: 'Couldn’t search OpenSubtitles. Try again.', // planner, 4c
   downloadError: 'Couldn’t download that file. Try again.', // planner, 4c

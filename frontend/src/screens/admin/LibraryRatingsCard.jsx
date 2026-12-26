@@ -2,6 +2,7 @@ import { ActionWithHint } from '../../components/ActionWithHint.jsx';
 import { buttons, libraryPage } from '../../state/adminCopy.js';
 import { describeRatingsRefresh } from '../../state/ratings.js';
 import { formatScanDay } from '../../state/scanFormat.js';
+import Meta from '../../components/Meta.jsx';
 
 /**
  * The Ratings card: when IMDb and Rotten Tomatoes scores were last fetched, and "Refresh all ratings". It is not
@@ -18,11 +19,15 @@ export default function LibraryRatingsCard({ scan, starting, notice, onRefresh }
         <h2 id="admin-ratings-title" className="admin__title">
           {libraryPage.ratings.title}
         </h2>
-        <span className="admin__why">
-          {enabled
-            ? describeRatingsRefresh(scan.ratingsLastRefreshedAt, formatScanDay)
-            : libraryPage.ratings.needsKey}
-        </span>
+        <Meta
+          as="span"
+          className="admin__why"
+          parts={
+            enabled
+              ? describeRatingsRefresh(scan.ratingsLastRefreshedAt, formatScanDay)
+              : [libraryPage.ratings.needsKey]
+          }
+        />
       </div>
       <div className="admin__actions">
         <ActionWithHint

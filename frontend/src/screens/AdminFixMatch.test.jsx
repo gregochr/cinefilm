@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FADE_MS } from '../components/useDialog.js';
 import { SCAN_IDLE_POLL_MS } from '../state/useAdmin.js';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { metaOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -46,7 +47,7 @@ describe('Admin: Fix match', () => {
     expect(radios).toHaveLength(2);
     expect(within(panel).getByText('The Wicker Man (1973)')).toBeInTheDocument();
     expect(
-      within(panel).getByText('Robin Hardy · Edward Woodward, Christopher Lee'),
+      within(panel).getByText(metaOf('Robin Hardy', 'Edward Woodward, Christopher Lee')),
     ).toBeInTheDocument();
     expect(within(panel).getByText('1h 28m')).toBeInTheDocument();
     expect(within(panel).getByText('The Wicker Man (2006)')).toBeInTheDocument();

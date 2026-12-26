@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond, owner } from '../../test/mockApi.jsx';
+import { metaRows } from '../../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -105,7 +106,7 @@ describe('Christmas films: the page', () => {
     expect(screen.getByRole('tab', { name: 'Left out by me, 3' })).toBeInTheDocument();
     const die = row('Die Hard');
     expect(die).toHaveTextContent('6');
-    expect(die).toHaveTextContent('Die Hard · 1988');
+    expect(metaRows(die)).toContainEqual(['6Die Hard', '1988']);
     expect(die).toHaveTextContent('TMDB keyword');
     expect(within(die).getAllByRole('button')).toHaveLength(1);
     expect(within(die).getByRole('button', { name: 'Leave out Die Hard' })).toHaveTextContent(

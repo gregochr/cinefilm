@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtures } from '../../test/mockApi.jsx';
 import EndCreditsPanel from './EndCreditsPanel.jsx';
+import { partsOf } from '../../test/meta.js';
 
 const [alien] = fixtures.adminCredits.items;
 const srcs = () => screen.getAllByRole('img').map((img) => img.getAttribute('src'));
@@ -20,8 +21,8 @@ describe('EndCreditsPanel', () => {
       '/api/editions/33/still?atMs=6720000',
     ]);
     const [earlier, atTime] = screen.getAllByRole('figure');
-    expect(earlier).toHaveTextContent(/^30 s earlier · 1:51:30$/);
-    expect(atTime).toHaveTextContent(/^At the time · 1:52:00$/);
+    expect(partsOf(earlier)).toEqual(['30 s earlier', '1:51:30']);
+    expect(partsOf(atTime)).toEqual(['At the time', '1:52:00']);
   });
 
   it('floors the earlier still at 0 for a marker near the start', () => {

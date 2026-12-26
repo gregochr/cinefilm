@@ -25,10 +25,10 @@ export function resultTitle(result) {
   return titleWithYear(result.title, result.year);
 }
 
-/** "Robin Hardy · Edward Woodward, Christopher Lee": director, then cast; empty when TMDB gave neither. */
+/** The parts: director, then cast ("Edward Woodward, Christopher Lee"); none when TMDB gave neither. */
 export function resultPeople(result) {
   const cast = (result.cast ?? []).join(', ');
-  return [result.director, cast].filter(Boolean).join(' · ');
+  return [result.director, cast].filter(Boolean);
 }
 
 /** "1h 33m", or an empty string when TMDB has no runtime. */
@@ -36,10 +36,15 @@ export function resultRuntime(result) {
   return result.runtimeMinutes ? formatRuntime(result.runtimeMinutes * 60000) : '';
 }
 
-/** "File: Enchanted.m4v (1h 47m)": the file names, then the file's length in brackets when the server knows it. */
+/**
+ * The file names as parts, "File: " before the first and, when the server knows it, the file's length in brackets after
+ * the last: "File: Enchanted.m4v (1h 47m)".
+ */
 export function fileLine(files, fileRuntimeMs) {
   const length = fileRuntimeMs ? ` (${formatRuntime(fileRuntimeMs)})` : '';
-  return `File: ${files.join(' · ')}${length}`;
+  return files.map(
+    (name, at) => `${at === 0 ? 'File: ' : ''}${name}${at === files.length - 1 ? length : ''}`,
+  );
 }
 
 /** The note under the suggested result, or an empty string for any other result. */

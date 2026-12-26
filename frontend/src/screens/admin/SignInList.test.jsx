@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SIGNED_IN_EVENT } from '../../api/client.js';
 import { respond } from '../../test/mockApi.jsx';
 import SignInList from './SignInList.jsx';
+import { metaRows } from '../../test/meta.js';
 
 process.env.TZ = 'Europe/London';
 
@@ -46,9 +47,12 @@ describe('SignInList', () => {
     ]);
     render(<SignInList id={2} name="Robin" />);
     const [ok, refused, waiting] = await items();
-    expect(ok).toHaveTextContent(/^Signed in · 25 Dec 2026.*iPad · 2001:db8::1/);
+    expect(metaRows(ok)).toEqual([
+      ['Signed in', expect.stringMatching(/^25 Dec 2026/)],
+      [expect.stringMatching(/iPad$/), '2001:db8::1'],
+    ]);
     expect(refused).toHaveTextContent('Refused');
-    expect(refused).toHaveTextContent('Unknown device · Address not recorded');
+    expect(metaRows(refused)).toContainEqual(['Unknown device', 'Address not recorded']);
     expect(waiting).toHaveTextContent('Made to wait');
     expect(screen.getByRole('list', { name: 'Sign-ins: Robin' })).toBeInTheDocument();
     expect(screen.getByText(/^Up to 90 days, newest first\./)).toHaveTextContent(

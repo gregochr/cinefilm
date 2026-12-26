@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtures } from '../../test/mockApi.jsx';
 import LibraryScanCard from './LibraryScanCard.jsx';
+import { metaOf, partsOf } from '../../test/meta.js';
 
 // 12 min after the fixture's scan finished (12:41:10).
 const NOW = Date.parse('2026-11-08T12:53:30Z');
@@ -33,7 +34,9 @@ describe('LibraryScanCard', () => {
     renderCard();
     const card = screen.getByRole('region', { name: 'Library scan' });
     expect(card).toHaveAttribute('id', 'scan');
-    expect(within(card).getByText('Last scan 12 min ago · took 1m 8s')).toBeInTheDocument();
+    expect(
+      within(card).getByText(metaOf('Last scan 12 min ago', 'took 1m 8s')),
+    ).toBeInTheDocument();
   });
 
   it('says not scanned yet before the first scan', () => {
@@ -142,9 +145,10 @@ describe('LibraryScanCard', () => {
 
   it('holds what the last scan changed, closed', () => {
     renderCard();
-    expect(screen.getByTestId('library-changes-summary')).toHaveTextContent(
-      'What the last scan changed · 1 split, 1 joined, 1 flagged',
-    );
+    expect(partsOf(screen.getByTestId('library-changes-summary'))).toEqual([
+      'What the last scan changed',
+      '1 split, 1 joined, 1 flagged',
+    ]);
   });
 
   it('says not scanned yet, not that the last scan changed nothing, before any scan has finished', () => {

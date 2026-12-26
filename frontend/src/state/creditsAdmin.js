@@ -45,12 +45,12 @@ function reasonText(row) {
 }
 
 /**
- * Lines two and three of a row. Line two is the source and time (or "No marker"); line three, only when there is no
- * marker, says why. Line one (title, year, edition) is the component's.
+ * Lines two and three of a row. Line two, as parts, is the source and time (or "No marker" and where the end screen
+ * shows); line three, only when there is no marker, says why. Line one (title, year, edition) is the component's.
  */
 export function rowLines(row) {
   if (row.markerMs != null) {
-    return { two: `${sourceLabel(row)} · ${formatResume(row.markerMs)}`, three: null };
+    return { two: [sourceLabel(row), formatResume(row.markerMs)], three: null };
   }
   return {
     two: creditsRow.noMarker(Math.round(END_OVERLAY_FRACTION * 100)),

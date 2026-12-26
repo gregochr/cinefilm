@@ -21,7 +21,7 @@ async function openFromTheRow() {
     await within(attention).findAllByRole('button', { name: 'Sort out editions…' })
   )[0];
   await userEvent.click(button);
-  await screen.findByRole('dialog', { name: 'Blade Runner · 1982' });
+  await screen.findByRole('dialog', { name: 'Blade Runner, 1982' });
   await screen.findByRole('region', { name: 'Edition Extended Edition' });
   return button;
 }
@@ -158,7 +158,7 @@ describe('Admin: Edit editions', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toHaveFocus();
     await userEvent.keyboard('{Escape}');
 
-    expect(screen.getByRole('dialog', { name: 'Blade Runner · 1982' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Blade Runner, 1982' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toHaveFocus();
     window.removeEventListener('keydown', onEscape);
   });
@@ -190,7 +190,7 @@ describe('Admin: Edit editions', () => {
     await userEvent.click(
       within(attention).getAllByRole('button', { name: 'Sort out editions…' })[1],
     );
-    await screen.findByRole('dialog', { name: 'Alien · 1979' });
+    await screen.findByRole('dialog', { name: 'Alien, 1979' });
     await screen.findByRole('region', { name: 'Edition Extended Edition' });
     await userEvent.selectOptions(screen.getAllByRole('combobox', { name: 'Part' })[1], 'Part 3');
     const before = attentionCalls;
@@ -198,7 +198,7 @@ describe('Admin: Edit editions', () => {
     await act(async () => release());
 
     await waitFor(() => expect(attentionCalls).toBeGreaterThan(before));
-    expect(screen.getByRole('dialog', { name: 'Alien · 1979' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Alien, 1979' })).toBeInTheDocument();
     expect(screen.getAllByRole('combobox', { name: 'Part' })[1]).toHaveValue('3');
     expect(screen.queryByText('Editions saved')).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
@@ -278,7 +278,7 @@ describe('Admin: Edit editions, cancelled while it saves', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: false }));
       const w = world();
       renderApp('/admin');
-      await openRow(0, 'Blade Runner · 1982');
+      await openRow(0, 'Blade Runner, 1982');
       await startSave();
       const before = w.attention;
       const user = holdClock();
@@ -313,7 +313,7 @@ describe('Admin: Edit editions, cancelled while it saves', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: false }));
       const w = world();
       renderApp('/admin');
-      await openRow(0, 'Blade Runner · 1982');
+      await openRow(0, 'Blade Runner, 1982');
       await startSave();
       w.holdReread();
       const user = holdClock();
@@ -334,7 +334,7 @@ describe('Admin: Edit editions, cancelled while it saves', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: false }));
       const w = world();
       renderApp('/admin');
-      await openRow(0, 'Blade Runner · 1982');
+      await openRow(0, 'Blade Runner, 1982');
       await startSave();
       w.holdReread();
       const user = holdClock();
@@ -354,7 +354,7 @@ describe('Admin: Edit editions, cancelled while it saves', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: false }));
       const w = world();
       renderApp('/admin');
-      await openRow(0, 'Blade Runner · 1982');
+      await openRow(0, 'Blade Runner, 1982');
       await startSave();
       const user = holdClock();
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -387,7 +387,7 @@ describe('Admin: Edit editions, cancelled while it saves', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: false }));
       const w = world();
       renderApp('/admin');
-      await openRow(0, 'Blade Runner · 1982');
+      await openRow(0, 'Blade Runner, 1982');
       await startSave();
       const user = holdClock();
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -395,7 +395,7 @@ describe('Admin: Edit editions, cancelled while it saves', () => {
 
       // Another film's dialog replaces the fading one without the dialog ever being closed in between.
       await user.click(sortOut()[1]);
-      await screen.findByRole('dialog', { name: 'Alien · 1979' });
+      await screen.findByRole('dialog', { name: 'Alien, 1979' });
       await act(async () => vi.advanceTimersByTimeAsync(0));
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
       await act(async () => vi.advanceTimersByTimeAsync(FADE_MS));
@@ -414,7 +414,7 @@ describe('Admin: Edit editions, cancelled while it saves', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: true }));
       const w = world();
       renderApp('/admin');
-      await openRow(0, 'Blade Runner · 1982');
+      await openRow(0, 'Blade Runner, 1982');
       await startSave();
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -433,7 +433,7 @@ describe('Admin: Edit editions, cancelled while it saves', () => {
 
     it('a save for another film’s dialog is not mistaken for the open one’s', async () => {
       const w = await cancelledBeforeTheSaveLands();
-      await openRow(1, 'Alien · 1979');
+      await openRow(1, 'Alien, 1979');
       w.holdReread();
 
       await act(async () => w.release[6]());

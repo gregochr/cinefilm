@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { containTab } from '../../components/useDialog.js';
 import { PREVIEW_LABEL } from '../../state/christmas.js';
 import { useSignInRecovery } from './useSignInRecovery.js';
+import Meta from '../../components/Meta.jsx';
 
 /**
  * The phone's Home preview: a full-screen sheet holding the row (`children`) and the screen's toast, so the toast's
@@ -56,7 +57,7 @@ export default function ChristmasPreviewSheet({ onClose, toast, children }) {
       onKeyDown={onKeyDown}
     >
       <div className="xmas-preview-sheet__bar">
-        <span className="xmas-preview__label">{PREVIEW_LABEL}</span>
+        <Meta as="span" className="xmas-preview__label" parts={PREVIEW_LABEL} />
         <button ref={close} type="button" className="xmas-add-sheet__cancel" onClick={onClose}>
           Close
         </button>
