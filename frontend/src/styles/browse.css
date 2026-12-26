@@ -939,16 +939,24 @@
   gap: 20px;
 }
 /* A setting's control stands at the right of its row, its problem and status under it. */
+.settings__said {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  gap: 6px;
+}
 .admin__group-body.settings__body {
   align-items: stretch;
 }
 @media (min-width: 601px) {
   .admin__row-actions.settings__control {
-    flex: 0 1 auto;
+    /* A set width: a long range error wraps inside it instead of pushing the field to its own line. */
+    flex: 0 0 200px;
     flex-direction: column;
     align-items: flex-end;
     gap: 6px;
     margin-left: auto;
+    text-align: right;
   }
 }
 .admin__set-label {
@@ -1935,15 +1943,6 @@
     box-shadow: var(--cf-focus-ring);
   }
 }
-/* A selected tab is told by more than its fill in forced colours too. */
-@media (forced-colors: active) {
-  .admin__link-nav[aria-current='page'],
-  .admin__tab[aria-selected='true'] {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
-  }
-}
 
 @media (max-width: 600px) {
   .admin__row {
@@ -2035,6 +2034,21 @@
 }
 .admin__tab-count {
   font-variant-numeric: tabular-nums;
+}
+/* The current section and the selected tab are told by more than their fill in forced colours too. This stands after the
+   rules it overrides. With the adjustment off, the transparent focus outline needs a colour of its own. */
+@media (forced-colors: active) {
+  .admin__link-nav[aria-current='page'],
+  .admin__link-nav[aria-current='page']:hover,
+  .admin__tab[aria-selected='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .admin__link-nav[aria-current='page']:focus-visible,
+  .admin__tab[aria-selected='true']:focus-visible {
+    outline-color: CanvasText;
+  }
 }
 .admin__subs-panel {
   display: flex;

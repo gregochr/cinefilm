@@ -94,14 +94,18 @@ function ContinueWatchingCard() {
               {settingsPage.continueUnit}
             </span>
           </div>
-          {rangeError ? (
-            <p id={errorId} className="admin__field-error">
-              {error}
-            </p>
-          ) : null}
-          <span className="admin__notice" role="status">
-            {status ?? (rangeError ? null : error)}
-          </span>
+          {/* One wrapper for what is said under the field: as a third child of the control, the range error would make
+              the shared "three or more actions" rule move the field to its own line. */}
+          <div className="settings__said" data-testid="settings-said">
+            {rangeError ? (
+              <p id={errorId} className="admin__field-error">
+                {error}
+              </p>
+            ) : null}
+            <span className="admin__notice" role="status">
+              {status ?? (rangeError ? null : error)}
+            </span>
+          </div>
         </div>
       </div>
     );

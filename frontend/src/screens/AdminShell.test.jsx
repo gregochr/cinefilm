@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { applyStylesheetAt } from '../test/mediaRules.js';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 
 afterEach(() => {
@@ -179,6 +180,30 @@ describe('Admin shell: the section tabs on a narrow screen', () => {
     await act(async () => answer(respond(fixtures.adminSummary)));
 
     expect(nav.scrollLeft).toBe(60);
+  });
+});
+
+describe('Admin shell: forced colours', () => {
+  it.each([
+    ['the current section', '/admin/subtitles', 'link', /^Subtitles/],
+    ['the selected tab', '/admin/subtitles', 'tab', /^Foreign-language films/],
+  ])('fills %s with the highlight colour, over its ordinary fill', async (_, path, role, name) => {
+    const remove = applyStylesheetAt('(forced-colors: active)');
+    try {
+      installFetch();
+      renderApp(path);
+
+      const current = await screen.findByRole(role, { name });
+      // What this document makes of the system colour.
+      const probe = document.body.appendChild(document.createElement('div'));
+      probe.style.backgroundColor = 'Highlight';
+      expect(getComputedStyle(current).backgroundColor).toBe(
+        getComputedStyle(probe).backgroundColor,
+      );
+      probe.remove();
+    } finally {
+      remove();
+    }
   });
 });
 

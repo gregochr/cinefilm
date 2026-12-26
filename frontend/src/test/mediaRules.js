@@ -14,3 +14,21 @@ export function applyMediaRules(query, file = 'browse.css') {
   document.head.appendChild(style);
   return () => style.remove();
 }
+
+/**
+ * Puts the whole of `src/styles/<file>` on the page with its `@media <query>` blocks unwrapped where they stand, so a
+ * test can see which of two rules wins; returns a function that removes it. The other media blocks are left out.
+ */
+export function applyStylesheetAt(query, file = 'browse.css') {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(readFileSync(`src/styles/${file}`, 'utf8'));
+  const rules = [...sheet.cssRules].flatMap((rule) => {
+    if (!rule.media) return [rule.cssText];
+    if (rule.media.mediaText !== query) return [];
+    return [...rule.cssRules].map((inner) => inner.cssText);
+  });
+  const style = document.createElement('style');
+  style.textContent = rules.join('\n');
+  document.head.appendChild(style);
+  return () => style.remove();
+}
