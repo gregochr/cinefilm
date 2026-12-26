@@ -45,7 +45,7 @@ export const ENDS = {
   signal: { code: 0, line: 'Stopped by a signal.' },
   'signed-out': {
     code: 1,
-    line: 'The player shows "Signed out". A release or restart of the server signs every browser out: '
+    line: 'The player shows the sign-in card. A release or restart of the server signs every browser out: '
       + 'run --sign-in again.',
   },
   'stopped-from-admin': { code: 1, line: 'Playback was stopped from Admin.' },
@@ -80,7 +80,8 @@ const FIND_RETRY = `(() => {
 /**
  * What is read from the page every five seconds: what the replay reads (`drive.mjs`), and four things of the viewer's
  * own: `direct` (the video's current source is there and does not begin `blob:`: the original file is played
- * directly), `signedOut` (the "Signed out" card), `stopped` ("Playback was stopped from Admin") and `retry` (one of
+ * directly), `signedOut` (the sign-in card: "Signed out", or
+ * "Sign in" on a page that loaded with nobody signed in), `stopped` ("Playback was stopped from Admin") and `retry` (one of
  * the two "Try again" buttons is there). It only looks.
  */
 export const VIEWER_SAMPLE = `(() => {
@@ -92,7 +93,7 @@ export const VIEWER_SAMPLE = `(() => {
   return {
     ...base,
     direct: typeof source === 'string' && source !== '' && !source.startsWith('blob:'),
-    signedOut: has('.signin__title', /^Signed out$/),
+    signedOut: has('.signin__title', /^(Signed out|Sign in)$/),
     stopped: has('.slow-card__text', /^Playback was stopped from Admin/),
     retry: ${FIND_RETRY} !== null,
   };

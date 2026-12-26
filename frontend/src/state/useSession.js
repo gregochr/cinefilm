@@ -27,8 +27,9 @@ export const TOO_MANY_TRIES = 'Too many tries. Wait a moment and try again.';
 /**
  * Tracks whether the session has expired (any 401 from the API, or an explicit sign-out) and
  * signs in again. Nothing navigates: the route and playback position stay exactly where they
- * were, and resources reload once sign-in succeeds. `reason` is 'expired' or 'signed-out'; the
- * first one recorded wins until the next successful sign-in.
+ * were, and resources reload once sign-in succeeds. `reason` is 'expired', 'signed-out', or 'nobody' when this
+ * page load has never known a signed-in person (a first visit); the first one recorded wins until the next
+ * successful sign-in.
  *
  * `name` and `role` say who is signed in (both null until the server has said, unless the caller already knows and
  * passes `initialIdentity`). When a sign-in is by a different
@@ -53,7 +54,11 @@ export function useSession(initialIdentity = null) {
   useEffect(() => {
     const onExpired = (event) => {
       // Polling 401s after a sign-out must not flip the copy back to "expired".
-      if (!expiredRef.current) setReason(event.detail?.reason ?? 'expired');
+      // Judged here, not by the status answer: a page's own 401 can come before it.
+      if (!expiredRef.current) {
+        const nobodyKnown = known.current === null || known.current === NOBODY;
+        setReason(event.detail?.reason ?? (nobodyKnown ? 'nobody' : 'expired'));
+      }
       expiredRef.current = true;
       setExpired(true);
     };

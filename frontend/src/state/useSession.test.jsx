@@ -129,6 +129,53 @@ describe('useSession: the card', () => {
   });
 });
 
+describe('useSession: why the card is up', () => {
+  const plain401 = () => act(() => window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT)));
+
+  it('says nobody when the server first answers that nobody is signed in', async () => {
+    serve({ status: nobody });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.expired).toBe(true));
+    expect(result.current.reason).toBe('nobody');
+  });
+
+  it('says nobody for a 401 before the status answer, and still does once that arrives', async () => {
+    let answer;
+    serve({ status: () => new Promise((resolve) => (answer = resolve)) });
+    const { result } = renderHook(() => useSession());
+    plain401();
+    expect(result.current.reason).toBe('nobody');
+    await act(async () => answer(nobody()));
+    expect(result.current.reason).toBe('nobody');
+  });
+
+  it('says expired when a known person meets a 401', async () => {
+    serve();
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.role).toBe('OWNER'));
+    plain401();
+    expect(result.current.reason).toBe('expired');
+  });
+
+  it('says expired for a 401 after a first visit that signed in', async () => {
+    serve({ status: nobody });
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.reason).toBe('nobody'));
+    await signIn(result);
+    expect(result.current.expired).toBe(false);
+    plain401();
+    expect(result.current.expired).toBe(true);
+    expect(result.current.reason).toBe('expired');
+  });
+
+  it('keeps an explicit signed-out reason with nobody known', () => {
+    serve({ status: () => new Promise(() => {}) });
+    const { result } = renderHook(() => useSession());
+    act(() => announceSignedOut());
+    expect(result.current.reason).toBe('signed-out');
+  });
+});
+
 describe('useSession: who is signed in', () => {
   it('has no name or role until the server has said, then has both', async () => {
     serve({ status: () => json(FRIEND) });
