@@ -48,7 +48,7 @@ function Still({ editionId, atMs, caption }) {
         className="admin__why"
         parts={[
           caption,
-          <span key="clock" className="admin__mono">
+          <span key="clock" className="admin__figures">
             {clock}
           </span>,
         ]}

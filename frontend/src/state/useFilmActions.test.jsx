@@ -40,6 +40,109 @@ describe('useFilmActions', () => {
     expect(result.current.overrides[11]).toEqual({ watched: true, positionMs: 0 });
   });
 
+  it('goes back to the last accepted change when a later one is refused', async () => {
+    let refuse = false;
+    installFetch((method, url) => (url.endsWith('/watched') && refuse ? respond(null, 500) : null));
+    const { result } = renderHook(() => useFilmActions(1));
+    await act(async () => {
+      await result.current.setWatched(11, true);
+    });
+    refuse = true;
+    await act(async () => {
+      await result.current.setWatched(11, false);
+    });
+    expect(result.current.overrides[11]).toEqual({ watched: true, positionMs: 0 });
+  });
+
+  it('drops the override when a change is refused and none was ever accepted', async () => {
+    installFetch((method, url) => (url.endsWith('/watched') ? respond(null, 500) : null));
+    const { result } = renderHook(() => useFilmActions(1));
+    await act(async () => {
+      await result.current.setWatched(11, true);
+    });
+    expect(result.current.overrides).toEqual({});
+  });
+
+  /** Holds every watched change until the test answers it, in the order sent. */
+  function held() {
+    const answers = [];
+    installFetch((method, url) =>
+      url.endsWith('/watched') ? new Promise((answer) => answers.push(answer)) : null,
+    );
+    const { result } = renderHook(() => useFilmActions(1));
+    const calls = [];
+    const send = (watched) => act(() => void calls.push(result.current.setWatched(11, watched)));
+    const answer = (index, status) =>
+      act(async () => {
+        answers[index](respond(null, status));
+        await calls[index];
+      });
+    return { result, send, answer };
+  }
+
+  it('keeps a newer acceptance when an older change is refused after it', async () => {
+    const { result, send, answer } = held();
+    await send(true);
+    await send(false);
+    await answer(1, 204);
+    await answer(0, 500);
+    expect(result.current.overrides[11]).toEqual({ watched: false, positionMs: 0 });
+  });
+
+  it('keeps a change still on its way when an older one is refused', async () => {
+    const { result, send, answer } = held();
+    await send(true);
+    await send(false);
+    await answer(0, 500);
+    expect(result.current.overrides[11]).toEqual({ watched: false, positionMs: 0 });
+  });
+
+  it('holds a change sent after a refusal when an older one is then accepted', async () => {
+    const { result, send, answer } = held();
+    await send(true);
+    await send(false);
+    await answer(1, 500);
+    await send(false);
+    await answer(0, 204);
+    expect(result.current.overrides[11]).toEqual({ watched: false, positionMs: 0 });
+    await answer(2, 500);
+    expect(result.current.overrides[11]).toEqual({ watched: true, positionMs: 0 });
+  });
+
+  it('shows an older change accepted after the newer one was refused', async () => {
+    const { result, send, answer } = held();
+    await send(true);
+    await send(false);
+    await answer(1, 500);
+    expect(result.current.overrides).toEqual({});
+    await answer(0, 204);
+    expect(result.current.overrides[11]).toEqual({ watched: true, positionMs: 0 });
+  });
+
+  it('keeps the newest accepted value when an older acceptance arrives after it', async () => {
+    const { result, send, answer } = held();
+    await send(true);
+    await send(false);
+    await answer(1, 204);
+    await answer(0, 204);
+    await send(true);
+    await answer(2, 500);
+    expect(result.current.overrides[11]).toEqual({ watched: false, positionMs: 0 });
+  });
+
+  it('forgets accepted and unanswered changes when the overrides are cleared', async () => {
+    const { result, send, answer } = held();
+    await send(true);
+    await answer(0, 204);
+    await send(false);
+    act(() => result.current.clearOverrides());
+    await answer(1, 500);
+    expect(result.current.overrides).toEqual({});
+    await send(true);
+    await answer(2, 500);
+    expect(result.current.overrides).toEqual({});
+  });
+
   it('counts the changes the server accepted, and not one it refused', async () => {
     installFetch((method, url) => (url.endsWith('/12/watched') ? respond(null, 500) : null));
     const { result } = renderHook(() => useFilmActions(1));

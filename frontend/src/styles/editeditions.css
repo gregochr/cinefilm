@@ -257,22 +257,6 @@
   border: 1px solid transparent; /* shows only in forced colours */
   border-radius: 10px;
 }
-/* The native arrow sits against the edge and no padding moves it, so the select draws none and ours lies over it. */
-.ee__selectbox {
-  position: relative;
-  display: block;
-}
-.ee__select {
-  appearance: none;
-  padding-right: 40px;
-}
-.ee__chevron {
-  position: absolute;
-  top: 50%;
-  right: 14px;
-  translate: 0 -50%; /* no colour of its own: it takes the text's, forced colours included */
-  pointer-events: none;
-}
 /* A field in error: the one line a dialog draws. Thicker than any other field's, so it is told apart in forced colours
    too, where every field has a line. */
 .ee__select--bad,

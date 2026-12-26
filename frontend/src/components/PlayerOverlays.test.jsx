@@ -73,7 +73,7 @@ describe('StoppedCard', () => {
     );
   });
 
-  it('Play again calls onPlayAgain, and the button is not the amber primary', async () => {
+  it('Play again calls onPlayAgain, and the button is not the primary one', async () => {
     const onPlayAgain = vi.fn();
     render(<StoppedCard onPlayAgain={onPlayAgain} />);
     const button = screen.getByRole('button', { name: 'Play again' });

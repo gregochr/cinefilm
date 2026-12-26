@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { NEW, PART_OPTIONS, fileMeta, footNote, splitName } from '../state/editEditions.js';
 import { useEditEditions } from '../state/useEditEditions.js';
 import { Button } from './Button.jsx';
+import { Select } from './Controls.jsx';
 import { ErrorState } from './StateMessages.jsx';
 import { useDialog } from './useDialog.js';
 import Meta from './Meta.jsx';
@@ -44,27 +45,6 @@ function Skeleton() {
   );
 }
 
-/** A native select in the film page's picker style, with its arrow drawn clear of the edge. */
-function Select({ className = '', ...rest }) {
-  return (
-    <span className="ee__selectbox">
-      <select className={`picker ee__select${className}`} {...rest} />
-      <svg
-        className="ee__chevron"
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        aria-hidden="true"
-      >
-        <path d="M5 9l7 7 7-7" />
-      </svg>
-    </span>
-  );
-}
-
 function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
   const { file, row, isNew, nameError } = item;
   const nameId = `${ids.base}-name-${file.id}`;
@@ -88,6 +68,7 @@ function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
         </label>
         <Select
           id={`${ids.base}-ed-${file.id}`}
+          className=" ee__select"
           disabled={locked}
           value={row.edition}
           onChange={(event) => onEdition(file.id, event.target.value)}
@@ -133,7 +114,7 @@ function Row({ item, fixed, ids, locked, onEdition, onName, onPart, onNot }) {
         </label>
         <Select
           id={`${ids.base}-part-${file.id}`}
-          className={item.partsInError ? ' ee__select--bad' : ''}
+          className={` ee__select${item.partsInError ? ' ee__select--bad' : ''}`}
           aria-invalid={item.partsInError ? 'true' : undefined}
           aria-describedby={partDescribed}
           disabled={locked}

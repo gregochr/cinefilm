@@ -17,7 +17,7 @@ export default function SubtitleSearchLine({ scan }) {
   );
   if (!text) return null;
   return (
-    <p className="admin__mono admin__ratings-line" role="status">
+    <p className="admin__figures admin__ratings-line" role="status">
       {text}
     </p>
   );

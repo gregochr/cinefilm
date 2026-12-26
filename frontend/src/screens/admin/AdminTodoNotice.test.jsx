@@ -25,7 +25,7 @@ describe('AdminTodoNotice', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps Try again an ordinary button, never the amber one', () => {
+  it('keeps Try again an ordinary button, never a primary one', () => {
     render(<AdminTodoNotice label="x" error="Nope" onRetry={() => {}} />);
 
     expect(screen.getByRole('button', { name: 'Try again' })).not.toHaveClass('btn--primary');

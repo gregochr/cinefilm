@@ -35,7 +35,7 @@ export default function SubtitleCueList({ item, id }) {
       <ol className="subs__cues" id={id} aria-label={`Cues in ${displayName(item)}`}>
         {data.cues.map((cue, i) => (
           <li key={`${i}-${cue.startMs}`} className="subs__cue">
-            <span className="admin__mono subs__time">{cueTime(cue)}</span>
+            <span className="admin__figures subs__time">{cueTime(cue)}</span>
             <span className="subs__text">{cue.text}</span>
             {item.filmId == null ? null : (
               <Link

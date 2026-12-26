@@ -4,7 +4,7 @@ import { todoRow } from '../../state/adminCopy.js';
 
 /**
  * What stands in for a To do list that has not arrived: a static skeleton (`error` null) or, when its request
- * failed, an inline banner in the error colour (never amber) with its own retry. `label` names the list for
+ * failed, an inline banner in the error colour with its own retry. `label` names the list for
  * assistive technology ("Loading the films missing English subtitles").
  */
 export default function AdminTodoNotice({ label, error, onRetry }) {

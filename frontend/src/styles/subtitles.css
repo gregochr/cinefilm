@@ -112,6 +112,8 @@
   font-size: var(--cf-size-label);
 }
 .subs__release {
+  min-width: 0;
+  overflow-wrap: anywhere; /* a long dotted release name has nowhere else to break */
   color: var(--cf-text-muted);
   font-size: var(--cf-size-label);
 }
@@ -129,21 +131,16 @@
 }
 
 /* In a dialog each file is a filled card of its own, told from the next by space; long release and file names wrap. */
-.ee__dialog .admin__list {
+.ee__dialog .admin__row-list {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.ee__dialog .admin__item {
+.ee__dialog .admin__row {
   padding: 16px;
   border-radius: var(--cf-radius-card);
   background: var(--cf-surface);
 }
-.ee__dialog .admin__item-head {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-}
-.ee__dialog .subs__release,
 .subs__choice {
   min-width: 0;
   overflow-wrap: anywhere;

@@ -80,7 +80,7 @@ function Results({ search, picked, onPick }) {
               <Meta as="span" className="admin__text" parts={people} />
               {note ? <span className="admin__text fixmatch__note">{note}</span> : null}
             </span>
-            {runtime ? <span className="admin__mono fixmatch__runtime">{runtime}</span> : null}
+            {runtime ? <span className="admin__figures fixmatch__runtime">{runtime}</span> : null}
           </label>
         );
       })}
@@ -138,7 +138,7 @@ export default function FixMatchPanel({ item, opener, onApplied, onClose }) {
               <Meta
                 as="span"
                 id={several ? undefined : subId}
-                className="ee__eyebrow admin__mono"
+                className="ee__eyebrow admin__figures"
                 aria-hidden={several || undefined}
                 parts={files}
               />

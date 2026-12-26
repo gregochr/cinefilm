@@ -60,7 +60,7 @@ export default function PlaybackMinuteStrip({ minutes, film, times = null }) {
           />
         ))}
       </svg>
-      <div className="pchart__strip-axis admin__mono" aria-hidden="true">
+      <div className="pchart__strip-axis admin__figures" aria-hidden="true">
         <span>{copy.stripStart}</span>
         <Meta as="span" parts={copy.stripAxis} />
         <span>{strip.durationLabel}</span>

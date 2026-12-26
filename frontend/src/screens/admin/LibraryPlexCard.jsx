@@ -114,9 +114,9 @@ export default function LibraryPlexCard({
             <div className="admin__fill" style={{ width: `${progressPercent(plex.progress)}%` }} />
           </div>
           <div className="admin__progress-line">
-            <span className="admin__mono">{plexProgressText(plex.progress)}</span>
+            <span className="admin__figures">{plexProgressText(plex.progress)}</span>
             {plex.progress.current ? (
-              <span className="admin__mono admin__now">Now: {plex.progress.current}</span>
+              <span className="admin__figures admin__now">Now: {plex.progress.current}</span>
             ) : null}
           </div>
         </div>

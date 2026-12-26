@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { editionsApi, filmsApi } from '../api/resources.js';
 import { useResource } from './useResource.js';
 
@@ -30,20 +30,39 @@ export function useFilmActions(filmId) {
   // How many changes of watched state the server has accepted: what else shows the film asks again on each.
   const [saved, setSaved] = useState(0);
 
+  // Per edition: the changes sent, whether the newest was refused, and the newest one the server accepted.
+  const sent = useRef(new Map());
+
   const setWatched = useCallback(async (editionId, watched) => {
-    setOverrides((o) => ({
-      ...o,
-      [editionId]: { watched, positionMs: 0 },
-    }));
-    try {
-      await editionsApi.setWatched(editionId, watched);
-      setSaved((n) => n + 1);
-    } catch {
+    const change = sent.current.get(editionId) ?? { last: 0, refused: false, accepted: null };
+    sent.current.set(editionId, change);
+    change.last += 1;
+    change.refused = false;
+    const order = change.last;
+    const value = { watched, positionMs: 0 };
+    setOverrides((o) => ({ ...o, [editionId]: value }));
+    // What stands once the newest change is refused: the last one accepted, else what the page loaded.
+    const goBack = () => {
+      // Forgotten by `clearOverrides` while this one was on its way.
+      if (sent.current.get(editionId) !== change) return;
       setOverrides((o) => {
         const next = { ...o };
-        delete next[editionId];
+        if (change.accepted) next[editionId] = change.accepted.value;
+        else delete next[editionId];
         return next;
       });
+    };
+    try {
+      await editionsApi.setWatched(editionId, watched);
+      if (!change.accepted || order > change.accepted.order) change.accepted = { order, value };
+      setSaved((n) => n + 1);
+      // An older change accepted after the newest was refused is what the server now has.
+      if (change.refused) goBack();
+    } catch {
+      // An older change's refusal says nothing about a newer one.
+      if (order !== change.last) return;
+      change.refused = true;
+      goBack();
     }
   }, []);
 
@@ -53,7 +72,10 @@ export function useFilmActions(filmId) {
   );
 
   /** Forget the local overrides: the server's state is the truth again (after Edit editions changed it). */
-  const clearOverrides = useCallback(() => setOverrides({}), []);
+  const clearOverrides = useCallback(() => {
+    sent.current.clear();
+    setOverrides({});
+  }, []);
 
   return { overrides, saved, setWatched, savePreferences, clearOverrides };
 }

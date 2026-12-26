@@ -224,7 +224,7 @@
   margin: 0 -8px;
   min-height: 44px;
   padding: 0 16px;
-  border-top: 1px solid var(--cf-line);
+  border-top: 1px solid transparent; /* shows only in forced colours */
 }
 .search-footer__hints {
   font-size: 11px;

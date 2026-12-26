@@ -151,7 +151,7 @@ describe('Edit editions: opening', () => {
     expect(name).toHaveFocus();
   });
 
-  it('lists the editions after saving with the default selected and not amber-marked', async () => {
+  it('lists the editions after saving with the default selected', async () => {
     installFetch();
     await open();
 
@@ -237,6 +237,12 @@ describe('Edit editions: opening', () => {
 });
 
 describe('Edit editions: editing', () => {
+  it('draws the arrow of each list itself, as the film page does', async () => {
+    installFetch((m, url) => (isGet(m, url) ? respond(fixtures.adminEditions) : null));
+    await open();
+    expect(within(row(PT1)).getAllByTestId('select-chevron')).toHaveLength(2);
+  });
+
   it('regroups a row at once when its edition changes, and the headers and totals follow', async () => {
     installFetch();
     const { user } = await open();

@@ -5,6 +5,7 @@ import { libraryPage } from '../../state/adminCopy.js';
 import { useAdminContext } from '../../state/adminContext.js';
 import { kindLabel, titleWithYear } from '../../state/scanFormat.js';
 import { useAttention } from '../../state/useAdmin.js';
+import RowPoster from './RowPoster.jsx';
 import SectionTitle from './SectionTitle.jsx';
 
 /**
@@ -32,21 +33,24 @@ export default function AdminLibraryFiles({ list }) {
     body = <p className="admin__text">{libraryPage.files.empty}</p>;
   } else {
     body = (
-      <ul className="admin__list" aria-label={list.title}>
+      <ul className="admin__row-list" aria-label={list.title}>
         {items.map((item, i) => (
-          <li key={`${item.filmId}-${i}-${item.files.join('|')}`} className="admin__item">
-            <div className="admin__item-head">
-              {item.browsable ? (
-                <Link to={`/films/${item.filmId}`} className="admin__item-title">
-                  {titleWithYear(item.title, item.year)}
-                </Link>
-              ) : (
-                <span className="admin__item-title">{titleWithYear(item.title, item.year)}</span>
-              )}
-              <span className="admin__tag">{kindLabel(item.kind)}</span>
+          <li key={`${item.filmId}-${i}-${item.files.join('|')}`} className="admin__row">
+            <RowPoster path={item.posterPath} />
+            <div className="admin__row-text">
+              <div className="admin__row-head">
+                {item.browsable ? (
+                  <Link to={`/films/${item.filmId}`} className="admin__row-title">
+                    {titleWithYear(item.title, item.year)}
+                  </Link>
+                ) : (
+                  <span className="admin__row-title">{titleWithYear(item.title, item.year)}</span>
+                )}
+                <span className="admin__tag">{kindLabel(item.kind)}</span>
+              </div>
+              <p className="admin__row-line">{item.detail}</p>
+              <p className="admin__row-line admin__figures">{item.files.join(', ')}</p>
             </div>
-            <div className="admin__item-detail">{item.detail}</div>
-            <div className="admin__item-files admin__mono">{item.files.join(', ')}</div>
           </li>
         ))}
       </ul>

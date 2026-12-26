@@ -46,7 +46,7 @@ function CreditsRow({ row, open, onToggle, write }) {
             ) : null,
           ]}
         />
-        <Meta as="p" className="admin__row-line admin__mono" parts={two} />
+        <Meta as="p" className="admin__row-line admin__figures" parts={two} />
         {three ? <p className="admin__row-line">{three}</p> : null}
       </div>
       <div className="admin__actions admin__row-actions">

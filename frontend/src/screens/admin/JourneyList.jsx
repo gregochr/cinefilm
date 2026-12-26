@@ -16,9 +16,9 @@ function JourneyRow({ journey, all, deleting, training, removing }) {
     <li className="admin__row journey-row">
       <div className="admin__row-text">
         <p className="admin__row-title">{title}</p>
-        <Meta as="p" className="admin__row-line admin__mono" parts={second} />
+        <Meta as="p" className="admin__row-line admin__figures" parts={second} />
         <p className="admin__row-line">{third}</p>
-        {fourth ? <Meta as="p" className="admin__row-line admin__mono" parts={fourth} /> : null}
+        {fourth ? <Meta as="p" className="admin__row-line admin__figures" parts={fourth} /> : null}
       </div>
       {/* Before "Remove train…" and "Delete…": when one opens its confirmation, focus goes to "Keep" after this panel has closed. */}
       <JourneyTrain

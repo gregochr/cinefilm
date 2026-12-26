@@ -132,7 +132,7 @@ describe('Library: the End credits card', () => {
     await waitFor(() => expect(card).toHaveTextContent('Needs a look3'));
   });
 
-  it('makes Review end credits… a secondary button, never amber', async () => {
+  it('makes Review end credits… a secondary button', async () => {
     installFetch();
     renderApp('/admin/library');
 

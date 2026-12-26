@@ -33,7 +33,7 @@ function Rows({ rows, stopping, failures, onStop }) {
         <li key={row.playbackId} id={rowId(row.playbackId)} className="admin__row">
           <div className="admin__row-text">
             <p className="admin__row-title">{row.filmTitle}</p>
-            <Meta as="p" className="admin__row-line admin__mono" parts={row.detail} />
+            <Meta as="p" className="admin__row-line admin__figures" parts={row.detail} />
           </div>
           {row.sessionId ? (
             <div className="admin__row-actions">

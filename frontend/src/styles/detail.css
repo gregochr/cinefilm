@@ -449,34 +449,48 @@ a.ratings__link:hover .ratings__tag {
   .film__actions > .btn:not(.btn--icon) {
     flex: 1 1 100%;
   }
-  /* settings as list rows */
+  /* Settings as rows of one filled group, told apart by space. The clear border shows only in forced colours. */
   .settings {
     display: flex;
     flex-direction: column;
     gap: 0;
-    border-top: 1px solid var(--cf-line);
+    padding: 4px 14px;
+    border: 1px solid transparent;
+    border-radius: var(--cf-radius-card);
+    background: var(--cf-surface);
   }
+  /* The label takes its own width and the value all the rest. */
   .settings .field {
-    flex-direction: row;
-    flex-wrap: wrap; /* "Fix…" drops under the list on the narrowest screens */
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
     align-items: center;
-    justify-content: space-between;
     gap: 16px;
     min-height: 56px;
-    border-bottom: 1px solid var(--cf-line);
+  }
+  /* "Fix…" takes a line of its own under the value. */
+  .settings .settings__fix {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  /* No fill to stand in from: the words and arrow sit at the group's edge, which leaves a long value more room. */
+  .settings .selectbox > select {
+    padding: 0 28px 0 8px;
+  }
+  .settings .selectbox__chevron {
+    right: 8px;
   }
   .settings .picker {
-    width: auto;
-    max-width: 62%;
-    border: 0;
     background: transparent;
     text-align: right;
+    text-align-last: right;
     color: var(--cf-text-2);
   }
+  /* Its words end where the lists' do, though it has no arrow. */
   .settings .picker--inert {
-    border: 1px dashed var(--cf-line-strong);
     justify-content: flex-end;
-    padding: 0 12px;
+    padding: 0 28px 0 8px;
+    color: var(--cf-text-muted);
   }
   .settings .field__label {
     font-size: 14px;

@@ -43,14 +43,18 @@ export default function LibraryChanges({ report, loading, error, onRetry, scanne
     const page = groupingPage(items, shown);
     body = (
       <>
-        <ul className="admin__list" aria-label={copy.listLabel}>
+        <ul className="admin__row-list" aria-label={copy.listLabel}>
           {page.visible.map((change, i) => (
-            <li key={`${i}-${change.happenedAt}`} className="admin__item">
-              <div className="admin__item-head">
-                <span className="admin__tag">{changeLabel(change.kind)}</span>
-                <span className="admin__mono admin__text">{formatScanTime(change.happenedAt)}</span>
+            <li key={`${i}-${change.happenedAt}`} className="admin__row">
+              <div className="admin__row-text">
+                <div className="admin__row-head">
+                  <span className="admin__tag">{changeLabel(change.kind)}</span>
+                  <span className="admin__figures admin__text">
+                    {formatScanTime(change.happenedAt)}
+                  </span>
+                </div>
+                <p className="admin__row-line">{change.summary}</p>
               </div>
-              <div className="admin__item-detail">{change.summary}</div>
             </li>
           ))}
         </ul>
