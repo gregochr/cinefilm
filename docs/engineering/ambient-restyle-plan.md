@@ -122,7 +122,7 @@ diffs share no file; the later one to merge moves onto `main` first. A phase tha
 Every ` · `, `&middot;` and separator arrow ("Library →", "← Playback") in the phase's own files goes.
 A helper that joined with " · " returns an array and its callers draw `<Meta>`; a missing part leaves no gap. Tests
 change with it and assert the parts, not a loosened match. Middots in comments that quote copy are updated; in maths
-they become "×". W3 adds ` · ` and `&middot;` to the guard, over tests too.
+they become "×". W3's guard fails on `&middot;` and on any `·` not between two letters, over tests too.
 
 - **W1:** `state/titles.js`, `fileLine.js`, `searchIndex.js`, the Home, Library, Film, Person
   and Collection screens, `Poster`, `CollectionTile`, `ContinueMenu`, `SearchResults`.
@@ -147,7 +147,8 @@ lesser one becomes secondary in that screen's own phase; a dialog counts as its 
 - The header: 80px tall, 1320px, 40px gutters, the segmented nav, icon buttons on `--cf-chip`. Solid `--cf-bg` except
   over a hero, where it is transparent and lies on the artwork, with a darkening gradient from the top behind it (the
   brief's `--cf-chip` alone gives white text about 2.4:1 on a white backdrop). A page says it has a hero;
-  Home without one doesn't.
+  Home without one doesn't. H1 builds and tests this, but no page asks for it yet: F1 and F2 turn it on with their
+  full-bleed heroes, so the header never lies over the old boxed ones.
 - Phone: 16px gutters, wordmark, then the icons. Admin on phone uses this header.
 
 ### H2: the player's exits, history, labels and the back button
@@ -155,12 +156,16 @@ lesser one becomes secondary in that screen's own phase; a dialog counts as its 
 First, in the same PR, the player's exits, or the new button would reopen a film just finished. Every way from the
 player to its film page ("Details", "Mark as watched", the end-of-film fade) uses one rule behind one latch that fires
 once: when the entry before the player is that film's page, go back to it, otherwise replace the player's entry. A
-second press while the last progress report is being sent does nothing. "Back to library" keeps its push.
+second press while the last progress report is being sent does nothing. The latch is released when a leave does not
+happen (the watched request fails, or Admin stops the playback during the fade) and by "Play again". Tested: a failed
+"Mark as watched", then Details; a stop during the fade, then Details. "Back to library" keeps its push.
 
 - `state/navHistory.js` (pure, no DOM): a list of entries `{ key, pathname, search, label }` and the current index.
   PUSH drops what is ahead and adds; REPLACE swaps the current one; POP moves to a known key, or starts afresh for an
-  unknown one. `previous()` gives the nearest earlier entry that is not the player and not the current pathname, and
-  **how many steps back it is**; the button goes back exactly that many, so its label and destination agree.
+  unknown one. `previous()` gives the nearest earlier entry that is not the player and not the same screen, and **how
+  many steps back it is**; the button goes back exactly that many, so its label and destination agree. A screen is its
+  pathname, except that the Library with a `q` (search results) and without one are two screens; `search=1` (the phone
+  sheet) is ignored. Tested: Library, search sheet, Enter, then Back reads "Library".
 - `state/backTarget.js` (pure): whether a path has a back button, and its label. Films, people, collections, search
   results, the player and Admin's sub-pages have one; Home, Library, Collections and the Admin rail sections don't.
   "Search results" is the Library with a search (`/library?q=`).
@@ -175,12 +180,17 @@ second press while the last progress report is being sent does nothing. "Back to
 ### H3: scroll
 
 - `history.scrollRestoration = 'manual'`. Positions are kept in `sessionStorage` per history key as `{ pathname, y }`
-  and restored only when the pathname matches: the first entry of every page load has the same key.
+  and restored only when the pathname matches. An entry opened by address has the key `default`; a reloaded one keeps
+  its own. On page load a position is restored only when the browser's navigation type is `reload` or `back_forward`;
+  otherwise the page starts at the top and the `default` position is dropped.
 - A position is saved while scrolling and before the next route renders, never after. A REPLACE that keeps the pathname
   copies it to the new key (the Library's filters replace the entry, which changes its key).
 - A PUSH **or REPLACE** to another pathname starts at the top (the phone's search sheet opens films with a replace);
-  one that keeps the pathname leaves the page alone. A link with a hash keeps its own scrolling
-  (`/admin/library#scan`).
+  one that keeps the pathname leaves the page alone. One exception: a new search from the sheet or header (the Library
+  to search results, or one search to another) starts at the top; the Library's own filters, sort and search box don't.
+- The top comes before the page's own effects, so `#scan` and `#plex-import` on Admin's Library then scroll to their
+  card. On a POP the saved position wins and those two do not scroll. Other hashes (`/admin/subtitles#forced` picks a
+  tab) don't scroll.
 - A POP restores as soon as the page is tall enough, and gives up after 2 s or when the viewer scrolls, taps or presses
   a key. Cleared when a different person signs in.
 - Tested: Home scrolled, search sheet, film (at the top), back (where it was); Library scrolled, a filter changed, film,
@@ -212,7 +222,7 @@ Chart colours as the brief, each line also told apart by its label or key.
 
 ### Z1: docs
 
-The rest of the brief's §6. The old Projection Booth screens and tokens are marked retired, not deleted.
+The rest of the brief's §6, and the wording of handover decisions 6, 7 and 15. The old Projection Booth screens and tokens are marked retired, not deleted.
 
 ## How each phase is built and checked
 

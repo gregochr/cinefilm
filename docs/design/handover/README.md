@@ -2,7 +2,8 @@
 
 > **Projection Booth is being retired.** CineFilm is moving to the Ambient look (`docs/design/ambient/PROMPT.md`,
 > boards in `screens/ambient/`), phase by phase: `docs/engineering/ambient-restyle-plan.md`. Until that ends, the plan
-> wins over §2 to §5 here. The numbered decisions still stand.
+> wins over this document. The numbered decisions still stand, except where the plan changes their words or place (6, 7
+> and 15).
 
 CineFilm is a private, single-user, Plex-style movie server for a few hundred self-ripped films. It's the companion to CineLight, which dims the Philips Hue lights when a film starts. There are no accounts, no social features and no "content provider" feel: it should feel like **my own cinema**.
 
