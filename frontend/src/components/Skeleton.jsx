@@ -65,12 +65,12 @@ export function GridSkeleton({ count = 18 }) {
 export function DetailSkeleton() {
   return (
     <div className="detail-skeleton" role="status" aria-label="Loading">
-      <SkeletonBlock className="skeleton--poster detail-skeleton__poster" />
+      <SkeletonBlock className="detail-skeleton__hero" />
       <div className="detail-skeleton__text">
-        <SkeletonBlock style={{ height: 96, maxWidth: 420 }} />
-        <SkeletonBlock style={{ height: 20, maxWidth: 320 }} />
-        <SkeletonBlock style={{ height: 80, maxWidth: 640 }} />
+        <SkeletonBlock style={{ height: 8, maxWidth: 520 }} />
         <SkeletonBlock style={{ height: 52, maxWidth: 360 }} />
+        <SkeletonBlock style={{ height: 88, maxWidth: 640 }} />
+        <SkeletonBlock style={{ height: 80, maxWidth: 680 }} />
       </div>
     </div>
   );

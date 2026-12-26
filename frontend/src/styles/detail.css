@@ -1,82 +1,131 @@
-/* Film detail */
-.detail {
-  position: relative;
-  /* A block formatting context, so .detail__body's top margin stays inside and does not push the
-     absolutely positioned backdrop down by the same amount. */
-  display: flow-root;
+/* Film detail: a full-bleed hero (browse.css's `.hero`) under the header, then the page on the film's tint. Words over
+   artwork and on the tint are worked out in components/filmContrast.test.js. */
+.film__hero {
+  min-height: min(clamp(440px, 43vw, 620px), 72svh);
 }
-.detail__backdrop {
-  position: absolute;
-  top: -96px; /* sits behind the header */
-  left: calc(50% - 50vw);
-  width: 100vw;
-  height: 560px;
-  border-radius: 0;
-  aspect-ratio: auto;
+.film__hero .hero__body {
+  padding-bottom: 32px;
 }
-.detail__backdrop .art__img {
-  /* Crop from near the top: a centred crop of a 16:9 still cuts off the heads of standing figures. */
-  object-position: 50% 15%;
+/* The Home hero's fade and darkening, ending in the colour the page under it starts with rather than in black. */
+.film__hero .hero__scrim {
+  background: linear-gradient(
+    0deg,
+    var(--film-tint) 0,
+    var(--film-tint) 8px,
+    rgba(11, 11, 12, 0) 45%
+  );
 }
-.detail__scrim {
-  position: absolute;
-  top: -96px;
-  left: calc(50% - 50vw);
-  width: 100vw;
-  height: 560px;
-  background: linear-gradient(to bottom, rgba(11, 11, 12, 0.1), var(--cf-bg) 95%);
+.film__hero .hero__body::before {
+  background: linear-gradient(
+    180deg,
+    rgba(11, 11, 12, 0) 0,
+    rgba(11, 11, 12, 0.6) 96px,
+    rgba(11, 11, 12, 0.72) 170px,
+    rgba(11, 11, 12, 0.76) calc(100% - 140px),
+    var(--film-tint) 100%
+  );
 }
-.detail__body {
-  position: relative;
-  margin-top: 150px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 48px;
-  align-items: flex-start;
+@media (max-width: 1023px) {
+  .film__hero .hero__scrim {
+    background: linear-gradient(
+      0deg,
+      var(--film-tint) 0,
+      var(--film-tint) 8px,
+      rgba(11, 11, 12, 0) 30%
+    );
+  }
 }
-.detail__poster {
-  flex: 0 0 280px;
-  width: 280px;
-  border-radius: var(--cf-radius-card);
-  box-shadow: 0 30px 60px rgba(0, 0, 0, 0.55);
+/* A tablet's words take most of the width: a taller hero leaves the picture clear above them, as on Home. */
+@media (min-width: 601px) and (max-width: 1199px) {
+  .film__hero {
+    min-height: min(620px, 72svh);
+  }
 }
-.detail__poster .art__title {
-  font-size: 26px;
-  line-height: 1.05;
-  font-stretch: 125%;
-  font-weight: 700;
+/* Words over artwork are plain white, as on Home: the muted source name would fall short of 4.5:1. */
+.film__hero .ratings__label {
+  color: var(--cf-text);
 }
-.detail__main {
-  flex: 999 1 560px;
-  min-width: 0;
-  padding-top: 40px;
+.film__meta {
+  margin-bottom: 14px;
+  font-size: var(--cf-size-body);
+  color: var(--cf-text);
+}
+.film__under {
+  position: relative; /* over the hero's last pixel, which a fractional height can leave showing */
+  margin-top: -1px;
+  background: linear-gradient(180deg, var(--film-tint) 0, var(--cf-bg) min(900px, 100%));
+}
+.film__body {
+  max-width: var(--cf-content-max);
+  margin: 0 auto;
+  padding: 28px var(--cf-gutter) 0;
+}
+.film__main {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 32px;
+  min-width: 0;
 }
-.detail__title {
-  font-family: var(--cf-font-display);
-  font-weight: 800;
-  font-size: var(--cf-size-hero);
-  line-height: 0.95;
-  font-stretch: 125%;
-  letter-spacing: -0.035em;
-  overflow-wrap: break-word;
+.film__progress {
+  margin-bottom: 20px;
 }
-.detail__meta {
+.film__track {
+  max-width: 520px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cf-track);
+}
+.film__fill {
+  height: 100%;
+  background: var(--cf-primary);
+  border-radius: 2px;
+}
+.film__left {
+  margin-top: 8px;
+  font-size: var(--cf-size-body);
+  color: var(--cf-text-2);
+}
+.film__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  row-gap: 6px;
-  font-size: 15px;
-  color: var(--cf-text-2);
+  gap: 12px;
 }
-.detail__collection {
+/* An edition's name can be long: the main button grows rather than running off a narrow screen. */
+.film__actions .btn--primary {
+  height: auto;
+  min-height: 52px;
+  white-space: normal;
+  text-align: center;
+}
+.film__heading {
+  margin-bottom: 14px;
+  font-family: var(--cf-font-display);
+  font-weight: 700;
+  font-size: 20px;
+  font-stretch: 125%;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.film__plot {
+  max-width: 680px;
+  font-size: var(--cf-size-body);
+  line-height: 1.6;
+  color: var(--cf-text-2);
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+.film__collection {
   color: var(--cf-text-2);
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: var(--cf-line-strong);
 }
+.film__file {
+  font-size: 13px;
+  color: var(--cf-text-muted);
+}
+
 /* Ratings: one tag each, "IMDb 8.8". */
 .ratings {
   display: flex;
@@ -126,48 +175,6 @@ a.ratings__link:hover .ratings__tag {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
-.detail__plot {
-  max-width: 640px;
-  font-size: var(--cf-size-body);
-  line-height: 1.6;
-  color: var(--cf-text-2);
-  text-wrap: pretty;
-}
-.detail__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-.detail__progress {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-top: -10px;
-}
-.detail__track {
-  flex: 0 1 484px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--cf-track);
-}
-.detail__fill {
-  height: 100%;
-  background: var(--cf-primary);
-  border-radius: 2px;
-}
-.detail__left {
-  font-size: 13px;
-  color: var(--cf-text-muted);
-}
-.detail__file {
-  font-size: 13px;
-  color: var(--cf-text-muted);
-}
-.detail__edit {
-  margin-top: 12px;
-}
-
 .settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
@@ -190,78 +197,93 @@ a.ratings__link:hover .ratings__tag {
   margin-top: 2px;
 }
 
-/* Edition picker */
+/* Edition chooser */
 .editions {
-  margin: 6px 0 0;
+  margin: 0;
   padding: 0;
   border: 0;
-  max-width: 760px;
   min-width: 0;
 }
 .editions legend {
   padding: 0;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 .editions__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  gap: 10px;
+  /* Two side by side at most, and only where there is room for a name: narrower and it would break mid-word. A track
+     is never less than half the grid less the gap, so a third cannot fit. */
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(max(min(280px, 100%), calc((100% - 12px) / 2)), 1fr)
+  );
+  gap: 12px;
 }
 .edition {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  gap: 6px 16px;
+  min-height: 88px;
+  padding: 18px 20px;
+  border: 0;
   border-radius: var(--cf-radius-card);
-  border: 1px solid var(--cf-line);
   background: var(--cf-surface);
+  text-align: left;
   cursor: pointer;
-  min-height: 44px;
+  overflow-wrap: anywhere;
 }
-.edition--on {
+.edition:hover {
+  background: var(--cf-surface-2);
+}
+.edition[aria-pressed='true'] {
   background: var(--cf-surface-3);
-  border-color: var(--cf-line-strong);
+  box-shadow: 0 0 0 2px var(--cf-primary);
 }
-.edition:has(input:focus-visible) {
+.edition:focus-visible {
   box-shadow: var(--cf-focus-ring);
 }
-.edition__top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.edition input {
-  accent-color: var(--cf-primary);
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-.edition input:focus-visible {
-  box-shadow: none;
-}
 .edition__name {
-  font-size: 15px;
-  font-weight: 500;
+  grid-column: 1;
+  font-family: var(--cf-font-display);
+  font-size: 19px;
+  font-weight: 700;
+  font-stretch: 125%;
+}
+.edition__tag {
+  grid-column: 2;
+  justify-self: end;
+  padding: 3px 10px;
+  border-radius: 7px;
+  background: var(--cf-primary);
+  color: var(--cf-on-primary);
+  font-size: 13px;
+  font-weight: 700;
 }
 .edition__meta {
+  grid-column: 1;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
-  font-size: var(--cf-size-label);
   color: var(--cf-text-muted);
-  padding-left: 26px;
+}
+.edition__state {
+  grid-column: 2;
+  justify-self: end;
+  text-align: right;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--cf-text-muted);
 }
 .edition__note {
+  grid-column: 1 / -1;
   font-size: var(--cf-size-label);
   color: var(--cf-text-muted);
-  padding-left: 26px;
 }
 
 .credits {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 32px;
-  padding-top: 24px;
-  border-top: 1px solid var(--cf-line);
-  margin-top: 12px;
 }
 .credits__col {
   display: flex;
@@ -296,36 +318,49 @@ a.ratings__link:hover .ratings__tag {
   border-radius: 4px;
 }
 
+/* A short window, such as a phone on its side: less empty artwork between the title and "Resume". */
+@media (min-width: 601px) and (max-height: 500px) {
+  .film__hero {
+    min-height: 0;
+  }
+  /* So short a hero has no room for Home's last stops, which would end it in a hard line. */
+  .film__hero .hero__body::before {
+    background: linear-gradient(
+      180deg,
+      rgba(11, 11, 12, 0) 0,
+      rgba(11, 11, 12, 0.6) 96px,
+      var(--film-tint) 100%
+    );
+  }
+  .film__hero .hero__body {
+    padding-top: 96px; /* clear of the header's shade, which would grey the top of the title */
+    padding-bottom: 8px;
+  }
+  .film__meta {
+    margin-bottom: 8px;
+  }
+  .film__body {
+    padding-top: 12px;
+  }
+}
 @media (max-width: 600px) {
-  .detail__backdrop,
-  .detail__scrim {
-    top: -72px;
-    height: 360px;
+  .film__hero {
+    min-height: min(520px, 70svh);
   }
-  .detail__body {
-    margin-top: 80px;
-    gap: 20px;
+  .film__hero .hero__body {
+    padding-bottom: 8px;
   }
-  .detail__poster {
-    flex-basis: 140px;
-    width: 140px;
+  .film .film__title {
+    font-size: min(34px, 10vw);
   }
-  .detail__main {
-    flex-basis: 100%;
-    padding-top: 0;
-    gap: 18px;
+  .film__body {
+    padding-top: 16px;
   }
-  .detail__title {
-    font-size: 34px;
+  .film__main {
+    gap: 24px;
   }
-  .detail__poster .art__title {
-    font-size: 15px;
-  }
-  .detail__actions > .btn--primary {
+  .film__actions > .btn:not(.btn--icon) {
     flex: 1 1 100%;
-  }
-  .detail__actions > .btn:not(.btn--primary):not(.btn--icon) {
-    flex: 1;
   }
   /* settings as list rows */
   .settings {
@@ -336,6 +371,7 @@ a.ratings__link:hover .ratings__tag {
   }
   .settings .field {
     flex-direction: row;
+    flex-wrap: wrap; /* "Fix…" drops under the list on the narrowest screens */
     align-items: center;
     justify-content: space-between;
     gap: 16px;

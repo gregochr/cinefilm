@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { cssValue } from '../test/contrast.js';
 import {
   DetailSkeleton,
   GridSkeleton,
@@ -30,6 +31,16 @@ describe('skeletons', () => {
     expect(recent).not.toHaveClass('row__grid--wrap');
     // The hero and a heading for each row, then 4, 6 and 6 cards.
     expect(screen.getAllByTestId('skeleton')).toHaveLength(1 + 3 + 16);
+  });
+
+  it('the film skeleton breaks out of the page as Home’s does, and is as short as a short hero', () => {
+    expect(cssValue('base.css', '.detail-skeleton__hero', 'margin')).toBe(
+      cssValue('base.css', '.skeleton--hero', 'margin'),
+    );
+    const short = '(min-width: 601px) and (max-height: 500px)';
+    expect(cssValue('base.css', '.detail-skeleton__hero', 'height', short)).toBe(
+      'calc(220px - 80px)',
+    );
   });
 
   it('a block is hidden from assistive technology and keeps its class and size', () => {

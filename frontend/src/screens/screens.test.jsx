@@ -122,7 +122,7 @@ describe('Film detail', () => {
     installFetch();
     renderApp('/films/1');
     expect(await screen.findByRole('link', { name: /Resume from 1:04:31/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Start from beginning/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Play from the start/ })).toHaveAttribute(
       'href',
       expect.stringContaining('start=0'),
     );
@@ -156,15 +156,14 @@ describe('Film detail', () => {
       'Blade Runner collection',
     ];
     expect(metaRows()).toContainEqual(about('1h 57m'));
-    const editions = screen.getByRole('group', { name: 'Edition, 3 in your library' });
-    expect(metaRows(editions)[0]).toEqual(['Edition', '3 in your library']);
+    expect(screen.getByRole('group', { name: 'Edition' })).toBeInTheDocument();
     const collectionLink = screen.getByRole('link', { name: 'Blade Runner collection' });
     expect(collectionLink).toHaveAttribute('href', '/collections/2');
     expect(collectionLink).toHaveTextContent(/^Blade Runner collection$/);
     // TMDB's name is "Blade Runner Collection"; the suffix is dropped before " collection" is added.
     expect(collectionLink.textContent).not.toContain('Collection collection');
 
-    await userEvent.click(screen.getByRole('radio', { name: /Theatrical Cut/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Theatrical Cut/ }));
     expect(screen.getByRole('link', { name: 'Play Theatrical Cut' })).toHaveAttribute(
       'href',
       expect.stringContaining('edition=63'),
@@ -174,7 +173,7 @@ describe('Film detail', () => {
     expect(put[0]).toBe('/api/films/6/preferences');
     expect(JSON.parse(put[1].body)).toEqual({ editionId: 63 });
 
-    await userEvent.click(screen.getByRole('radio', { name: /Director's Cut/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Director's Cut/ }));
     expect(
       screen.getByRole('link', { name: "Resume Director's Cut from 20:00" }),
     ).toBeInTheDocument();

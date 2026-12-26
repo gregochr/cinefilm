@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { fileLine } from '../state/fileLine.js';
 import { Link, useParams } from 'react-router-dom';
-import { BACKDROP_SIZE, POSTER_SIZE_LARGE } from '../api/images.js';
-import Art from '../components/Art.jsx';
 import { Button, ButtonLink } from '../components/Button.jsx';
 import { Picker, Switch } from '../components/Controls.jsx';
 import { CheckIcon, PlayIcon, RestartIcon } from '../components/icons.jsx';
+import FilmEditions from '../components/FilmEditions.jsx';
+import HeroBackdrop from '../components/HeroBackdrop.jsx';
+import { useHeroHeader } from '../components/heroHeader.js';
 import Meta from '../components/Meta.jsx';
 import RatingsRow from '../components/RatingsRow.jsx';
 import EditEditions from '../components/EditEditions.jsx';
@@ -29,6 +30,7 @@ import {
   subtitleOptions,
 } from '../player/tracks.js';
 import { displayName } from '../state/collections.js';
+import { tintOf } from '../state/tint.js';
 import { useFilm, useFilmActions } from '../state/useFilms.js';
 import { subtitleFix } from '../state/subtitleFixCopy.js';
 import { useIsOwner } from '../state/identity.js';
@@ -45,49 +47,19 @@ function qualityOptions(edition) {
   }));
 }
 
-/** A running time, or nothing when it is unknown. */
-const runtimeText = (ms) => (ms ? formatRuntime(ms) : null);
-
 /** The name and codec of an audio stream, for a row of its own (an `<option>` takes `audioText`). */
 function audioParts(stream) {
   const { name, detail } = audioLabel(stream);
   return [name, detail];
 }
 
-function EditionPicker({ editions, value, onChange }) {
-  return (
-    // The legend is two items on screen; as one name they need a comma, or it reads as the third edition.
-    <fieldset className="editions" aria-label={`Edition, ${editions.length} in your library`}>
-      <legend className="field__label">
-        <Meta as="span" parts={['Edition', `${editions.length} in your library`]} />
-      </legend>
-      <div className="editions__grid">
-        {editions.map((e) => (
-          <label key={e.id} className={`edition${e.id === value ? ' edition--on' : ''}`}>
-            <span className="edition__top">
-              <input
-                type="radio"
-                name="edition"
-                // The label would run the row's parts together: as one name they need commas.
-                aria-label={[e.name, e.year, runtimeText(e.runtimeMs), e.note]
-                  .filter(Boolean)
-                  .join(', ')}
-                checked={e.id === value}
-                onChange={() => onChange(e.id)}
-              />
-              <span className="edition__name">{e.name}</span>
-            </span>
-            <Meta as="span" className="edition__meta" parts={[e.year, runtimeText(e.runtimeMs)]} />
-            {e.note ? <span className="edition__note">{e.note}</span> : null}
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
+/** One film's page. Another film is another page: nothing chosen, opened or fetched for the last one comes over. */
 export default function FilmDetail() {
   const { id } = useParams();
+  return <FilmPage key={id} id={id} />;
+}
+
+function FilmPage({ id }) {
   const { data: film, error, loading, reload } = useFilm(id);
   const actions = useFilmActions(id);
   const [pickedEdition, setPickedEdition] = useState(null);
@@ -100,6 +72,8 @@ export default function FilmDetail() {
   const toast = useToast();
   // Editing editions and fixing subtitles call Admin: nobody else is offered them.
   const owner = useIsOwner();
+  // The header lies on the artwork once there is artwork to lie on.
+  useHeroHeader(Boolean(film));
 
   if (loading && !film) return <DetailSkeleton />;
   if (error && !film) return <ErrorState onRetry={reload} />;
@@ -159,186 +133,190 @@ export default function FilmDetail() {
   const playLabel = resuming
     ? `Resume${multi ? ` ${edition.name}` : ''} from ${formatResume(positionMs)}`
     : `Play${multi ? ` ${edition.name}` : ''}`;
+  const defaultId = (film.editions.find((e) => e.id === prefs.editionId) || film.editions[0]).id;
 
   const meta = [
     film.year,
-    runtimeText(edition.runtimeMs),
+    edition.runtimeMs ? formatRuntime(edition.runtimeMs) : null,
     film.genres?.join(', '),
     film.collection ? (
-      <Link to={`/collections/${film.collection.id}`} className="detail__collection">
+      <Link to={`/collections/${film.collection.id}`} className="film__collection">
         {displayName(film.collection.name)} collection
       </Link>
     ) : null,
   ];
 
   return (
-    <div className="detail">
-      <Art
-        kind="backdrop"
-        path={film.backdropPath}
-        id={film.id}
-        title={film.title}
-        size={BACKDROP_SIZE}
-        showTitle={false}
-        className="detail__backdrop"
-      />
-      <div className="detail__scrim" aria-hidden="true" />
-      <div className="detail__body">
-        <Art
-          kind="poster"
-          path={film.posterPath}
-          id={film.id}
-          title={film.title}
-          size={POSTER_SIZE_LARGE}
-          className="detail__poster"
-        />
-        <div className="detail__main">
-          <h1 className="detail__title">{film.title}</h1>
-          <Meta className="detail__meta" parts={meta} />
-          <RatingsRow ratings={film.ratings} />
-          {film.overview ? <p className="detail__plot">{film.overview}</p> : null}
-
-          {multi ? (
-            <EditionPicker editions={film.editions} value={edition.id} onChange={pickEdition} />
-          ) : null}
-
-          <div className="detail__actions">
-            <ButtonLink variant="primary" size="xl" to={playBase}>
-              <PlayIcon size={16} />
-              {playLabel}
-            </ButtonLink>
-            {resuming ? (
-              <ButtonLink size="xl" to={`${playBase}&start=0`}>
-                <RestartIcon size={16} />
-                Start from beginning
-              </ButtonLink>
-            ) : null}
-            <Button
-              variant="icon"
-              size="xl"
-              aria-label={watched ? 'Mark as unwatched' : 'Mark as watched'}
-              aria-pressed={watched}
-              onClick={() => actions.setWatched(edition.id, !watched)}
-            >
-              <CheckIcon size={18} />
-            </Button>
-            <Switch label="Dim the lights" checked={dim} onChange={setDim} />
+    <div className="film" data-testid="film" style={{ '--film-tint': tintOf(film.tint) }}>
+      <div className="hero film__hero">
+        <HeroBackdrop film={film} />
+        <div className="hero__body">
+          <h1 className="hero__title film__title">{film.title}</h1>
+          <div className="hero__details">
+            <Meta className="film__meta" parts={meta} />
+            <RatingsRow ratings={film.ratings} />
           </div>
-          {resuming ? (
-            <div className="detail__progress">
-              <div className="detail__track" aria-hidden="true">
-                <div
-                  className="detail__fill"
-                  style={{ width: `${fraction(positionMs, edition.runtimeMs) * 100}%` }}
-                />
+        </div>
+      </div>
+      <div className="film__under">
+        <div className="film__body">
+          <div className="film__main">
+            <div className="film__play">
+              {resuming && edition.runtimeMs ? (
+                <div className="film__progress" data-testid="film-progress">
+                  <div className="film__track" aria-hidden="true">
+                    <div
+                      className="film__fill"
+                      style={{ width: `${fraction(positionMs, edition.runtimeMs) * 100}%` }}
+                    />
+                  </div>
+                  <p className="film__left">{formatLeft(positionMs, edition.runtimeMs)}</p>
+                </div>
+              ) : null}
+              <div className="film__actions">
+                <ButtonLink variant="primary" size="xl" to={playBase}>
+                  <PlayIcon size={16} />
+                  {playLabel}
+                </ButtonLink>
+                {resuming ? (
+                  <ButtonLink size="xl" to={`${playBase}&start=0`}>
+                    <RestartIcon size={16} />
+                    Play from the start
+                  </ButtonLink>
+                ) : null}
+                <Button
+                  variant="icon"
+                  size="xl"
+                  aria-label={watched ? 'Mark as unwatched' : 'Mark as watched'}
+                  aria-pressed={watched}
+                  onClick={() => actions.setWatched(edition.id, !watched)}
+                >
+                  <CheckIcon size={18} />
+                </Button>
+                <Switch label="Dim the lights" checked={dim} onChange={setDim} />
               </div>
-              <span className="detail__left">{formatLeft(positionMs, edition.runtimeMs)}</span>
             </div>
-          ) : null}
 
-          <div className="settings">
-            <Picker
-              label="Quality"
-              value={qualityValue}
-              options={qualityOptions(edition)}
-              onChange={(v) => {
-                setQuality(v);
-                actions.savePreferences({ quality: v });
-              }}
-            />
-            {!hasSubtitleTracks(edition) ? (
-              <Picker label="Subtitles" inertText="None for this film">
-                {/* Keyed arrays in both branches: "Fix…" is the same element when the film gains or loses its
-                    subtitles while the dialog is open, so the focus the dialog gives back is not lost. */}
-                {[
-                  owner ? (
-                    <Link key="admin" to="/admin" className="settings__link">
-                      Find subtitles in Admin
-                    </Link>
-                  ) : null,
-                  fixButton,
-                ]}
-              </Picker>
-            ) : (
+            {multi ? (
+              <FilmEditions
+                editions={film.editions}
+                value={edition.id}
+                defaultId={defaultId}
+                overrides={actions.overrides}
+                onChange={pickEdition}
+              />
+            ) : null}
+
+            <div className="settings">
               <Picker
-                label="Subtitles"
-                value={subtitleValue}
-                options={subtitleChoices.map((o) => ({
-                  value: String(o.value),
-                  label:
-                    o.value === SUBTITLE_OFF && hasForced ? 'Off, forced when needed' : o.label,
-                }))}
+                label="Quality"
+                value={qualityValue}
+                options={qualityOptions(edition)}
                 onChange={(v) => {
-                  setSubtitle(v);
-                  actions.savePreferences({
-                    subtitle: v === SUBTITLE_OFF || v === FULL_KEY ? v : Number(v),
-                  });
-                }}
-              >
-                {[fixButton]}
-              </Picker>
-            )}
-            {edition.audioStreams.length > 1 ? (
-              <Picker
-                label="Audio"
-                value={audioValue}
-                options={edition.audioStreams.map((s) => ({
-                  value: String(streamKey(s)),
-                  label: audioText(s),
-                }))}
-                onChange={(v) => {
-                  setAudio(v);
-                  actions.savePreferences({ audioStreamId: Number(v) });
+                  setQuality(v);
+                  actions.savePreferences({ quality: v });
                 }}
               />
-            ) : (
-              <div className="field">
-                <span className="field__label">Audio</span>
-                <span className="field__value">
-                  {edition.audioStreams[0] ? (
-                    <Meta as="span" parts={audioParts(edition.audioStreams[0])} />
-                  ) : (
-                    '—'
-                  )}
-                </span>
-              </div>
-            )}
-          </div>
+              {!hasSubtitleTracks(edition) ? (
+                <Picker label="Subtitles" inertText="None for this film">
+                  {/* Keyed arrays in both branches: "Fix…" is the same element when the film gains or loses its
+                      subtitles while the dialog is open, so the focus the dialog gives back is not lost. */}
+                  {[
+                    owner ? (
+                      <Link key="admin" to="/admin" className="settings__link">
+                        Find subtitles in Admin
+                      </Link>
+                    ) : null,
+                    fixButton,
+                  ]}
+                </Picker>
+              ) : (
+                <Picker
+                  label="Subtitles"
+                  value={subtitleValue}
+                  options={subtitleChoices.map((o) => ({
+                    value: String(o.value),
+                    label:
+                      o.value === SUBTITLE_OFF && hasForced ? 'Off, forced when needed' : o.label,
+                  }))}
+                  onChange={(v) => {
+                    setSubtitle(v);
+                    actions.savePreferences({
+                      subtitle: v === SUBTITLE_OFF || v === FULL_KEY ? v : Number(v),
+                    });
+                  }}
+                >
+                  {[fixButton]}
+                </Picker>
+              )}
+              {edition.audioStreams.length > 1 ? (
+                <Picker
+                  label="Audio"
+                  value={audioValue}
+                  options={edition.audioStreams.map((s) => ({
+                    value: String(streamKey(s)),
+                    label: audioText(s),
+                  }))}
+                  onChange={(v) => {
+                    setAudio(v);
+                    actions.savePreferences({ audioStreamId: Number(v) });
+                  }}
+                />
+              ) : (
+                <div className="field">
+                  <span className="field__label">Audio</span>
+                  <span className="field__value">
+                    {edition.audioStreams[0] ? (
+                      <Meta as="span" parts={audioParts(edition.audioStreams[0])} />
+                    ) : (
+                      '—'
+                    )}
+                  </span>
+                </div>
+              )}
+            </div>
 
-          <div className="credits">
-            <div className="credits__col">
-              <h2 className="credits__label">Directed by</h2>
-              <div className="credits__directors">
-                {film.directors.map((d) => (
-                  <Link key={d.id} to={`/people/${d.id}`} className="credits__director">
-                    {d.name}
-                  </Link>
-                ))}
+            {film.overview ? (
+              <section className="film__section">
+                <h2 className="film__heading">Story</h2>
+                <p className="film__plot">{film.overview}</p>
+              </section>
+            ) : null}
+            <div className="credits">
+              <div className="credits__col">
+                <h2 className="credits__label">Directed by</h2>
+                <div className="credits__directors">
+                  {film.directors.map((d) => (
+                    <Link key={d.id} to={`/people/${d.id}`} className="credits__director">
+                      {d.name}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+              <div className="credits__col">
+                <h2 className="credits__label">Starring</h2>
+                <div className="credits__cast">
+                  {film.cast.map((c) => (
+                    <Link
+                      key={c.person.id}
+                      to={`/people/${c.person.id}`}
+                      title={c.character || undefined}
+                    >
+                      {c.person.name}
+                    </Link>
+                  ))}
+                </div>
               </div>
             </div>
-            <div className="credits__col">
-              <h2 className="credits__label">Starring</h2>
-              <div className="credits__cast">
-                {film.cast.map((c) => (
-                  <Link
-                    key={c.person.id}
-                    to={`/people/${c.person.id}`}
-                    title={c.character || undefined}
-                  >
-                    {c.person.name}
-                  </Link>
-                ))}
+            <Meta className="film__file" parts={fileLine(edition)} />
+            {owner ? (
+              <div>
+                <Button onClick={(event) => setEditing({ opener: event.currentTarget })}>
+                  Edit editions…
+                </Button>
               </div>
-            </div>
+            ) : null}
           </div>
-          <Meta className="detail__file" parts={fileLine(edition)} />
-          {owner ? (
-            <div className="detail__edit">
-              <Button onClick={(event) => setEditing({ opener: event.currentTarget })}>
-                Edit editions…
-              </Button>
-            </div>
-          ) : null}
         </div>
       </div>
       {owner && editing ? (

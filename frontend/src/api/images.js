@@ -7,7 +7,6 @@ const LOCAL_ART = '/api/art/';
 
 export const POSTER_SIZE_THUMB = 'w92';
 export const POSTER_SIZE = 'w342';
-export const POSTER_SIZE_LARGE = 'w500';
 export const STILL_SIZE = 'w780';
 export const BACKDROP_SIZE = 'w1280';
 export const PROFILE_SIZE = 'w185';

@@ -136,10 +136,10 @@ export function alphaAt(stops, position) {
 }
 
 /** Splits a length expression into numbers with units, names and symbols. */
-const lex = (text) => text.match(/[\d.]+(?:px|%)?|max|calc|[()+\-*/,]/g);
+const lex = (text) => text.match(/[\d.]+(?:px|%)?|max|min|calc|[()+\-*/,]/g);
 
 /**
- * A CSS length in px for a box `width` px wide: px, %, + - * /, `max()`, `calc()` and `var()`, whose values come from
+ * A CSS length in px for a box `width` px wide: px, %, + - * /, `max()`, `min()`, `calc()` and `var()`, whose values come from
  * `variables` (name to CSS text).
  */
 export function lengthAt(value, width, variables) {
@@ -170,11 +170,11 @@ export function lengthAt(value, width, variables) {
   function single() {
     const part = next();
     if (part === 'calc') return single();
-    if (part === 'max') {
+    if (part === 'max' || part === 'min') {
       next();
       const values = [sum()];
       while (next() === ',') values.push(sum());
-      return Math.max(...values);
+      return Math[part](...values);
     }
     if (part === '(') {
       const inner = sum();
