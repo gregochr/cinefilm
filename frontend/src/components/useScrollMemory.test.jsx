@@ -185,6 +185,31 @@ describe('useScrollMemory', () => {
     expect(storedAt('/')).toBe(2000);
   });
 
+  it.each([
+    ['the time limit', () => frames(RESTORE_LIMIT_MS)],
+    [
+      'a filter tapped during the wait',
+      async () => {
+        fireEvent.pointerDown(window);
+        await go('/?show=watched', { replace: true });
+      },
+    ],
+  ])(
+    'saves where the viewer is once the page has grown, after %s, though they never scrolled',
+    async (_, giveUp) => {
+      const grow = await waiting();
+      await giveUp();
+      await grow();
+      await go('/third');
+      // The newest: a replaced entry's record stays behind under its old key.
+      expect(stored().findLast((p) => p.pathname === '/').y).toBe(0);
+      // Tall from the start this time, so a position kept from before would be put back.
+      heights['/'] = 5000;
+      await go(-1);
+      expect(page.y).toBe(0);
+    },
+  );
+
   it('saves again once the window scrolls after a wait was given up', async () => {
     const grow = await waiting();
     await frames(RESTORE_LIMIT_MS);
@@ -365,6 +390,51 @@ describe('useScrollMemory', () => {
     await frames(100);
     expect(page.y).toBe(0);
     expect(restored()).toBe(false);
+  });
+
+  it('drops another’s positions without moving a viewer who scrolled before being known', () => {
+    keepStored(null, 700);
+    const view = render(app('friend', null));
+    act(() => page.scroll(400));
+    view.rerender(app('friend', 'VIEWER'));
+    expect(page.y).toBe(400);
+    expect(stored()).toEqual([]);
+  });
+
+  it.each([
+    ['scrolled on', () => act(() => page.scroll(900))],
+    ['scrolled back', () => act(() => page.scroll(100))],
+    [
+      'moved to another page',
+      async () => {
+        await go('/other');
+        act(() => page.scroll(900));
+      },
+    ],
+  ])(
+    'leaves the window alone when the viewer has %s from a restored position',
+    async (_, leave) => {
+      keepStored('OWNER:owner', 700);
+      unstub = navigationType('reload');
+      const view = render(app('owner', null));
+      await leave();
+      const y = page.y;
+      view.rerender(app('friend', 'VIEWER'));
+      expect(page.y).toBe(y);
+    },
+  );
+
+  it('takes a restored position back though a shorter page has pulled it up since', async () => {
+    vi.useFakeTimers();
+    keepStored('OWNER:owner', 2000);
+    unstub = navigationType('reload');
+    const view = render(app('owner', null));
+    await frames(RESTORE_LIMIT_MS);
+    pageHeight(1500);
+    act(() => window.dispatchEvent(new Event('scroll')));
+    expect(page.y).toBe(700);
+    view.rerender(app('friend', 'VIEWER'));
+    expect(page.y).toBe(0);
   });
 
   it('restores a reload from what was stored, before anyone is known', () => {

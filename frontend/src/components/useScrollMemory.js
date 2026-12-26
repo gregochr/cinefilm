@@ -57,8 +57,9 @@ function createScroller() {
   let here = null; // the entry drawn
   let holding = null; // `{ y, reached }` while a restore's window is open: two seconds, or until the viewer acts
   let pending = false; // that position is out of reach: the page has to grow
-  let unmoved = false; // a restore was given up: nothing is saved until the window really scrolls
-  let still = 0; // where the window was then
+  let lost = null; // the position a given-up restore never reached, while the page may still be too short for it
+  let still = 0; // where the window was when it was given up
+  let placed = null; // where this entry's restore put the window, until the viewer scrolls away
   let last = 0; // where a waiting restore last left the window, or a shorter page pulled it to
   let restored = false;
   let disarm = () => {};
@@ -80,10 +81,12 @@ function createScroller() {
     }
   };
 
-  // While a restore is waiting or was given up, the window's position is not the viewer's.
+  // While a restore is waiting, or one was given up and the page still cannot hold it, the window's position is not the
+  // viewer's. Once the page can, whatever they are looking at is theirs, scrolled to or not.
   const record = () => {
     noticeClamp();
-    if (here && !pending && !unmoved) {
+    if (lost !== null && fits(lost)) lost = null;
+    if (here && !pending && lost === null) {
       positions = remember(positions, here.key, here.pathname, window.scrollY);
     }
   };
@@ -95,7 +98,7 @@ function createScroller() {
 
   const end = () => {
     if (pending) {
-      unmoved = true;
+      lost = holding.y;
       still = window.scrollY;
     }
     disarm();
@@ -106,7 +109,7 @@ function createScroller() {
   /** Ends any restore and everything that came of one: what follows is the viewer's, or another page's. */
   const settle = () => {
     end();
-    unmoved = false;
+    lost = null;
   };
 
   const reach = () => {
@@ -114,7 +117,8 @@ function createScroller() {
     if (!pending || !fits(holding.y)) return;
     pending = false;
     holding.reached = true;
-    jump(holding.y);
+    placed = holding.y;
+    jump(placed);
   };
 
   // Watches the open window. Scroll anchoring is off meanwhile: a page tall enough as a skeleton is filled in after
@@ -158,9 +162,17 @@ function createScroller() {
     last = y;
   };
 
+  // Further down than the restore put it, or back up on a page still tall enough: not a shorter page's doing.
+  const noticeViewer = () => {
+    if (placed === null) return;
+    const y = window.scrollY;
+    if (y > placed + 1 || (y < placed - 1 && fits(placed))) placed = null;
+  };
+
   const onScroll = () => {
-    if (unmoved && window.scrollY === still) return;
-    unmoved = false;
+    if (lost !== null && window.scrollY === still && !fits(lost)) return;
+    lost = null;
+    noticeViewer();
     noticeClamp();
     if (holding) followRestore();
     record();
@@ -181,7 +193,9 @@ function createScroller() {
         settle();
         restored = false;
         positions = [];
-        jump(0);
+        // Only a position of theirs on screen is taken back: one the viewer scrolled to is the viewer's own.
+        if (placed !== null) jump(0);
+        placed = null;
       }
       holder = holderOf(person);
       flush();
@@ -194,6 +208,7 @@ function createScroller() {
         return;
       }
       here = to;
+      placed = null;
       const outcome = from
         ? arriveByMove(positions, type, from, to)
         : arriveByLoad(positions, window.performance.getEntriesByType?.('navigation')[0]?.type, to);
