@@ -7,6 +7,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { indicatorModel } from '../../../frontend/src/player/indicator.js';
+import { rungName } from '../../../frontend/src/player/ladder.js';
+import { SAMPLE } from '../../replay/drive.mjs';
 import {
   aheadAt, analyseRun, deliveryAgainstTrace, linkFromTrace, describe as describeRun, filmEvents, idleGaps, linkByMinute, notPlaying,
   playheadLag, RUNS_DIR, rungsAndBytes, runDir, safetyLines, safetyListing, samplingGaps, screenAgainstLink, soundness,
@@ -1637,6 +1641,52 @@ describe('a per-second trace: the minute\'s allowance is its integral', () => {
       }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the floor and 360p are counted from the words the app says, and from those of older records', () => {
+  const RUNGS = ['original', '1080p', '720p', '480p', '360p', '352p', '240p'];
+  // The line as the rig reads it off a page that shows the app's own parts.
+  const line = (parts) => runInNewContext(SAMPLE, {
+    navigator: {},
+    document: {
+      body: { innerText: '' },
+      querySelector: (selector) => (selector === 'video' ? { buffered: { length: 0 }, currentTime: 0 } : null),
+      querySelectorAll: (selector) => (selector === '.player__quality [data-testid="meta-part"]'
+        ? parts.map((textContent) => ({ textContent })) : []),
+    },
+  }).pill;
+  const counted = (pill) => {
+    const screen = screenAgainstLink([at(0, { pill, kbps: 5000 })]);
+    return [screen.floorShown > 0, screen.holdOnGoodLink > 0];
+  };
+  const expected = (rung) => [rung === '352p' || rung === '240p', rung === '360p'];
+
+  test('the line is the parts joined by commas, and nothing when there are none', () => {
+    const { parts } = indicatorModel({ quality: 'auto', rung: '352p', top: 'original', kbps: 800 });
+    assert.equal(line(parts), 'Quality Auto (352p), Remote, Slow');
+    assert.equal(line([]), null);
+  });
+
+  for (const rung of RUNGS) {
+    test(`at ${rung}, whether Auto or chosen, at home or away`, () => {
+      for (const quality of ['auto', rung]) {
+        for (const kbps of [800, 25000]) {
+          const { parts } = indicatorModel({ quality, rung, top: 'original', kbps });
+          assert.deepEqual(counted(line(parts)), expected(rung), parts.join(', '));
+        }
+      }
+      // The corner indicator's words, as records made before the quality line hold them.
+      for (const old of [`Connection is limited. Auto ${rungName(rung)} Remote slow`, `Auto - ${rungName(rung)} - Home`]) {
+        assert.deepEqual(counted(old), expected(rung), old);
+      }
+    });
+  }
+
+  test('a longer number that ends like a rung is not that rung', () => {
+    for (const pill of ['Quality Auto (1360p)', 'Quality Auto (1240p)', 'Quality Auto (3520p)', 'Quality Auto (1352p)']) {
+      assert.deepEqual(counted(pill), [false, false], pill);
     }
   });
 });

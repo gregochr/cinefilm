@@ -574,6 +574,10 @@ export const SAMPLE = `(() => {
   const v = document.querySelector('video');
   const text = (selector) => document.querySelector(selector)?.textContent?.trim() ?? null;
   if (!v) return { video: false, body: document.body.innerText.slice(0, 160) };
+  // The quality line under the title, part by part (not the words for a screen reader before them). The controls only
+  // fade when they hide, so it is read then too. Kept as \`pill\`, the name older records use.
+  const quality = [...document.querySelectorAll('.player__quality [data-testid="meta-part"]')]
+    .map((part) => part.textContent.trim()).join(', ');
   let ahead = 0;
   const b = v.buffered;
   const t = v.currentTime;
@@ -589,7 +593,7 @@ export const SAMPLE = `(() => {
     video: true, t: Math.round(t * 10) / 10, paused: v.paused, ended: v.ended, duration: Math.round(v.duration * 10) / 10, readyState: v.readyState,
     ahead: Math.round(ahead * 10) / 10, ranges: b.length, height: v.videoHeight,
     sound: (v.webkitAudioDecodedByteCount ?? 0) > 0,
-    pill: text('.pill'), buffering: text('.buffering__text'), toast: text('.toast'),
+    pill: quality || null, buffering: text('.buffering__text'), toast: text('.toast'),
     card: text('.slow-card__title'), reconnecting: /Reconnecting/.test(document.body.innerText),
   };
 })()`;
