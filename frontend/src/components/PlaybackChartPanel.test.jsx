@@ -151,6 +151,14 @@ describe('PlaybackChartPanel', () => {
     expect(screen.getByText(/Hover or tap a column/)).toBeInTheDocument();
   });
 
+  it('keeps the problem colour off a count of no stalled sessions', async () => {
+    server({ sessions: [SESSIONS[0], SESSIONS[2]] });
+    await ready();
+
+    const tile = screen.getAllByRole('listitem').find((li) => li.textContent === '0stalled');
+    expect(within(tile).getByText('0')).not.toHaveClass('admin__count-value--problem');
+  });
+
   it('shows the selected session at once and its minutes once the record arrives', async () => {
     const api = server({ hold: true });
     await ready();

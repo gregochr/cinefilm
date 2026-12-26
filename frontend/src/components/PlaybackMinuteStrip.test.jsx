@@ -51,6 +51,17 @@ describe('PlaybackMinuteStrip', () => {
     ]);
   });
 
+  it('dashes a band’s stroke so that only its top and bottom edges are drawn', () => {
+    render(<PlaybackMinuteStrip film="Rocky" minutes={sevenFigures().slice(0, 2)} />);
+    for (const band of screen.getAllByTestId('strip-band')) {
+      // Along the outline: the top (dash), the side (gap), the bottom (dash), the side (gap).
+      expect(band).toHaveAttribute(
+        'stroke-dasharray',
+        `${band.getAttribute('width')} ${band.getAttribute('height')}`,
+      );
+    }
+  });
+
   it('draws the speed line in the secondary text colour of the AR4 board', () => {
     render(<PlaybackMinuteStrip film="Rocky" minutes={sevenFigures()} />);
     expect(screen.getByTestId('strip-line')).toHaveAttribute('stroke', 'rgba(255, 255, 255, 0.86)');

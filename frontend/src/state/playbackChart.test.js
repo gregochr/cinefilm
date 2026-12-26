@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colour, cssValue, over, ratio, token } from '../test/contrast.js';
+import { colour, commaList, cssValue, over, ratio, token } from '../test/contrast.js';
 import {
   bucketColour,
   bucketShares,
@@ -338,9 +338,25 @@ describe('words', () => {
 });
 
 describe('the chart’s tones', () => {
-  // The chart's card (the group's fill on the page) and the bar's solid track on it, which the tones lie on.
+  // The chart's card (the group's fill on the page), and the layers of the bar's track, which the tones lie on.
   const card = over(colour(token('--cf-surface')), colour(token('--cf-bg')));
-  const track = over(colour(token('--cf-surface-2')), card);
+  const layers = commaList(cssValue('browse.css', '.pchart__bar', 'background'));
+  // A layer is a colour, or a flat gradient of one (CSS's way to lay one colour on another).
+  const layerColour = (layer) => {
+    const flat = /^linear-gradient\((.*)\)$/.exec(layer);
+    if (!flat) return colour(layer);
+    const [from, to] = commaList(flat[1]);
+    expect(to).toBe(from);
+    return colour(from);
+  };
+  const base = layerColour(layers.at(-1));
+  const track = layers
+    .slice(0, -1)
+    .reduceRight((under, layer) => over(layerColour(layer), under), base);
+
+  it('lie on a solid track, whatever is behind the column', () => {
+    expect(base[3]).toBe(1);
+  });
 
   it('run from white down to dim, each the alpha its colour is', () => {
     expect(RUNG_BUCKETS.map((b) => b.tone)).toEqual([1, 0.74, 0.54, 0.36]);
@@ -361,12 +377,20 @@ describe('the chart’s tones', () => {
     }
   });
 
-  it('are drawn as the text colour at their strength in forced colours, which drop fills', () => {
+  it('are mixed from the text colour with a full-strength edge in forced colours, which drop fills', () => {
     const media = '(forced-colors: active)';
-    expect(cssValue('browse.css', '.pchart__seg', 'background', media)).toBe('CanvasText');
-    expect(cssValue('browse.css', '.pchart__seg', 'opacity', media)).toBe('var(--pchart-mix, 1)');
-    expect(cssValue('browse.css', '.pchart__strip rect', 'fill', media)).toBe('CanvasText');
-    expect(cssValue('browse.css', '.pchart__dot', 'background', media)).toBe('CanvasText');
+    const value = (selector, property) => cssValue('browse.css', selector, property, media);
+    const mix = 'color-mix(in srgb, CanvasText calc(var(--pchart-mix, 1) * 100%), Canvas)';
+    for (const selector of ['.pchart__seg', '.pchart__legend-item i']) {
+      expect(value(selector, 'background')).toBe(mix);
+      expect(value(selector, 'outline')).toBe('1px solid CanvasText');
+      // Opacity would fade the edge with the fill.
+      expect(() => value(selector, 'opacity')).toThrow();
+    }
+    expect(value('.pchart__strip rect', 'fill')).toBe(mix);
+    expect(value('.pchart__strip rect', 'stroke')).toBe('CanvasText');
+    expect(() => value('.pchart__strip rect', 'fill-opacity')).toThrow();
+    expect(value('.pchart__dot', 'background')).toBe('CanvasText');
   });
 });
 

@@ -2376,23 +2376,26 @@
   color: var(--cf-text-2);
   overflow-wrap: anywhere;
 }
-/* Forced colours would drop every fill: the tones are then the text colour at the same strengths. */
+/* Forced colours would drop every fill: the tones are then the text colour mixed into the ground at the same
+   strengths, each with a full-strength edge, so that a dim one still shows on a light ground. */
 @media (forced-colors: active) {
   .pchart__seg,
   .pchart__legend-item i {
     forced-color-adjust: none;
-    background: CanvasText;
-    opacity: var(--pchart-mix, 1);
+    background: color-mix(in srgb, CanvasText calc(var(--pchart-mix, 1) * 100%), Canvas);
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
   }
   .pchart__dot,
   .pchart__legend-item i.pchart__legend-dot {
     forced-color-adjust: none;
     background: CanvasText;
-    opacity: 1;
   }
   .pchart__strip rect {
-    fill: CanvasText;
-    fill-opacity: var(--pchart-mix, 1);
+    fill: color-mix(in srgb, CanvasText calc(var(--pchart-mix, 1) * 100%), Canvas);
+    /* In the box's own units, as the dash lengths are (PlaybackMinuteStrip). */
+    stroke: CanvasText;
+    stroke-width: 2;
   }
   .pchart__strip path {
     stroke: CanvasText;

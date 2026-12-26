@@ -79,6 +79,32 @@ describe('PlaybackLogPanel', () => {
     expect(screen.queryByRole('button', { name: 'Show 50 more' })).not.toBeInTheDocument();
   });
 
+  it('writes out its table roles, which stacked rows would lose in older Safari', async () => {
+    installFetch((m, url) => (url === ALL_0 ? respond(ALL) : null));
+    renderLog();
+    const table = await screen.findByRole('table');
+    await userEvent.click(within(dataRows()[0]).getByRole('button', { name: /^Details:/ }));
+
+    // The attributes themselves: the elements have these roles anyway until CSS makes them blocks.
+    expect(table).toHaveAttribute('role', 'table');
+    for (const group of within(table).getAllByRole('rowgroup')) {
+      expect(group).toHaveAttribute('role', 'rowgroup');
+    }
+    for (const row of within(table).getAllByRole('row')) {
+      expect(row).toHaveAttribute('role', 'row');
+    }
+    for (const header of within(table).getAllByRole('columnheader')) {
+      expect(header).toHaveAttribute('role', 'columnheader');
+    }
+    const cells = within(table).getAllByRole('cell');
+    for (const cell of cells) expect(cell).toHaveAttribute('role', 'cell');
+    // The opened Details are one cell across all the columns.
+    const details = cells.filter((cell) => cell.hasAttribute('aria-colspan'));
+    expect(details).toHaveLength(1);
+    expect(details[0]).toHaveAttribute('aria-colspan', '8');
+    expect(details[0]).toHaveAttribute('colspan', '8');
+  });
+
   it.each([
     [179_999, true],
     [180_000, false],

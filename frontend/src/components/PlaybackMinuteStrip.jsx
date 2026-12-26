@@ -32,6 +32,8 @@ export default function PlaybackMinuteStrip({ minutes, film, times = null }) {
             width={band.width}
             height={STRIP.bandHeight}
             fill={bucketColour(band.bucket)}
+            // Where a stroke is drawn (forced colours), only the top and bottom edges: a narrow band keeps its fill.
+            strokeDasharray={`${band.width} ${STRIP.bandHeight}`}
             style={{ '--pchart-mix': bucketTone(band.bucket) }}
           />
         ))}

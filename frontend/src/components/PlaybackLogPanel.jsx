@@ -9,22 +9,27 @@ import PlaybackLogRow from './PlaybackLogRow.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
 import AdminErrorBanner from './AdminErrorBanner.jsx';
 
+/* eslint-disable jsx-a11y/no-redundant-roles -- written out on purpose, see below */
+/**
+ * The roles are written out although they are the elements' own: when the rows stack, CSS makes the table's parts
+ * blocks, and older Safari then drops their meaning.
+ */
 function Table({ viewings, open, onToggle, remove }) {
   return (
-    <table className="plog__table" aria-label={copy.tableLabel}>
-      <thead>
-        <tr>
+    <table className="plog__table" role="table" aria-label={copy.tableLabel}>
+      <thead role="rowgroup">
+        <tr role="row">
           {copy.columns.map((name) => (
-            <th key={name} scope="col">
+            <th key={name} role="columnheader" scope="col">
               {name}
             </th>
           ))}
-          <th scope="col">
+          <th role="columnheader" scope="col">
             <span className="plog__sr">{copy.actionsColumn}</span>
           </th>
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         {viewings.map((viewing) => (
           <PlaybackLogRow
             key={viewing.id}
@@ -38,6 +43,8 @@ function Table({ viewings, open, onToggle, remove }) {
     </table>
   );
 }
+
+/* eslint-enable jsx-a11y/no-redundant-roles */
 
 /**
  * Admin Playback: every viewing newest first (the playbacks the server says belong together are one row, "2 parts"),
