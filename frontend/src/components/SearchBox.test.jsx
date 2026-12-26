@@ -182,6 +182,39 @@ describe('groups and rows', () => {
     expect(horse).not.toHaveTextContent('left');
   });
 
+  it('names each option by its row, comma-joined, leaving missing parts out', async () => {
+    ready(
+      prepareIndex(
+        raw({
+          films: [
+            { id: 1, t: 'Alpha', y: 2001, d: ['Jo Director', 'Al Other'], left: 3_600_000 },
+            { id: 2, t: 'Alps' },
+          ],
+        }),
+      ),
+    );
+    const { user, box } = setup();
+    await user.type(box, 'alp');
+
+    expect(
+      screen.getByRole('option', { name: 'Alpha, 2001, Jo Director, Al Other, 1h 0m left' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Alps' })).toBeInTheDocument();
+  });
+
+  it('names a collection and a person option with commas', async () => {
+    const { user, box } = setup();
+    await user.type(box, 'star wa');
+    expect(
+      screen.getByRole('option', { name: 'Star Wars, Collection, 2 of 9 films' }),
+    ).toBeInTheDocument();
+    await user.clear(box);
+    await user.type(box, 'gavin');
+    expect(
+      screen.getByRole('option', { name: "Gavin O'Connor, Director, 1 film" }),
+    ).toBeInTheDocument();
+  });
+
   it('title rows use the small poster size', async () => {
     ready(prepareIndex(raw({ films: [{ id: 202, t: 'War Horse', p: '/horse.jpg' }] })));
     const { user, box } = setup();

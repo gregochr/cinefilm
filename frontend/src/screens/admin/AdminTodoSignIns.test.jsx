@@ -18,7 +18,7 @@ describe('AdminTodoSignIns', () => {
     show();
     expect(screen.getByRole('heading', { name: 'Refused sign-in tries' })).toBeInTheDocument();
     expect(line()).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'See sign-ins →' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'See sign-ins' })).toHaveAttribute(
       'href',
       '/admin/people',
     );

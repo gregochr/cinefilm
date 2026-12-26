@@ -38,8 +38,8 @@ export function isUnlabelled(row) {
 }
 
 /**
- * The reason line under a foreign-language row (AR2): "Spoken: French · nothing found automatically on OpenSubtitles"
- * (or what plays instead), or the unlabelled-audio line. A film the owner called needed says so.
+ * The reason line under a foreign-language row (AR2), as parts: "Spoken: French", then "nothing found automatically
+ * on OpenSubtitles" (or what plays instead); or the unlabelled-audio line. A film the owner called needed says so.
  */
 export function foreignLine(row) {
   const language = row.originalLanguage ? languageName(row.originalLanguage) : null;
@@ -51,12 +51,12 @@ export function foreignLine(row) {
     row.reason === 'OWNER' || row.reason === 'NONE_EXIST' ? fullNeedReason(row) : null,
     found,
   ];
-  return parts.filter(Boolean).join(' · ');
+  return parts.filter(Boolean);
 }
 
-/** The reason line under a forced-subtitles row: the server's reason in words. */
+/** The reason line under a forced-subtitles row, as parts: the server's reason in words. */
 export function forcedRowLine(row) {
-  return reasonText(row);
+  return [reasonText(row)];
 }
 
 /**
@@ -164,15 +164,15 @@ export function fileChoices(files, filmId, allKinds = false) {
   ];
 }
 
-/** What a file choice says beside its path: where it sits now (for this film's own file, its edition and part). */
+/** What a file choice says beside its path, as parts: where it sits now (for this film's own file, its edition and part). */
 export function fileChoiceNote(file, filmId) {
-  if (file.filmId == null) return subtitlesPage.addFile.unattached;
+  if (file.filmId == null) return [subtitlesPage.addFile.unattached];
   if (file.filmId === filmId) {
     return subtitlesPage.addFile.onThisFilm(
       [file.editionName, partWhere(file)].filter(Boolean).join(', '),
     );
   }
-  return subtitlesPage.addFile.attachedTo(file.filmTitle ?? 'another film');
+  return [subtitlesPage.addFile.attachedTo(file.filmTitle ?? 'another film')];
 }
 
 /**

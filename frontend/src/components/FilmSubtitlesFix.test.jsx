@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import { REMOVED_NOTICE } from '../state/subtitleAdmin.js';
 import FilmSubtitlesFix from './FilmSubtitlesFix.jsx';
+import { partsOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -729,14 +730,14 @@ describe('FilmSubtitlesFix', () => {
       expect(
         within(form)
           .getAllByRole('radio')
-          .map((r) => r.closest('label').textContent),
+          .map((r) => partsOf(r.closest('label'))),
       ).toEqual([
-        'Blade Runner.en.srt · Full · not attached to a film',
-        'Loose.en.forced.srt · Forced · not attached to a film',
-        'Heat.en.forced.srt · Forced · on Heat',
+        ['Blade Runner.en.srt', 'Full', 'not attached to a film'],
+        ['Loose.en.forced.srt', 'Forced', 'not attached to a film'],
+        ['Heat.en.forced.srt', 'Forced', 'on Heat'],
         // This film's own files can be moved to another edition or part.
-        'Blade Runner.en.forced.srt · Forced · on this film · Final Cut, whole film',
-        'Mine.en.srt · Full · on this film · Final Cut, whole film',
+        ['Blade Runner.en.forced.srt', 'Forced', 'on this film', 'Final Cut, whole film'],
+        ['Mine.en.srt', 'Full', 'on this film', 'Final Cut, whole film'],
       ]);
       await userEvent.click(within(form).getByRole('radio', { name: /Heat\.en\.forced\.srt/ }));
       await userEvent.click(within(form).getByRole('button', { name: 'Attach' }));

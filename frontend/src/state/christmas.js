@@ -117,9 +117,6 @@ export function rowNote(row, tab) {
   return null;
 }
 
-/** " · year" for the muted span after a title (empty when the year is unknown). */
-export const yearSuffix = (row) => (row.year ? ` · ${row.year}` : '');
-
 /**
  * True when the films the owner added by hand (an INCLUDE choice) fill or overflow the `max` of Home's row, so no
  * other film ever shows: the daily shuffle only reorders the films after the owner's.
@@ -295,7 +292,7 @@ export const EMPTY_TAB_TEXT = {
 export const PREVIEW_TITLE = 'This week: Christmas';
 export const PREVIEW_CAPTION = 'A new theme each week';
 
-export const PREVIEW_LABEL = 'Preview · Home in Christmas week';
+export const PREVIEW_LABEL = ['Preview', 'Home in Christmas week'];
 
 /** What the preview says instead of posters when Christmas week falls back to the usual theme. */
 export const fallbackText = (min) =>

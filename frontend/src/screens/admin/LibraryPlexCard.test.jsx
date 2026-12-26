@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch } from '../../test/mockApi.jsx';
 import LibraryPlexCard from './LibraryPlexCard.jsx';
+import { metaOf, partsOf } from '../../test/meta.js';
 
 beforeEach(() => {
   installFetch();
@@ -41,12 +42,15 @@ describe('LibraryPlexCard', () => {
 
     expect(card).toHaveAttribute('id', 'plex-import');
     expect(
-      within(card).getByText('Last import 08 Nov 14:09 · 1037 films paired'),
+      within(card).getByText(metaOf('Last import 08 Nov 14:09', '1037 films paired')),
     ).toBeInTheDocument();
     expect(within(card).getByText('Plex server').nextSibling).toHaveTextContent('Reachable');
-    expect(within(card).getByText('Brought across').nextSibling).toHaveTextContent(
-      '1037 paired · 378 watched · 143 resume points · 1030 posters',
-    );
+    expect(partsOf(within(card).getByText('Brought across').nextSibling)).toEqual([
+      '1037 paired',
+      '378 watched',
+      '143 resume points',
+      '1030 posters',
+    ]);
   });
 
   it('imports again on press, with the hint', async () => {
@@ -127,7 +131,7 @@ describe('LibraryPlexCard', () => {
       },
     });
     expect(
-      screen.getByText('Last import 08 Nov 14:09 · Plex is not reachable'),
+      screen.getByText(metaOf('Last import 08 Nov 14:09', 'Plex is not reachable')),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Last report' })).toBeNull();
   });

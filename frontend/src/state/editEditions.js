@@ -46,7 +46,7 @@ function modifiedLabel(iso) {
   return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.year}, ${p.hour}:${p.minute}`;
 }
 
-/** "1h 54m · 1080p · HEVC · 14.2 GB · 14 Nov 2026, 09:12", with what is unknown left out. */
+/** The parts "1h 54m", "1080p", "HEVC", "14.2 GB", "14 Nov 2026, 09:12", with what is unknown left out. */
 export function fileMeta(file) {
   return [
     file.durationMs > 0 ? formatRuntime(file.durationMs) : null,
@@ -54,9 +54,7 @@ export function fileMeta(file) {
     file.videoCodec,
     sizeLabel(file.sizeBytes),
     modifiedLabel(file.modifiedAt),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter(Boolean);
 }
 
 /** A file name cut in the middle: the head may be shortened by the browser, the last 22 characters never are. */
@@ -183,7 +181,7 @@ function summary(entries) {
   const total = entries.reduce((sum, { file }) => sum + (file.durationMs ?? 0), 0);
   let parts = `${entries.length} parts`;
   if (entries.length === 1) parts = entries[0].row.part === 'single' ? 'single file' : '1 part';
-  return `${parts} · ${formatRuntime(total)}`;
+  return [parts, formatRuntime(total)];
 }
 
 /**

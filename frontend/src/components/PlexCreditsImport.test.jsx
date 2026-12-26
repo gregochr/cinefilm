@@ -6,6 +6,7 @@ import { LIBRARY_CHANGED_EVENT } from '../api/client.js';
 import { CREDITS_READ_TIMEOUT_MS, SCAN_POLL_MS, usePlexCreditsImport } from '../state/useAdmin.js';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import PlexCreditsImport from './PlexCreditsImport.jsx';
+import { metaOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -48,7 +49,9 @@ describe('PlexCreditsImport', () => {
     render(<PlexCreditsImport reachable />);
     const group = await block();
 
-    expect(await within(group).findByText('13 Nov 14:20 · 860 markers stored')).toBeInTheDocument();
+    expect(
+      await within(group).findByText(metaOf('13 Nov 14:20', '860 markers stored')),
+    ).toBeInTheDocument();
     const tiles = within(group).getByRole('list', { name: 'Credits import report' });
     expect(within(tiles).getByText('Plex films').nextSibling).toHaveTextContent('1087');
     expect(within(tiles).getByText('Matched').nextSibling).toHaveTextContent('1030');
@@ -93,7 +96,7 @@ describe('PlexCreditsImport', () => {
     const group = await block();
 
     expect(
-      await within(group).findByText('13 Nov 14:20 · Plex is not reachable'),
+      await within(group).findByText(metaOf('13 Nov 14:20', 'Plex is not reachable')),
     ).toBeInTheDocument();
     expect(within(group).queryByRole('list', { name: 'Credits import report' })).toBeNull();
   });
@@ -732,7 +735,9 @@ describe('usePlexCreditsImport', () => {
     render(<PlexCreditsImport reachable />);
     await act(() => vi.advanceTimersByTimeAsync(10));
     const group = screen.getByRole('group', { name: 'Credits from Plex' });
-    expect(within(group).getByText('13 Nov 14:20 · 860 markers stored')).toBeInTheDocument();
+    expect(
+      within(group).getByText(metaOf('13 Nov 14:20', '860 markers stored')),
+    ).toBeInTheDocument();
 
     await user.click(within(group).getByRole('button', { name: 'Import credits from Plex' }));
     await act(() => vi.advanceTimersByTimeAsync(10));

@@ -14,6 +14,7 @@ import {
   reportTiles,
 } from '../../state/plexFormat.js';
 import { progressPercent } from '../../state/scanFormat.js';
+import Meta from '../../components/Meta.jsx';
 
 /** The count tiles and named lists of an import report. */
 function ImportReport({ report, id }) {
@@ -97,7 +98,7 @@ export default function LibraryPlexCard({
         <h2 id="admin-plex-title" className="admin__title">
           {libraryPage.plex.title}
         </h2>
-        <span className="admin__why">{plexHeaderLine(last)}</span>
+        <Meta as="span" className="admin__why" parts={plexHeaderLine(last)} />
       </div>
       {running && plex.progress ? (
         <div className="admin__progress">
@@ -124,7 +125,9 @@ export default function LibraryPlexCard({
         <dt>{libraryPage.plex.server}</dt>
         <dd>{plexServerState(plex)}</dd>
         <dt>{libraryPage.plex.broughtAcross}</dt>
-        <dd>{broughtAcross(last)}</dd>
+        <dd>
+          <Meta as="span" parts={broughtAcross(last)} />
+        </dd>
       </dl>
       <div className="admin__actions admin__actions--wrap">
         <ActionWithHint

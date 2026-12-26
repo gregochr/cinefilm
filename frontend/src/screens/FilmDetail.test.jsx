@@ -457,6 +457,25 @@ describe('FilmDetail states', () => {
   });
 });
 
+describe('FilmDetail edition choices', () => {
+  it('names each radio by its row, comma-joined, leaving missing parts out', async () => {
+    filmServer(6, fixtures.bladeRunner, (f) => {
+      f.editions[2].runtimeMs = null;
+    });
+    renderApp('/films/6');
+
+    expect(
+      await screen.findByRole('radio', {
+        name: 'The Final Cut, 2007, 1h 57m, Restored; the definitive version',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('radio', { name: "Director's Cut, 1992, 1h 56m, No voice-over" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Theatrical Cut, 1982' })).toBeInTheDocument();
+  });
+});
+
 describe('FilmDetail metadata with parts missing', () => {
   it('leaves out an unknown running time, genres and collection, with no gap or mark', async () => {
     filmServer(8, fixtures.wickerMan, (f) => {

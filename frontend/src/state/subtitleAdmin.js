@@ -90,10 +90,10 @@ export function takeFiles(groups, limit) {
   return taken;
 }
 
-/** Where a file belongs: "The Two Towers · Extended Edition · whole film", "… · part 2", or that it is unattached. */
+/** Where a file belongs, as parts: the film, the edition and "whole film" or "part 2"; or that it is unattached. */
 export function placement(item) {
-  if (item.filmId == null) return 'Not attached to a film';
-  return [item.filmTitle, item.editionName, partWhere(item)].filter(Boolean).join(' · ');
+  if (item.filmId == null) return ['Not attached to a film'];
+  return [item.filmTitle, item.editionName, partWhere(item)].filter(Boolean);
 }
 
 /** "whole film", "part 2", or null for a single-file edition: where in its edition a file sits. */
@@ -101,9 +101,9 @@ export function partWhere(item) {
   return item.whole ? 'whole film' : item.parts > 1 ? `part ${item.part}` : null;
 }
 
-/** "12 cues · No problems found", "1 cue · 3 blocks skipped". */
+/** The parts "12 cues", "No problems found"; or "1 cue", "3 blocks skipped". */
 export function reportLine(item) {
-  return `${item.cueCount} ${item.cueCount === 1 ? 'cue' : 'cues'} · ${item.parseReport}`;
+  return [`${item.cueCount} ${item.cueCount === 1 ? 'cue' : 'cues'}`, item.parseReport];
 }
 
 /** The warnings shown for a file, in plain words. */
@@ -131,9 +131,9 @@ export function partOptions(edition) {
   return [whole, ...parts];
 }
 
-/** "Extended Edition", "Extended Edition · 2 files". */
+/** The parts "Extended Edition", and "2 files" for a split edition. */
 export function editionLabel(edition) {
-  return edition.parts > 1 ? `${edition.name} · ${edition.parts} files` : edition.name;
+  return edition.parts > 1 ? [edition.name, `${edition.parts} files`] : [edition.name];
 }
 
 /** What the panel says when an action fails. The server's own message is shown for a rejected request. */
@@ -159,7 +159,7 @@ export function isServed(item) {
 /**
  * What a file's check says, in words: `{ kind, label, lines, reference }`, or null for a file that is not served
  * (nothing to compare). `kind` is `agrees`, `check` or `unchecked`; `lines` are the server's reasons (a timing hint
- * for AGREES) or the quiet explanation (unchecked); `reference` is the muted "Compared with ... · checked ..." line.
+ * for AGREES) or the quiet explanation (unchecked); `reference` is the muted line's parts ("Compared with ...", "checked ..."), or null.
  */
 export function checkSummary(item) {
   // A full file is only found and served for now, never compared with OpenSubtitles' forced files.
@@ -176,10 +176,9 @@ export function checkSummary(item) {
   }
   const reasons = check.reasons ?? [];
   const when = check.checkedAt ? `checked ${formatScanTime(check.checkedAt)}` : null;
-  const reference =
-    [check.referenceRelease ? `Compared with ${check.referenceRelease}` : null, when]
-      .filter(Boolean)
-      .join(' · ') || null;
+  const compared = check.referenceRelease ? `Compared with ${check.referenceRelease}` : null;
+  const referenceParts = [compared, when].filter(Boolean);
+  const reference = referenceParts.length > 0 ? referenceParts : null;
   if (check.verdict === 'CHECK') {
     return { kind: 'check', label: 'Needs checking', lines: reasons, reference };
   }

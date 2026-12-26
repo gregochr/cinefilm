@@ -11,6 +11,7 @@ import {
   progressText,
 } from '../../state/scanFormat.js';
 import LibraryChanges from './LibraryChanges.jsx';
+import Meta from '../../components/Meta.jsx';
 
 /** The bar and the line under it while a scan runs; `progress` is null until the first figures arrive. */
 function ScanProgress({ progress }) {
@@ -167,7 +168,9 @@ export default function LibraryScanCard({
         <h2 id="admin-scan-title" ref={headingRef} tabIndex={-1} className="admin__title">
           {libraryPage.scan.title}
         </h2>
-        {scan ? <span className="admin__why">{describeScanHeader(scan.lastScan, now)}</span> : null}
+        {scan ? (
+          <Meta as="span" className="admin__why" parts={describeScanHeader(scan.lastScan, now)} />
+        ) : null}
       </div>
       {body}
       <p role="status" className="sr-only">

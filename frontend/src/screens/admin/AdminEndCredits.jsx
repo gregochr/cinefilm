@@ -21,6 +21,7 @@ import EndCreditsPanel from './EndCreditsPanel.jsx';
 import SectionTitle from './SectionTitle.jsx';
 import { useFallbackFocus } from './useFallbackFocus.js';
 import { useSignInRecovery } from './useSignInRecovery.js';
+import Meta from '../../components/Meta.jsx';
 
 const PANEL_PREFIX = 'admin-credits-panel';
 const lookId = (editionId) => `admin-credits-look-${editionId}`;
@@ -32,14 +33,18 @@ function CreditsRow({ row, open, onToggle, write }) {
   return (
     <li className="admin__todo-row credits-row">
       <div className="admin__todo-text">
-        <p className="admin__todo-title">
-          {row.title}
-          {row.year ? <span className="admin__todo-year"> · {row.year}</span> : null}
-          {row.editionCount > 1 ? (
-            <span className="admin__todo-year"> · {row.editionName}</span>
-          ) : null}
-        </p>
-        <p className="admin__todo-line admin__mono">{two}</p>
+        <Meta
+          as="p"
+          className="admin__todo-title"
+          parts={[
+            row.title,
+            row.year ? <span className="admin__todo-year">{row.year}</span> : null,
+            row.editionCount > 1 ? (
+              <span className="admin__todo-year">{row.editionName}</span>
+            ) : null,
+          ]}
+        />
+        <Meta as="p" className="admin__todo-line admin__mono" parts={two} />
         {three ? <p className="admin__todo-line">{three}</p> : null}
       </div>
       <div className="admin__actions admin__todo-actions">

@@ -8,6 +8,7 @@ import attentionMany from '../../test/fixtures/admin-attention-many.json';
 import forcedNeed from '../../test/fixtures/admin-forced-need.json';
 import fullNeed from '../../test/fixtures/admin-full-need.json';
 import AdminTodoGroup from './AdminTodoGroup.jsx';
+import { metaOf, metaRows } from '../../test/meta.js';
 
 const groups = (source) => buildTodoGroups(source);
 const find = (list, key) => list.find((g) => g.key === key);
@@ -234,8 +235,8 @@ describe('AdminTodoGroup: titles, counts and busy rows', () => {
 
     const [wicker, suspiria] = screen.getAllByRole('listitem');
     // The Wicker Man has no year of its own; its best guess (1973) is shown as a guess.
-    expect(within(wicker).getByText('· 1973?')).toBeInTheDocument();
-    expect(within(suspiria).getByText('· 1977')).toBeInTheDocument();
+    expect(within(wicker).getByText('1973?')).toBeInTheDocument();
+    expect(within(suspiria).getByText('1977')).toBeInTheDocument();
     expect(within(suspiria).queryByText(/\?/)).not.toBeInTheDocument();
   });
 
@@ -244,7 +245,7 @@ describe('AdminTodoGroup: titles, counts and busy rows', () => {
     renderGroup(find(groups({ attention: [bare] }), 'pickFilm'));
 
     expect(screen.getByText('The Wicker Man')).toBeInTheDocument();
-    expect(screen.queryByText(/^·/)).not.toBeInTheDocument();
+    expect(metaRows()[0]).toEqual(['The Wicker Man']);
   });
 
   it('carries a count for the phone header beside the why-line: files for the match group, films for the rest', () => {
@@ -297,7 +298,9 @@ describe('AdminTodoGroup: Sort out several files', () => {
 
     const region = screen.getByRole('region', { name: 'Sort out several files' });
     expect(
-      within(region).getByText('2 files · 2 untagged versions of one film, runtimes differ by 22%'),
+      within(region).getByText(
+        metaOf('2 files', '2 untagged versions of one film, runtimes differ by 22%'),
+      ),
     ).toBeInTheDocument();
     expect(within(region).getByText('The Two Towers')).toBeInTheDocument();
     const buttons = within(region).getAllByRole('button', { name: 'Sort out editions…' });
@@ -335,7 +338,7 @@ describe('AdminTodoGroup: the subtitle groups', () => {
     ).toEqual(['Search for English subtitles…', 'Add my own file…', 'No English subtitles exist']);
     expect(within(region).queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument();
     expect(within(region).getByText('Showing 1 of 1')).toBeInTheDocument();
-    expect(within(region).getByRole('link', { name: 'All in Subtitles →' })).toHaveAttribute(
+    expect(within(region).getByRole('link', { name: 'All in Subtitles' })).toHaveAttribute(
       'href',
       '/admin/subtitles',
     );
@@ -399,7 +402,7 @@ describe('AdminTodoGroup: the subtitle groups', () => {
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual(['Find forced subtitles…']);
-    expect(within(region).getByRole('link', { name: 'All in Subtitles →' })).toHaveAttribute(
+    expect(within(region).getByRole('link', { name: 'All in Subtitles' })).toHaveAttribute(
       'href',
       '/admin/subtitles#forced',
     );

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtures } from '../../test/mockApi.jsx';
 import LibraryRatingsCard from './LibraryRatingsCard.jsx';
+import { metaOf } from '../../test/meta.js';
 
 function renderCard(props) {
   return render(
@@ -27,7 +28,9 @@ describe('LibraryRatingsCard', () => {
     renderCard({ onRefresh });
 
     expect(screen.getByRole('region', { name: 'Ratings' })).toBeInTheDocument();
-    expect(screen.getByText('IMDb and Rotten Tomatoes · updated 8 Nov')).toBeInTheDocument();
+    expect(
+      screen.getByText(metaOf('IMDb and Rotten Tomatoes', 'updated 8 Nov')),
+    ).toBeInTheDocument();
     const refresh = screen.getByRole('button', { name: 'Refresh all ratings' });
     expect(refresh).toBeEnabled();
     expect(refresh).not.toHaveClass('btn--primary');
@@ -40,7 +43,9 @@ describe('LibraryRatingsCard', () => {
 
   it('says not fetched yet when no film has ratings', () => {
     renderCard({ scan: { ...fixtures.adminScan, ratingsLastRefreshedAt: null } });
-    expect(screen.getByText('IMDb and Rotten Tomatoes · not fetched yet')).toBeInTheDocument();
+    expect(
+      screen.getByText(metaOf('IMDb and Rotten Tomatoes', 'not fetched yet')),
+    ).toBeInTheDocument();
   });
 
   it('asks for an OMDb key and turns the button off when ratings are off', () => {

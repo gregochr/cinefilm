@@ -8,6 +8,12 @@ export const partsOf = (scope) =>
     .queryAllByTestId('meta-part')
     .map((part) => part.textContent);
 
+/** A matcher for `getByText` and its kin: the metadata row that says exactly these parts, in this order. */
+export const metaOf =
+  (...parts) =>
+  (_, element) =>
+    element.dataset.testid === 'meta' && JSON.stringify(partsOf(element)) === JSON.stringify(parts);
+
 /** Every row on screen (or inside `scope`), each as its parts. Rows with their own test id are not listed. */
 export const metaRows = (scope) =>
   (scope ? within(scope) : screen).queryAllByTestId('meta').map(partsOf);

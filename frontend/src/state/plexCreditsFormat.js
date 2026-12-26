@@ -7,12 +7,12 @@ export function creditsProgressText(progress) {
   return `${progress.processed} / ${progress.total} films`;
 }
 
-/** "08 Nov 14:09 · 860 markers stored", the error when the last import stopped, "Not run yet" before the first. */
+/** The parts "08 Nov 14:09", "860 markers stored" (or the error that stopped the import), or "Not run yet". */
 export function describeLastCreditsImport(last) {
-  if (!last) return 'Not run yet';
+  if (!last) return ['Not run yet'];
   const when = formatScanTime(last.finishedAt);
-  if (last.error) return `${when} · ${last.error}`;
-  return `${when} · ${last.report?.imported ?? 0} markers stored`;
+  if (last.error) return [when, last.error];
+  return [when, `${last.report?.imported ?? 0} markers stored`];
 }
 
 /** The count tiles of a report, in block order. */

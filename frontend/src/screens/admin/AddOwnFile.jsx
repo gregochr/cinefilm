@@ -7,6 +7,7 @@ import { fileChoiceNote } from '../../state/adminSubtitles.js';
 import { kindTag } from '../../state/subtitleFix.js';
 import { editionLabel, fileName, partOptions } from '../../state/subtitleAdmin.js';
 import { useFilmFilePicker } from '../../state/useFilmFilePicker.js';
+import Meta from '../../components/Meta.jsx';
 
 const copy = subtitlesPage.addFile;
 
@@ -64,23 +65,34 @@ export default function AddOwnFile({
       {picker.files && picker.files.length > 0 ? (
         <fieldset className="subs__choices">
           <legend className="admin__text">{copy.file}</legend>
-          {picker.files.map((file) => (
-            <label key={file.id} className="subs__choice">
-              <input
-                type="radio"
-                name={`${group}-file`}
-                checked={picker.fileId === file.id}
-                onChange={() => picker.pickFile(file.id)}
-              />
-              <span>
-                {fileName(file.path)}{' '}
-                <span className="admin__text">
-                  · {allKinds ? `${kindTag(file)} · ` : ''}
-                  {fileChoiceNote(file, filmId)}
-                </span>
-              </span>
-            </label>
-          ))}
+          {picker.files.map((file) => {
+            const notes = [allKinds ? kindTag(file) : null, ...fileChoiceNote(file, filmId)].filter(
+              Boolean,
+            );
+            const parts = [fileName(file.path), ...notes];
+            return (
+              <label key={file.id} className="subs__choice">
+                <input
+                  type="radio"
+                  name={`${group}-file`}
+                  aria-label={parts.join(', ')}
+                  checked={picker.fileId === file.id}
+                  onChange={() => picker.pickFile(file.id)}
+                />
+                <Meta
+                  as="span"
+                  parts={[
+                    parts[0],
+                    ...notes.map((note) => (
+                      <span key={note} className="admin__text">
+                        {note}
+                      </span>
+                    )),
+                  ]}
+                />
+              </label>
+            );
+          })}
         </fieldset>
       ) : null}
       {picker.editionsLoading ? (
@@ -97,17 +109,21 @@ export default function AddOwnFile({
       {picker.editions.length > 1 ? (
         <fieldset className="subs__choices">
           <legend className="admin__text">{copy.edition}</legend>
-          {picker.editions.map((edition) => (
-            <label key={edition.id} className="subs__choice">
-              <input
-                type="radio"
-                name={`${group}-edition`}
-                checked={picker.edition?.id === edition.id}
-                onChange={() => picker.pickEdition(edition.id)}
-              />
-              <span>{editionLabel(edition)}</span>
-            </label>
-          ))}
+          {picker.editions.map((edition) => {
+            const parts = editionLabel(edition);
+            return (
+              <label key={edition.id} className="subs__choice">
+                <input
+                  type="radio"
+                  name={`${group}-edition`}
+                  aria-label={parts.join(', ')}
+                  checked={picker.edition?.id === edition.id}
+                  onChange={() => picker.pickEdition(edition.id)}
+                />
+                <Meta as="span" parts={parts} />
+              </label>
+            );
+          })}
         </fieldset>
       ) : null}
       {picker.edition && picker.edition.parts > 1 ? (

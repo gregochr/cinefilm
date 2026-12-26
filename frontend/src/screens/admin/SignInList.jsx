@@ -5,6 +5,7 @@ import { describeDevice } from '../../state/userAgent.js';
 import { momentText, peopleCopy, signInCopy as copy } from '../../state/viewers.js';
 import AdminTodoNotice from './AdminTodoNotice.jsx';
 import { useSignInRecovery } from './useSignInRecovery.js';
+import Meta from '../../components/Meta.jsx';
 
 /**
  * One log of sign-ins: a viewer's (`id`) or, with no `id`, the tries that are no viewer's; `name` says whose for a
@@ -62,12 +63,19 @@ export default function SignInList({ id, name, onGone }) {
         {rows.map((row, index) => (
           // Rows carry no id, are only added at the end or replaced whole, and hold no state.
           <li key={index} className="people__event">
-            <p className="people__event-head">
-              {copy.outcomes[row.outcome] ?? row.outcome} · {momentText(row.at)}
-            </p>
-            <p className="admin__todo-line">
-              {describeDevice(row.userAgent)} · <bdi>{row.address ?? copy.noAddress}</bdi>
-            </p>
+            <Meta
+              as="p"
+              className="people__event-head"
+              parts={[copy.outcomes[row.outcome] ?? row.outcome, momentText(row.at)]}
+            />
+            <Meta
+              as="p"
+              className="admin__todo-line"
+              parts={[
+                describeDevice(row.userAgent),
+                <bdi key="address">{row.address ?? copy.noAddress}</bdi>,
+              ]}
+            />
             {row.userAgent ? (
               <p className="admin__todo-line people__agent">
                 <bdi>{row.userAgent.slice(0, 300)}</bdi>

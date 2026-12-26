@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { metaOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -64,9 +65,9 @@ describe('Admin: Subtitles panel, the list', () => {
     });
 
     const item = (await within(panel).findByText('Heat (1995)/Heat.en.forced.srt')).closest('li');
-    expect(within(item).getByText('Heat · Extended · part 2')).toBeInTheDocument();
+    expect(within(item).getByText(metaOf('Heat', 'Extended', 'part 2'))).toBeInTheDocument();
     expect(
-      within(item).getByText('41 cues · read as Windows-1252, 3 blocks skipped'),
+      within(item).getByText(metaOf('41 cues', 'read as Windows-1252, 3 blocks skipped')),
     ).toBeInTheDocument();
   });
 
@@ -204,7 +205,9 @@ describe('Admin: Subtitles panel, the OpenSubtitles check', () => {
     expect(within(item).getByText('Agrees with OpenSubtitles')).toBeVisible();
     expect(within(item).getByText("OpenSubtitles' file is 1.2 s later")).toBeVisible();
     expect(
-      within(item).getByText('Compared with Heat.1995.1080p.BluRay · checked 12 Nov 06:10'),
+      within(item).getByText(
+        metaOf('Compared with Heat.1995.1080p.BluRay', 'checked 12 Nov 06:10'),
+      ),
     ).toBeVisible();
     expect(within(item).queryByText('Needs checking')).not.toBeInTheDocument();
   });
@@ -383,7 +386,7 @@ describe('Admin: Subtitles panel, read-only', () => {
     });
 
     const checked = await itemOf(panel, 'B/Checked.en.forced.srt');
-    expect(within(checked).getByText('Heat · Extended · part 2')).toBeVisible();
+    expect(within(checked).getByText(metaOf('Heat', 'Extended', 'part 2'))).toBeVisible();
     expect(within(checked).getByText('Checked')).toBeVisible();
     expect(within(checked).getByText('Playing')).toBeVisible();
     const download = await itemOf(panel, 'Heat.1995.1080p');
@@ -503,7 +506,7 @@ describe('Admin: Subtitles panel, read-only', () => {
   it('keeps the note that points to the film page and the player', async () => {
     await openPanel();
 
-    expect(screen.getByText('Subtitles → Fix…')).toBeVisible();
+    expect(screen.getByText('Fix… beside Subtitles')).toBeVisible();
     expect(screen.getByText(/or in the player/)).toBeVisible();
   });
 });

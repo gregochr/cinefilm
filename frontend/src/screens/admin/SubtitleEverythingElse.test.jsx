@@ -102,7 +102,7 @@ describe('SubtitleEverythingElse', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(toggle).toHaveAttribute('aria-controls', films.id);
     expect(within(films).getByText('Das Boot (1981)')).toBeInTheDocument();
-    expect(within(films).getByText('· Playing: your file')).toBeInTheDocument();
+    expect(within(films).getByText('Playing: your file')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hide the 1 film' })).toBe(toggle);
   });
 
@@ -138,7 +138,7 @@ describe('SubtitleEverythingElse', () => {
   it('ends with the note that points to the film page and the player', () => {
     renderElse();
 
-    expect(screen.getByText('Subtitles → Fix…').tagName).toBe('B');
+    expect(screen.getByText('Fix… beside Subtitles').tagName).toBe('B');
     expect(
       screen.getByText(/or in the player — that’s where timing, replacing a file/),
     ).toBeInTheDocument();

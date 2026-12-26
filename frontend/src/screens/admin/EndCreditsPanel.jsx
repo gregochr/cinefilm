@@ -5,6 +5,7 @@ import { SkeletonBlock } from '../../components/Skeleton.jsx';
 import { formatResume } from '../../player/time.js';
 import { checkTime, panelTimeMs, rowLines, stillTimes } from '../../state/creditsAdmin.js';
 import { creditsPanel, creditsRow } from '../../state/creditsAdminCopy.js';
+import Meta from '../../components/Meta.jsx';
 
 /**
  * One still in a reserved 16:9 box, with a static skeleton until it loads. A failed one (an image cannot tell a 404
@@ -42,9 +43,16 @@ function Still({ editionId, atMs, caption }) {
           </>
         )}
       </div>
-      <figcaption className="admin__why">
-        {caption} · <span className="admin__mono">{clock}</span>
-      </figcaption>
+      <Meta
+        as="figcaption"
+        className="admin__why"
+        parts={[
+          caption,
+          <span key="clock" className="admin__mono">
+            {clock}
+          </span>,
+        ]}
+      />
     </figure>
   );
 }

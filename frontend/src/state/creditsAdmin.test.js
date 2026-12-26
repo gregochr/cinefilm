@@ -27,10 +27,10 @@ const row = (over = {}) => ({
 
 describe('rowLines', () => {
   it.each([
-    ['PLEX', 'From Plex · 1:52:10'],
-    ['AUTO', 'Detected · 1:52:10'],
-    ['OWNER', 'Yours · 1:52:10'],
-    [null, 'Not settled yet · 1:52:10'],
+    ['PLEX', ['From Plex', '1:52:10']],
+    ['AUTO', ['Detected', '1:52:10']],
+    ['OWNER', ['Yours', '1:52:10']],
+    [null, ['Not settled yet', '1:52:10']],
   ])(
     'with a marker from %s, line two names the source and the time and there is no line three',
     (source, two) => {
@@ -59,7 +59,7 @@ describe('rowLines', () => {
     'with no marker and Plex %j, line two is "No marker" and line three the reason',
     (plex, three) => {
       expect(rowLines(row({ plex }))).toEqual({
-        two: 'No marker · the end screen shows at 97%',
+        two: ['No marker', 'the end screen shows at 97%'],
         three,
       });
     },

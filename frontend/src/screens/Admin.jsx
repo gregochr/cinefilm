@@ -18,7 +18,7 @@ function AdminNav() {
   return (
     <div className="admin__rail">
       <Link to="/" className="admin__home" aria-label="Back to Home">
-        ‹ Home
+        Home
       </Link>
       <p className="admin__name">Admin</p>
       <nav className="admin__nav" aria-label="Admin sections">

@@ -45,34 +45,39 @@ describe('plexHeaderLine', () => {
   it('says when the last import ran and how many films it paired', () => {
     expect(
       plexHeaderLine({ finishedAt: '2026-11-08T14:09:30Z', error: null, report: { paired: 1037 } }),
-    ).toBe('Last import 08 Nov 14:09 · 1037 films paired');
+    ).toEqual(['Last import 08 Nov 14:09', '1037 films paired']);
   });
 
   it('gives the error of an import that stopped', () => {
     expect(
       plexHeaderLine({ finishedAt: '2026-11-08T14:09:30Z', error: 'Plex is not reachable' }),
-    ).toBe('Last import 08 Nov 14:09 · Plex is not reachable');
+    ).toEqual(['Last import 08 Nov 14:09', 'Plex is not reachable']);
   });
 
   it('says not imported yet before the first import', () => {
-    expect(plexHeaderLine(null)).toBe('Not imported yet');
+    expect(plexHeaderLine(null)).toEqual(['Not imported yet']);
   });
 });
 
 describe('broughtAcross', () => {
   it('lists paired, watched, resume points and posters from the report', () => {
-    expect(broughtAcross({ report })).toBe('10 paired · 6 watched · 5 resume points · 8 posters');
+    expect(broughtAcross({ report })).toEqual([
+      '10 paired',
+      '6 watched',
+      '5 resume points',
+      '8 posters',
+    ]);
   });
 
   it('says nothing yet with no import, or an import that stopped before it could report', () => {
-    expect(broughtAcross(null)).toBe('Nothing yet');
-    expect(broughtAcross({ error: 'stopped', report: null })).toBe('Nothing yet');
+    expect(broughtAcross(null)).toEqual(['Nothing yet']);
+    expect(broughtAcross({ error: 'stopped', report: null })).toEqual(['Nothing yet']);
   });
 });
 
 describe('describeLastImport', () => {
   it('says Never before the first import', () => {
-    expect(describeLastImport(null)).toBe('Never');
+    expect(describeLastImport(null)).toEqual(['Never']);
   });
 
   it('gives the time and how many films paired', () => {
@@ -82,7 +87,7 @@ describe('describeLastImport', () => {
         error: null,
         report: { paired: 1037 },
       }),
-    ).toBe('08 Nov 14:09 · 1037 films paired');
+    ).toEqual(['08 Nov 14:09', '1037 films paired']);
   });
 
   it('gives the error of an import that stopped', () => {
@@ -92,13 +97,13 @@ describe('describeLastImport', () => {
         error: 'Plex is not reachable',
         report: null,
       }),
-    ).toBe('08 Nov 14:09 · Plex is not reachable');
+    ).toEqual(['08 Nov 14:09', 'Plex is not reachable']);
   });
 
   it('counts zero when there is neither an error nor a report', () => {
     expect(
       describeLastImport({ finishedAt: '2026-11-08T14:09:30Z', error: null, report: null }),
-    ).toBe('08 Nov 14:09 · 0 films paired');
+    ).toEqual(['08 Nov 14:09', '0 films paired']);
   });
 });
 

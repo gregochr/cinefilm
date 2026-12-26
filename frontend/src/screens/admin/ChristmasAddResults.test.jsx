@@ -6,6 +6,7 @@ import ChristmasAddResults, {
   SEARCH_LOADING_TEXT,
   headText,
 } from './ChristmasAddResults.jsx';
+import { partsOf } from '../../test/meta.js';
 
 const row = (filmId, title, state, extra = {}) => ({
   id: `opt-${filmId}`,
@@ -42,7 +43,7 @@ function setup(props = {}) {
 }
 
 const option = (title) =>
-  screen.getAllByRole('listitem').find((item) => new RegExp(`^${title} · `).test(item.textContent));
+  screen.getAllByRole('listitem').find((item) => partsOf(item)[0] === title);
 
 describe('ChristmasAddResults', () => {
   it('shows each state as a chip or muted line and its one button', () => {

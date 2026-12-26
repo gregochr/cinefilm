@@ -34,7 +34,6 @@ import {
   statusText,
   tabCounts,
   tabRows,
-  yearSuffix,
   keywordsStalled,
   KEYWORDS_NOT_FETCHING_TEXT,
   toastText,
@@ -192,11 +191,6 @@ describe('rows', () => {
     expect(rowNote({ ...left, taggedByTmdb: false }, 'leftOut')).toBe(
       "TMDB doesn't tag it, so Put back takes it off this screen.",
     );
-  });
-
-  it('writes " · year", leaving off a missing year', () => {
-    expect(yearSuffix(keyword)).toBe(' · 1990');
-    expect(yearSuffix(added)).toBe('');
   });
 });
 
@@ -443,7 +437,7 @@ describe('the Home preview', () => {
   it('says what Home says', () => {
     expect(PREVIEW_TITLE).toBe('This week: Christmas');
     expect(PREVIEW_CAPTION).toBe('A new theme each week');
-    expect(PREVIEW_LABEL).toBe('Preview · Home in Christmas week');
+    expect(PREVIEW_LABEL).toEqual(['Preview', 'Home in Christmas week']);
     expect(fallbackText(5)).toBe(
       'Christmas week will show the usual weekly theme — under 5 Christmas films.',
     );

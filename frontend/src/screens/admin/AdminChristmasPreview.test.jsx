@@ -54,6 +54,12 @@ async function open() {
 
 const OPEN = /Preview Home in Christmas week/;
 
+/** The page's own back link: inside the page (the header has a link of the same name) and in no nav. */
+const backLinks = (name) =>
+  within(screen.getByRole('main'))
+    .queryAllByRole('link', { name })
+    .filter((link) => !link.closest('nav'));
+
 describe('Christmas films: the preview on a desktop', () => {
   it('sits in the status card, with no back link and the long cut line', async () => {
     stubMedia(false);
@@ -62,7 +68,7 @@ describe('Christmas films: the preview on a desktop', () => {
     const card = screen.getByRole('region', { name: 'Christmas week status' });
     expect(within(card).getByRole('heading', { name: 'This week: Christmas' })).toBeInTheDocument();
     expect(within(card).getAllByRole('link')).toHaveLength(12);
-    expect(screen.queryByRole('link', { name: '‹ Admin' })).not.toBeInTheDocument();
+    expect(backLinks('Admin')).toEqual([]);
     expect(
       screen.getByText(/These 2 aren't in today's dozen; they come up on other days/),
     ).toBeInTheDocument();
@@ -74,7 +80,7 @@ describe('Christmas films: the preview and back link on a phone', () => {
     stubMedia(true);
     serve();
     await open();
-    const back = screen.getByRole('link', { name: '‹ Admin' });
+    const [back] = backLinks('Admin');
     expect(back).toHaveAttribute('href', '/admin');
     const title = screen.getByRole('heading', { level: 1, name: 'Christmas films' });
     expect(back.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);

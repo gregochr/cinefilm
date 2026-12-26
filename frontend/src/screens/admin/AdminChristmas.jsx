@@ -308,7 +308,7 @@ export default function AdminChristmas() {
       <header className="xmas-head">
         {phone ? (
           <Link to="/admin" className="xmas-head__back">
-            ‹ Admin
+            Admin
           </Link>
         ) : null}
         <p className="xmas-head__eyebrow">Admin</p>

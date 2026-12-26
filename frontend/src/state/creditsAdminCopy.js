@@ -14,7 +14,7 @@ export const creditsCard = {
 };
 
 export const creditsPage = {
-  back: '← Library',
+  back: 'Library',
   title: 'End credits',
   tabsLabel: 'End credits lists',
   listLabel: 'End credits',
@@ -60,7 +60,7 @@ export const creditsRow = {
   detected: 'Detected',
   yours: 'Yours',
   notSettled: 'Not settled yet',
-  noMarker: (percent) => `No marker · the end screen shows at ${percent}%`,
+  noMarker: (percent) => ['No marker', `the end screen shows at ${percent}%`],
   plexNone: 'Plex has no marker for this film',
   plexNoFingerprint: 'This file hasn’t been fully scanned, so Plex’s marker can’t be matched to it',
   plexStale: 'Plex’s marker is for an older copy of this file',

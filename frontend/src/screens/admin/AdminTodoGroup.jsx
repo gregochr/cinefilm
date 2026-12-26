@@ -268,8 +268,7 @@ export default function AdminTodoGroup({
               to={group.key === 'forcedQuestion' ? '/admin/subtitles#forced' : '/admin/subtitles'}
               className="admin__todo-more"
             >
-              {todoFooter.allInSubtitles}{' '}
-              <span className="admin__todo-wide">{todoFooter.arrow}</span>
+              {todoFooter.allInSubtitles}
             </Link>
           ) : (
             <button

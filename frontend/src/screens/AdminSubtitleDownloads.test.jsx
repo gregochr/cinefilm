@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { metaOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -121,7 +122,7 @@ describe('Admin: Subtitles panel, where a file came from and what plays', () => 
     const { panel } = await openPanel({ items: [owner({ servedReason: null })] });
     const row = await rowOf(panel, 'Heat (1995)/Heat.en.forced.srt');
     expect(within(row).getByText('Playing')).toBeVisible();
-    expect(within(row).getByText('12 cues · No problems found')).toBeVisible();
+    expect(within(row).getByText(metaOf('12 cues', 'No problems found'))).toBeVisible();
   });
 });
 

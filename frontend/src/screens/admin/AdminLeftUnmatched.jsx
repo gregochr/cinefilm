@@ -1,16 +1,22 @@
 import { useId, useRef, useState } from 'react';
 import { ActionWithHint } from '../../components/ActionWithHint.jsx';
 import { buttons, todoRow } from '../../state/adminCopy.js';
+import Meta from '../../components/Meta.jsx';
 
 function LeftRow({ film, busy, problem, onPutBack }) {
   const titleId = useId();
   return (
     <li className="admin__todo-row">
       <div className="admin__todo-text">
-        <p id={titleId} className="admin__todo-title">
-          {film.title}
-          {film.year ? <span className="admin__todo-year"> · {film.year}</span> : null}
-        </p>
+        <Meta
+          as="p"
+          id={titleId}
+          className="admin__todo-title"
+          parts={[
+            film.title,
+            film.year ? <span className="admin__todo-year">{film.year}</span> : null,
+          ]}
+        />
       </div>
       <div className="admin__actions admin__todo-actions">
         {/* aria-disabled, not disabled: the button keeps focus while its request runs; the hook ignores clicks. */}

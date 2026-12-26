@@ -10,6 +10,7 @@ import {
 } from '../../state/christmas.js';
 import { readPreviewOpen, writePreviewOpen } from '../../state/christmasPreview.js';
 import ChristmasPreviewSheet, { PREVIEW_SHEET_ID } from './ChristmasPreviewSheet.jsx';
+import Meta from '../../components/Meta.jsx';
 
 const PREVIEW_ROW_ID = 'xmas-preview-row';
 
@@ -51,7 +52,6 @@ export default function ChristmasPreview({ data, phone, sheetOpen, onSheetOpenCh
           onClick={() => onSheetOpenChange(true)}
         >
           <span>Preview Home in Christmas week</span>
-          <span aria-hidden="true">›</span>
         </button>
         {sheetOpen ? (
           <ChristmasPreviewSheet onClose={closeSheet} toast={toast}>
@@ -69,7 +69,7 @@ export default function ChristmasPreview({ data, phone, sheetOpen, onSheetOpenCh
   return (
     <div className="xmas-preview">
       <div className="xmas-preview__head">
-        <span className="xmas-preview__label">{PREVIEW_LABEL}</span>
+        <Meta as="span" className="xmas-preview__label" parts={PREVIEW_LABEL} />
         <button
           type="button"
           className="xmas-preview__toggle"

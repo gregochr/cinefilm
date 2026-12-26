@@ -47,11 +47,11 @@ describe('fixMatch helpers', () => {
       cast: ['Edward Woodward', 'Christopher Lee'],
     };
     expect(resultTitle(result)).toBe('The Wicker Man (1973)');
-    expect(resultPeople(result)).toBe('Robin Hardy · Edward Woodward, Christopher Lee');
+    expect(resultPeople(result)).toEqual(['Robin Hardy', 'Edward Woodward, Christopher Lee']);
     expect(resultRuntime(result)).toBe('1h 28m');
-    expect(resultPeople({ director: null, cast: ['A'] })).toBe('A');
-    expect(resultPeople({ director: 'B' })).toBe('B');
-    expect(resultPeople({ director: null })).toBe('');
+    expect(resultPeople({ director: null, cast: ['A'] })).toEqual(['A']);
+    expect(resultPeople({ director: 'B' })).toEqual(['B']);
+    expect(resultPeople({ director: null })).toEqual([]);
     expect(resultRuntime({ runtimeMinutes: null })).toBe('');
     expect(resultTitle({ title: 'X', year: null })).toBe('X');
   });
@@ -64,10 +64,10 @@ describe('fixMatch helpers', () => {
   });
 
   it('puts the file length after the names, and leaves it out when unknown', () => {
-    expect(fileLine(['Enchanted.m4v'], 6420000)).toBe('File: Enchanted.m4v (1h 47m)');
-    expect(fileLine(['A.m4v', 'B.m4v'], 3300000)).toBe('File: A.m4v · B.m4v (55m)');
-    expect(fileLine(['Enchanted.m4v'], null)).toBe('File: Enchanted.m4v');
-    expect(fileLine(['Enchanted.m4v'], 0)).toBe('File: Enchanted.m4v');
+    expect(fileLine(['Enchanted.m4v'], 6420000)).toEqual(['File: Enchanted.m4v (1h 47m)']);
+    expect(fileLine(['A.m4v', 'B.m4v'], 3300000)).toEqual(['File: A.m4v', 'B.m4v (55m)']);
+    expect(fileLine(['Enchanted.m4v'], null)).toEqual(['File: Enchanted.m4v']);
+    expect(fileLine(['Enchanted.m4v'], 0)).toEqual(['File: Enchanted.m4v']);
   });
 
   it('words the suggestion note for each reason and gives none otherwise', () => {

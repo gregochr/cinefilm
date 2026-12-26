@@ -13,7 +13,7 @@ async function openFromFilmDetail() {
   renderApp('/films/1');
   const button = await screen.findByRole('button', { name: 'Edit editions…' });
   await userEvent.click(button);
-  await screen.findByRole('dialog', { name: 'Heat · 1995' });
+  await screen.findByRole('dialog', { name: 'Heat, 1995' });
   await screen.findByRole('region', { name: 'Edition Extended Edition' });
   return button;
 }

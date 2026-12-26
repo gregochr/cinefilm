@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button.jsx';
 import { subtitlesPage } from '../../state/adminCopy.js';
 import { filmTitle, ownerChoices } from '../../state/adminSubtitles.js';
+import Meta from '../../components/Meta.jsx';
 
 const copy = subtitlesPage.else;
 
@@ -81,13 +82,16 @@ export default function SubtitleYourChoices({ full, forced }) {
             const problem = needOf[kind].problems[row.filmId];
             return (
               <li key={keyOf(kind, row)} className="admin__else-choice">
-                <span className="admin__else-film">
-                  {filmTitle(row)}
-                  <span className="admin__todo-year">
-                    {' '}
-                    · {copy.choiceLine(kind, row.ownerChoice)}
-                  </span>
-                </span>
+                <Meta
+                  as="span"
+                  className="admin__else-film"
+                  parts={[
+                    filmTitle(row),
+                    <span key="choice" className="admin__todo-year">
+                      {copy.choiceLine(kind, row.ownerChoice)}
+                    </span>,
+                  ]}
+                />
                 <Button
                   className="admin__todo-quiet"
                   aria-label={copy.letDecide(filmTitle(row), kind)}

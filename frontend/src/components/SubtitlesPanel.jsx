@@ -23,6 +23,7 @@ import { useResource } from '../state/useResource.js';
 import { Button } from './Button.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
 import AdminErrorBanner from './AdminErrorBanner.jsx';
+import Meta from './Meta.jsx';
 
 /** How many files are listed before "Show more". */
 export const FILES_PAGE = 50;
@@ -68,7 +69,9 @@ function CheckLine({ item }) {
           ))}
         </ul>
       ) : null}
-      {summary.reference ? <p className="subs__check-note">{summary.reference}</p> : null}
+      {summary.reference ? (
+        <Meta as="p" className="subs__check-note" parts={summary.reference} />
+      ) : null}
     </div>
   );
 }
@@ -95,8 +98,8 @@ function Item({ item }) {
         {item.served ? <span className="admin__tag">Playing</span> : null}
       </div>
       {served ? <p className="subs__served">{served}</p> : null}
-      <div className="admin__item-detail">{placement(item)}</div>
-      <div className="admin__item-files admin__mono">{reportLine(item)}</div>
+      <Meta className="admin__item-detail" parts={placement(item)} />
+      <Meta className="admin__item-files admin__mono" parts={reportLine(item)} />
       {/* An offset the timing line below already tells (its automatic note) is not told twice. */}
       {item.filmId != null && item.offsetMs !== 0 && !alignmentSummary(item)?.note ? (
         <p className="admin__item-detail">

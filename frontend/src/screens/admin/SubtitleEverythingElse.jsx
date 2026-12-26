@@ -6,6 +6,7 @@ import { filmTitle } from '../../state/adminSubtitles.js';
 import { fullSubtitleLine } from '../../state/fullNeed.js';
 import SubtitleSearchLine from './SubtitleSearchLine.jsx';
 import SubtitleYourChoices, { ELSE_HEADING_ID } from './SubtitleYourChoices.jsx';
+import Meta from '../../components/Meta.jsx';
 
 const copy = subtitlesPage.else;
 
@@ -86,8 +87,15 @@ export default function SubtitleEverythingElse({ figures, needs, scan, version }
             <ul id={filmsId} className="admin__else-films" aria-label={copy.filmsList}>
               {figures.films.map((row) => (
                 <li key={row.filmId} className="admin__else-film">
-                  {filmTitle(row)}
-                  <span className="admin__todo-year"> · {fullSubtitleLine(row)}</span>
+                  <Meta
+                    as="span"
+                    parts={[
+                      filmTitle(row),
+                      <span key="line" className="admin__todo-year">
+                        {fullSubtitleLine(row)}
+                      </span>,
+                    ]}
+                  />
                 </li>
               ))}
             </ul>

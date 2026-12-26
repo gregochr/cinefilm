@@ -22,7 +22,7 @@ describe('Admin: Library scan panel', () => {
     const panel = await screen.findByRole('region', { name: 'Library scan' });
 
     expect(await within(panel).findByText('/media')).toBeInTheDocument();
-    expect(within(panel).getByText(/^Last scan .+ · took 1m 8s$/)).toBeInTheDocument();
+    expect(metaRows(panel)).toContainEqual([expect.stringMatching(/^Last scan .+/), 'took 1m 8s']);
     const counts = within(panel).getByRole('list', { name: 'Library counts' });
     const tiles = within(counts)
       .getAllByRole('listitem')

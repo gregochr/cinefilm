@@ -72,13 +72,14 @@ describe('describeScanHeader', () => {
   const lastScan = { startedAt: '2026-11-08T12:40:02Z', finishedAt: '2026-11-08T12:41:50Z' };
 
   it('says when the last scan finished and how long it took', () => {
-    expect(describeScanHeader(lastScan, Date.parse('2026-11-08T12:53:50Z'))).toBe(
-      'Last scan 12 min ago · took 1m 48s',
-    );
+    expect(describeScanHeader(lastScan, Date.parse('2026-11-08T12:53:50Z'))).toEqual([
+      'Last scan 12 min ago',
+      'took 1m 48s',
+    ]);
   });
 
   it('says not scanned yet before the first scan', () => {
-    expect(describeScanHeader(null, Date.now())).toBe('Not scanned yet');
+    expect(describeScanHeader(null, Date.now())).toEqual(['Not scanned yet']);
   });
 });
 

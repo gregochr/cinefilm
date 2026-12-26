@@ -30,6 +30,7 @@ import { SkeletonBlock } from './Skeleton.jsx';
 import { ErrorState } from './StateMessages.jsx';
 import SubtitleCueList from './SubtitleCueList.jsx';
 import { useDialog } from './useDialog.js';
+import Meta from './Meta.jsx';
 
 /**
  * One subtitle file of the film with the tools that apply to it (`fileTools`). While any action runs (`busy`) every
@@ -64,8 +65,8 @@ function FixFile({ item, runtimeMs, busy, problem, actions, onRemoved, onDone })
         {item.served ? <span className="admin__tag">{copy.playing}</span> : null}
       </div>
       {served ? <p className="subs__served">{served}</p> : null}
-      <div className="admin__item-detail">{placement(item)}</div>
-      <div className="admin__item-files admin__mono">{reportLine(item)}</div>
+      <Meta className="admin__item-detail" parts={placement(item)} />
+      <Meta className="admin__item-files admin__mono" parts={reportLine(item)} />
       {warningsFor(item).map((warning) => (
         <p key={warning} className="admin__warning" role="status">
           {warning}

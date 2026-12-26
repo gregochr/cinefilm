@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import SubtitlePicker from './SubtitlePicker.jsx';
+import { metaRows, partsOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -100,15 +101,20 @@ describe('SubtitlePicker: opening and searching', () => {
     await open({ editionName: 'Director’s Cut' });
 
     expect(
-      await screen.findByRole('dialog', { name: 'Taken (2008) · Director’s Cut' }),
+      await screen.findByRole('dialog', { name: 'Taken (2008), Director’s Cut' }),
     ).toBeVisible();
+    expect(partsOf(screen.getByRole('heading', { level: 2 }))).toEqual([
+      'Taken (2008)',
+      'Director’s Cut',
+    ]);
   });
 
   it('puts no cut in the title of a film with a single edition', async () => {
     await open();
 
     expect(await screen.findByRole('dialog', { name: 'Taken (2008)' })).toBeVisible();
-    expect(screen.getByRole('dialog')).not.toHaveAccessibleName(/ · /);
+    expect(screen.getByRole('dialog')).not.toHaveAccessibleName(/,/);
+    expect(partsOf(screen.getByRole('heading', { level: 2 }))).toEqual(['Taken (2008)']);
   });
 
   it('words a full search for English subtitles and leaves the year out for a film with none', async () => {
@@ -127,14 +133,14 @@ describe('SubtitlePicker: opening and searching', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/editions/101/opensubtitles?kind=forced');
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveTextContent(
-      'Heat.1995.Directors.Cut.BluRay.x264' +
-        '4,210 downloads · 23.976 fps · Trusted uploader · Uploaded 2019',
-    );
-    expect(rows[1]).toHaveTextContent(
-      'Heat.1995.1080p.BluRay380 downloads · 25 fps · Uploaded 2016',
-    );
-    expect(rows[2]).toHaveTextContent('Heat.1995.HDTV12 downloads · Hearing impaired');
+    expect(rows[0]).toHaveTextContent('Heat.1995.Directors.Cut.BluRay.x264');
+    expect(metaRows(rows[0])).toEqual([
+      ['4,210 downloads', '23.976 fps', 'Trusted uploader', 'Uploaded 2019'],
+    ]);
+    expect(rows[1]).toHaveTextContent('Heat.1995.1080p.BluRay');
+    expect(metaRows(rows[1])).toEqual([['380 downloads', '25 fps', 'Uploaded 2016']]);
+    expect(rows[2]).toHaveTextContent('Heat.1995.HDTV');
+    expect(metaRows(rows[2])).toEqual([['12 downloads', 'Hearing impaired']]);
     expect(within(rows[0]).getByRole('button', { name: /^Use this file:/ })).toHaveTextContent(
       'Use this file',
     );

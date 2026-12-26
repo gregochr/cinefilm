@@ -9,6 +9,7 @@ import {
 } from '../../state/viewers.js';
 import RowConfirm from './RowConfirm.jsx';
 import SignInList from './SignInList.jsx';
+import Meta from '../../components/Meta.jsx';
 
 /** The id of a row's button, for the page to put focus back on it. */
 export const viewerButtonId = (kind, id) => `admin-viewer-${kind}-${id}`;
@@ -155,7 +156,7 @@ export default function ViewerRow({
   return (
     <li className="people__row">
       <h3 className="people__name">{person.name}</h3>
-      <p className="admin__todo-line">{viewerLine(person, now)}</p>
+      <Meta as="p" className="admin__todo-line" parts={viewerLine(person, now)} />
       {person.disabled ? <p className="admin__todo-line">{copy.disabledNote}</p> : null}
       <div className="people__actions">
         {confirm('password', copy.passwordOpen, copy.passwordWords(person.name), onPassword)}

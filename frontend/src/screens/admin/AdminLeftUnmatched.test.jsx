@@ -74,7 +74,7 @@ describe('Admin To do: Left unmatched', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const region = screen.getByRole('region', { name: 'Left unmatched (2)' });
     expect(within(region).getByText('Home video')).toBeInTheDocument();
-    expect(within(region).getByText('· 1999')).toBeInTheDocument();
+    expect(within(region).getByText('1999')).toBeInTheDocument();
     expect(within(region).getByText('Holiday')).toBeInTheDocument();
     expect(within(region).getAllByRole('button', { name: 'Put back' })).toHaveLength(2);
 

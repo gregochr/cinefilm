@@ -115,7 +115,7 @@ export function dayText(instant) {
   });
 }
 
-/** The line under a viewer's name. `now` is epoch ms. */
+/** The line under a viewer's name, as parts. `now` is epoch ms. */
 export function viewerLine(person, now) {
   const { disabled, accessUntil, signedIn, createdAt } = person;
   const ended = accessUntil !== null && new Date(accessUntil).getTime() <= now;
@@ -125,7 +125,7 @@ export function viewerLine(person, now) {
   const parts = [state];
   if (accessUntil && !ended) parts.push(`Access ends ${dayText(accessUntil)}`);
   parts.push(`Added ${dayText(createdAt)}`);
-  return parts.join(' · ');
+  return parts;
 }
 
 export const signInCopy = {
@@ -147,7 +147,7 @@ export const signInCopy = {
   outcomes: { SIGNED_IN: 'Signed in', REFUSED: 'Refused', LOCKED_OUT: 'Made to wait' },
   todoTitle: 'Refused sign-in tries',
   todoLine: (n) => `${n} refused tries at your viewers’ names in the last 24 hours.`,
-  todoLink: 'See sign-ins →',
+  todoLink: 'See sign-ins',
 };
 
 /** "25 Dec 2026, 14:03:09", in local time. */

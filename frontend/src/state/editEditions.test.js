@@ -22,20 +22,28 @@ const towers = () => initialModel(adminEditions);
 
 describe('fileMeta', () => {
   it('reads runtime, resolution, codec and size', () => {
-    expect(fileMeta(adminEditions.files[0])).toBe(
-      '1h 54m · 1080p · HEVC · 14.2 GB · 14 Nov 2026, 09:12',
-    );
-    expect(fileMeta(adminEditions.files[1])).toBe(
-      '2h 1m · 1080p · HEVC · 15.0 GB · 1 Jul 2026, 09:05',
-    );
-    expect(fileMeta(adminEditions.files[2])).toBe('2h 59m · 1080p · HEVC · 11.8 GB');
+    expect(fileMeta(adminEditions.files[0])).toEqual([
+      '1h 54m',
+      '1080p',
+      'HEVC',
+      '14.2 GB',
+      '14 Nov 2026, 09:12',
+    ]);
+    expect(fileMeta(adminEditions.files[1])).toEqual([
+      '2h 1m',
+      '1080p',
+      'HEVC',
+      '15.0 GB',
+      '1 Jul 2026, 09:05',
+    ]);
+    expect(fileMeta(adminEditions.files[2])).toEqual(['2h 59m', '1080p', 'HEVC', '11.8 GB']);
   });
 
   it('leaves out what is unknown and shows small files in megabytes', () => {
-    expect(fileMeta({ durationMs: 0, width: null, videoCodec: null, sizeBytes: null })).toBe('');
+    expect(fileMeta({ durationMs: 0, width: null, videoCodec: null, sizeBytes: null })).toEqual([]);
     expect(
       fileMeta({ durationMs: 45 * 60000, width: 1280, videoCodec: 'H.264', sizeBytes: 650e6 }),
-    ).toBe('45m · 720p · H.264 · 650 MB');
+    ).toEqual(['45m', '720p', 'H.264', '650 MB']);
   });
 });
 
@@ -43,14 +51,14 @@ describe('fileMeta size', () => {
   const base = { durationMs: 0, width: null, videoCodec: null };
 
   it('leaves out a size that is missing, zero or negative', () => {
-    expect(fileMeta(base)).toBe('');
-    expect(fileMeta({ ...base, sizeBytes: 0 })).toBe('');
-    expect(fileMeta({ ...base, sizeBytes: -5e6 })).toBe('');
+    expect(fileMeta(base)).toEqual([]);
+    expect(fileMeta({ ...base, sizeBytes: 0 })).toEqual([]);
+    expect(fileMeta({ ...base, sizeBytes: -5e6 })).toEqual([]);
   });
 
   it('changes from megabytes to gigabytes at exactly a thousand million bytes', () => {
-    expect(fileMeta({ ...base, sizeBytes: 999999999 })).toBe('1000 MB');
-    expect(fileMeta({ ...base, sizeBytes: 1e9 })).toBe('1.0 GB');
+    expect(fileMeta({ ...base, sizeBytes: 999999999 })).toEqual(['1000 MB']);
+    expect(fileMeta({ ...base, sizeBytes: 1e9 })).toEqual(['1.0 GB']);
   });
 });
 
@@ -58,16 +66,24 @@ describe('fileMeta modified time', () => {
   const base = { durationMs: 0, width: null, videoCodec: null, sizeBytes: null };
 
   it('shows the time in Europe/London, summer time included, with a day without a leading zero', () => {
-    expect(fileMeta({ ...base, modifiedAt: '2026-11-04T09:12:00Z' })).toBe('4 Nov 2026, 09:12');
-    expect(fileMeta({ ...base, modifiedAt: '2026-07-01T08:05:00Z' })).toBe('1 Jul 2026, 09:05');
-    expect(fileMeta({ ...base, modifiedAt: '2026-11-14T09:12:00Z' })).toBe('14 Nov 2026, 09:12');
-    expect(fileMeta({ ...base, modifiedAt: '2026-09-14T09:12:00Z' })).toBe('14 Sep 2026, 10:12');
+    expect(fileMeta({ ...base, modifiedAt: '2026-11-04T09:12:00Z' })).toEqual([
+      '4 Nov 2026, 09:12',
+    ]);
+    expect(fileMeta({ ...base, modifiedAt: '2026-07-01T08:05:00Z' })).toEqual([
+      '1 Jul 2026, 09:05',
+    ]);
+    expect(fileMeta({ ...base, modifiedAt: '2026-11-14T09:12:00Z' })).toEqual([
+      '14 Nov 2026, 09:12',
+    ]);
+    expect(fileMeta({ ...base, modifiedAt: '2026-09-14T09:12:00Z' })).toEqual([
+      '14 Sep 2026, 10:12',
+    ]);
   });
 
   it('leaves it out when it is null, missing or not a date', () => {
-    expect(fileMeta({ ...base, sizeBytes: 650e6, modifiedAt: null })).toBe('650 MB');
-    expect(fileMeta({ ...base, sizeBytes: 650e6 })).toBe('650 MB');
-    expect(fileMeta({ ...base, sizeBytes: 650e6, modifiedAt: 'yesterday' })).toBe('650 MB');
+    expect(fileMeta({ ...base, sizeBytes: 650e6, modifiedAt: null })).toEqual(['650 MB']);
+    expect(fileMeta({ ...base, sizeBytes: 650e6 })).toEqual(['650 MB']);
+    expect(fileMeta({ ...base, sizeBytes: 650e6, modifiedAt: 'yesterday' })).toEqual(['650 MB']);
   });
 });
 
@@ -306,12 +322,12 @@ describe('describeModel', () => {
 
     expect(view.errorCount).toBe(0);
     expect(view.groups.map((g) => [g.name, g.label, g.summary])).toEqual([
-      ['Extended Edition', 'Edition Extended Edition', '2 parts · 3h 55m'],
-      ['Theatrical Cut', 'Edition Theatrical Cut', 'single file · 2h 59m'],
+      ['Extended Edition', 'Edition Extended Edition', ['2 parts', '3h 55m']],
+      ['Theatrical Cut', 'Edition Theatrical Cut', ['single file', '2h 59m']],
     ]);
     expect(view.defaults).toEqual([
-      { name: 'Extended Edition', meta: '2 parts · 3h 55m', on: false },
-      { name: 'Theatrical Cut', meta: 'single file · 2h 59m', on: true },
+      { name: 'Extended Edition', meta: ['2 parts', '3h 55m'], on: false },
+      { name: 'Theatrical Cut', meta: ['single file', '2h 59m'], on: true },
     ]);
     expect(view.notRows).toEqual([]);
     expect(view.groups[0].rows.map((r) => r.file.id)).toEqual([11, 12]);
@@ -319,14 +335,14 @@ describe('describeModel', () => {
 
   it('a lone file set to a part is "1 part"', () => {
     const view = describeModel(setPart(setNot(towers(), 12, true), 11, '1'));
-    expect(view.groups[0].summary).toBe('1 part · 1h 54m');
+    expect(view.groups[0].summary).toEqual(['1 part', '1h 54m']);
   });
 
   it('regroups live: a file moved to another edition leaves the totals of both behind', () => {
     const view = describeModel(setEdition(towers(), 12, 'e1'));
 
-    expect(view.groups[0].summary).toBe('1 part · 1h 54m');
-    expect(view.groups[1].summary).toBe('2 parts · 5h 0m');
+    expect(view.groups[0].summary).toEqual(['1 part', '1h 54m']);
+    expect(view.groups[1].summary).toEqual(['2 parts', '5h 0m']);
     expect(view.groups[1].error).toBe(
       'Single file only works when an edition has one file — give each file a part number.',
     );

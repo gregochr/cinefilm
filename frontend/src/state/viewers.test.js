@@ -76,17 +76,23 @@ describe('dates, in London', () => {
 
 describe('viewerLine', () => {
   it('says whether they are signed in and when they were added', () => {
-    expect(viewerLine(viewer(), NOW)).toBe('Not signed in · Added 1 December 2026');
-    expect(viewerLine(viewer({ signedIn: true }), NOW)).toBe('Signed in · Added 1 December 2026');
+    expect(viewerLine(viewer(), NOW)).toEqual(['Not signed in', 'Added 1 December 2026']);
+    expect(viewerLine(viewer({ signedIn: true }), NOW)).toEqual([
+      'Signed in',
+      'Added 1 December 2026',
+    ]);
   });
 
   it('says when access ends, or that it has', () => {
-    expect(viewerLine(viewer({ accessUntil: endOfDay('2027-01-03') }), NOW)).toBe(
-      'Not signed in · Access ends 3 January 2027 · Added 1 December 2026',
-    );
-    expect(viewerLine(viewer({ accessUntil: new Date(NOW).toISOString() }), NOW)).toBe(
-      'Access ended 25 December 2026 · Added 1 December 2026',
-    );
+    expect(viewerLine(viewer({ accessUntil: endOfDay('2027-01-03') }), NOW)).toEqual([
+      'Not signed in',
+      'Access ends 3 January 2027',
+      'Added 1 December 2026',
+    ]);
+    expect(viewerLine(viewer({ accessUntil: new Date(NOW).toISOString() }), NOW)).toEqual([
+      'Access ended 25 December 2026',
+      'Added 1 December 2026',
+    ]);
   });
 
   it('puts disabled before everything, keeping a future end', () => {
@@ -94,6 +100,6 @@ describe('viewerLine', () => {
       viewer({ disabled: true, signedIn: true, accessUntil: endOfDay('2027-01-03') }),
       NOW,
     );
-    expect(line).toBe('Disabled · Access ends 3 January 2027 · Added 1 December 2026');
+    expect(line).toEqual(['Disabled', 'Access ends 3 January 2027', 'Added 1 December 2026']);
   });
 });

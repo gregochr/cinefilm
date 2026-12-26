@@ -72,14 +72,16 @@ describe('ratingItems', () => {
 
 describe('describeRatingsRefresh', () => {
   it('says when ratings were last updated, using the given formatter', () => {
-    expect(describeRatingsRefresh('2026-11-08T12:41:10Z', (iso) => `at ${iso}`)).toBe(
-      'IMDb and Rotten Tomatoes · updated at 2026-11-08T12:41:10Z',
-    );
+    expect(describeRatingsRefresh('2026-11-08T12:41:10Z', (iso) => `at ${iso}`)).toEqual([
+      'IMDb and Rotten Tomatoes',
+      'updated at 2026-11-08T12:41:10Z',
+    ]);
   });
 
   it('says not fetched yet when they never were', () => {
-    expect(describeRatingsRefresh(null, () => 'unused')).toBe(
-      'IMDb and Rotten Tomatoes · not fetched yet',
-    );
+    expect(describeRatingsRefresh(null, () => 'unused')).toEqual([
+      'IMDb and Rotten Tomatoes',
+      'not fetched yet',
+    ]);
   });
 });
