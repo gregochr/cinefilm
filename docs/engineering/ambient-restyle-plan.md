@@ -189,12 +189,13 @@ happen (the watched request fails, or Admin stops the playback during the fade) 
   one that keeps the pathname leaves the page alone. One exception: a new search from the sheet or header (the Library
   to search results, or one search to another) starts at the top; the Library's own filters, sort and search box don't.
 - The top comes before the page's own effects, so `#scan` and `#plex-import` on Admin's Library then scroll to their
-  card. On a POP the saved position wins and those two do not scroll. Other hashes (`/admin/subtitles#forced` picks a
+  card. When a saved position is being restored (Back, Forward or a reload) it wins and those two do not scroll; with
+  none to restore, an address opened directly included, they do. Other hashes (`/admin/subtitles#forced` picks a
   tab) don't scroll.
 - A POP restores as soon as the page is tall enough, and gives up after 2 s or when the viewer scrolls, taps or presses
   a key. Cleared when a different person signs in.
 - Tested: Home scrolled, search sheet, film (at the top), back (where it was); Library scrolled, a filter changed, film,
-  back; reload; an address typed in the same tab.
+  back; reload; an address typed in the same tab; `/admin/library#scan` opened directly scrolls to its card.
 
 ### F1: Home. F2: the film page
 
