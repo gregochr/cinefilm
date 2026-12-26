@@ -28,4 +28,17 @@ describe('Meta', () => {
     expect(text()).toBe('');
     expect(items()).toEqual([]);
   });
+
+  it('can be another element, keeping the row class, a class of its own and other attributes', () => {
+    render(<Meta as="span" className="library__count" role="status" parts={['3 films']} />);
+    const row = screen.getByRole('status');
+    expect(row.tagName).toBe('SPAN');
+    expect(row).toHaveClass('mrow', 'library__count');
+  });
+
+  it('takes a test id of its own in place of the usual one', () => {
+    render(<Meta data-testid="search-meta" parts={['2011']} />);
+    expect(screen.getByTestId('search-meta')).toHaveTextContent('2011');
+    expect(screen.queryByTestId('meta')).not.toBeInTheDocument();
+  });
 });

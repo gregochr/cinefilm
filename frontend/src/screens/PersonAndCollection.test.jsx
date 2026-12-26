@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { findMeta, metaRows } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -28,7 +29,7 @@ describe('Person', () => {
     installFetch();
     renderApp('/people/11');
     expect(await screen.findByRole('heading', { level: 1, name: 'Robert De Niro' })).toBeVisible();
-    expect(screen.getByText('Actor · 2 films in your library')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['Actor', '2 films in your library']);
     const row = screen.getByRole('region', { name: 'In your library' });
     expect(within(row).getByRole('link', { name: 'Heat, 1995' })).toHaveAttribute(
       'href',
@@ -39,17 +40,17 @@ describe('Person', () => {
   });
 
   it.each([
-    ['a director', ['Director'], 'Director · 1 film in your library'],
+    ['a director', ['Director'], ['Director', '1 film in your library']],
     [
       'someone who both directs and acts',
       ['Director', 'as Himself'],
-      'Actor and director · 1 film in your library',
+      ['Actor and director', '1 film in your library'],
     ],
-    ['an actor', ['as Neil McCauley'], 'Actor · 1 film in your library'],
+    ['an actor', ['as Neil McCauley'], ['Actor', '1 film in your library']],
   ])('describes %s', async (_who, roles, expected) => {
     personWith({ films: [{ film: film(1, 'Heat'), roles }] });
     renderApp('/people/11');
-    expect(await screen.findByText(expected)).toBeInTheDocument();
+    await findMeta(...expected);
   });
 
   it('joins several roles in one film', async () => {
@@ -84,7 +85,7 @@ describe('Person', () => {
         <App />
       </MemoryRouter>,
     );
-    await userEvent.click(await screen.findByRole('button', { name: /Back/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
   });
 
@@ -143,7 +144,7 @@ describe('Collection', () => {
         <App />
       </MemoryRouter>,
     );
-    await userEvent.click(await screen.findByRole('button', { name: /Back/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
   });
 

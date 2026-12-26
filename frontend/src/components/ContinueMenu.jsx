@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { formatLeft } from '../player/time.js';
+import Meta from './Meta.jsx';
 
 const itemsOf = (menu) => [...menu.querySelectorAll('[role="menuitem"]')];
 
@@ -113,11 +114,13 @@ export default function ContinueMenu({
         {sheet ? (
           <div className="sheet__head">
             <div className="sheet__title">{film.title}</div>
-            <div className="sheet__meta">
-              {[film.year, progress ? formatLeft(progress.positionMs, progress.runtimeMs) : null]
-                .filter(Boolean)
-                .join(' · ')}
-            </div>
+            <Meta
+              className="sheet__meta"
+              parts={[
+                film.year,
+                progress ? formatLeft(progress.positionMs, progress.runtimeMs) : null,
+              ]}
+            />
           </div>
         ) : null}
         <div

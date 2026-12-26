@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContinueCard, LONG_PRESS_MS } from './ContinueCard.jsx';
+import { metaRows } from '../test/meta.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -263,7 +264,7 @@ describe('on a touch device', () => {
 
     const sheet = screen.getByRole('dialog', { name: 'Options for Heat' });
     expect(sheet).toHaveTextContent('Heat');
-    expect(sheet).toHaveTextContent('1995 · 1h 45m left');
+    expect(metaRows(sheet)).toEqual([['1995', '1h 45m left']]);
     expect(screen.getAllByRole('menuitem')).toHaveLength(3);
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     expect(screen.getByRole('menu')).not.toContainElement(cancel);
@@ -277,7 +278,7 @@ describe('on a touch device', () => {
     touchHover(true);
     setup({ film: { ...film, year: null, progress: undefined } });
     await userEvent.click(more());
-    expect(screen.getByRole('dialog')).not.toHaveTextContent('·');
+    expect(metaRows(screen.getByRole('dialog'))).toEqual([[]]);
   });
 
   it('a hover device gets the popover, not a sheet', async () => {

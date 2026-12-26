@@ -74,7 +74,7 @@ describe('Play reuses the film Film detail loaded', () => {
     renderApp('/films/1');
     await userEvent.selectOptions(
       await screen.findByLabelText('Audio'),
-      'Commentary — Michael Mann · AAC',
+      'Commentary — Michael Mann, AAC',
     );
     await waitFor(() =>
       expect(fetchMock.mock.calls.some((c) => c[0] === '/api/films/1/preferences')).toBe(true),

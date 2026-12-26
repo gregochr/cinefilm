@@ -209,7 +209,7 @@ describe('Film detail: Subtitles → Fix…', () => {
     const dialog = await screen.findByRole('dialog');
     const picker = screen.getByRole('combobox', { name: 'Subtitles' });
     expect(
-      within(picker).getByRole('option', { name: 'Off · forced when needed' }),
+      within(picker).getByRole('option', { name: 'Off, forced when needed' }),
     ).toBeInTheDocument();
 
     await userEvent.click(
@@ -223,7 +223,7 @@ describe('Film detail: Subtitles → Fix…', () => {
     ).toBeVisible();
     await waitFor(() =>
       expect(
-        within(picker).queryByRole('option', { name: 'Off · forced when needed' }),
+        within(picker).queryByRole('option', { name: 'Off, forced when needed' }),
       ).not.toBeInTheDocument(),
     );
     expect(requests).toContain('PUT /api/admin/films/1/forced-need');
@@ -241,7 +241,7 @@ describe('Film detail: Subtitles → Fix…', () => {
     ).toBeVisible();
     await waitFor(() =>
       expect(
-        within(picker).getByRole('option', { name: 'Off · forced when needed' }),
+        within(picker).getByRole('option', { name: 'Off, forced when needed' }),
       ).toBeInTheDocument(),
     );
   });

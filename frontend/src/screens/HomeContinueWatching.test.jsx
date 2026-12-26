@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { findMeta, metaRows } from '../test/meta.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -246,7 +247,7 @@ describe('Home: removing a film from Continue watching', () => {
     });
     act(() => vi.advanceTimersByTime(500));
     const sheet = screen.getByRole('dialog', { name: 'Options for Arrival' });
-    expect(sheet).toHaveTextContent('2016 · 56m left');
+    expect(metaRows(sheet)).toEqual([['2016', '56m left']]);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -530,9 +531,7 @@ describe('Home: one row of Continue watching', () => {
     await screen.findByRole('region', { name: 'Resume Heat' });
     await userEvent.click(within(row()).getByRole('link', { name: 'See all 6 films in progress' }));
 
-    expect(
-      await screen.findByText(/films in progress · sorted by last watched/),
-    ).toBeInTheDocument();
+    await findMeta(expect.stringMatching(/ films in progress$/), 'sorted by last watched');
     const show = screen.getByRole('group', { name: 'Show' });
     expect(within(show).getByRole('button', { name: 'In progress' })).toHaveAttribute(
       'aria-pressed',

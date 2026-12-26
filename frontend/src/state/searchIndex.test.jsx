@@ -90,7 +90,7 @@ describe('prepareIndex', () => {
       title: 'Warrior',
       year: 2011,
       directors: ["Gavin O'Connor"],
-      subtitle: "2011 · Gavin O'Connor",
+      subtitle: [2011, "Gavin O'Connor"],
       posterPath: '/w.jpg',
       leftMs: 7380000,
       playedAt: '2026-11-01T20:00:00Z',
@@ -120,13 +120,15 @@ describe('prepareIndex', () => {
     expect(bare).toMatchObject({
       year: null,
       directors: [],
-      subtitle: '',
+      subtitle: [],
       posterPath: null,
       leftMs: null,
       playedAt: null,
       sortTitle: 'heat',
     });
-    expect(prepareIndex({ films: [{ id: 3, t: 'Heat', y: 1995 }] }).films[0].subtitle).toBe('1995');
+    expect(prepareIndex({ films: [{ id: 3, t: 'Heat', y: 1995 }] }).films[0].subtitle).toEqual([
+      1995,
+    ]);
     expect(
       prepareIndex({
         collections: [{ id: 1, n: 'X', o: 2, of: 3 }],

@@ -116,7 +116,7 @@ describe('tracks: labels', () => {
 
   it('joins name and codec for the detail page picker', () => {
     expect(audioText({ language: 'English', channels: '5.1', codec: 'DTS' })).toBe(
-      'English 5.1 · DTS',
+      'English 5.1, DTS',
     );
     expect(audioText({ language: 'English' })).toBe('English');
   });

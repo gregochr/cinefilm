@@ -22,7 +22,7 @@ export function audioLabel(stream) {
 
 export function audioText(stream) {
   const { name, detail } = audioLabel(stream);
-  return detail ? `${name} · ${detail}` : name;
+  return detail ? `${name}, ${detail}` : name;
 }
 
 export function subtitleLabel(stream) {

@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { metaRows } from '../test/meta.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -35,7 +36,7 @@ describe('Home hero', () => {
     const hero = await screen.findByRole('region', { name: 'Resume Heat' });
     expect(within(hero).getByText('Pick up where you left off')).toBeInTheDocument();
     expect(within(hero).getByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
-    expect(within(hero).getByText('1995 · Michael Mann · 1h 45m left')).toBeInTheDocument();
+    expect(metaRows(hero)).toEqual([['1995', 'Michael Mann', '1h 45m left']]);
     expect(within(hero).getByRole('link', { name: 'Resume from 1:04:31' })).toHaveAttribute(
       'href',
       '/films/1/play?edition=11',
@@ -51,18 +52,28 @@ describe('Home hero', () => {
       'href',
       '/films/5/play',
     );
-    expect(within(hero).getByText('2005 · David Fincher')).toBeInTheDocument();
+    expect(metaRows(hero)).toEqual([['2005', 'David Fincher']]);
   });
 
   it('leaves out an unknown director and does not invent an edition', async () => {
     homeWith({ hero: film(5, 'Zodiac', { progress: { positionMs: 60000, runtimeMs: 600000 } }) });
     renderApp('/');
     const hero = await screen.findByRole('region', { name: 'Resume Zodiac' });
-    expect(within(hero).getByText('2005 · 9m left')).toBeInTheDocument();
+    expect(metaRows(hero)).toEqual([['2005', '9m left']]);
     expect(within(hero).getByRole('link', { name: 'Resume from 1:00' })).toHaveAttribute(
       'href',
       '/films/5/play',
     );
+  });
+});
+
+describe('Home hero with nothing to say about the film', () => {
+  it('has no year, director or time left, and no mark in their place', async () => {
+    homeWith({ hero: film(5, 'Zodiac', { year: null }) });
+    renderApp('/');
+    const hero = await screen.findByRole('region', { name: 'Resume Zodiac' });
+    expect(metaRows(hero)).toEqual([[]]);
+    expect(hero).not.toHaveTextContent(/·|null|undefined/);
   });
 });
 

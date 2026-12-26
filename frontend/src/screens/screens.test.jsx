@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installFetch, renderApp, respond, owner } from '../test/mockApi.jsx';
+import { fixtures, installFetch, renderApp, respond, owner } from '../test/mockApi.jsx';
+import { findMeta, metaRows } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -71,7 +72,7 @@ describe('Library', () => {
   it('debounces live search and sends q', async () => {
     const fetchMock = installFetch();
     renderApp('/library');
-    expect(await screen.findByText(/films · sorted by recently added/)).toBeInTheDocument();
+    await findMeta(expect.stringMatching(/ films$/), 'sorted by recently added');
     const box = screen.getByRole('searchbox', { name: /Search/ });
     await userEvent.type(box, 'heat');
     expect(filmsCalls(fetchMock).some((u) => u.includes('q='))).toBe(false);
@@ -128,11 +129,9 @@ describe('Film detail', () => {
     expect(screen.getByRole('switch', { name: 'Dim the lights' })).toBeChecked();
     expect(screen.getByText('1h 45m left')).toBeInTheDocument();
     expect(screen.getByLabelText('Quality')).toBeInTheDocument();
-    expect(screen.getByLabelText('Subtitles')).toHaveDisplayValue('Off · forced when needed');
+    expect(screen.getByLabelText('Subtitles')).toHaveDisplayValue('Off, forced when needed');
     expect(screen.getByRole('link', { name: 'Michael Mann' })).toHaveAttribute('href', '/people/1');
-    expect(
-      screen.getByText(/Original file · 1080p HEVC · 5.1 · added March 2024/),
-    ).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['Original file', '1080p HEVC', '5.1', 'added March 2024']);
   });
 
   it('switching dim off is carried in the play link', async () => {
@@ -149,8 +148,15 @@ describe('Film detail', () => {
     const fetchMock = installFetch();
     renderApp('/films/6');
     expect(await screen.findByRole('link', { name: 'Play The Final Cut' })).toBeInTheDocument();
-    expect(screen.getByText('1h 57m')).toBeInTheDocument();
-    expect(screen.getByText(/Edition .* 3 in your library/)).toBeInTheDocument();
+    const about = (runningTime) => [
+      String(fixtures.bladeRunner.year),
+      runningTime,
+      fixtures.bladeRunner.genres.join(', '),
+      'Blade Runner collection',
+    ];
+    expect(metaRows()).toContainEqual(about('1h 57m'));
+    const editions = screen.getByRole('group', { name: 'Edition, 3 in your library' });
+    expect(metaRows(editions)[0]).toEqual(['Edition', '3 in your library']);
     const collectionLink = screen.getByRole('link', { name: 'Blade Runner collection' });
     expect(collectionLink).toHaveAttribute('href', '/collections/2');
     expect(collectionLink).toHaveTextContent(/^Blade Runner collection$/);
@@ -162,7 +168,7 @@ describe('Film detail', () => {
       'href',
       expect.stringContaining('edition=63'),
     );
-    expect(screen.getByText('1h 58m')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(about('1h 58m'));
     const put = fetchMock.mock.calls.find((c) => c[1]?.method === 'PUT');
     expect(put[0]).toBe('/api/films/6/preferences');
     expect(JSON.parse(put[1].body)).toEqual({ editionId: 63 });
@@ -196,7 +202,7 @@ describe('Person and Collection', () => {
     installFetch();
     renderApp('/people/11');
     expect(await screen.findByRole('heading', { name: 'Robert De Niro' })).toBeInTheDocument();
-    expect(screen.getByText('Actor · 2 films in your library')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['Actor', '2 films in your library']);
     expect(screen.getByText('as Neil McCauley')).toBeInTheDocument();
   });
 
@@ -205,7 +211,7 @@ describe('Person and Collection', () => {
     renderApp('/collections/1');
     expect(await screen.findByRole('heading', { name: 'Alien' })).toBeInTheDocument();
     expect(screen.getAllByText('Not in your library')).toHaveLength(2);
-    expect(screen.getByText('Aliens · 1986')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['Aliens', '1986']);
   });
 });
 

@@ -42,7 +42,7 @@ export default function LibraryCollections() {
   const shown = data ? browseCollections(data.collections, { q, sort, show }) : null;
   const total = shown?.length;
   useEffect(() => {
-    setCountLabel(total == null ? '' : `${total} ${total === 1 ? 'collection' : 'collections'}`);
+    setCountLabel(total == null ? [] : [`${total} ${total === 1 ? 'collection' : 'collections'}`]);
   }, [total, setCountLabel]);
 
   let body = null;
