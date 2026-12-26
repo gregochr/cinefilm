@@ -31,23 +31,23 @@ function CreditsRow({ row, open, onToggle, write }) {
   const panelDomId = useId();
   const { two, three } = rowLines(row);
   return (
-    <li className="admin__todo-row credits-row">
-      <div className="admin__todo-text">
+    <li className="admin__row credits-row">
+      <div className="admin__row-text">
         <Meta
           as="p"
-          className="admin__todo-title"
+          className="admin__row-title"
           parts={[
             row.title,
-            row.year ? <span className="admin__todo-year">{row.year}</span> : null,
+            row.year ? <span className="admin__row-year">{row.year}</span> : null,
             row.editionCount > 1 ? (
-              <span className="admin__todo-year">{row.editionName}</span>
+              <span className="admin__row-year">{row.editionName}</span>
             ) : null,
           ]}
         />
-        <Meta as="p" className="admin__todo-line admin__mono" parts={two} />
-        {three ? <p className="admin__todo-line">{three}</p> : null}
+        <Meta as="p" className="admin__row-line admin__mono" parts={two} />
+        {three ? <p className="admin__row-line">{three}</p> : null}
       </div>
-      <div className="admin__actions admin__todo-actions">
+      <div className="admin__actions admin__row-actions">
         <Button
           id={lookId(row.editionId)}
           aria-expanded={open}
@@ -215,7 +215,7 @@ export default function AdminEndCredits() {
   } else {
     body = (
       <>
-        <ul className="admin__todo-rows" aria-label={creditsPage.listLabel}>
+        <ul className="admin__row-list" aria-label={creditsPage.listLabel}>
           {view.items.map((row) => (
             <CreditsRow
               key={row.editionId}

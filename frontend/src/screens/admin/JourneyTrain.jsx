@@ -82,7 +82,7 @@ function TrainPanel({ id, inputRef, replacing, busy, problem, onClose, onGive, o
         />
       </div>
       {shown ? (
-        <p className="admin__todo-problem" role="alert">
+        <p className="admin__problem" role="alert">
           {shown}
         </p>
       ) : null}
@@ -172,7 +172,7 @@ export default function JourneyTrain({
 
   return (
     <>
-      <div className="admin__actions admin__todo-actions journey-row__train">
+      <div className="admin__actions admin__row-actions journey-row__train">
         <Button
           ref={buttonRef}
           aria-label={trainSpoken(journey)}

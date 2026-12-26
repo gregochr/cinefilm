@@ -14,7 +14,7 @@ export default function JourneyDelete({ journey, open, busy, problem, onOpen, on
     <RowConfirm
       opener={{
         id: deleteButtonId(journey.id),
-        className: 'admin__actions admin__todo-actions journey-row__delete',
+        className: 'admin__actions admin__row-actions journey-row__delete',
         label: copy.open,
         name: deleteSpoken(journey),
       }}

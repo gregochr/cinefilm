@@ -34,11 +34,11 @@ export default function SelectedPart({ part, film, onRecord, first = null, named
   if (error) {
     return (
       <div
-        className="admin__todo-error"
+        className="admin__error"
         role="alert"
         aria-label={times ? copy.stripErrorFor(times) : undefined}
       >
-        <p className="admin__todo-error-text">{copy.stripError}</p>
+        <p className="admin__error-text">{copy.stripError}</p>
         <Button onClick={reload} aria-label={times ? copy.named(copy.retry, times) : undefined}>
           {copy.retry}
         </Button>

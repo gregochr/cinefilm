@@ -108,6 +108,28 @@ describe('AdminTodoGroup: Pick the right film', () => {
     expect(within(wicker).queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('shows the confident guess’s poster, and a blank block while the film is not known', () => {
+    renderGroup(find(film, 'pickFilm'));
+
+    const [wicker, suspiria] = screen.getAllByRole('listitem');
+    const poster = within(within(suspiria).getByTestId('row-poster')).getByAltText('');
+    expect(poster).toHaveAttribute(
+      'src',
+      `https://image.tmdb.org/t/p/w92${attention.items[5].candidates[0].posterPath}`,
+    );
+    expect(within(wicker).getByTestId('row-poster')).toBeEmptyDOMElement();
+  });
+
+  it('shows a blank block for a confident guess that has no poster', () => {
+    const odd = {
+      ...attention.items[5],
+      candidates: [{ ...attention.items[5].candidates[0], posterPath: null }],
+    };
+    renderGroup(find(groups({ attention: [odd] }), 'pickFilm'));
+
+    expect(screen.getByTestId('row-poster')).toBeEmptyDOMElement();
+  });
+
   it('has no footer at two rows', () => {
     renderGroup(find(film, 'pickFilm'));
 
@@ -182,7 +204,7 @@ describe('AdminTodoGroup: Leave unmatched', () => {
     const button = within(suspiria).getByRole('button', { name: 'Leave unmatched' });
 
     expect(button).toHaveAccessibleDescription(/Stop listing this film here.*Suspiria/s);
-    expect(button).toHaveClass('admin__todo-quiet');
+    expect(button).toHaveClass('admin__btn-quiet');
   });
 
   it('marks the button aria-disabled while the row is busy and ignores a click then', async () => {

@@ -47,7 +47,7 @@ function Rows({ rows, stopping, failures, onStop }) {
             </div>
           ) : null}
           {failures[row.playbackId] ? (
-            <p className="admin__todo-problem" role="alert">
+            <p className="admin__problem" role="alert">
               {failures[row.playbackId]}
             </p>
           ) : null}

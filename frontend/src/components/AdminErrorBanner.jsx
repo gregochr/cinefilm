@@ -14,8 +14,8 @@ export default function AdminErrorBanner({
   retryLabel = 'Try again',
 }) {
   return (
-    <div className="admin__todo-error" role="alert">
-      <p key={announceKey} className="admin__todo-error-text">
+    <div className="admin__error" role="alert">
+      <p key={announceKey} className="admin__error-text">
         {children}
       </p>
       {onRetry ? (

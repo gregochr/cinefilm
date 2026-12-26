@@ -88,7 +88,7 @@ function AccessEditor({ person, open, busy, problem, onOpen, onClose, onSave }) 
         {copy.untilHint}
       </p>
       {half || problem ? (
-        <p className="admin__todo-problem" role="alert">
+        <p className="admin__problem" role="alert">
           {half ? copy.halfDate : problem}
         </p>
       ) : null}
@@ -156,8 +156,8 @@ export default function ViewerRow({
   return (
     <li className="people__row">
       <h3 className="people__name">{person.name}</h3>
-      <Meta as="p" className="admin__todo-line" parts={viewerLine(person, now)} />
-      {person.disabled ? <p className="admin__todo-line">{copy.disabledNote}</p> : null}
+      <Meta as="p" className="admin__row-line" parts={viewerLine(person, now)} />
+      {person.disabled ? <p className="admin__row-line">{copy.disabledNote}</p> : null}
       <div className="people__actions">
         {confirm('password', copy.passwordOpen, copy.passwordWords(person.name), onPassword)}
         <Button
@@ -192,7 +192,7 @@ export default function ViewerRow({
         </div>
       ) : null}
       {problemFor('disable') || problemFor('enable') ? (
-        <p className="admin__todo-problem" role="alert">
+        <p className="admin__problem" role="alert">
           {failure.message}
         </p>
       ) : null}

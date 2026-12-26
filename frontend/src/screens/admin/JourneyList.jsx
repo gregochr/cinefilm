@@ -13,12 +13,12 @@ function JourneyRow({ journey, all, deleting, training, removing }) {
   const { title, second, third, fourth } = journeyLines(journey, all);
   const { openId, busy, failure } = deleting;
   return (
-    <li className="admin__todo-row journey-row">
-      <div className="admin__todo-text">
-        <p className="admin__todo-title">{title}</p>
-        <Meta as="p" className="admin__todo-line admin__mono" parts={second} />
-        <p className="admin__todo-line">{third}</p>
-        {fourth ? <Meta as="p" className="admin__todo-line admin__mono" parts={fourth} /> : null}
+    <li className="admin__row journey-row">
+      <div className="admin__row-text">
+        <p className="admin__row-title">{title}</p>
+        <Meta as="p" className="admin__row-line admin__mono" parts={second} />
+        <p className="admin__row-line">{third}</p>
+        {fourth ? <Meta as="p" className="admin__row-line admin__mono" parts={fourth} /> : null}
       </div>
       {/* Before "Remove train…" and "Delete…": when one opens its confirmation, focus goes to "Keep" after this panel has closed. */}
       <JourneyTrain
@@ -128,7 +128,7 @@ export default function JourneyList({
     body = <p className="admin__text">{copy.empty}</p>;
   } else {
     body = (
-      <ul className="admin__todo-rows" aria-label={copy.label}>
+      <ul className="admin__row-list" aria-label={copy.label}>
         {journeys.map((journey) => (
           <JourneyRow
             key={journey.id}

@@ -8,14 +8,14 @@ import { rowTitle } from '../../state/adminTodo.js';
 export default function RowText({ row, line, titleId }) {
   const { title, year } = rowTitle(row);
   return (
-    <div className="admin__todo-text">
+    <div className="admin__row-text">
       <Meta
         as="p"
         id={titleId}
-        className="admin__todo-title"
-        parts={[title, year ? <span className="admin__todo-year">{year}</span> : null]}
+        className="admin__row-title"
+        parts={[title, year ? <span className="admin__row-year">{year}</span> : null]}
       />
-      <Meta as="p" className="admin__todo-line" parts={line} />
+      <Meta as="p" className="admin__row-line" parts={line} />
     </div>
   );
 }

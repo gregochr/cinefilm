@@ -8,7 +8,7 @@ describe('RowText', () => {
     render(<RowText row={{ title: 'Heat', year: 1995 }} line={['OpenSubtitles has 2 files']} />);
 
     expect(metaRows()).toEqual([['Heat', '1995'], ['OpenSubtitles has 2 files']]);
-    expect(screen.getByText('1995')).toHaveClass('admin__todo-year');
+    expect(screen.getByText('1995')).toHaveClass('admin__row-year');
   });
 
   it('shows no year for a film without one', () => {

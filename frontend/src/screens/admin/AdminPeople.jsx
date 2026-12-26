@@ -159,7 +159,7 @@ export default function AdminPeople({ now = Date.now() }) {
           {copy.listTitle}
         </h2>
         {stray ? (
-          <p className="admin__todo-problem" role="alert">
+          <p className="admin__problem" role="alert">
             {failure.message}
           </p>
         ) : null}
