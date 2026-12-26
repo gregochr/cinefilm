@@ -21,12 +21,12 @@ describe('BufferingIndicator', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('appears at exactly 400 ms as a polite status reading BUFFERING', () => {
+  it('appears at exactly 400 ms as a polite status reading Buffering', () => {
     render(<BufferingIndicator />);
     advance(400);
     const status = screen.getByRole('status');
     expect(status).toHaveAttribute('aria-live', 'polite');
-    expect(status).toHaveTextContent('BUFFERING');
+    expect(status).toHaveTextContent('Buffering');
   });
 
   it('honours a custom delay and label', () => {

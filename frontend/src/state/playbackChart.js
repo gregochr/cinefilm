@@ -12,12 +12,12 @@ import { describeDevice } from './userAgent.js';
 
 const num = (value) => (Number.isFinite(value) ? value : 0);
 
-/** The four stacked tones, bottom to top, neutral on purpose: amber is for actions. Stall dots are `STALL_COLOUR`. */
+/** The four stacked tones, bottom to top: white, then fainter white. Stall dots are `STALL_COLOUR`. */
 export const RUNG_BUCKETS = [
-  { key: 'original', label: 'Original', colour: '#EDE6DA' },
-  { key: 'p1080', label: '1080p', colour: '#BFB5A5' },
-  { key: 'p720', label: '720p', colour: '#8E8576' },
-  { key: 'low', label: '480p or lower', colour: '#5E574C' },
+  { key: 'original', label: 'Original', colour: '#FFFFFF' },
+  { key: 'p1080', label: '1080p', colour: 'rgba(255, 255, 255, 0.7)' },
+  { key: 'p720', label: '720p', colour: 'rgba(255, 255, 255, 0.45)' },
+  { key: 'low', label: '480p or lower', colour: 'rgba(255, 255, 255, 0.25)' },
 ];
 export const STALL_COLOUR = '#F0876A';
 

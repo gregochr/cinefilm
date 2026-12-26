@@ -50,7 +50,7 @@ function Frame({ gradientId, defineGradient }) {
  * It renders nothing until it has been mounted for `delay` ms, so a short stall never flashes
  * it; the caller unmounts it the moment playback resumes.
  */
-export default function BufferingIndicator({ label = 'BUFFERING', delay = 400 }) {
+export default function BufferingIndicator({ label = 'Buffering', delay = 400 }) {
   const [shown, setShown] = useState(delay <= 0);
   // useId returns characters (":" or guillemets) that are not safe inside url(#...).
   const gradientId = `buffering-beam-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;

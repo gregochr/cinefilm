@@ -22,7 +22,9 @@ describe('PlaybackMinuteStrip', () => {
     const bands = screen.getAllByTestId('strip-band');
     expect(bands).toHaveLength(6);
     // 480p and below are the darkest bucket.
-    expect(bands.every((band) => band.getAttribute('fill') === '#5E574C')).toBe(true);
+    expect(bands.every((band) => band.getAttribute('fill') === 'rgba(255, 255, 255, 0.25)')).toBe(
+      true,
+    );
     expect(screen.getByTestId('strip-line').getAttribute('d')).toMatch(/^M/);
     expect(screen.getAllByTestId('strip-stall')).toHaveLength(1);
   });
@@ -42,15 +44,15 @@ describe('PlaybackMinuteStrip', () => {
     rows[2][2] = 3;
     render(<PlaybackMinuteStrip film="Rocky" minutes={rows} />);
     expect(screen.getAllByTestId('strip-band').map((b) => b.getAttribute('fill'))).toEqual([
-      '#EDE6DA',
-      '#BFB5A5',
-      '#8E8576',
+      '#FFFFFF',
+      'rgba(255, 255, 255, 0.7)',
+      'rgba(255, 255, 255, 0.45)',
     ]);
   });
 
   it('draws the speed line in the secondary text colour of the AR4 board', () => {
     render(<PlaybackMinuteStrip film="Rocky" minutes={sevenFigures()} />);
-    expect(screen.getByTestId('strip-line')).toHaveAttribute('stroke', '#D5CCBE');
+    expect(screen.getByTestId('strip-line')).toHaveAttribute('stroke', 'rgba(255, 255, 255, 0.86)');
   });
 
   it('draws no line when no minute has a speed', () => {

@@ -17,10 +17,10 @@ describe('status overlays', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Original · Home');
   });
 
-  it('a dropped connection is announced at once as a status reading Reconnecting…, not BUFFERING', () => {
+  it('a dropped connection is announced at once as a status reading Reconnecting…, not Buffering', () => {
     render(<ReconnectingNotice />);
     expect(screen.getByRole('status')).toHaveTextContent('Reconnecting…');
-    expect(screen.queryByText('BUFFERING')).not.toBeInTheDocument();
+    expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
   });
 
   it('a toast is a status carrying its message', () => {

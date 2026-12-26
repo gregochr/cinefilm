@@ -3,7 +3,7 @@ import { SEEK_STEP_S } from '../player/keymap.js';
 import { formatClock, fraction, spokenTime } from '../player/time.js';
 
 /**
- * The player scrubber: buffered range, amber played fill, hover marker with a time bubble
+ * The player scrubber: buffered range, white played fill, hover marker with a time bubble
  * (no sprite sheet yet, so time only), drag to seek, and slider semantics.
  */
 export default function Scrubber({ positionMs, durationMs, bufferedMs = 0, onSeek }) {

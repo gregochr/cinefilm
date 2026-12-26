@@ -222,7 +222,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     fullSubtitle,
     audioLanguage: selectedAudio?.language,
   });
-  // Resuming (a start position above 0) also gets a still of the resume frame behind PREPARING.
+  // Resuming (a start position above 0) also gets a still of the resume frame behind Preparing.
   const [still, dispatchStill] = useReducer(stillReducer, initialSeekMs, initialStill);
   const health = useHealthReport({ editionId: edition.id, quality, openedAt });
   // Decided once for each viewing, when its player mounts (the film has just loaded, so the server is evidently
@@ -655,7 +655,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     }
   };
 
-  // canplay and seeked clear the indicator, except while the film is still starting: it then stays PREPARING
+  // canplay and seeked clear the indicator, except while the film is still starting: it then stays Preparing
   // until the first frame plays (or the viewer paused, when no frame is coming).
   const settle = () => {
     if (started || videoRef.current?.paused) setBuffering(false);
@@ -704,7 +704,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   const director = film.directors?.[0]?.name || film.director;
   // "Play again" after Admin stopped the playback: nothing is remounted. The same player, video and hooks go on; the
   // health record starts a new viewing (a new playback id, the clock at zero) and the stream starts again from where
-  // the stop caught it (0 is a position too). It reads PREPARING like a fresh start, and focus goes back to the player (the
+  // the stop caught it (0 is a position too). It reads Preparing like a fresh start, and focus goes back to the player (the
   // card that held it is gone). Progress writes stay in the one queue, in order.
   const playAgain = () => {
     if (stoppedAtRef.current === null) return; // already starting again (a double click)
@@ -872,7 +872,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       ) : stream.reconnecting ? (
         <ReconnectingNotice />
       ) : buffering ? (
-        <BufferingIndicator label={started ? 'BUFFERING' : 'PREPARING'} />
+        <BufferingIndicator label={started ? 'Buffering' : 'Preparing'} />
       ) : null}
       {toast ? <Toast>{toast}</Toast> : null}
       {questionShowing ? (

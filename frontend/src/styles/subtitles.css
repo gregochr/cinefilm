@@ -1,4 +1,4 @@
-/* Admin: Subtitles (forced subtitle files). Plain Admin style, no amber:
+/* Admin: Subtitles (forced subtitle files). Plain Admin style:
    Admin's one primary is Scan library now. */
 .subs__group + .subs__group {
   margin-top: 24px;
@@ -32,6 +32,7 @@
 }
 .subs__time {
   color: var(--cf-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .subs__text {
   white-space: pre-line;
@@ -67,7 +68,7 @@
   box-shadow: var(--cf-focus-ring);
 }
 .subs__choice input {
-  accent-color: var(--cf-amber);
+  accent-color: var(--cf-primary);
   width: 18px;
   height: 18px;
   margin: 0;
@@ -76,7 +77,7 @@
   box-shadow: none;
 }
 
-/* The file list's filter chips, 44px targets, no amber. */
+/* The file list's filter chips, 44px targets. */
 .subs__segmented {
   height: auto;
   flex-wrap: wrap;
@@ -95,7 +96,7 @@
   }
 }
 
-/* The OpenSubtitles check on a file: words, not colour. No amber; the attention state is the full-strength text colour. */
+/* The OpenSubtitles check on a file: words, not colour. The attention state is the full-strength text colour. */
 .subs__check {
   margin-top: 6px;
   font-size: var(--cf-size-ui);

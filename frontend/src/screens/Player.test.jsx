@@ -916,39 +916,39 @@ describe('Player starting state', () => {
     expect(fetchMock.mock.calls.some((c) => c[0] === '/api/editions/11/progress')).toBe(false);
   });
 
-  it('stays PREPARING through canplay and seeked until the first frame plays', async () => {
+  it('stays Preparing through canplay and seeked until the first frame plays', async () => {
     const video = await openUnloaded('/films/1/play?edition=11');
     fireEvent.loadedMetadata(video);
     act(() => {
       fireEvent.canPlay(video);
       fireEvent.seeked(video);
     });
-    expect(await screen.findByText('PREPARING')).toBeInTheDocument();
+    expect(await screen.findByText('Preparing')).toBeInTheDocument();
     act(() => {
       fireEvent.playing(video);
     });
-    expect(screen.queryByText('PREPARING')).not.toBeInTheDocument();
+    expect(screen.queryByText('Preparing')).not.toBeInTheDocument();
   });
 
-  it('reads PREPARING until the first frame plays, then BUFFERING for a stall', async () => {
+  it('reads Preparing until the first frame plays, then Buffering for a stall', async () => {
     const video = await openUnloaded('/films/1/play?edition=11');
-    expect(await screen.findByText('PREPARING')).toBeInTheDocument();
-    expect(screen.queryByText('BUFFERING')).not.toBeInTheDocument();
+    expect(await screen.findByText('Preparing')).toBeInTheDocument();
+    expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
     act(() => {
       fireEvent.playing(video);
     });
-    expect(screen.queryByText('PREPARING')).not.toBeInTheDocument();
+    expect(screen.queryByText('Preparing')).not.toBeInTheDocument();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       act(() => {
         fireEvent.waiting(video);
       });
-      expect(screen.queryByText('BUFFERING')).not.toBeInTheDocument();
+      expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(400);
       });
-      expect(screen.getByText('BUFFERING')).toBeInTheDocument();
-      expect(screen.queryByText('PREPARING')).not.toBeInTheDocument();
+      expect(screen.getByText('Buffering')).toBeInTheDocument();
+      expect(screen.queryByText('Preparing')).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

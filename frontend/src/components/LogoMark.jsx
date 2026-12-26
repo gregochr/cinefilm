@@ -1,7 +1,7 @@
 /**
  * The Gate: a rounded cine-film frame left open on the right so it reads as a C, with an
- * amber lamp inside. Decorative (aria-hidden) unless given a title. Colour comes from
- * `currentColor`, which `.logo-mark` sets to --cf-amber.
+ * lamp inside. Decorative (aria-hidden) unless given a title. Colour comes from
+ * `currentColor`, which `.logo-mark` sets to --cf-text.
  */
 export default function LogoMark({ size = 30, title }) {
   const a11y = title ? { role: 'img' } : { 'aria-hidden': 'true' };

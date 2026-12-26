@@ -326,7 +326,7 @@ describe('words', () => {
   });
 
   it('knows the colour of a bucket', () => {
-    expect(bucketColour('original')).toBe('#EDE6DA');
+    expect(bucketColour('original')).toBe('#FFFFFF');
     expect(bucketColour('nope')).toBeUndefined();
   });
 });

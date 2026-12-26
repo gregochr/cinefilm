@@ -1,5 +1,5 @@
-/* Admin: Christmas films (docs/design/christmas-films/). Amber only on the eyebrow, the meter fills and the keyword
-   progress fill; no amber buttons. Every target is at least 44px. */
+/* Admin: Christmas films (docs/design/christmas-films/). White only on the meter fills and the keyword
+   progress fill. Every target is at least 44px. */
 .xmas-head {
   display: flex;
   flex-direction: column;
@@ -7,11 +7,9 @@
 }
 .xmas-head__eyebrow {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--cf-size-eyebrow);
   font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--cf-amber);
+  color: var(--cf-text-muted);
 }
 .xmas-head .admin__section-title {
   margin: 0;
@@ -59,10 +57,10 @@
   flex: 1;
   height: 8px;
   border-radius: 2px;
-  background: var(--cf-line);
+  background: var(--cf-track);
 }
 .xmas-meter__seg--filled {
-  background: var(--cf-amber);
+  background: var(--cf-primary);
 }
 .xmas-meter__seg--over {
   background: transparent;
@@ -72,7 +70,7 @@
   display: flex;
   justify-content: space-between;
   margin: 8px 0 0;
-  font-family: var(--cf-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--cf-text-muted);
 }
@@ -92,13 +90,13 @@
   flex: none;
   width: 108px;
   height: 3px;
-  background: var(--cf-line);
+  background: var(--cf-track);
   border-radius: 2px;
 }
 .xmas-progress__fill {
   display: block;
   height: 100%;
-  background: var(--cf-amber);
+  background: var(--cf-primary);
   border-radius: 2px;
 }
 
@@ -109,7 +107,7 @@
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--cf-line);
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   background: var(--cf-surface-2);
 }
 .xmas-tab {
@@ -119,7 +117,7 @@
   min-height: 44px;
   padding: 0 16px;
   border: 0;
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   background: transparent;
   color: var(--cf-text-muted);
   font-size: 14px;
@@ -134,7 +132,7 @@
   box-shadow: var(--cf-focus-ring);
 }
 .xmas-tab__count {
-  font-family: var(--cf-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
 .xmas-tab__short {
@@ -177,11 +175,11 @@
   border-top: 0;
 }
 .xmas-row--cut {
-  background: #120f0c;
+  background: var(--cf-bg);
   color: var(--cf-text-hint);
 }
 .xmas-row__num {
-  font-family: var(--cf-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   text-align: right;
   color: var(--cf-text-muted);
@@ -189,7 +187,7 @@
 .xmas-row__num-inline {
   display: none;
   margin-right: 6px;
-  font-family: var(--cf-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--cf-text-muted);
 }
@@ -224,13 +222,13 @@
   height: 24px;
   padding: 0 10px;
   border: 1px solid var(--cf-line-strong);
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   font-size: 12px;
   white-space: nowrap;
   color: var(--cf-text-muted);
 }
 .xmas-chip--added {
-  border-color: rgba(237, 230, 218, 0.45);
+  border-color: var(--cf-text-muted);
   color: var(--cf-text);
 }
 .xmas-chip--left-out {
@@ -275,9 +273,10 @@
 .xmas-empty__title {
   margin: 0 0 12px;
   font-family: var(--cf-font-display);
-  font-weight: 400;
-  font-size: 32px;
+  font-weight: 700;
+  font-size: 26px;
   color: var(--cf-text);
+  font-stretch: 125%;
 }
 .xmas-empty p {
   max-width: 560px;
@@ -297,7 +296,7 @@
   max-width: 100%;
 }
 .xmas-empty__count {
-  font-family: var(--cf-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   color: var(--cf-text-muted);
 }
@@ -310,14 +309,14 @@
 .xmas-error__banner {
   align-self: stretch;
   padding: 14px 18px;
-  border: 1px solid #5a2a1e;
+  border: 1px solid var(--cf-problem-line);
   border-radius: 12px;
-  background: #2a1712;
-  color: #f3b4a2;
+  background: var(--cf-problem-bg);
+  color: var(--cf-problem);
   font-size: 14px;
 }
 .xmas-error__banner strong {
-  color: #f7cabb;
+  color: var(--cf-text);
 }
 
 .xmas-empty .xmas-empty__add {
@@ -349,7 +348,7 @@
   height: 44px;
   padding: 0 16px;
   border: 1px solid var(--cf-line-strong);
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   background: var(--cf-surface-2);
   color: var(--cf-text-muted);
 }
@@ -394,7 +393,7 @@
   overscroll-behavior: contain;
   border: 1px solid var(--cf-line);
   border-radius: var(--cf-radius-panel);
-  background: var(--cf-surface-2);
+  background: var(--cf-panel);
   box-shadow: var(--cf-shadow-panel);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -413,7 +412,7 @@
   margin: 0;
   padding: 10px 16px;
   font-size: 13px;
-  color: #f3b4a2;
+  color: var(--cf-problem);
 }
 .xmas-add__list {
   margin: 0;
@@ -559,12 +558,13 @@
   padding: 6px 6px 6px 22px;
   min-height: 56px;
   border: 1px solid var(--cf-line-strong);
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   background: var(--cf-overlay);
   color: var(--cf-text);
   font-size: 15px;
   box-shadow: var(--cf-shadow-panel);
   pointer-events: auto;
+  backdrop-filter: blur(16px);
 }
 @media (prefers-reduced-motion: no-preference) {
   .xmas-toast {
@@ -670,10 +670,9 @@
   gap: 12px;
 }
 .xmas-preview__label {
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: var(--cf-size-eyebrow);
   color: var(--cf-text-muted);
+  font-weight: 600;
 }
 .xmas-preview__toggle {
   min-height: 44px;

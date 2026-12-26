@@ -488,12 +488,12 @@ describe('changing quality or audio restarts the session at the current position
 });
 
 describe('a dropped connection', () => {
-  it('shows Reconnecting… (polite) instead of BUFFERING, then goes away when video flows again', async () => {
+  it('shows Reconnecting… (polite) instead of Buffering, then goes away when video flows again', async () => {
     const { hls } = await open();
     await hlsEvent(() => hls().error({ fatal: true, type: 'networkError', response: { code: 0 } }));
     const notice = screen.getByText('Reconnecting…');
     expect(notice.closest('[role="status"]')).toBeInTheDocument();
-    expect(screen.queryByText('BUFFERING')).not.toBeInTheDocument();
+    expect(screen.queryByText('Buffering')).not.toBeInTheDocument();
     await hlsEvent(() =>
       hls().fragLoaded({ loaded: 1_250_000, loading: { start: 0, first: 0, end: 1000 } }),
     );
@@ -854,7 +854,7 @@ describe('a playback Admin stopped (410)', () => {
     expect(srv.log.posted[1].startMs).toBe(0);
   });
 
-  it('hands focus back to the player after Play again, so the keys work, and reads PREPARING until it plays', async () => {
+  it('hands focus back to the player after Play again, so the keys work, and reads Preparing until it plays', async () => {
     const { video } = await open();
     await landResume(video);
     await moveTo(video, 1000);
@@ -865,9 +865,9 @@ describe('a playback Admin stopped (410)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Play again' }));
     await instances(2);
     expect(screen.getByRole('region', { name: 'Video player' })).toHaveFocus();
-    expect(await screen.findByText('PREPARING')).toBeInTheDocument();
+    expect(await screen.findByText('Preparing')).toBeInTheDocument();
     await hlsEvent(() => fireEvent.playing(video));
-    expect(screen.queryByText('PREPARING')).not.toBeInTheDocument();
+    expect(screen.queryByText('Preparing')).not.toBeInTheDocument();
     await hlsEvent(() => fireEvent.loadedMetadata(video));
     await userEvent.keyboard('{ArrowRight}');
     expect(screen.getByRole('slider', { name: 'Seek' })).toHaveAttribute(

@@ -33,7 +33,7 @@ function Axis() {
 }
 
 /** The padding of the row, kept clear so a selected or focused column's ring at an edge is not clipped. */
-const EDGE = 4;
+const EDGE = 6;
 
 /**
  * Moves only `box` (the row that scrolls sideways) so that `button`, with its `EDGE` margin, is inside it: nothing

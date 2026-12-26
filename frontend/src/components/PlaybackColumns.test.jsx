@@ -164,8 +164,8 @@ describe('PlaybackColumns', () => {
 
     it('brings the newest column, selected first, into view when the row is drawn', () => {
       render(<PlaybackColumns sessions={TEN} selectedId="9" onSelect={() => {}} />);
-      // The column spans 450 to 472, 4 px of margin each side, and the box shows 100 px: 476 is put at its right.
-      expect(box().scrollLeft).toBe(376);
+      // The column spans 450 to 472, 6 px of margin each side, and the box shows 100 px: 478 is put at its right.
+      expect(box().scrollLeft).toBe(378);
       never();
     });
 
@@ -179,17 +179,17 @@ describe('PlaybackColumns', () => {
       try {
         const user = userEvent.setup();
         render(<PlaybackColumns sessions={TEN} selectedId="6" onSelect={() => {}} />);
-        expect(box().scrollLeft).toBe(226); // 296 to 326 (with margin) at the right edge
+        expect(box().scrollLeft).toBe(228); // 294 to 328 (with margin) at the right edge
         column(6).focus();
         focus.mockClear();
         await user.keyboard('{ArrowLeft}');
         expect(column(5)).toHaveFocus();
-        expect(box().scrollLeft).toBe(226); // 246 to 276 is inside 226 to 326
+        expect(box().scrollLeft).toBe(228); // 244 to 278 is inside 228 to 328
         await user.keyboard('{ArrowLeft}');
         expect(column(4)).toHaveFocus();
-        expect(box().scrollLeft).toBe(196); // 196 was left of 226
+        expect(box().scrollLeft).toBe(194); // 194 was left of 228
         await user.keyboard('{End}');
-        expect(box().scrollLeft).toBe(376);
+        expect(box().scrollLeft).toBe(378);
         // Every move focuses without letting the browser scroll the page.
         expect(focus).toHaveBeenCalledTimes(3);
         expect(focus.mock.calls.every(([options]) => options?.preventScroll === true)).toBe(true);
@@ -230,7 +230,7 @@ describe('PlaybackColumns', () => {
       );
       box().scrollLeft = 0; // the viewer scrolled away
       rerender(<PlaybackColumns sessions={[...TEN]} selectedId="9" onSelect={() => {}} />);
-      expect(box().scrollLeft).toBe(376);
+      expect(box().scrollLeft).toBe(378);
       never();
     });
 
