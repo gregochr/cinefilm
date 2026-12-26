@@ -7,10 +7,11 @@
 >
 > **Retired, kept for the record:** `screens/01` to `16`, `design/`, `reference-markup/` and `logo/`. They still show
 > layout and behaviour for screens Ambient has no board for; never take a colour, font, shape or separator from them.
-> The same goes for the pictures under `edit-editions/`, `../admin-redesign/`, `../christmas-films/`,
-> `../library-collections/` and `../search/`, whose rules still stand.
+> `edit-editions/`, `../admin-redesign/`, `../christmas-films/`, `../library-collections/` and `../search/` were written
+> for the old look too: their behaviour and copy stand, but their pictures, and any colour, font, shape, separator or
+> capitals their text asks for, are retired. §2 wins.
 
-CineFilm is a private, single-user, Plex-style movie server for a few hundred self-ripped films. It's the companion to CineLight, which dims the Philips Hue lights when a film starts. There are no accounts, no social features and no "content provider" feel: it should feel like **my own cinema**.
+CineFilm is a private, Plex-style movie server for a few hundred self-ripped films. It's the companion to CineLight, which dims the Philips Hue lights when a film starts. There is one owner, plus viewer accounts the owner adds (`docs/engineering/second-user-plan.md`), no social features and no "content provider" feel: it should feel like **my own cinema**.
 
 This bundle is the design handover for the **web front end** (React). It contains:
 
@@ -79,16 +80,18 @@ as separators.
 
 - **Person** (`04`): reached from any cast or director name. Shows only films **in my library**, with the role played
   ("as Neil McCauley"). It's not a full filmography.
-- **Collection** (`05`): films I own in release order, plus missing ones as dashed "Not in your library" tiles; see §6b.
+- **Collection** (`05`): every film in release order, a missing one in its place as a dashed "Not in your library"
+  tile; see §6b.
 - **Player:** the scrub preview (`09`) and the end of the film (`11`), both in §4.
 - **States** (`13`): see §5.
 
 **The back button.** Every screen inside a main section has one, always in the top-left corner: a film, a person, a
-collection, search results, the player and the pages under an Admin section. On phone it takes the wordmark's place.
+collection, search results, the player and the pages under an Admin section. Under 1000px it takes the wordmark's place.
 Home, Library, Collections and the Admin sections don't have one.
 - Its label says where it goes: "Home", "Library", "Collections", "Search", an Admin section, a person's short name or
   a collection; "Back" from another film or when the name is long; "Details" in the player.
-- With no history it reads "Library" and goes there.
+- With no history it reads "Library" and goes there. Two kinds of page always go to the same place: one under an
+  Admin section to that section, the player to its film.
 - Going back restores the filters and the scroll position.
 
 **Home**
@@ -104,17 +107,17 @@ Home, Library, Collections and the Admin sections don't have one.
 - Progress bar with time left, then the primary button "Resume from 1:04:31" ("Play" with no progress) and the
   secondary "Play from the start". A "Mark as watched" icon button, then the "Dim the lights" switch (CineLight).
 - An edition chooser when there's more than one edition (§6b).
-- Quality, Audio and Subtitles pickers, with "Fix…" under Subtitles.
+- Quality, Audio (only with more than one track) and Subtitles pickers, with "Fix…" under Subtitles for the owner.
 - Story, then the cast with their characters (initials when there's no photograph), each linking to their Person page.
 - Beside the page on a wide screen, below it on a narrow one: a list of director, runtime, genre, audio and subtitles,
-  then the other films of its collection that I own.
-- The file line ("Original file", "1080p HEVC", "5.1", "added March 2024") and "Edit editions…".
+  then the films of its collection that I own, this one included.
+- The file line ("Original file", "1080p HEVC", "5.1", "added March 2024") and, for the owner, "Edit editions…".
 
 **Library**
 - Poster grid, eight across on a full-width desktop and three on a phone. "24 films" sits beside the title; the
   order is on the sort button.
 - Search matches title, actor and director, live as you type.
-- Sort: one button on the right (Title, Year, Recently added, Last watched). Title sort ignores a leading "The".
+- Sort: one button on the right (Title, Year, Recently added, Last watched, IMDb rating, Rotten Tomatoes). Title sort ignores a leading "The".
 - Filter buttons: Show (All / In progress / Unwatched / Watched), then Genre and Decade.
 - Two tabs beside the heading, each its own URL: **Films** (`/library`) and **Collections** (`/library/collections`),
   with counts. A "Group collections" switch (off by default) folds each collection into one tile in the Films grid.
@@ -129,8 +132,8 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
 - **Every section is built from the same groups and rows:** a wide title with its count, a plain sentence saying why
   the group is there where it needs one, then rows of poster, title, a plain-language reason and the actions, with a
   hint under an action that needs one. On phone the actions go full width below the text.
-- **Playback** (owner, 2026-11-10; `docs/engineering/playback-health-plan.md`): what is playing now, the chart, the log
-  and "Remembered networks", each network this browser has an answer for (decision 18) with **Forget**. In the chart,
+- **Playback** (owner, 2026-11-10; `docs/engineering/playback-health-plan.md`): what is playing now, the chart, the log,
+  Conversion, Train journeys and "Remembered networks", each network this browser has an answer for (decision 18) with **Forget**. In the chart,
   quality is a shade of white, brightest for Original, and stalls are dots in the problem colour; the legend and the
   selected film's words say the same.
 - **Fix match:** search TMDB, then radio-pick from results showing poster, year, director, cast and **runtime**. The runtime is often what tells same-titled films apart, e.g. The Wicker Man 1973 vs 2006.
@@ -141,13 +144,13 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
 - **Phone (≤ 600px):**
   - 16px gutters
   - the hero's words sit at the bottom of the picture
-  - rows become horizontal scrollers with scroll-snap
-  - the header nav becomes a bottom tab bar
+  - rows become horizontal scrollers with scroll-snap (the weekly theme is a grid of three columns instead)
+  - the header nav becomes a bottom tab bar: Home, Library and Search, which opens a full-screen sheet. Admin has none
   - the film page's settings become one group of rows
 
 ### Images and data (remote use matters)
 
-- All posters and backdrops are `loading="lazy"`, sized to need. Suggested TMDB sizes: posters `w342` (grid) or `w500` (detail); backdrops `w1280` desktop or `w780` phone.
+- All posters and backdrops are `loading="lazy"`, sized to need. Suggested TMDB sizes: posters `w342`; backdrops `w1280` desktop or `w780` phone.
 - Artwork the server stores (imported from Plex) is served at the widths each screen asks for (342, 500, 780, 1280), resized on first request and never upscaled.
 - Reserve the aspect ratio (2:3 posters, 16:9 stills) so nothing shifts while loading.
 - Skeletons are **static** (no shimmer).
@@ -162,7 +165,7 @@ Custom controls over HTML5 `<video>`.
 - Bottom, button row: play/pause, −10 s, +10 s, volume, the clock ("1:12:04 of 2:44:00"), then on the right "Audio and
   subtitles" and Fullscreen. On a phone the buttons are icons only.
 
-**Scrubber preview** (retired picture `09`).
+**Scrubber preview** (retired picture `09`). The time is built; the frame is not yet (§8).
 - On hover or drag, a 256px-wide 16:9 frame preview appears above the pointer, with the time underneath. A thin marker on the track shows the hover point.
 - Previews come from a **sprite sheet generated at scan time**, one frame every 10 s.
 - If a film has no sprite yet, show just the time.
@@ -175,12 +178,12 @@ Custom controls over HTML5 `<video>`.
 | ← / → | −10 s / +10 s |
 | ↑ / ↓ | Volume |
 | F | Fullscreen |
-| C | Cycle captions: Off → English → English (forced) |
+| C | Cycle captions: Off → English (full) → English → English (forced), those the film has |
 | A | Open the panel, at the audio track in use |
 | Q | Open the panel, at the quality in use |
 | Esc | Close the panel, then the network question if it is showing (decision 18), then exit fullscreen |
 
-**Auto-hide.** Controls hide after **3 s** without mouse or keyboard input while playing. Any movement or key brings them back. They never hide while paused or while the panel is open. When hidden, only a 3px progress bar remains at the bottom.
+**Auto-hide.** Controls hide after **3 s** without mouse or keyboard input while playing. Any movement or key brings them back. They never hide while paused or while the panel is open. When hidden, only a thin progress bar remains at the bottom.
 
 **The quality line,** under the title.
 - "Quality Auto (1080p)", then "Remote" and "Slow" as separate items when they apply.
@@ -200,7 +203,7 @@ current choice in each has a tick and a lighter fill.
 
 **Audio and subtitles**
 - **Audio:** each track with its codec or source, e.g. English 5.1 (DTS), English Stereo (AAC), Commentary.
-- **Subtitles:** Off (note: "forced if needed"), English, English (forced).
+- **Subtitles:** Off (note: "forced if needed"), English (full), English, English (forced): those the film has.
 - The choice is remembered per film (decision 2).
 - If Safari can't decode a track, e.g. TrueHD, the server transcodes the audio only; the video can still direct-play.
 
@@ -214,8 +217,10 @@ When resuming, the frame at the resume point is shown behind the startup indicat
 
 **Auto step-down:** a message at the top centre reads "The connection is slow, so the picture dropped to 720p to keep
 playing.", with a button that keeps the quality it left ("Keep 1080p"). The button does what choosing that quality in the
-panel does, and is remembered for the film. The message shows for 8 s, never takes focus and plays no sound. It goes at
-once when another change, a choice in the panel or Admin's stop arrives.
+panel does, and is remembered for the film. The message shows for 8 s (longer while the
+pointer or focus is on it), never takes focus and plays no sound. It goes at once when another change, a choice in the
+panel or Admin's stop arrives, and gives way to the panel, the slow-connection card and the network question. The button
+is left out when that quality isn't available. On a phone held upright a toast sits just under the top bar.
 
 **End of film**
 - Appears when playback reaches the credits marker, or **97%** of runtime if there's no marker (owner, 2026-11-12:
@@ -234,7 +239,7 @@ once when another change, a choice in the panel or Admin's stop arrives.
 | Loading | Static skeleton blocks at the real layout's sizes; no shimmer |
 | Empty library (first run) | "The house lights are up", then "Nothing in the library yet. Bring your films, posters and watch history across from Plex, or point CineFilm at a folder." Buttons: **Import from Plex** (primary) / Scan a folder |
 | No search results | In Library: "Nothing on the shelf", then "No films match "…" with these filters…", with a **Clear search and filters** button |
-| Film has no subtitles | The Subtitles field reads "None for this film" (quiet, no arrow, inert). The player's captions button is dimmed and C does nothing. Link: "Find subtitles in Admin" |
+| Film has no subtitles | The Subtitles field reads "None for this film" (quiet, no arrow, inert). The player's Subtitles column reads the same, and C does nothing. Link: "Find subtitles in Admin" |
 | Transcode worker offline | See "Quality" above |
 | Remote on a slow connection | The quality line reads "Quality Auto (480p)", "Remote", "Slow", plus a one-off card per session (decision 11): "You're on a slow connection", then "Playing at 480p to avoid stalls. Auto will step up if things improve." Buttons: OK / Choose quality |
 | A network CineFilm hasn't seen, away from home | A one-off card in the player, in the slow-connection card's place (decision 18): "Where are you watching?", then "CineFilm hasn't seen this network before: Virgin Media Limited. It will remember your answer on this device." Buttons: On a train / Hotel or away / Not now. When the network can't be named: "CineFilm can't tell which network this is, so it will ask again next time." |
@@ -244,14 +249,14 @@ once when another change, a choice in the panel or Admin's stop arrives.
 
 1. **Watched:** a film is marked watched automatically when playback reaches the **end-credits marker**, or **92%** of runtime if there's no marker. **Resume rewinds 10 s** from the saved position; the button label still shows the saved position.
 2. **Quality and subtitles:** both the detail page and the player have them. The last choice is **remembered per film**, and the detail page pre-selects it.
-3. **Auto step-up:** after a step-down, Auto may step back **up one level at a time** after about **60 s** of healthy throughput. A step down shows the message in §4; a step up shows a quiet toast, e.g. "Back to 1080p". (Since `docs/engineering/train-link-plan.md`, owner 2026-11-12: Auto has a 352p floor, and once seven minutes of film are buffered it holds 360p and does not step down to 352p until fewer than four are left. The toasts and their copy are unchanged.)
+3. **Auto step-up:** after a step-down, Auto may step back **up one level at a time** after about **60 s** of healthy throughput. A step down shows the message in §4; a step up shows a quiet toast, e.g. "Back to 1080p". (Since `docs/engineering/train-link-plan.md`, owner 2026-11-12: Auto has a 352p floor, and once seven minutes of film are buffered it holds 360p and does not step down to 352p until fewer than four are left. The step-up toast is unchanged.)
 4. **Weekly Home row:** one theme (a decade, genre or director drawn from the library) is chosen **each Monday**. It never changes while the page is open. Two weeks a year the theme is a holiday instead: horror in Halloween week (the Monday on or before 24 Oct, to Sunday) and Christmas films in Christmas week (the Monday on or before 18 Dec), falling back to the usual theme when fewer than 5 films match.
 5. **Search:** **live as you type** across title, actor and director. The header dropdown is undebounced and client-side (no request per keystroke); the Library page keeps its debounced server search. The header dropdown's design and rules are in `docs/design/search/`. Names everywhere link to a **Person page** listing only owned films.
 6. **Forced subtitles:** when Subtitles is **Off** and the film has an English (forced) track, the forced track plays automatically. Choosing full English replaces it. The UI shows "Off, forced when needed".
 7. **Remote cue:** only the quality line under the player's title. Nothing on browse pages. (The network question of
    decision 18 is in the player only, and is a question, not a cue.)
 8. **CineLight:** a **"Dim the lights"** switch next to Play on Film detail, **on by default**. Turning it off skips the Hue dimming for that playback only. CineFilm needs to tell CineLight about the skip, e.g. a flag on the play event. There's no CineLight indicator in the player.
-9. **Admin access:** through the settings icon in the header (single user; no need to hide it).
+9. **Admin access:** through the settings icon in the header (the owner only; a viewer has "Sign out" there).
 10. **iPhone fullscreen:** custom controls inline. **Fullscreen hands off to Safari's native player**, which gives AirPlay, picture-in-picture and lock-screen controls. The custom quality menu isn't available while in native fullscreen, which is accepted.
 11. **Slow-connection message:** the card in §5 shows **once per session**; after that, only the quality line. It
     waits its turn behind the network question (decision 18) and does not count as shown while it waits.
@@ -260,13 +265,13 @@ once when another change, a choice in the panel or Admin's stop arrives.
 
 12. **Editions.** One film can have several files. Examples: The Final Cut, Director's Cut, Theatrical Cut.
     - **Data model:** `Film` 1—n `Edition` 1—n `MediaFile`. Each edition has a name, a year, a runtime, and a note ("No voice-over").
-    - **Film detail:** an edition chooser that only appears when there's more than one. Large buttons, two across at most, each with its length and where I am in it; "Default" marks the one that plays unless another is chosen. The Play button names the edition ("Play The Final Cut") and the runtime in the meta line follows the choice.
+    - **Film detail:** an edition chooser that only appears when there's more than one. Large buttons, two across at most, each with its length and where I am in it; "Default" marks the one that plays unless another is chosen. The Play button names the edition ("Play The Final Cut") and the runtime in the details list follows the choice.
     - **Remembered:** the default edition, and the last one played, per film.
     - **Kept per edition:** resume position and watched status. Library and Home still show one poster per film.
-    - **Admin:** scanning flags several files matching one TMDB id; the admin then confirms "Group as editions" and names each.
+    - **Admin:** scanning flags several files matching one TMDB id; the owner sorts them out from To do ("Sort out editions…").
 13. **Audio track choice.** Via the player's panel (§4) and an Audio picker on Film detail. Every audio stream needs its language, channels, codec and title (e.g. "Commentary — Michael Mann").
-14. **Scrubber previews.** A sprite sheet and an index (WebVTT thumbnails or JSON) are made at scan time, with a frame every 10 s at about 256px wide. They're lazy-loaded when the player opens.
-15. **Pre-made versions (travel copies).**
+14. **Scrubber previews** (not built yet). A sprite sheet and an index (WebVTT thumbnails or JSON) are made at scan time, with a frame every 10 s at about 256px wide. They're lazy-loaded when the player opens.
+15. **Pre-made versions (travel copies)** (not built yet, beyond the words in the quality lists).
     - 720p and 480p copies are encoded ahead of time and stored beside the original.
     - **Played directly:** they need no transcode worker, so they still play when it's offline.
     - **Auto:** prefers a pre-made version whenever one matches the target quality.
@@ -280,7 +285,7 @@ once when another change, a choice in the panel or Admin's stop arrives.
       one owned film plus a "Not in your library" tile is noise.
     - **Display name:** a trailing " Collection" is dropped from TMDB's name everywhere ("Harry Potter Collection"
       shows as "Harry Potter").
-    - **Collection page:** owned films in release order, followed by missing parts as dashed "Not in your library" tiles. The missing tiles can be hidden in Admin.
+    - **Collection page:** every part in release order, missing ones in their place as dashed "Not in your library" tiles. (Hiding the missing tiles from Admin is not built yet.)
     - **Elsewhere:** the Collections tab in Library, the optional "Group collections" tiles in the Films grid, and a
       link to the film's collection on Film detail. Home has no Collections row and Library no Collection filter
       (owner, 2026-11-09; `docs/design/library-collections/`).
@@ -324,16 +329,16 @@ once when another change, a choice in the panel or Admin's stop arrives.
       open, and never shows over the end card or the "can't be played" card. On a narrow upright screen the
       startup indicator moves into the upper half while a card shows, so the two never overlap.
     - **Remembered per browser,** not on the server, and for one person: when somebody else signs in on that browser
-      the answers are cleared. Admin lists the remembered networks under Playback health, each with **Forget**.
+      the answers are cleared. Admin lists the remembered networks under Playback, each with **Forget**.
     - **No location** is asked for or stored: a laptop has no GPS, and the lookup's own guess at the place was
       40 miles out.
 
 ## 7. Accessibility
 
 - Use real elements: `<button>`, `<a href>`, `<input>` with a `<label>`, `<select>`. Icon-only buttons get an `aria-label` (Back, Settings, Mark as watched, Fullscreen…).
-- Segmented controls (Sort, Show) are button groups with `aria-pressed`. Player menus use `role="menu"` with `menuitemradio` and `aria-checked`.
+- Filter buttons (Show) are button groups with `aria-pressed`; Genre, Decade and Sort are native selects drawn as buttons. Player menus use `role="menu"` with `menuitemradio` and `aria-checked`.
 - The scrubber is `role="slider"`, with `aria-valuetext` in words ("1 hour 4 minutes 31 seconds").
-- Status messages (toast, buffering, indicator) are `role="status"` (polite). The network question (decision 18)
+- Status messages (toast, step-down message, buffering) are `role="status"` (polite). The network question (decision 18)
   takes no focus, so it is spoken through a polite live region the player keeps mounted; the card itself is a
   group named by the question and described by its text.
 - Text contrast is at least 4.5:1, over artwork too. `--cf-text-muted` on `--cf-bg` passes, so don't go dimmer for body
@@ -345,4 +350,6 @@ once when another change, a choice in the panel or Admin's stop arrives.
 - Person, Collection, Search, the dialogs and the states have no Ambient board: they follow §2 and the shared
   components.
 - A proper logo: the wordmark is a stand-in.
+- Agreed but not built: scrub preview frames (decision 14), pre-made versions (15) and hiding missing collection
+  tiles (16).
 - Apple TV: build the focus model now (§2 ring and scale) so it can carry over.
