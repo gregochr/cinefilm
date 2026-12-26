@@ -19,20 +19,20 @@ export default function RememberedNetworksPanel() {
         <h2 id="admin-networks-title" className="admin__title" ref={heading} tabIndex={-1}>
           {copy.title}
         </h2>
-        <span className="admin__text">{copy.why}</span>
+        <span className="admin__why">{copy.why}</span>
       </div>
       {networks.length === 0 ? (
         <p className="admin__text">{copy.empty}</p>
       ) : (
         <>
-          <ul className="admin__list" aria-label={copy.title}>
+          <ul className="admin__row-list" aria-label={copy.title}>
             {networks.map(({ operator, environment }) => {
               const name = operatorName(operator) ?? operator;
               return (
-                <li key={operator} className="admin__item plog-network">
-                  <div>
+                <li key={operator} className="admin__row">
+                  <div className="admin__row-text">
                     <Meta
-                      className="admin__item-title"
+                      className="admin__row-title"
                       parts={[environmentLabel(environment), name]}
                     />
                     {failed === operator ? (
@@ -41,12 +41,14 @@ export default function RememberedNetworksPanel() {
                       </p>
                     ) : null}
                   </div>
-                  <Button
-                    aria-label={`${buttons.forget.label} ${name}`}
-                    onClick={() => onForget(operator)}
-                  >
-                    {buttons.forget.label}
-                  </Button>
+                  <div className="admin__row-actions">
+                    <Button
+                      aria-label={`${buttons.forget.label} ${name}`}
+                      onClick={() => onForget(operator)}
+                    >
+                      {buttons.forget.label}
+                    </Button>
+                  </div>
                 </li>
               );
             })}

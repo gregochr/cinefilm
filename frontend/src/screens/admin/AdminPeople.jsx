@@ -97,24 +97,30 @@ export default function AdminPeople({ now = Date.now() }) {
   let list;
   if (people === null) {
     list = (
-      <AdminTodoNotice
-        label={copy.listName}
-        error={error && !loading ? copy.loadError : null}
-        onRetry={reload}
-      />
+      <div className="admin__group-body people__body">
+        <AdminTodoNotice
+          label={copy.listName}
+          error={error && !loading ? copy.loadError : null}
+          onRetry={reload}
+        />
+      </div>
     );
   } else {
     list = (
       <>
-        {error ? <AdminErrorBanner onRetry={reload}>{copy.loadError}</AdminErrorBanner> : null}
+        {error ? (
+          <div className="admin__group-body people__body">
+            <AdminErrorBanner onRetry={reload}>{copy.loadError}</AdminErrorBanner>
+          </div>
+        ) : null}
         {people.length === 0 ? (
-          <>
+          <div className="admin__group-body">
             <p className="admin__text">{copy.empty}</p>
             {/* A phone hides the lead above, so the empty page says it here. */}
             <p className="admin__text people__what">{copy.lead}</p>
-          </>
+          </div>
         ) : (
-          <ul className="people__list">
+          <ul className="admin__row-list">
             {people.map((person) => (
               <ViewerRow
                 key={person.id}
@@ -154,23 +160,31 @@ export default function AdminPeople({ now = Date.now() }) {
         onAdd={add}
         onEdit={writes.clearFailure}
       />
-      <section className="admin__card" aria-labelledby="admin-viewers-title">
-        <h2 id="admin-viewers-title" className="admin__title">
-          {copy.listTitle}
-        </h2>
+      <section className="admin__group" aria-labelledby="admin-viewers-title">
+        <div className="admin__group-head">
+          <h2 id="admin-viewers-title" className="admin__group-title">
+            {copy.listTitle}
+          </h2>
+        </div>
         {stray ? (
-          <p className="admin__problem" role="alert">
-            {failure.message}
-          </p>
+          <div className="admin__group-body">
+            <p className="admin__problem" role="alert">
+              {failure.message}
+            </p>
+          </div>
         ) : null}
         {list}
       </section>
-      <section className="admin__card" aria-labelledby="admin-tries-title">
-        <h2 id="admin-tries-title" className="admin__title">
-          {signInCopy.otherTitle}
-        </h2>
-        <p className="admin__set-hint">{signInCopy.otherLead}</p>
-        <SignInList name={signInCopy.otherTitle} />
+      <section className="admin__group" aria-labelledby="admin-tries-title">
+        <div className="admin__group-head">
+          <h2 id="admin-tries-title" className="admin__group-title">
+            {signInCopy.otherTitle}
+          </h2>
+        </div>
+        <div className="admin__group-body people__body">
+          <p className="admin__set-hint">{signInCopy.otherLead}</p>
+          <SignInList name={signInCopy.otherTitle} />
+        </div>
       </section>
     </>
   );
