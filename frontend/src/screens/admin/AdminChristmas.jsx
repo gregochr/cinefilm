@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Button } from '../../components/Button.jsx';
 import { SkeletonBlock } from '../../components/Skeleton.jsx';
 import {
@@ -306,11 +305,6 @@ export default function AdminChristmas() {
   return (
     <>
       <header className="xmas-head">
-        {phone ? (
-          <Link to="/admin" className="xmas-head__back">
-            Admin
-          </Link>
-        ) : null}
         <p className="xmas-head__eyebrow">Admin</p>
         <SectionTitle>Christmas films</SectionTitle>
         <p className="xmas-head__rule">{RULE_TEXT}</p>

@@ -101,6 +101,27 @@ function bufferedEnd(video) {
   return currentTime * 1000;
 }
 
+/**
+ * The way out before there is a player: while the film loads, or when it does not. An installed app has no browser
+ * buttons. It leaves by the player's own rule; nothing is playing, so there is nothing to report first.
+ */
+function FilmExit({ filmId }) {
+  const navigate = useNavigate();
+  const history = useNavHistory()?.history;
+  const left = useRef(false);
+  const leave = () => {
+    if (left.current) return; // going back is not immediate: a second press would go back again
+    left.current = true;
+    if (filmIsBehind(history, filmId)) navigate(-1);
+    else navigate(`/films/${filmId}`, { replace: true });
+  };
+  return (
+    <div className="player__top player__top--alone">
+      <BackButton label="Details" onPress={leave} />
+    </div>
+  );
+}
+
 export default function Player() {
   const { id } = useParams();
   const [params] = useSearchParams();
@@ -112,11 +133,18 @@ export default function Player() {
   const routeKey = `${id}|${params.get('edition') ?? ''}`;
   const [opened, setOpened] = useState(() => ({ key: routeKey, at: performance.now() }));
   if (opened.key !== routeKey) setOpened({ key: routeKey, at: performance.now() });
-  if (loading && !film)
-    return <div className="player player--loading" role="status" aria-label="Loading" />;
+  if (loading && !film) {
+    return (
+      <div className="player player--loading">
+        <FilmExit filmId={id} />
+        <div role="status" aria-label="Loading" />
+      </div>
+    );
+  }
   if (error && !film) {
     return (
       <div className="player player--loading">
+        <FilmExit filmId={id} />
         <ErrorState onRetry={reload} />
       </div>
     );

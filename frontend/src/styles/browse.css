@@ -516,18 +516,6 @@
 }
 
 /* Person */
-.backlink {
-  align-self: flex-start;
-  background: none;
-  border: 0;
-  padding: 10px 0;
-  min-height: 44px;
-  color: var(--cf-text-muted);
-  cursor: pointer;
-}
-.backlink:hover {
-  color: var(--cf-text);
-}
 .person__head {
   display: flex;
   flex-wrap: wrap;
@@ -741,16 +729,6 @@
 .admin__quiet {
   margin-left: auto;
   color: var(--cf-text-muted);
-}
-.admin__back {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--cf-text-muted);
-  text-decoration: none;
-}
-.admin__back:hover {
-  color: var(--cf-text);
 }
 /* "What the last scan changed": the grouping report, collapsed in the scan card. */
 .admin__changes {

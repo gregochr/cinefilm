@@ -1,4 +1,4 @@
-import { screen, within, waitFor } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../../test/mockApi.jsx';
@@ -6,10 +6,6 @@ import { fixtures, installFetch, renderApp, respond } from '../../test/mockApi.j
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-/** The page's own back link: the header and the rail have links of the same name, each inside a nav. */
-const backLinks = (name) =>
-  screen.queryAllByRole('link', { name }).filter((link) => !link.closest('nav'));
 
 describe('Admin Library file lists', () => {
   it('opens from the protected tile with the protected films, their reason and file names', async () => {
@@ -86,8 +82,7 @@ describe('Admin Library file lists', () => {
     installFetch();
     renderApp('/admin/library/files/protected');
 
-    await waitFor(() => expect(backLinks('Library')).toHaveLength(1));
-    await userEvent.click(backLinks('Library')[0]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to Library' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
   });

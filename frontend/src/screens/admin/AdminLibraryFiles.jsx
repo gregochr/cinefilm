@@ -54,9 +54,6 @@ export default function AdminLibraryFiles({ list }) {
   }
   return (
     <>
-      <Link to="/admin/library" className="admin__back">
-        {libraryPage.files.back}
-      </Link>
       <SectionTitle>{list.title}</SectionTitle>
       <section className="admin__card" aria-labelledby="admin-section-title">
         {body}

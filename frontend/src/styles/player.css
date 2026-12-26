@@ -86,6 +86,11 @@
   gap: 16px;
   padding: 24px 24px 0;
 }
+.player__top--alone {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
 .player__title {
   display: flex;
   flex-direction: column;

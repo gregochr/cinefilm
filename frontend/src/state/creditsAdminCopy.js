@@ -14,7 +14,6 @@ export const creditsCard = {
 };
 
 export const creditsPage = {
-  back: 'Library',
   title: 'End credits',
   tabsLabel: 'End credits lists',
   listLabel: 'End credits',

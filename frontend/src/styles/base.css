@@ -213,6 +213,30 @@ p {
 .back:hover {
   background: var(--cf-chip-hover);
 }
+.back svg {
+  flex: none;
+}
+.back span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* In the header only: a long name is cut short rather than overflow the bar, after the search field has given way. */
+.header__bar > .back {
+  flex-shrink: 1;
+}
+@media (min-width: 720px) {
+  .header__bar > .back ~ .header__search {
+    flex-shrink: 1000;
+    min-width: 160px;
+  }
+}
+/* A tablet has no room for both: the back button takes the wordmark's place, as on a phone. Home is in the nav. */
+@media (min-width: 601px) and (max-width: 999px) {
+  .header__bar > .back ~ .header__wordmark {
+    display: none;
+  }
+}
 /* Icon buttons and a viewer's Sign out: filled, never outlined. The clear border shows only in forced colours. */
 .header__button {
   display: flex;

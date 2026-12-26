@@ -1,10 +1,11 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { PROFILE_SIZE, imageUrl } from '../api/images.js';
 import Meta from '../components/Meta.jsx';
 import { initials } from '../components/placeholder.js';
 import { Poster } from '../components/Poster.jsx';
 import { GridSkeleton } from '../components/Skeleton.jsx';
 import { ErrorState } from '../components/StateMessages.jsx';
+import { usePageName } from '../components/usePageName.js';
 import { usePerson } from '../state/usePeopleAndCollections.js';
 
 function describe(person) {
@@ -18,8 +19,8 @@ function describe(person) {
 
 export default function Person() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { data: person, error, loading, reload } = usePerson(id);
+  usePageName(String(person?.id) === id ? person.name : null);
 
   if (loading && !person) return <GridSkeleton count={4} />;
   if (error && !person) return <ErrorState onRetry={reload} />;
@@ -28,9 +29,6 @@ export default function Person() {
 
   return (
     <div className="page__stack">
-      <button type="button" className="backlink" onClick={() => navigate(-1)}>
-        Back
-      </button>
       <div className="person__head">
         {photo ? (
           <img
