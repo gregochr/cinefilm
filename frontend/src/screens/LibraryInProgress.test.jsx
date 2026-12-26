@@ -57,6 +57,8 @@ describe('Library: In progress and Last watched', () => {
     await findMeta(...inProgressLabel);
     await userEvent.click(pressed('Show', 'All'));
     await findMeta(`${fixtures.films.total} films`);
+    expect(sort()).toHaveDisplayValue('Last watched');
+    expect(pressed('Show', 'All')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows individual films even with Group collections on', async () => {

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 import { installStorage } from '../test/storage.js';
+import { loadFilterFills } from '../test/filterFill.js';
 import { findMeta, metaRows, partsOf } from '../test/meta.js';
 
 let storage;
@@ -110,6 +111,21 @@ describe('Library filters', () => {
     renderApp('/library?genre=Crime&decade=1990');
     await loaded();
     expect(faces()).toEqual(['Genre: Crime', 'Decade: 1990s', 'Sort: Recently added']);
+  });
+
+  it.each([
+    ['/library?genre=Crime', [true, false, false]],
+    ['/library?decade=1990', [false, true, false]],
+  ])('at %s only the filter that is set is filled: Genre, Decade, Sort', async (url, filled) => {
+    const fills = loadFilterFills();
+    try {
+      installFetch();
+      renderApp(url);
+      await loaded();
+      expect(screen.getAllByTestId('filter-face').map(fills.filled)).toEqual(filled);
+    } finally {
+      fills.remove();
+    }
   });
 
   it('a genre from the address that the facets lack is still the one selected', async () => {

@@ -509,6 +509,7 @@ p {
   color: var(--cf-on-primary);
 }
 .fselect__select:focus-visible + .fselect__face {
+  outline: 2px solid transparent; /* the ring in forced colours, which drop the shadow */
   box-shadow: var(--cf-focus-ring);
 }
 .switch {
@@ -558,6 +559,7 @@ p {
   background: var(--cf-on-primary);
 }
 .switch input:focus-visible + .switch__track {
+  outline: 2px solid transparent; /* as above */
   box-shadow: var(--cf-focus-ring);
 }
 .switch input:focus-visible {
@@ -753,5 +755,9 @@ p {
   }
   .state {
     padding: 56px 0;
+  }
+  /* 16px or more, so iOS does not zoom the page on focus. */
+  .searchbox__input {
+    font-size: 16px;
   }
 }

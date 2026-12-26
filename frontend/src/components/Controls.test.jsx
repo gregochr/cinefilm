@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { loadFilterFills } from '../test/filterFill.js';
 import { FilterSelect, Picker, Segmented, Switch } from './Controls.jsx';
 
 describe('Switch', () => {
@@ -12,6 +13,13 @@ describe('Switch', () => {
     expect(toggle).not.toBeChecked();
     await userEvent.click(toggle);
     expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it('keeps a focus ring in forced colours', () => {
+    const css = readFileSync('src/styles/base.css', 'utf8');
+    expect(css).toMatch(
+      /\.switch input:focus-visible \+ \.switch__track \{[^}]*outline: 2px solid transparent/,
+    );
   });
 
   it('can be toggled from the keyboard', async () => {
@@ -137,7 +145,20 @@ describe('FilterSelect', () => {
     }
   });
 
-  it('is a 44px target, filled white only when on and ringed on keyboard focus', () => {
+  it('is filled white only when on, with the real stylesheet', () => {
+    const fills = loadFilterFills();
+    try {
+      const { unmount } = draw();
+      expect(fills.filled(screen.getByTestId('filter-face'))).toBe(false);
+      unmount();
+      draw({ on: true, value: 'x', text: 'Genre: Ex' });
+      expect(fills.filled(screen.getByTestId('filter-face'))).toBe(true);
+    } finally {
+      fills.remove();
+    }
+  });
+
+  it('is a 44px target, ringed on keyboard focus', () => {
     const style = document.createElement('style');
     style.textContent = readFileSync('src/styles/base.css', 'utf8');
     document.head.appendChild(style);
@@ -149,7 +170,10 @@ describe('FilterSelect', () => {
       expect(rules.join('\n')).toMatch(
         /\.fselect__select:focus-visible \+ \.fselect__face \{[^}]*--cf-focus-ring/,
       );
-      expect(rules.join('\n')).toMatch(/\.fselect--on \.fselect__face[^{]*\{[^}]*--cf-primary/);
+      // Forced colours drop shadows: the ring is then this outline.
+      expect(rules.join('\n')).toMatch(
+        /\.fselect__select:focus-visible \+ \.fselect__face \{[^}]*outline: 2px solid transparent/,
+      );
     } finally {
       style.remove();
     }
