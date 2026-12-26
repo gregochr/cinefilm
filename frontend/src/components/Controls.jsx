@@ -74,7 +74,29 @@ export function Segmented({ label, options, value, onChange, hideLabel }) {
   );
 }
 
-/** A labelled <select>. When `inertText` is set it renders the dashed inert state instead. */
+/** A native select with its arrow drawn clear of the edge: the film page's pickers and Edit editions'. */
+export function Select({ className = '', ...rest }) {
+  return (
+    <span className="selectbox">
+      <select className={`picker${className}`} {...rest} />
+      <svg
+        className="selectbox__chevron"
+        data-testid="select-chevron"
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        aria-hidden="true"
+      >
+        <path d="M5 9l7 7 7-7" />
+      </svg>
+    </span>
+  );
+}
+
+/** A labelled <select>. When `inertText` is set it renders a quiet field that is not a control instead. */
 // `{children}` stays in the same slot (after the control) in both branches: FilmDetail's "Fix…" button relies on
 // React keeping it mounted when the Subtitles field flips between them, so the focus its dialog returns is not lost.
 export function Picker({ label, value, onChange, options, inertText, children }) {
@@ -97,13 +119,13 @@ export function Picker({ label, value, onChange, options, inertText, children })
       <label htmlFor={id} className="field__label">
         {label}
       </label>
-      <select id={id} className="picker" value={value} onChange={(e) => onChange(e.target.value)}>
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
           <option key={o.value} value={o.value} disabled={o.disabled}>
             {o.label}
           </option>
         ))}
-      </select>
+      </Select>
       {children}
     </div>
   );

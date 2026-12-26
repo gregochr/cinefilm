@@ -220,4 +220,24 @@ describe('Picker', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Find subtitles in Admin' })).toBeInTheDocument();
   });
+
+  it('draws its own arrow with room for it, and none on a field with nothing to choose', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/base.css', 'utf8');
+    document.head.appendChild(style);
+    try {
+      const { unmount } = render(
+        <Picker label="Genre" value="" onChange={() => {}} options={options} />,
+      );
+      expect(screen.getByTestId('select-chevron')).toHaveAttribute('aria-hidden', 'true');
+      const select = screen.getByRole('combobox', { name: 'Genre' });
+      expect(getComputedStyle(select).appearance).toBe('none');
+      expect(getComputedStyle(select).paddingRight).toBe('40px');
+      unmount();
+      render(<Picker label="Subtitles" inertText="None for this film" />);
+      expect(screen.queryByTestId('select-chevron')).not.toBeInTheDocument();
+    } finally {
+      style.remove();
+    }
+  });
 });

@@ -427,13 +427,35 @@ p {
   padding: 0 12px;
   font-size: 15px;
 }
+/* Nothing to choose: a fainter field with no arrow, so it is plainly not a control. The clear border of `.picker`
+   gives it an edge in forced colours. */
 .picker--inert {
   display: flex;
   align-items: center;
-  border-style: dashed;
+  height: auto;
+  min-height: 44px;
+  background: var(--cf-surface);
   color: var(--cf-text-muted);
-  background: transparent;
-  border-color: var(--cf-line-strong);
+}
+/* The native arrow sits against the edge and no padding moves it, so the select draws none and ours lies over it
+   (Controls.jsx). Stronger than a single class, so that a field's own padding cannot take the arrow's room. */
+.selectbox {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.selectbox > select {
+  appearance: none;
+  width: 100%;
+  padding-right: 40px;
+  text-overflow: ellipsis;
+}
+.selectbox__chevron {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  translate: 0 -50%; /* no colour of its own: it takes the text's, forced colours included */
+  pointer-events: none;
 }
 /* Filter buttons: each on its own, the chosen one white. They wrap where there is no room. */
 .segmented {
@@ -677,7 +699,7 @@ p {
   height: 44px;
   padding: 0 12px;
   background: var(--cf-surface-2);
-  border: 1px solid var(--cf-line);
+  border: 1px solid transparent; /* shows only in forced colours */
   border-radius: 8px;
   font-size: 15px;
 }
@@ -736,7 +758,7 @@ p {
     z-index: 20;
     display: flex;
     background: var(--cf-overlay);
-    border-top: 1px solid var(--cf-line);
+    border-top: 1px solid transparent; /* shows only in forced colours */
     padding-bottom: env(safe-area-inset-bottom);
     backdrop-filter: blur(16px);
   }

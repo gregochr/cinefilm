@@ -362,18 +362,15 @@
   color: var(--cf-text-muted);
 }
 .menu__footer {
-  margin-top: 6px;
-  padding: 10px 12px 4px;
-  border-top: 1px solid var(--cf-line);
+  margin-top: 12px;
+  padding: 4px 12px;
   font-size: 13px;
   color: var(--cf-text-muted);
 }
-/* "Subtitles are wrong": a quiet action under the subtitle choices, set apart by a hairline. */
+/* "Subtitles are wrong": a quiet action under the subtitle choices, set apart by space. */
 .menu__item--action {
   width: 100%;
-  margin-top: 6px;
-  border-top: 1px solid var(--cf-line);
-  border-radius: 0 0 8px 8px;
+  margin-top: 16px;
   color: var(--cf-text-muted);
 }
 .menu__item--action[aria-disabled='true'] {
@@ -383,11 +380,9 @@
 .menu__item--action[aria-disabled='true']:hover {
   background: transparent;
 }
-/* Subtitle timing: quiet actions under the subtitle choices, set apart by a hairline. */
+/* Subtitle timing: quiet actions under the subtitle choices, set apart by space. */
 .menu__timing {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--cf-line);
+  margin-top: 16px;
 }
 .menu__readout {
   padding: 6px 12px;
@@ -417,8 +412,6 @@
 .menu__empty {
   padding: 12px;
   color: var(--cf-text-muted);
-  border: 1px dashed var(--cf-line-strong);
-  border-radius: 8px;
 }
 
 /* Buffering, step-down message, toast, hairline */

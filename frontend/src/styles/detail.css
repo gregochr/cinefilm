@@ -449,12 +449,15 @@ a.ratings__link:hover .ratings__tag {
   .film__actions > .btn:not(.btn--icon) {
     flex: 1 1 100%;
   }
-  /* settings as list rows */
+  /* Settings as rows of one filled group, told apart by space. The clear border shows only in forced colours. */
   .settings {
     display: flex;
     flex-direction: column;
     gap: 0;
-    border-top: 1px solid var(--cf-line);
+    padding: 4px 14px;
+    border: 1px solid transparent;
+    border-radius: var(--cf-radius-card);
+    background: var(--cf-surface);
   }
   .settings .field {
     flex-direction: row;
@@ -463,20 +466,22 @@ a.ratings__link:hover .ratings__tag {
     justify-content: space-between;
     gap: 16px;
     min-height: 56px;
-    border-bottom: 1px solid var(--cf-line);
+  }
+  .settings .selectbox,
+  .settings .picker--inert {
+    max-width: 62%;
   }
   .settings .picker {
-    width: auto;
-    max-width: 62%;
-    border: 0;
     background: transparent;
     text-align: right;
+    text-align-last: right;
     color: var(--cf-text-2);
   }
+  /* Its words end where the lists' do, though it has no arrow. */
   .settings .picker--inert {
-    border: 1px dashed var(--cf-line-strong);
     justify-content: flex-end;
-    padding: 0 12px;
+    padding-right: 40px;
+    color: var(--cf-text-muted);
   }
   .settings .field__label {
     font-size: 14px;

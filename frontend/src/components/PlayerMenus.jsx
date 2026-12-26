@@ -161,11 +161,11 @@ function WrongSubtitles({ busy, onWrong }) {
 }
 
 /**
- * "Earlier", "Later" and "Reset timing" for the subtitle file that shows (`timing.available`). Three plain actions, not
- * choices (`menuitem`), under a hairline, never amber. `aria-disabled`, not `disabled`, while a change is saved or when
- * there is nothing to reset or the offset is at the 10-minute limit that way, so the pressed button keeps focus. The
- * readout and any problem are not part of the menu
- * (a menu holds only items): `SubtitleNotes` shows them under it.
+ * "Earlier", "Later" and "Reset timing" for the subtitle file that shows (`timing.available`). Three plain actions,
+ * not choices (`menuitem`), under the choices, never a primary button. `aria-disabled`, not `disabled`, while a change
+ * is saved or when there is nothing to reset or the offset is at the 10-minute limit that way, so the pressed button
+ * keeps focus. The readout and any problem are not part of the menu (a menu holds only items): `SubtitleNotes` shows
+ * them under it.
  */
 function TimingControls({ timing }) {
   const blocked = timing.busy || timing.frozen;

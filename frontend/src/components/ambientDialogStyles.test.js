@@ -51,3 +51,40 @@ describe('Christmas films and dialog stylesheets', () => {
     expect(lines).toEqual([]);
   });
 });
+
+// The same for what the screen phases left from the old look (Z0): the film page's pickers and their phone rows, the
+// player's panel, the search footer, the phone's tab bar and the sign-in field.
+const TIDIED = {
+  'base.css': ['.picker', '.picker--inert', '.tabbar', '.signin__input'],
+  'detail.css': ['.settings', '.settings .field', '.settings .picker', '.settings .picker--inert'],
+  'player.css': ['.menu__footer', '.menu__item--action', '.menu__timing', '.menu__empty'],
+  'search.css': ['.search-footer'],
+};
+
+describe('pickers, player panel, search footer, tab bar and sign-in stylesheets', () => {
+  // A clear border is allowed: it is what gives a field or a group its edge in forced colours.
+  it('draw no hairline or dashed line', () => {
+    const seen = new Set();
+    const lines = Object.entries(TIDIED).flatMap(([file, selectors]) =>
+      blocks(file)
+        .filter(({ selector }) => selector.split(/,\s*/).some((one) => selectors.includes(one)))
+        .flatMap(({ selector, declarations }) => {
+          selector.split(/,\s*/).forEach((one) => seen.add(`${file} ${one}`));
+          return declarations
+            .filter(
+              ([property, value]) =>
+                /^border(-(top|right|bottom|left))?(-(color|width|style))?$/.test(property) &&
+                !['0', 'none', '1px solid transparent'].includes(value),
+            )
+            .map(([property, value]) => `${file} ${selector} { ${property}: ${value} }`);
+        }),
+    );
+    // Every selector is still there to be looked at.
+    expect([...seen]).toEqual(
+      expect.arrayContaining(
+        Object.entries(TIDIED).flatMap(([file, all]) => all.map((one) => `${file} ${one}`)),
+      ),
+    );
+    expect(lines).toEqual([]);
+  });
+});
