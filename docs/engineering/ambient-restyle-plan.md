@@ -90,9 +90,10 @@ diffs share no file; the later one to merge moves onto `main` first. A phase tha
   A TMDB path must match `/[A-Za-z0-9]+\.(jpg|png)`; only then is `https://image.tmdb.org/t/p/w300{path}` fetched, with
   no token, no redirects, timeouts, a 2 MB cap and the resizer's pixel limits before decoding. The fetch is outside any
   transaction; the write happens only if the film's backdrop is still the one read.
-- **Nothing is fetched for ever.** A 404 or 410, a path that fails the pattern, a stored file that is missing, and an
-  image that can't be decoded or is over the limits are settled: `#141416` is stored with the path. A timeout, 429 or
-  5xx is not settled and ends the run (as `LanguagesRefresher` does). Logs hold no more than the film id.
+- **Nothing is fetched for ever.** A 404 or 410, a path that fails the pattern, and an image that can't be decoded or
+  is over the limits are settled: `#141416` is stored with the path. A timeout, 429 or 5xx is not settled and ends the
+  run (as `LanguagesRefresher` does). A stored file that is missing is not settled either, but the run carries on: it
+  may come back, and looking costs no request. Logs hold no more than the film id.
 - It runs shortly after start-up and on `ScanFinished`, `PlexImportFinished` and `FilmMatchFixed`, with
   `LanguagesRefresher`'s running and pending pair: one run at a time, and a request during a run is not lost. Off in
   tests.

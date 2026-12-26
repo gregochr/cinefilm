@@ -32,7 +32,7 @@ function TmdbMark() {
       <text
         x="0"
         y="15"
-        fontFamily="Inter, system-ui, sans-serif"
+        fontFamily="'Archivo Variable', system-ui, sans-serif"
         fontWeight="700"
         fontSize="17"
         letterSpacing="1"

@@ -22,13 +22,17 @@ a {
   text-decoration: none;
 }
 a:hover {
-  color: var(--cf-amber);
+  color: var(--cf-text-2);
 }
 button,
 input,
 select {
   font: inherit;
   color: inherit;
+}
+select option {
+  background: var(--cf-panel);
+  color: var(--cf-text);
 }
 h1,
 h2,
@@ -77,16 +81,23 @@ p {
 }
 .page-title {
   font-family: var(--cf-font-display);
-  font-weight: 400;
+  font-weight: 800;
   font-size: var(--cf-size-h1);
   line-height: 1;
+  font-stretch: 125%;
+  overflow-wrap: break-word;
 }
 .eyebrow {
-  font-size: var(--cf-size-label);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--cf-amber);
+  font-size: var(--cf-size-eyebrow);
+  color: var(--cf-text-muted);
   font-weight: 600;
+}
+
+/* Metadata: separate items in a row, never joined by a mark (components/Meta.jsx). */
+.mrow {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 18px;
 }
 
 /* Header */
@@ -103,7 +114,7 @@ p {
 }
 .logo-mark {
   flex: none;
-  color: var(--cf-amber);
+  color: var(--cf-text);
 }
 /* Shared by the header link and the sign-in card. */
 .wordmark {
@@ -111,9 +122,10 @@ p {
   align-items: center;
   gap: 12px;
   font-family: var(--cf-font-display);
-  font-style: italic;
-  font-size: 30px;
-  letter-spacing: 0.01em;
+  font-size: 24px;
+  letter-spacing: -0.01em;
+  font-stretch: 125%;
+  font-weight: 800;
 }
 .header__nav {
   display: flex;
@@ -128,7 +140,7 @@ p {
 }
 .header__link[aria-current='page'] {
   color: var(--cf-text);
-  border-bottom-color: var(--cf-amber);
+  border-bottom-color: var(--cf-primary);
 }
 .header__spacer {
   flex: 1 1 200px;
@@ -165,7 +177,6 @@ p {
   color: var(--cf-text-muted);
 }
 .searchbox__hint {
-  font-family: var(--cf-font-mono);
   font-size: var(--cf-size-label);
   border: 1px solid var(--cf-line-strong);
   border-radius: 4px;
@@ -213,7 +224,7 @@ p {
   gap: 10px;
   height: 44px;
   padding: 0 20px;
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   border: 1px solid var(--cf-line-strong);
   background: transparent;
   color: var(--cf-text);
@@ -226,21 +237,21 @@ p {
   color: var(--cf-text);
   border-color: var(--cf-text-muted);
 }
-/* Busy: the button keeps focus but is dimmed and does nothing (never amber). */
+/* Busy: the button keeps focus but is dimmed and does nothing (never filled). */
 .btn[aria-disabled='true'] {
   opacity: 0.55;
   cursor: default;
 }
 .btn--primary {
-  background: var(--cf-amber);
-  border-color: var(--cf-amber);
-  color: var(--cf-on-amber);
+  background: var(--cf-primary);
+  border-color: var(--cf-primary);
+  color: var(--cf-on-primary);
   font-weight: 600;
 }
 .btn--primary:hover {
-  color: var(--cf-on-amber);
-  border-color: var(--cf-amber);
-  filter: brightness(1.06);
+  color: var(--cf-on-primary);
+  border-color: var(--cf-primary);
+  filter: brightness(0.9);
 }
 .btn--lg {
   height: 48px;
@@ -282,10 +293,9 @@ p {
   flex: 1 1 320px;
 }
 .field__label {
-  font-size: var(--cf-size-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: var(--cf-size-eyebrow);
   color: var(--cf-text-muted);
+  font-weight: 600;
 }
 .field__value {
   min-height: 44px;
@@ -354,7 +364,7 @@ p {
 .switch__track {
   width: 40px;
   height: 22px;
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   background: var(--cf-line-strong);
   position: relative;
   flex: none;
@@ -372,11 +382,11 @@ p {
   transition: transform 120ms;
 }
 .switch input:checked + .switch__track {
-  background: var(--cf-amber);
+  background: var(--cf-primary);
 }
 .switch input:checked + .switch__track::after {
   transform: translateX(18px);
-  background: var(--cf-on-amber);
+  background: var(--cf-on-primary);
 }
 .switch input:focus-visible + .switch__track {
   box-shadow: var(--cf-focus-ring);
@@ -428,8 +438,9 @@ p {
 }
 .state__title {
   font-family: var(--cf-font-display);
-  font-weight: 400;
-  font-size: 40px;
+  font-weight: 700;
+  font-size: 32px;
+  font-stretch: 125%;
 }
 .state__text {
   color: var(--cf-text-muted);
@@ -453,7 +464,7 @@ p {
   align-items: center;
   justify-content: center;
   padding: var(--cf-gutter);
-  background: rgba(14, 12, 10, 0.86);
+  background: rgba(11, 11, 12, 0.86);
 }
 .signin__card {
   width: 420px;
@@ -463,13 +474,14 @@ p {
   gap: 16px;
   padding: 32px;
   border-radius: var(--cf-radius-panel);
-  background: var(--cf-surface);
+  background: var(--cf-panel);
   border: 1px solid var(--cf-line);
 }
 .signin__title {
   font-family: var(--cf-font-display);
-  font-weight: 400;
-  font-size: 32px;
+  font-weight: 700;
+  font-size: 26px;
+  font-stretch: 125%;
 }
 .signin__text {
   color: var(--cf-text-2);
@@ -492,9 +504,9 @@ p {
 @media (max-width: 600px) {
   :root {
     --cf-gutter: 16px;
-    --cf-size-hero: 56px;
-    --cf-size-h1: 44px;
-    --cf-size-h2: 26px;
+    --cf-size-hero: 42px;
+    --cf-size-h1: 34px;
+    --cf-size-h2: 22px;
     --cf-row-gap: 36px;
   }
   .app {
@@ -526,6 +538,7 @@ p {
     background: var(--cf-overlay);
     border-top: 1px solid var(--cf-line);
     padding-bottom: env(safe-area-inset-bottom);
+    backdrop-filter: blur(16px);
   }
   .tabbar__tab {
     flex: 1;

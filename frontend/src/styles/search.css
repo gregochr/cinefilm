@@ -1,4 +1,4 @@
-/* Header search dropdown (SearchBox / SearchResults). No amber here: it is a utility surface. */
+/* Header search dropdown (SearchBox / SearchResults). It is a utility surface. */
 .header__search {
   position: relative;
 }
@@ -29,7 +29,7 @@
   max-height: min(720px, calc(100vh - 120px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--cf-surface);
+  background: var(--cf-panel);
   border: 1px solid var(--cf-line);
   border-radius: var(--cf-radius-panel);
   box-shadow: var(--cf-shadow-panel);
@@ -58,13 +58,12 @@
   justify-content: space-between;
   align-items: baseline;
   padding: 12px 8px 8px;
-  font-size: var(--cf-size-label);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: var(--cf-size-eyebrow);
   color: var(--cf-text-muted);
+  font-weight: 600;
 }
 .search-group__head > * {
-  font-weight: 500;
+  font-weight: 600;
 }
 .search-row {
   display: flex;
@@ -155,7 +154,6 @@
   border-top: 1px solid var(--cf-line);
 }
 .search-footer__hints {
-  font-family: var(--cf-font-mono);
   font-size: 11px;
   color: var(--cf-text-muted);
 }

@@ -1,61 +1,67 @@
-/* CineFilm — Projection Booth tokens (dark only) */
+/* CineFilm: Ambient tokens (dark only) */
 :root {
+  color-scheme: dark; /* native lists and controls stay dark over the see-through surfaces */
+
   /* Ground and surfaces */
-  --cf-bg: #0e0c0a; /* page ground (warm black) */
+  --cf-bg: #0b0b0c; /* page ground */
   --cf-bg-deep: #000000; /* player */
-  --cf-surface: #15120f; /* admin cards */
-  --cf-surface-2: #1a1713; /* inputs, segmented controls, skeletons */
-  --cf-surface-3: #211c16; /* selected row */
-  --cf-line: #2a251f; /* hairlines, borders */
-  --cf-line-strong: #4a4339; /* secondary button border */
-  --cf-overlay: rgba(20, 17, 14, 0.96); /* player menus, toast */
-  --cf-chip: rgba(14, 12, 10, 0.72); /* round buttons over artwork */
-  --cf-chip-hover: rgba(14, 12, 10, 0.9);
+  --cf-surface: rgba(255, 255, 255, 0.06); /* cards and groups */
+  --cf-surface-2: rgba(255, 255, 255, 0.08); /* inputs, segmented controls, skeletons */
+  --cf-surface-3: rgba(255, 255, 255, 0.14); /* selected row */
+  --cf-panel: #161618; /* solid ground for what floats over the page: dialogs, dropdowns, sheets */
+  --cf-line: rgba(255, 255, 255, 0.1); /* hairlines: use rarely */
+  --cf-line-strong: rgba(255, 255, 255, 0.24); /* secondary button border */
+  --cf-track: rgba(255, 255, 255, 0.24); /* the unfilled part of a progress bar */
+  --cf-overlay: rgba(20, 20, 22, 0.92); /* player menus, toast; with blur(16px) */
+  --cf-chip: rgba(0, 0, 0, 0.34); /* buttons over artwork; with blur(8px) */
+  --cf-chip-hover: rgba(0, 0, 0, 0.56);
+  --cf-badge: rgba(11, 11, 12, 0.7); /* a status mark on a poster, dark enough over a light one */
 
   /* Text */
-  --cf-text: #ede6da; /* primary */
-  --cf-text-2: #d5ccbe; /* secondary (meta, plot) */
-  --cf-text-hint: #8a8173; /* the hint line under an Admin button */
-  --cf-text-muted: #a39a8b; /* labels, captions — 4.5:1+ on --cf-bg */
-  --cf-text-disabled: #6f675b;
-  --cf-on-poster: rgba(255, 248, 236, 0.9);
-  --cf-search-hit-underline: #6f675b; /* underline under the matched part of a search result */
-  --cf-search-row-active: #2a251f; /* the active search row */
-  --cf-scrim: rgba(14, 12, 10, 0.6); /* dims the page behind the search dropdown */
+  --cf-text: #ffffff; /* primary */
+  --cf-text-2: rgba(255, 255, 255, 0.86); /* secondary (meta, plot) */
+  --cf-text-hint: rgba(255, 255, 255, 0.62); /* the hint line under an Admin button */
+  --cf-text-muted: rgba(255, 255, 255, 0.66); /* labels, captions: 4.5:1+ on --cf-bg */
+  --cf-text-disabled: rgba(255, 255, 255, 0.4);
+  --cf-on-poster: rgba(255, 255, 255, 0.9);
+  --cf-search-hit-underline: rgba(255, 255, 255, 0.42); /* under the matched part of a search result */
+  --cf-search-row-active: rgba(255, 255, 255, 0.14); /* the active search row */
+  --cf-scrim: rgba(11, 11, 12, 0.6); /* dims the page behind the search dropdown */
   --cf-shadow-panel: 0 24px 60px rgba(0, 0, 0, 0.6), 0 4px 16px rgba(0, 0, 0, 0.4);
+  --cf-shadow-lift: 0 18px 40px rgba(0, 0, 0, 0.6); /* a hovered or focused poster */
 
-  /* Accent — use sparingly: primary action, progress, current-nav underline, eyebrow */
-  --cf-amber: #e8b25a;
-  --cf-dust: #fff3dc; /* dust specks in the buffering beam */
-  --cf-on-amber: #1a1206;
-  --cf-problem: #f0876a; /* a failed request or a refusal: Admin and player problem lines, never a fill */
-  --cf-ok: #9fd3a8; /* worker online, home network dot */
+  /* No accent colour: white is the only emphasis, and a problem the only colour */
+  --cf-primary: #ffffff; /* the main button, progress, current nav */
+  --cf-on-primary: #0b0b0c; /* text on a white fill */
+  --cf-problem: #f0876a; /* a failed request or a refusal: problem lines and banners */
+  --cf-problem-bg: rgba(240, 135, 106, 0.12);
+  --cf-problem-line: rgba(240, 135, 106, 0.36);
 
   /* Type */
-  --cf-font-display: 'Instrument Serif', Georgia, serif;
-  --cf-font-ui: Inter, system-ui, -apple-system, sans-serif;
-  --cf-font-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
-  --cf-size-hero: 104px; /* detail title (88px on Home hero, 52-56px on phone) */
-  --cf-size-h1: 64px; /* Library / Admin page titles */
-  --cf-size-h2: 32px; /* row headings (26px on phone) */
+  --cf-font-display: 'Archivo Variable', system-ui, sans-serif; /* with font-stretch: 125% */
+  --cf-font-ui: 'Archivo Variable', system-ui, sans-serif;
+  --cf-size-hero: 76px; /* detail and Home hero titles (34px and 42px on phone) */
+  --cf-size-h1: 48px; /* page titles */
+  --cf-size-h2: 26px; /* row headings (22px on phone) */
   --cf-size-body: 17px; /* plot */
   --cf-size-ui: 14px;
-  --cf-size-label: 12px; /* small text: uppercase labels (letter-spacing .1–.14em), hint lines */
+  --cf-size-eyebrow: 15px; /* labels over fields, columns and groups */
+  --cf-size-label: 12px; /* small text: tags, hint lines */
 
   /* Shape and spacing */
-  --cf-radius-poster: 8px;
-  --cf-radius-card: 10px;
-  --cf-radius-panel: 12px;
+  --cf-radius-poster: 10px;
+  --cf-radius-card: 14px;
+  --cf-radius-panel: 14px;
   --cf-radius-hero: 14px;
-  --cf-radius-pill: 999px;
-  --cf-content-max: 1360px;
+  --cf-radius-control: 12px; /* buttons */
+  --cf-content-max: 1320px;
   --cf-gutter: 40px; /* 16px on phone */
   --cf-row-gap: 56px;
   --cf-grid-gap: 20px;
 
   /* Focus (keyboard + future TV remote) */
-  --cf-focus-ring: 0 0 0 2px var(--cf-bg), 0 0 0 4px var(--cf-text);
-  --cf-focus-scale: 1.03;
+  --cf-focus-ring: 0 0 0 3px var(--cf-bg), 0 0 0 6px #ffffff;
+  --cf-focus-scale: 1.04;
 
   /* Motion */
   --cf-controls-autohide-ms: 3000;

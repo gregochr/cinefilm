@@ -1,4 +1,4 @@
-/* Edit editions: a modal dialog on desktop, a full-screen sheet on phones. Amber only on Save. */
+/* Edit editions: a modal dialog on desktop, a full-screen sheet on phones. Save is the only filled button. */
 .ee {
   position: fixed;
   inset: 0;
@@ -12,7 +12,7 @@
 .ee__backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(5, 4, 3, 0.72);
+  background: rgba(0, 0, 0, 0.72);
 }
 .ee__dialog {
   position: relative;
@@ -21,7 +21,7 @@
   width: 920px;
   max-width: calc(100vw - 32px);
   max-height: min(900px, calc(100vh - 32px));
-  background: var(--cf-surface);
+  background: var(--cf-panel);
   border: 1px solid var(--cf-line);
   border-radius: var(--cf-radius-panel);
   box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7);
@@ -41,18 +41,19 @@
   min-width: 0;
 }
 .ee__eyebrow {
-  font-size: var(--cf-size-label);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: var(--cf-size-eyebrow);
   color: var(--cf-text-muted);
+  font-weight: 600;
 }
 .ee__title {
   margin: 0;
   font-family: var(--cf-font-display);
-  font-weight: 400;
-  font-size: 32px;
+  font-weight: 700;
+  font-size: 26px;
   line-height: 1.1;
   color: var(--cf-text);
+  font-stretch: 125%;
+  overflow-wrap: break-word;
 }
 .ee__year {
   color: var(--cf-text-muted);
@@ -64,7 +65,7 @@
   justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: var(--cf-radius-pill);
+  border-radius: 50%;
   border: 1px solid var(--cf-line);
   background: transparent;
   color: var(--cf-text-2);
@@ -96,7 +97,7 @@
   display: flex;
   gap: 10px;
 }
-/* Save is the only amber; disabled it is a quiet block, not a dimmed amber one. */
+/* Disabled, Save is a quiet block, not a dimmed white one. */
 .ee .btn--primary:disabled {
   opacity: 1;
   background: var(--cf-line);
@@ -112,9 +113,9 @@
   gap: 12px;
   padding: 12px 14px;
   border-radius: var(--cf-radius-card);
-  background: #2a1712;
-  border: 1px solid #5a2a1e;
-  color: #f3b4a2;
+  background: var(--cf-problem-bg);
+  border: 1px solid var(--cf-problem-line);
+  color: var(--cf-problem);
   line-height: 1.5;
 }
 .ee__banner svg {
@@ -123,7 +124,7 @@
 }
 .ee__banner strong {
   font-weight: 600;
-  color: #f7cabb;
+  color: var(--cf-text);
 }
 .ee__suggest {
   display: flex;
@@ -135,11 +136,9 @@
 .ee__suggested {
   flex: none;
   padding: 2px 8px;
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   border: 1px solid var(--cf-line-strong);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 12px;
   color: var(--cf-text-2);
 }
 
@@ -164,13 +163,12 @@
   border-bottom: 1px solid var(--cf-line);
 }
 .ee__group-name {
-  font-size: var(--cf-size-label);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: var(--cf-size-eyebrow);
   color: var(--cf-text-2);
+  font-weight: 600;
 }
 .ee__group-summary {
-  font-family: var(--cf-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--cf-text-muted);
 }
@@ -205,7 +203,6 @@
 .ee__name {
   display: flex;
   min-width: 0;
-  font-family: var(--cf-font-mono);
   font-size: 13px;
   color: var(--cf-text);
   white-space: nowrap;
@@ -228,18 +225,16 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-family: var(--cf-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--cf-text-muted);
 }
 .ee__missing {
   padding: 1px 8px;
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   border: 1px solid var(--cf-line-strong);
   font-family: var(--cf-font-ui);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
   color: var(--cf-text-muted);
 }
 .ee__field {
@@ -248,10 +243,9 @@
   gap: 6px;
 }
 .ee__label {
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: var(--cf-size-eyebrow);
   color: var(--cf-text-muted);
+  font-weight: 600;
 }
 .ee__select,
 .ee__input {
@@ -267,7 +261,7 @@
 }
 .ee__select--bad,
 .ee__input--bad {
-  border-color: #c2604a;
+  border-color: var(--cf-problem);
 }
 .ee__namebox {
   position: relative;
@@ -280,7 +274,7 @@
   position: absolute;
   right: 10px;
   top: 13px;
-  font-family: var(--cf-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--cf-text-muted);
 }
@@ -291,7 +285,7 @@
 .ee__pill {
   height: 44px;
   padding: 0 14px;
-  border-radius: var(--cf-radius-pill);
+  border-radius: var(--cf-radius-control);
   border: 1px solid var(--cf-line-strong);
   background: transparent;
   color: var(--cf-text-2);
@@ -324,7 +318,7 @@
   gap: 4px;
 }
 
-/* Editions after saving: the default radios are not amber */
+/* Editions after saving: the default radios stay plain */
 .ee__after {
   display: flex;
   flex-direction: column;
@@ -332,10 +326,8 @@
 }
 .ee__after-title {
   margin: 0;
-  font-size: var(--cf-size-label);
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: var(--cf-size-eyebrow);
+  font-weight: 600;
   color: var(--cf-text-muted);
 }
 .ee__defaults {
@@ -377,7 +369,7 @@
   gap: 4px 10px;
 }
 .ee__edition-meta {
-  font-family: var(--cf-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--cf-text-muted);
 }
@@ -456,7 +448,7 @@
   }
 }
 
-/* The OpenSubtitles picker (4c) reuses the dialog frame above; no amber, errors in the banner's colours */
+/* The OpenSubtitles picker (4c) reuses the dialog frame above; errors in the banner's colours */
 .sp {
   width: 720px;
 }
@@ -465,9 +457,8 @@
   width: 720px;
 }
 .fixmatch .ee__eyebrow {
-  text-transform: none;
-  letter-spacing: 0;
   overflow-wrap: anywhere;
+  font-weight: 400;
 }
 .fixmatch .ee__footer {
   justify-content: flex-end;
@@ -507,7 +498,6 @@
 }
 /* Release names have no spaces: they wrap anywhere rather than push the page sideways. */
 .sp__name {
-  font-family: var(--cf-font-mono);
   font-size: 13px;
   line-height: 1.4;
   color: var(--cf-text);
@@ -541,7 +531,7 @@
     padding: 56px 16px 14px;
   }
   .ee__title {
-    font-size: 26px;
+    font-size: 22px;
   }
   .ee__body {
     padding: 16px 16px 24px;
