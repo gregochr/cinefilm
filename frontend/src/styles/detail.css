@@ -468,7 +468,7 @@ a.ratings__link:hover .ratings__tag {
     gap: 16px;
     min-height: 56px;
   }
-  /* Only as wide as its words. */
+  /* Its own width, not the column's, at the right like the values. */
   .settings .picker--inert {
     justify-self: end;
   }
