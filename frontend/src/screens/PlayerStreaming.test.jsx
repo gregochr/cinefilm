@@ -308,7 +308,7 @@ describe('the slow-connection card (decision 11)', () => {
     expect(
       screen.queryByRole('dialog', { name: 'You’re on a slow connection' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('menu', { name: 'Quality' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: /^Auto/ })).toHaveFocus();
   });
 
   it('shows once per session: a second slow stretch shows only the indicator', async () => {

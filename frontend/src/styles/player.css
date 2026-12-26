@@ -65,9 +65,21 @@
   flex-direction: column;
   justify-content: space-between;
   pointer-events: none;
+  /* Just enough for the bars' words over a white picture, and no further: solid as far as the words reach, past the
+     phone's own insets, then gone within 64px (player.contrast.test.js). */
   background:
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.7), transparent 160px),
-    linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent 280px);
+    linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.6) 0,
+      rgba(0, 0, 0, 0.6) calc(env(safe-area-inset-top) + 64px),
+      transparent calc(env(safe-area-inset-top) + 128px)
+    ),
+    linear-gradient(
+      to top,
+      rgba(0, 0, 0, 0.65) 0,
+      rgba(0, 0, 0, 0.65) calc(env(safe-area-inset-bottom) + 112px),
+      transparent calc(env(safe-area-inset-bottom) + 176px)
+    );
   transition: opacity 200ms;
 }
 .player--hidden .player__chrome {
@@ -122,11 +134,11 @@
 .player__year {
   flex: none;
   font-size: var(--cf-size-ui);
-  color: var(--cf-text-muted);
+  color: var(--cf-text-2);
 }
 .player__quality {
   font-size: var(--cf-size-ui);
-  color: var(--cf-text-muted);
+  color: var(--cf-text-2);
   font-variant-numeric: tabular-nums;
 }
 .player__spacer {
@@ -173,7 +185,7 @@
   font-weight: 600;
 }
 .player__length {
-  color: var(--cf-text-muted);
+  color: var(--cf-text-2);
 }
 .player__volume {
   width: 130px;
@@ -185,7 +197,7 @@
   flex-wrap: wrap;
   gap: 8px 24px;
   font-size: var(--cf-size-label);
-  color: var(--cf-text-muted);
+  color: var(--cf-text-2);
 }
 
 /* Scrubber */
@@ -256,8 +268,8 @@
   right: max(var(--cf-gutter), env(safe-area-inset-right));
   bottom: calc(100% + 8px);
   width: min(840px, calc(100% - 2 * var(--cf-gutter)));
-  max-height: calc(100vh - 228px);
-  max-height: calc(100dvh - 228px);
+  max-height: calc(100vh - 228px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 228px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   padding: 20px;
   border-radius: 16px;
   background: var(--cf-overlay);
@@ -669,7 +681,25 @@
     padding: 0;
   }
 }
-/* Narrow and upright: the columns stack and the panel scrolls as one; the clock has its own line. */
+/* Too narrow for three columns, or for the volume slider in the row: the columns stack and the panel scrolls as one. */
+@media (max-width: 720px) {
+  .player__volume {
+    display: none;
+  }
+  .menu {
+    display: flex;
+    flex-direction: column;
+    width: calc(100% - 2 * var(--cf-gutter));
+    max-height: calc(100vh - 252px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 252px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+  .menu__col {
+    flex: none;
+    overflow: visible;
+  }
+}
+/* A phone held upright: a shorter top bar, and the clock on its own line. */
 @media (max-width: 600px) {
   .player__top {
     height: calc(64px + env(safe-area-inset-top));
@@ -679,22 +709,12 @@
     flex-basis: 100%;
     margin-left: 0;
   }
-  .player__hints,
-  .player__volume {
+  .player__hints {
     display: none;
   }
   .menu {
-    display: flex;
-    flex-direction: column;
-    right: 16px;
-    width: calc(100% - 32px);
-    max-height: calc(100vh - 210px);
-    max-height: calc(100dvh - 210px);
-    overflow-y: auto;
-  }
-  .menu__col {
-    flex: none;
-    overflow: visible;
+    max-height: calc(100vh - 210px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 210px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
   .end__title {
     font-size: var(--cf-size-h1);
@@ -716,6 +736,27 @@
 }
 /* A phone on its side: a shorter top bar with the back button at the edge, and icon buttons only. */
 @media (max-height: 500px) and (orientation: landscape) {
+  .player__chrome {
+    background:
+      linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0.6) 0,
+        rgba(0, 0, 0, 0.6) calc(env(safe-area-inset-top) + 64px),
+        transparent calc(env(safe-area-inset-top) + 128px)
+      ),
+      linear-gradient(
+        to top,
+        rgba(0, 0, 0, 0.65) 0,
+        rgba(0, 0, 0, 0.65) calc(env(safe-area-inset-bottom) + 72px),
+        transparent calc(env(safe-area-inset-bottom) + 136px)
+      );
+  }
+  /* A narrow one is upright-narrow too: the clock goes back into the row. */
+  .player__clock {
+    order: 0;
+    flex-basis: auto;
+    margin-left: 12px;
+  }
   .player__top {
     height: calc(64px + env(safe-area-inset-top));
     padding-left: max(12px, env(safe-area-inset-left));
@@ -736,9 +777,9 @@
   }
   .menu {
     right: max(20px, env(safe-area-inset-right));
-    width: min(720px, calc(100% - 40px));
-    max-height: calc(100vh - 116px);
-    max-height: calc(100dvh - 116px);
+    width: min(700px, calc(100% - 40px));
+    max-height: calc(100vh - 116px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 116px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     padding: 12px;
     gap: 12px;
   }

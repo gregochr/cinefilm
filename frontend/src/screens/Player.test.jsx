@@ -520,9 +520,9 @@ describe('Player keyboard', () => {
   it('Q opens the quality menu and A the audio panel, one after the other', async () => {
     await openPlayer();
     await userEvent.keyboard('a');
-    expect(screen.getByRole('group', { name: 'Quality, audio and subtitles' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: /English 5.1/ })).toHaveFocus();
     await userEvent.keyboard('{Escape}q');
-    expect(screen.getByRole('menu', { name: 'Quality' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: /^Auto/ })).toHaveFocus();
   });
 });
 
@@ -682,6 +682,16 @@ describe('Player panel focus', () => {
   it('the panel button opens it on the checked audio track, as A does', async () => {
     await openPlayer();
     await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
+    expect(row(/English 5.1/)).toHaveFocus();
+  });
+
+  it('Q and A move focus between the lists from inside the panel', async () => {
+    await openPlayer();
+    await userEvent.keyboard('a');
+    expect(row(/English 5.1/)).toHaveFocus();
+    await userEvent.keyboard('q');
+    expect(row(/^Auto/)).toHaveFocus();
+    await userEvent.keyboard('a');
     expect(row(/English 5.1/)).toHaveFocus();
   });
 

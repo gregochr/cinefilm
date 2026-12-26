@@ -628,7 +628,9 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       event.preventDefault();
       return;
     }
-    if (action.type !== 'escape' && (inMenu || onRange)) return;
+    // Inside the panel only Escape and the two keys that move between its lists act; the rest belong to the menu.
+    const switchesList = action.type === 'openAudio' || action.type === 'openQuality';
+    if (action.type !== 'escape' && !(inMenu && switchesList) && (inMenu || onRange)) return;
     if (action.type === 'togglePlay' && onButton) return; // Space activates the focused button.
     event.preventDefault();
     switch (action.type) {

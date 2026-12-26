@@ -119,14 +119,6 @@ describe('the forced subtitle of an edition (a sidecar .srt)', () => {
     expect(forcedTrack().track.mode).toBe('disabled');
   });
 
-  it('gives a film with only a sidecar a working captions button, not a dimmed one', async () => {
-    await openPlayer(heatWith(sidecarOnly));
-    const button = screen.getByRole('button', { name: 'Audio and subtitles' });
-
-    await userEvent.click(button);
-    expect(screen.getByRole('group', { name: 'Quality, audio and subtitles' })).toBeInTheDocument();
-  });
-
   it('the panel of a sidecar-only film offers Off with its note, not None for this film', async () => {
     await openPlayer(heatWith(sidecarOnly));
 
