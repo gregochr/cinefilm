@@ -576,7 +576,8 @@ describe('the words and classes the viewer looks for are the app\'s own', () => 
     'the Signed out title': ['signIn', '<h2 id="signin-title" className="signin__title"> Signed out </h2>'],
     'the stopped text, at the start of its paragraph': ['overlays',
       '<p className="slow-card__text" id={messageId}> Playback was stopped from Admin.'],
-    'the load-error wrapper': ['player', '<div className="player player--loading"> <ErrorState'],
+    'the load-error wrapper': ['player', '<div className="player player--loading"> <FilmExit filmId={id} /> '
+      + '<ErrorState'],
     'the load-error state\'s Try again, inside state__actions': ['states',
       '<div className="state__actions"> <Button onClick={onRetry}>Try again</Button>'],
     'the three place buttons, inside the card\'s actions': ['overlays', '<div className="slow-card__actions"> '
@@ -628,7 +629,8 @@ describe('the words and classes the viewer looks for are the app\'s own', () => 
     ['the unavailable card\'s slow-card class is renamed', 'overlays',
       (text) => text.replace('<div className="slow-card" role="alert">', '<div className="slow-box" role="alert">')],
     ['the load-error wrapper\'s class is renamed', 'player',
-      (text) => text.replace(/(<div className=")player player--loading(">\s*<ErrorState)/, '$1player player--wait$2')],
+      (text) => text.replace(/(<div className=")player player--loading(">\s*<FilmExit filmId=\{id\} \/>\s*<ErrorState)/,
+        '$1player player--wait$2')],
   ];
   for (const [what, file, change] of CHANGES) {
     test(`if ${what}, this test notices`, () => {
