@@ -6,26 +6,49 @@
 .film__hero .hero__body {
   padding-bottom: 32px;
 }
-/* Over artwork the muted source name falls short of 4.5:1, so it is a step brighter there. */
-.film__hero .ratings__label {
-  color: var(--cf-text-2);
+/* The Home hero's fade and darkening, ending in the colour the page under it starts with rather than in black. */
+.film__hero .hero__scrim {
+  background: linear-gradient(
+    0deg,
+    var(--film-tint) 0,
+    var(--film-tint) 8px,
+    rgba(11, 11, 12, 0) 45%
+  );
 }
-/* The artwork fades into the colour the page under it starts with, on top of the hero's own darkening. */
-.film__hero .hero__scrim::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(0deg, var(--film-tint) 0, var(--film-tint) 8px, transparent 45%);
+.film__hero .hero__body::before {
+  background: linear-gradient(
+    180deg,
+    rgba(11, 11, 12, 0) 0,
+    rgba(11, 11, 12, 0.6) 96px,
+    rgba(11, 11, 12, 0.72) 170px,
+    rgba(11, 11, 12, 0.76) calc(100% - 140px),
+    var(--film-tint) 100%
+  );
+}
+@media (max-width: 1023px) {
+  .film__hero .hero__scrim {
+    background: linear-gradient(
+      0deg,
+      var(--film-tint) 0,
+      var(--film-tint) 8px,
+      rgba(11, 11, 12, 0) 30%
+    );
+  }
+}
+/* A tablet's words take most of the width: a taller hero leaves the picture clear above them, as on Home. */
+@media (min-width: 601px) and (max-width: 1199px) {
+  .film__hero {
+    min-height: min(620px, 72svh);
+  }
+}
+/* Words over artwork are plain white, as on Home: the muted source name would fall short of 4.5:1. */
+.film__hero .ratings__label {
+  color: var(--cf-text);
 }
 .film__meta {
   margin-bottom: 14px;
   font-size: var(--cf-size-body);
-  color: var(--cf-text-2);
-}
-@media (min-width: 601px) {
-  .film .film__title {
-    max-width: 700px; /* past the Home hero's 660px, and still on enough of the darkening */
-  }
+  color: var(--cf-text);
 }
 .film__under {
   position: relative; /* over the hero's last pixel, which a fractional height can leave showing */
@@ -317,16 +340,8 @@ a.ratings__link:hover .ratings__tag {
   .film__hero {
     min-height: min(520px, 70svh);
   }
-  /* As the Home hero's phone gradient, ending in the tint rather than the page's black. */
   .film__hero .hero__body {
     padding-bottom: 8px;
-    background: linear-gradient(
-      180deg,
-      rgba(11, 11, 12, 0) 0,
-      rgba(11, 11, 12, 0.76) 96px,
-      rgba(11, 11, 12, 0.86) 60%,
-      var(--film-tint) 100%
-    );
   }
   .film .film__title {
     font-size: min(34px, 10vw);

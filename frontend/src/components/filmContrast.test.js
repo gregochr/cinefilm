@@ -5,7 +5,7 @@ import { alphaAt, colour, cssValue, gradients, over, ratio, token } from '../tes
 import { DEFAULT_TINT } from '../state/tint.js';
 
 const WHITE = [255, 255, 255, 1];
-const PHONE = '(max-width: 600px)';
+const WIDE = '(min-width: 1024px)';
 const DESKTOP = '(min-width: 601px)';
 const px = (value) => Number(/^(-?[\d.]+)px$/.exec(value)[1]);
 const text = (name) => colour(token(name));
@@ -26,60 +26,62 @@ const tintOfHue = (hue) => {
 const TINTS = [...Array.from({ length: 360 }, (_, hue) => tintOfHue(hue)), colour(DEFAULT_TINT)];
 const worst = (words, groundOn) => Math.min(...TINTS.map((tint) => ratio(words, groundOn(tint))));
 
-describe('the desktop film hero', () => {
-  const [across] = gradients(cssValue('browse.css', '.hero__scrim', 'background'));
-  const stops = across.stops.map(({ colour: c, at }) => ({
-    colour: c,
-    at: at === '0' ? 0 : Number(/^calc\(var\(--cf-hero-edge\) \+ (\d+)px\)$/.exec(at)[1]),
-  }));
-  const groundAt = (offset) =>
-    over([...stops[0].colour.slice(0, 3), alphaAt(stops, offset)], WHITE);
-  const titleEnd = px(cssValue('detail.css', '.film .film__title', 'max-width', DESKTOP));
-  const detailsEnd = px(cssValue('browse.css', '.hero__details', 'max-width'));
+// The darkening is Home's own (heroContrast.test.js works it out, the title and its width included), so these hold the
+// film page to it and add what only this page has.
+/** A value as one line, however the formatter has broken it. */
+const tidy = (value) => value.replaceAll('( ', '(').replaceAll(' )', ')');
 
-  it('keeps the title, wider than Home’s, at 3:1 to its far edge', () => {
-    expect(ratio(text('--cf-text'), groundAt(titleEnd))).toBeGreaterThanOrEqual(3);
+describe.each([
+  ['a phone or tablet', null],
+  ['a wide window', WIDE],
+])('the film hero, %s', (_what, media) => {
+  const home = cssValue('browse.css', '.hero__body::before', 'background');
+  const film = cssValue('detail.css', '.film__hero .hero__body::before', 'background');
+
+  it('is darkened as Home is, ending in the tint', () => {
+    expect(tidy(film)).toBe(tidy(home).replace('var(--cf-bg) 100%', 'var(--film-tint) 100%'));
+    for (const at of media ? [''] : ['', '(max-width: 1023px)']) {
+      const ours = cssValue('detail.css', '.film__hero .hero__scrim', 'background', at);
+      const theirs = cssValue('browse.css', '.hero__scrim', 'background', at);
+      expect(tidy(ours)).toBe(tidy(theirs).replaceAll('var(--cf-bg)', 'var(--film-tint)'));
+    }
   });
 
-  it('keeps the meta row and the ratings tags, readable to their far edge', () => {
-    const ground = groundAt(detailsEnd);
-    expect(ratio(text('--cf-text-2'), ground)).toBeGreaterThanOrEqual(4.5);
-    const tag = over(fill('detail.css', '.ratings__tag'), ground);
+  const [down] = gradients(home);
+  const dark = colour(token('--cf-bg')).slice(0, 3);
+  const stops = down.stops
+    .slice(0, 3)
+    .map(({ colour: c, at }) => ({ colour: c, at: at === '0' ? 0 : px(at) }));
+  /** The white picture under the darkening, y px below the top of the words. The mask is whole this far across. */
+  const groundAt = (y) => over([...dark, alphaAt(stops, y)], WHITE);
+
+  it('keeps the year, director and genres readable where the words start', () => {
+    const meta = colour(cssValue('detail.css', '.film__meta', 'color'));
+    expect(ratio(meta, groundAt(stops[1].at))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps the ratings tags readable as high as they can be: one line of the smallest title above', () => {
+    const smallest = 320 * 0.1 * Number(cssValue('browse.css', '.hero__title', 'line-height'));
+    const highest =
+      stops[1].at + smallest + px(cssValue('browse.css', '.hero__title', 'margin-bottom'));
+    const tag = over(fill('detail.css', '.ratings__tag'), groundAt(highest));
     const label = colour(cssValue('detail.css', '.film__hero .ratings__label', 'color'));
-    expect(ratio(text('--cf-text'), tag)).toBeGreaterThanOrEqual(4.5);
     expect(ratio(label, tag)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it('only darkens with its fade into the page: the tint is darker than what a white picture leaves', () => {
-    const lightest = Math.min(...TINTS.map((tint) => ratio(text('--cf-text-2'), tint)));
-    expect(lightest).toBeGreaterThanOrEqual(ratio(text('--cf-text-2'), groundAt(detailsEnd)));
+    expect(ratio(text('--cf-text'), tag)).toBeGreaterThanOrEqual(4.5);
   });
 });
 
-describe('the phone film hero', () => {
-  const background = cssValue('detail.css', '.film__hero .hero__body', 'background', PHONE);
-  const [up] = gradients(background.replace('var(--film-tint)', DEFAULT_TINT));
-  const top = px(cssValue('browse.css', '.hero__body', 'padding').split(' ')[0]);
+it('keeps the title no wider than Home’s, whose darkening is worked out for it', () => {
+  expect(() => cssValue('detail.css', '.film .film__title', 'max-width', DESKTOP)).toThrow();
+});
 
-  it('has its darkening in place where the words start, and ends in the tint', () => {
-    expect(up.stops[1].at).toBe(`${top}px`);
-    expect(up.stops.at(-1).at).toBe('100%');
-    expect(background).toContain('var(--film-tint) 100%');
-  });
-
-  it('keeps white and muted text readable on a white picture and on every tint', () => {
-    const ground = over(up.stops[1].colour, WHITE);
-    for (const name of ['--cf-text', '--cf-text-2', '--cf-text-muted']) {
-      expect(ratio(text(name), ground), name).toBeGreaterThanOrEqual(4.5);
-      expect(
-        worst(text(name), (tint) => tint),
-        name,
-      ).toBeGreaterThanOrEqual(4.5);
-    }
-    const label = colour(cssValue('detail.css', '.film__hero .ratings__label', 'color'));
-    const tag = over(fill('detail.css', '.ratings__tag'), ground);
-    expect(ratio(label, tag)).toBeGreaterThanOrEqual(4.5);
-  });
+it('keeps white and muted text readable on every tint the hero fades into', () => {
+  for (const name of ['--cf-text', '--cf-text-muted']) {
+    expect(
+      worst(text(name), (tint) => tint),
+      name,
+    ).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 describe('the page on the film’s tint', () => {

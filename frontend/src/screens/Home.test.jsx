@@ -162,8 +162,10 @@ describe('Home and the header', () => {
     installFetch();
     renderApp('/');
     await screen.findByRole('region', { name: 'Resume Heat' });
-    await userEvent.click(screen.getByRole('link', { name: 'Details' }));
-    await screen.findByRole('link', { name: /Resume from/ });
+    // Not the film page, which has a hero of its own.
+    const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
+    await userEvent.click(nav.getByRole('link', { name: 'Library' }));
+    await screen.findByRole('heading', { name: 'Library' });
     expect(app()).not.toHaveClass('app--hero');
   });
 });
