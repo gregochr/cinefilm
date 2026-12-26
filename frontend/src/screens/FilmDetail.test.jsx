@@ -452,6 +452,37 @@ describe('FilmDetail states', () => {
     ).toBeInTheDocument();
   });
 
+  it('tags the remembered edition as the default, and keeps the tag there when another is picked', async () => {
+    filmServer(6, fixtures.bladeRunner, (f) => {
+      f.preferences.editionId = 62;
+    });
+    renderApp('/films/6');
+    const directors = await screen.findByRole('button', { name: /^Director's Cut/ });
+    const final = screen.getByRole('button', { name: /^The Final Cut/ });
+    expect(directors).toHaveTextContent('Default');
+    expect(final).not.toHaveTextContent('Default');
+
+    const theatrical = screen.getByRole('button', { name: /^Theatrical Cut/ });
+    await userEvent.click(theatrical);
+    expect(theatrical).toHaveAttribute('aria-pressed', 'true');
+    expect(theatrical).not.toHaveTextContent('Default');
+    expect(directors).toHaveTextContent('Default');
+  });
+
+  it('shows no bar and no time left for a part-watched edition of unknown length', async () => {
+    filmServer(6, fixtures.bladeRunner, (f) => {
+      f.preferences.editionId = 62;
+      f.editions[1].runtimeMs = 0;
+    });
+    renderApp('/films/6');
+    expect(
+      await screen.findByRole('link', { name: "Resume Director's Cut from 20:00" }),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/\bleft\b|\b0m\b/);
+    expect(screen.queryByTestId('film-progress')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Director's Cut/ })).toHaveTextContent('Started');
+  });
+
   it('shows an edition note and falls back to the first edition for an unknown remembered one', async () => {
     filmServer(6, fixtures.bladeRunner, (f) => {
       f.preferences.editionId = 999;
@@ -531,6 +562,18 @@ describe('FilmDetail metadata with parts missing', () => {
 });
 
 describe('FilmDetail artwork and header', () => {
+  // The hero's foot fades into the backdrop's tint and the page starts at its own: two would show as a line.
+  it('gives the backdrop and the page under it the same tint', async () => {
+    filmServer(1, fixtures.heat, (f) => {
+      f.tint = '#2f1e18';
+    });
+    renderApp('/films/1');
+    await screen.findByRole('heading', { name: 'Heat' });
+    for (const id of ['film', 'hero-backdrop']) {
+      expect(screen.getByTestId(id).style.getPropertyValue('--film-tint'), id).toBe('#2f1e18');
+    }
+  });
+
   it('lays the header on the artwork once the film is there, not before', async () => {
     installFetch();
     renderApp('/films/1');

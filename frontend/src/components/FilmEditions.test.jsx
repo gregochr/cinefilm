@@ -43,6 +43,17 @@ describe('FilmEditions', () => {
     expect(screen.getAllByText('Default')).toHaveLength(1);
   });
 
+  it('tags the default, not whichever edition is chosen', () => {
+    show([edition(1, 'Final Cut'), edition(2, 'Theatrical')], { value: 2, defaultId: 1 });
+    expect(screen.getByRole('button', { name: /^Final Cut, Default,/ })).toHaveTextContent(
+      'Default',
+    );
+    expect(screen.getByRole('button', { name: /^Theatrical/ })).not.toHaveTextContent('Default');
+    expect(screen.getByRole('button', { name: /^Theatrical/ })).toHaveAccessibleName(
+      /^(?!.*Default)/,
+    );
+  });
+
   it.each([
     ['part way through', { positionMs: 1_620_000 }, '1h 30m left'],
     ['watched', { watched: true }, 'Watched'],

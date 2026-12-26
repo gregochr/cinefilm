@@ -210,7 +210,8 @@ a.ratings__link:hover .ratings__tag {
 }
 .editions__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Side by side only where there is room for a name: narrower and it would break mid-word. */
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 12px;
 }
 .edition {
@@ -273,13 +274,6 @@ a.ratings__link:hover .ratings__tag {
   grid-column: 1 / -1;
   font-size: var(--cf-size-label);
   color: var(--cf-text-muted);
-}
-
-/* Two editions side by side need the room; below that their names would break */
-@media (max-width: 700px) {
-  .editions__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .credits {

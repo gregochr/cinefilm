@@ -105,7 +105,9 @@ describe('the page on the film’s tint', () => {
     ['an edition', ['.edition'], ['--cf-text', '--cf-text-muted']],
     ['the chosen edition', [".edition[aria-pressed='true']"], ['--cf-text', '--cf-text-muted']],
   ])('keeps %s readable on every tint', (_what, surface, names) => {
-    const on = surface ? (tint) => over(fill('detail.css', surface[0]), tint) : (tint) => tint;
+    // Read once, not once a hue: parsing the stylesheet 361 times outlasts a test on a busy machine.
+    const paint = surface && fill('detail.css', surface[0]);
+    const on = paint ? (tint) => over(paint, tint) : (tint) => tint;
     for (const name of names) {
       expect(worst(text(name), on), name).toBeGreaterThanOrEqual(4.5);
     }
@@ -117,7 +119,8 @@ describe('the page on the film’s tint', () => {
       ['base.css', '.btn--icon'],
       ['base.css', '.picker'],
     ]) {
-      const on = (tint) => over(fill(file, selector), tint);
+      const paint = fill(file, selector);
+      const on = (tint) => over(paint, tint);
       expect(worst(text('--cf-text'), on), selector).toBeGreaterThanOrEqual(4.5);
     }
   });

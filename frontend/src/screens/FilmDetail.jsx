@@ -162,8 +162,8 @@ function FilmPage({ id }) {
         <div className="film__body">
           <div className="film__main">
             <div className="film__play">
-              {resuming ? (
-                <div className="film__progress">
+              {resuming && edition.runtimeMs ? (
+                <div className="film__progress" data-testid="film-progress">
                   <div className="film__track" aria-hidden="true">
                     <div
                       className="film__fill"
