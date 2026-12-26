@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { cssValue } from '../test/contrast.js';
 import FilmFacts from './FilmFacts.jsx';
 
 const edition = (more = {}) => ({
@@ -73,5 +74,16 @@ describe('FilmFacts', () => {
   it('does not name the forced file twice when a stream is already forced', () => {
     show({ edition: edition({ forcedSubtitle: { version: 1 } }) });
     expect(screen.getAllByText('English (forced)')).toHaveLength(1);
+  });
+
+  it('gives a name a 44px target laid over it, moving nothing round it', () => {
+    expect(cssValue('detail.css', '.facts__person', 'position')).toBe('relative');
+    const layer = '.facts__person::after';
+    expect(cssValue('detail.css', layer, 'position')).toBe('absolute');
+    expect(cssValue('detail.css', layer, 'inset')).toBe('min(0px, calc((100% - 44px) / 2)) 0');
+    expect(() => cssValue('detail.css', '.facts__person', 'margin')).toThrow();
+    // A 20px line and this gap: two directors' targets do not meet.
+    expect(cssValue('detail.css', '.facts__person', 'line-height')).toBe('20px');
+    expect(cssValue('detail.css', '.facts__person + .facts__person', 'margin-top')).toBe('24px');
   });
 });

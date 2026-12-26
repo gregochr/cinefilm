@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { cssValue } from '../test/contrast.js';
 import FilmCast from './FilmCast.jsx';
 
 const entry = (id, name, character = null, profilePath = null) => ({
@@ -47,5 +48,13 @@ describe('FilmCast', () => {
   it.each([[[]], [undefined]])('shows nothing for no cast (%s)', (cast) => {
     show(cast);
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+  });
+
+  it('gives a name a 44px target laid over it, moving nothing round it', () => {
+    expect(cssValue('detail.css', '.cast__name', 'position')).toBe('relative');
+    const layer = '.cast__name::after';
+    expect(cssValue('detail.css', layer, 'position')).toBe('absolute');
+    expect(cssValue('detail.css', layer, 'inset')).toBe('min(0px, calc((100% - 44px) / 2)) 0');
+    expect(() => cssValue('detail.css', '.cast__name', 'margin')).toThrow();
   });
 });

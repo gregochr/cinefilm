@@ -323,10 +323,7 @@ a.ratings__link:hover .ratings__tag {
   overflow-wrap: anywhere;
 }
 .cast__name {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin: -11px 0; /* a 44px target (AGENTS.md) round one line, the margin handing the extra height back */
+  position: relative; /* holds its target */
   border-radius: 4px;
   font-size: 15px;
   font-weight: 600;
@@ -357,18 +354,22 @@ a.ratings__link:hover .ratings__tag {
 .facts__list dd {
   margin: 0;
 }
-/* 44px targets, the first and last handing the extra height back to the list. */
 .facts__person {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
+  position: relative; /* holds its target */
+  display: block;
+  line-height: 20px;
   border-radius: 4px;
 }
-.facts__person:first-child {
-  margin-top: -12px;
+/* Two directors' targets must not meet: a line and this gap put their middles 44px apart. */
+.facts__person + .facts__person {
+  margin-top: 24px;
 }
-.facts__person:last-child {
-  margin-bottom: -12px;
+/* A 44px target (AGENTS.md) round a name of any number of lines, without moving the words round it. */
+.cast__name::after,
+.facts__person::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - 44px) / 2)) 0;
 }
 .facts__line {
   display: block;
