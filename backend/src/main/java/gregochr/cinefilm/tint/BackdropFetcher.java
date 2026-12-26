@@ -50,6 +50,11 @@ public class BackdropFetcher {
 
     private static Optional<byte[]> read(ClientHttpResponse response) throws IOException {
         int status = response.getStatusCode().value();
+        InputStream body = response.getBody();
+        if (status != 200) {
+            // Closed here so that closing the response does not read the rest.
+            body.close();
+        }
         if (status == 404 || status == 410) {
             return Optional.empty();
         }
@@ -59,7 +64,6 @@ public class BackdropFetcher {
         if (status != 200) {
             throw new IllegalStateException("Unexpected answer from the image host");
         }
-        InputStream body = response.getBody();
         byte[] bytes = body.readNBytes(MAX_BYTES + 1);
         if (bytes.length > MAX_BYTES) {
             // Closed here so that closing the response does not read the rest.

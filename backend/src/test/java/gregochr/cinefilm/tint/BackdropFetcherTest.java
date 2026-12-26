@@ -2,6 +2,7 @@ package gregochr.cinefilm.tint;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -143,6 +144,14 @@ class BackdropFetcherTest {
 
         assertThatThrownBy(() -> fetcher(Duration.ofMillis(200)).fetch("/x.jpg"))
             .isInstanceOf(BackdropUnavailableException.class);
+    }
+
+    @Test
+    void theBodyOfAnAnswerThatIsNotAnImageIsNotReadToItsEnd() {
+        status = 404;
+        neverEnds = true;
+
+        assertTimeout(Duration.ofSeconds(5), () -> assertThat(fetch("/x.jpg")).isEmpty());
     }
 
     @Test

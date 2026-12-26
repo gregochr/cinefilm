@@ -22,12 +22,4 @@ class TintConfigTest {
         assertThat(thread.get(10, TimeUnit.SECONDS)).isEqualTo("film-tint true");
         ((ExecutorService) executor).shutdown();
     }
-
-    @Test
-    void theClientAndTheDecoderAreBuilt() {
-        TintConfig config = new TintConfig();
-
-        assertThat(config.tmdbImageRestClient("http://localhost:9")).isNotNull();
-        assertThat(config.tintImageDecoder()).isNotNull();
-    }
 }

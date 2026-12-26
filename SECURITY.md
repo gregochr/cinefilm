@@ -265,7 +265,7 @@ the owner's tailnet (Caddy at https://cinefilm.chrisjgregory.dev, bound to the t
     `https://image.tmdb.org/t/p/w300{path}` (`cinefilm.tint.image-base-url`). The path must match
     `/[A-Za-z0-9]+\.(jpg|png)`, or nothing is requested. The request carries no token and no cookie, redirects are not
     followed, the connection times out at 10 s and the read at 30 s, and at most 2 MB is read (enforced while reading).
-    The image is untrusted: size and bit depth are read from the header under the resizer's limits (rule 1) before any
+    The image is untrusted: size and bit depth are read from the header under the resizer's limits (rule 10) before any
     pixel is decoded, and only the colour worked out from it is stored. Logs name the film id, never the address.
 
 ## Reporting

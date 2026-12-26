@@ -158,14 +158,30 @@ class TintServiceTest {
     }
 
     @Test
-    void aMissingStoredFileIsSettledAsNeutral() {
-        due(new BackdropRef(3L, "/api/art/gone.jpg"));
-        when(artwork.file("gone.jpg")).thenReturn(Optional.empty());
-        when(films.saveTint(3L, "/api/art/gone.jpg", "#141416")).thenReturn(1);
+    void aMissingStoredFileIsLeftUnsettledAndItsTintSavedOnceTheFileIsBack() throws IOException {
+        BackdropRef gone = new BackdropRef(1L, "/api/art/gone.jpg");
+        when(films.findDueForTint(0L, PAGE)).thenReturn(List.of(gone, AMELIE), List.of(gone));
+        when(films.findDueForTint(2L, PAGE)).thenReturn(List.of());
+        when(films.findDueForTint(1L, PAGE)).thenReturn(List.of());
+        fetches(AMELIE, BYTES);
+        when(films.saveTint(2L, "/amelie.png", "#301818")).thenReturn(1);
+        Path file = Files.write(dir.resolve("gone.jpg"), OTHER);
+        when(artwork.file("gone.jpg")).thenReturn(Optional.empty(), Optional.of(file));
+        when(decoder.decode(OTHER, "/api/art/gone.jpg")).thenReturn(Optional.of(red()));
+        when(films.saveTint(1L, "/api/art/gone.jpg", "#301818")).thenReturn(1);
 
         service.run();
 
-        verify(films).saveTint(3L, "/api/art/gone.jpg", "#141416");
+        assertThat(messages()).containsExactly("Could not work out the tint of film 1",
+            "Film tint finished: 1 saved, 0 changed meanwhile, 1 failed");
+        verify(films).findDueForTint(0L, PAGE);
+        verify(films).findDueForTint(2L, PAGE);
+        verify(films).saveTint(2L, "/amelie.png", "#301818");
+        verifyNoMoreInteractions(films);
+
+        service.run();
+
+        verify(films).saveTint(1L, "/api/art/gone.jpg", "#301818");
     }
 
     @Test

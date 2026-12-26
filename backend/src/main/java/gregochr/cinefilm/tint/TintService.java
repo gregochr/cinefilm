@@ -27,11 +27,12 @@ import org.springframework.stereotype.Service;
 /**
  * Works out the tint of every film whose backdrop has none yet, in the background and one run at a time: at start-up,
  * after a scan, after a Plex import and after a Fix match. The films are paged by id through the whole list on each
- * run, so none can block those after it. A backdrop there will never be a colour for (gone, not a TMDB file name, a
- * stored file that is missing, not decodable or over the limits) is stored as {@link BackdropTint#NEUTRAL}, so it is
- * not tried again. An image host outage ends the run and stores nothing for that film. The image is fetched and read
- * outside any transaction, and saved only while the film still has that backdrop. Nothing here throws to its caller,
- * and logs hold no more than the film id.
+ * run, so none can block those after it. A backdrop there will never be a colour for (gone, not a TMDB file name, not
+ * decodable or over the limits) is stored as {@link BackdropTint#NEUTRAL}, so it is not tried again. A stored file
+ * that is missing or unreadable stores nothing and is looked for on the next run: the artwork mount may be away, or a
+ * later import may restore it. An image host outage ends the run and stores nothing for that film. The image is
+ * fetched and read outside any transaction, and saved only while the film still has that backdrop. Nothing here throws
+ * to its caller, and logs hold no more than the film id.
  */
 @Service
 public class TintService {
@@ -181,7 +182,8 @@ public class TintService {
         }
         Optional<Path> file = artwork.file(path.substring(ArtworkStore.URL_PREFIX.length()));
         if (file.isEmpty()) {
-            return Optional.empty();
+            // Unsettled: the mount may be away for a moment, and an import can put the same name back.
+            throw new IllegalStateException("Stored artwork is missing");
         }
         try {
             return Optional.of(Files.readAllBytes(file.get()));

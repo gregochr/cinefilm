@@ -21,15 +21,6 @@ class BackdropTintTest {
         return image;
     }
 
-    /** A row of black with the first {@code red} pixels pure red. */
-    private static BufferedImage mostlyBlack(int width, int red) {
-        int[] rgb = new int[width];
-        for (int x = 0; x < red; x++) {
-            rgb[x] = 0xff0000;
-        }
-        return row(rgb);
-    }
-
     @ParameterizedTest
     @CsvSource({
         "ff0000, #301818", "ffff00, #303018", "00ff00, #183018", "00ffff, #183030", "0000ff, #181830",
@@ -64,16 +55,31 @@ class BackdropTintTest {
         assertThat(BackdropTint.of(row(0x60a060))).isEqualTo("#1B2C1B");
     }
 
+    /** Either side of each limit: a colour, then as many black pixels. */
     @ParameterizedTest
-    @CsvSource({"808080", "000000", "ffffff", "200000", "fff0f0", "8a7a7a"})
-    void greyNearBlackAndNearWhiteCountAsNoColour(String colour) {
-        assertThat(BackdropTint.of(row(Integer.parseInt(colour, 16)))).isEqualTo(BackdropTint.NEUTRAL);
+    @CsvSource({
+        "3e0000, 0, #301818", "3d0000, 0, #141416",
+        "ffcccc, 0, #301818", "ffcdcd, 0, #141416",
+        "614040, 0, #2B1D1D", "5f4040, 0, #141416",
+        "ff0000, 19, #301818", "ff0000, 20, #141416"
+    })
+    void nearBlackNearWhiteGreyAndUnderFivePerCentOfColourAreNeutral(String colour, int black, String tint) {
+        int[] rgb = new int[black + 1];
+        rgb[0] = Integer.parseInt(colour, 16);
+
+        assertThat(BackdropTint.of(row(rgb))).isEqualTo(tint);
     }
 
     @Test
-    void underFivePerCentOfColourIsNeutralAndFivePerCentIsEnough() {
-        assertThat(BackdropTint.of(mostlyBlack(40, 1))).isEqualTo("#141416");
-        assertThat(BackdropTint.of(mostlyBlack(20, 1))).isEqualTo("#301818");
+    void theImageIsScaledToSixtyFourWideBeforeItsColoursAreCounted() {
+        // Red and cyan columns in turn: halved, each pair mixes to grey.
+        BufferedImage striped = new BufferedImage(128, 2, BufferedImage.TYPE_INT_RGB);
+        for (int x = 0; x < 128; x++) {
+            striped.setRGB(x, 0, x % 2 == 0 ? 0xff0000 : 0x00ffff);
+            striped.setRGB(x, 1, x % 2 == 0 ? 0xff0000 : 0x00ffff);
+        }
+
+        assertThat(BackdropTint.of(striped)).isEqualTo(BackdropTint.NEUTRAL);
     }
 
     @Test
