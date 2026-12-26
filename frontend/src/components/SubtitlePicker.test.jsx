@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, respond } from '../test/mockApi.jsx';
 import SubtitlePicker from './SubtitlePicker.jsx';
-import { metaRows } from '../test/meta.js';
+import { metaRows, partsOf } from '../test/meta.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -103,6 +103,10 @@ describe('SubtitlePicker: opening and searching', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Taken (2008), Director’s Cut' }),
     ).toBeVisible();
+    expect(partsOf(screen.getByRole('heading', { level: 2 }))).toEqual([
+      'Taken (2008)',
+      'Director’s Cut',
+    ]);
   });
 
   it('puts no cut in the title of a film with a single edition', async () => {
@@ -110,6 +114,7 @@ describe('SubtitlePicker: opening and searching', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Taken (2008)' })).toBeVisible();
     expect(screen.getByRole('dialog')).not.toHaveAccessibleName(/,/);
+    expect(partsOf(screen.getByRole('heading', { level: 2 }))).toEqual(['Taken (2008)']);
   });
 
   it('words a full search for English subtitles and leaves the year out for a film with none', async () => {

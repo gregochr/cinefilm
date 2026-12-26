@@ -56,6 +56,8 @@ function Results({ search, picked, onPick }) {
         const runtime = resultRuntime(result);
         const note =
           result.tmdbId === search.suggestedTmdbId ? suggestionNote(search.suggestedBecause) : '';
+        const title = resultTitle(result);
+        const people = resultPeople(result);
         return (
           <label
             key={result.tmdbId}
@@ -64,6 +66,7 @@ function Results({ search, picked, onPick }) {
             <input
               type="radio"
               name="match"
+              aria-label={[title, ...people, note, runtime].filter(Boolean).join(', ')}
               checked={picked === result.tmdbId}
               onChange={() => onPick(result.tmdbId)}
             />
@@ -73,8 +76,8 @@ function Results({ search, picked, onPick }) {
               <span className="fixmatch__poster" aria-hidden="true" />
             )}
             <span className="fixmatch__text">
-              <span className="fixmatch__name">{resultTitle(result)}</span>
-              <Meta as="span" className="admin__text" parts={resultPeople(result)} />
+              <span className="fixmatch__name">{title}</span>
+              <Meta as="span" className="admin__text" parts={people} />
               {note ? <span className="admin__text fixmatch__note">{note}</span> : null}
             </span>
             {runtime ? <span className="admin__mono fixmatch__runtime">{runtime}</span> : null}
@@ -110,6 +113,9 @@ export default function FixMatchPanel({ item, opener, onApplied, onClose }) {
     if (!stale) close(onClose);
   });
   const { search } = fix;
+  const files = hasFiles ? fileLine(item.files, search.fileRuntimeMs) : [];
+  // Several files are one description, so it needs commas the row on screen does not have.
+  const several = files.length > 1;
 
   useEffect(() => {
     searchRef.current?.focus();
@@ -131,10 +137,16 @@ export default function FixMatchPanel({ item, opener, onApplied, onClose }) {
             {hasFiles ? (
               <Meta
                 as="span"
-                id={subId}
+                id={several ? undefined : subId}
                 className="ee__eyebrow admin__mono"
-                parts={fileLine(item.files, search.fileRuntimeMs)}
+                aria-hidden={several || undefined}
+                parts={files}
               />
+            ) : null}
+            {several ? (
+              <span id={subId} className="sr-only">
+                {files.join(', ')}
+              </span>
             ) : null}
             <h2 id={titleId} className="ee__title">
               Fix match

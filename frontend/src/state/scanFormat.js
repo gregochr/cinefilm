@@ -61,7 +61,7 @@ export function formatDuration(startedAt, finishedAt) {
 
 /** The parts "Last scan 12 min ago", "took 1m 48s" (`now` is epoch ms), or "Not scanned yet" before the first scan. */
 export function describeScanHeader(lastScan, now) {
-  if (!lastScan) return libraryPage.scan.neverScanned;
+  if (!lastScan) return [libraryPage.scan.neverScanned];
   return libraryPage.scan.lastScan(
     timeAgo(lastScan.finishedAt, now),
     formatDuration(lastScan.startedAt, lastScan.finishedAt),

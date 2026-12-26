@@ -52,6 +52,10 @@ describe('Edit editions: opening', () => {
     const dialog = screen.getByRole('dialog', {
       name: 'The Lord of the Rings: The Two Towers, 2002',
     });
+    expect(partsOf(within(dialog).getByRole('heading', { level: 2 }))).toEqual([
+      'The Lord of the Rings: The Two Towers',
+      '2002',
+    ]);
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(within(dialog).getByText('Edit editions')).toBeInTheDocument();
     expect(within(dialog).getByRole('status', { name: 'Loading files' })).toHaveAttribute(

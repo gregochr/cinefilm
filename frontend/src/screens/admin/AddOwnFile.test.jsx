@@ -123,6 +123,9 @@ describe('AddOwnFile', () => {
     expect(screen.getByText('Looking for subtitle files…')).toBeInTheDocument();
     expect(await screen.findByRole('radio', { name: /Rashomon\.en\.srt/ })).not.toBeChecked();
     expect(screen.getByText('not attached to a film')).toBeInTheDocument();
+    expect(screen.getByRole('radio')).toHaveAccessibleName(
+      'Rashomon.en.srt, not attached to a film',
+    );
     expect(screen.queryByRole('radio', { name: /Forced/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Attach' })).toHaveAttribute('aria-disabled', 'true');
   });
@@ -150,7 +153,7 @@ describe('AddOwnFile', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Attach' }));
     expect(attaches).toEqual([]);
 
-    await userEvent.click(await screen.findByRole('radio', { name: 'Director’s Cut 2 files' }));
+    await userEvent.click(await screen.findByRole('radio', { name: 'Director’s Cut, 2 files' }));
     expect(screen.getByRole('radio', { name: 'Whole film' })).toBeChecked();
     await userEvent.click(screen.getByRole('radio', { name: 'Part 2' }));
     await userEvent.click(screen.getByRole('button', { name: 'Attach' }));

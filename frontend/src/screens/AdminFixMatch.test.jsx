@@ -85,6 +85,9 @@ describe('Admin: Fix match', () => {
     const suggested = within(panel).getByRole('radio', { name: /Same length as your file/ });
     expect(suggested).toBe(radios[0]);
     expect(suggested).toBeChecked();
+    expect(suggested).toHaveAccessibleName(
+      'The Wicker Man (1973), Robin Hardy, Edward Woodward, Christopher Lee, Same length as your file, 1h 28m',
+    );
     expect(radios[1]).not.toBeChecked();
     expect(within(panel).getByText('File: The Wicker Man.m4v (1h 28m)')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Use this match' })).toBeEnabled();

@@ -516,7 +516,7 @@ export const libraryPage = {
   scan: {
     title: 'Library scan', // AR3
     lastScan: (ago, took) => [`Last scan ${ago}`, `took ${took}`], // README
-    neverScanned: ['Not scanned yet'], // planner, 6
+    neverScanned: 'Not scanned yet', // planner, 6
     countsLabel: 'Library counts', // existing
     openList: (label, value) => `${label}: ${value}, open the list`, // planner, 6
   },

@@ -755,6 +755,9 @@
 /* The title and the counts stay on the line of the disclosure marker. */
 .admin__changes > summary .mrow {
   display: inline-flex;
+  /* Beside the marker, not under it, when the two items wrap on a phone. */
+  max-width: calc(100% - 24px);
+  vertical-align: top;
 }
 .admin__changes > summary {
   display: list-item;
@@ -1562,6 +1565,37 @@
   justify-content: flex-end;
   gap: 8px;
   max-width: 480px;
+}
+/* Above the phone layout a row's buttons go under its text when there is no room beside it, and wrap among
+   themselves, so they never spill over the text. Train journeys lay their rows out themselves. */
+@media (min-width: 601px) {
+  .admin__todo-row:not(.journey-row):has(> .admin__todo-actions) {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .admin__todo-row:not(.journey-row) > .admin__todo-text {
+    flex: 1 1 240px;
+    min-width: 0;
+  }
+  .admin__todo-row:not(.journey-row) > .admin__todo-actions {
+    flex-wrap: wrap;
+    min-width: 0;
+    margin-left: auto;
+  }
+  /* A problem, the add-a-file form and the end credits panel keep a line of their own. */
+  .admin__todo-row:not(.journey-row):has(> .admin__todo-actions)
+    > :not(.admin__todo-text, .admin__todo-actions) {
+    flex: 0 0 100%;
+    min-width: 0;
+  }
+  .admin__todo-row:not(.journey-row) .admin__todo-actions .btn {
+    height: auto;
+    min-height: 44px;
+    max-width: 100%;
+    padding-block: 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 /* "Find the film…" beside "Yes, it's …": a quiet button with no outline until it is hovered or focused. */
 .admin__todo-quiet {

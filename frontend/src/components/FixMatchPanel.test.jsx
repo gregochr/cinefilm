@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFetch, respond } from '../test/mockApi.jsx';
 import FixMatchPanel from './FixMatchPanel.jsx';
 import { FADE_MS } from './useDialog.js';
+import { partsOf } from '../test/meta.js';
 
 const item = { filmId: 31, title: 'The Wicker Man', files: ['The Wicker Man.m4v'] };
 const isApply = (m, url) => m === 'POST' && url === '/api/admin/films/31/match';
@@ -107,6 +108,21 @@ describe('FixMatchPanel reports once', () => {
 });
 
 describe('FixMatchPanel file line', () => {
+  it('describes a film of several files with commas, and shows each as its own item', () => {
+    installFetch();
+    render(
+      <FixMatchPanel
+        item={{ ...item, files: ['A.m4v', 'B.m4v'] }}
+        onApplied={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Fix match' });
+    expect(dialog).toHaveAccessibleDescription('File: A.m4v, B.m4v');
+    expect(partsOf(dialog)).toEqual(['File: A.m4v', 'B.m4v']);
+  });
+
   it('shows the file line for a film with files, and none (nor a description) without', () => {
     installFetch();
     const { unmount } = render(<FixMatchPanel item={item} onApplied={vi.fn()} onClose={vi.fn()} />);
