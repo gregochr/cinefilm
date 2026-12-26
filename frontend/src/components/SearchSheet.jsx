@@ -14,6 +14,22 @@ import { isTypingTarget } from './useSlashFocus.js';
 import { releaseKeyboardProxy } from './searchKeyboard.js';
 import SearchResults from './SearchResults.jsx';
 
+const HEADER_OPENER = '[data-search-opener="header"]';
+const TAB_OPENER = '[data-search-tab]';
+
+/**
+ * Focuses what opened the sheet, else the other way in: the header's button is not on the Library, and the tab bar is
+ * not shown on a phone's Admin pages. A browser ignores focus() on a hidden element, so the focus says which it was.
+ */
+function focusOpener(fromHeader) {
+  const order = fromHeader ? [HEADER_OPENER, TAB_OPENER] : [TAB_OPENER, HEADER_OPENER];
+  for (const selector of order) {
+    const opener = document.querySelector(selector);
+    opener?.focus({ preventScroll: true });
+    if (opener && document.activeElement === opener) return;
+  }
+}
+
 /**
  * The phone search: a full-screen sheet over a `?search=1` route (opened by the TabBar's Search tab or the header's
  * search button). The same combobox
@@ -32,9 +48,7 @@ export default function SearchSheet() {
   const activeRow = open && status === 'ready' ? (rows[state.active] ?? null) : null;
   const message = announcement({ open, status, result });
   // Read once: opening a result replaces the entry, and its state with it.
-  const opener = useRef(
-    openedFromHeader(location.state) ? '[data-search-opener="header"]' : '[data-search-tab]',
-  );
+  const fromHeader = useRef(openedFromHeader(location.state));
 
   // Focus before paint (the Search tab already raised the keyboard); hand the keyboard over from its stand-in input.
   useLayoutEffect(() => {
@@ -42,15 +56,14 @@ export default function SearchSheet() {
     releaseKeyboardProxy();
   }, []);
 
-  // Nothing behind scrolls while the sheet is up; focus goes back to what opened it (the Search tab, or the header's
-  // button) when it goes.
+  // Nothing behind scrolls while the sheet is up; focus goes back to what opened it when it goes.
   useEffect(() => {
-    const selector = opener.current;
+    const openedByHeader = fromHeader.current;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previous;
-      document.querySelector(selector)?.focus({ preventScroll: true });
+      focusOpener(openedByHeader);
     };
   }, []);
 

@@ -159,6 +159,8 @@ p {
 .header__nav {
   display: flex;
   flex: none;
+  /* The bar's free space, on something that never changes: the field can open without moving a button. */
+  margin-right: auto;
   gap: 6px;
   padding: 2px;
   border-radius: var(--cf-radius-control);
@@ -185,7 +187,6 @@ p {
   display: flex;
   flex: none;
   gap: 6px;
-  margin-left: auto;
 }
 .header__search + .header__actions {
   margin-left: -16px; /* 12px from the field, not the bar's 28px */
@@ -587,6 +588,8 @@ p {
   .header__search {
     display: none;
   }
+  /* No nav here to hold the free space; both selectors, to beat the rule above. */
+  .header__actions,
   .header__search + .header__actions {
     margin-left: auto;
   }

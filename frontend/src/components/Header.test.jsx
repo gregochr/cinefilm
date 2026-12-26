@@ -100,6 +100,32 @@ describe('Header', () => {
     expect(screen.getByRole('combobox', { name: 'Search the library' })).toHaveFocus();
   });
 
+  const searchBox = () => screen.getByRole('combobox', { name: 'Search the library' });
+
+  it('closes the results when the focus is tabbed out of the search', async () => {
+    renderHeader('/');
+    await userEvent.type(searchBox(), 'heat');
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'Admin' })).toHaveFocus();
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('search-scrim')).not.toBeInTheDocument();
+  });
+
+  it.each(['search-glass', 'search-hint'])(
+    'keeps the focus in the field while its %s is pressed',
+    async (part) => {
+      renderHeader('/');
+      await userEvent.type(searchBox(), 'heat');
+      const blurred = vi.fn();
+      searchBox().addEventListener('blur', blurred);
+      await userEvent.click(screen.getByTestId(part));
+      expect(blurred).not.toHaveBeenCalled();
+      expect(searchBox()).toHaveFocus();
+      expect(searchBox()).toHaveAttribute('aria-expanded', 'true');
+    },
+  );
+
   const onPhone = () =>
     vi.stubGlobal(
       'matchMedia',

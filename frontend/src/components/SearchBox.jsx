@@ -117,11 +117,24 @@ export default function SearchBox() {
 
   const message = announcement({ open, status, result });
 
+  // Tabbing (or pressing) away closes the dropdown, so it never hangs from a field that has folded to its icon.
+  const onBlur = (event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) dispatch({ type: 'close' });
+  };
+
+  // A press on the field's own icon or hint must not take the focus from the input: the field would fold under it.
+  const keepFocus = (event) => {
+    const input = inputRef.current;
+    if (event.target !== input && document.activeElement === input) event.preventDefault();
+  };
+
   return (
-    <div className="header__search" role="search">
+    <div className="header__search" role="search" onBlur={onBlur}>
       {/* A label, so a press anywhere on it (all of it is the icon when folded) reaches the field. */}
-      <label className="searchbox" ref={boxRef}>
-        <SearchIcon size={16} />
+      {/* The press handler only keeps the focus where it is. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <label className="searchbox" ref={boxRef} onMouseDown={keepFocus}>
+        <SearchIcon size={16} data-testid="search-glass" />
         <input
           ref={inputRef}
           type="text"

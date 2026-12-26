@@ -3,7 +3,6 @@
   position: relative;
   flex: 0 1 300px;
   min-width: 0;
-  margin-left: auto;
 }
 /* The wordmark, nav and buttons stay bright and clickable above the scrim. */
 .header__wordmark,
@@ -27,12 +26,14 @@
 }
 /*
  * Between the phone and a wide window there is no room for the field: it folds to its icon, still there for "/" and
- * a press, and opens leftwards over the nav while it has the focus. The negative margin keeps the bar from moving.
+ * a press, and opens leftwards over the nav while it has the focus. The negative margin keeps the buttons still (the
+ * free space is the nav's, so none of it moves to the other side).
  */
 @media (min-width: 601px) and (max-width: 719px) {
   .header__search {
     flex: 0 0 44px;
     width: 44px;
+    margin-left: 0;
   }
   .header__search .searchbox {
     justify-content: center;
@@ -54,7 +55,7 @@
   .header__search:focus-within {
     flex-basis: 240px; /* over the nav, clear of the wordmark */
     width: 240px;
-    margin-left: -196px;
+    margin-left: -196px; /* 240 less the folded 44 */
   }
   .header__search:focus-within .searchbox {
     justify-content: flex-start;
