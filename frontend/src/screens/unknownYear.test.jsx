@@ -48,9 +48,11 @@ describe('a film with an unknown year', () => {
       ...(film.collection ? [expect.stringMatching(/ collection$/)] : []),
     ]);
     const radios = screen.getAllByRole('radio');
-    expect(radios[0]).toHaveAccessibleName(/^The Final Cut\s*1h 57m/);
-    expect(radios[1]).toHaveAccessibleName(/^Director's Cut\s*1h 56m/);
-    expect(radios[2]).toHaveAccessibleName(/^Theatrical Cut\s*1h 58m/);
+    expect(radios[0]).toHaveAccessibleName(
+      'The Final Cut, 1h 57m, Restored; the definitive version',
+    );
+    expect(radios[1]).toHaveAccessibleName("Director's Cut, 1h 56m, No voice-over");
+    expect(radios[2]).toHaveAccessibleName('Theatrical Cut, 1h 58m');
     radios.forEach((radio) => expect(radio).not.toHaveAccessibleName(/null|undefined/));
   });
 
@@ -59,7 +61,9 @@ describe('a film with an unknown year', () => {
     renderApp('/films/6');
     await screen.findByRole('heading', { name: 'Blade Runner' });
     expect(metaRows()).toContainEqual(expect.arrayContaining(['1982', '1h 57m']));
-    expect(screen.getAllByRole('radio')[0]).toHaveAccessibleName(/^The Final Cut\s*2007 1h 57m/);
+    expect(screen.getAllByRole('radio')[0]).toHaveAccessibleName(
+      'The Final Cut, 2007, 1h 57m, Restored; the definitive version',
+    );
   });
 
   it('has no year in the player header', async () => {

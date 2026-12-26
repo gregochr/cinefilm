@@ -65,9 +65,14 @@ export default function LibraryChanges({ report, loading, error, onRetry, scanne
       </>
     );
   }
+  const counts = report ? describeGroupingCounts(items) : null;
   return (
     <details className="admin__changes" data-testid="library-changes">
-      <summary data-testid="library-changes-summary">
+      {/* From its content the two parts would run together: as one name they need a comma. */}
+      <summary
+        data-testid="library-changes-summary"
+        aria-label={[copy.summary, counts].filter(Boolean).join(', ')}
+      >
         <Meta
           as="span"
           className="admin__changes-line"
@@ -75,7 +80,7 @@ export default function LibraryChanges({ report, loading, error, onRetry, scanne
             <span key="title" className="admin__changes-title">
               {copy.summary}
             </span>,
-            report ? describeGroupingCounts(items) : null,
+            counts,
           ]}
         />
       </summary>

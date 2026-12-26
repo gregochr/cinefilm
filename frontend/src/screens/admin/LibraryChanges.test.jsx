@@ -27,6 +27,22 @@ describe('LibraryChanges', () => {
     ]);
   });
 
+  it('names the summary with its two parts joined by a comma', () => {
+    render(<LibraryChanges report={fixtures.adminGrouping} />);
+
+    expect(screen.getByTestId('library-changes-summary')).toHaveAccessibleName(
+      'What the last scan changed, 1 split, 1 joined, 1 flagged',
+    );
+  });
+
+  it('names the summary by its title alone, with no comma, before a report has arrived', () => {
+    render(<LibraryChanges report={null} />);
+
+    expect(screen.getByTestId('library-changes-summary')).toHaveAccessibleName(
+      'What the last scan changed',
+    );
+  });
+
   it('opens when the summary is pressed and lists each change with its tag, time and sentence', async () => {
     render(<LibraryChanges report={fixtures.adminGrouping} />);
 

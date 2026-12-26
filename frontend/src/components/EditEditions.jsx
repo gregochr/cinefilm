@@ -223,6 +223,10 @@ function Defaults({ edit, ids }) {
               className="ee__radio"
               checked={d.on}
               disabled={edit.saving}
+              // The label would run the row's parts together: as one name they need commas.
+              aria-label={[d.name, ...d.meta, d.on ? 'Default edition' : null]
+                .filter(Boolean)
+                .join(', ')}
               aria-describedby={described}
               onChange={() => edit.setDefault(d.name)}
             />

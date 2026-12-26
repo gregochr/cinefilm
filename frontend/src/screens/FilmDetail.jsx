@@ -68,6 +68,10 @@ function EditionPicker({ editions, value, onChange }) {
               <input
                 type="radio"
                 name="edition"
+                // The label would run the row's parts together: as one name they need commas.
+                aria-label={[e.name, e.year, runtimeText(e.runtimeMs), e.note]
+                  .filter(Boolean)
+                  .join(', ')}
                 checked={e.id === value}
                 onChange={() => onChange(e.id)}
               />

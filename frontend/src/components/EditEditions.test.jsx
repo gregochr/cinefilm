@@ -149,6 +149,20 @@ describe('Edit editions: opening', () => {
     expect(within(defaults).getByText(metaOf('2 parts', '3h 55m'))).toBeInTheDocument();
   });
 
+  it('names each default radio by its row, comma-joined, saying which is the default', async () => {
+    installFetch();
+    const { user } = await open();
+
+    const radio = (name) => screen.getByRole('radio', { name });
+    expect(radio('Theatrical Cut, single file, 2h 59m, Default edition')).toBeChecked();
+    expect(radio('Extended Edition, 2 parts, 3h 55m')).not.toBeChecked();
+
+    await user.click(radio('Extended Edition, 2 parts, 3h 55m'));
+
+    expect(radio('Extended Edition, 2 parts, 3h 55m, Default edition')).toBeChecked();
+    expect(radio('Theatrical Cut, single file, 2h 59m')).not.toBeChecked();
+  });
+
   it('marks a missing file, and leaves out the Suggested line when there is nothing to say', async () => {
     installFetch((m, url) =>
       isGet(m, url)

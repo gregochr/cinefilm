@@ -71,6 +71,8 @@ function subtitle({ item, groupKey }) {
 const Row = memo(function Row({ row, active, onHover, onOpen }) {
   const { item } = row;
   const name = item.title ?? item.name;
+  const meta = subtitle(row);
+  const left = row.groupKey === 'titles' && item.leftMs != null ? formatLeft(0, item.leftMs) : null;
   return (
     // The option is operated from the combobox input (arrows, Enter); the click is for the mouse.
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events
@@ -78,6 +80,8 @@ const Row = memo(function Row({ row, active, onHover, onOpen }) {
       id={row.id}
       role="option"
       tabIndex={-1}
+      // From its content the option's parts would run together: as one name they need commas.
+      aria-label={[name, ...meta, left].filter(Boolean).join(', ')}
       aria-selected={active}
       className="search-row"
       data-active={active ? 'true' : undefined}
@@ -89,16 +93,9 @@ const Row = memo(function Row({ row, active, onHover, onOpen }) {
         <span className="search-row__name" data-testid="search-name">
           <Highlighted text={name} ranges={item.ranges} />
         </span>
-        <Meta
-          as="span"
-          className="search-row__meta"
-          data-testid="search-meta"
-          parts={subtitle(row)}
-        />
+        <Meta as="span" className="search-row__meta" data-testid="search-meta" parts={meta} />
       </span>
-      {row.groupKey === 'titles' && item.leftMs != null ? (
-        <span className="search-row__left">{formatLeft(0, item.leftMs)}</span>
-      ) : null}
+      {left ? <span className="search-row__left">{left}</span> : null}
     </div>
   );
 });
