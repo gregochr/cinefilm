@@ -16,8 +16,9 @@ describe('Home', () => {
     installFetch();
     renderApp('/');
     expect(await screen.findByRole('heading', { name: 'Heat' })).toBeInTheDocument();
-    expect(screen.getByText('Pick up where you left off')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Resume from 1:04:31/ })).toHaveAttribute(
+    const hero = screen.getByRole('region', { name: 'Resume Heat' });
+    expect(within(hero).getByText('Continue watching')).toBeInTheDocument();
+    expect(within(hero).getByRole('link', { name: 'Resume' })).toHaveAttribute(
       'href',
       '/films/1/play?edition=11',
     );

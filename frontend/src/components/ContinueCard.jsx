@@ -8,7 +8,7 @@ import { LONG_PRESS_MS, useCardMenu } from './useCardMenu.js';
 export { LONG_PRESS_MS };
 
 /**
- * A 16:9 "continue watching" card with a progress fill and time left, a ⋯ menu (Remove, Mark as
+ * A 16:9 "continue watching" card with a progress bar under it and time left, a ⋯ menu (Remove, Mark as
  * watched, Start from beginning) and, while it has focus, Delete/Backspace to remove and M to mark watched.
  * The ⋯ button is a sibling of the link, never inside it. `entering` marks a card that has just joined the row
  * (it slides in, unless the user prefers reduced motion).
@@ -31,15 +31,14 @@ export function ContinueCard({ film, onRemove, onMarkWatched, linkRef, entering 
         aria-label={`${film.title}, ${left}`}
         ref={linkRef}
       >
-        <Art kind="still" path={film.backdropPath} id={film.id} title={film.title}>
-          <span className="continue-card__track" aria-hidden="true">
-            <span
-              className="continue-card__fill"
-              data-testid="continue-fill"
-              style={{ width: `${pct}%` }}
-            />
-          </span>
-        </Art>
+        <Art kind="still" path={film.backdropPath} id={film.id} title={film.title} />
+        <span className="continue-card__track" aria-hidden="true">
+          <span
+            className="continue-card__fill"
+            data-testid="continue-fill"
+            style={{ width: `${pct}%` }}
+          />
+        </span>
         <span className="continue-card__meta">
           <span className="continue-card__title">{film.title}</span>
           <span className="continue-card__left">{left}</span>

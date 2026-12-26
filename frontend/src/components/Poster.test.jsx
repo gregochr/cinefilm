@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
@@ -14,6 +15,21 @@ describe('Poster', () => {
     const link = screen.getByRole('link', { name: 'Alien, 1979' });
     expect(link).toHaveAttribute('href', '/films/3');
     expect(metaRows(link)).toEqual([['Alien', '1979']]);
+  });
+
+  it('puts the year under the title, from the real stylesheet', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/browse.css', 'utf8');
+    document.head.appendChild(style);
+    try {
+      wrap(<Poster film={FILM} />);
+      const caption = within(screen.getByRole('link')).getByTestId('meta');
+      expect(getComputedStyle(caption).flexDirection).toBe('column');
+      expect(getComputedStyle(within(caption).getByText('Alien')).fontWeight).toBe('600');
+      expect(getComputedStyle(within(caption).getByText('1979')).fontWeight).not.toBe('600');
+    } finally {
+      style.remove();
+    }
   });
 
   it('says "watched" in the name and shows the tick for a watched film', () => {
