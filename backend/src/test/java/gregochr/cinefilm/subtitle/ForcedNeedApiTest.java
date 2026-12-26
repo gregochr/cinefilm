@@ -32,6 +32,8 @@ class ForcedNeedApiTest extends SubtitleTestBase {
     void theListWorksEachFilmsNeedFromItsFilesAndLanguagesAndCountsThem() throws Exception {
         Film attached = withLanguages("A Attached", "en", "en");
         sidecar("A Attached.en.forced.srt", fileId(attached, 1), false);
+        attached.setPosterPath("/attached.jpg");
+        films.saveAndFlush(attached);
         withLanguages("B English", "en", "en");
         withLanguages("C Mixed", "en", "en,fr");
         withLanguages("D Foreign", "fr", "fr");
@@ -43,6 +45,8 @@ class ForcedNeedApiTest extends SubtitleTestBase {
         mvc.perform(get("/api/admin/forced-subtitles/films"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.films.length()").value(6))
+            .andExpect(jsonPath("$.films[0].posterPath").value("/attached.jpg"))
+            .andExpect(jsonPath("$.films[1].posterPath").value((Object) null))
             .andExpect(jsonPath("$.films[0].title").value("A Attached"))
             .andExpect(jsonPath("$.films[0].need").value("NEEDED"))
             .andExpect(jsonPath("$.films[0].reason").value("SIDECAR"))

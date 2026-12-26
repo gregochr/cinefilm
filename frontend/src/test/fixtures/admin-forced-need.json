@@ -2,6 +2,7 @@
   "films": [
     {
       "filmId": 1,
+      "posterPath": "/poster-1.jpg",
       "title": "Heat",
       "year": 1995,
       "need": "NOT_NEEDED",
@@ -20,6 +21,7 @@
     },
     {
       "filmId": 2,
+      "posterPath": null,
       "title": "Taken",
       "year": 2008,
       "need": "NEEDED",
@@ -38,6 +40,7 @@
     },
     {
       "filmId": 90,
+      "posterPath": "/poster-90.jpg",
       "title": "Subtitle film 8",
       "year": 2008,
       "need": "NEEDED",
@@ -56,6 +59,7 @@
     },
     {
       "filmId": 4,
+      "posterPath": "/poster-4.jpg",
       "title": "Inglourious Basterds",
       "year": 2009,
       "need": "NEEDED",
@@ -74,6 +78,7 @@
     },
     {
       "filmId": 5,
+      "posterPath": "/poster-5.jpg",
       "title": "Alien",
       "year": 1979,
       "need": "UNSURE",
@@ -92,6 +97,7 @@
     },
     {
       "filmId": 6,
+      "posterPath": "/poster-6.jpg",
       "title": "Obscure Film",
       "year": null,
       "need": "UNKNOWN",
@@ -110,6 +116,7 @@
     },
     {
       "filmId": 7,
+      "posterPath": "/poster-7.jpg",
       "title": "Quiet Film",
       "year": 2001,
       "need": "NOT_NEEDED",

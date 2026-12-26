@@ -35,7 +35,9 @@ class FullNeedControllerTest {
 
     private static final FullNeedFilmDto AMELIE = new FullNeedFilmDto(7L, "Amelie", 2001, "NEEDED", "OWNER",
         "NEEDED", List.of(new EditionAudioDto("Original", "French"), new EditionAudioDto("Dub", null)),
-        new FullSubtitleStateDto("DOWNLOAD"), "fr", false, true, true, 71L, "Dub");
+        new FullSubtitleStateDto("DOWNLOAD"), "fr", false, true, true, 71L, "Dub", "/api/art/amelie.jpg");
+    private static final FullNeedFilmDto BARE = new FullNeedFilmDto(8L, "Untitled", null, "UNKNOWN", "NO_LANGUAGES",
+        null, List.of(), null, null, false, false, false, null, null, null);
 
     @Autowired
     private MockMvc mvc;
@@ -50,11 +52,13 @@ class FullNeedControllerTest {
     @Test
     void theListReturnsEachFilmWithItsShapeAndTheCounts() throws Exception {
         when(service.list()).thenReturn(
-            new FullNeedListDto(List.of(AMELIE), new FullNeedCountsDto(1, 2, 3, 4, 5, 6, 7, 8)));
+            new FullNeedListDto(List.of(AMELIE, BARE), new FullNeedCountsDto(1, 2, 3, 4, 5, 6, 7, 8)));
 
         mvc.perform(get("/api/admin/subtitles/full-need").with(SignedIn.owner()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.films.length()").value(1))
+            .andExpect(jsonPath("$.films.length()").value(2))
+            .andExpect(jsonPath("$.films[0].posterPath").value("/api/art/amelie.jpg"))
+            .andExpect(jsonPath("$.films[1].posterPath").value((Object) null))
             .andExpect(jsonPath("$.films[0].filmId").value(7))
             .andExpect(jsonPath("$.films[0].title").value("Amelie"))
             .andExpect(jsonPath("$.films[0].year").value(2001))
@@ -103,7 +107,7 @@ class FullNeedControllerTest {
     @Test
     void theNoneExistChoicePassesToTheServiceAndItsReasonComesBack() throws Exception {
         FullNeedFilmDto none = new FullNeedFilmDto(7L, "Amelie", 2001, "NEEDED", "NONE_EXIST", "NONE_EXIST",
-            List.of(), null, "fr", false, false, false, null, null);
+            List.of(), null, "fr", false, false, false, null, null, null);
         when(service.choose(7L, new ChoiceRequest("NONE_EXIST"))).thenReturn(none);
 
         mvc.perform(signedIn(put("/api/admin/films/7/full-need")).content("{\"choice\":\"NONE_EXIST\"}"))

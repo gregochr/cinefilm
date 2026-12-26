@@ -18,6 +18,7 @@ import { useCreditsAdmin } from '../../state/useCreditsAdmin.js';
 import { useCreditsWrite } from '../../state/useCreditsWrite.js';
 import AdminTabList, { panelId, tabId } from './AdminTabList.jsx';
 import EndCreditsPanel from './EndCreditsPanel.jsx';
+import RowPoster from './RowPoster.jsx';
 import SectionTitle from './SectionTitle.jsx';
 import { useFallbackFocus } from './useFallbackFocus.js';
 import { useSignInRecovery } from './useSignInRecovery.js';
@@ -32,6 +33,7 @@ function CreditsRow({ row, open, onToggle, write }) {
   const { two, three } = rowLines(row);
   return (
     <li className="admin__row credits-row">
+      <RowPoster path={row.posterPath} />
       <div className="admin__row-text">
         <Meta
           as="p"

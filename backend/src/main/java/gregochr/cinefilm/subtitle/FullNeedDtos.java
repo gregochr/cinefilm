@@ -50,12 +50,13 @@ public final class FullNeedDtos {
      *     label, else the first (lowest id; part 1 present), or null when the film has no present edition
      * @param editionName that edition's name when the film has more than one present edition (the dialog says which
      *     cut it searches), else null
+     * @param posterPath the film's poster as library cards carry it (a TMDB path or our own artwork URL), or null
      */
     public record FullNeedFilmDto(Long filmId, String title, Integer year, String need, String reason,
                                   String ownerChoice, List<EditionAudioDto> editions,
                                   FullSubtitleStateDto fullSubtitle, String originalLanguage, boolean unresolved,
                                   boolean beingChecked, boolean subtitled, Long editionId,
-                                  String editionName) {
+                                  String editionName, String posterPath) {
     }
 
     /**

@@ -517,3 +517,28 @@ describe('End credits list: a row’s panel', () => {
     expect(stills()).toHaveLength(2);
   });
 });
+
+describe('End credits list: posters', () => {
+  it('gives each row its film’s poster, blank when missing, unknown or failing', async () => {
+    const data = structuredClone(fixtures.adminCredits);
+    data.items[0].posterPath = '/alien.jpg';
+    data.items[1].posterPath = null;
+    delete data.items[2].posterPath; // an older server
+    serve(() => respond(data));
+    renderApp(PATH);
+
+    const list = await screen.findByRole('list', { name: 'End credits' });
+    const [alien, heat, kes] = within(list).getAllByRole('listitem');
+    const slot = within(alien).getByTestId('row-poster');
+    const img = within(slot).getByAltText('');
+    expect(img).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w92/alien.jpg');
+    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(within(heat).getByTestId('row-poster')).toBeEmptyDOMElement();
+    expect(within(kes).getByTestId('row-poster')).toBeEmptyDOMElement();
+
+    // jsdom loads no images: the failure is the element's own error event.
+    fireEvent.error(img);
+    expect(slot).toBeEmptyDOMElement();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});

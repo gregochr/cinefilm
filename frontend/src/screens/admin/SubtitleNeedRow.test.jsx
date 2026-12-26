@@ -286,3 +286,23 @@ describe('SubtitleNeedRow: an English film with foreign scenes', () => {
     });
   });
 });
+
+describe('SubtitleNeedRow: the poster', () => {
+  it.each(['foreign', 'forced'])('shows the %s row’s film without naming it twice', (kind) => {
+    const row =
+      kind === 'foreign' ? fullRow({ posterPath: '/p.jpg' }) : forcedRow({ posterPath: '/p.jpg' });
+    renderRow({ row, kind });
+
+    expect(within(screen.getByTestId('row-poster')).getByAltText('')).toHaveAttribute(
+      'src',
+      'https://image.tmdb.org/t/p/w92/p.jpg',
+    );
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('is a blank block for a film with no poster', () => {
+    renderRow({ row: fullRow({ posterPath: null }), kind: 'foreign' });
+
+    expect(screen.getByTestId('row-poster')).toBeEmptyDOMElement();
+  });
+});

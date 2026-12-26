@@ -69,12 +69,12 @@ class FullNeedServiceCountsTest {
     }
 
     private static FullNeedRow row(long id, String original, FullNeedChoice owner) {
-        return new FullNeedRow(id, "Film " + id, 2000, id * 10, original, original, ASKED, owner);
+        return new FullNeedRow(id, "Film " + id, 2000, id * 10, original, original, ASKED, owner, null);
     }
 
     /** A film TMDB was never asked about: no languages at all. */
     private static FullNeedRow unmatched(long id) {
-        return new FullNeedRow(id, "Film " + id, 2000, null, null, null, null, null);
+        return new FullNeedRow(id, "Film " + id, 2000, null, null, null, null, null, null);
     }
 
     /** An edition whose only file is present, or missing (so the edition does not show in browse). */
@@ -194,7 +194,7 @@ class FullNeedServiceCountsTest {
     @Test
     void aFilmWithNoLanguageCodeXxOrNoOriginalLanguageCountsAsEnglish() {
         when(films.findFullNeedRows()).thenReturn(List.of(row(1, "xx", null),
-            new FullNeedRow(2L, "Film 2", 2000, 20L, null, "en", ASKED, null)));
+            new FullNeedRow(2L, "Film 2", 2000, 20L, null, "en", ASKED, null, null)));
 
         assertThat(counts().inEnglish()).isEqualTo(2);
     }
@@ -213,7 +213,7 @@ class FullNeedServiceCountsTest {
     @Test
     void aFilmTmdbHasNoLanguagesForIsNotCountedAsEnglishEither() {
         when(films.findFullNeedRows()).thenReturn(List.of(
-            new FullNeedRow(1L, "Film 1", 2000, 10L, null, null, ASKED, null)));
+            new FullNeedRow(1L, "Film 1", 2000, 10L, null, null, ASKED, null, null)));
 
         assertThat(counts().inEnglish()).isZero();
     }

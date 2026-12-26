@@ -223,7 +223,7 @@ public class FixMatch {
      */
     public List<LeftUnmatchedDto> leftUnmatched() {
         return readTx.execute(status -> films.findByMatchStatusOrderBySortTitle(MatchStatus.LEFT_UNMATCHED).stream()
-            .map(f -> new LeftUnmatchedDto(f.getId(), f.getTitle(), f.getYear())).toList());
+            .map(f -> new LeftUnmatchedDto(f.getId(), f.getTitle(), f.getYear(), f.getPosterPath())).toList());
     }
 
     /** Takes the library lock, then changes one film in a transaction if it passes the guard. */

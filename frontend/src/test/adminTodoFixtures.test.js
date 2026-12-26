@@ -72,6 +72,7 @@ describe('the Admin To do fixtures', () => {
             'need',
             'originalLanguage',
             'ownerChoice',
+            'posterPath',
             'reason',
             'subtitled',
             'title',

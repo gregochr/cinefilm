@@ -2,11 +2,13 @@ import { useId, useRef, useState } from 'react';
 import { ActionWithHint } from '../../components/ActionWithHint.jsx';
 import { buttons, todoRow } from '../../state/adminCopy.js';
 import Meta from '../../components/Meta.jsx';
+import RowPoster from './RowPoster.jsx';
 
 function LeftRow({ film, busy, problem, onPutBack }) {
   const titleId = useId();
   return (
     <li className="admin__row">
+      <RowPoster path={film.posterPath} />
       <div className="admin__row-text">
         <Meta
           as="p"
@@ -42,7 +44,7 @@ function LeftRow({ film, busy, problem, onPutBack }) {
 
 /**
  * "Left unmatched (N)": the films the owner chose not to match, folded until the heading's button opens them, each with
- * "Put back". Drawn only when there are any. `rows` are `{ id, title, year }`; `busy` the ids with a post in flight;
+ * "Put back". Drawn only when there are any. `rows` are `{ id, title, year, posterPath }`; `busy` the ids with a post in flight;
  * `problems` the failure words by id. `onPutBack(film, { onHidden })` posts; once the film has gone, focus that was on its
  * row goes to the heading button, or to the section title when it was the last film (the section leaves with it).
  */

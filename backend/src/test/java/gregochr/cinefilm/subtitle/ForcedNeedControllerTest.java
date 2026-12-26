@@ -34,7 +34,9 @@ class ForcedNeedControllerTest {
 
     private static final FilmNeedDto TAKEN = new FilmNeedDto(7L, "Taken", 2008, "NEEDED", "OWNER", "NEEDED", "en",
         List.of("en", "fr", "sq"), true, 7, Instant.parse("2024-03-31T23:30:00Z"), true, false, 71L, "Theatrical",
-        false);
+        false, "/taken.jpg");
+    private static final FilmNeedDto BARE = new FilmNeedDto(8L, "Untitled", null, "UNKNOWN", "NO_LANGUAGES", null,
+        null, List.of(), false, null, null, false, false, null, null, false, null);
 
     @Autowired
     private MockMvc mvc;
@@ -48,11 +50,13 @@ class ForcedNeedControllerTest {
 
     @Test
     void theListReturnsEveryFilmWithItsShapeAndTheCounts() throws Exception {
-        when(service.list()).thenReturn(new NeedListDto(List.of(TAKEN), new CountsDto(1, 0, 2, 3, 4, 5, 6)));
+        when(service.list()).thenReturn(new NeedListDto(List.of(TAKEN, BARE), new CountsDto(1, 0, 2, 3, 4, 5, 6)));
 
         mvc.perform(get("/api/admin/forced-subtitles/films").with(SignedIn.owner()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.films.length()").value(1))
+            .andExpect(jsonPath("$.films.length()").value(2))
+            .andExpect(jsonPath("$.films[0].posterPath").value("/taken.jpg"))
+            .andExpect(jsonPath("$.films[1].posterPath").value((Object) null))
             .andExpect(jsonPath("$.films[0].filmId").value(7))
             .andExpect(jsonPath("$.films[0].title").value("Taken"))
             .andExpect(jsonPath("$.films[0].year").value(2008))

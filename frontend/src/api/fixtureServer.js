@@ -677,6 +677,7 @@ function forcedRowOfDetailFilm(film, choice) {
     editionId: null,
     editionName: null,
     openSubtitlesOnlyInParts: false,
+    posterPath: film.posterPath,
   };
 }
 

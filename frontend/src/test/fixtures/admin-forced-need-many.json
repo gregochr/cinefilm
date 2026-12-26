@@ -2,6 +2,7 @@
   "films": [
     {
       "filmId": 300,
+      "posterPath": "/poster-300.jpg",
       "title": "Subtitle film 1",
       "year": 2008,
       "need": "NEEDED",
@@ -20,6 +21,7 @@
     },
     {
       "filmId": 301,
+      "posterPath": null,
       "title": "Subtitle film 2",
       "year": 2008,
       "need": "NEEDED",
@@ -38,6 +40,7 @@
     },
     {
       "filmId": 302,
+      "posterPath": "/poster-302.jpg",
       "title": "Subtitle film 3",
       "year": 2008,
       "need": "NEEDED",
@@ -56,6 +59,7 @@
     },
     {
       "filmId": 303,
+      "posterPath": "/poster-303.jpg",
       "title": "Subtitle film 4",
       "year": 2008,
       "need": "NEEDED",
@@ -74,6 +78,7 @@
     },
     {
       "filmId": 304,
+      "posterPath": "/poster-304.jpg",
       "title": "Subtitle film 5",
       "year": 2008,
       "need": "NEEDED",
@@ -92,6 +97,7 @@
     },
     {
       "filmId": 305,
+      "posterPath": "/poster-305.jpg",
       "title": "Subtitle film 6",
       "year": 2008,
       "need": "NEEDED",
@@ -110,6 +116,7 @@
     },
     {
       "filmId": 306,
+      "posterPath": "/poster-306.jpg",
       "title": "Subtitle film 7",
       "year": 2008,
       "need": "NEEDED",
@@ -128,6 +135,7 @@
     },
     {
       "filmId": 310,
+      "posterPath": "/poster-310.jpg",
       "title": "Heat",
       "year": 1995,
       "need": "NOT_NEEDED",

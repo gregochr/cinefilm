@@ -11,6 +11,7 @@ import {
 } from '../../state/adminSubtitles.js';
 import AddOwnFile from './AddOwnFile.jsx';
 import RowText from './AdminRowText.jsx';
+import RowPoster from './RowPoster.jsx';
 
 // The owner's choice each choosing button saves.
 const CHOICE_OF = {
@@ -63,6 +64,7 @@ export default function SubtitleNeedRow({
   const actions = kind === 'foreign' ? foreignActions(row) : forcedActions(row);
   return (
     <li className="admin__row">
+      <RowPoster path={row.posterPath} />
       <RowText
         row={row}
         line={kind === 'foreign' ? foreignLine(row) : forcedRowLine(row)}

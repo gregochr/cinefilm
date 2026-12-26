@@ -2,6 +2,7 @@
   "films": [
     {
       "filmId": 3,
+      "posterPath": "/poster-3.jpg",
       "title": "Das Boot",
       "year": 1981,
       "need": "NEEDED",
@@ -25,6 +26,7 @@
     },
     {
       "filmId": 4,
+      "posterPath": null,
       "title": "Léon",
       "year": 1994,
       "need": "NOT_NEEDED",
@@ -46,6 +48,7 @@
     },
     {
       "filmId": 5,
+      "posterPath": "/poster-5.jpg",
       "title": "Amélie",
       "year": 2001,
       "need": "UNKNOWN",
@@ -73,6 +76,7 @@
     },
     {
       "filmId": 6,
+      "posterPath": "/poster-6.jpg",
       "title": "Rashomon",
       "year": 1950,
       "need": "NEEDED",
@@ -94,6 +98,7 @@
     },
     {
       "filmId": 7,
+      "posterPath": "/poster-7.jpg",
       "title": "Come and See",
       "year": 1985,
       "need": "NEEDED",

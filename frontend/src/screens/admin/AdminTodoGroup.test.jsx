@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -129,6 +129,23 @@ describe('AdminTodoGroup: Pick the right film', () => {
     renderGroup(find(groups({ attention: [odd] }), 'pickFilm'));
 
     expect(screen.getByTestId('row-poster')).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ['the guess’s poster over the film’s own', '/guess.jpg', '/guess.jpg'],
+    ['the film’s own when the guess has none', null, '/own.jpg'],
+  ])('shows, on a confident row, %s', (_, guessPoster, expected) => {
+    const item = {
+      ...attention.items[5],
+      posterPath: '/own.jpg',
+      candidates: [{ ...attention.items[5].candidates[0], posterPath: guessPoster }],
+    };
+    renderGroup(find(groups({ attention: [item] }), 'pickFilm'));
+
+    expect(within(screen.getByTestId('row-poster')).getByAltText('')).toHaveAttribute(
+      'src',
+      `https://image.tmdb.org/t/p/w92${expected}`,
+    );
   });
 
   it('has no footer at two rows', () => {
@@ -467,5 +484,61 @@ describe('AdminTodoGroup: the subtitle groups', () => {
 
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.getByText('Taken')).toBeInTheDocument();
+  });
+});
+
+describe('AdminTodoGroup: posters', () => {
+  const rows = {
+    severalFiles: groups({
+      attention: [attentionMany.items.find((i) => i.kind === 'multiple-files')],
+    }),
+    fullMissing: groups({ full: [{ ...fullNeed.films[0], unresolved: true }] }),
+    forcedQuestion: groups({ forced: [{ ...forcedNeed.films[0], unresolved: true }] }),
+  };
+  const withPoster = (key, posterPath) => ({
+    ...rows[key][0],
+    rows: [{ ...rows[key][0].rows[0], posterPath }],
+  });
+
+  it.each(Object.keys(rows))(
+    'gives a %s row its film’s poster, blank when the picture fails',
+    (key) => {
+      renderGroup(withPoster(key, '/film.jpg'));
+      const slot = within(screen.getByRole('listitem')).getByTestId('row-poster');
+      const img = within(slot).getByAltText('');
+      expect(img).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w92/film.jpg');
+      expect(img).toHaveAttribute('loading', 'lazy');
+
+      // jsdom loads no images: the failure is the element's own error event.
+      fireEvent.error(img);
+      expect(slot).toBeEmptyDOMElement();
+    },
+  );
+
+  it.each(Object.keys(rows))(
+    'leaves a %s row blank for no poster or an older server’s row',
+    (key) => {
+      const { rerender } = renderGroup(withPoster(key, null));
+      expect(screen.getByTestId('row-poster')).toBeEmptyDOMElement();
+
+      const group = rows[key][0];
+      const older = { ...group.rows[0] };
+      delete older.posterPath;
+      rerender({ ...group, rows: [older] });
+      expect(screen.getByTestId('row-poster')).toBeEmptyDOMElement();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+
+  it('shows the film’s own artwork on a match row with no confident guess', () => {
+    const stored = `/api/art/${'c'.repeat(64)}.jpg`;
+    renderGroup(
+      find(groups({ attention: [{ ...attention.items[0], posterPath: stored }] }), 'pickFilm'),
+    );
+
+    expect(within(screen.getByTestId('row-poster')).getByAltText('')).toHaveAttribute(
+      'src',
+      `${stored}?w=342`,
+    );
   });
 });

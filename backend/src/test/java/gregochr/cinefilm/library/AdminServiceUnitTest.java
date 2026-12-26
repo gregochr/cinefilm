@@ -110,6 +110,16 @@ class AdminServiceUnitTest {
     }
 
     @Test
+    void anItemCarriesItsFilmsOwnPosterAndNullWhenItHasNone() {
+        Film pictured = unmatched(1, "Pictured", null);
+        pictured.setPosterPath("/api/art/pictured.jpg");
+
+        List<AttentionItem> items = attentionFor(pictured, unmatched(2, "Bare", null));
+
+        assertThat(items).extracting(AttentionItem::posterPath).containsExactly("/api/art/pictured.jpg", null);
+    }
+
+    @Test
     void aMatchedFilmWithNoTmdbIdIsListedAsNeedingAMatchWithNoCandidates() {
         Film noId = film(7L, "Slum Dog Millionaire", 2008, NOW);
         noId.setMatchStatus(MatchStatus.MATCHED);

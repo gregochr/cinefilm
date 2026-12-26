@@ -481,10 +481,12 @@ class FixMatchUnitTest {
         Film a = film(1L, "Alpha");
         Film b = film(2L, "Beta");
         b.setYear(null);
+        a.setPosterPath("/alpha.jpg");
         when(films.findByMatchStatusOrderBySortTitle(MatchStatus.LEFT_UNMATCHED)).thenReturn(List.of(a, b));
 
         assertThat(fix.leftUnmatched()).containsExactly(
-            new AdminDtos.LeftUnmatchedDto(1L, "Alpha", 1973), new AdminDtos.LeftUnmatchedDto(2L, "Beta", null));
+            new AdminDtos.LeftUnmatchedDto(1L, "Alpha", 1973, "/alpha.jpg"),
+            new AdminDtos.LeftUnmatchedDto(2L, "Beta", null, null));
         verify(transactions).getTransaction(argThat(TransactionDefinition::isReadOnly));
     }
 

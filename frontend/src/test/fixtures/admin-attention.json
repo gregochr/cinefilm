@@ -3,6 +3,7 @@
     {
       "kind": "needs-match",
       "filmId": 31,
+      "posterPath": null,
       "title": "The Wicker Man",
       "year": null,
       "detail": "2 possible matches",
@@ -31,6 +32,7 @@
     {
       "kind": "protected",
       "filmId": 32,
+      "posterPath": "/poster-32.jpg",
       "title": "Kes",
       "year": 1969,
       "detail": "Protected by FairPlay, so it can't be played",
@@ -42,6 +44,7 @@
     {
       "kind": "needs-conversion",
       "filmId": 33,
+      "posterPath": "/poster-33.jpg",
       "title": "Alien",
       "year": 1979,
       "detail": "Needs converting to MP4 before it can be played",
@@ -53,6 +56,7 @@
     {
       "kind": "multiple-files",
       "filmId": 6,
+      "posterPath": "/poster-6.jpg",
       "title": "Blade Runner",
       "year": 1982,
       "detail": "2 untagged versions of one film, runtimes differ by 22%",
@@ -64,6 +68,7 @@
     {
       "kind": "parts-mismatch",
       "filmId": 40,
+      "posterPath": "/poster-40.jpg",
       "title": "The Two Towers",
       "year": 2002,
       "detail": "Part 2: video codec is h264, part 1 has hevc",
@@ -75,6 +80,7 @@
     {
       "kind": "needs-match",
       "filmId": 34,
+      "posterPath": null,
       "title": "Suspiria",
       "year": 1977,
       "detail": "1 possible match",

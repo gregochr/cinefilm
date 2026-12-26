@@ -63,10 +63,15 @@ class CreditsAdminApiTest extends ApiTestBase {
     @Test
     void needsALookIsTheDefaultAndHoldsEditionsWithNoSourceMarkerOrNot() throws Exception {
         seedEveryFilter();
+        Film alpha = films.findAll().stream().filter(f -> f.getTitle().equals("Alpha")).findFirst().orElseThrow();
+        alpha.setPosterPath("/alpha.jpg");
+        films.saveAndFlush(alpha);
 
         mvc.perform(get("/api/admin/credits"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.total").value(2))
+            .andExpect(jsonPath("$.items[0].posterPath").value("/alpha.jpg"))
+            .andExpect(jsonPath("$.items[1].posterPath").value((Object) null))
             .andExpect(jsonPath("$.page").value(0))
             .andExpect(jsonPath("$.size").value(25))
             .andExpect(jsonPath("$.items.length()").value(2))

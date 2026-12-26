@@ -244,7 +244,7 @@ public class CreditsAdminService {
             row == null ? null : new PlexRow(row.getFingerprint(), row.getStartMs()));
         return new CreditsRow(edition.getId(), film.getId(), film.getTitle(), film.getYear(), edition.getName(),
             editionCount, runtimeMs(parts), edition.getCreditsMarkerMs(), edition.getCreditsMarkerSource(),
-            new Plex(status.state(), status.markerMs()));
+            new Plex(status.state(), status.markerMs()), film.getPosterPath());
     }
 
     private static Long runtimeMs(List<Part> parts) {

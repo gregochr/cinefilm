@@ -579,6 +579,7 @@ describe('fixture server: Admin settings', () => {
       editionId: null,
       editionName: null,
       openSubtitlesOnlyInParts: false,
+      posterPath: before.posterPath,
     };
     expect(chosen).toEqual(wholeRow);
     const after = await call('GET', '/api/films/8');
