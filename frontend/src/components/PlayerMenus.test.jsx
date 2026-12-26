@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
-import { AudioSubtitlesPanel, QualityMenu } from './PlayerMenus.jsx';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AudioSubtitlesPanel, PlayerPanel, QualityMenu } from './PlayerMenus.jsx';
 import { metaOf } from '../test/meta.js';
 
 const QUALITIES = [
@@ -142,13 +142,15 @@ describe('QualityMenu', () => {
   const setup = (props = {}) => {
     const onSelect = vi.fn();
     render(
-      <QualityMenu
-        qualities={QUALITIES}
-        value="original"
-        width={1920}
-        onSelect={onSelect}
-        {...props}
-      />,
+      <PlayerPanel open={{ column: 'quality' }}>
+        <QualityMenu
+          qualities={QUALITIES}
+          value="original"
+          width={1920}
+          onSelect={onSelect}
+          {...props}
+        />
+      </PlayerPanel>,
     );
     return { onSelect, menu: screen.getByRole('menu', { name: 'Quality' }) };
   };
@@ -230,21 +232,23 @@ describe('AudioSubtitlesPanel', () => {
   const setup = (props = {}) => {
     const handlers = { onAudio: vi.fn(), onSubtitle: vi.fn() };
     render(
-      <AudioSubtitlesPanel
-        audioStreams={AUDIO}
-        audioValue={1}
-        subtitleStreams={SUBS}
-        subtitleValue={6}
-        {...handlers}
-        {...props}
-      />,
+      <PlayerPanel open={{ column: 'audio' }}>
+        <AudioSubtitlesPanel
+          audioStreams={AUDIO}
+          audioValue={1}
+          subtitleStreams={SUBS}
+          subtitleValue={6}
+          {...handlers}
+          {...props}
+        />
+      </PlayerPanel>,
     );
     return handlers;
   };
 
-  it('is a group holding an Audio menu and a Subtitles menu', () => {
+  it('holds an Audio menu and a Subtitles menu in the one panel', () => {
     setup();
-    const panel = screen.getByRole('group', { name: 'Audio and subtitles' });
+    const panel = screen.getByRole('group', { name: 'Quality, audio and subtitles' });
     expect(within(panel).getByRole('menu', { name: 'Audio' })).toBeInTheDocument();
     expect(within(panel).getByRole('menu', { name: 'Subtitles' })).toBeInTheDocument();
   });
@@ -732,5 +736,74 @@ describe('AudioSubtitlesPanel: subtitle timing', () => {
     expect(reset()).toHaveFocus();
     await userEvent.keyboard('{ArrowDown}');
     expect(choices[0]).toHaveFocus();
+  });
+});
+
+describe('PlayerPanel: the three lists and where focus goes', () => {
+  const AUDIO = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, title: `Track ${i + 1}` }));
+  const SUBS = Array.from({ length: 12 }, (_, i) => ({ id: i + 101, title: `Language ${i + 1}` }));
+  const panel = ({
+    column = 'audio',
+    audio = AUDIO,
+    qualities = QUALITIES,
+    value = 'auto',
+  } = {}) => (
+    <PlayerPanel open={{ column }}>
+      <QualityMenu qualities={qualities} value={value} onSelect={vi.fn()} />
+      <AudioSubtitlesPanel
+        audioStreams={audio}
+        audioValue={9}
+        subtitleStreams={SUBS}
+        subtitleValue={111}
+        onAudio={vi.fn()}
+        onSubtitle={vi.fn()}
+      />
+    </PlayerPanel>
+  );
+  const row = (name) => screen.getByRole('menuitemradio', { name });
+  let scrolled;
+  beforeEach(() => {
+    scrolled = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(options) {
+      scrolled.push([this.getAttribute('aria-label'), options]);
+    };
+  });
+  afterEach(() => {
+    delete Element.prototype.scrollIntoView;
+  });
+
+  it('is one group with three menus, each with its own name and one checked row', () => {
+    render(panel());
+    const group = screen.getByRole('group', { name: 'Quality, audio and subtitles' });
+    for (const name of ['Quality', 'Audio', 'Subtitles']) {
+      const menu = within(group).getByRole('menu', { name });
+      expect(within(menu).getAllByRole('menuitemradio', { checked: true })).toHaveLength(1);
+    }
+  });
+
+  it('brings the current row of every list into view, however long, and focuses its column', () => {
+    render(panel());
+    expect(scrolled).toEqual([
+      ['Auto, now Original', { block: 'nearest' }],
+      ['Track 9', { block: 'nearest' }],
+      ['Language 11', { block: 'nearest' }],
+    ]);
+    expect(row('Track 9')).toHaveFocus();
+  });
+
+  it('a new request moves focus to the checked quality', () => {
+    const { rerender } = render(panel());
+    rerender(panel({ column: 'quality' }));
+    expect(row(/^Auto/)).toHaveFocus();
+  });
+
+  it('with no audio track, a request for audio lands on the checked quality', () => {
+    render(panel({ audio: [] }));
+    expect(row(/^Auto/)).toHaveFocus();
+  });
+
+  it('skips a checked quality that is not available for the first one that is', () => {
+    render(panel({ column: 'quality', value: '1080p' }));
+    expect(row(/^Auto/)).toHaveFocus();
   });
 });

@@ -13,13 +13,13 @@ function parts(ms) {
   };
 }
 
-/** "01:04:31" — the mono clock used by the scrubber row. */
+/** "01:04:31" — a clock with every field, as subtitle cue times are listed. */
 export function formatClock(ms) {
   const { h, m, s } = parts(ms);
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
-/** "1:04:31" (or "4:31" under an hour) — the label on Resume. */
+/** "1:04:31" (or "4:31" under an hour) — the player's clock and the label on Resume. */
 export function formatResume(ms) {
   const { h, m, s } = parts(ms);
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
@@ -27,11 +27,6 @@ export function formatResume(ms) {
 
 export function remainingMs(positionMs, durationMs) {
   return Math.max(0, (durationMs || 0) - (positionMs || 0));
-}
-
-/** "−01:45:29" with a true minus sign. */
-export function formatRemaining(positionMs, durationMs) {
-  return `−${formatClock(remainingMs(positionMs, durationMs))}`;
 }
 
 /** "2h 50m", "48m". */

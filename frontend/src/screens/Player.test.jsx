@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 import { metaOf } from '../test/meta.js';
+import { checkedSubtitle } from '../test/playerPanel.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -99,7 +100,7 @@ describe('Player loading and choosing the edition', () => {
     renderApp('/films/1/play');
     const video = await screen.findByTestId('player-video');
     await waitFor(() => expect(video).toHaveAttribute('src', '/api/editions/11/stream'));
-    expect(screen.getByRole('button', { name: 'Quality' })).toHaveTextContent('Auto');
+    expect(screen.getByText(/^Quality Auto \(/)).toBeInTheDocument();
   });
 
   it('shows the title and year, with the film year when the edition has none', async () => {
@@ -172,8 +173,7 @@ describe('Player transport', () => {
     const { video } = await openPlayer();
     video.currentTime = 3600;
     fireEvent.timeUpdate(video);
-    expect(screen.getByText('01:00:00')).toBeInTheDocument();
-    expect(screen.getByText('−01:50:00')).toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^1:00:00 of 2:50:00$/);
   });
 
   it('takes the duration from the video once it knows it', async () => {
@@ -275,26 +275,24 @@ describe('Player volume', () => {
 });
 
 describe('Player menus', () => {
-  it('the Quality button opens and closes the menu and reports aria-expanded', async () => {
+  it('Q opens the panel on the checked quality, which the panel button closes', async () => {
     await openPlayer();
-    const button = screen.getByRole('button', { name: 'Quality' });
+    const button = screen.getByRole('button', { name: 'Audio and subtitles' });
     expect(button).toHaveAttribute('aria-haspopup', 'menu');
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(button);
+    await userEvent.keyboard('q');
     expect(button).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('menu', { name: 'Quality' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: /^Auto/ })).toHaveFocus();
     await userEvent.click(button);
     expect(screen.queryByRole('menu', { name: 'Quality' })).not.toBeInTheDocument();
     expect(button).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('choosing a quality closes the menu, updates the pill and button, saves it and refocuses the player', async () => {
+  it('choosing a quality closes the panel, updates the quality line, saves it and refocuses the player', async () => {
     const { fetchMock, player } = await openPlayer();
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     await userEvent.click(screen.getByRole('menuitemradio', { name: /^Original/ }));
     expect(screen.queryByRole('menu', { name: 'Quality' })).not.toBeInTheDocument();
-    expect(screen.getByText(metaOf('Original', 'Home'))).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Quality' })).toHaveTextContent('Original');
+    expect(screen.getByText(metaOf('Quality Original'))).toBeInTheDocument();
     expect(prefsSaved(fetchMock)).toEqual([{ quality: 'original' }]);
     expect(player).toHaveFocus();
   });
@@ -306,18 +304,20 @@ describe('Player menus', () => {
         f.preferences.quality = 'original';
       }),
     );
-    expect(screen.getByText(metaOf('Original', 'Home'))).toBeInTheDocument();
+    expect(screen.getByText(metaOf('Quality Original'))).toBeInTheDocument();
   });
 
   it('the Audio and subtitles button opens the panel and toggles aria-expanded', async () => {
     await openPlayer();
     const button = screen.getByRole('button', { name: 'Audio and subtitles' });
-    expect(button).toHaveTextContent('Off');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(button);
     expect(button).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('group', { name: 'Audio and subtitles' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Quality, audio and subtitles' })).toBeInTheDocument();
     await userEvent.click(button);
-    expect(screen.queryByRole('group', { name: 'Audio and subtitles' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('group', { name: 'Quality, audio and subtitles' }),
+    ).not.toBeInTheDocument();
   });
 
   it('choosing an audio track saves it and marks it checked', async () => {
@@ -379,7 +379,7 @@ describe('Player menus', () => {
     );
   });
 
-  it('choosing a subtitle shows a toast naming it, saves it and updates the button', async () => {
+  it('choosing a subtitle shows a toast naming it, saves it and checks it in the panel', async () => {
     const { fetchMock } = await openPlayer();
     await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     await userEvent.click(
@@ -388,9 +388,7 @@ describe('Player menus', () => {
       }),
     );
     expect(await screen.findByText('Subtitles: English')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent(
-      'English',
-    );
+    expect(await checkedSubtitle()).toBe('English');
     expect(prefsSaved(fetchMock)).toEqual([{ subtitle: 113 }]);
     await userEvent.click(
       within(screen.getByRole('menu', { name: 'Subtitles' })).getByRole('menuitemradio', {
@@ -416,29 +414,25 @@ describe('Player menus', () => {
     expect(screen.queryByText('Subtitles: English')).not.toBeInTheDocument();
   });
 
-  it('shows "None for this film" in the panel and a dimmed Off button when there are no subtitles', async () => {
+  it('shows "None for this film" in the panel when there are no subtitles', async () => {
     await openPlayer('/films/8/play?edition=71');
-    const button = screen.getByRole('button', { name: 'Audio and subtitles' });
-    expect(button).toHaveTextContent('Off');
-    await userEvent.click(button);
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     expect(screen.getByText('None for this film')).toBeInTheDocument();
   });
 
-  it('shows the remembered subtitle on the button', async () => {
+  it('has the remembered subtitle checked in the panel', async () => {
     await openPlayer(
       '/films/1/play?edition=11',
       heatWith((f) => {
         f.preferences.subtitle = 114;
       }),
     );
-    expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent(
-      'English (forced)',
-    );
+    expect(await checkedSubtitle()).toBe('English (forced)');
   });
 
   it('a click on the picture closes an open menu instead of toggling playback', async () => {
     const { video } = await openPlayer();
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     expect(screen.getByRole('menu', { name: 'Quality' })).toBeInTheDocument();
     const playing = !video.paused;
     await userEvent.click(screen.getAllByRole('button', { name: /^(Pause|Play)$/ })[0]);
@@ -475,9 +469,11 @@ describe('Player keyboard', () => {
   it('Escape closes the menu and returns focus to the player', async () => {
     const { player } = await openPlayer();
     await userEvent.keyboard('a');
-    expect(screen.getByRole('group', { name: 'Audio and subtitles' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Quality, audio and subtitles' })).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('group', { name: 'Audio and subtitles' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('group', { name: 'Quality, audio and subtitles' }),
+    ).not.toBeInTheDocument();
     expect(player).toHaveFocus();
   });
 
@@ -524,7 +520,7 @@ describe('Player keyboard', () => {
   it('Q opens the quality menu and A the audio panel, one after the other', async () => {
     await openPlayer();
     await userEvent.keyboard('a');
-    expect(screen.getByRole('group', { name: 'Audio and subtitles' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Quality, audio and subtitles' })).toBeInTheDocument();
     await userEvent.keyboard('{Escape}q');
     expect(screen.getByRole('menu', { name: 'Quality' })).toBeInTheDocument();
   });
@@ -663,6 +659,41 @@ describe('Player chrome', () => {
       await vi.advanceTimersByTimeAsync(200);
     });
     expect(player).toHaveClass('player--hidden');
+  });
+
+  it('a pointer that moves without mouse events, as a dragging finger does, keeps the controls up', async () => {
+    const { video, player } = await openPlayer();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    fireEvent.play(video);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2900);
+    });
+    fireEvent.pointerMove(player);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2900);
+    });
+    expect(player).not.toHaveClass('player--hidden');
+  });
+});
+
+describe('Player panel focus', () => {
+  const row = (name) => screen.getByRole('menuitemradio', { name });
+
+  it('the panel button opens it on the checked audio track, as A does', async () => {
+    await openPlayer();
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
+    expect(row(/English 5.1/)).toHaveFocus();
+  });
+
+  it('Q and A from a button move focus between the columns of an open panel', async () => {
+    await openPlayer();
+    await userEvent.keyboard('a');
+    screen.getByRole('button', { name: 'Fullscreen' }).focus();
+    await userEvent.keyboard('q');
+    expect(row(/^Auto/)).toHaveFocus();
+    screen.getByRole('button', { name: 'Fullscreen' }).focus();
+    await userEvent.keyboard('a');
+    expect(row(/English 5.1/)).toHaveFocus();
   });
 });
 
@@ -888,13 +919,12 @@ describe('Player starting state', () => {
   it('shows the resume point, not 0:00, before the metadata loads', async () => {
     await openUnloaded('/films/1/play?edition=11');
     // Heat is saved at 1:04:31; resuming rewinds 10 s.
-    expect(screen.getByText('01:04:21')).toBeInTheDocument();
-    expect(screen.queryByText('00:00:00')).not.toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^1:04:21 of /);
   });
 
   it('shows 0 before the metadata loads when starting from the beginning', async () => {
     await openUnloaded('/films/1/play?edition=11&start=0');
-    expect(screen.getByText('00:00:00')).toBeInTheDocument();
+    expect(screen.getByTestId('player-clock')).toHaveTextContent(/^0:00 of /);
   });
 
   it('does not report the pre-seek resume point as progress when leaving early', async () => {

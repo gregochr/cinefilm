@@ -200,7 +200,7 @@ describe('Admin stops the playback', () => {
     const { log } = await openPlaying();
     await stop();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     const menu = screen.getByRole('menu', { name: 'Quality' });
     const original = within(menu).getByRole('menuitemradio', { name: /^Original/ });
     expect(original).toHaveAttribute('aria-disabled', 'true');

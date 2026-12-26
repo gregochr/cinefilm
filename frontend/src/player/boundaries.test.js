@@ -3,7 +3,6 @@ import { endThresholdMs, hasReachedEnd, resumePosition } from './resume.js';
 import {
   formatClock,
   formatLeft,
-  formatRemaining,
   formatResume,
   formatRuntime,
   fraction,
@@ -48,12 +47,17 @@ describe('time: degenerate inputs', () => {
 
   it('time left never goes negative when the position passes the end', () => {
     expect(formatLeft(11_000, 10_000)).toBe('0m left');
-    expect(formatRemaining(11_000, 10_000)).toBe('−00:00:00');
   });
 
   it('time left treats missing values as zero', () => {
-    expect(formatRemaining(undefined, 10_000)).toBe('−00:00:10');
-    expect(formatRemaining(5_000, undefined)).toBe('−00:00:00');
+    expect(formatLeft(undefined, 60_000)).toBe('1m left');
+    expect(formatLeft(5_000, undefined)).toBe('0m left');
+  });
+
+  it('the clock drops the hour under one hour and keeps both hour digits past ten', () => {
+    expect(formatResume(59 * 60_000 + 59_000)).toBe('59:59');
+    expect(formatResume(36_000_000)).toBe('10:00:00');
+    expect(formatResume(undefined)).toBe('0:00');
   });
 
   it('progress fraction is clamped to 0..1 and zero without a duration', () => {

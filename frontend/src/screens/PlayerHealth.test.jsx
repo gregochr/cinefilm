@@ -654,7 +654,7 @@ describe('the stream effect', () => {
     const { video, log, fetchMock } = await open();
     await landResume(video);
     await firstFrame(video, 10000);
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     await userEvent.click(screen.getAllByRole('button', { name: /Pause|Play/ })[0]);
     clock = 11000;

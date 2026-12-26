@@ -104,7 +104,7 @@ describe('the player’s subtitle timing', () => {
   const reset = () => within(subtitlesMenu()).getByRole('menuitem', { name: 'Reset timing' });
   // The readout is a status region beside the menu, not inside it.
   const panelStatus = () =>
-    within(screen.getByRole('group', { name: 'Audio and subtitles' })).getByRole('status');
+    within(screen.getByRole('group', { name: 'Quality, audio and subtitles' })).getByRole('status');
   const readout = (text) => screen.findByText(text);
   const fullOn = (file) => (film) => {
     film.fullNeed = 'NEEDED';

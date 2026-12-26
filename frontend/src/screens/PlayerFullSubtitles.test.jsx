@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
+import { checkedSubtitle } from '../test/playerPanel.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -121,9 +122,7 @@ describe('the full English subtitle of an edition', () => {
     expect(forcedTrack().track.mode).toBe('disabled');
     expect(streamTrack('English').track.mode).toBe('disabled');
     expect(await screen.findByText('Subtitles: English (full)')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent(
-      'English (full)',
-    );
+    expect(await checkedSubtitle()).toBe('English (full)');
     expect(prefsSaved(fetchMock)).toEqual([{ subtitle: 'full' }]);
     expect(
       within(subtitlesMenu()).getByRole('menuitemradio', { name: 'English (full)' }),
@@ -170,7 +169,7 @@ describe('the full English subtitle of an edition', () => {
     ]);
   });
 
-  it('a film with only a full subtitle has a working captions button, not a dimmed one', async () => {
+  it('a film with only a full subtitle offers it in the panel', async () => {
     await openPlayer(
       heatWith((f) => {
         f.editions[0].subtitleStreams = [];
@@ -179,7 +178,6 @@ describe('the full English subtitle of an edition', () => {
     );
     const button = screen.getByRole('button', { name: 'Audio and subtitles' });
 
-    expect(button).not.toHaveClass('pbtn--dim');
     await userEvent.click(button);
     expect(
       within(subtitlesMenu()).getByRole('menuitemradio', { name: 'English (full)' }),
@@ -196,18 +194,14 @@ describe('the full English subtitle of an edition', () => {
     );
 
     expect(fullTrack().track.mode).toBe('showing');
-    expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent(
-      'English (full)',
-    );
+    expect(await checkedSubtitle()).toBe('English (full)');
   });
 
   it('a remembered "full" on an edition without one plays the English stream instead', async () => {
     await openPlayer(heatWith((f) => (f.preferences.subtitle = 'full')));
 
     expect(streamTrack('English').track.mode).toBe('showing');
-    expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent(
-      'English',
-    );
+    expect(await checkedSubtitle()).toBe('English');
   });
 
   describe('on by default (decision 62 and 68)', () => {
@@ -215,9 +209,7 @@ describe('the full English subtitle of an edition', () => {
       const { fetchMock } = await openPlayer(heatWith(foreignFilm));
 
       expect(fullTrack().track.mode).toBe('showing');
-      expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent(
-        'English (full)',
-      );
+      expect(await checkedSubtitle()).toBe('English (full)');
       await openPanel();
       expect(
         within(subtitlesMenu()).getByRole('menuitemradio', { name: 'English (full)' }),
@@ -234,7 +226,7 @@ describe('the full English subtitle of an edition', () => {
       );
 
       expect(fullTrack().track.mode).toBe('disabled');
-      expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent('Off');
+      expect(await checkedSubtitle()).toBe('Off, forced if needed');
     });
 
     it('is off when the edition has no full subtitle file', async () => {
@@ -245,7 +237,7 @@ describe('the full English subtitle of an edition', () => {
         }),
       );
 
-      expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent('Off');
+      expect(await checkedSubtitle()).toBe('Off, forced if needed');
     });
 
     it('is off when the audio is labelled English', async () => {
@@ -268,7 +260,7 @@ describe('the full English subtitle of an edition', () => {
       );
 
       expect(fullTrack().track.mode).toBe('disabled');
-      expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent('Off');
+      expect(await checkedSubtitle()).toBe('Off, forced if needed');
     });
 
     it('turning it off is a choice: Off is saved and the default does not return', async () => {
@@ -288,7 +280,7 @@ describe('the full English subtitle of an edition', () => {
 
       await userEvent.click(screen.getByRole('menuitemradio', { name: /Commentary/ }));
       expect(fullTrack().track.mode).toBe('disabled');
-      expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent('Off');
+      expect(await checkedSubtitle()).toBe('Off, forced if needed');
 
       await userEvent.click(screen.getByRole('menuitemradio', { name: /French/ }));
       expect(fullTrack().track.mode).toBe('showing');

@@ -80,105 +80,99 @@
 .player__bottom {
   pointer-events: auto;
 }
+/* The header's own container, so that the back button sits where the header's does. */
 .player__top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 16px;
-  padding: 24px 24px 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--cf-content-max);
+  height: calc(80px + env(safe-area-inset-top));
+  margin: 0 auto;
+  padding: env(safe-area-inset-top) max(var(--cf-gutter), env(safe-area-inset-right)) 0
+    max(var(--cf-gutter), env(safe-area-inset-left));
 }
 .player__top--alone {
   position: absolute;
   top: 0;
   left: 0;
+  right: 0;
 }
 .player__title {
-  display: flex;
-  flex-direction: column;
+  flex: 1;
+  min-width: 0;
 }
+.player__heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+/* One line however long: the whole title stays in the page for a screen reader. */
 .player__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-family: var(--cf-font-display);
-  font-size: 24px;
-  line-height: 1.1;
+  font-size: 20px;
+  line-height: 1.2;
   font-stretch: 125%;
   font-weight: 700;
 }
 .player__year {
+  flex: none;
   font-size: var(--cf-size-ui);
   color: var(--cf-text-muted);
+}
+.player__quality {
+  font-size: var(--cf-size-ui);
+  color: var(--cf-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .player__spacer {
   flex: 1;
 }
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: var(--cf-radius-control);
-  background: var(--cf-chip);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  color: var(--cf-text-2);
-  backdrop-filter: blur(8px);
-}
-.pill__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--cf-text);
-}
-.pill__dot--limited {
-  background: transparent;
-  box-shadow: inset 0 0 0 2px var(--cf-text);
-}
 
 .player__bottom {
   position: relative;
-  padding: 0 24px 16px;
-}
-.player__scrub {
   display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.player__time {
-  font-variant-numeric: tabular-nums;
-  font-size: 14px;
-  min-width: 80px;
-  color: var(--cf-text-2);
-}
-.player__time:last-child {
-  text-align: right;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 max(var(--cf-gutter), env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(var(--cf-gutter), env(safe-area-inset-left));
 }
 .player__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
 }
-.pbtn {
-  min-width: 44px;
+.player .pbtn {
+  flex: none;
+  min-width: 48px;
   height: 48px;
-  padding: 0 10px;
-  border-radius: 8px;
-  gap: 8px;
-  color: var(--cf-text);
+  padding: 0;
+  gap: 10px;
+  background: var(--cf-tag);
 }
-.pbtn:hover {
-  background: var(--cf-surface-2);
-  color: var(--cf-text);
+.player .pbtn:hover {
+  background: var(--cf-button-hover);
 }
-.pbtn--lg {
-  min-width: 52px;
+.player .pbtn--text {
+  padding: 0 24px;
+  background: var(--cf-button);
+  font-size: 16px;
 }
-.pbtn--text {
-  font-size: var(--cf-size-ui);
+.player__clock {
+  margin-left: 12px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.pbtn--on {
-  background: var(--cf-surface-3);
+.player__now {
+  font-weight: 600;
 }
-.pbtn--dim {
+.player__length {
   color: var(--cf-text-muted);
 }
 .player__volume {
@@ -190,7 +184,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 24px;
-  margin-top: 8px;
   font-size: var(--cf-size-label);
   color: var(--cf-text-muted);
 }
@@ -198,7 +191,6 @@
 /* Scrubber */
 .scrubber {
   position: relative;
-  flex: 1;
   height: 28px;
   display: flex;
   align-items: center;
@@ -209,14 +201,9 @@
 .scrubber__track {
   position: relative;
   width: 100%;
-  height: 4px;
+  height: 6px;
   border-radius: 3px;
   background: var(--cf-track);
-  transition: height 100ms;
-}
-.scrubber:hover .scrubber__track,
-.scrubber:focus-visible .scrubber__track {
-  height: 6px;
 }
 .scrubber__buffered,
 .scrubber__played {
@@ -227,7 +214,7 @@
   border-radius: 3px;
 }
 .scrubber__buffered {
-  background: rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.35);
 }
 .scrubber__played {
   background: var(--cf-primary);
@@ -235,9 +222,9 @@
 .scrubber__thumb {
   position: absolute;
   top: 50%;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
   border-radius: 50%;
   background: var(--cf-text);
 }
@@ -253,7 +240,6 @@
 .scrubber__bubble {
   position: absolute;
   bottom: 22px;
-  transform: translateX(-50%);
   padding: 3px 8px;
   border-radius: 6px;
   background: var(--cf-overlay);
@@ -263,32 +249,35 @@
   backdrop-filter: blur(16px);
 }
 
-/* Menus */
+/* The panel: quality, audio and subtitles. Each column scrolls by itself when a film has many tracks. */
 .menu {
   position: absolute;
-  right: 24px;
-  bottom: 120px;
-  min-width: 320px;
-  padding: 12px;
-  border-radius: var(--cf-radius-panel);
+  z-index: 3;
+  right: max(var(--cf-gutter), env(safe-area-inset-right));
+  bottom: calc(100% + 8px);
+  width: min(840px, calc(100% - 2 * var(--cf-gutter)));
+  max-height: calc(100vh - 228px);
+  max-height: calc(100dvh - 228px);
+  padding: 20px;
+  border-radius: 16px;
   background: var(--cf-overlay);
-  border: 1px solid var(--cf-line);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  border: 1px solid transparent;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: 20px;
   backdrop-filter: blur(16px);
 }
-.menu--panel {
-  flex-direction: row;
-  gap: 24px;
-  min-width: 520px;
-}
 .menu__col {
-  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for a row's focus ring inside the scrolling box. */
+  padding: 6px;
+  margin: -6px;
 }
 .menu__list {
   display: flex;
@@ -300,29 +289,32 @@
   flex-direction: column;
 }
 .menu__heading {
-  font-size: var(--cf-size-eyebrow);
-  color: var(--cf-text-muted);
-  padding: 4px 12px 8px;
-  font-weight: 600;
+  padding: 0 14px 8px;
+  font-family: var(--cf-font-display);
+  font-stretch: 125%;
+  font-weight: 700;
+  font-size: 16px;
 }
 .menu__item {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 12px;
   min-height: 48px;
-  padding: 0 12px;
+  padding: 4px 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   text-align: left;
   cursor: pointer;
-  font-size: 16px;
+  font-size: 15px;
 }
 .menu__item:hover:not(:disabled) {
   background: var(--cf-surface-3);
 }
 .menu__item--on {
   background: var(--cf-surface-3);
+  font-weight: 700;
 }
 /* aria-disabled (still focusable, a press does nothing): looks like the disabled items. */
 .menu__item[aria-disabled='true'] {
@@ -337,16 +329,24 @@
   cursor: not-allowed;
 }
 .menu__tick {
-  width: 16px;
+  flex: none;
+  width: 20px;
   color: var(--cf-text);
   display: inline-flex;
 }
 .menu__name {
   flex: 1;
+  min-width: 40%; /* "Original" stays in one piece beside a long detail */
+  overflow-wrap: anywhere;
 }
 .menu__detail {
+  justify-content: flex-end;
+  column-gap: 8px;
+  min-width: 0;
+  text-align: right;
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: var(--cf-size-ui);
+  font-weight: 500;
   color: var(--cf-text-muted);
 }
 .menu__footer {
@@ -595,7 +595,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 3px;
+  height: 4px;
   background: var(--cf-track);
   opacity: 0;
   pointer-events: none;
@@ -660,60 +660,87 @@
   border-radius: 6px;
 }
 
-/* Phone and phone landscape: large touch targets */
-@media (max-width: 600px) {
-  .player__hints {
+/* A tablet: the volume slider and the clock leave no room for the panel button's words in one row. */
+@media (max-width: 960px) {
+  .player .pbtn__label {
     display: none;
   }
-  .menu {
-    left: 16px;
-    right: 16px;
-    min-width: 0;
-  }
-  .menu--panel {
-    flex-direction: column;
-    gap: 8px;
-    max-height: 60vh;
-    overflow: auto;
-  }
-  .player__volume {
-    display: none;
-  }
-  .end__title {
-    font-size: var(--cf-size-h1);
-  }
-  /* The top bar fills a phone's width (the title, then the indicator), so a toast goes under it. */
-  .toast {
-    top: 84px;
+  .player .pbtn--text {
+    padding: 0;
   }
 }
-@media (max-height: 500px) and (orientation: landscape) {
+/* Narrow and upright: the columns stack and the panel scrolls as one; the clock has its own line. */
+@media (max-width: 600px) {
   .player__top {
-    padding: 12px 16px 0;
+    height: calc(64px + env(safe-area-inset-top));
   }
-  .player__bottom {
-    padding: 0 16px 8px;
-  }
-  .scrubber {
-    height: 28px;
-  }
-  .pbtn {
-    min-width: 56px;
-    height: 56px;
+  .player__clock {
+    order: -1;
+    flex-basis: 100%;
+    margin-left: 0;
   }
   .player__hints,
   .player__volume {
     display: none;
   }
   .menu {
-    bottom: 100px;
+    display: flex;
+    flex-direction: column;
     right: 16px;
-    left: auto;
-    max-width: 70vw;
+    width: calc(100% - 32px);
+    max-height: calc(100vh - 210px);
+    max-height: calc(100dvh - 210px);
+    overflow-y: auto;
   }
-  .menu--panel {
-    flex-direction: row;
-    max-height: 70vh;
+  .menu__col {
+    flex: none;
+    overflow: visible;
+  }
+  .end__title {
+    font-size: var(--cf-size-h1);
+  }
+  /* The top bar fills a phone's width, so a toast goes under it. */
+  .toast {
+    top: 84px;
+  }
+}
+/* Very narrow: six buttons still fit, at 44px. */
+@media (max-width: 360px) {
+  .player__row {
+    gap: 4px;
+  }
+  .player .pbtn {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+/* A phone on its side: a shorter top bar with the back button at the edge, and icon buttons only. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .player__top {
+    height: calc(64px + env(safe-area-inset-top));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(20px, env(safe-area-inset-right));
+  }
+  .player__bottom {
+    gap: 8px;
+    padding-left: max(20px, env(safe-area-inset-left));
+    padding-right: max(20px, env(safe-area-inset-right));
+  }
+  .player__hints,
+  .player__volume,
+  .player .pbtn__label {
+    display: none;
+  }
+  .player .pbtn--text {
+    padding: 0;
+  }
+  .menu {
+    right: max(20px, env(safe-area-inset-right));
+    width: min(720px, calc(100% - 40px));
+    max-height: calc(100vh - 116px);
+    max-height: calc(100dvh - 116px);
+    padding: 12px;
+    gap: 12px;
   }
 }
 

@@ -105,15 +105,6 @@ export const CaptionsIcon = make(
     <path d="M7 11h4M13 11h4M7 15h2M12 15h5" />
   </>,
 );
-export const QualityIcon = make(
-  <>
-    <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" />
-    <circle cx="15" cy="7" r="2" />
-    <circle cx="9" cy="12" r="2" />
-    <circle cx="17" cy="17" r="2" />
-  </>,
-  { strokeWidth: 1.6 },
-);
 export const FullscreenIcon = make(<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />, {
   strokeWidth: 2,
 });

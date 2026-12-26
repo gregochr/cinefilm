@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { SEEK_STEP_S } from '../player/keymap.js';
-import { formatClock, fraction, spokenTime } from '../player/time.js';
+import { formatResume, fraction, spokenTime } from '../player/time.js';
 
 /**
  * The player scrubber: buffered range, white played fill, hover marker with a time bubble
@@ -83,12 +83,13 @@ export default function Scrubber({ positionMs, durationMs, bufferedMs = 0, onSee
         {hover ? (
           <>
             <div className="scrubber__marker" style={{ left: `${hover.f * 100}%` }} />
+            {/* Shifted back by its own share of the width, so at either end it stays inside the bar. */}
             <div
               className="scrubber__bubble"
-              style={{ left: `${hover.f * 100}%` }}
+              style={{ left: `${hover.f * 100}%`, transform: `translateX(-${hover.f * 100}%)` }}
               aria-hidden="true"
             >
-              {formatClock(hover.ms)}
+              {formatResume(hover.ms)}
             </div>
           </>
         ) : null}

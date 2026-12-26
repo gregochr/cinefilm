@@ -52,7 +52,7 @@ describe('a stale hls.js load', () => {
     await vi.waitFor(() => expect(posted).toHaveLength(1));
 
     // While hls.js is still loading, switch to Original: no copy rung, so the file direct-plays.
-    await userEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }));
     await userEvent.click(
       within(screen.getByRole('menu', { name: 'Quality' })).getByRole('menuitemradio', {
         name: /^Original/,
