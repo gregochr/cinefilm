@@ -93,6 +93,13 @@ p {
   font-weight: 600;
 }
 
+/* Metadata: separate items in a row, never joined by a mark (components/Meta.jsx). */
+.mrow {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 18px;
+}
+
 /* Header */
 .header {
   position: relative;

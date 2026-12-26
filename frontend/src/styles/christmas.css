@@ -705,8 +705,8 @@
   grid-template-columns: repeat(12, minmax(44px, 1fr));
   gap: 8px;
   overflow-x: auto;
-  padding: 8px;
-  margin: -8px;
+  padding: 10px;
+  margin: -10px;
 }
 .row__grid--christmas .poster__caption {
   display: none;

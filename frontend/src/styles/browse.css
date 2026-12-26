@@ -83,12 +83,11 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--cf-chip);
+  background: var(--cf-badge);
   color: var(--cf-text);
   display: flex;
   align-items: center;
   justify-content: center;
-  backdrop-filter: blur(8px);
 }
 .continue-card__track {
   position: absolute;
@@ -1124,8 +1123,9 @@
     display: flex;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
-    margin: -6px calc(var(--cf-gutter) * -1) 0;
-    padding: 6px var(--cf-gutter) 8px;
+    /* 12px above for the focus ring and the lifted poster, taken back by the margin */
+    margin: -12px calc(var(--cf-gutter) * -1) 0;
+    padding: 12px var(--cf-gutter) 8px;
     scroll-padding: 0 var(--cf-gutter);
     gap: 12px;
   }
@@ -1153,6 +1153,18 @@
   .filters .segmented {
     width: 100%;
     overflow-x: auto;
+  }
+  /* Room for a picker's focus ring inside the scroller, taken back by the margin so that nothing moves. */
+  .filters .field {
+    width: calc(100% + 12px);
+    margin: -6px;
+    padding: 6px;
+  }
+  /* The segmented row has its own ground, so its ring is drawn inside the button, where it cannot be clipped. */
+  .filters .segmented__btn:focus-visible {
+    box-shadow:
+      inset 0 0 0 3px var(--cf-text),
+      inset 0 0 0 6px var(--cf-bg);
   }
   .filters .segmented__btn {
     flex: 1 0 auto;
@@ -1380,7 +1392,7 @@
   margin: 18px 14px 0;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--cf-text-disabled);
+  color: var(--cf-text-hint);
 }
 .admin__main {
   display: flex;
@@ -1990,7 +2002,7 @@
   padding-top: 4px;
   font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: var(--cf-text-disabled);
+  color: var(--cf-text-hint);
 }
 .pchart__ticks {
   display: flex;
@@ -2030,7 +2042,7 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--cf-text-disabled);
+  color: var(--cf-text-hint);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   cursor: pointer;
@@ -2116,12 +2128,12 @@
   justify-content: space-between;
   gap: 12px;
   font-size: 11px;
-  color: var(--cf-text-disabled);
+  color: var(--cf-text-hint);
 }
 .pchart__gap {
   margin: 0;
   font-size: 12px;
-  color: var(--cf-text-disabled);
+  color: var(--cf-text-hint);
 }
 .pchart__line {
   margin: 0;

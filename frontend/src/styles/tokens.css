@@ -15,6 +15,7 @@
   --cf-overlay: rgba(20, 20, 22, 0.92); /* player menus, toast; with blur(16px) */
   --cf-chip: rgba(0, 0, 0, 0.34); /* buttons over artwork; with blur(8px) */
   --cf-chip-hover: rgba(0, 0, 0, 0.56);
+  --cf-badge: rgba(11, 11, 12, 0.7); /* a status mark on a poster, dark enough over a light one */
 
   /* Text */
   --cf-text: #ffffff; /* primary */
