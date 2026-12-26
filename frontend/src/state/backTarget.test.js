@@ -4,7 +4,7 @@ import { EMPTY_HISTORY, nameEntry, recordMove } from './navHistory.js';
 
 const after = (...addresses) =>
   addresses.reduce((history, address, i) => {
-    const [pathname, query] = address.split('?');
+    const [pathname, query] = address.split('#')[0].split('?');
     const search = query ? `?${query}` : '';
     return recordMove(history, { type: i ? 'PUSH' : 'POP', key: `k${i}`, pathname, search });
   }, EMPTY_HISTORY);
@@ -60,8 +60,10 @@ describe('Admin’s sub-pages', () => {
   });
 
   it('goes back to its section when that is behind', () => {
-    expect(backTarget(after('/admin/library#scan', '/admin/library/credits'))).toMatchObject({
+    expect(backTarget(after('/admin/library#scan', '/admin/library/credits'))).toEqual({
       label: 'Library',
+      steps: 1,
+      ownerOnly: true,
     });
     expect(backTarget(after('/admin/library', '/admin/library/credits'))).toEqual({
       label: 'Library',

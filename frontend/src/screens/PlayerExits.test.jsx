@@ -246,4 +246,45 @@ describe('leaving the player for the film', () => {
     await userEvent.click(details());
     await waitFor(() => expect(location()).toBe('/films/1'));
   });
+
+  describe('before there is a player', () => {
+    const failing = () =>
+      routes((method, url) => (url === '/api/films/1' ? respond(null, 500) : null));
+
+    it('has Details while the film loads', async () => {
+      routes((method, url) => (url === '/api/films/1' ? new Promise(() => {}) : null));
+      renderApp('/films/1/play', { showLocation: true });
+      expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+      await userEvent.click(details());
+      expect(location()).toBe('/films/1');
+      expect(screen.queryByTestId('player-video')).not.toBeInTheDocument();
+    });
+
+    it('has Details when the film does not load, taking the player’s place', async () => {
+      failing();
+      renderApp('/films/1/play', { showLocation: true });
+      await screen.findByRole('button', { name: 'Try again' });
+      await userEvent.click(details());
+      expect(location()).toBe('/films/1');
+    });
+
+    it('goes back to the film page when the player came from it', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      failing();
+      window.history.pushState(null, '', '/');
+      render(
+        <BrowserRouter>
+          <App initialIdentity={{ name: 'owner', role: OWNER }} />
+          <Probe />
+        </BrowserRouter>,
+      );
+      await act(async () => go('/films/1'));
+      await act(async () => go('/films/1/play'));
+      await screen.findByRole('button', { name: 'Back to Details' });
+      const steps = vi.spyOn(window.history, 'go');
+      await userEvent.dblClick(details());
+      await waitFor(() => expect(location()).toBe('/films/1'));
+      expect(steps.mock.calls).toEqual([[-1]]);
+    });
+  });
 });

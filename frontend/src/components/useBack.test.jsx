@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NavHistoryContext } from '../state/navContext.js';
 import { OWNER, RoleContext, VIEWER } from '../state/identity.js';
@@ -65,9 +65,11 @@ describe('useBack', () => {
 
 // The real router, so that moving on lets the button be pressed again.
 describe('useBack across screens', () => {
-  it('can be pressed again once the screen has changed', () => {
+  it('can be pressed again once the screen has changed', async () => {
+    // The hook's own navigate is counted; the entry is moved with the router's real one.
+    const actual = await vi.importActual('react-router-dom');
     router.navigate = vi.fn();
-    const view = renderHook(() => ({ back: useBack(), at: useLocation().key, go: useNavigate() }), {
+    const view = renderHook(() => ({ back: useBack(), go: actual.useNavigate() }), {
       wrapper: ({ children }) => (
         <MemoryRouter>
           <NavHistoryContext.Provider value={{ history: historyOf('/films/2') }}>
@@ -79,5 +81,8 @@ describe('useBack across screens', () => {
     act(() => view.result.current.back.goBack());
     act(() => view.result.current.back.goBack());
     expect(router.navigate).toHaveBeenCalledTimes(1);
+    act(() => view.result.current.go('/films/3'));
+    act(() => view.result.current.back.goBack());
+    expect(router.navigate).toHaveBeenCalledTimes(2);
   });
 });
