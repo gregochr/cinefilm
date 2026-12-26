@@ -459,9 +459,11 @@ describe('AdminPeople', () => {
     log.rows = [];
     await answer(204);
     expect(await screen.findByText('Nothing recorded.')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Clear… other refused tries' }),
-    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Clear… other refused tries' }),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it('says on the page come back to that a clear it left got no answer', async () => {
@@ -550,7 +552,7 @@ describe('AdminPeople: clearing the other tries', () => {
     expect(await screen.findByText('Nothing recorded.')).toBeInTheDocument();
     expect(log.deleted).toEqual([`/api/admin/people/sign-ins?through=${encodeURIComponent(AT)}`]);
     expect(log.reads).toBe(2);
-    expect(opener()).not.toBeInTheDocument();
+    await waitFor(() => expect(opener()).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'Other refused tries' })).toHaveFocus();
   });
 
