@@ -459,17 +459,23 @@ a.ratings__link:hover .ratings__tag {
     border-radius: var(--cf-radius-card);
     background: var(--cf-surface);
   }
+  /* The label takes its own width and the value all the rest. */
   .settings .field {
-    flex-direction: row;
-    flex-wrap: wrap; /* "Fix…" drops under the list on the narrowest screens */
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
     align-items: center;
-    justify-content: space-between;
     gap: 16px;
     min-height: 56px;
   }
-  .settings .selectbox,
+  /* Only as wide as its words. */
   .settings .picker--inert {
-    max-width: 62%;
+    justify-self: end;
+  }
+  /* "Fix…" takes a line of its own under the value. */
+  .settings .settings__fix {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
   /* No fill to stand in from: the words and arrow sit at the group's edge, which leaves a long value more room. */
   .settings .selectbox > select {

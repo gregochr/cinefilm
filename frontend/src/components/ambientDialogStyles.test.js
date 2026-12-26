@@ -88,3 +88,18 @@ describe('pickers, player panel, search footer, tab bar and sign-in stylesheets'
     expect(lines).toEqual([]);
   });
 });
+
+describe('film page settings on a phone', () => {
+  // A guard over the source: jsdom lays nothing out, so how much of a value shows is looked at in a browser.
+  it('give the value all the room its label leaves, capped by nothing', () => {
+    const settings = blocks('detail.css').filter(({ selector }) =>
+      selector.startsWith('.settings '),
+    );
+    const all = settings.flatMap(({ selector, declarations }) =>
+      declarations.map(([property, value]) => `${selector} { ${property}: ${value} }`),
+    );
+    expect(all).toContain('.settings .field { grid-template-columns: auto minmax(0, 1fr) }');
+    expect(all).toContain('.settings .settings__fix { grid-column: 1 / -1 }');
+    expect(all.filter((line) => line.includes('max-width'))).toEqual([]);
+  });
+});

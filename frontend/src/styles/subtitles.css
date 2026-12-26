@@ -112,6 +112,8 @@
   font-size: var(--cf-size-label);
 }
 .subs__release {
+  min-width: 0;
+  overflow-wrap: anywhere; /* a long dotted release name has nowhere else to break */
   color: var(--cf-text-muted);
   font-size: var(--cf-size-label);
 }
@@ -139,7 +141,6 @@
   border-radius: var(--cf-radius-card);
   background: var(--cf-surface);
 }
-.ee__dialog .subs__release,
 .subs__choice {
   min-width: 0;
   overflow-wrap: anywhere;

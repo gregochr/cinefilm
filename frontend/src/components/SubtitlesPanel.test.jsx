@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +24,23 @@ function renderPanel(items) {
 
 // Each file is listed once, by its path.
 const listed = () => screen.queryAllByText(/File\.en\.forced\.srt$/);
+
+describe('SubtitlesPanel: long names', () => {
+  it('lets a long dotted release name break inside the card (real stylesheet)', async () => {
+    const release = 'A.Very.Long.Release.Name.2001.EXTENDED.1080p.BluRay.x264-SOMEGROUP';
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/subtitles.css', 'utf8');
+    document.head.appendChild(style);
+    try {
+      renderPanel(files(1, () => ({ origin: 'OPENSUBTITLES', release })));
+      const name = await screen.findByText(release);
+      expect(getComputedStyle(name).overflowWrap).toBe('anywhere');
+      expect(getComputedStyle(name).minWidth).toBe('0px');
+    } finally {
+      style.remove();
+    }
+  });
+});
 
 describe('SubtitlesPanel: pagination', () => {
   it('pages at 50', () => {
