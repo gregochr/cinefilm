@@ -631,3 +631,46 @@ describe('FilmDetail from one film to another', () => {
     expect(screen.getByTestId('film').style.getPropertyValue('--film-tint')).toBe('#203040');
   });
 });
+
+describe('FilmDetail and its own poster in the collection', () => {
+  const ALIEN = { id: 1, name: 'Alien Collection' };
+  const [alien] = fixtures.collection.parts;
+
+  /** Heat in a collection holding only itself, the server remembering what it was last told. */
+  function serve({ fails = false } = {}) {
+    let watched = false;
+    return installFetch((method, url, init) => {
+      if (url === '/api/films/1') return respond({ ...fixtures.heat, collection: ALIEN });
+      if (url.endsWith('/watched')) {
+        if (fails) return respond(null, 500);
+        watched = JSON.parse(init.body).watched;
+        return respond(null, 204);
+      }
+      if (url !== '/api/collections/1') return null;
+      const film = { ...alien.film, id: 1, title: 'Heat', year: 1995, watched };
+      return respond({ ...fixtures.collection, parts: [{ owned: true, film }] });
+    });
+  }
+  const asks = (fetchMock) => fetchMock.mock.calls.filter((c) => c[0] === '/api/collections/1');
+
+  it('follows the film being marked as watched, and back again', async () => {
+    serve();
+    renderApp('/films/1');
+    await screen.findByRole('link', { name: 'Heat, 1995' });
+    await userEvent.click(screen.getByRole('button', { name: 'Mark as watched' }));
+    expect(await screen.findByRole('link', { name: 'Heat, 1995, watched' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Mark as unwatched' }));
+    expect(await screen.findByRole('link', { name: 'Heat, 1995' })).toBeInTheDocument();
+  });
+
+  it('leaves the poster as it was, and asks for nothing, when the change fails', async () => {
+    const fetchMock = serve({ fails: true });
+    renderApp('/films/1');
+    await screen.findByRole('link', { name: 'Heat, 1995' });
+    await userEvent.click(screen.getByRole('button', { name: 'Mark as watched' }));
+    // The button goes back once the refusal is in.
+    expect(await screen.findByRole('button', { name: 'Mark as watched' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Heat, 1995' })).toBeInTheDocument();
+    expect(asks(fetchMock)).toHaveLength(1);
+  });
+});

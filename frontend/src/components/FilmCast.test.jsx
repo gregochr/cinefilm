@@ -50,11 +50,11 @@ describe('FilmCast', () => {
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
   });
 
-  it('gives a name a 44px target laid over it, moving nothing round it', () => {
+  it('gives a name a target laid over it, 44px tall and wide at least, moving nothing round it', () => {
     expect(cssValue('detail.css', '.cast__name', 'position')).toBe('relative');
     const layer = '.cast__name::after';
     expect(cssValue('detail.css', layer, 'position')).toBe('absolute');
-    expect(cssValue('detail.css', layer, 'inset')).toBe('min(0px, calc((100% - 44px) / 2)) 0');
+    expect(cssValue('detail.css', layer, 'inset')).toBe('min(0px, calc((100% - 44px) / 2))');
     expect(() => cssValue('detail.css', '.cast__name', 'margin')).toThrow();
   });
 });

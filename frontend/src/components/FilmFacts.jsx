@@ -1,16 +1,25 @@
 import { Link } from 'react-router-dom';
 import { formatRuntime } from '../player/time.js';
-import { audioText, streamKey, subtitleLabel } from '../player/tracks.js';
+import {
+  SUBTITLE_OFF,
+  audioText,
+  isForcedEnglish,
+  streamKey,
+  subtitleOptions,
+} from '../player/tracks.js';
 
-/** The subtitles an edition can show, by name: its full file, its streams and a forced file of its own. */
+/**
+ * The subtitles an edition can show, by name: the player's list without "Off", then a forced file of its own, which
+ * the player shows by itself. That file is not named again beside a stream of the same forced English lines, nor at
+ * all on a film marked as not needing them.
+ */
 function subtitleNames(edition) {
-  const streams = edition.subtitleStreams;
-  const ownForced = edition.forcedSubtitle && !streams.some((s) => s.forced);
-  return [
-    ...(edition.fullSubtitle ? [{ key: 'full', name: 'English (full)' }] : []),
-    ...streams.map((s) => ({ key: streamKey(s), name: subtitleLabel(s) })),
-    ...(ownForced ? [{ key: 'forced', name: 'English (forced)' }] : []),
-  ];
+  const { subtitleStreams: streams, fullSubtitle, forcedSubtitle, forcedNotNeeded } = edition;
+  const listed = subtitleOptions(streams, fullSubtitle)
+    .filter((option) => option.value !== SUBTITLE_OFF)
+    .map((option) => ({ key: option.value, name: option.label }));
+  const ownForced = forcedSubtitle && !forcedNotNeeded && !streams.some(isForcedEnglish);
+  return ownForced ? [...listed, { key: 'forced', name: 'English (forced)' }] : listed;
 }
 
 function Fact({ term, children }) {

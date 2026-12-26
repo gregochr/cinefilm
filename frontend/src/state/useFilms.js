@@ -23,10 +23,12 @@ export function useFilmToPlay(id) {
 
 /**
  * Local overrides for per-edition state (watched / position) after the user marks something
- * watched on the detail page, plus a saver for the remembered preferences.
+ * watched on the detail page, a count of those the server accepted, and a saver for the remembered preferences.
  */
 export function useFilmActions(filmId) {
   const [overrides, setOverrides] = useState({});
+  // How many changes of watched state the server has accepted: what else shows the film asks again on each.
+  const [saved, setSaved] = useState(0);
 
   const setWatched = useCallback(async (editionId, watched) => {
     setOverrides((o) => ({
@@ -35,6 +37,7 @@ export function useFilmActions(filmId) {
     }));
     try {
       await editionsApi.setWatched(editionId, watched);
+      setSaved((n) => n + 1);
     } catch {
       setOverrides((o) => {
         const next = { ...o };
@@ -52,5 +55,5 @@ export function useFilmActions(filmId) {
   /** Forget the local overrides: the server's state is the truth again (after Edit editions changed it). */
   const clearOverrides = useCallback(() => setOverrides({}), []);
 
-  return { overrides, setWatched, savePreferences, clearOverrides };
+  return { overrides, saved, setWatched, savePreferences, clearOverrides };
 }

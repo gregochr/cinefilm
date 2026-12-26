@@ -52,6 +52,32 @@ describe('FilmCollection', () => {
     expect(screen.getByRole('link', { name: 'Alien collection' })).toBeInTheDocument();
   });
 
+  it('asks again on a new revision only, the posters staying until the answer replaces them', async () => {
+    const answers = [];
+    const fetchMock = serve(() => new Promise((resolve) => answers.push(resolve)));
+    const at = (revision) => (
+      <MemoryRouter>
+        <FilmCollection collection={COLLECTION} revision={revision} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(at(0));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    answers[0](respond(fixtures.collection));
+    await screen.findByRole('link', { name: 'Alien, 1979, watched' });
+
+    rerender(at(0));
+    rerender(at(1));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(screen.getByRole('link', { name: 'Alien, 1979, watched' })).toBeInTheDocument();
+    expect(screen.queryByTestId('skeleton')).not.toBeInTheDocument();
+
+    const [alien, ...others] = fixtures.collection.parts;
+    const unwatched = { ...alien, film: { ...alien.film, watched: false } };
+    answers[1](respond({ ...fixtures.collection, parts: [unwatched, ...others] }));
+    expect(await screen.findByRole('link', { name: 'Alien, 1979' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('does not show one collection’s late answer under another', async () => {
     const answers = {};
     installFetch((method, url) =>

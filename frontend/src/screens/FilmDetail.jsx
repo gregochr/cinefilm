@@ -271,7 +271,11 @@ function FilmPage({ id }) {
           <aside className="film__aside">
             <FilmFacts directors={film.directors} genres={film.genres} edition={edition} />
             {film.collection ? (
-              <FilmCollection key={film.collection.id} collection={film.collection} />
+              <FilmCollection
+                key={film.collection.id}
+                collection={film.collection}
+                revision={actions.saved}
+              />
             ) : null}
           </aside>
         </div>

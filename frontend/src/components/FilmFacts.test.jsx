@@ -71,16 +71,43 @@ describe('FilmFacts', () => {
     expect(rows().at(-1)).toEqual(['Subtitles', 'English (full)English (forced)']);
   });
 
-  it('does not name the forced file twice when a stream is already forced', () => {
-    show({ edition: edition({ forcedSubtitle: { version: 1 } }) });
-    expect(screen.getAllByText('English (forced)')).toHaveLength(1);
+  const stream = (id, language, forced = true) => ({ id, language, forced });
+  it.each([
+    ['a German forced stream', [stream(1, 'German')], 'German (forced)English (forced)'],
+    ['an English forced stream', [stream(1, 'English')], 'English (forced)'],
+    ['a forced stream of unknown language', [stream(1, null)], 'Subtitles (forced)'],
+    ['no forced stream', [stream(1, 'English', false)], 'EnglishEnglish (forced)'],
+  ])('names a forced file beside %s as the player would use it', (_what, subtitleStreams, list) => {
+    show({ edition: edition({ subtitleStreams, forcedSubtitle: { version: 1 } }) });
+    expect(rows().at(-1)).toEqual(['Subtitles', list]);
   });
 
-  it('gives a name a 44px target laid over it, moving nothing round it', () => {
+  it('names a full file beside an English stream, as the player’s list does', () => {
+    show({
+      edition: edition({
+        subtitleStreams: [stream(1, 'English', false)],
+        fullSubtitle: { version: 1 },
+      }),
+    });
+    expect(rows().at(-1)).toEqual(['Subtitles', 'English (full)English']);
+  });
+
+  it('leaves out a forced file the film does not need', () => {
+    show({
+      edition: edition({
+        subtitleStreams: [],
+        forcedSubtitle: { version: 1 },
+        forcedNotNeeded: true,
+      }),
+    });
+    expect(rows().map(([term]) => term)).not.toContain('Subtitles');
+  });
+
+  it('gives a name a target laid over it, 44px tall and wide at least, moving nothing round it', () => {
     expect(cssValue('detail.css', '.facts__person', 'position')).toBe('relative');
     const layer = '.facts__person::after';
     expect(cssValue('detail.css', layer, 'position')).toBe('absolute');
-    expect(cssValue('detail.css', layer, 'inset')).toBe('min(0px, calc((100% - 44px) / 2)) 0');
+    expect(cssValue('detail.css', layer, 'inset')).toBe('min(0px, calc((100% - 44px) / 2))');
     expect(() => cssValue('detail.css', '.facts__person', 'margin')).toThrow();
     // A 20px line and this gap: two directors' targets do not meet.
     expect(cssValue('detail.css', '.facts__person', 'line-height')).toBe('20px');

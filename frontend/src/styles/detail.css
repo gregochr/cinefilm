@@ -364,12 +364,13 @@ a.ratings__link:hover .ratings__tag {
 .facts__person + .facts__person {
   margin-top: 24px;
 }
-/* A 44px target (AGENTS.md) round a name of any number of lines, without moving the words round it. */
+/* A 44px target (AGENTS.md) round a name, wide as well as tall ("Cher" is narrower than that), of any number of
+   lines, without moving the words round it. */
 .cast__name::after,
 .facts__person::after {
   content: '';
   position: absolute;
-  inset: min(0px, calc((100% - 44px) / 2)) 0;
+  inset: min(0px, calc((100% - 44px) / 2));
 }
 .facts__line {
   display: block;

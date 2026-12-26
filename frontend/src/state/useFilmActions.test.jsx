@@ -40,6 +40,24 @@ describe('useFilmActions', () => {
     expect(result.current.overrides[11]).toEqual({ watched: true, positionMs: 0 });
   });
 
+  it('counts the changes the server accepted, and not one it refused', async () => {
+    installFetch((method, url) => (url.endsWith('/12/watched') ? respond(null, 500) : null));
+    const { result } = renderHook(() => useFilmActions(1));
+    expect(result.current.saved).toBe(0);
+    await act(async () => {
+      await result.current.setWatched(11, true);
+    });
+    expect(result.current.saved).toBe(1);
+    await act(async () => {
+      await result.current.setWatched(12, true);
+    });
+    expect(result.current.saved).toBe(1);
+    await act(async () => {
+      await result.current.setWatched(11, false);
+    });
+    expect(result.current.saved).toBe(2);
+  });
+
   it('saves preferences for its film with PUT', async () => {
     const fetchMock = installFetch();
     const { result } = renderHook(() => useFilmActions(6));
