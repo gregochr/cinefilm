@@ -84,8 +84,10 @@ migrations; locally, also boot the `dev` profile against Homebrew Postgres (`doc
 
 - **The handover is the spec.** Match `docs/design/handover/` for layout, copy and behaviour; its numbered
   decisions are settled. Don't port the `.dc.html` template format: build idiomatic React.
-- **Amber is rare** (primary action, progress fills, current-nav underline, eyebrow). Never remove a focus outline
-  without the `--cf-focus-ring` replacement.
+- **No accent colour.** White is the only emphasis (the primary button, progress, current nav). The films supply the
+  colour. Never remove a focus outline without the `--cf-focus-ring` replacement.
+- **Sentence case, no middots, no monospace.** Screens move to this look (Ambient) phase by phase:
+  `docs/engineering/ambient-restyle-plan.md`, which wins over the handover until its last phase.
 - **Data and UI stay separable:** `frontend/src/api` and `frontend/src/state` contain no JSX; Apple TV and a native
   app will reuse the API and that logic.
 - **The owner's password** (`CINEFILM_PASSWORD`, dev fallback `changeme`) **plus viewer accounts** (`SECURITY.md`
