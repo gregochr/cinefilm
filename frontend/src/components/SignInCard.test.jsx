@@ -90,10 +90,27 @@ describe('SignInCard', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('keeps the away copy, titled "Signed out", for the expired reason', () => {
+    setup({ reason: 'expired' });
+    const dialog = screen.getByRole('dialog', { name: 'Signed out' });
+    expect(dialog).toHaveTextContent(
+      'You’ve been signed out while you were away. Sign in again and you’ll be back where you were.',
+    );
+  });
+
   it('shows the signed-out copy for the signed-out reason', () => {
     setup({ reason: 'signed-out' });
     const dialog = screen.getByRole('dialog', { name: 'Signed out' });
     expect(dialog).toHaveTextContent('You’ve signed out of CineFilm. Sign in to come back.');
     expect(dialog).not.toHaveTextContent('while you were away');
+  });
+
+  it('says only "Sign in" when nobody was known on this page load', () => {
+    setup({ reason: 'nobody' });
+    const dialog = screen.getByRole('dialog', { name: 'Sign in' });
+    expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(/^Sign in$/);
+    expect(within(dialog).getByText('Sign in to start watching.')).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('while you were away');
+    expect(dialog).not.toHaveTextContent('Signed out');
   });
 });

@@ -485,7 +485,7 @@ describe('the words of each end, the place buttons and the film expression', () 
       'film-ended': 'The film ended.',
       minutes: '--minutes was reached.',
       signal: 'Stopped by a signal.',
-      'signed-out': 'The player shows "Signed out". A release or restart of the server signs every browser out: '
+      'signed-out': 'The player shows the sign-in card. A release or restart of the server signs every browser out: '
         + 'run --sign-in again.',
       'stopped-from-admin': 'Playback was stopped from Admin.',
       'chrome-gone': 'Chrome went away.',
@@ -574,6 +574,7 @@ describe('the words and classes the viewer looks for are the app\'s own', () => 
     'the unavailable card\'s Try again button, inside its actions': ['overlays', '<div className="slow-card__actions"> '
       + '<Button variant="primary" ref={retry} onClick={onRetry}> Try again </Button>'],
     'the Signed out title': ['signIn', '<h2 id="signin-title" className="signin__title"> Signed out </h2>'],
+    'the first-visit title': ['signIn', '<h2 id="signin-title" className="signin__title"> Sign in </h2>'],
     'the stopped text, at the start of its paragraph': ['overlays',
       '<p className="slow-card__text" id={messageId}> Playback was stopped from Admin.'],
     'the load-error wrapper': ['player', '<div className="player player--loading"> <FilmExit filmId={id} /> '
@@ -600,7 +601,7 @@ describe('the words and classes the viewer looks for are the app\'s own', () => 
   });
 
   test('and the viewer\'s own expressions look for those words and classes', () => {
-    assert.match(expressions, /\^Signed out\$/);
+    assert.match(expressions, /\^\(Signed out\|Sign in\)\$/);
     assert.match(expressions, /\^Playback was stopped from Admin/);
     assert.match(expressions, /'Try again'/);
     const cant = new RegExp(/\/(can\.t be played right now)\/i/.exec(expressions)[1], 'i');
@@ -620,6 +621,8 @@ describe('the words and classes the viewer looks for are the app\'s own', () => 
       (text) => text.replace(/(ref=\{retry\} onClick=\{onRetry\}>\s*)Try again/, '$1Retry')],
     ['the Signed out title gets a full stop', 'signIn',
       (text) => text.replace(/(signin__title">\s*)Signed out/, '$1Signed out.')],
+    ['the first-visit title is reworded', 'signIn',
+      (text) => text.replace(/(signin__title">\s*)Sign in/, '$1Log in')],
     ['the stopped text is no longer at the start of its paragraph', 'overlays',
       (text) => text.replace(/(id=\{messageId\}>\s*)Playback/, '$1Note: Playback')],
     ['the stopped paragraph leaves slow-card__text', 'overlays',
@@ -684,7 +687,8 @@ describe('what is read from the page and what is pressed in it', () => {
     const flag = (elements, name) => evaluate(VIEWER_SAMPLE, dom({ elements, body: 'x' }))[name];
     const c = [];
     assert.equal(flag({ '.signin__title': [element('Signed out', c)] }, 'signedOut'), true);
-    assert.equal(flag({ '.signin__title': [element('Sign in', c)] }, 'signedOut'), false);
+    assert.equal(flag({ '.signin__title': [element('Sign in', c)] }, 'signedOut'), true);
+    assert.equal(flag({ '.signin__title': [element('Sign in to CineFilm', c)] }, 'signedOut'), false);
     assert.equal(flag({ '.slow-card__text': [element('Playback was stopped from Admin.', c)] }, 'stopped'), true);
     assert.equal(flag({ '.slow-card__text': [element('The server could not prepare it.', c)] }, 'stopped'), false);
     assert.equal(flag({}, 'stopped') || flag({}, 'signedOut') || flag({}, 'retry'), false);
