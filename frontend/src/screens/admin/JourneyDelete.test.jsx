@@ -48,6 +48,8 @@ describe('JourneyDelete', () => {
     render(<Harness send={vi.fn()} />);
 
     expect(opener()).toHaveTextContent('Delete…');
+    // The lesser of the row's actions: no fill (a variant only CSS tells).
+    expect(opener()).toHaveClass('admin__btn-quiet');
   });
 
   it('names a journey with no samples as having none', () => {

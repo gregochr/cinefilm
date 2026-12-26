@@ -12,12 +12,16 @@ import { describeDevice } from './userAgent.js';
 
 const num = (value) => (Number.isFinite(value) ? value : 0);
 
-/** The four stacked tones, bottom to top: white, then fainter white. Stall dots are `STALL_COLOUR`. */
+/**
+ * The four stacked tones, bottom to top: white, then fainter white, bright to dim. 480p, 360p, 352p and 240p are one
+ * bucket. Each tone is at least 3:1 against the chart's card and about 1.7:1 against the next one; `tone` is its
+ * alpha (forced colours draw it as the text colour at that opacity). Stall dots are `STALL_COLOUR`.
+ */
 export const RUNG_BUCKETS = [
-  { key: 'original', label: 'Original', colour: '#FFFFFF' },
-  { key: 'p1080', label: '1080p', colour: 'rgba(255, 255, 255, 0.7)' },
-  { key: 'p720', label: '720p', colour: 'rgba(255, 255, 255, 0.45)' },
-  { key: 'low', label: '480p or lower', colour: 'rgba(255, 255, 255, 0.25)' },
+  { key: 'original', label: 'Original', tone: 1, colour: '#FFFFFF' },
+  { key: 'p1080', label: '1080p', tone: 0.74, colour: 'rgba(255, 255, 255, 0.74)' },
+  { key: 'p720', label: '720p', tone: 0.54, colour: 'rgba(255, 255, 255, 0.54)' },
+  { key: 'low', label: '480p or lower', tone: 0.36, colour: 'rgba(255, 255, 255, 0.36)' },
 ];
 export const STALL_COLOUR = '#F0876A';
 
@@ -361,5 +365,6 @@ export function minuteStrip(rows) {
   };
 }
 
-/** The colour of a rung bucket. */
+/** The colour of a rung bucket, and its tone (`RUNG_BUCKETS`). */
 export const bucketColour = (key) => RUNG_BUCKETS.find((b) => b.key === key)?.colour;
+export const bucketTone = (key) => RUNG_BUCKETS.find((b) => b.key === key)?.tone;

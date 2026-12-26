@@ -136,6 +136,9 @@ describe('PlaybackChartPanel', () => {
       '2.0 stypical start',
       '67%of time at Original or 1080p',
     ]);
+    // Only a count of stalled sessions is in the problem colour (a variant only CSS tells).
+    expect(screen.getByText('1')).toHaveClass('admin__count-value--problem');
+    expect(screen.getByText('2')).not.toHaveClass('admin__count-value--problem');
     // 30 days back from the clock.
     expect(api.charts()).toEqual([
       `/api/admin/playback-health/chart?since=${encodeURIComponent('2026-10-15T12:00:00.000Z')}`,

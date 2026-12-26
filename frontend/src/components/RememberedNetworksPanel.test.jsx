@@ -88,7 +88,7 @@ describe('RememberedNetworksPanel', () => {
     const forget = screen.getByRole('button', { name: 'Forget Example Rail' });
     await userEvent.click(forget);
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t forget that network. Try again.');
-    expect(screen.getByRole('alert')).toHaveClass('plog-error');
+    expect(screen.getByRole('alert')).toHaveClass('admin__problem');
     expect(partsOf(screen.getByRole('listitem'))).toEqual(['Train', 'Example Rail']);
     expect(forget).toHaveFocus();
   });

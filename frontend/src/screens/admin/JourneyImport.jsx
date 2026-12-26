@@ -76,54 +76,56 @@ export default function JourneyImport({ onImported }) {
   const problem = choice?.problem ?? writer.failure?.text;
   const hint = choice?.summary ? leftOutHint(choice.summary) : null;
   return (
-    <section className="admin__card" aria-labelledby="admin-journey-import-title">
-      <div className="admin__head">
-        <h2 id="admin-journey-import-title" className="admin__title">
+    <section className="admin__group" aria-labelledby="admin-journey-import-title">
+      <div className="admin__group-head">
+        <h2 id="admin-journey-import-title" className="admin__group-title">
           {copy.title}
         </h2>
       </div>
-      <p className="admin__text">{copy.text}</p>
-      <div className="journey-import__field">
-        <label htmlFor={inputId} className="admin__text">
-          {copy.label}
-        </label>
-        <input
-          ref={input}
-          id={inputId}
-          className="journey-import__file"
-          type="file"
-          accept=".jsonl,.json,.txt"
-          onChange={choose}
-        />
-      </div>
-      {problem ? (
-        <p className="admin__problem" role="alert">
-          {problem}
-        </p>
-      ) : null}
-      {choice?.summary ? (
-        <>
-          <p className="admin__text" role="status">
-            {readyLine(choice.summary)}
+      <div className="admin__group-body admin__group-body--stretch">
+        <p className="admin__text">{copy.text}</p>
+        <div className="journey-import__field">
+          <label htmlFor={inputId} className="admin__text">
+            {copy.label}
+          </label>
+          <input
+            ref={input}
+            id={inputId}
+            className="journey-import__file"
+            type="file"
+            accept=".jsonl,.json,.txt"
+            onChange={choose}
+          />
+        </div>
+        {problem ? (
+          <p className="admin__problem" role="alert">
+            {problem}
           </p>
-          <h3 className="journey-import__sent">{copy.sentHeading}</h3>
-          <dl className="admin__rows admin__rows--wide">
-            {sentRows(choice.summary, choice.request).map((row) => (
-              <div key={row.term} className="journey-import__row">
-                <dt>{row.term}</dt>
-                <dd>{row.value}</dd>
-              </div>
-            ))}
-          </dl>
-          {hint ? <p className="admin__text">{hint}</p> : null}
-          <div className="admin__actions">
-            {/* aria-disabled, not disabled: the button keeps focus while the import runs; `send` ignores presses. */}
-            <Button variant="primary" aria-disabled={writer.busy || undefined} onClick={send}>
-              {writer.busy ? copy.importing : copy.button}
-            </Button>
-          </div>
-        </>
-      ) : null}
+        ) : null}
+        {choice?.summary ? (
+          <>
+            <p className="admin__text" role="status">
+              {readyLine(choice.summary)}
+            </p>
+            <h3 className="journey-import__sent">{copy.sentHeading}</h3>
+            <dl className="admin__rows admin__rows--wide">
+              {sentRows(choice.summary, choice.request).map((row) => (
+                <div key={row.term} className="journey-import__row">
+                  <dt>{row.term}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+            {hint ? <p className="admin__text">{hint}</p> : null}
+            <div className="admin__actions">
+              {/* aria-disabled, not disabled: the button keeps focus while the import runs; `send` ignores presses. */}
+              <Button variant="primary" aria-disabled={writer.busy || undefined} onClick={send}>
+                {writer.busy ? copy.importing : copy.button}
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </div>
     </section>
   );
 }

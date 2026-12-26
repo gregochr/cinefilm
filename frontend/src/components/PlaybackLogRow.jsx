@@ -66,7 +66,7 @@ export default function PlaybackLogRow({ viewing, open, onToggle, remove }) {
         </td>
         <td className="plog__film">
           {cells.film}
-          {cells.browsing ? <span className="plog__pill">{copy.browsing}</span> : null}
+          {cells.browsing ? <span className="admin__tag plog__tag">{copy.browsing}</span> : null}
           {parts.length > 1 ? (
             <span className="plog__parts admin__text">{copy.parts(parts.length)}</span>
           ) : null}

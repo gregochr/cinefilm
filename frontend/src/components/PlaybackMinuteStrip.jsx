@@ -1,4 +1,10 @@
-import { bucketColour, minuteStrip, STALL_COLOUR, STRIP } from '../state/playbackChart.js';
+import {
+  bucketColour,
+  bucketTone,
+  minuteStrip,
+  STALL_COLOUR,
+  STRIP,
+} from '../state/playbackChart.js';
 import { playbackChart as copy } from '../state/adminCopy.js';
 import Meta from './Meta.jsx';
 
@@ -26,6 +32,7 @@ export default function PlaybackMinuteStrip({ minutes, film, times = null }) {
             width={band.width}
             height={STRIP.bandHeight}
             fill={bucketColour(band.bucket)}
+            style={{ '--pchart-mix': bucketTone(band.bucket) }}
           />
         ))}
         {strip.line ? (

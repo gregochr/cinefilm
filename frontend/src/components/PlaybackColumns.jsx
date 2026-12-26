@@ -111,12 +111,16 @@ export default function PlaybackColumns({ sessions, selectedId, onSelect, descri
                 onKeyDown={(event) => move(event, index)}
               >
                 <span className="pchart__bar" aria-hidden="true">
-                  {RUNG_BUCKETS.map(({ key, colour }) =>
+                  {RUNG_BUCKETS.map(({ key, colour, tone }) =>
                     shares[key] > 0 ? (
                       <span
                         key={key}
                         className="pchart__seg"
-                        style={{ flexGrow: shares[key], background: colour }}
+                        style={{
+                          flexGrow: shares[key],
+                          '--pchart-tone': colour,
+                          '--pchart-mix': tone,
+                        }}
                       />
                     ) : null,
                   )}
@@ -125,7 +129,7 @@ export default function PlaybackColumns({ sessions, selectedId, onSelect, descri
                   {dot > 0 ? (
                     <span
                       className="pchart__dot"
-                      style={{ width: dot, height: dot, background: STALL_COLOUR }}
+                      style={{ width: dot, height: dot, '--pchart-tone': STALL_COLOUR }}
                     />
                   ) : null}
                 </span>

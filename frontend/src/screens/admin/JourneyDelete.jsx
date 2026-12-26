@@ -16,6 +16,7 @@ export default function JourneyDelete({ journey, open, busy, problem, onOpen, on
         id: deleteButtonId(journey.id),
         className: 'admin__actions admin__row-actions journey-row__delete',
         label: copy.open,
+        quiet: true,
         name: deleteSpoken(journey),
       }}
       confirmClassName="journey-delete__confirm"

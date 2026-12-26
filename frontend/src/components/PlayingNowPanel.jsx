@@ -24,17 +24,19 @@ function leaveRow(row) {
 }
 
 function Rows({ rows, stopping, failures, onStop }) {
-  if (rows.length === 0) return <p className="admin__text">{playingNow.empty}</p>;
+  if (rows.length === 0) {
+    return <p className="admin__text admin__group-body">{playingNow.empty}</p>;
+  }
   return (
-    <ul className="admin__list" aria-label={playingNow.title}>
+    <ul className="admin__row-list" aria-label={playingNow.title}>
       {rows.map((row) => (
-        <li key={row.playbackId} id={rowId(row.playbackId)} className="admin__item">
-          <div className="admin__item-head">
-            <span className="admin__item-title">{row.filmTitle}</span>
+        <li key={row.playbackId} id={rowId(row.playbackId)} className="admin__row">
+          <div className="admin__row-text">
+            <p className="admin__row-title">{row.filmTitle}</p>
+            <Meta as="p" className="admin__row-line admin__mono" parts={row.detail} />
           </div>
-          <Meta className="admin__item-files admin__mono" parts={row.detail} />
           {row.sessionId ? (
-            <div className="admin__actions">
+            <div className="admin__row-actions">
               <ActionWithHint
                 hint={row.hint}
                 aria-label={`${buttons.stopStream.label}: ${row.filmTitle} (${row.device})`}
@@ -75,23 +77,31 @@ export default function PlayingNowPanel({ transcoding }) {
   let body;
   if (!summary && !error) {
     body = (
-      <div role="status" aria-label="Loading">
+      <div
+        className="admin__group-body admin__group-body--stretch"
+        role="status"
+        aria-label="Loading"
+      >
         <SkeletonBlock style={{ height: 64 }} />
       </div>
     );
   } else if (!summary) {
-    body = <AdminErrorBanner onRetry={reloadSummary}>{playingNow.loadError}</AdminErrorBanner>;
+    body = (
+      <div className="admin__group-body admin__group-body--stretch">
+        <AdminErrorBanner onRetry={reloadSummary}>{playingNow.loadError}</AdminErrorBanner>
+      </div>
+    );
   } else {
     body = <Rows rows={rows} stopping={stopping} failures={failures} onStop={stop} />;
   }
   return (
-    <section className="admin__card" aria-labelledby="admin-playing-now-title">
-      <div className="admin__head">
-        <h2 id="admin-playing-now-title" className="admin__title">
+    <section className="admin__group" aria-labelledby="admin-playing-now-title">
+      <div className="admin__group-head">
+        <h2 id="admin-playing-now-title" className="admin__group-title">
           {playingNow.title}
         </h2>
         {summary && rows.length > 0 ? (
-          <span className="admin__text">{playingNow.streams(rows.length)}</span>
+          <span className="admin__group-count">{playingNow.streams(rows.length)}</span>
         ) : null}
       </div>
       {body}

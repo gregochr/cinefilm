@@ -4,7 +4,6 @@ import { playbackLog as copy } from '../state/adminCopy.js';
 import { groupViewings } from '../state/playbackViewings.js';
 import { usePlaybackDelete } from '../state/usePlaybackDelete.js';
 import { usePlaybackLog } from '../state/usePlaybackLog.js';
-import { Button } from './Button.jsx';
 import Meta from './Meta.jsx';
 import PlaybackLogRow from './PlaybackLogRow.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
@@ -111,46 +110,63 @@ export default function PlaybackLogPanel() {
   let body;
   if (log.loading) {
     body = (
-      <div role="status" aria-label={copy.loadingLabel}>
+      <div
+        className="admin__group-body admin__group-body--stretch"
+        role="status"
+        aria-label={copy.loadingLabel}
+      >
         <SkeletonBlock style={{ height: 160 }} />
       </div>
     );
   } else if (log.error) {
-    body = <AdminErrorBanner onRetry={log.reload}>{copy.loadError}</AdminErrorBanner>;
+    body = (
+      <div className="admin__group-body admin__group-body--stretch">
+        <AdminErrorBanner onRetry={log.reload}>{copy.loadError}</AdminErrorBanner>
+      </div>
+    );
   } else if (log.rows.length === 0 && !log.hasMore) {
-    body = <p className="admin__text">{copy.empty[log.filter]}</p>;
+    body = <p className="admin__text admin__group-body">{copy.empty[log.filter]}</p>;
   } else {
     // With no rows but more pages (a page whose stored reports were all unreadable), the footer still offers them.
     body = (
       <>
         {log.rows.length > 0 ? (
-          <Table viewings={viewings} open={open} onToggle={toggle} remove={remove} />
+          <div className="plog__wrap">
+            <Table viewings={viewings} open={open} onToggle={toggle} remove={remove} />
+          </div>
         ) : null}
-        <div className="plog__more">
-          <span className="admin__text">{copy.showing(log.rows.length, log.total)}</span>
+        <div className="admin__group-foot">
+          <span className="admin__foot-count">{copy.showing(log.rows.length, log.total)}</span>
           {log.moreError ? (
-            <span className="plog-error" role="alert">
+            <span className="admin__problem" role="alert">
               {copy.moreError}
             </span>
           ) : null}
           {log.hasMore ? (
-            <Button
+            <button
+              type="button"
+              className="admin__group-more"
               aria-disabled={log.loadingMore || writer.busy || undefined}
               onClick={() => {
                 if (!writer.busy) log.more();
               }}
             >
               {copy.showMore}
-            </Button>
+            </button>
           ) : null}
         </div>
       </>
     );
   }
   return (
-    <section className="admin__card plog" aria-labelledby="admin-playback-log-title">
-      <div className="plog__head">
-        <h2 id="admin-playback-log-title" ref={heading} tabIndex={-1} className="admin__title">
+    <section className="admin__group plog" aria-labelledby="admin-playback-log-title">
+      <div className="admin__group-head plog__head">
+        <h2
+          id="admin-playback-log-title"
+          ref={heading}
+          tabIndex={-1}
+          className="admin__group-title"
+        >
           {copy.title}
         </h2>
         <Meta as="span" className="admin__text" parts={copy.why} />
