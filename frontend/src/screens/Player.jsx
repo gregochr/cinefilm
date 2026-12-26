@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { SESSION_EXPIRED_EVENT, SIGNED_IN_EVENT } from '../api/client.js';
 import { editionsApi } from '../api/resources.js';
+import BackButton from '../components/BackButton.jsx';
 import BufferingIndicator from '../components/BufferingIndicator.jsx';
 import { Button } from '../components/Button.jsx';
 import {
-  BackIcon,
   CaptionsIcon,
   FullscreenIcon,
   MutedIcon,
@@ -28,6 +28,7 @@ import {
   UnavailableCard,
 } from '../components/PlayerOverlays.jsx';
 import Scrubber from '../components/Scrubber.jsx';
+import { withTimeout } from '../api/timeout.js';
 import { ErrorState } from '../components/StateMessages.jsx';
 import { bankedAhead } from '../player/buffered.js';
 import { useAutoHide } from '../player/autohide.js';
@@ -69,6 +70,8 @@ import { useSubtitleTiming } from '../state/useSubtitleTiming.js';
 import { useSubtitleWrong } from '../state/useSubtitleWrong.js';
 import { useHealthReport } from '../player/useHealthReport.js';
 import { useIsOwner } from '../state/identity.js';
+import { useNavHistory } from '../state/navContext.js';
+import { filmIsBehind } from '../state/navHistory.js';
 import { useEnvironment } from '../player/useEnvironment.js';
 import { useLookahead } from '../player/useLookahead.js';
 
@@ -142,6 +145,20 @@ export const LEAVE_REPORT_CAP_MS = 1500;
 function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   const navigate = useNavigate();
   const [, setParams] = useSearchParams();
+  // Read when a leave finally goes, after its report.
+  const history = useNavHistory()?.history;
+  const historyRef = useRef(history);
+  useEffect(() => {
+    historyRef.current = history;
+  });
+  // The browser's mark on the player's own entry, noted only when the router's entry changes. The router moves the
+  // browser at once but renders the move in a transition, so the player can still be mounted, and finish a leave, after
+  // the browser has gone elsewhere. A router that keeps its history in memory never changes the mark.
+  const { key: entryKey } = useLocation();
+  const entryMarkRef = useRef();
+  useEffect(() => {
+    entryMarkRef.current = window.history.state?.key;
+  }, [entryKey]);
   // Computed once: the clock, remaining time and scrubber show the start point from the first render. A time in
   // the address (`at`, "Play from here" in Film detail's Fix… panel) beats the resume point.
   const [initialSeekMs] = useState(() =>
@@ -175,11 +192,11 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // The film ended after the viewer chose to keep watching the credits (the button and Esc are the same choice):
   // the picture fades to the film's page.
   const [fadingOut, setFadingOut] = useState(false);
-  // How the fade leaves: after the final progress report, once (a second Esc during the capped wait does nothing).
+  // One leave for the film's page at a time, however it was asked for (Details, "Mark as watched", the fade): the leave
+  // under way, or null. It is released when that leave does not happen, and by "Play again" and "Back to library". A
+  // leave still only waiting for "watched" to be recorded gives way to any other.
+  const leavingRef = useRef(null);
   const leaveAfterFadeRef = useRef(() => {});
-  const fadeLeftRef = useRef(false);
-  // Admin stopped the playback after the fade began: a leave still waiting for its report must not open the page.
-  const fadeCancelledRef = useRef(false);
   // False once the player has gone: a leave still waiting for its report must not then open the film's page over
   // wherever the viewer went (browser Back, a link).
   const mountedRef = useRef(true);
@@ -286,7 +303,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // Admin stopping the playback during the fade ends it: the stopped card is the only card, and Escape is its own.
   useEffect(() => {
     if (!stoppedByAdmin) return;
-    fadeCancelledRef.current = true;
+    if (leavingRef.current?.fade) leavingRef.current = null;
     setFadingOut(false);
   }, [stoppedByAdmin]);
   // The fade runs its second, then the film's page opens; leaving the player first cancels it.
@@ -678,26 +695,65 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     health.beat(video.currentTime * 1000, bankedAhead(video));
   };
 
+  const takeLeave = (fade = false) => {
+    if (leavingRef.current && !leavingRef.current.awaitingWatched) return null;
+    const leave = { fade };
+    leavingRef.current = leave;
+    return leave;
+  };
+
+  // The one way to the film's page: back to it when it is the entry before the player, else in the player's place,
+  // so that neither the browser's Back nor the back button can reopen a film just left.
+  const goToFilm = (leave) => {
+    if (!mountedRef.current || leavingRef.current !== leave) return;
+    // Already gone elsewhere (the browser's Back), with the player not yet taken down: nothing to leave.
+    if (window.history.state?.key !== entryMarkRef.current) {
+      leavingRef.current = null;
+      return;
+    }
+    if (filmIsBehind(historyRef.current, film.id)) navigate(-1);
+    else navigate(`/films/${film.id}`, { replace: true });
+  };
+
   // Leave for the detail page only after the final progress report has landed (or the cap passes), so the
   // page does not fetch a stale position.
-  const leaveWhen = async (isCancelled) => {
+  const leaveAfterReport = async (leave) => {
     await Promise.race([
       playback.report(),
       new Promise((resolve) => setTimeout(resolve, LEAVE_REPORT_CAP_MS)),
     ]);
-    if (mountedRef.current && !isCancelled()) navigate(`/films/${film.id}`);
+    goToFilm(leave);
   };
-  const leaveToDetail = () => leaveWhen(() => false);
+
+  const leaveToDetail = () => {
+    const leave = takeLeave();
+    if (leave) void leaveAfterReport(leave);
+  };
 
   leaveAfterFadeRef.current = () => {
-    if (fadeLeftRef.current) return;
-    fadeLeftRef.current = true;
-    void leaveWhen(() => fadeCancelledRef.current);
+    const leave = takeLeave(true);
+    if (leave) void leaveAfterReport(leave);
   };
 
   const markWatchedAndLeave = async () => {
-    await playback.setWatched(true);
-    navigate(`/films/${film.id}`);
+    if (leavingRef.current) return; // a second press while the first is being recorded
+    const leave = takeLeave();
+    leave.awaitingWatched = true;
+    try {
+      await withTimeout(() => playback.setWatched(true));
+    } catch {
+      // Not recorded, or no answer: stay, so the choice can be made again.
+      if (leavingRef.current === leave) leavingRef.current = null;
+      return;
+    }
+    // Answered: this leave is now on its way, and gives way to no other.
+    leave.awaitingWatched = false;
+    goToFilm(leave);
+  };
+
+  const leaveToLibrary = () => {
+    leavingRef.current = null;
+    navigate('/library');
   };
 
   const remaining = formatRemaining(positionMs, durationMs);
@@ -708,6 +764,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // card that held it is gone). Progress writes stay in the one queue, in order.
   const playAgain = () => {
     if (stoppedAtRef.current === null) return; // already starting again (a double click)
+    leavingRef.current = null;
     const start = Math.max(0, Math.round(stoppedAtRef.current));
     positionRef.current = start;
     setPositionMs(start);
@@ -782,11 +839,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
           setPlaying(false);
           setPositionMs(durationMs);
           health.ended();
-          if (endDismissed && !stoppedByAdmin) {
-            fadeCancelledRef.current = false;
-            fadeLeftRef.current = false;
-            setFadingOut(true);
-          }
+          if (endDismissed && !stoppedByAdmin) setFadingOut(true);
         }}
       >
         {edition.subtitleStreams.map((stream) => (
@@ -896,9 +949,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
 
       <div className="player__chrome">
         <div className="player__top">
-          <Button variant="icon" className="player__back" aria-label="Back" onClick={leaveToDetail}>
-            <BackIcon size={20} />
-          </Button>
+          <BackButton label="Details" onPress={leaveToDetail} />
           <div className="player__title">
             <span className="player__name">{film.title}</span>
             {(edition.year ?? film.year) ? (
@@ -1087,7 +1138,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
           year={edition.year ?? film.year}
           director={director}
           onWatched={markWatchedAndLeave}
-          onLibrary={() => navigate('/library')}
+          onLibrary={leaveToLibrary}
           onKeepWatching={() => {
             setEndDismissed(true);
             containerRef.current?.focus();

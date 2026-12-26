@@ -602,7 +602,7 @@ describe('Player end of film', () => {
 describe('Player chrome', () => {
   it('Back goes to the film page', async () => {
     await openPlayer();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Details' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
   });
 
@@ -616,7 +616,7 @@ describe('Player chrome', () => {
     );
     video.currentTime = 4000;
     fireEvent.timeUpdate(video);
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Details' }));
     await waitFor(() =>
       expect(fetchMock.mock.calls.some((c) => c[0] === '/api/editions/11/progress')).toBe(true),
     );
@@ -631,7 +631,7 @@ describe('Player chrome', () => {
     );
     video.currentTime = 4000;
     fireEvent.timeUpdate(video);
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Details' }));
     // Not yet: the report is still pending.
     expect(screen.getByRole('region', { name: 'Video player' })).toBeInTheDocument();
     expect(
@@ -903,7 +903,7 @@ describe('Player starting state', () => {
     const video = await screen.findByTestId('player-video');
     await waitFor(() => expect(video).toHaveAttribute('src'));
     const fetchMock = globalThis.fetch;
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Details' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
     expect(fetchMock.mock.calls.some((c) => c[0] === '/api/editions/11/progress')).toBe(false);
   });
@@ -914,7 +914,7 @@ describe('Player starting state', () => {
     const video = await screen.findByTestId('player-video');
     await waitFor(() => expect(video).toHaveAttribute('src'));
     fireEvent.loadedMetadata(video); // the element still reads 0: the seek has not landed
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Details' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
     expect(fetchMock.mock.calls.some((c) => c[0] === '/api/editions/11/progress')).toBe(false);
   });

@@ -5,6 +5,7 @@
   min-width: 0;
 }
 /* The wordmark, nav and buttons stay bright and clickable above the scrim. */
+.header__bar > .back,
 .header__wordmark,
 .header__nav,
 .header__actions {

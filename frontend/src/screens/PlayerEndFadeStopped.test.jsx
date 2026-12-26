@@ -86,6 +86,9 @@ describe('the film ending after Admin stopped the playback', () => {
     expect(screen.queryByTestId('player-fadeout')).not.toBeInTheDocument();
     expect(screen.getByText('Playback was stopped from Admin.')).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/films/1/play?edition=11');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Details' }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/films/1'));
   });
 
   it('stops a leave already waiting for its report: the page does not open after the stop', async () => {
@@ -127,5 +130,10 @@ describe('the film ending after Admin stopped the playback', () => {
 
     expect(screen.getByText('Playback was stopped from Admin.')).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/films/1/play?edition=11');
+
+    // The leave that did not happen let go: Details works.
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Details' }));
+    await act(async () => vi.advanceTimersByTimeAsync(LEAVE_REPORT_CAP_MS + 100));
+    expect(screen.getByTestId('location').textContent).toBe('/films/1');
   });
 });
