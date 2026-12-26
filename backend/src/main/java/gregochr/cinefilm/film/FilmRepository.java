@@ -86,6 +86,42 @@ public interface FilmRepository extends JpaRepository<Film, Long> {
     record TmdbRef(Long id, Long tmdbId) {
     }
 
+    /**
+     * A film and its backdrop.
+     *
+     * @param id the film
+     * @param backdropPath its backdrop path
+     */
+    record BackdropRef(Long id, String backdropPath) {
+    }
+
+    /**
+     * One page, by id, of the films with a backdrop whose tint is missing or was made from another backdrop.
+     *
+     * @param afterId only films with a higher id (0 for the first page)
+     * @param limit the page size
+     */
+    @org.springframework.data.jpa.repository.Query(
+        "select new gregochr.cinefilm.film.FilmRepository$BackdropRef(f.id, f.backdropPath) from Film f "
+            + "where f.id > :afterId and f.backdropPath is not null "
+            + "and (f.backdropTintPath is null or f.backdropTintPath <> f.backdropPath) order by f.id")
+    List<BackdropRef> findDueForTint(@org.springframework.data.repository.query.Param("afterId") long afterId,
+                                     org.springframework.data.domain.Limit limit);
+
+    /**
+     * Stores a tint, only while the film's backdrop is still the one it was made from.
+     *
+     * @return the rows changed: 1, or 0 when the film has gone or now has another backdrop
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Query(
+        "update Film f set f.backdropTint = :tint, f.backdropTintPath = :path "
+            + "where f.id = :id and f.backdropPath = :path")
+    int saveTint(@org.springframework.data.repository.query.Param("id") Long id,
+                 @org.springframework.data.repository.query.Param("path") String path,
+                 @org.springframework.data.repository.query.Param("tint") String tint);
+
     /** Films matched to TMDB whose languages have never been asked for, oldest first. */
     @org.springframework.data.jpa.repository.Query(
         "select new gregochr.cinefilm.film.FilmRepository$TmdbRef(f.id, f.tmdbId) from Film f "

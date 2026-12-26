@@ -23,23 +23,24 @@ public final class FilmDtos {
      * <p>{@code progress} is any saved position above 0 (Film detail and the player resume below the minimum watch
      * time too). {@code inProgress} is the rule clients use: the last played edition is at or above the minimum
      * watch time. {@code lastWatchedAt} is when that edition was last played; {@code hiddenFromContinueWatching} is
-     * that edition's Remove flag.
+     * that edition's Remove flag. {@code tint} is the dark colour ({@code #RRGGBB}) of the current backdrop, or null
+     * while none has been worked out for it.
      */
     public record FilmCard(Long id, String title, Integer year, String posterPath, String backdropPath,
                            boolean watched, Progress progress, String director, Long collectionId,
                            String sortTitle, boolean inProgress, Instant lastWatchedAt,
-                           boolean hiddenFromContinueWatching) {
+                           boolean hiddenFromContinueWatching, String tint) {
     }
 
     /**
-     * A film as the Library list carries it: a {@link FilmCard} without {@code backdropPath}, which the Library never
-     * shows. Same fields, same order.
+     * A film as the Library list carries it: a {@link FilmCard} without {@code backdropPath} and {@code tint},
+     * which the Library never shows. The other fields are the same, in the same order.
      */
     public record LibraryCard(Long id, String title, Integer year, String posterPath, boolean watched,
                               Progress progress, String director, Long collectionId, String sortTitle,
                               boolean inProgress, Instant lastWatchedAt, boolean hiddenFromContinueWatching) {
 
-        /** The card without its backdrop. */
+        /** The card without its backdrop and tint. */
         static LibraryCard of(FilmCard card) {
             return new LibraryCard(card.id(), card.title(), card.year(), card.posterPath(), card.watched(),
                 card.progress(), card.director(), card.collectionId(), card.sortTitle(), card.inProgress(),
@@ -160,13 +161,14 @@ public final class FilmDtos {
      * The film detail page.
      *
      * <p>{@code fullNeed} is whether the film needs full English subtitles: {@code NEEDED}, {@code NOT_NEEDED},
-     * {@code UNSURE} or {@code UNKNOWN}; null when the mapper was not given it.
+     * {@code UNSURE} or {@code UNKNOWN}; null when the mapper was not given it. {@code tint} is as on
+     * {@link FilmCard}.
      */
     public record FilmDetail(Long id, String title, Integer year, String posterPath, String backdropPath,
                              boolean watched, Progress progress, String director, String overview,
                              List<String> genres, CollectionRef collection, List<PersonRef> directors,
                              List<CastEntry> cast, List<EditionDto> editions, Preferences preferences,
-                             Ratings ratings, String fullNeed) {
+                             Ratings ratings, String fullNeed, String tint) {
     }
 
     /** The values the library filters can offer. */

@@ -65,6 +65,13 @@ public class Film {
 
     private String backdropPath;
 
+    /** The dark colour taken from the backdrop, {@code #RRGGBB}; written only by the tint service. */
+    @Column(length = 7)
+    private String backdropTint;
+
+    /** The {@code backdropPath} the tint was made from. */
+    private String backdropTintPath;
+
     @Column(nullable = false)
     private Instant addedAt;
 
