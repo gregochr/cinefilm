@@ -468,10 +468,6 @@ a.ratings__link:hover .ratings__tag {
     gap: 16px;
     min-height: 56px;
   }
-  /* Its own width, not the column's, at the right like the values. */
-  .settings .picker--inert {
-    justify-self: end;
-  }
   /* "Fix…" takes a line of its own under the value. */
   .settings .settings__fix {
     grid-column: 1 / -1;

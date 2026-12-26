@@ -97,6 +97,18 @@ describe('useFilmActions', () => {
     expect(result.current.overrides[11]).toEqual({ watched: false, positionMs: 0 });
   });
 
+  it('holds a change sent after a refusal when an older one is then accepted', async () => {
+    const { result, send, answer } = held();
+    await send(true);
+    await send(false);
+    await answer(1, 500);
+    await send(false);
+    await answer(0, 204);
+    expect(result.current.overrides[11]).toEqual({ watched: false, positionMs: 0 });
+    await answer(2, 500);
+    expect(result.current.overrides[11]).toEqual({ watched: true, positionMs: 0 });
+  });
+
   it('shows an older change accepted after the newer one was refused', async () => {
     const { result, send, answer } = held();
     await send(true);
