@@ -56,15 +56,23 @@
   background: linear-gradient(180deg, var(--film-tint) 0, var(--cf-bg) min(900px, 100%));
 }
 .film__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 56px;
+  align-items: start;
   max-width: var(--cf-content-max);
   margin: 0 auto;
   padding: 28px var(--cf-gutter) 0;
 }
-.film__main {
+.film__main,
+.film__aside {
   display: flex;
   flex-direction: column;
   gap: 32px;
   min-width: 0;
+}
+.film__aside {
+  gap: 28px;
 }
 .film__progress {
   margin-bottom: 20px;
@@ -114,12 +122,6 @@
   color: var(--cf-text-2);
   text-wrap: pretty;
   overflow-wrap: break-word;
-}
-.film__collection {
-  color: var(--cf-text-2);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--cf-line-strong);
 }
 .film__file {
   font-size: 13px;
@@ -280,44 +282,126 @@ a.ratings__link:hover .ratings__tag {
   color: var(--cf-text-muted);
 }
 
-.credits {
+/* Cast */
+.cast {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: 32px;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.credits__col {
+.cast__person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.cast__face {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--cf-surface-2);
+  font-weight: 700;
+}
+.cast__face img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cast__words {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.credits__label {
-  font-size: var(--cf-size-eyebrow);
+.cast__name {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -11px 0; /* a 44px target (AGENTS.md) round one line, the margin handing the extra height back */
+  border-radius: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.cast__character {
+  font-size: var(--cf-size-ui);
+  color: var(--cf-text-muted);
+}
+
+/* The aside: the details list and the collection */
+.facts {
+  padding: 20px;
+  border-radius: var(--cf-radius-card);
+  background: var(--cf-surface);
+}
+.facts__list {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 12px 16px;
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.facts__list dt {
   color: var(--cf-text-muted);
   font-weight: 600;
 }
-.credits__directors {
+.facts__list dd {
+  margin: 0;
+}
+/* 44px targets, the first and last handing the extra height back to the list. */
+.facts__person {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-}
-.credits__director {
-  font-family: var(--cf-font-display);
-  font-size: 20px;
-  font-stretch: 125%;
-  font-weight: 700;
-}
-.credits__cast {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 16px;
-}
-.credits__cast a,
-.credits__directors a {
-  min-height: 24px;
+  align-items: center;
+  min-height: 44px;
   border-radius: 4px;
 }
+.facts__person:first-child {
+  margin-top: -12px;
+}
+.facts__person:last-child {
+  margin-bottom: -12px;
+}
+.facts__line {
+  display: block;
+}
+.film-collection__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -8px 0;
+  border-radius: 4px;
+}
+.film-collection__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
+/* One column: the details and the collection come after the rest */
+@media (max-width: 999px) {
+  .film__body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .film__aside .facts {
+    max-width: 560px;
+  }
+  .film__aside .film-collection__grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(130px, 40%), 1fr));
+  }
+}
 /* A short window, such as a phone on its side: less empty artwork between the title and "Resume". */
 @media (min-width: 601px) and (max-height: 500px) {
   .film__hero {
@@ -355,6 +439,7 @@ a.ratings__link:hover .ratings__tag {
   }
   .film__body {
     padding-top: 16px;
+    gap: 24px;
   }
   .film__main {
     gap: 24px;

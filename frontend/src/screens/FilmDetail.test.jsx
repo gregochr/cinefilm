@@ -177,7 +177,7 @@ describe('FilmDetail preferences', () => {
     renderApp('/films/1');
     await screen.findByRole('heading', { name: 'Heat' });
     expect(screen.queryByLabelText('Audio')).not.toBeInTheDocument();
-    expect(metaRows()).toContainEqual(['English 5.1', 'DTS']);
+    expect(screen.getByText('English 5.1, DTS')).toBeInTheDocument();
   });
 
   it('shows a dash when the film has no audio track at all', async () => {
@@ -322,17 +322,17 @@ describe('FilmDetail watched state', () => {
 });
 
 describe('FilmDetail content', () => {
-  it('shows year, runtime, genres, plot and the director and cast as links', async () => {
+  it('shows year, director, genres, runtime, story, and the director and cast as links', async () => {
     installFetch();
     renderApp('/films/1');
     expect(await screen.findByRole('heading', { level: 1, name: 'Heat' })).toBeInTheDocument();
-    expect(screen.getByText('1995')).toBeInTheDocument();
+    expect(metaRows()).toContainEqual(['1995', 'Michael Mann', 'Crime, Thriller']);
     expect(screen.getByText('2h 50m')).toBeInTheDocument();
-    expect(screen.getByText('Crime, Thriller')).toBeInTheDocument();
     expect(screen.getByText(/A meticulous crew of professional thieves/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Story' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Directed by' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Starring' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Cast' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Michael Mann' })).toHaveAttribute('href', '/people/1');
+    expect(screen.getByRole('link', { name: 'Al Pacino' })).toHaveAttribute('href', '/people/10');
   });
 
   it('leaves out genres, plot and collection a film does not have', async () => {
@@ -406,16 +406,15 @@ describe('FilmDetail content', () => {
     await findMeta('Original file', '1080p HEVC', '2.0');
   });
 
-  it('titles a cast link with the character played', async () => {
+  it('describes a cast link with the character played', async () => {
     filmServer(1, fixtures.heat, (f) => {
       f.cast[0].character = 'Neil McCauley';
     });
     renderApp('/films/1');
     await screen.findByRole('heading', { name: 'Heat' });
-    expect(screen.getByRole('link', { name: fixtures.heat.cast[0].person.name })).toHaveAttribute(
-      'title',
-      'Neil McCauley',
-    );
+    expect(
+      screen.getByRole('link', { name: fixtures.heat.cast[0].person.name }),
+    ).toHaveAccessibleDescription('Neil McCauley');
   });
 });
 
@@ -541,11 +540,14 @@ describe('FilmDetail metadata with parts missing', () => {
     filmServer(8, fixtures.wickerMan, (f) => {
       f.genres = [];
       f.collection = null;
+      f.director = null;
       f.editions[0].runtimeMs = null;
     });
     renderApp('/films/8');
     await screen.findByRole('heading', { level: 1 });
     expect(metaRows()).toContainEqual([String(fixtures.wickerMan.year)]);
+    expect(screen.queryByText('Runtime')).not.toBeInTheDocument();
+    expect(screen.queryByText('Genre')).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(new RegExp(`${MIDDOT}|null|undefined|\\b0m\\b`));
   });
 
@@ -594,5 +596,38 @@ describe('FilmDetail artwork and header', () => {
     renderApp('/films/1');
     await screen.findByRole('heading', { name: 'Heat' });
     expect(screen.getByTestId('film').style.getPropertyValue('--film-tint')).toBe(used);
+  });
+});
+
+describe('FilmDetail from one film to another', () => {
+  const ALIEN = { id: 1, name: 'Alien Collection' };
+  const inCollection = (fixture, tint) => ({
+    ...structuredClone(fixture),
+    collection: ALIEN,
+    tint,
+  });
+  const collection = {
+    ...fixtures.collection,
+    parts: [{ owned: true, film: { ...fixtures.collection.parts[0].film, id: 6 } }],
+  };
+
+  it('keeps nothing of the film left behind: not its choices or its tint', async () => {
+    const films = {
+      '/api/films/1': inCollection(fixtures.heat, '#402020'),
+      '/api/films/6': inCollection(fixtures.bladeRunner, '#203040'),
+      '/api/collections/1': collection,
+    };
+    installFetch((method, url) => (films[url] ? respond(films[url]) : null));
+    renderApp('/films/1');
+    await userEvent.click(await screen.findByRole('switch', { name: 'Dim the lights' }));
+    await userEvent.selectOptions(screen.getByLabelText('Quality'), 'Original');
+
+    await userEvent.click(await screen.findByRole('link', { name: 'Alien, 1979, watched' }));
+
+    expect(await screen.findByRole('heading', { name: 'Blade Runner' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Heat' })).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Dim the lights' })).toBeChecked();
+    expect(screen.getByLabelText('Quality')).toHaveDisplayValue('Auto — Original at home');
+    expect(screen.getByTestId('film').style.getPropertyValue('--film-tint')).toBe('#203040');
   });
 });

@@ -118,7 +118,7 @@ describe('Library', () => {
 });
 
 describe('Film detail', () => {
-  it('shows resume, start over, dim switch, pickers and credits', async () => {
+  it('shows resume, start over, dim switch, pickers and details', async () => {
     installFetch();
     renderApp('/films/1');
     expect(await screen.findByRole('link', { name: /Resume from 1:04:31/ })).toBeInTheDocument();
@@ -149,13 +149,14 @@ describe('Film detail', () => {
     const fetchMock = installFetch();
     renderApp('/films/6');
     expect(await screen.findByRole('link', { name: 'Play The Final Cut' })).toBeInTheDocument();
-    const about = (runningTime) => [
+    const about = [
       String(fixtures.bladeRunner.year),
-      runningTime,
+      fixtures.bladeRunner.director,
       fixtures.bladeRunner.genres.join(', '),
-      'Blade Runner collection',
     ];
-    expect(metaRows()).toContainEqual(about('1h 57m'));
+    expect(metaRows()).toContainEqual(about);
+    const facts = within(screen.getByRole('region', { name: 'Details' }));
+    expect(facts.getByText('1h 57m')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Edition' })).toBeInTheDocument();
     const collectionLink = screen.getByRole('link', { name: 'Blade Runner collection' });
     expect(collectionLink).toHaveAttribute('href', '/collections/2');
@@ -168,7 +169,7 @@ describe('Film detail', () => {
       'href',
       expect.stringContaining('edition=63'),
     );
-    expect(metaRows()).toContainEqual(about('1h 58m'));
+    expect(facts.getByText('1h 58m')).toBeInTheDocument();
     const put = fetchMock.mock.calls.find((c) => c[1]?.method === 'PUT');
     expect(put[0]).toBe('/api/films/6/preferences');
     expect(JSON.parse(put[1].body)).toEqual({ editionId: 63 });
