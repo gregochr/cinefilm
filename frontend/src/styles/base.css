@@ -325,6 +325,7 @@ p {
   font-size: var(--cf-size-label);
   border: 1px solid transparent; /* shows only in forced colours */
   background: var(--cf-surface-3);
+  color: var(--cf-text-2); /* muted falls under 4.5:1 on this fill over a bright hero */
   border-radius: 4px;
   padding: 1px 6px;
 }
