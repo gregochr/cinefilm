@@ -160,12 +160,12 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
 - **Touch screens:** text fields are 16px or more at every width, so that iOS does not zoom the page.
 - **Phone (≤ 440px):**
   - 16px gutters
-  - the hero's words sit at the bottom of the picture (in a window over 620px tall)
+  - the hero's words sit at the bottom of the picture (except on the closed screen)
   - rows become horizontal scrollers with scroll-snap (the weekly theme is a grid of three columns instead)
   - the header nav becomes a bottom tab bar: Home, Library and Search, which opens a full-screen sheet. Admin has none
   - the film page's settings become one group of rows
-- **The closed screen** (the iPhone Duo's outer one, and any window up to 440px wide and 620px tall; boards
-  `screens/iphone-duo/01` and `02`): the header lies above the page, not on the picture. The picture is a rounded 16:8
+- **The closed screen** (the iPhone Duo's outer one: any window from 376px to 440px wide and up to 620px tall; boards
+  `screens/iphone-duo/01` and `02`. A phone 375px wide or narrower keeps the phone layout at any height): the header lies above the page, not on the picture. The picture is a rounded 16:8
   strip under it, and the words are under the strip.
   - Home: "Continue watching", the title (30px), the progress bar with the time left under it, then Resume and Details
     as two equal 48px buttons. The Continue watching row (200px cards) starts on the first screen.

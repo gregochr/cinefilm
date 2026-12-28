@@ -12,10 +12,14 @@ import {
   test,
 } from './helpers.js';
 
-// The closed Duo, and any window as narrow and as short (boards 01 and 02): a 16:8 strip with the words under it.
+// The closed screen (state/tiers.js; boards 01 and 02): a 16:8 strip with the words under it. A phone 375 wide or
+// narrower keeps the ordinary layout at any height.
 const size = (name) => SIZES.find((entry) => entry.name === name);
 const CLOSED = [size('closed'), size('side by side')];
-/** A zoomed or very old phone: the narrowest the closed layout gets. */
+/** The narrowest window of the closed layout, and the widest short one without it (an iPhone SE's). */
+const NARROWEST = { name: 'narrowest closed', width: 376, height: 580, touch: true };
+const SE = { name: 'iPhone SE', width: 375, height: 553, touch: true };
+/** A zoomed or very old phone. */
 const TINY = { name: 'tiny', width: 320, height: 568, touch: true };
 
 const ready = (page) => page.getByRole('heading', { name: 'Cast', exact: true });
@@ -188,9 +192,10 @@ for (const window of CLOSED) {
 const LONG_TITLE = 'The Lord of the Rings: The Return of the King, Zwischenkriegsfassung';
 const LONG_EDITION = 'Außergewöhnlichkeitsfassung, restauriert und neu abgemischt';
 
-for (const window of [size('closed'), TINY]) {
+for (const window of [size('closed'), NARROWEST, TINY]) {
   test.describe(label(window), () => {
     atSize(window);
+    const header = window === TINY ? 64 : 56;
 
     for (const [name, entry] of [
       ['Home', pageNamed('Home')],
@@ -198,6 +203,7 @@ for (const window of [size('closed'), TINY]) {
     ]) {
       test(`long names on ${name} stay inside the window`, async ({ page }) => {
         await open(page, entry);
+        expect((await page.getByRole('banner').boundingBox()).height).toBe(header);
         await title(page).evaluate((heading, text) => {
           heading.textContent = text;
         }, LONG_TITLE);
@@ -222,8 +228,40 @@ for (const window of [size('closed'), TINY]) {
   });
 }
 
-// The camera takes the top and Safari's strip the right: the narrower card wraps and grows up towards the bar.
-for (const window of [size('closed'), TINY]) {
+// Safari's bars hiding take an iPhone SE's window across 620px. Its layout is the same on both sides, and its hero is a
+// share of the window's height as before, so what is under it moves only as the hero does.
+for (const height of [553, 628]) {
+  test.describe(`${SE.name} 375 x ${height}`, () => {
+    atSize({ ...SE, height });
+
+    for (const [name, entry, hero, below, gap] of [
+      ['Home', pageNamed('Home'), Math.min(540, height * 0.8), 'Continue watching', 36],
+      ['the film page', RESUMING, Math.min(520, height * 0.7), 'Story', 536.8],
+    ]) {
+      test(`${name} has the ordinary phone layout`, async ({ page }) => {
+        await open(page, entry);
+        expect((await page.getByRole('banner').boundingBox()).height).toBe(64);
+        const backdrop = await picture(page).boundingBox();
+        expect(backdrop.width).toBe(375);
+        expect(backdrop.height).toBeCloseTo(hero, 0);
+        // The words are on the picture.
+        const words = await title(page).boundingBox();
+        expect(bottomOf(words)).toBeLessThan(bottomOf(backdrop));
+        const under = await page.getByRole('heading', { name: below, exact: true }).boundingBox();
+        expect(under.y - bottomOf(backdrop)).toBeCloseTo(gap, 0);
+      });
+    }
+  });
+}
+
+// The camera takes the top and Safari's strip the right: the narrower card wraps and grows up towards the bar. The bar
+// is the inset and 56px on the closed screen, 64px on any other phone.
+for (const [window, bar] of [
+  [size('closed'), 56],
+  [{ ...NARROWEST, height: 553 }, 56],
+  [SE, 64],
+  [TINY, 64],
+]) {
   test.describe(`${label(window)} with a top and a right inset`, () => {
     atSize(window);
 
@@ -233,8 +271,7 @@ for (const window of [size('closed'), TINY]) {
       const back = await page.getByRole('button', { name: /^Back to / }).boundingBox();
       const card = page.getByRole('group', { name: 'Where are you watching?' });
       const box = await card.boundingBox();
-      // The bar is the inset and 56px.
-      expect(box.y).toBeGreaterThanOrEqual(24 + 56);
+      expect(box.y).toBeGreaterThanOrEqual(24 + bar);
       expect(box.y).toBeGreaterThanOrEqual(bottomOf(back));
       for (const button of await card.getByRole('button').all()) {
         await button.scrollIntoViewIfNeeded();

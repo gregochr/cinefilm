@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 import { findMeta, metaRows, MIDDOT } from '../test/meta.js';
 import { applyStylesheetAt } from '../test/mediaRules.js';
+import { QUERIES } from '../state/tiers.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -324,7 +325,7 @@ describe('FilmDetail watched state', () => {
 
 // The closed iPhone Duo's two equal buttons have no room for the full words (iphone-duo-plan.md decision 6).
 describe('FilmDetail button words', () => {
-  const CLOSED = '(max-width: 440px) and (max-height: 620px)';
+  const CLOSED = QUERIES.closed;
   let remove = () => {};
   afterEach(() => remove());
 

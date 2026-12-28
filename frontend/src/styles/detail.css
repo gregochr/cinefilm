@@ -716,9 +716,9 @@ a.ratings__link:hover .ratings__tag {
   }
 }
 
-/* The closed iPhone Duo (board 02), and any window as narrow and as short: the strip and the header are Home's
+/* The closed screen (state/tiers.js; board 02): the strip and the header are Home's
    (browse.css, base.css); here the words, two equal buttons, two edition tiles and the cast in two columns. */
-@media (max-width: 440px) and (max-height: 620px) {
+@media (min-width: 376px) and (max-width: 440px) and (max-height: 620px) {
   /* One tint from the very top, under the header too: up behind it by more than its height, and back down. */
   .film {
     margin-top: calc(-100px - env(safe-area-inset-top));

@@ -24,11 +24,14 @@ export const QUERIES = Object.freeze({
   upright: `${down(EDGES.wide)} and (orientation: portrait)`,
   // Not a tier: a zoomed or very old phone, where words would otherwise be cut.
   tiny: '(max-width: 360px)',
+  // The closed screen: the closed Duo is 382 or 385 wide. From 376, because the phones whose window crosses 620px as
+  // Safari's bars hide are 375 wide or narrower: they keep the ordinary layout, which does not move under the reader.
+  closed: '(min-width: 376px) and (max-width: 440px) and (max-height: 620px)',
 });
 
 /** Every media query that mentions a width or a height and may be written in the app. */
 export function allowedQueries() {
-  const { short, veryShort, tall, upright, tiny, ...widths } = QUERIES;
+  const { short, veryShort, tall, upright, tiny, closed, ...widths } = QUERIES;
   const paired = Object.values(widths).flatMap((width) => [
     `${width} and ${short}`,
     `${width} and ${veryShort}`,
@@ -42,6 +45,7 @@ export function allowedQueries() {
     `${veryShort} and (orientation: landscape)`,
     upright,
     tiny,
+    closed,
   ];
 }
 

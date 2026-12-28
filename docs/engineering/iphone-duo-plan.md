@@ -37,6 +37,8 @@ Eleven PRs, one after another, frontend only. No API, database or backend change
    windows on both sides of 640 as Safari's bars come and go, which would change the hero while scrolling. An iPhone SE
    may still sit on both sides of 620: see Risks.
 
+   The closed screen's own layout (L5) is narrower than Compact and Short: 376 to 440 wide (`QUERIES.closed`), so that no phone 375 wide or less changes layout at 620.
+
    Tiny is not a tier: it only keeps words from being cut, as today. Container queries are free: they follow a
    component's box, not the screen.
 3. **What moves when the old edges go.** Today's phones (440 and under) and desktops (1200 and over) look the same

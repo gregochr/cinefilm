@@ -2955,10 +2955,10 @@
   }
 }
 
-/* The closed iPhone Duo (boards 01 and 02), and any window as narrow and as short: the picture is a 16:8 strip under
+/* The closed screen (state/tiers.js; boards 01 and 02): the picture is a 16:8 strip under
    the header (base.css), and the words lie under it on the page, not on it. Home's and the film page's (detail.css
    has the rest of that). */
-@media (max-width: 440px) and (max-height: 620px) {
+@media (min-width: 376px) and (max-width: 440px) and (max-height: 620px) {
   .hero {
     min-height: 0;
   }
