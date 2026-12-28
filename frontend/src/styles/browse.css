@@ -497,6 +497,9 @@
     --cf-size-h2: 22px;
     --cf-row-gap: 28px;
   }
+  .home .skeleton--heading {
+    height: 31px; /* the 22px heading's line */
+  }
   .home .hero__body {
     padding-bottom: 8px;
   }
@@ -520,6 +523,9 @@
   }
   .home .row__grid--posters .art--placeholder {
     padding: 8px 6px;
+  }
+  .home .row__grid--posters .poster__caption--stacked > :first-child {
+    font-size: 13px;
   }
 }
 /* The open Duo on its side (board 06), and small laptops: 3 frames and 6 posters. */
@@ -545,6 +551,29 @@
   }
   .home .hero__actions {
     margin-top: 16px;
+  }
+}
+/* A very short one, at Medium and at Wide: less between the words (base.css has the hero's height to match). */
+@media (min-width: 441px) and (max-width: 760px) and (max-height: 500px) {
+  .home .hero__title {
+    margin-bottom: 8px;
+  }
+  .home .hero__watched {
+    margin-top: 8px;
+  }
+  .home .hero__actions {
+    margin-top: 12px;
+  }
+}
+@media (min-width: 761px) and (max-width: 1199px) and (max-height: 500px) {
+  .home .hero__title {
+    margin-bottom: 8px;
+  }
+  .home .hero__watched {
+    margin-top: 8px;
+  }
+  .home .hero__actions {
+    margin-top: 12px;
   }
 }
 

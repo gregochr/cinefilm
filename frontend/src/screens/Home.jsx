@@ -71,8 +71,7 @@ function holdsFocus(link) {
  * the phone changes how many are shown: that animates nothing, and focus on a card that goes moves to the last
  * one still there.
  */
-function ContinueRow({ films, total, hasHero, onAct, linkOf, linkRef, headingRef }) {
-  const visible = cardsShown(useTier());
+function ContinueRow({ films, visible, total, hasHero, onAct, linkOf, linkRef, headingRef }) {
   const shown = films.slice(0, visible);
   const before = useRef(null);
   const refocus = useRef(null);
@@ -89,7 +88,8 @@ function ContinueRow({ films, total, hasHero, onAct, linkOf, linkRef, headingRef
   useEffect(() => {
     before.current = { visible, ids: new Set(shown.map((f) => f.id)) };
     if (refocus.current === null) return;
-    linkOf(refocus.current)?.focus();
+    // Without scrolling: the reader turned the phone, and may be far down the page.
+    linkOf(refocus.current)?.focus({ preventScroll: true });
     refocus.current = null;
   });
   // "See all" only when films are left out: more than the hero and the cards shown.
@@ -123,6 +123,7 @@ export default function Home() {
   const undoButton = useRef(null);
   const rowHeading = useRef(null);
   const pendingFocus = useRef(null);
+  const visible = cardsShown(useTier());
   const cw = useContinueWatching(data, reload, (film) => {
     // A rollback can push the backfilled card, which has focus, out of the visible row: follow focus to the
     // reinstated film, but only if focus was in the row (anything else keeps its focus).
@@ -131,14 +132,17 @@ export default function Home() {
   });
 
   // After a removal focus moves to the card now in that slot, else the previous card, else the row heading
-  // (or Undo if the row has gone); after Undo, to the restored card.
+  // (or Undo if the row has gone); after Undo, to the restored card, or the last one shown if it comes back out of
+  // sight (the phone was turned, and fewer are shown).
   useEffect(() => {
     const target = pendingFocus.current;
     if (target === null) return;
     pendingFocus.current = null;
+    const links = cardLinks.current;
+    const last = cw.row.slice(0, visible).at(-1);
     (target === 'undo'
       ? undoButton.current
-      : (cardLinks.current.get(target) ?? rowHeading.current)
+      : (links.get(target) ?? links.get(last?.id) ?? rowHeading.current)
     )?.focus();
   });
 
@@ -197,6 +201,7 @@ export default function Home() {
         {continueWatching.length ? (
           <ContinueRow
             films={continueWatching}
+            visible={visible}
             total={cw.total}
             hasHero={Boolean(hero)}
             onAct={act}

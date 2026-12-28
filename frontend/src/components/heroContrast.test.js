@@ -128,6 +128,7 @@ describe.each([
 describe.each([
   ['desktop', ''],
   ['phone', PHONE],
+  ['open Duo upright', '(min-width: 441px) and (max-width: 760px)'],
   ['phone on its side', '(max-height: 500px) and (orientation: landscape)'],
 ])('the header over a hero, %s', (name, media) => {
   const [shade] = gradients(token('--cf-header-shade'));

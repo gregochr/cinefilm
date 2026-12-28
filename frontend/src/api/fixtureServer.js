@@ -951,7 +951,12 @@ export async function handle(method, path, body) {
   if (route === '/api/session') {
     return method === 'DELETE'
       ? { ok: true }
-      : { authenticated: true, name: 'owner', role: 'OWNER' };
+      : {
+          authenticated: true,
+          name: 'owner',
+          // A layout check sets this to be shown what a viewer is shown (e2e/open.spec.js).
+          role: globalThis.cineFilmFixtureRole ?? 'OWNER',
+        };
   }
   if (route === '/api/home') return liveHome();
   if (route === '/api/admin/scan') return adminScan;

@@ -341,6 +341,15 @@ describe('fixture server', () => {
   });
 });
 
+describe('fixture server: who is signed in', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is a viewer where a layout check asks for one', async () => {
+    vi.stubGlobal('cineFilmFixtureRole', 'VIEWER');
+    expect(await call('GET', '/api/session')).toMatchObject({ role: 'VIEWER' });
+  });
+});
+
 describe('fixture server: Edit editions', () => {
   it('serves a film’s files with the suggestion, and accepts a save', async () => {
     const view = await call('GET', '/api/admin/films/40/editions');

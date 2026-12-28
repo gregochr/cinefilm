@@ -598,6 +598,22 @@ describe('Home: a failed Remove after focus has moved', () => {
     await vi.waitFor(() => expect(shown()).toEqual(['10', '11', '12', '13']));
     expect(resume).toHaveFocus();
   });
+
+  it('takes the last card shown when the reinstated one comes back out of sight after a turn', async () => {
+    const media = stubTier('medium');
+    const fail = failLater();
+    renderApp('/');
+    await screen.findByRole('region', { name: 'Resume Heat' });
+    await removeViaMenu('Film 13');
+    act(() => media.become('wide'));
+    expect(named(12)).toHaveFocus();
+
+    fail();
+    // Film 13 is back fourth in the list, and three are shown.
+    await vi.waitFor(() => expect(within(row()).getByText('6 in progress')).toBeInTheDocument());
+    expect(shown()).toEqual(['10', '11', '12']);
+    expect(named(12)).toHaveFocus();
+  });
 });
 
 describe('Home: Continue watching as the phone is turned', () => {
@@ -672,6 +688,17 @@ describe('Home: Continue watching as the phone is turned', () => {
     details.focus();
     turn(media, 'wide');
     expect(details).toHaveFocus();
+  });
+
+  it('gives Undo’s focus to the last card shown when the restored one is out of sight', async () => {
+    const media = await openAt('medium');
+    await removeViaMenu('Moon');
+    act(() => media.become('wide'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(cards()).toEqual(wideHrefs);
+    expect(cardLink(/^Paris, Texas/)).toHaveFocus();
   });
 
   it('counts the hero towards "See all" only when there is one', async () => {
