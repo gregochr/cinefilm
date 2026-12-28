@@ -103,6 +103,7 @@ export default function PlayerDesk({
   wrong = null,
   timing = null,
   focusRow = null,
+  covered = false,
 }) {
   const playRef = useRef(null);
   const qualityRef = useRef(null);
@@ -210,7 +211,8 @@ export default function PlayerDesk({
           </Button>
         </div>
 
-        <div className="desk__choices">
+        {/* Under a card: out of reach, while the buttons and the scrubber stay live. */}
+        <div className="desk__choices" data-testid="desk-choices" inert={covered}>
           <Row
             label="Quality"
             current={quality}

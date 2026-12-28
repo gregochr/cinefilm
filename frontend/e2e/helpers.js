@@ -124,6 +124,7 @@ const SCROLLERS = [
   '.libfilters__strip',
   '.admin__nav',
   '.pchart__scroll',
+  '.desk__list',
 ].join(', ');
 
 /**
@@ -245,4 +246,39 @@ export async function fakeInsets(page, insets) {
     left: insets.left ?? 0,
     right: insets.right ?? 0,
   });
+}
+
+const foldSessions = new WeakMap();
+
+/**
+ * Folds the window for real (the segments, the media queries and `env()` together), with the fold `gap` px wide
+ * across the middle ('laptop') or down it ('book'); `null` opens it flat again. The window keeps its size.
+ */
+export async function fold(page, posture, gap = 0) {
+  // One session per page: an override is only cleared by the session that set it.
+  if (!foldSessions.has(page)) {
+    foldSessions.set(page, await page.context().newCDPSession(page));
+  }
+  const session = foldSessions.get(page);
+  const { width, height } = page.viewportSize();
+  const metrics = { width, height, deviceScaleFactor: 0, mobile: false };
+  if (posture) {
+    const across = posture === 'book' ? width : height;
+    metrics.displayFeature = {
+      orientation: posture === 'book' ? 'vertical' : 'horizontal',
+      offset: Math.floor((across - gap) / 2),
+      maskLength: gap,
+    };
+    metrics.devicePosture = { type: 'folded' };
+  }
+  await session.send('Emulation.setDeviceMetricsOverride', metrics);
+  if (posture) {
+    await session.send('Emulation.setDevicePostureOverride', { posture: { type: 'folded' } });
+  } else {
+    await session.send('Emulation.clearDevicePostureOverride');
+  }
+  // Read back: an override that did nothing would otherwise pass every check of the folded layout.
+  const attribute = () => page.evaluate(() => document.documentElement.dataset.segments ?? null);
+  await expect.poll(attribute).toBe(posture);
+  await settle(page);
 }

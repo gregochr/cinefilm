@@ -120,6 +120,7 @@ describe('auto-hide rules', () => {
     expect(canAutoHide({ playing: false, menuOpen: false })).toBe(false);
     expect(canAutoHide({ playing: true, menuOpen: true })).toBe(false);
     expect(canAutoHide({ playing: true, menuOpen: false, ended: true })).toBe(false);
+    expect(canAutoHide({ playing: true, menuOpen: false, pinned: true })).toBe(false);
   });
 });
 

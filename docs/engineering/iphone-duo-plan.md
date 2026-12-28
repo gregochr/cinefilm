@@ -96,7 +96,7 @@ Eleven PRs, one after another, frontend only. No API, database or backend change
       The timing readout, the two subtitle problems, and the "worker offline" and "stopped" notes share one line
       under the rows, with the roles they have today;
     - mute, volume and Fullscreen are not on the board: fullscreen would undo the pose, and iPhone volume is the side
-      buttons. The M and F keys still work where they do today;
+      buttons. The F key still works where it does today (the player has no M key);
     - "no overlays up here" covers messages too. Preparing, loading and reconnecting show as words beside the title.
       The toast, the step-down message and every card (end, stopped, unavailable, slow connection, where are you) lie
       in the lower half;
@@ -125,6 +125,7 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 | S2 | Book fold: film page, Library, Home, Admin, and dialogs in the right half |
 | S3a | Laptop fold: `PlayerDesk.jsx` whole (title, scrubber, buttons, choice rows, notes) with its tests, not used yet |
 | S3b | Laptop fold: the player switches to it: the video's box, focus, no auto-hide, the cards and messages, continuity |
+| S3c | Laptop fold: the audio track already playing restarts nothing, an Unmute on the desk, no container fullscreen while folded, the sign-in card compact and below the fold, Escape on the end card keeps focus |
 | Z0 | Handover "iPhone Duo" section, this plan closed out |
 
 ### L1: tiers and insets
