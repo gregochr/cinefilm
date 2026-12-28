@@ -463,6 +463,24 @@ describe('a card and the desk', () => {
     expect(region()).toHaveFocus();
   });
 
+  it('folding under a card puts lost focus on the player, not on the desk', async () => {
+    await open();
+    screen.getByLabelText('Mute').focus();
+    await ask();
+    await foldUp();
+    expect(region()).toHaveFocus();
+  });
+
+  it('a card coming up takes focus already dropped to the page onto the player', async () => {
+    await open();
+    await foldUp();
+    // As a browser leaves a pill whose row has gone inert.
+    current('Audio').focus();
+    current('Audio').blur();
+    await ask();
+    expect(region()).toHaveFocus();
+  });
+
   // The cards that leave the desk in the page, then the question, which takes no focus of its own.
   it.each([CARDS[1], CARDS[2], ['the question', ask, region]])(
     'a pill that had focus gives it up to %s, and its rows go inert',
