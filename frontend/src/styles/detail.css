@@ -117,6 +117,10 @@
   align-items: center;
   gap: 12px;
 }
+/* A label that wraps takes the room from its words, not from its icon. */
+.film__actions .btn svg {
+  flex: none;
+}
 /* An edition's name can be long: the main button grows rather than running off a narrow screen. */
 .film__actions .btn--primary {
   height: auto;
@@ -603,6 +607,9 @@ a.ratings__link:hover .ratings__tag {
   }
   .film__actions > .btn:not(.btn--icon) {
     flex: 1 1 100%;
+    /* A long word in an edition's name breaks rather than push the button out of its column. */
+    min-width: 0;
+    overflow-wrap: anywhere;
     height: auto;
     min-height: 52px;
     padding: 10px 14px;
@@ -623,6 +630,10 @@ a.ratings__link:hover .ratings__tag {
   }
   .film__rest {
     gap: 24px;
+  }
+  /* A film with one edition starts with its settings: their top is the picture's. */
+  .film__rest > .settings:first-child {
+    margin-top: 0;
   }
   .edition {
     gap: 6px 12px;
