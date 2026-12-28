@@ -113,3 +113,25 @@ describe('the player’s messages over a white picture', () => {
     }
   });
 });
+
+describe('the folded laptop’s buttons', () => {
+  const pressed = ".desk__pill[aria-pressed='true']";
+
+  it.each([`${pressed}:disabled`, `${pressed}[aria-disabled='true']`])(
+    'keeps dark words on the white fill of %s',
+    (selector) => {
+      expect(css(selector, 'color')).toBe('var(--cf-on-primary)');
+      expect(css(selector, 'background', '(forced-colors: active)')).toBe('Highlight');
+    },
+  );
+
+  it('rings the focused choice in forced colours, where its fill is already the highlight', () => {
+    expect(css(`${pressed}:focus-visible`, 'outline-color', '(forced-colors: active)')).toBe(
+      'CanvasText',
+    );
+  });
+
+  it('holds a row’s scroll sideways only, so that the choices still scroll over it', () => {
+    expect(css('.desk__list', 'overscroll-behavior')).toBe('contain auto');
+  });
+});
