@@ -8,6 +8,7 @@ import './styles/browse.css';
 import './styles/detail.css';
 import './styles/player.css';
 import './styles/playerFold.css';
+import './styles/bookFold.css';
 import './styles/search.css';
 import './styles/editeditions.css';
 import './styles/subtitles.css';
