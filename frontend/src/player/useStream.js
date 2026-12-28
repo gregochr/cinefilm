@@ -98,7 +98,8 @@ export function useStream({
   // Stryker disable next-line ArrayDeclaration: the only read filters by `now - at < RECOVERY_WINDOW_MS` first, and a non-number gives NaN, which fails it, so a stand-in entry is dropped before anything counts it
   const recoveriesRef = useRef([]);
   const sessionRef = useRef(null);
-  // The audio the run's latest session request asked for (null: none named), or undefined before there is one.
+  // The audio the run's latest session request asked for (null: none named), or undefined where there is none: before
+  // the request, and once the run has ended without a session (direct play, unavailable, stopped).
   const askedAudioRef = useRef(undefined);
   // The film position (ms) a stop caught, or null: set before the engine is destroyed (which resets the element to 0),
   // so "Play again" and the scrubber keep it.
@@ -190,6 +191,7 @@ export function useStream({
 
     const split = (latest.current.edition.parts ?? 1) > 1;
     const toDirect = () => {
+      askedAudioRef.current = undefined;
       if (split) {
         // The card that says so must not sit under Safari's native fullscreen player.
         leaveNativeFullscreen(video);
@@ -224,6 +226,7 @@ export function useStream({
     // Admin stopped this playback: no new session. The session is already ended on the server, so nothing is sent.
     const stopped = () => {
       if (cancelled) return;
+      askedAudioRef.current = undefined;
       // Before anything resets the element: destroying the engine detaches the source, which sets the time to 0.
       stoppedAtRef.current = currentPosition();
       // The stopped card must not sit under Safari's native fullscreen player (iPhone): leave it first.
@@ -515,11 +518,10 @@ export function useStream({
   const restart = useCallback(() => setGeneration((g) => g + 1), []);
 
   // The server picks the audio when it makes the session: a new one is needed only when the session asked for is for
-  // another track. Before the request is made there is nothing to replace, as it reads the choice itself.
+  // another track. Whatever the mode: a quality asked for from direct play leaves it `direct` until the session comes.
   const changeAudio = (id) => {
     const asked = askedAudioRef.current;
-    const streaming = stream.mode === 'hls' || stream.mode === 'loading';
-    if (streaming && asked !== undefined && asked !== (id ?? null)) restart();
+    if (asked !== undefined && asked !== (id ?? null)) restart();
   };
 
   // Play again after a stop: a new session from `atMs`, as a fresh start that plays. Leaves 'stopped' at once.

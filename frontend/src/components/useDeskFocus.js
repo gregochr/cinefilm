@@ -48,8 +48,8 @@ export function useDeskFocus({ laptop, controlsRef, playerRef, menu, setMenu, co
     }
     const controls = controlsRef.current;
     const same = named(controls, node.getAttribute('aria-label'));
-    // What has no counterpart: the desk's choices are behind one button in the bars; the bars' mute, volume and
-    // fullscreen are not on the desk.
+    // What has no counterpart: the desk's choices are behind one button in the bars; the bars' Mute (the desk has
+    // only Unmute, while muted), volume and fullscreen are not on the desk.
     const fallback = laptop
       ? (named(controls, 'Pause') ?? named(controls, 'Play'))
       : named(controls, CHOICES);

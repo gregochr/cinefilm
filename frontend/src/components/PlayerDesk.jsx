@@ -175,7 +175,7 @@ export default function PlayerDesk({
         </div>
         {/* The bars' mute button is not here: a muted film still needs its way back. */}
         {muted ? (
-          <Button className="desk__unmute" onClick={onUnmute}>
+          <Button aria-label="Unmute" onClick={onUnmute}>
             Unmute
           </Button>
         ) : null}

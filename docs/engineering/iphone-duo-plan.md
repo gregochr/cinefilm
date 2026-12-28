@@ -99,7 +99,8 @@ Eleven PRs, one after another, frontend only. No API, database or backend change
       The timing readout, the two subtitle problems, and the "worker offline" and "stopped" notes share one line
       under the rows, with the roles they have today;
     - mute, volume and Fullscreen are not on the board: fullscreen would undo the pose, and iPhone volume is the side
-      buttons. The F key still works where it does today (the player has no M key);
+      buttons. While folded the F key does not enter container fullscreen, and folding leaves it; iPhone's own video
+      fullscreen is as it was (the player has no M key);
     - "no overlays up here" covers messages too. Preparing, loading and reconnecting show as words beside the title.
       The toast, the step-down message and every card (end, stopped, unavailable, slow connection, where are you) lie
       in the lower half;
