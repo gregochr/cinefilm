@@ -487,6 +487,26 @@ describe('fixture server: Admin settings', () => {
     expect((await failure(999)).status).toBe(404);
   });
 
+  it('serves the Christmas films, and that each film asked about can be added', async () => {
+    const christmas = await call('GET', '/api/admin/christmas');
+    expect(christmas.inWeek.map((film) => film.title)).toContain('The Nightmare Before Christmas');
+    expect(await call('GET', '/api/admin/christmas/states?filmIds=3,9')).toEqual([
+      { filmId: 3, tmdbId: 1003, state: 'NOT_IN' },
+      { filmId: 9, tmdbId: 1009, state: 'NOT_IN' },
+    ]);
+  });
+
+  it('serves the viewers with their sign-ins and films, the other tries, the train journeys and the end credits', async () => {
+    const { people } = await call('GET', '/api/admin/people');
+    expect(people.map((person) => person.name)).toContain('Christopher Montgomery-Fitzwilliam');
+    for (const path of ['/api/admin/people/sign-ins', '/api/admin/people/2/sign-ins']) {
+      expect((await call('GET', path)).events).toHaveLength(1);
+    }
+    expect((await call('GET', '/api/admin/people/2/activity')).total).toBe(1);
+    expect((await call('GET', '/api/admin/journeys')).journeys).toHaveLength(1);
+    expect((await call('GET', '/api/admin/credits?filter=none&page=0')).total).toBe(27);
+  });
+
   it('serves the forced-subtitle list, and a PUT applies the owner’s choice and Automatic restores the rule', async () => {
     const before = await call('GET', '/api/admin/forced-subtitles/films');
     expect(before.films).toHaveLength(7);

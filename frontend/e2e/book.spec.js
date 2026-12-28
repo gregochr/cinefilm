@@ -44,6 +44,15 @@ const PAGES = [
   admin('/admin/library', 'Library'),
   admin('/admin/playback', 'Playback'),
   admin('/admin/library/credits', 'End credits'),
+  admin('/admin/christmas', 'Christmas films'),
+  {
+    ...admin('/admin/people', 'People'),
+    ready: (page) => page.getByRole('heading', { name: 'Christopher Montgomery-Fitzwilliam' }),
+  },
+  {
+    ...admin('/admin/playback/journeys', 'Train journeys'),
+    ready: (page) => page.getByText(/^Unit-001/),
+  },
   admin('/admin/settings', 'Settings'),
   { ...still('Nothing on the shelf'), name: 'no results', path: '/library?q=zzzz' },
   { ...still('Nothing here'), path: '/nothing' },
@@ -86,6 +95,50 @@ const crossing = (page, { end, start }) =>
     { end, start },
   );
 
+/** The controls that an ancestor cuts off and no scrolling can bring back. */
+const cutOff = (page) =>
+  page.evaluate(() => {
+    const found = [];
+    for (const element of document.querySelectorAll(
+      'button, a[href], input, select, summary, [role="tab"]',
+    )) {
+      const rect = element.getBoundingClientRect();
+      if (rect.width <= 1 || !element.checkVisibility({ opacityProperty: true })) continue;
+      for (let node = element.parentElement; node; node = node.parentElement) {
+        const { overflowX } = getComputedStyle(node);
+        if (overflowX === 'visible') continue;
+        if (overflowX !== 'hidden' && node.scrollWidth > node.clientWidth) break;
+        const limit = node.getBoundingClientRect();
+        if (rect.left < limit.left - 0.5 || rect.right > limit.right + 0.5) {
+          found.push(element.getAttribute('aria-label') || element.textContent.trim());
+          break;
+        }
+      }
+    }
+    return found;
+  });
+
+/** The words of an element that are set on two lines, broken inside. */
+const brokenWords = (locator) =>
+  locator.evaluate((element) => {
+    const found = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const match of node.textContent.matchAll(/\p{L}{2,}/gu)) {
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        const tops = [...range.getClientRects()].map((rect) => Math.round(rect.top));
+        if (new Set(tops).size > 1) found.push(match[0]);
+      }
+    }
+    return found;
+  });
+
+/** Puts `text` in an element, for names and titles longer than the fixtures have. */
+const retitle = (locator, text) =>
+  locator.evaluate((node, words) => (node.textContent = words), text);
+
 const box = async (locator) => {
   const { x, y, width, height } = await locator.boundingBox();
   return { left: x, right: x + width, top: y, bottom: y + height, width, height };
@@ -119,8 +172,134 @@ for (const gap of [0, 24]) {
         await fold(page, 'book', gap);
         expect(await crossing(page, halves(gap))).toEqual([]);
         expect(await outsideSides(page)).toEqual([]);
+        expect(await cutOff(page)).toEqual([]);
       });
     }
+
+    test('long titles stay whole in a half: Home’s, a page’s and a person’s', async ({ page }) => {
+      const words = ['Interstellar', 'Oppenheimer', 'Goodfellas', 'Transformers', 'Frankenstein'];
+      const places = [
+        [pageNamed('Home'), page.getByRole('region', { name: /^Resume / }).getByRole('heading')],
+        [pageNamed('Library'), page.getByRole('heading', { level: 1 })],
+        [pageNamed('person'), page.getByRole('heading', { level: 1 })],
+      ];
+      for (const [entry, heading] of places) {
+        await open(page, entry);
+        await fold(page, 'book', gap);
+        const names = entry.name === 'person' ? [...words, 'Arnold Schwarzenegger'] : words;
+        for (const name of names) {
+          await retitle(heading, name);
+          await settle(page);
+          expect(await brokenWords(heading), name).toEqual([]);
+          expect((await box(heading)).right, name).toBeLessThanOrEqual(halves(gap).end);
+        }
+      }
+      // One word too long for any size still stays in the half: it breaks there.
+      const name = page.getByRole('heading', { level: 1 });
+      await retitle(name, 'Wolfeschlegelsteinhausenberger');
+      await settle(page);
+      expect(await crossing(page, halves(gap))).toEqual([]);
+    });
+
+    test('Christmas films: the card, the rows and the found films are stacked in the right half', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        PAGES.find((entry) => entry.path === '/admin/christmas'),
+      );
+      await fold(page, 'book', gap);
+      const { start } = halves(gap);
+      const within = async (locator) => {
+        const { left, right } = await box(locator);
+        expect(left).toBeGreaterThanOrEqual(start);
+        expect(right).toBeLessThanOrEqual(WIDTH - GUTTER);
+      };
+      const rows = page.getByRole('listitem').filter({ hasText: 'Muppet' });
+      const action = rows.getByRole('button', { name: /^Leave out/ });
+      await within(action);
+      // A line of its own, under the chip, and as wide as the row.
+      const chip = await box(rows.getByText('TMDB keyword'));
+      expect((await box(action)).top).toBeGreaterThanOrEqual(chip.bottom);
+      expect((await box(action)).width).toBeGreaterThan(200);
+      expect(await brokenWords(page.getByRole('tabpanel'))).toEqual([]);
+      // The row is laid out as on a phone: the poster, then the number, words and chip beside it, the action under all.
+      const row = await box(rows);
+      const title = await box(rows.getByTestId('meta-part').first());
+      const under = await box(action);
+      expect(title.left).toBeCloseTo(row.left + 12 + 40 + 12, 0);
+      expect(chip.left).toBeCloseTo(title.left, 0);
+      expect(chip.width).toBeLessThan(150);
+      expect(chip.top).toBeGreaterThan(title.bottom);
+      // The poster stands beside the words and the chip together, and the action keeps its distance from them.
+      const poster = await box(rows.getByTestId('art'));
+      expect(poster.left).toBeCloseTo(row.left + 12, 0);
+      expect(
+        Math.abs((poster.top + poster.bottom) / 2 - (title.top + chip.bottom) / 2),
+      ).toBeLessThan(4);
+      expect(under.top - Math.max(chip.bottom, poster.bottom)).toBeGreaterThanOrEqual(12);
+      expect(under.left).toBeCloseTo(row.left + 12, 0);
+      expect(under.right).toBeCloseTo(row.right - 12, 0);
+      await expect(rows).toHaveCSS('row-gap', '4px');
+      // One number, before the title.
+      const number = rows.getByText(/^\d{1,2}$/).filter({ visible: true });
+      await expect(number).toHaveCount(1);
+      await expect(number).toHaveAttribute('data-testid', 'rank-inline');
+      await within(page.getByText('12 places on Home'));
+      await within(page.getByText('2 over', { exact: true }));
+      const headline = await box(page.getByText(/will show in Christmas week/));
+      expect((await box(page.getByText('12 places on Home'))).top).toBeGreaterThan(headline.bottom);
+      expect(headline.left).toBeCloseTo(start + 16, 0);
+      // The keywords' progress bar is over its words, which have the whole line.
+      const keywords = await box(page.getByText(/^Keywords fetched/));
+      expect(keywords.left).toBeCloseTo(start + 16, 0);
+      expect(keywords.width).toBeGreaterThan(200);
+      expect(await brokenWords(page.getByRole('tablist'))).toEqual([]);
+      const tabs = await Promise.all((await page.getByRole('tab').all()).map(box));
+      for (const tab of tabs) expect(tab.top).toBeCloseTo(tabs[0].top, 0);
+      // The shorter words, closed up so that three-figure counts have room.
+      await expect(page.getByText('In week', { exact: true })).toBeVisible();
+      await expect(page.getByRole('tablist')).toHaveCSS('column-gap', '6px');
+      await expect(page.getByRole('tab').first()).toHaveCSS('column-gap', '6px');
+      const field = await box(
+        page.getByRole('search').filter({ has: page.getByPlaceholder('Add a film') }),
+      );
+      expect([field.left, field.right]).toEqual(
+        [start, WIDTH - GUTTER].map((at) => expect.closeTo(at, 0)),
+      );
+
+      await page.getByRole('textbox', { name: 'Add a film' }).fill('a');
+      await expect(page.getByText(/films in your library$/)).toBeVisible();
+      await settle(page);
+      const found = page.getByRole('listitem').filter({ hasText: 'Chamber of Secrets' });
+      await found.scrollIntoViewIfNeeded();
+      await within(found.getByRole('button', { name: /^Add/ }));
+      const words = await box(found.getByText(/Chamber of Secrets/));
+      const add = await box(found.getByRole('button', { name: /^Add/ }));
+      expect(add.top).toBeGreaterThanOrEqual(words.bottom);
+      expect(add.width).toBeGreaterThan(200);
+      await within(page.getByText(/films in your library$/));
+      expect(await crossing(page, halves(gap))).toEqual([]);
+      expect(await cutOff(page)).toEqual([]);
+    });
+
+    test('End credits: the stills are one over another and the pager keeps its words whole', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        PAGES.find((entry) => entry.path === '/admin/library/credits'),
+      );
+      await fold(page, 'book', gap);
+      const pager = page.getByRole('navigation', { name: /pages/i });
+      expect(await brokenWords(pager)).toEqual([]);
+      await page
+        .getByRole('button', { name: /^Look and set/ })
+        .first()
+        .click();
+      const earlier = await box(page.getByText('30 s earlier'));
+      expect((await box(page.getByText('At the time'))).top).toBeGreaterThan(earlier.bottom);
+    });
 
     test('Home: the words are in the left half and the rows are two and two', async ({ page }) => {
       await open(page, pageNamed('Home'));
@@ -174,9 +353,10 @@ for (const gap of [0, 24]) {
       await fold(page, 'book', gap);
       const { end, start } = halves(gap);
       await expectTwoAndTwo(page.getByRole('link', { name: /, \d{4}/ }), gap);
-      expect((await box(page.getByRole('status').filter({ hasText: 'films' }))).right).toBeLessThan(
-        end,
-      );
+      const count = await box(page.getByRole('status').filter({ hasText: 'films' }));
+      expect(count.right).toBeLessThanOrEqual(end);
+      const title = await box(page.getByRole('heading', { level: 1 }));
+      expect(count.top).toBeGreaterThanOrEqual(title.bottom);
       const tabs = await box(page.getByRole('tablist', { name: 'Library' }));
       expect(tabs.left).toBeGreaterThanOrEqual(start);
       expect(tabs.right).toBeCloseTo(WIDTH - GUTTER, 0);
@@ -443,6 +623,25 @@ test.describe(`${label(OPEN)}, loading`, () => {
     }
   });
 
+  test('the Collections’ tiles arrive where the loading ones are', async ({ page }) => {
+    const { before, after } = await loadingThenLoaded(
+      page,
+      '/library/collections',
+      24,
+      COLLECTIONS.ready,
+      {
+        loading: (blocks) => box(blocks.first()),
+        loaded: () => box(page.getByRole('link', { name: /^Alien,/ })),
+      },
+    );
+    expect(before.top).toBeCloseTo(after.top, 0);
+    // The count has a line to itself, so its arrival moves nothing.
+    const title = await box(page.getByRole('heading', { level: 1 }));
+    const count = await box(page.getByRole('status').filter({ hasText: 'collections' }));
+    expect(count.top).toBeGreaterThanOrEqual(title.bottom);
+    expect(count.top - title.bottom).toBeLessThan(8);
+  });
+
   test('the Library’s skeleton tiles are where its posters arrive', async ({ page }) => {
     const four = [0, 1, 2, 3];
     const { before, after } = await loadingThenLoaded(
@@ -457,8 +656,12 @@ test.describe(`${label(OPEN)}, loading`, () => {
       },
     );
     for (const at of four) {
-      expect(before[at].left).toBeCloseTo(after[at].left, 0);
-      expect(before[at].width).toBeCloseTo(after[at].width, 0);
+      for (const side of ['left', 'top', 'width']) {
+        // Within a pixel: a line of words has a fraction of one that a block has not (as in open.spec.js).
+        expect(Math.abs(before[at][side] - after[at][side]), `${at} ${side}`).toBeLessThanOrEqual(
+          1,
+        );
+      }
     }
   });
 });

@@ -21,6 +21,12 @@ import adminSubtitles from '../test/fixtures/admin-subtitles.json';
 import adminForcedNeed from '../test/fixtures/admin-forced-need.json';
 import adminFullNeed from '../test/fixtures/admin-full-need.json';
 import adminOpenSubtitles from '../test/fixtures/admin-opensubtitles.json';
+import adminCredits from '../test/fixtures/admin-credits.json';
+import adminChristmas from '../test/fixtures/admin-christmas.json';
+import adminPeople from '../test/fixtures/admin-people.json';
+import adminSignIns from '../test/fixtures/admin-sign-ins.json';
+import adminActivity from '../test/fixtures/admin-activity.json';
+import adminJourneys from '../test/fixtures/admin-journeys.json';
 import collection from '../test/fixtures/collection.json';
 import collections from '../test/fixtures/collections.json';
 import session from '../test/fixtures/session.json';
@@ -943,6 +949,14 @@ function startPlexImport() {
   return plexRunning(0);
 }
 
+/** Every film asked about is in the library and in none of the Christmas lists, so each can be added. */
+function christmasStates(params) {
+  return params
+    .get('filmIds')
+    .split(',')
+    .map((id) => ({ filmId: Number(id), tmdbId: 1000 + Number(id), state: 'NOT_IN' }));
+}
+
 export async function handle(method, path, body) {
   await delay(80);
   const url = new URL(path, 'https://fixtures.local');
@@ -960,6 +974,14 @@ export async function handle(method, path, body) {
   }
   if (route === '/api/home') return liveHome();
   if (route === '/api/admin/scan') return adminScan;
+  if (route === '/api/admin/christmas') return adminChristmas;
+  if (route === '/api/admin/christmas/states') return christmasStates(url.searchParams);
+  if (route === '/api/admin/people') return adminPeople;
+  if (/^\/api\/admin\/people(\/\d+)?\/sign-ins$/.test(route)) return adminSignIns;
+  if (/^\/api\/admin\/people\/\d+\/activity$/.test(route)) return adminActivity;
+  if (route === '/api/admin/journeys') return adminJourneys;
+  // More than a page of them, so that the pager is shown.
+  if (route === '/api/admin/credits') return { ...adminCredits, total: 27 };
   if (route === '/api/admin/attention') return adminAttention;
   if (route === '/api/admin/summary') return adminSummary;
   if (route === '/api/admin/grouping-report') return adminGrouping;

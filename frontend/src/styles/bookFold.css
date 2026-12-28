@@ -1,6 +1,7 @@
 /* A screen folded like a book (usePosture): the halves are the two segments, and nothing to read or press is within
-   16px of the fold. A book is the open Duo upright, so these are Medium's rules; they only snap what Medium already lays
-   out in columns to the two halves. After browse.css and detail.css, which they override. */
+   16px of the fold. A book is the open Duo upright, 669 wide, so these are Medium's rules, written for that width: in a
+   window under about 645 the header's wordmark and nav reach past the fold. After browse.css and
+   detail.css; their selectors also outrank christmas.css's, which comes later. */
 
 @media (min-width: 441px) and (max-width: 760px) {
   html[data-segments='book'] {
@@ -35,6 +36,15 @@
   html[data-segments='book'] .app--hero .header__problem {
     max-width: calc(100% - var(--cf-fold-right) - 16px - var(--cf-edge-right));
     margin-right: var(--cf-edge-right);
+  }
+
+  /* Titles small enough for their longest words to stay whole in a half: each word measures up to 8.5 times the type's
+     size (page titles), 8.1 times (the hero). */
+  html[data-segments='book'] .page-title {
+    font-size: min(var(--cf-size-h1), calc(var(--cf-book-left) / 8.5));
+  }
+  html[data-segments='book'] .home {
+    --cf-size-hero: min(46px, calc(var(--cf-book-left) / 8.1));
   }
 
   /* Home: the hero's words in the left half, and each row's heading with them. "See all" keeps the far end. */
@@ -105,6 +115,14 @@
     top: 14px;
     right: 0;
   }
+  /* The count has a line to itself, kept while it loads, so that its arrival moves nothing. */
+  html[data-segments='book'] .library__heading {
+    row-gap: 4px;
+  }
+  html[data-segments='book'] .library__count {
+    flex-basis: 100%;
+    min-height: 1lh;
+  }
   /* The filters in two columns, one in each half; what does not fit a half wraps inside it (as they do flat). */
   html[data-segments='book'] :is(.libfilters__row, .filters) {
     display: grid;
@@ -122,6 +140,13 @@
   }
   html[data-segments='book'] .person__photo--placeholder {
     font-size: 32px;
+  }
+  html[data-segments='book'] .person__text {
+    min-width: 0;
+  }
+  /* "Schwarzenegger" is 10.5 times the type's size. */
+  html[data-segments='book'] .person__name {
+    font-size: min(34px, calc(var(--cf-book-left) / 10.6));
   }
 
   /* Admin: the section tabs stand as a rail in the left half, the section in the right. */
@@ -141,9 +166,80 @@
   html[data-segments='book'] .admin__strip {
     grid-template-columns: minmax(0, 1fr);
   }
+  html[data-segments='book'] .credits-pager {
+    flex-wrap: wrap;
+  }
+  html[data-segments='book'] .credits-panel__stills {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Christmas films: christmas.css's phone layout, for the half. */
+  /* The preview's twelve stand four across, where flat they are one sideways row. */
+  html[data-segments='book'] .row__grid--christmas {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  html[data-segments='book'] .xmas-card__top {
+    flex-direction: column;
+    padding: 16px;
+  }
+  html[data-segments='book'] .xmas-meter {
+    width: 100%;
+  }
+  html[data-segments='book'] .xmas-card__keywords {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+  }
+  html[data-segments='book'] .xmas-tabs {
+    gap: 6px;
+  }
+  html[data-segments='book'] .xmas-tab {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  html[data-segments='book'] .xmas-tab__long {
+    display: none;
+  }
+  html[data-segments='book'] .xmas-tab__short {
+    display: inline;
+  }
+  html[data-segments='book'] .xmas-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-areas:
+      'poster text'
+      'poster chip'
+      'action action';
+    gap: 4px 12px;
+    padding: 12px;
+  }
+  html[data-segments='book'] .xmas-row__num {
+    display: none;
+  }
+  html[data-segments='book'] .xmas-row__num-inline {
+    display: inline;
+  }
+  html[data-segments='book'] .xmas-row__poster {
+    grid-area: poster;
+  }
+  html[data-segments='book'] .xmas-row .xmas-chip {
+    justify-self: start;
+  }
+  html[data-segments='book'] .xmas-row .xmas-row__action {
+    grid-area: action;
+    margin-top: 8px;
+  }
+  html[data-segments='book'] .xmas-add__panel {
+    width: 100%;
+  }
+  html[data-segments='book'] .xmas-add-row {
+    flex-wrap: wrap;
+  }
+  html[data-segments='book'] .xmas-add-row .xmas-row__action {
+    flex: 1 0 100%;
+  }
 }
 
-/* The film page: Medium's two columns (detail.css) snap to the halves, so that only the gap moves. */
+/* The film page: Medium's two columns (detail.css) snap to the halves, so that only the gap moves. A short window is one
+   column by the plan's rule for them, as flat: a 669x620 book is that, and is no pose the real phone takes. */
 @media (min-width: 441px) and (max-width: 760px) and (min-height: 621px) {
   html[data-segments='book'] :is(.film, .detail-skeleton) {
     grid-template-columns: var(--cf-book-left) minmax(0, 1fr);

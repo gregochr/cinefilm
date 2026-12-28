@@ -1,0 +1,21 @@
+{
+  "journeys": [
+    {
+      "id": 1,
+      "runStartedMs": 1898838000000,
+      "segment": 0,
+      "trainUnit": "Unit-001",
+      "travelClass": "standard",
+      "osVersion": null,
+      "loggerVersion": 3,
+      "sourceFile": "train-feed-2030-03-04-alpha-junction-to-beta-junction.jsonl",
+      "importedAt": "2030-03-05T09:00:00Z",
+      "device": { "model": "Testbook1,1" },
+      "samples": 363,
+      "from": "2030-03-04T07:00:00Z",
+      "to": "2030-03-04T08:45:00Z",
+      "linked": 2,
+      "train": { "headcode": "9Z99", "date": "2030-03-04", "calls": 9 }
+    }
+  ]
+}
