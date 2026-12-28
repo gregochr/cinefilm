@@ -1,7 +1,19 @@
-import { atSize, expect, fold, open, pageNamed, SIZES, test } from './helpers.js';
+import {
+  atSize,
+  expect,
+  fakeInsets,
+  fold,
+  open,
+  outsideSides,
+  pageNamed,
+  SIZES,
+  test,
+} from './helpers.js';
 
 // The player folded like a laptop: the film above the fold, everything else below it, and a fold that never touches
-// what is playing.
+// what is playing. The fixtures build reaches no card but the question, the end card and the sign-in card: the
+// stopped, unavailable and slow-connection cards and the step-down message need a server or a failing stream, so
+// styles/playerFold.test.js and screens/PlayerFold.test.jsx hold their places.
 atSize(SIZES.find((entry) => entry.name === 'open landscape'));
 
 const GAPS = [0, 24];
@@ -16,7 +28,7 @@ const halves = (page, gap) => {
   return { top, bottom: top + gap };
 };
 
-/** What can be seen or pressed in the top half, the film and its tap surface apart. */
+/** What can be seen or pressed above `edge` (where the lower half starts), the film and its tap surface apart. */
 const overTheFilm = (page, edge) =>
   page.evaluate((edge) => {
     const film = '.player__video, .player__surface, .player__still';
@@ -65,7 +77,7 @@ for (const gap of GAPS) {
       expect(await box(page.getByRole('button', { name: 'Play', exact: true }).first())).toEqual(
         whole,
       );
-      expect(await overTheFilm(page, top)).toEqual([]);
+      expect(await overTheFilm(page, halves(page, gap).bottom)).toEqual([]);
       for (const control of [
         page.getByRole('button', { name: 'Back to Details' }),
         page.getByText('Heat', { exact: true }),
@@ -90,7 +102,7 @@ for (const gap of GAPS) {
       await expectBelow(page, page.getByRole('status').filter({ hasText: 'Subtitles:' }), gap);
       await page.getByRole('slider', { name: 'Seek' }).press('End');
       await expectBelow(page, page.getByRole('dialog', { name: 'Heat' }), gap);
-      expect(await overTheFilm(page, halves(page, gap).top)).toEqual([]);
+      expect(await overTheFilm(page, halves(page, gap).bottom)).toEqual([]);
     });
 
     test('folding and opening keeps the same video where it was', async ({ page }) => {
@@ -121,3 +133,59 @@ for (const gap of GAPS) {
     });
   });
 }
+
+// SESSION_EXPIRED_EVENT (api/client.js), which a 401 from a server would raise.
+const expire = (page) =>
+  page.evaluate(() => window.dispatchEvent(new CustomEvent('cinefilm:session-expired')));
+
+test('a message ends above where the card starts', async ({ page }) => {
+  await open(page, pageNamed('player'));
+  await fold(page, 'laptop', 24);
+  await page.keyboard.press('c');
+  const toast = page.getByRole('status').filter({ hasText: 'Subtitles:' });
+  await expectBelow(page, toast, 24);
+  const card = page.getByRole('group', { name: 'Where are you watching?' });
+  expect((await box(toast)).bottom).toBeLessThanOrEqual((await box(card)).top);
+});
+
+for (const side of ['left', 'right']) {
+  test(`nothing is under a 60px ${side} side inset`, async ({ page }) => {
+    await open(page, pageNamed('player'));
+    await fold(page, 'laptop', 24);
+    await fakeInsets(page, { [side]: 60 });
+    // The tap surface is the film's own box, edge to edge; nothing else reaches the inset or the 8px past it.
+    const { width } = page.viewportSize();
+    expect(await outsideSides(page, { [side]: 68 })).toEqual([`button "Play" [0, ${width}]`]);
+  });
+}
+
+test('the sign-in card lies below the fold, its scrim over the whole window', async ({ page }) => {
+  await open(page, pageNamed('player, bars'));
+  await fold(page, 'laptop', 24);
+  await expire(page);
+  const dialog = page.getByRole('dialog', { name: 'Signed out' });
+  const { width, height } = page.viewportSize();
+  expect(await box(dialog)).toEqual({ top: 0, bottom: height, left: 0, right: width });
+  for (const control of [
+    dialog.getByRole('heading'),
+    dialog.getByLabel('Password'),
+    dialog.getByRole('button', { name: 'Sign in' }),
+  ]) {
+    await control.scrollIntoViewIfNeeded();
+    await expectBelow(page, control, 24);
+  }
+});
+
+test('focus stays on the end card, and Tab from it never reaches the desk', async ({ page }) => {
+  await open(page, pageNamed('player, bars'));
+  await page.getByRole('slider', { name: 'Seek' }).press('End');
+  const watched = page.getByRole('button', { name: 'Mark as watched' });
+  await watched.focus();
+  await fold(page, 'laptop', 24);
+  await expect(watched).toBeFocused();
+  const desk = page.getByTestId('player-desk');
+  for (const key of ['q', 'a', 'Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab']) {
+    await page.keyboard.press(key);
+    expect(await desk.evaluate((element) => element.contains(document.activeElement))).toBe(false);
+  }
+});

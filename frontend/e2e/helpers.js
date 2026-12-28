@@ -124,6 +124,7 @@ const SCROLLERS = [
   '.libfilters__strip',
   '.admin__nav',
   '.pchart__scroll',
+  '.desk__list',
 ].join(', ');
 
 /**

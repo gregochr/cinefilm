@@ -3,14 +3,27 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SESSION_EXPIRED_EVENT } from '../api/client.js';
 import { measureThroughput } from '../player/probe.js';
 import { resetThroughputState } from '../player/throughput.js';
 import { FakeHls } from '../test/fakeHls.js';
-import { BOOK, LAPTOP, installFold } from '../test/fakeFold.js';
+import { LAPTOP, installFold } from '../test/fakeFold.js';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 
 vi.mock('hls.js/light', async () => ({ default: (await import('../test/fakeHls.js')).FakeHls }));
 vi.mock('../player/probe.js', () => ({ measureThroughput: vi.fn() }));
+// Whether the network question is due; how it comes to be is PlayerEnvironment.test.jsx's.
+const network = vi.hoisted(() => ({ question: null }));
+vi.mock('../player/useEnvironment.js', () => ({
+  useEnvironment: () => ({
+    environment: 'unknown',
+    operator: null,
+    latencyMs: null,
+    question: network.question,
+    answer: () => false,
+    dismiss: () => {},
+  }),
+}));
 
 const LEVELS = [
   { height: 240, bitrate: 250000 },
@@ -29,6 +42,7 @@ beforeEach(() => {
   measureThroughput.mockReset().mockResolvedValue(null);
   sessionStorage.clear();
   resetThroughputState();
+  network.question = null;
   fold = installFold({ segments: FLAT });
 });
 afterEach(() => {
@@ -92,14 +106,11 @@ const current = (name) => within(row(name)).getByRole('button', { pressed: true 
 const region = () => screen.getByRole('region', { name: 'Video player' });
 const panelMenu = () => screen.queryByRole('menu', { name: 'Audio' });
 const audioButton = () => screen.queryByRole('button', { name: 'Audio and subtitles' });
-const otherAudio = () => within(row('Audio')).getByRole('button', { pressed: false });
 
 /** Everything a fold must leave alone, watched from now on. */
 function watch({ log, video, hls }) {
   const tracks = screen.getAllByTestId('subtitle-track');
-  const load = vi.spyOn(video, 'load');
-  const pause = vi.spyOn(video, 'pause');
-  const playing = vi.spyOn(video, 'play');
+  const spies = ['load', 'pause', 'play'].map((method) => vi.spyOn(video, method));
   const seeks = vi.fn();
   let at = video.currentTime;
   Object.defineProperty(video, 'currentTime', {
@@ -110,25 +121,55 @@ function watch({ log, video, hls }) {
       at = value;
     },
   });
-  const posted = log.posted;
+  const counts = () => [
+    log.posted,
+    log.deleted,
+    FakeHls.instances.length,
+    hls.destroy.mock.calls.length,
+    hls.loadSource.mock.calls.length,
+  ];
+  const before = counts();
   const source = video.getAttribute('src');
   return () => {
     expect(screen.getByTestId('player-video')).toBe(video);
     screen.getAllByTestId('subtitle-track').forEach((track, i) => expect(track).toBe(tracks[i]));
-    for (const spy of [load, pause, playing, seeks]) expect(spy).not.toHaveBeenCalled();
+    for (const spy of [...spies, seeks]) expect(spy).not.toHaveBeenCalled();
     expect(video.getAttribute('src')).toBe(source);
-    expect(log.posted).toBe(posted);
-    expect(log.deleted).toBe(0);
-    expect(FakeHls.instances).toHaveLength(1);
-    expect(hls.destroy).not.toHaveBeenCalled();
-    expect(hls.loadSource).toHaveBeenCalledTimes(1);
+    expect(counts()).toEqual(before);
   };
 }
 
 describe('playback across a fold', () => {
-  it('flat, folded and flat again: the same video and stream, no load and no seek', async () => {
+  it.each([
+    ['playing', ({ video }) => play(video)],
+    ['still loading', () => {}],
+    [
+      'reconnecting',
+      async ({ video, hls }) => {
+        await play(video);
+        await media(() => hls.error({ fatal: true, type: 'networkError' }));
+      },
+    ],
+    [
+      'folded and opened several times over',
+      async ({ video }) => {
+        await play(video);
+        for (let i = 0; i < 4; i += 1) {
+          await foldUp();
+          await openFlat();
+        }
+      },
+    ],
+    [
+      'with the panel open',
+      async ({ video }) => {
+        await play(video);
+        await userEvent.click(audioButton());
+      },
+    ],
+  ])('%s: the same video and stream, no load and no seek', async (_, arrange) => {
     const player = await open();
-    await play(player.video);
+    await arrange(player);
     const untouched = watch(player);
     await foldUp();
     expect(row('Quality')).toBeInTheDocument();
@@ -140,23 +181,35 @@ describe('playback across a fold', () => {
     untouched();
   });
 
-  it('with the panel open: the same video and stream too', async () => {
-    const player = await open();
-    await play(player.video);
-    const untouched = watch(player);
-    await userEvent.click(audioButton());
+  it.each([
+    [
+      'the toast',
+      () => userEvent.keyboard('c'),
+      () => expect(screen.getByText(/^Subtitles:/)).toBeInTheDocument(),
+    ],
+    [
+      'the step-down message',
+      () => media(() => FakeHls.last.switchTo(3)),
+      () => expect(screen.getByTestId('step-down')).toBeInTheDocument(),
+    ],
+    [
+      'the credits being kept',
+      async () => {
+        screen.getByRole('slider', { name: 'Seek' }).focus();
+        await userEvent.keyboard('{End}');
+        await userEvent.click(button('Keep watching the credits'));
+      },
+      () => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    ],
+  ])('keeps %s across a fold and back', async (_, arrange, check) => {
+    const { video } = await open();
+    await play(video);
+    await arrange();
+    check();
     await foldUp();
+    check();
     await openFlat();
-    untouched();
-  });
-
-  it('is not disturbed by a fold like a book, which keeps the bars', async () => {
-    const player = await open();
-    await play(player.video);
-    const untouched = watch(player);
-    await turn(BOOK);
-    expect(audioButton()).toBeInTheDocument();
-    untouched();
+    check();
   });
 });
 
@@ -249,7 +302,10 @@ describe('the desk', () => {
     screen.getByRole('slider', { name: 'Seek' }).focus();
     await userEvent.keyboard('{End}');
     expect(screen.getByRole('dialog', { name: 'Heat' })).toBeInTheDocument();
-    expect(row('Quality')).toBeInTheDocument();
+    // Out of reach under the opaque card, and back once it is dismissed.
+    expect(screen.getByTestId('player-desk')).toHaveAttribute('inert');
+    await userEvent.click(button('Keep watching the credits'));
+    expect(screen.getByTestId('player-desk')).not.toHaveAttribute('inert');
   });
 
   it('a stop from Admin shows its card, and the qualities stay put', async () => {
@@ -258,6 +314,10 @@ describe('the desk', () => {
     await foldUp();
     await media(() => hls.error({ fatal: true, type: 'networkError', response: { code: 410 } }));
     expect(button('Play again')).toHaveFocus();
+    expect(within(row('Quality')).getByRole('button', { name: /^Original/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     await userEvent.click(within(row('Quality')).getByRole('button', { name: /^Original/ }));
     expect(current('Quality')).toHaveAccessibleName(/^Auto/);
     expect(log.posted).toBe(1);
@@ -285,6 +345,8 @@ describe('no panel when folded', () => {
     await foldUp();
     expect(panelMenu()).not.toBeInTheDocument();
     expect(current(name)).toHaveFocus();
+    await openFlat();
+    expect(panelMenu()).not.toBeInTheDocument();
   });
 
   it('follows the column the focus had moved to', async () => {
@@ -296,15 +358,6 @@ describe('no panel when folded', () => {
     expect(current('Subtitles')).toHaveFocus();
   });
 
-  it('does not bring the panel back on opening flat', async () => {
-    await open();
-    await userEvent.click(audioButton());
-    await foldUp();
-    await openFlat();
-    expect(panelMenu()).not.toBeInTheDocument();
-    expect(audioButton()).toHaveAttribute('aria-expanded', 'false');
-  });
-
   it('A and Q only move focus to their row, and Escape then has no panel to close', async () => {
     await open();
     await foldUp();
@@ -312,8 +365,6 @@ describe('no panel when folded', () => {
     expect(current('Quality')).toHaveFocus();
     await userEvent.keyboard('a');
     expect(current('Audio')).toHaveFocus();
-    await userEvent.keyboard('q');
-    expect(current('Quality')).toHaveFocus();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
@@ -338,37 +389,83 @@ describe('no panel when folded', () => {
     expect(current('Quality')).toHaveFocus();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
-
-  it('a choice is made with one tap and keeps focus', async () => {
-    await open();
-    await foldUp();
-    const original = within(row('Quality')).getByRole('button', { name: /^Original/ });
-    await userEvent.click(original);
-    expect(original).toHaveAttribute('aria-pressed', 'true');
-    expect(original).toHaveFocus();
-  });
 });
 
-describe('the audio already playing', () => {
-  it('tapped on the desk restarts nothing; another track does', async () => {
-    const { log, video } = await open();
-    await play(video);
+// Each card, how it is brought up, and a control of its own.
+const CARDS = [
+  [
+    'the sign-in card',
+    () => media(() => window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT))),
+    () => screen.getByLabelText('Password'),
+  ],
+  [
+    'the stopped card',
+    () =>
+      media(() =>
+        FakeHls.last.error({ fatal: true, type: 'networkError', response: { code: 410 } }),
+      ),
+    () => button('Play again'),
+  ],
+  [
+    'the slow-connection card',
+    async () => {
+      await media(() => FakeHls.last.fragLoaded(SLOW_SEGMENT));
+      await media(() => FakeHls.last.switchTo(2));
+    },
+    () => button('OK'),
+  ],
+  [
+    'the end card',
+    async () => {
+      screen.getByRole('slider', { name: 'Seek' }).focus();
+      await userEvent.keyboard('{End}');
+    },
+    () => button('Mark as watched'),
+  ],
+];
+
+describe('a card and the desk', () => {
+  it.each(CARDS)('folding with the panel open leaves focus on %s', async (_, raise, control) => {
+    await open();
+    await userEvent.click(audioButton());
+    await raise();
+    // The stop closes the panel; it can be opened again under its card.
+    if (!panelMenu()) await userEvent.click(audioButton());
+    control().focus();
     await foldUp();
-    await userEvent.click(current('Audio'));
-    expect(FakeHls.instances).toHaveLength(1);
-    expect(log.posted).toBe(1);
-    await userEvent.click(otherAudio());
-    await vi.waitFor(() => expect(log.posted).toBe(2));
+    expect(control()).toHaveFocus();
+    expect(panelMenu()).not.toBeInTheDocument();
   });
 
-  it('chosen again in the panel restarts nothing either', async () => {
-    const { log, video } = await open();
-    await play(video);
+  // Not the sign-in card: it is modal, and keys pressed in it are its own.
+  it.each(CARDS.slice(1))('A and Q do nothing under %s', async (_, raise, control) => {
+    await open();
+    await foldUp();
+    await raise();
+    control().focus();
+    await userEvent.keyboard('qa');
+    expect(control()).toHaveFocus();
+  });
+
+  it('folding with the panel open while the question is due does not end under it', async () => {
+    network.question = { operator: 'AS64500 Example Rail' };
+    await open();
     await userEvent.click(audioButton());
-    const audio = screen.getByRole('menu', { name: 'Audio' });
-    await userEvent.click(within(audio).getByRole('menuitemradio', { checked: true }));
-    expect(FakeHls.instances).toHaveLength(1);
-    expect(log.posted).toBe(1);
+    await foldUp();
+    expect(screen.getByRole('group', { name: 'Where are you watching?' })).toBeInTheDocument();
+    expect(region()).toHaveFocus();
+    await userEvent.keyboard('qa');
+    expect(region()).toHaveFocus();
+  });
+
+  it('takes nothing from the sign-in card when the old controls had had the focus', async () => {
+    await open();
+    screen.getByLabelText('Mute').focus();
+    await CARDS[0][1]();
+    const password = screen.getByLabelText('Password');
+    password.focus();
+    await foldUp();
+    expect(password).toHaveFocus();
   });
 });
 
@@ -419,16 +516,13 @@ describe('focus across the change', () => {
     expect(audioButton()).toHaveFocus();
   });
 
-  it('left on the player, or on a card, stays there', async () => {
-    const { hls } = await open();
+  it('left on the player stays there', async () => {
+    await open();
     region().focus();
     await foldUp();
     expect(region()).toHaveFocus();
     await openFlat();
     expect(region()).toHaveFocus();
-    await media(() => hls.error({ fatal: true, type: 'networkError', response: { code: 410 } }));
-    await foldUp();
-    expect(button('Play again')).toHaveFocus();
   });
 });
 

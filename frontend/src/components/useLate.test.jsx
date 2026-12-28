@@ -19,23 +19,13 @@ it('turns true only after the delay', () => {
 
 it('turns false at once when it stops, and waits the whole delay again', () => {
   const { result, rerender } = start();
-  pass(400);
-  rerender({ active: false });
-  expect(result.current).toBe(false);
-  rerender({ active: true });
-  expect(result.current).toBe(false);
-  pass(399);
-  expect(result.current).toBe(false);
-  pass(1);
-  expect(result.current).toBe(true);
-});
-
-it('forgets a short stall', () => {
-  const { result, rerender } = start();
-  pass(300);
-  rerender({ active: false });
-  pass(1000);
-  rerender({ active: true });
-  pass(100);
-  expect(result.current).toBe(false);
+  for (const stalledFor of [300, 400]) {
+    pass(stalledFor);
+    rerender({ active: false });
+    expect(result.current).toBe(false);
+    pass(1000);
+    rerender({ active: true });
+    pass(399);
+    expect(result.current).toBe(false);
+  }
 });

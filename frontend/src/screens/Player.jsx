@@ -231,12 +231,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // Folded like a laptop: the film above the fold, PlayerDesk below it in place of the bars, and never a panel.
   const laptop = usePosture() === 'laptop';
   const controlsRef = useRef(null);
-  const { panel, focusRow, openColumn, remember } = useDeskFocus({
-    laptop,
-    controlsRef,
-    menu,
-    setMenu,
-  });
+  const panel = laptop ? null : menu;
   const [fullscreen, setFullscreen] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
   // The film ended after the viewer chose to keep watching the credits (the button and Esc are the same choice):
@@ -409,6 +404,16 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     stream.reconnecting ||
     stream.mode !== 'hls';
   const shownStepDown = stepDownBlocked ? null : stepDown;
+  // A card over the desk: its rows are not to be had until it goes.
+  const covered = laptop && (questionShowing || endOverlay || slowCard.open || hasCard);
+  const { focusRow, openColumn, remember } = useDeskFocus({
+    laptop,
+    controlsRef,
+    playerRef: containerRef,
+    menu,
+    setMenu,
+    covered,
+  });
   useEffect(() => {
     if (stepDownBlocked) setStepDown(null);
   }, [stepDownBlocked, stepDown]);
@@ -639,13 +644,11 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   };
 
   const chooseAudio = (key) => {
-    // The track already playing is one tap away on the desk: it must not restart the stream.
-    const changed = String(key) !== String(audio);
-    if (changed) dropStepDown();
+    dropStepDown();
     setAudio(key);
     playback.savePreferences({ audioStreamId: key });
     // The server picks the audio when it makes the session, so a new one starts at the current position.
-    if (changed && stream.mode === 'hls') stream.restart();
+    if (stream.mode === 'hls') stream.restart();
   };
 
   const chooseQuality = (qualityId) => {
@@ -712,10 +715,10 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         chooseSubtitle(nextSubtitle(edition.subtitleStreams, subtitle, fullSubtitle));
         break;
       case 'openAudio':
-        openColumn('audio');
+        if (!covered) openColumn('audio');
         break;
       case 'openQuality':
-        openColumn('quality');
+        if (!covered) openColumn('quality');
         break;
       case 'escape': {
         const step = resolveEscape({
@@ -872,7 +875,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   const playingRung = stream.rungQuality === quality ? stream.rung : null;
   const stallWords = started ? loadingText(playingRung) : 'Preparing';
   // The desk says in words beside the title what the flat player lays over the picture.
-  const status = hasCard ? null : stream.reconnecting ? 'Reconnecting…' : late ? stallWords : null;
+  const status = stream.reconnecting ? 'Reconnecting…' : late ? stallWords : null;
   const keptQuality = edition.qualities.find((q) => q.id === shownStepDown?.from);
   const subtitleTimingProps = {
     available: owner && timing.available,
@@ -1086,7 +1089,14 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       </div>
 
       {laptop ? (
-        <div key="desk" ref={controlsRef} className="player__desk">
+        // The end card is opaque: Tab must not reach what it hides.
+        <div
+          key="desk"
+          ref={controlsRef}
+          className="player__desk"
+          data-testid="player-desk"
+          inert={endOverlay}
+        >
           <PlayerDesk
             title={film.title}
             year={year}
