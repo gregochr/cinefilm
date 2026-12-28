@@ -493,6 +493,10 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
+  useEffect(() => {
+    if (laptop && document.fullscreenElement === containerRef.current) exitFullscreen();
+  }, [laptop, fullscreen]);
+
   // A 401 while watching: pause behind the sign-in card, resume afterwards. Position is untouched. Several 401s can
   // come before the sign-in, and all but the first find the video already paused: none of them forgets it was playing.
   useEffect(() => {
@@ -647,8 +651,8 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     dropStepDown();
     setAudio(key);
     playback.savePreferences({ audioStreamId: key });
-    // The server picks the audio when it makes the session, so a new one starts at the current position.
-    if (stream.mode === 'hls') stream.restart();
+    // A new session starts at the current position, and only for a track the current one was not made for.
+    stream.changeAudio(edition.audioStreams.find((s) => String(streamKey(s)) === String(key))?.id);
   };
 
   const chooseQuality = (qualityId) => {
@@ -665,6 +669,11 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     setMenu(null);
     containerRef.current?.focus();
   };
+
+  // Folded, the desk is what fullscreen would hide: the container never enters it, and leaves it on folding. iPhone's
+  // own video fullscreen is Safari's to manage.
+  const flipFullscreen = () =>
+    toggleFullscreen(containerRef.current, videoRef.current, { container: !laptop });
 
   const dismissQuestion = () => {
     environment.dismiss();
@@ -709,7 +718,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         changeVolume(volume + action.delta);
         break;
       case 'fullscreen':
-        toggleFullscreen(containerRef.current, videoRef.current);
+        flipFullscreen();
         break;
       case 'cycleCaptions':
         chooseSubtitle(nextSubtitle(edition.subtitleStreams, subtitle, fullSubtitle));
@@ -730,7 +739,10 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         if (step === 'closeMenu') closeMenu();
         else if (step === 'dismissQuestion') dismissQuestion();
         else if (step === 'exitFullscreen') exitFullscreen();
-        else if (step === 'dismissEnd') setEndDismissed(true);
+        else if (step === 'dismissEnd') {
+          setEndDismissed(true);
+          containerRef.current?.focus();
+        }
         break;
       }
       default:
@@ -1042,7 +1054,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         tabIndex={-1}
         aria-label={playing ? 'Pause' : 'Play'}
         onClick={() => (panel ? closeMenu() : togglePlay())}
-        onDoubleClick={() => toggleFullscreen(containerRef.current, videoRef.current)}
+        onDoubleClick={flipFullscreen}
       />
 
       {stream.mode === 'stopped' ? (
@@ -1128,6 +1140,8 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
             wrong={wrongProps}
             focusRow={focusRow}
             covered={covered}
+            muted={muted || volume === 0}
+            onUnmute={() => changeVolume(volume || 1)}
           />
         </div>
       ) : (
@@ -1239,7 +1253,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
                 variant="bare"
                 className="pbtn"
                 aria-label="Fullscreen"
-                onClick={() => toggleFullscreen(containerRef.current, videoRef.current)}
+                onClick={flipFullscreen}
               >
                 <FullscreenIcon size={20} />
               </Button>

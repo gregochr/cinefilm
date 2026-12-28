@@ -16,8 +16,11 @@ export function exitFullscreen() {
   if (typeof result?.catch === 'function') result.catch(() => {});
 }
 
-/** Toggles fullscreen using the right strategy. DOM access lives here in the player layer. */
-export function toggleFullscreen(container, video) {
+/**
+ * Toggles fullscreen using the right strategy. DOM access lives here in the player layer. `allow.container` false never
+ * enters container fullscreen; leaving it, and the video's own, are as ever.
+ */
+export function toggleFullscreen(container, video, allow = { container: true }) {
   if (document.fullscreenElement) {
     exitFullscreen();
     return;
@@ -28,7 +31,7 @@ export function toggleFullscreen(container, video) {
     hasRequest: typeof container?.requestFullscreen === 'function',
   });
   if (strategy === 'native-video') video.webkitEnterFullscreen();
-  else if (strategy === 'container') container.requestFullscreen();
+  else if (strategy === 'container' && allow.container) container.requestFullscreen();
 }
 
 /**

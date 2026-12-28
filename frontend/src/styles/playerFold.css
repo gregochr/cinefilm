@@ -62,3 +62,34 @@ html[data-segments='laptop'] .player--loading {
 html[data-segments='laptop'] .player__top--alone {
   top: var(--cf-fold-bottom);
 }
+
+/* Signing in again: the whole card below the fold, the fields side by side and the error beside the button so that it
+   does not scroll there. It does scroll where a keyboard leaves too little room. */
+html[data-segments='laptop'] .signin {
+  padding-top: calc(var(--cf-fold-bottom) + 12px);
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+html[data-segments='laptop'] .signin__card {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  width: 640px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 12px 24px;
+}
+html[data-segments='laptop'] .signin__title {
+  align-self: center;
+  justify-self: end;
+}
+html[data-segments='laptop'] .signin__text {
+  grid-column: 1 / -1;
+}
+html[data-segments='laptop'] .signin__error {
+  grid-column: 1;
+  align-self: center;
+}
+html[data-segments='laptop'] .signin__card > .btn {
+  grid-column: 2;
+}

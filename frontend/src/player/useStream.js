@@ -98,6 +98,8 @@ export function useStream({
   // Stryker disable next-line ArrayDeclaration: the only read filters by `now - at < RECOVERY_WINDOW_MS` first, and a non-number gives NaN, which fails it, so a stand-in entry is dropped before anything counts it
   const recoveriesRef = useRef([]);
   const sessionRef = useRef(null);
+  // The audio the run's latest session request asked for (null: none named), or undefined before there is one.
+  const askedAudioRef = useRef(undefined);
   // The film position (ms) a stop caught, or null: set before the engine is destroyed (which resets the element to 0),
   // so "Play again" and the scrubber keep it.
   const stoppedAtRef = useRef(null);
@@ -163,6 +165,7 @@ export function useStream({
     };
     clearReconnecting();
     stoppedAtRef.current = null;
+    askedAudioRef.current = undefined;
     // A rebuild (an expired session, an audio change) keeps what the gear learned; another edition or quality does not.
     const memoryKey = `${editionId}|${quality}`;
     if (memoryKeyRef.current !== memoryKey) {
@@ -326,6 +329,7 @@ export function useStream({
         if (latest.current.health.id) next.playbackId = latest.current.health.id;
         const audio = latest.current.audioStreamId;
         if (audio !== null && audio !== undefined) next.audioStreamId = audio;
+        askedAudioRef.current = audio ?? null;
         // A speed chosen on another network says nothing about this one: start low, Auto steps up.
         if (probeKbps !== null) {
           next.probeKbps = networkGeneration() === chosenOn ? probeKbps : 0;
@@ -463,7 +467,8 @@ export function useStream({
     return () => {
       cancelled = true;
       waiter.dispose();
-      holdPlayState();
+      // With no source attached yet (the session still asked for) a paused element says nothing about the viewer.
+      if (engine || video.getAttribute('src')) holdPlayState();
       latest.current.lookahead?.detach(engine);
       engine?.destroy();
       if (session) {
@@ -509,6 +514,14 @@ export function useStream({
   // Stryker disable next-line ArrayDeclaration: a dependency array of constant content never changes between renders, exactly as `[]` does
   const restart = useCallback(() => setGeneration((g) => g + 1), []);
 
+  // The server picks the audio when it makes the session: a new one is needed only when the session asked for is for
+  // another track. Before the request is made there is nothing to replace, as it reads the choice itself.
+  const changeAudio = (id) => {
+    const asked = askedAudioRef.current;
+    const streaming = stream.mode === 'hls' || stream.mode === 'loading';
+    if (streaming && asked !== undefined && asked !== (id ?? null)) restart();
+  };
+
   // Play again after a stop: a new session from `atMs`, as a fresh start that plays. Leaves 'stopped' at once.
   const resume = useCallback(
     (atMs) => {
@@ -536,6 +549,7 @@ export function useStream({
     stoppedAtRef,
     takePlayAfterLoad,
     restart,
+    changeAudio,
     resume,
   };
 }
