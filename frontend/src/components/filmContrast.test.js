@@ -71,13 +71,17 @@ describe.each([
   });
 });
 
-it('fades a landscape phone’s short hero in one even run from where the words start', () => {
-  const short = '(min-width: 441px) and (max-height: 500px)';
-  const fade = cssValue('detail.css', '.film__hero .hero__body::before', 'background', short);
-  // 0.6 at 96px is as dark as Home's where the title starts.
+it.each([
+  ['a short window', '(min-width: 441px) and (max-height: 500px)', '96px'],
+  // The header is 64px there, not 80, so the words start 16px higher.
+  ['a phone on its side', '(max-height: 500px) and (orientation: landscape)', '80px'],
+])('fades the short hero of %s in one even run from where the words start', (_name, media, top) => {
+  const fade = cssValue('detail.css', '.film__hero .hero__body::before', 'background', media);
+  // 0.6 where the words start is as dark as Home's where its title starts.
   expect(tidy(fade)).toBe(
-    'linear-gradient(180deg, rgba(11, 11, 12, 0) 0, rgba(11, 11, 12, 0.6) 96px, var(--film-tint) 100%)',
+    `linear-gradient(180deg, rgba(11, 11, 12, 0) 0, rgba(11, 11, 12, 0.6) ${top}, var(--film-tint) 100%)`,
   );
+  expect(cssValue('detail.css', '.film__hero .hero__body', 'padding-top', media)).toBe(top);
 });
 
 it('keeps the title no wider than Home’s, whose darkening is worked out for it', () => {

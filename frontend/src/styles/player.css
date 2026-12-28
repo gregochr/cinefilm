@@ -706,7 +706,7 @@
     height: 44px;
   }
 }
-/* A phone on its side: a shorter top bar with the back button at the edge, and icon buttons only. */
+/* A phone on its side: a shorter top bar with the back button where the header has it, and icon buttons only. */
 @media (max-height: 500px) and (orientation: landscape) {
   .player__chrome {
     background:
@@ -741,8 +741,8 @@
   }
   .player__top {
     height: calc(64px + env(safe-area-inset-top));
-    padding-left: max(12px, calc(env(safe-area-inset-left) + 8px));
-    padding-right: max(20px, calc(env(safe-area-inset-right) + 8px));
+    padding-left: var(--cf-edge-left);
+    padding-right: var(--cf-edge-right);
   }
   /* Too short for the message to wrap its button under it: the words take two lines beside it. */
   .stepdown {
@@ -768,8 +768,8 @@
   }
   .player__bottom {
     gap: 8px;
-    padding-left: max(20px, calc(env(safe-area-inset-left) + 8px));
-    padding-right: max(20px, calc(env(safe-area-inset-right) + 8px));
+    padding-left: var(--cf-edge-left);
+    padding-right: var(--cf-edge-right);
   }
   .player__hints,
   .player__volume,
@@ -780,8 +780,8 @@
     padding: 0;
   }
   .menu {
-    right: max(20px, calc(env(safe-area-inset-right) + 8px));
-    width: min(700px, calc(100% - 40px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    right: var(--cf-edge-right);
+    width: min(700px, calc(100% - var(--cf-edge-left) - var(--cf-edge-right)));
     max-height: calc(100vh - 116px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     max-height: calc(100dvh - 116px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     padding: 12px;

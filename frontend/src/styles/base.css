@@ -636,6 +636,19 @@ p {
     height: calc(220px - 80px);
   }
 }
+/* On its side, the header is as tall as the player's top bar, under the same condition (player.css), so that the back
+   button is in one place on every page. The hero's words start 16px higher with it. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .header__bar {
+    height: 64px;
+  }
+  .skeleton--hero {
+    height: calc(var(--cf-hero-height) - 64px);
+  }
+  .detail-skeleton__hero {
+    height: calc(204px - 64px);
+  }
+}
 .detail-skeleton__text {
   display: flex;
   flex-direction: column;

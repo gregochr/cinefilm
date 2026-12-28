@@ -222,35 +222,24 @@ it.each([
     'player.css',
     '.player__top',
     'padding-left',
-    'max(12px, calc(env(safe-area-inset-left) + 8px))',
+    'var(--cf-edge-left)', // where the header has its own, so the back button does not move
     SHORT_LANDSCAPE,
   ],
   [
     'player.css',
     '.player__top',
     'padding-right',
-    'max(20px, calc(env(safe-area-inset-right) + 8px))',
+    'var(--cf-edge-right)', // where the header has its own, so the back button does not move
     SHORT_LANDSCAPE,
   ],
-  [
-    'player.css',
-    '.player__bottom',
-    'padding-left',
-    'max(20px, calc(env(safe-area-inset-left) + 8px))',
-    SHORT_LANDSCAPE,
-  ],
-  [
-    'player.css',
-    '.player__bottom',
-    'padding-right',
-    'max(20px, calc(env(safe-area-inset-right) + 8px))',
-    SHORT_LANDSCAPE,
-  ],
+  ['player.css', '.player__bottom', 'padding-left', 'var(--cf-edge-left)', SHORT_LANDSCAPE],
+  ['player.css', '.player__bottom', 'padding-right', 'var(--cf-edge-right)', SHORT_LANDSCAPE],
+  ['player.css', '.menu', 'right', 'var(--cf-edge-right)', SHORT_LANDSCAPE],
   [
     'player.css',
     '.menu',
-    'right',
-    'max(20px, calc(env(safe-area-inset-right) + 8px))',
+    'width',
+    'min(700px, calc(100% - var(--cf-edge-left) - var(--cf-edge-right)))',
     SHORT_LANDSCAPE,
   ],
 ])('%s %s has its %s side by side', (file, selector, property, value, media) => {

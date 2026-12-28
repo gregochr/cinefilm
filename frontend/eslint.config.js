@@ -6,7 +6,18 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 import prettier from 'eslint-config-prettier';
 
 export default [
-  { ignores: ['dist/', 'coverage/', 'node_modules/', 'reports/', '.stryker-tmp/'] },
+  {
+    ignores: [
+      'dist/',
+      'dist-e2e/',
+      'test-results/',
+      'playwright-report/',
+      'coverage/',
+      'node_modules/',
+      'reports/',
+      '.stryker-tmp/',
+    ],
+  },
   js.configs.recommended,
   react.configs.flat.recommended,
   react.configs.flat['jsx-runtime'],
@@ -31,6 +42,24 @@ export default [
   {
     files: ['*.config.{js,mjs}', 'scripts/**/*.mjs'],
     languageOptions: { globals: { ...globals.node } },
+  },
+  {
+    // The layout checks: Node, with functions that run in the page. No skips and no sleeps here either.
+    files: ['e2e/**/*.js'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'MemberExpression[property.name=/^(skip|only|fixme|todo|fail)$/]',
+          message: 'No skipped, focused or expected-to-fail layout check: fix it or report it.',
+        },
+        {
+          selector: 'CallExpression[callee.property.name="waitForTimeout"]',
+          message: 'No sleeps: wait for something on the page.',
+        },
+      ],
+    },
   },
   {
     files: ['**/*.test.{js,jsx}', 'src/test/**'],
