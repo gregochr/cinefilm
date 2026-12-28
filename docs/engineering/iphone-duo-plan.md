@@ -5,7 +5,9 @@ folded like a book or a laptop. The brief is `docs/design/iphone-duo/PROMPT.md` 
 `docs/design/handover/screens/iphone-duo/*.png`, and exact values are in `docs/design/iphone-duo/reference/*.dc.html`
 (read them for values; never port the format). Where this plan and the brief differ, this plan wins, and says why.
 
-Eleven PRs, one after another, frontend only. No API, database or backend change.
+Thirteen PRs, one after another, frontend only. No API, database or backend change.
+
+**Built on 2026-12-28, not yet seen on a device** (see Risks). How it looks and behaves is in the handover, §4b.
 
 ## Decisions (planner)
 
@@ -35,7 +37,7 @@ Eleven PRs, one after another, frontend only. No API, database or backend change
 
    Short is 620, not the brief's 640: the Duo is never taller than 620 where it is short, and some small iPhones have
    windows on both sides of 640 as Safari's bars come and go, which would change the hero while scrolling. An iPhone SE
-   may still sit on both sides of 620: see Risks.
+   may still sit on both sides of 620: the closed screen's lower edge, below, settles that.
 
    The closed screen's own layout (L5) is narrower than Compact and Short: 376 to 440 wide (`QUERIES.closed`), so
    that no phone 375 wide or less changes layout at 620.
@@ -126,7 +128,8 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 | L4 | Medium: the film page in two columns |
 | L5 | The closed screen: Home and the film page at short heights |
 | S1 | Posture: `state/posture.js`, `usePosture`, `data-segments`, the fold tokens |
-| S2 | Book fold: film page, Library, Home, Admin, and dialogs in the right half |
+| S2a | Book fold: film page, Library, Home, Admin and the header |
+| S2b | Book fold: search, dialogs, sheets, menus and toasts |
 | S3a | Laptop fold: `PlayerDesk.jsx` whole (title, scrubber, buttons, choice rows, notes) with its tests, not used yet |
 | S3b | Laptop fold: the player switches to it: the video's box, focus, no auto-hide, the cards and messages, continuity |
 | S3c | Laptop fold: the audio track already playing restarts nothing, an Unmute on the desk, no container fullscreen while folded, the sign-in card compact and below the fold, Escape on the end card keeps focus |
@@ -189,7 +192,7 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 - Unit tests: book, laptop, flat, flags off (`undefined`), an empty list, three rects, posture `continuous`, and a
   change while mounted.
 
-### S2: book fold
+### S2a and S2b: book fold
 
 - The two halves are the two segments; content stays 16px clear of the fold. **Film page:** the columns snap to them,
   so only the gap moves. **Grids of 4:** 2 and 2. **Home:** the hero's words stay in the left half.
@@ -197,10 +200,11 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 - **The header** ends its left group 16px before the fold and starts its buttons after it. Toasts sit in the right half.
 - **Search:** the header shows the button that opens the search sheet, in place of the field and its dropdown, which
   would lie across the fold. Closing a sheet whose opener is gone (opened closed, then unfolded) puts focus on the
-  header's search control, or on the Library, whose header has none, on the page's own search field.
-- **Dialogs, the search sheet and phone sheets** fill the right-hand half, in their Compact layout: the half is 325px
-  wide but the window is not, so their stacked rules follow the dialog's own width (container queries). Folding with one open keeps it open, with
-  its focus and what was typed.
+  header's search control, or on the Library, whose header has none, on the page's own search field. Opening a result
+  from it does not.
+- **Dialogs, the search sheet and phone sheets** fill the right-hand half, in their Compact layout. The half is 325px
+  wide but the window is not, so `styles/bookFold.css` and `styles/bookSheets.css` repeat the phone rules, and unit
+  tests fail if the two copies part. Folding with one open keeps it open, with its focus and what was typed.
 
 ### S3a and S3b: laptop fold
 

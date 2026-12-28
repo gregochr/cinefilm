@@ -190,6 +190,8 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
 
 Custom controls over HTML5 `<video>`.
 
+Folded like a laptop, an iPhone Duo shows its own controls instead: §4b says what differs.
+
 **Layout**
 - Top-left: the back button ("Details"), the title and year, and the quality line under them.
 - Bottom, scrubber row: the scrubber, which shows the buffered range.
@@ -262,6 +264,46 @@ is left out when that quality isn't available. On a phone held upright a toast s
 - Text link: "Keep watching the credits". Esc does the same.
 - After "Keep watching the credits", when the film ends the picture fades out (about 1 s) and the film's page opens; Esc goes at once, reduced motion skips the fade (owner, 2026-12-10).
 - No "Up next".
+
+## 4b. iPhone Duo
+
+Apple's folding iPhone, in the five ways it is held. The boards are in `screens/iphone-duo/`, exact values are in
+`docs/design/iphone-duo/reference/`, and `docs/engineering/iphone-duo-plan.md` says why each thing is as it is. Where a
+board and this section differ, this section wins. Sizes are the page's, with Safari's bars showing.
+
+| Pose | Size | Layout | Board |
+|---|---|---|---|
+| Closed, upright | 382 × 580 | The closed screen (§3, Responsive) | `01`, `02` |
+| Closed, on its side | 594 × 368 | Medium, short | |
+| Open, upright | 669 × 867 | Medium | `03` |
+| Open, on its side | 951 × 585 | Wide, short | `06` |
+| Folded like a book | 669 × 867 | Medium, in two halves | `04` |
+| Folded like a laptop | 951 × 585 | The player in two halves; every other page as when open | `05` |
+
+Folding, opening and turning the phone never reload anything: the film plays on, and scroll position, an open dialog,
+what was typed and focus are kept. If the browser does not report a fold, the page is laid out as when open.
+
+**Folded like a book.** Nothing to read or press is across the fold or within 16px of it.
+- **Film page:** the two columns snap to the halves, so only the gap moves.
+- **Home, Library and collections:** posters 2 and 2, Continue watching 1 and 1. The hero's words, the headings and the
+  counts stay in the left half, and long titles are smaller so that their words stay whole.
+- **Admin:** the sections are a rail in the left half, with the content in the right.
+- **Header:** the wordmark or back button and the nav end before the fold; the buttons come after it. A search button
+  opens the search sheet in place of the field.
+- **Dialogs, sheets, toasts and the sign-in card** take the right half, in their phone layout. The dimmed backdrop still
+  covers the window. A card's menu opens in its card's half.
+- The player keeps its usual layout.
+
+**Folded like a laptop, the player.** The film fills the top half, on black, with nothing over it. The controls are in
+the lower half and never hide:
+- the back button, the title and the quality line, with the clock on the right and "Unmute" while the film is muted;
+- the scrubber, then −10 s, play/pause and +10 s;
+- quality, audio and subtitles as rows of buttons, the current one pressed. There is no panel: folding closes it and
+  moves focus to the matching row, and A and Q move focus to a row.
+
+"Preparing", "Loading" and "Reconnecting…" are words beside the title. The step-down message, the toasts, the end card
+and every question lie in the lower half, as does the sign-in card. Volume and Fullscreen are not shown: F does not
+enter fullscreen in this pose, and folding leaves it. Esc has no panel to close; the rest of its order is unchanged.
 
 ## 5. States
 
