@@ -563,6 +563,28 @@ describe('FilmDetail metadata with parts missing', () => {
   });
 });
 
+// The columns are CSS alone (detail.css): the page's own order is what a screen reader and Tab follow at every width.
+describe('FilmDetail reading order', () => {
+  it('goes from what plays the film to what is read about it, the details last', async () => {
+    filmServer(6, fixtures.bladeRunner);
+    renderApp('/films/6');
+    const inOrder = [
+      await screen.findByRole('heading', { level: 1, name: 'Blade Runner' }),
+      screen.getByRole('link', { name: 'Play The Final Cut' }),
+      screen.getByRole('switch', { name: 'Dim the lights' }),
+      screen.getByRole('group', { name: 'Edition' }),
+      screen.getByLabelText('Quality'),
+      screen.getByRole('heading', { name: 'Story' }),
+      screen.getByRole('heading', { name: 'Cast' }),
+      screen.getByRole('region', { name: 'Details' }),
+    ];
+    inOrder.slice(1).forEach((element, at) => {
+      expect(inOrder[at].compareDocumentPosition(element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(screen.getByRole('complementary')).toContainElement(inOrder.at(-1));
+  });
+});
+
 describe('FilmDetail artwork and header', () => {
   // The hero's foot fades into the backdrop's tint and the page starts at its own: two would show as a line.
   it('gives the backdrop and the page under it the same tint', async () => {

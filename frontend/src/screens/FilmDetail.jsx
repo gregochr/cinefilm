@@ -147,137 +147,140 @@ function FilmPage({ id }) {
       </div>
       <div className="film__under">
         <div className="film__body">
-          <div className="film__main">
-            <div className="film__play">
-              {resuming && edition.runtimeMs ? (
-                <div className="film__progress" data-testid="film-progress">
-                  <div className="film__track" aria-hidden="true">
-                    <div
-                      className="film__fill"
-                      style={{ width: `${fraction(positionMs, edition.runtimeMs) * 100}%` }}
-                    />
-                  </div>
-                  <p className="film__left">{formatLeft(positionMs, edition.runtimeMs)}</p>
+          <div className="film__play">
+            {resuming && edition.runtimeMs ? (
+              <div className="film__progress" data-testid="film-progress">
+                <div className="film__track" aria-hidden="true">
+                  <div
+                    className="film__fill"
+                    style={{ width: `${fraction(positionMs, edition.runtimeMs) * 100}%` }}
+                  />
                 </div>
-              ) : null}
-              <div className="film__actions">
-                <ButtonLink variant="primary" size="xl" to={playBase}>
-                  <PlayIcon size={16} />
-                  {playLabel}
-                </ButtonLink>
-                {resuming ? (
-                  <ButtonLink size="xl" to={`${playBase}&start=0`}>
-                    <RestartIcon size={16} />
-                    Play from the start
-                  </ButtonLink>
-                ) : null}
-                <Button
-                  variant="icon"
-                  size="xl"
-                  aria-label={watched ? 'Mark as unwatched' : 'Mark as watched'}
-                  aria-pressed={watched}
-                  onClick={() => actions.setWatched(edition.id, !watched)}
-                >
-                  <CheckIcon size={18} />
-                </Button>
-                <Switch label="Dim the lights" checked={dim} onChange={setDim} />
+                <p className="film__left">{formatLeft(positionMs, edition.runtimeMs)}</p>
               </div>
-            </div>
-
-            {multi ? (
-              <FilmEditions
-                editions={film.editions}
-                value={edition.id}
-                defaultId={defaultId}
-                overrides={actions.overrides}
-                onChange={pickEdition}
-              />
             ) : null}
+            <div className="film__actions">
+              <ButtonLink variant="primary" size="xl" to={playBase}>
+                <PlayIcon size={16} />
+                {playLabel}
+              </ButtonLink>
+              {resuming ? (
+                <ButtonLink size="xl" to={`${playBase}&start=0`}>
+                  <RestartIcon size={16} />
+                  Play from the start
+                </ButtonLink>
+              ) : null}
+              <Button
+                variant="icon"
+                size="xl"
+                aria-label={watched ? 'Mark as unwatched' : 'Mark as watched'}
+                aria-pressed={watched}
+                onClick={() => actions.setWatched(edition.id, !watched)}
+              >
+                <CheckIcon size={18} />
+              </Button>
+              <Switch label="Dim the lights" checked={dim} onChange={setDim} />
+            </div>
+          </div>
 
-            <div className="settings">
-              <Picker
-                label="Quality"
-                value={qualityValue}
-                options={qualityOptions(edition)}
-                onChange={(v) => {
-                  setQuality(v);
-                  actions.savePreferences({ quality: v });
-                }}
-              />
-              {!hasSubtitleTracks(edition) ? (
-                <Picker label="Subtitles" inertText="None for this film">
-                  {/* Keyed arrays in both branches: "Fix…" is the same element when the film gains or loses its
-                      subtitles while the dialog is open, so the focus the dialog gives back is not lost. */}
-                  {[
-                    owner ? (
-                      <Link key="admin" to="/admin" className="settings__link">
-                        Find subtitles in Admin
-                      </Link>
-                    ) : null,
-                    fixButton,
-                  ]}
-                </Picker>
-              ) : (
-                <Picker
-                  label="Subtitles"
-                  value={subtitleValue}
-                  options={subtitleChoices.map((o) => ({
-                    value: String(o.value),
-                    label:
-                      o.value === SUBTITLE_OFF && hasForced ? 'Off, forced when needed' : o.label,
-                  }))}
-                  onChange={(v) => {
-                    setSubtitle(v);
-                    actions.savePreferences({
-                      subtitle: v === SUBTITLE_OFF || v === FULL_KEY ? v : Number(v),
-                    });
-                  }}
-                >
-                  {[fixButton]}
-                </Picker>
-              )}
-              {edition.audioStreams.length > 1 ? (
-                <Picker
-                  label="Audio"
-                  value={audioValue}
-                  options={edition.audioStreams.map((s) => ({
-                    value: String(streamKey(s)),
-                    label: audioText(s),
-                  }))}
-                  onChange={(v) => {
-                    setAudio(v);
-                    actions.savePreferences({ audioStreamId: Number(v) });
-                  }}
+          {/* Medium's right column; elsewhere it has no box, and the two are areas of the body (detail.css). */}
+          <div className="film__more">
+            <div className="film__rest">
+              {multi ? (
+                <FilmEditions
+                  editions={film.editions}
+                  value={edition.id}
+                  defaultId={defaultId}
+                  overrides={actions.overrides}
+                  onChange={pickEdition}
                 />
               ) : null}
-            </div>
 
-            {film.overview ? (
-              <section className="film__section">
-                <h2 className="film__heading">Story</h2>
-                <p className="film__plot">{film.overview}</p>
-              </section>
-            ) : null}
-            <FilmCast cast={film.cast} />
-            <Meta className="film__file" parts={fileLine(edition)} />
-            {owner ? (
-              <div>
-                <Button onClick={(event) => setEditing({ opener: event.currentTarget })}>
-                  Edit editions…
-                </Button>
+              <div className="settings">
+                <Picker
+                  label="Quality"
+                  value={qualityValue}
+                  options={qualityOptions(edition)}
+                  onChange={(v) => {
+                    setQuality(v);
+                    actions.savePreferences({ quality: v });
+                  }}
+                />
+                {!hasSubtitleTracks(edition) ? (
+                  <Picker label="Subtitles" inertText="None for this film">
+                    {/* Keyed arrays in both branches: "Fix…" is the same element when the film gains or loses its
+                        subtitles while the dialog is open, so the focus the dialog gives back is not lost. */}
+                    {[
+                      owner ? (
+                        <Link key="admin" to="/admin" className="settings__link">
+                          Find subtitles in Admin
+                        </Link>
+                      ) : null,
+                      fixButton,
+                    ]}
+                  </Picker>
+                ) : (
+                  <Picker
+                    label="Subtitles"
+                    value={subtitleValue}
+                    options={subtitleChoices.map((o) => ({
+                      value: String(o.value),
+                      label:
+                        o.value === SUBTITLE_OFF && hasForced ? 'Off, forced when needed' : o.label,
+                    }))}
+                    onChange={(v) => {
+                      setSubtitle(v);
+                      actions.savePreferences({
+                        subtitle: v === SUBTITLE_OFF || v === FULL_KEY ? v : Number(v),
+                      });
+                    }}
+                  >
+                    {[fixButton]}
+                  </Picker>
+                )}
+                {edition.audioStreams.length > 1 ? (
+                  <Picker
+                    label="Audio"
+                    value={audioValue}
+                    options={edition.audioStreams.map((s) => ({
+                      value: String(streamKey(s)),
+                      label: audioText(s),
+                    }))}
+                    onChange={(v) => {
+                      setAudio(v);
+                      actions.savePreferences({ audioStreamId: Number(v) });
+                    }}
+                  />
+                ) : null}
               </div>
-            ) : null}
+
+              {film.overview ? (
+                <section className="film__section">
+                  <h2 className="film__heading">Story</h2>
+                  <p className="film__plot">{film.overview}</p>
+                </section>
+              ) : null}
+              <FilmCast cast={film.cast} />
+              <Meta className="film__file" parts={fileLine(edition)} />
+              {owner ? (
+                <div>
+                  <Button onClick={(event) => setEditing({ opener: event.currentTarget })}>
+                    Edit editions…
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+            <aside className="film__aside">
+              <FilmFacts directors={film.directors} genres={film.genres} edition={edition} />
+              {film.collection ? (
+                <FilmCollection
+                  key={film.collection.id}
+                  collection={film.collection}
+                  revision={actions.saved}
+                />
+              ) : null}
+            </aside>
           </div>
-          <aside className="film__aside">
-            <FilmFacts directors={film.directors} genres={film.genres} edition={edition} />
-            {film.collection ? (
-              <FilmCollection
-                key={film.collection.id}
-                collection={film.collection}
-                revision={actions.saved}
-              />
-            ) : null}
-          </aside>
         </div>
       </div>
       {owner && editing ? (

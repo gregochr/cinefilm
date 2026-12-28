@@ -18,6 +18,8 @@ export const QUERIES = Object.freeze({
   wideDown: down(EDGES.wide),
   short: '(max-height: 620px)',
   veryShort: '(max-height: 500px)',
+  // Not short: with Medium only, for the film page's two columns, which a short window does without.
+  tall: '(min-height: 621px)',
   // A window taller than it is wide, up to Wide: what covers the lower half of one may cover its middle.
   upright: `${down(EDGES.wide)} and (orientation: portrait)`,
   // Not a tier: a zoomed or very old phone, where words would otherwise be cut.
@@ -26,7 +28,7 @@ export const QUERIES = Object.freeze({
 
 /** Every media query that mentions a width or a height and may be written in the app. */
 export function allowedQueries() {
-  const { short, veryShort, upright, tiny, ...widths } = QUERIES;
+  const { short, veryShort, tall, upright, tiny, ...widths } = QUERIES;
   const paired = Object.values(widths).flatMap((width) => [
     `${width} and ${short}`,
     `${width} and ${veryShort}`,
@@ -34,6 +36,7 @@ export function allowedQueries() {
   return [
     ...Object.values(widths),
     ...paired,
+    `${widths.medium} and ${tall}`,
     short,
     veryShort,
     `${veryShort} and (orientation: landscape)`,

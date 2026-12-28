@@ -7,6 +7,7 @@ import { DEFAULT_TINT } from '../state/tint.js';
 const WHITE = [255, 255, 255, 1];
 const WIDE = '(min-width: 1200px)';
 const DESKTOP = '(min-width: 441px)';
+const COLUMNS = '(min-width: 441px) and (max-width: 760px) and (min-height: 621px)';
 const px = (value) => Number(/^(-?[\d.]+)px$/.exec(value)[1]);
 const text = (name) => colour(token(name));
 const fill = (file, selector) => colour(cssValue(file, selector, 'background'));
@@ -104,11 +105,19 @@ describe('the page on the film’s tint', () => {
     );
   });
 
+  it('lies on the same tint under Medium’s two columns, words, header and all', () => {
+    expect(cssValue('detail.css', '.film', 'background', COLUMNS)).toBe(
+      cssValue('detail.css', '.film__under', 'background'),
+    );
+  });
+
   it.each([
     ['text on the bare tint', null, ['--cf-text', '--cf-text-2', '--cf-text-muted']],
     ['the details list', ['.facts'], ['--cf-text', '--cf-text-muted']],
     ['an edition', ['.edition'], ['--cf-text', '--cf-text-muted']],
     ['the chosen edition', [".edition[aria-pressed='true']"], ['--cf-text', '--cf-text-muted']],
+    // Under the picture in two columns, where the tags lie on the tint; their names are white there as on artwork.
+    ['a ratings tag', ['.ratings__tag'], ['--cf-text']],
   ])('keeps %s readable on every tint', (_what, surface, names) => {
     // Read once, not once a hue: parsing the stylesheet 361 times outlasts a test on a busy machine.
     const paint = surface && fill('detail.css', surface[0]);

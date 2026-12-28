@@ -28,6 +28,7 @@ Eleven PRs, one after another, frontend only. No API, database or backend change
    | Desktop | `(min-width: 1200px)` |
    | Medium and up, Medium and down, Wide and up, Wide and down | `(min-width: 441px)`, `(max-width: 760px)`, `(min-width: 761px)`, `(max-width: 1199px)` |
    | Short | `(max-height: 620px)`, alone or with a tier |
+   | Tall (not short) | `(min-height: 621px)`, with Medium only (the film page's two columns) |
    | Very short (a phone on its side) | `(max-height: 500px)`, alone, with a tier or with `(orientation: landscape)` |
    | Upright, Wide and down | `(max-width: 1199px) and (orientation: portrait)` |
    | Tiny (a zoomed or very old phone) | `(max-width: 360px)` |
@@ -166,6 +167,7 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
   Desktop look as they did: `.film__body` holds the play block, the rest and the aside as grid areas, the aside beside
   the first two on Desktop, with `auto 1fr` rows so that a tall aside never stretches the play block. Positions at
   1440 are compared before and after.
+- A Medium window that is also short keeps the words on the picture and one column (decision 5).
 - The loading skeleton takes the same shape.
 
 ### L5: the closed screen
