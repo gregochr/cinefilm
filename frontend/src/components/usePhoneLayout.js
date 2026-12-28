@@ -1,10 +1,9 @@
 import { useSyncExternalStore } from 'react';
-
-const QUERY = '(max-width: 600px)';
+import { QUERIES } from '../state/tiers.js';
 
 function query() {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia(QUERY)
+    ? window.matchMedia(QUERIES.compact)
     : null;
 }
 
@@ -15,7 +14,7 @@ function subscribe(onChange) {
   return () => list?.removeEventListener?.('change', onChange);
 }
 
-/** True at phone width (600px and under), the width where the Admin pages switch to their phone layout. */
+/** True at phone width (the Compact tier), the width where the Admin pages switch to their phone layout. */
 export function usePhoneLayout() {
   // One line on purpose: Prettier would split out the SSR snapshot as an uncovered line.
   // prettier-ignore

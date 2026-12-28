@@ -25,7 +25,7 @@ describe('AdminTodoSignIns', () => {
   });
 
   it('keeps the count on a phone', () => {
-    const remove = applyMediaRules('(max-width: 600px)');
+    const remove = applyMediaRules('(max-width: 440px)');
     try {
       show();
       expect(line()).toBeVisible();

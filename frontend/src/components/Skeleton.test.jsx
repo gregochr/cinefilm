@@ -37,7 +37,7 @@ describe('skeletons', () => {
     expect(cssValue('base.css', '.detail-skeleton__hero', 'margin')).toBe(
       cssValue('base.css', '.skeleton--hero', 'margin'),
     );
-    const short = '(min-width: 601px) and (max-height: 500px)';
+    const short = '(min-width: 441px) and (max-height: 500px)';
     expect(cssValue('base.css', '.detail-skeleton__hero', 'height', short)).toBe(
       'calc(220px - 80px)',
     );

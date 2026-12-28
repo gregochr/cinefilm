@@ -80,8 +80,8 @@ describe('AdminPeople', () => {
   });
 
   it.each([
-    ['(max-width: 600px)', 'a phone'],
-    ['(min-width: 601px)', 'a wide screen'],
+    ['(max-width: 440px)', 'a phone'],
+    ['(min-width: 441px)', 'a wide screen'],
   ])('with none, says what a viewer is once under %s (%s)', async (query) => {
     const remove = applyMediaRules(query);
     try {
@@ -98,7 +98,7 @@ describe('AdminPeople', () => {
   });
 
   it('says on a phone too what the other refused tries are', async () => {
-    const remove = applyMediaRules('(max-width: 600px)');
+    const remove = applyMediaRules('(max-width: 440px)');
     try {
       server([]);
       renderApp('/admin/people');

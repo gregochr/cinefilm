@@ -102,8 +102,7 @@
   max-width: var(--cf-content-max);
   height: calc(80px + env(safe-area-inset-top));
   margin: 0 auto;
-  padding: env(safe-area-inset-top) max(var(--cf-gutter), env(safe-area-inset-right)) 0
-    max(var(--cf-gutter), env(safe-area-inset-left));
+  padding: env(safe-area-inset-top) var(--cf-edge-right) 0 var(--cf-edge-left);
 }
 .player__top--alone {
   position: absolute;
@@ -150,14 +149,16 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 0 max(var(--cf-gutter), env(safe-area-inset-right))
-    max(16px, env(safe-area-inset-bottom)) max(var(--cf-gutter), env(safe-area-inset-left));
+  padding: 0 var(--cf-edge-right) max(16px, env(safe-area-inset-bottom)) var(--cf-edge-left);
 }
+/* A container, so that the clock can leave a row too narrow for it (below). */
 .player__row {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  /* The gap gives way, from 8px, before six 44px buttons would leave the line: 264px is their width. */
+  gap: 8px clamp(2px, calc((100% - 264px) / 6), 8px);
 }
 .player .pbtn {
   flex: none;
@@ -166,6 +167,12 @@
   padding: 0;
   gap: 10px;
   background: var(--cf-tag);
+}
+/* In a narrow row an icon button gives up to 4px, down to the 44px target. */
+.player .pbtn:not(.pbtn--text) {
+  flex: 1 1 44px;
+  min-width: 44px;
+  max-width: 48px;
 }
 .player .pbtn:hover {
   background: var(--cf-button-hover);
@@ -265,9 +272,9 @@
 .menu {
   position: absolute;
   z-index: 3;
-  right: max(var(--cf-gutter), env(safe-area-inset-right));
+  right: var(--cf-edge-right);
   bottom: calc(100% + 8px);
-  width: min(840px, calc(100% - 2 * var(--cf-gutter)));
+  width: min(840px, calc(100% - var(--cf-edge-left) - var(--cf-edge-right)));
   max-height: calc(100vh - 228px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   max-height: calc(100dvh - 228px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   padding: 20px;
@@ -424,6 +431,8 @@
   align-items: center;
   justify-content: center;
   gap: 18px;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   /* Enough for the white words over a white picture (playerContrast.test.js). */
   background: rgba(0, 0, 0, 0.55);
   pointer-events: none;
@@ -478,7 +487,7 @@
   position: absolute;
   z-index: 4;
   top: calc(88px + env(safe-area-inset-top));
-  left: 50%;
+  left: calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
   transform: translateX(-50%);
   box-sizing: border-box;
   display: flex;
@@ -487,7 +496,7 @@
   justify-content: center;
   gap: 8px 16px;
   width: max-content;
-  max-width: calc(100% - 32px);
+  max-width: calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
   padding: 8px 8px 8px 20px;
   border-radius: 14px;
   background: var(--cf-overlay);
@@ -500,10 +509,10 @@
 .slow-card {
   position: absolute;
   z-index: 4;
-  left: 50%;
+  left: calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
   bottom: 140px;
   transform: translateX(-50%);
-  width: min(440px, calc(100% - 32px));
+  width: min(440px, calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   padding: 20px 22px;
   border-radius: 16px;
   background: var(--cf-overlay);
@@ -529,7 +538,7 @@
 .toast {
   position: absolute;
   top: 28px;
-  left: 50%;
+  left: calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
   transform: translateX(-50%);
   padding: 10px 18px;
   border-radius: var(--cf-radius-card);
@@ -568,6 +577,7 @@
   align-items: center;
   justify-content: center;
   gap: 14px;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   text-align: center;
   background: rgba(0, 0, 0, 0.82);
 }
@@ -610,24 +620,38 @@
   border-radius: 6px;
 }
 
+/* No room for the clock between the buttons: it takes the line above them. */
+@container (max-width: 500px) {
+  .player__clock {
+    order: -1;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
 /* A tablet: the volume slider and the clock leave no room for the panel button's words in one row. */
-@media (max-width: 960px) {
+@media (max-width: 1199px) {
   .player .pbtn__label {
     display: none;
   }
   .player .pbtn--text {
+    flex: 1 1 44px;
+    min-width: 44px;
+    max-width: 48px;
     padding: 0;
   }
 }
 /* Too narrow for three columns, or for the volume slider in the row: the columns stack and the panel scrolls as one. */
-@media (max-width: 720px) {
+@media (max-width: 760px) {
+  /* Two lines of them would make the bar taller than the panel and the card above it allow for. */
+  .player__hints,
   .player__volume {
     display: none;
   }
   .menu {
     display: flex;
     flex-direction: column;
-    width: calc(100% - 2 * var(--cf-gutter));
+    width: calc(100% - var(--cf-edge-left) - var(--cf-edge-right));
     max-height: calc(100vh - 252px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     max-height: calc(100dvh - 252px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     overflow-y: auto;
@@ -637,8 +661,16 @@
     overflow: visible;
   }
 }
+
+/* Where the clock takes a line of its own the bar is taller: the card sits above it. */
+@media (min-width: 441px) and (max-width: 760px) {
+  .slow-card {
+    bottom: calc(160px + max(16px, env(safe-area-inset-bottom)));
+  }
+}
+
 /* A phone held upright: a shorter top bar, and the clock on its own line. */
-@media (max-width: 600px) {
+@media (max-width: 440px) {
   .player__top {
     height: calc(64px + env(safe-area-inset-top));
   }
@@ -646,9 +678,6 @@
     order: -1;
     flex-basis: 100%;
     margin-left: 0;
-  }
-  .player__hints {
-    display: none;
   }
   .stepdown {
     top: calc(72px + env(safe-area-inset-top));
@@ -694,6 +723,16 @@
         transparent calc(env(safe-area-inset-bottom) + 136px)
       );
   }
+  /* The bar is one row here, and the window too short for the card to stand any higher than just over it. */
+  .slow-card {
+    box-sizing: border-box;
+    bottom: calc(92px + max(16px, env(safe-area-inset-bottom)));
+    /* Under the top bar: what will not fit scrolls. */
+    max-height: calc(
+      100dvh - 92px - max(16px, env(safe-area-inset-bottom)) - 64px - env(safe-area-inset-top)
+    );
+    overflow-y: auto;
+  }
   /* A narrow one is upright-narrow too: the clock goes back into the row. */
   .player__clock {
     order: 0;
@@ -702,8 +741,8 @@
   }
   .player__top {
     height: calc(64px + env(safe-area-inset-top));
-    padding-left: max(12px, env(safe-area-inset-left));
-    padding-right: max(20px, env(safe-area-inset-right));
+    padding-left: max(12px, calc(env(safe-area-inset-left) + 8px));
+    padding-right: max(20px, calc(env(safe-area-inset-right) + 8px));
   }
   /* Too short for the message to wrap its button under it: the words take two lines beside it. */
   .stepdown {
@@ -729,8 +768,8 @@
   }
   .player__bottom {
     gap: 8px;
-    padding-left: max(20px, env(safe-area-inset-left));
-    padding-right: max(20px, env(safe-area-inset-right));
+    padding-left: max(20px, calc(env(safe-area-inset-left) + 8px));
+    padding-right: max(20px, calc(env(safe-area-inset-right) + 8px));
   }
   .player__hints,
   .player__volume,
@@ -741,8 +780,8 @@
     padding: 0;
   }
   .menu {
-    right: max(20px, env(safe-area-inset-right));
-    width: min(700px, calc(100% - 40px));
+    right: max(20px, calc(env(safe-area-inset-right) + 8px));
+    width: min(700px, calc(100% - 40px - env(safe-area-inset-left) - env(safe-area-inset-right)));
     max-height: calc(100vh - 116px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     max-height: calc(100dvh - 116px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     padding: 12px;
@@ -752,7 +791,7 @@
 
 /* A card sits in the lower half of the player. On a narrow, upright screen it would lie on the startup or
    buffering indicator, so while a card shows the indicator is centred in the upper half instead. */
-@media (max-width: 900px) and (orientation: portrait) {
+@media (max-width: 1199px) and (orientation: portrait) {
   .player:has(.slow-card) .buffering {
     padding-bottom: 50dvh;
   }

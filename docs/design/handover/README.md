@@ -86,7 +86,7 @@ as separators.
 - **States** (`13`): see §5.
 
 **The back button.** Every screen inside a main section has one, always in the top-left corner: a film, a person, a
-collection, search results, the player and the pages under an Admin section. Under 1000px it takes the wordmark's place.
+collection, search results, the player and the pages under an Admin section. Under 1200px it takes the wordmark's place.
 Home, Library, Collections and the Admin sections don't have one.
 - Its label says where it goes: "Home", "Library", "Collections", "Search", an Admin section, a person's short name or
   a collection; "Back" from another film or when the name is long; "Details" in the player.
@@ -109,12 +109,12 @@ Home, Library, Collections and the Admin sections don't have one.
 - An edition chooser when there's more than one edition (§6b).
 - Quality, Audio (only with more than one track) and Subtitles pickers, with "Fix…" under Subtitles for the owner.
 - Story, then the cast with their characters (initials when there's no photograph), each linking to their Person page.
-- Beside the page on a wide screen, below it on a narrow one: a list of director, runtime, genre, audio and subtitles,
+- Beside the page from 1200px, below it under that: a list of director, runtime, genre, audio and subtitles,
   then the films of its collection that I own, this one included.
 - The file line ("Original file", "1080p HEVC", "5.1", "added March 2024") and, for the owner, "Edit editions…".
 
 **Library**
-- Poster grid, eight across on a full-width desktop and three on a phone. "24 films" sits beside the title; the
+- Poster grid: eight across from 1200px, six from 761px, four from 441px and three on a phone. "24 films" sits beside the title; the
   order is on the sort button.
 - Search matches title, actor and director, live as you type.
 - Sort: one button on the right (Title, Year, Recently added, Last watched, IMDb rating, Rotten Tomatoes). Title sort ignores a leading "The".
@@ -126,7 +126,7 @@ Home, Library, Collections and the Admin sections don't have one.
 - No-results state: "Nothing on the shelf", with a "Clear search and filters" button.
 - Shortcut hints sit along the bottom.
 
-**Admin** (only I see it). A rail of sections on desktop, tabs that scroll sideways on phone: To do, Subtitles,
+**Admin** (only I see it). A rail of sections from 1200px, tabs under that (one line that scrolls sideways on a phone): To do, Subtitles,
 Library, Christmas films, Playback, People and Settings. What each holds is in `docs/design/admin-redesign/README.md`,
 `docs/design/christmas-films/README.md` and `docs/engineering/second-user-plan.md`.
 - **People** also has, on each viewer, **Activity** (after "Sign-ins"): the 50 editions they last played or marked
@@ -143,8 +143,13 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
 
 ### Responsive
 
-- **Desktop:** content `max-width: 1320px`, 40px side padding. The poster grid loses columns as the window narrows.
-- **Phone (≤ 600px):**
+- **Four tiers** by window width: Compact (440px and under, "phone" here), Medium (441 to 760), Wide (761 to 1199)
+  and Desktop (1200 and over). `frontend/src/state/tiers.js` names them and their queries.
+- **Desktop:** content `max-width: 1320px`, 40px side padding. Gutters are 24px at Wide and 20px at Medium.
+- **Sides:** whatever touches a side keeps the gutter, or 8px past a camera or other cut-out there if that is more;
+  the header also keeps below one at the top.
+- **Touch screens:** text fields are 16px or more at every width, so that iOS does not zoom the page.
+- **Phone (≤ 440px):**
   - 16px gutters
   - the hero's words sit at the bottom of the picture
   - rows become horizontal scrollers with scroll-snap (the weekly theme is a grid of three columns instead)
@@ -166,7 +171,7 @@ Custom controls over HTML5 `<video>`.
 - Top-left: the back button ("Details"), the title and year, and the quality line under them.
 - Bottom, scrubber row: the scrubber, which shows the buffered range.
 - Bottom, button row: play/pause, −10 s, +10 s, volume, the clock ("1:12:04 of 2:44:00"), then on the right "Audio and
-  subtitles" and Fullscreen. On a phone the buttons are icons only.
+  subtitles" and Fullscreen. Under 1200px the buttons are icons only.
 
 **Scrubber preview** (retired picture `09`). The time is built; the frame is not yet (§8).
 - On hover or drag, a 256px-wide 16:9 frame preview appears above the pointer, with the time underneath. A thin marker on the track shows the hover point.

@@ -40,7 +40,7 @@ describe('Edit editions: phone', () => {
   // Without the stretch a long file name widens its row past the screen, so its middle is never cut.
   it('stretches a file row to the sheet, so a long name is truncated in the middle (real stylesheet)', async () => {
     installFetch((m, url) => (isGet(m, url) ? respond(fixtures.adminEditions) : null));
-    const remove = applyMediaRules('(max-width: 600px)', 'editeditions.css');
+    const remove = applyMediaRules('(max-width: 440px)', 'editeditions.css');
     try {
       await open();
       expect(getComputedStyle(row(PT1)).alignItems).toBe('stretch');

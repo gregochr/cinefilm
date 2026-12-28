@@ -12,20 +12,32 @@ import { SearchIcon } from './icons.jsx';
 import SearchResults from './SearchResults.jsx';
 
 const PANEL_WIDTH = 540;
-const VIEWPORT_GUTTER = 16;
+const DEFAULT_EDGES = { left: 16, right: 16 };
+
+const RIGHT = { align: 'right', width: null, offset: null };
 
 /**
- * Where the panel sits relative to the box: right-aligned to it (the default) unless that would push the panel past
- * the left edge of the viewport, as when the header wraps and the box starts a line at the left. Then it is
- * left-aligned to the box and narrowed to fit the viewport.
+ * Where the panel sits relative to the box. It is right-aligned to it (the default) unless that would take it past the
+ * page's left edge. Then it is left-aligned to the box, narrowed to the page, and moved left as far as it must to end
+ * inside the right edge. `edges` are how far the page keeps from each side of the window, insets included.
  */
-export function panelPlacement(boxRect, viewportWidth) {
-  if (boxRect.right - PANEL_WIDTH >= VIEWPORT_GUTTER) return { align: 'right', width: null };
-  const room = viewportWidth - boxRect.left - VIEWPORT_GUTTER;
-  return { align: 'left', width: Math.min(PANEL_WIDTH, Math.max(0, room)) };
+export function panelPlacement(boxRect, viewportWidth, edges = DEFAULT_EDGES) {
+  const end = viewportWidth - edges.right;
+  if (boxRect.right - PANEL_WIDTH >= edges.left && boxRect.right <= end) return RIGHT;
+  const width = Math.min(PANEL_WIDTH, Math.max(0, end - edges.left));
+  const x = Math.max(edges.left, Math.min(boxRect.left, end - width));
+  return { align: 'left', width, offset: x - boxRect.left };
 }
 
-const RIGHT = { align: 'right', width: null };
+/** The header bar's side padding is the page's edges; the default stands in where there is no stylesheet. */
+function pageEdges(box) {
+  const bar = box.closest('.header__bar');
+  const style = bar && window.getComputedStyle(bar);
+  return {
+    left: parseFloat(style?.paddingLeft) || DEFAULT_EDGES.left,
+    right: parseFloat(style?.paddingRight) || DEFAULT_EDGES.right,
+  };
+}
 
 /**
  * The header search: a combobox over the shared client-side index, with the results in a dropdown under it. Every
@@ -51,8 +63,13 @@ export default function SearchBox() {
   useLayoutEffect(() => {
     if (!showing) return undefined;
     const place = () => {
-      const next = panelPlacement(boxRef.current.getBoundingClientRect(), window.innerWidth);
-      setPlacement((now) => (now.align === next.align && now.width === next.width ? now : next));
+      const box = boxRef.current;
+      const next = panelPlacement(box.getBoundingClientRect(), window.innerWidth, pageEdges(box));
+      setPlacement((now) =>
+        now.align === next.align && now.width === next.width && now.offset === next.offset
+          ? now
+          : next,
+      );
     };
     place();
     window.addEventListener('resize', place);
@@ -182,7 +199,11 @@ export default function SearchBox() {
           {/* Keep the focus in the input when the panel is pressed. */}
           <div
             className={`search-panel${placement.align === 'left' ? ' search-panel--left' : ''}`}
-            style={placement.width === null ? undefined : { width: placement.width }}
+            style={
+              placement.width === null
+                ? undefined
+                : { left: placement.offset, width: placement.width }
+            }
             role="presentation"
             ref={panelRef}
             onMouseDown={(e) => e.preventDefault()}

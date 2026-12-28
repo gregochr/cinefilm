@@ -25,7 +25,7 @@
     var(--film-tint) 100%
   );
 }
-@media (max-width: 1023px) {
+@media (max-width: 1199px) {
   .film__hero .hero__scrim {
     background: linear-gradient(
       0deg,
@@ -36,7 +36,7 @@
   }
 }
 /* A tablet's words take most of the width: a taller hero leaves the picture clear above them, as on Home. */
-@media (min-width: 601px) and (max-width: 1199px) {
+@media (max-width: 1199px) {
   .film__hero {
     min-height: min(620px, 72svh);
   }
@@ -62,7 +62,7 @@
   align-items: start;
   max-width: var(--cf-content-max);
   margin: 0 auto;
-  padding: 28px var(--cf-gutter) 0;
+  padding: 28px var(--cf-edge-right) 0 var(--cf-edge-left);
 }
 .film__main,
 .film__aside {
@@ -392,7 +392,7 @@ a.ratings__link:hover .ratings__tag {
 }
 
 /* One column: the details and the collection come after the rest */
-@media (max-width: 999px) {
+@media (max-width: 1199px) {
   .film__body {
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
@@ -405,7 +405,7 @@ a.ratings__link:hover .ratings__tag {
   }
 }
 /* A short window, such as a phone on its side: less empty artwork between the title and "Resume". */
-@media (min-width: 601px) and (max-height: 500px) {
+@media (min-width: 441px) and (max-height: 500px) {
   .film__hero {
     min-height: 0;
   }
@@ -429,7 +429,7 @@ a.ratings__link:hover .ratings__tag {
     padding-top: 12px;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 440px) {
   .film__hero {
     min-height: min(520px, 70svh);
   }

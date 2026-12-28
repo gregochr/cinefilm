@@ -20,7 +20,7 @@ Plan this as a multi-phase change with a plan doc in `docs/engineering/admin-red
 | `screens/03-library.png` | `/admin/library`: scan, ratings, Plex import, cast & crew |
 | `screens/04-playback.png` | `/admin/playback`: now playing, the "How films played" chart with a per-minute view of one session, the playback log, conversion and remembered networks |
 | `screens/05-settings.png` | `/admin/settings` |
-| `screens/06-iphone-todo.png` | Phone layout (≤ 600px) |
+| `screens/06-iphone-todo.png` | Phone layout (≤ 440px) |
 | `screens/07-buttons-renamed.png` | Every current button → its new label → what it does. **This table is the copy spec.** |
 | `reference/AR*.dc.html` | Static source of each board, with exact values and copy. Sample data in a design-tool format: read it for values, then build idiomatic React with the existing tokens and components. Don't port the format. |
 
