@@ -34,7 +34,7 @@ Eleven PRs, one after another, frontend only. No API, database or backend change
 
    Short is 620, not the brief's 640: the Duo is never taller than 620 where it is short, and some small iPhones have
    windows on both sides of 640 as Safari's bars come and go, which would change the hero while scrolling. An iPhone SE
-   is under 620 with its bars showing, so it gets the short layout too.
+   may still sit on both sides of 620: see Risks.
 
    Tiny is not a tier: it only keeps words from being cut, as today. Container queries are free: they follow a
    component's box, not the screen.
@@ -48,7 +48,7 @@ Eleven PRs, one after another, frontend only. No API, database or backend change
    | 600/601 | 440/441 |
    | 719/720, 767 | 760/761 |
    | 840 (Edit editions' rows), 899 to 1024 (one column, tabs, hero gradients), 960 (player button words) | 1199/1200 |
-   | 899 (Continue watching 2 by 2) | 760 |
+   | 899 (Continue watching 2 by 2, and the poster grid) | 760 |
    | 900 upright (the slow-connection card) | Upright, Wide and down |
    | 1179/1180, 1319 | 1199/1200 |
 
@@ -122,8 +122,8 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 | L5 | The closed screen: Home and the film page at short heights |
 | S1 | Posture: `state/posture.js`, `usePosture`, `data-segments`, the fold tokens |
 | S2 | Book fold: film page, Library, Home, Admin, and dialogs in the right half |
-| S3a | Laptop fold: the video's box, the desk with its scrubber and buttons, no auto-hide, continuity |
-| S3b | Laptop fold: the choice rows, the notes, the cards and messages |
+| S3a | Laptop fold: `PlayerDesk.jsx` whole (title, scrubber, buttons, choice rows, notes) with its tests, not used yet |
+| S3b | Laptop fold: the player switches to it: the video's box, focus, no auto-hide, the cards and messages, continuity |
 | Z0 | Handover "iPhone Duo" section, this plan closed out |
 
 ### L1: tiers and insets
@@ -189,7 +189,7 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 - **The header** ends its left group 16px before the fold and starts its buttons after it. Toasts sit in the right half.
 - **Search:** the header shows the button that opens the search sheet, in place of the field and its dropdown, which
   would lie across the fold. Closing a sheet whose opener is gone (opened closed, then unfolded) puts focus on the
-  header's search control, in every pose.
+  header's search control, or on the Library, whose header has none, on the page's own search field.
 - **Dialogs, the search sheet and phone sheets** fill the right-hand half, in their Compact layout: the half is 325px
   wide but the window is not, so their stacked rules follow the dialog's own width (container queries). Folding with one open keeps it open, with
   its focus and what was typed.
@@ -207,4 +207,6 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 - **No device yet.** Sizes and insets are from the brief. Before relying on it, look at it by hand in Xcode 27.1's
   Device Hub, which simulates the Duo, and then on the phone with both Safari flags on and off: the side strip, the
   camera beside the back button, a fold during playback.
-- **Folding re-lays the page mid-film.** The one thing that must not break is playback, so S3a gets two reviewers.
+- **An iPhone SE's window may cross 620px as Safari's bars hide**, which would change the hero while scrolling. Not
+  known for certain. Look at one by hand, or in the simulator, before the series is called done.
+- **Folding re-lays the page mid-film.** The one thing that must not break is playback, so S3b gets two reviewers.
