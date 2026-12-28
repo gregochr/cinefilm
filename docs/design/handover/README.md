@@ -100,6 +100,10 @@ Home, Library, Collections and the Admin sections don't have one.
 - Rows: "Continue watching", a weekly theme with its caption, "Recently added" and "Not watched in years". Collections
   live in Library, not on Home (decision 16).
 - The rows are static grids with a "See all" link, not carousels.
+- From 441px to 760px the hero is 430px with a 46px title, "Continue watching" is 2 across and every poster row 4
+  across. From 761px to 1199px it is 3 frames and 6 posters. From 441px to 1199px, in a window 620px tall or less,
+  the hero is lower, with the words still on the picture. With a one-line title, the next row's heading is then on the
+  first screen from about 370px tall.
 
 **Film page**
 - The backdrop fills the window's width with the header on it, then the title, facts and ratings. The page below takes
@@ -115,7 +119,8 @@ Home, Library, Collections and the Admin sections don't have one.
 
 **Library**
 - Poster grid: eight across from 1200px, six from 761px, four from 441px and three on a phone. "24 films" sits beside the title; the
-  order is on the sort button.
+  order is on the sort button. A person's films and a collection use the same grid. Collection cards are two across
+  from 441px and four from 761px; on a phone and from 1200px as many as fit.
 - Search matches title, actor and director, live as you type.
 - Sort: one button on the right (Title, Year, Recently added, Last watched, IMDb rating, Rotten Tomatoes). Title sort ignores a leading "The".
 - Filter buttons: Show (All / In progress / Unwatched / Watched), then Genre and Decade.
@@ -146,6 +151,8 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
 - **Four tiers** by window width: Compact (440px and under, "phone" here), Medium (441 to 760), Wide (761 to 1199)
   and Desktop (1200 and over). `frontend/src/state/tiers.js` names them and their queries.
 - **Desktop:** content `max-width: 1320px`, 40px side padding. Gutters are 24px at Wide and 20px at Medium.
+- **Header:** 80px tall; 64px at Medium and on a phone, and on a phone held sideways. The player's top bar is the same
+  height, so that the back button does not move.
 - **Sides:** whatever touches a side keeps the gutter, or 8px past a camera or other cut-out there if that is more;
   the header also keeps below one at the top.
 - **Touch screens:** text fields are 16px or more at every width, so that iOS does not zoom the page.
@@ -305,10 +312,12 @@ is left out when that quality isn't available. On a phone held upright a toast s
     - **Minimum watch time:** set in Admin, 0–30 minutes, default 5. It applies at query time, so no progress is
       changed. A film below it keeps its resume position (Film detail still offers "Resume from …") but counts as
       unwatched, or as watched if it was watched before.
-    - **Home:** the hero (newest in progress) and **at most 4** cards in one row, at every width; films removed from
-      Continue watching are left out. The caption is "{total} in progress" (the hero included). "See all" (to
-      Library, In progress, Last watched) shows only when the total is over 5. Removing a card or marking it watched
-      slides the next film in; Undo puts it back.
+    - **Home:** the hero (newest in progress) and **at most 4** cards (3 from 761px to 1199px, so that the iPhone
+      Duo's fold cuts none; two rows of 2 from 441px to 760px); films removed from Continue watching are left out. The
+      caption is "{total} in progress" (the hero included). "See all" (to Library, In progress, Last watched) shows
+      only when there are more films than the hero and the cards shown. Removing a card or marking it watched slides
+      the next film in; Undo puts it back. Turning the phone slides no card in, and focus on a card that goes moves to
+      the last one still shown.
     - **Library Show:** All / In progress / Unwatched / Watched, mutually exclusive. **In progress includes films
       removed from Continue watching** (the filter is about state, not the Home row), so its count can be higher than
       Home's. **Watched** is watched and not in progress; **Unwatched** is the rest.

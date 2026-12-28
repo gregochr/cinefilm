@@ -1,37 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QUERIES } from '../state/tiers.js';
+import { stubTier } from '../test/tierMedia.js';
 import { useTier } from './useTier.js';
 
 afterEach(() => vi.unstubAllGlobals());
-
-/** A window of one tier at a time, with listeners per query. */
-function stubTier(start) {
-  let current = start;
-  const listeners = new Map();
-  vi.stubGlobal('matchMedia', (query) => {
-    const own = listeners.get(query) ?? new Set();
-    listeners.set(query, own);
-    return {
-      get matches() {
-        return query === QUERIES[current];
-      },
-      addEventListener: (type, fn) => own.add(fn),
-      removeEventListener: (type, fn) => own.delete(fn),
-    };
-  });
-  return {
-    // As a browser does: only the lists whose answer changed are told.
-    become(next) {
-      const before = current;
-      current = next;
-      for (const [query, own] of listeners) {
-        if ((query === QUERIES[before]) !== (query === QUERIES[next])) own.forEach((fn) => fn());
-      }
-    },
-    watched: () => [...listeners.values()].reduce((count, own) => count + own.size, 0),
-  };
-}
 
 describe('useTier', () => {
   it('is Desktop where matchMedia does not exist', () => {

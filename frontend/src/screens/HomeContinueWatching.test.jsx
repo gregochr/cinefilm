@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installFetch, renderApp, respond } from '../test/mockApi.jsx';
 import { findMeta, metaRows } from '../test/meta.js';
+import { stubTier } from '../test/tierMedia.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -596,5 +597,123 @@ describe('Home: a failed Remove after focus has moved', () => {
     fail();
     await vi.waitFor(() => expect(shown()).toEqual(['10', '11', '12', '13']));
     expect(resume).toHaveFocus();
+  });
+
+  it.each([
+    ['the first card', 10],
+    ['the card the turn moved it to', 12],
+  ])(
+    'leaves focus on %s when the reinstated film comes back out of sight after a turn',
+    async (_what, id) => {
+      const media = stubTier('medium');
+      const fail = failLater();
+      renderApp('/');
+      await screen.findByRole('region', { name: 'Resume Heat' });
+      await removeViaMenu('Film 13');
+      act(() => media.become('wide'));
+      expect(named(12)).toHaveFocus();
+      named(id).focus();
+
+      fail();
+      // Film 13 is back fourth in the list, and three are shown.
+      await vi.waitFor(() => expect(within(row()).getByText('6 in progress')).toBeInTheDocument());
+      expect(shown()).toEqual(['10', '11', '12']);
+      expect(named(id)).toHaveFocus();
+    },
+  );
+});
+
+describe('Home: Continue watching as the phone is turned', () => {
+  const wideHrefs = ['/films/2', '/films/3', '/films/4'];
+  const allHrefs = [...wideHrefs, '/films/5'];
+  const seeAll = () => within(row()).queryByRole('link', { name: 'See all films in progress' });
+  const cards = () => hrefs().filter((href) => href.startsWith('/films/'));
+  const turn = (media, tier) => act(() => media.become(tier));
+
+  async function openAt(tier, also) {
+    const media = stubTier(tier, also);
+    await open();
+    return media;
+  }
+
+  it('shows 3 cards at Wide with "See all" for the one left out, and 4 elsewhere without', async () => {
+    const media = await openAt('wide');
+    expect(cards()).toEqual(wideHrefs);
+    expect(seeAll()).toHaveAttribute('href', '/library?show=in-progress&sort=last-watched');
+    for (const tier of ['medium', 'desktop', 'compact']) {
+      turn(media, tier);
+      expect(cards()).toEqual(allHrefs);
+      expect(seeAll()).not.toBeInTheDocument();
+    }
+  });
+
+  it('slides in no card that a turn brings back, but still slides in a backfilled one', async () => {
+    const media = await openAt('wide');
+    turn(media, 'medium');
+    expect(cardLink(/^Moon/)).not.toHaveAttribute('data-entering');
+    turn(media, 'wide');
+    turn(media, 'medium');
+    expect(cardLink(/^Moon/)).not.toHaveAttribute('data-entering');
+
+    turn(media, 'wide');
+    await removeViaMenu('Arrival');
+    expect(cardLink(/^Moon/)).toHaveAttribute('data-entering', 'true');
+  });
+
+  it.each([
+    ['the card', () => cardLink(/^Moon/)],
+    ['its ⋯ button', () => more('Moon')],
+  ])('moves focus from %s that goes to the last card still shown', async (_what, target) => {
+    const media = await openAt('medium');
+    target().focus();
+    turn(media, 'wide');
+    expect(cardLink(/^Paris, Texas/)).toHaveFocus();
+    // Back again, and once more: focus stays with the card it is on.
+    turn(media, 'medium');
+    expect(cardLink(/^Paris, Texas/)).toHaveFocus();
+    turn(media, 'wide');
+    expect(cardLink(/^Paris, Texas/)).toHaveFocus();
+  });
+
+  it('moves focus on when the card that goes has its sheet open', async () => {
+    const media = await openAt('medium', ['(hover: none)']);
+    await userEvent.click(more('Moon'));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    turn(media, 'wide');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(cardLink(/^Paris, Texas/)).toHaveFocus();
+  });
+
+  it('leaves focus alone on a card that stays, and outside the row', async () => {
+    const media = await openAt('medium');
+    cardLink(/^Arrival/).focus();
+    turn(media, 'wide');
+    expect(cardLink(/^Arrival/)).toHaveFocus();
+    turn(media, 'medium');
+
+    const details = screen.getByRole('link', { name: 'Details' });
+    details.focus();
+    turn(media, 'wide');
+    expect(details).toHaveFocus();
+  });
+
+  it('gives Undo’s focus to the last card shown when the restored one is out of sight', async () => {
+    const media = await openAt('medium');
+    await removeViaMenu('Moon');
+    act(() => media.become('wide'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(cards()).toEqual(wideHrefs);
+    expect(cardLink(/^Paris, Texas/)).toHaveFocus();
+  });
+
+  it('counts the hero towards "See all" only when there is one', async () => {
+    stubTier('desktop');
+    homeWith({ continueWatching: [1, 2, 3, 4, 6].map((id) => film(id, `Film ${id}`)) });
+    renderApp('/');
+    await screen.findByRole('region', { name: 'Continue watching' });
+    expect(cards()).toHaveLength(4);
+    expect(seeAll()).toBeInTheDocument();
   });
 });

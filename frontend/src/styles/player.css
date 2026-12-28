@@ -662,8 +662,12 @@
   }
 }
 
-/* Where the clock takes a line of its own the bar is taller: the card sits above it. */
+/* At Medium the header is 64px (base.css), so the back button's bar is too. And where the clock takes a line of its
+   own the bottom bar is taller: the card sits above it. */
 @media (min-width: 441px) and (max-width: 760px) {
+  .player__top {
+    height: calc(64px + env(safe-area-inset-top));
+  }
   .slow-card {
     bottom: calc(160px + max(16px, env(safe-area-inset-bottom)));
   }

@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFetch, respond } from '../test/mockApi.jsx';
-import { UNDO_MS, useContinueWatching } from './useContinueWatching.js';
+import { UNDO_MS, cardsShown, useContinueWatching } from './useContinueWatching.js';
 
 const card = (id) => ({
   id,
@@ -35,6 +35,17 @@ function setup(data = DATA, route) {
   });
   return { ...hook, reload, fetchMock };
 }
+
+describe('cardsShown', () => {
+  it.each([
+    ['compact', 4],
+    ['medium', 4],
+    ['wide', 3],
+    ['desktop', 4],
+  ])('shows %s windows %i cards', (tier, count) => {
+    expect(cardsShown(tier)).toBe(count);
+  });
+});
 
 /** A fetch route whose response for `path` is held until `release(response)` is called. */
 function held(path) {
