@@ -153,9 +153,9 @@ html[data-segments='book'] .app ~ .signin .signin__card {
   }
 }
 
-/* A new password is sized by the window: here by the half it is shown in. For its widest letters in the narrowest half
-   the sides give way and the text goes under 16px: an input cannot wrap. */
+/* A new password is sized by the window: here by the half it is shown in. The narrower sides
+   keep its widest letters whole beside a central fold. */
 html[data-segments='book'] .people__password {
   padding-inline: 4px;
-  font-size: clamp(14px, calc(5vw - var(--cf-fold-right) * 0.05), 24px);
+  font-size: clamp(16px, calc(5vw - var(--cf-fold-right) * 0.05), 24px);
 }

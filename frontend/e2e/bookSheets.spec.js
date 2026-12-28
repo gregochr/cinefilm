@@ -387,34 +387,41 @@ test.describe(`${label(OPEN)}, book`, () => {
     expect(await outOfHalf(dialog(page), clear)).toEqual([]);
   });
 
-  for (const [left, right] of [
-    [322, 346],
-    [380, 404],
-  ]) {
-    test(`a new password is read whole, the right half from ${right}`, async ({ page }) => {
-      await open(page, pageNamed('Home'));
-      await fold(page, 'book', 24);
-      await moveFold(page, left, right);
-      // The fixtures make no password, so the field is measured by itself, at the width the dialog gives it (16px at
-      // the fold, 20 at the side). The widest letter the passwords are made of.
-      const cut = await page.evaluate(
-        (width) => {
-          const input = document.createElement('input');
-          input.className = 'people__password';
-          input.style.cssText = `box-sizing: border-box; width: ${width}px`;
-          input.value = 'mmmm-mmmm-mmmm-mmmm';
-          document.body.append(input);
-          const { font, paddingLeft, paddingRight } = getComputedStyle(input);
-          const context = document.createElement('canvas').getContext('2d');
-          context.font = font;
-          const room = input.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
-          return context.measureText(input.value).width - room;
-        },
-        WIDTH - right - 36,
-      );
-      expect(cut).toBeLessThanOrEqual(0);
+  // The fixtures make no password, so the field is put in a dialog of the same shell. The widest letter the
+  // passwords are made of. Gives the field's box and how much of the value is cut off.
+  const passwordIn = async (page) => {
+    await button(page, 'Edit editions…').click();
+    return dialog(page).evaluate((node) => {
+      const input = document.createElement('input');
+      input.className = 'people__password';
+      input.value = 'mmmm-mmmm-mmmm-mmmm';
+      node.querySelector('.ee__body').prepend(input);
+      const { font, paddingLeft, paddingRight } = getComputedStyle(input);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = font;
+      const room = input.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+      const { left, right } = input.getBoundingClientRect();
+      return { left, right, cut: context.measureText(input.value).width - room };
+    });
+  };
+
+  for (const gap of [0, 24]) {
+    test(`a new password is read whole beside a central fold of ${gap}px`, async ({ page }) => {
+      await open(page, pageNamed('film'));
+      await fold(page, 'book', gap);
+      expect((await passwordIn(page)).cut).toBeLessThanOrEqual(0);
     });
   }
+
+  // Not a pose the Duo has: the value may be cut, and can be scrolled and copied.
+  test('a new password’s field stays inside a half narrower than the Duo’s', async ({ page }) => {
+    await open(page, pageNamed('film'));
+    await fold(page, 'book', 24);
+    await moveFold(page, 380, 404);
+    const field = await passwordIn(page);
+    expect(field.left).toBeGreaterThanOrEqual(404);
+    expect(field.right).toBeLessThanOrEqual(WIDTH);
+  });
 
   test('the dialogs keep clear of a side inset', async ({ page }) => {
     await open(page, pageNamed('film'));
