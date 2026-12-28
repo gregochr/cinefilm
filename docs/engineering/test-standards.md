@@ -313,8 +313,10 @@ The backend rule (every threshold at the boundary, one below, one above) transfe
   Legacy and partial payloads make the last one real (`preferences` missing, `directors` missing, no `file`).
 - **Clamping:** seek before 0 and past the end, volume at 0 and 1, scrubber drag past either end of the track.
 - jsdom has no layout. A rule that only exists in a media query cannot be asserted by rendering: assert the class or
-  attribute the component sets, and leave pixel behaviour to the browser check. For pointer maths, stub
-  `getBoundingClientRect` (see `Scrubber.test.jsx`).
+  attribute the component sets, and leave pixel behaviour to the browser check. What must hold at several screen
+  sizes (nothing sideways, nothing under an inset, positions, what a resize keeps) is a Playwright layout check in
+  `frontend/e2e/` (`dev-and-testing.md` "Layout checks"). For pointer maths, stub `getBoundingClientRect` (see
+  `Scrubber.test.jsx`).
 
 ## Degrade paths get their own tests
 

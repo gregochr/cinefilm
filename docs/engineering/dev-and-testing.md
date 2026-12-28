@@ -238,6 +238,33 @@ Rules:
   are equivalent behaviour, and the `autohide`/`exitReport`/`usePlayback` ref-update effects are covered only through
   the rendered player. Killing those needs timing tests that pin implementation, not behaviour.
 
+## Layout checks
+
+jsdom has no layout, so `frontend/e2e/` runs the app in Chromium (Playwright, pinned) and measures it
+(`iphone-duo-plan.md` decision 12). They compare no screenshots.
+
+```bash
+cd frontend
+npm run test:layout                            # builds a fixtures bundle into dist-e2e/ and serves it; no backend
+npx playwright test insets -g "closed 382"     # one file, one size
+```
+
+The first time on a machine without a browser: `npx playwright install chromium`. A browser at `/opt/pw-browsers/chromium`,
+or in `PLAYWRIGHT_CHROMIUM_PATH`, is used instead. `LAYOUT_PORT` moves the server from 4179.
+
+Sizes and pages are tables in `e2e/helpers.js`: the Duo's five poses, 390 × 844, 1440 × 900, and for overflow the tier
+edges 441, 760, 761 and 1199. What is measured:
+
+| File | Measures |
+|---|---|
+| `overflow.spec.js` | the document does not scroll sideways, and no text or control is cut off by a side of the window (`.app` clips, so the scroll width alone would not see it) |
+| `insets.spec.js` | with a faked 60px right or 24px left safe-area inset, no text or control is inside it (the player's full-window tap surface and sideways scrollers are let through) |
+| `back.spec.js` | the back button is in the same place on the film, person and player |
+| `resize.spec.js` | across 382 → 669 → 951 → 382: the scroll position, an open dialog with what was typed, the same `<video>` element |
+
+Nothing outside the app is fetched (artwork is its placeholder), `/api` requests are refused and the date is fixed. No
+skips and no sleeps (lint). A check that fails has found something: fix the layout, or take it to the planner.
+
 ## UI work: review cadence
 
 Adapted from goldenhour. Every code commit that touches the UI is built, tested, adversarially reviewed against the
@@ -997,6 +1024,7 @@ cancels superseded runs of the same ref.
 | `backend` | `Backend — Build, Test & Coverage` | `./mvnw clean verify` in full (Checkstyle, tests incl. Testcontainers integration, JaCoCo per class and bundle, SpotBugs + FindSecBugs), then the integration test count, then on PRs diff-cover at 90% of changed `backend/src/main` lines (JaCoCo XML). Uploads the JaCoCo and SpotBugs reports. 25 min timeout (was 20 before the ffmpeg retry budget). |
 | `shell` | `Shell — ShellCheck & script tests` | Pinned ShellCheck v0.11.0 (`-o check-unassigned-uppercase`) over `scripts/*.sh`, `scripts/lib/*.sh`, `scripts/floor-speed/*.sh` and `scripts/test/*.sh`, then `bash scripts/test/run-all.sh`: the tests stub `npx`/`sleep` on PATH to prove `npm-audit.sh` (clean passes, findings fail without retry, transport errors retry with 15s/30s backoff, exhausted retries fail) and run `ci-docs-only.sh` against throwaway git repos. Run both locally the same way. Also runs a pinned actionlint (`rhysd/actionlint:1.7.12`, which shellchecks `run:` blocks too) over `.github/workflows/`: run `actionlint` locally before pushing a workflow change; `.github/actionlint.yaml` lists the self-hosted runner label (`cinefilm-prod`). It first sets up Node 24, because `replay-rig.test.sh` runs the home replay rig's tests with `node --test` (the rig's and the train viewer's: `home-replay.md`, `train-viewer.md`); run locally they need Node 22 or newer. |
 | `frontend` | `Frontend — Lint, Test & Build` | `npm ci --ignore-scripts`, `npm run lint`, `npm run format:check` (Prettier), `npm run test:coverage` (95/90 per file plus the global floor), on PRs diff-cover at 90% of changed `frontend/src` lines (lcov, with the `SF:` prefix rewrite), `scripts/npm-audit.sh frontend high`, `npm run build`. 20 min timeout. |
+| `layout` | `Layout — Playwright checks` | `npm ci --ignore-scripts`, `npx playwright install --with-deps chromium`, `npm run test:layout` ("Layout checks" above). Uploads the report when it fails. Not a required check. 15 min timeout. |
 | `docker` | `Docker — image builds` | Builds the production `Dockerfile` (SPA, jar, ffmpeg runtime) without pushing, then checks it runs as uid 1001 with `ffmpeg`, `ffprobe` and `vainfo` present, and that the speech map maker works as uid 1001: its venv imports `faster_whisper`, `ctranslate2`, `av` and `numpy` at the versions in `scripts/speechmap/requirements.lock`, `speech_map.py --help` exits 0, and `/app/speechmap` is not writable. The Mac has no Docker, so this is the only proof the image builds. 20 min timeout. |
 | `sonar` | `SonarQube Cloud — Analysis` | Needs `backend` and `frontend`. Downloads their artifacts (`backend-sonar-inputs`: classes, test classes and dependency jars; `jacoco-report`; `frontend-lcov`), rewrites the lcov `SF:` paths, and runs the pinned `sonarqube-scan-action` with `sonar.qualitygate.wait=true`, so the job fails when the quality gate on **new code** fails. Config: `sonar-project.properties` (backend, frontend, `scripts/`, Dockerfiles, `deploy/`, `.github/`). **Advisory, not a required check** (see `code-quality-plan.md` phase 4). Skips and reports success when `SONAR_TOKEN` is empty: fork PRs, and `deploy.yml`'s reuse of this workflow. 15 min timeout. |
 

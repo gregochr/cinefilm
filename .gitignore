@@ -16,6 +16,10 @@ frontend/coverage/
 # Mutation testing reports (PIT writes under backend/target)
 frontend/reports/
 frontend/.stryker-tmp/
+# Layout checks (Playwright): the fixtures build they run against and their output
+frontend/dist-e2e/
+frontend/test-results/
+frontend/playwright-report/
 
 # Env
 .env

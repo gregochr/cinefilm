@@ -355,6 +355,56 @@ jobs:
           echo "The suite was skipped deliberately — see the 'Detect docs-only change' job."
           echo "This check reports success so a required check is satisfied."
 
+  # ── Layout checks ────────────────────────────────────────────────────────────
+  # jsdom has no layout, so these run the app in a real browser at the iPhone Duo's sizes and measure it: nothing
+  # sideways, nothing under the side insets, the back button in one place, nothing lost on a resize (frontend/e2e/).
+  # They use a built fixtures bundle, so no backend. NOT a required check: making it one is a repository setting.
+  layout:
+    needs: changes
+    name: Layout — Playwright checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+        if: needs.changes.outputs.docs_only != 'true'
+
+      - name: Set up Node 24
+        if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        if: needs.changes.outputs.docs_only != 'true'
+        run: cd frontend && npm ci --ignore-scripts
+
+      # The browser that matches the pinned @playwright/test, with the system libraries it needs.
+      - name: Install Chromium
+        if: needs.changes.outputs.docs_only != 'true'
+        run: cd frontend && npx playwright install --with-deps chromium
+
+      - name: Layout checks (Playwright)
+        if: needs.changes.outputs.docs_only != 'true'
+        run: cd frontend && npm run test:layout
+
+      - name: Upload the report
+        if: failure() && needs.changes.outputs.docs_only != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: layout-report
+          path: frontend/playwright-report
+          retention-days: 7
+
+      - name: Documentation-only change — suite skipped
+        if: needs.changes.outputs.docs_only == 'true'
+        run: |
+          echo "Every changed path is documentation (*.md or docs/**)."
+          echo "The suite was skipped deliberately — see the 'Detect docs-only change' job."
+          echo "This check reports success."
+
   # ── Shell scripts ────────────────────────────────────────────────────────────
   # ShellCheck proves the scripts parse and are tidy; the tests (scripts/test/*.test.sh) run the real
   # scripts against stub npx/sleep on PATH and throwaway git repos, so npm-audit.sh's retry rules,
