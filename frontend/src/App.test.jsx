@@ -1,6 +1,7 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BOOK, installFold } from './test/fakeFold.js';
 import { installFetch, renderApp, respond } from './test/mockApi.jsx';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -32,6 +33,19 @@ describe('App routes', () => {
     expect(await screen.findByRole('region', { name: 'Video player' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Tabs' })).not.toBeInTheDocument();
+  });
+
+  it.each(['/', '/films/1/play'])('writes a folded screen on the page at %s', async (path) => {
+    const fold = installFold({ segments: BOOK });
+    try {
+      installFetch();
+      renderApp(path);
+      expect(document.documentElement).toHaveAttribute('data-segments', 'book');
+      await screen.findAllByRole('region');
+    } finally {
+      cleanup();
+      fold.restore();
+    }
   });
 
   it('every other page has the header and the tab bar', async () => {
