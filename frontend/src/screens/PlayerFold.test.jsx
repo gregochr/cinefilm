@@ -350,6 +350,15 @@ describe('no panel when folded', () => {
       },
       'Subtitles',
     ],
+    [
+      'opened at Q, the focus dropped to the page',
+      async () => {
+        await userEvent.keyboard('q');
+        region().focus();
+        region().blur();
+      },
+      'Quality',
+    ],
   ])('folding with the panel %s closes it, onto that row', async (_, raise, name) => {
     await open();
     await raise();
@@ -510,6 +519,14 @@ describe('a card and the desk', () => {
     await ask();
     expect(holder()).toHaveFocus();
   });
+});
+
+it('folding places no focus where it was dropped from something that stayed', async () => {
+  await open();
+  region().focus();
+  region().blur();
+  await foldUp();
+  expect(document.body).toHaveFocus();
 });
 
 // The second of the two so named: the first is the tap surface.
