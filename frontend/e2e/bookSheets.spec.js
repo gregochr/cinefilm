@@ -585,6 +585,22 @@ test.describe(`${label(OPEN)}, book, with a pointer`, () => {
     });
   }
 
+  // Or the search sheet would open under the menu, and Escape would leave the menu up.
+  test('"/" does nothing while a card’s popover is open', async ({ page }) => {
+    await open(page, pageNamed('Home'));
+    await fold(page, 'book', 24);
+    await page
+      .getByRole('button', { name: /^More options for/ })
+      .first()
+      .click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.keyboard.press('/');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page).not.toHaveURL(/search=1/);
+  });
+
   test('a popover fits a narrow half', async ({ page }) => {
     await open(page, pageNamed('Library'));
     // A fold 200px wide leaves halves narrower than the menu's usual 280px.

@@ -55,12 +55,15 @@ const phoneUnder = (...queries) =>
       .flatMap((media) => [...media.cssRules]),
   );
 
+const oneSided = (one, other) =>
+  keysOnlyIn(one, other)
+    .map((key) => `${key}: ${one.get(key)}`.replace(/\s+/g, ' '))
+    .sort();
+
 /** Where the two differ: each side's own declarations, and those both make with another value. */
 const differences = (phone, book) => ({
-  phoneOnly: keysOnlyIn(phone, book).sort(),
-  bookOnly: keysOnlyIn(book, phone)
-    .map((key) => `${key}: ${book.get(key)}`.replace(/\s+/g, ' '))
-    .sort(),
+  phoneOnly: oneSided(phone, book),
+  bookOnly: oneSided(book, phone),
   changed: [...book]
     .filter(([key, value]) => phone.has(key) && phone.get(key) !== value)
     .map(([key, value]) => `${key}: ${phone.get(key)} -> ${value}`.replace(/\s+/g, ' '))
@@ -79,33 +82,33 @@ it('lays the dialogs out as their phone rules do', () => {
     // hint's widest, the dialog fills its side and so casts no shadow), rows that no dialog has, and what the
     // container query of editeditions.css already does.
     phoneOnly: [
-      '.action-hint .btn width',
-      '.action-hint margin-left',
-      '.action-hint max-width',
-      '.action-hint--line align-items',
-      '.action-hint--line margin-left',
-      '.action-hint--line max-width',
-      '.action-hint--line width',
-      '.action-hint--row align-items',
-      '.action-hint--row margin-left',
-      '.action-hint--row max-width',
-      '.action-hint--row width',
-      '.action-hint__text--row text-align-all',
-      '.action-hint__text--row text-align-last',
-      '.ee padding-bottom',
-      '.ee padding-left',
-      '.ee padding-right',
-      '.ee padding-top',
-      '.ee__dialog box-shadow-blur',
-      '.ee__dialog box-shadow-color',
-      '.ee__dialog box-shadow-offset',
-      '.ee__dialog box-shadow-position',
-      '.ee__dialog box-shadow-spread',
-      '.ee__not-cell padding-top',
-      '.fix__actions align-items',
-      '.fix__actions flex-direction',
-      '.fix__forced align-items',
-      '.sp__choose width',
+      '.action-hint .btn width: 100%',
+      '.action-hint margin-left: 0px',
+      '.action-hint max-width: none',
+      '.action-hint--line align-items: stretch',
+      '.action-hint--line margin-left: 0px',
+      '.action-hint--line max-width: none',
+      '.action-hint--line width: 100%',
+      '.action-hint--row align-items: stretch',
+      '.action-hint--row margin-left: 0px',
+      '.action-hint--row max-width: none',
+      '.action-hint--row width: 100%',
+      '.action-hint__text--row text-align-all: left',
+      '.action-hint__text--row text-align-last: auto',
+      '.ee padding-bottom: 0px',
+      '.ee padding-left: 0px',
+      '.ee padding-right: 0px',
+      '.ee padding-top: 0px',
+      '.ee__dialog box-shadow-blur: 0px',
+      '.ee__dialog box-shadow-color: transparent',
+      '.ee__dialog box-shadow-offset: none',
+      '.ee__dialog box-shadow-position: outset',
+      '.ee__dialog box-shadow-spread: 0px',
+      '.ee__not-cell padding-top: 0px',
+      '.fix__actions align-items: stretch',
+      '.fix__actions flex-direction: column',
+      '.fix__forced align-items: stretch',
+      '.sp__choose width: 100%',
     ],
     // The fold's own: the dialog's place, and what a half narrower than any phone needs.
     bookOnly: [
@@ -134,16 +137,17 @@ it('closes them up in a short window as a short phone does', () => {
   expect(differences(phone, dialogs(short))).toEqual({
     // The body keeps its tall sides.
     phoneOnly: [
-      '.ee__body padding-inline-end',
-      '.ee__body padding-inline-start',
-      '.ee__footer padding-bottom',
-      '.ee__footer padding-left',
-      '.ee__footer padding-right',
-      '.ee__footer padding-top',
-      '.ee__header padding-bottom',
-      '.ee__header padding-left',
-      '.ee__header padding-right',
-      '.ee__header padding-top',
+      '.ee__body padding-inline-end: 20px',
+      '.ee__body padding-inline-start: 20px',
+      '.ee__body padding-inline: max(20px, var(--cf-edge-left)) max(20px, var(--cf-edge-right))',
+      '.ee__footer padding-bottom: 10px',
+      '.ee__footer padding-left: 20px',
+      '.ee__footer padding-right: 20px',
+      '.ee__footer padding-top: 10px',
+      '.ee__header padding-bottom: 8px',
+      '.ee__header padding-left: 20px',
+      '.ee__header padding-right: 20px',
+      '.ee__header padding-top: 12px',
     ],
     bookOnly: ['.ee__footer column-gap: 6px', '.ee__footer row-gap: 6px'],
     changed: [

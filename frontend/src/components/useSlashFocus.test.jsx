@@ -34,6 +34,24 @@ describe('"/" focuses search', () => {
     expect(screen.getByRole('searchbox', { name: 'Search' })).not.toHaveFocus();
   });
 
+  it('leaves the field alone while a menu is open, wherever the focus is', async () => {
+    render(
+      <>
+        <Page />
+        <div role="menu" aria-label="Menu">
+          <button type="button" role="menuitem">
+            Item
+          </button>
+        </div>
+      </>,
+    );
+    await userEvent.keyboard('/');
+    screen.getByRole('menuitem', { name: 'Item' }).focus();
+    await userEvent.keyboard('/');
+    expect(screen.getByRole('searchbox', { name: 'Search' })).not.toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'Item' })).toHaveFocus();
+  });
+
   it('focuses the search field when nothing is being typed into', async () => {
     render(<Page />);
     await userEvent.keyboard('/');

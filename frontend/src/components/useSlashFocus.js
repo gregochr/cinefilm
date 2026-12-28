@@ -17,8 +17,9 @@ export function useSlashFocus() {
     const onKeyDown = (event) => {
       if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
-      // A modal dialog (the search sheet is one) owns the keyboard: nothing behind it may take focus.
-      if (document.querySelector('[aria-modal="true"]')) return;
+      // A modal dialog (the search sheet is one) or an open menu owns the keyboard: nothing behind it may take focus,
+      // and the sheet must not open under a menu.
+      if (document.querySelector('[aria-modal="true"], [role="menu"]')) return;
       const field = document.querySelector('[data-global-search]');
       // A browser ignores focus() on a hidden element, so the focus says whether the field took it.
       field?.focus();
