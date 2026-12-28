@@ -11,11 +11,18 @@ import {
   atSize,
 } from './helpers.js';
 
-// Safari's controls on the closed screen are a strip down the right; the left is the camera's side.
+// Safari's controls on the closed screen are a strip down the right; the left is the camera's side. 60px is more than
+// any gutter, so it shows on every size; 24px is the small one. No control goes under an inset, and what is read, and
+// the end of a sideways row, keep 8px past it (iphone-duo-plan.md decision 4; `outsideSides` says why not controls).
 const SIDES = [
-  { name: 'a 60px right inset', insets: { right: 60 }, keep: { right: 60 } },
-  { name: 'a 24px left inset', insets: { left: 24 }, keep: { left: 24 } },
-];
+  { side: 'right', inset: 60 },
+  { side: 'left', inset: 60 },
+  { side: 'left', inset: 24 },
+].map(({ side, inset }) => ({
+  name: `a ${inset}px ${side} inset`,
+  insets: { [side]: inset },
+  keep: { [side]: inset, words: { left: 0, right: 0, [side]: inset + 8 } },
+}));
 
 for (const size of SIZES) {
   test.describe(label(size), () => {

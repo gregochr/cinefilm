@@ -222,14 +222,14 @@ it.each([
     'player.css',
     '.player__top',
     'padding-left',
-    'max(12px, calc(env(safe-area-inset-left) + 8px))',
+    'var(--cf-edge-left)', // where the header has its own, so the back button does not move
     SHORT_LANDSCAPE,
   ],
   [
     'player.css',
     '.player__top',
     'padding-right',
-    'max(20px, calc(env(safe-area-inset-right) + 8px))',
+    'var(--cf-edge-right)', // where the header has its own, so the back button does not move
     SHORT_LANDSCAPE,
   ],
   [

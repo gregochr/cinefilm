@@ -359,6 +359,9 @@ jobs:
   # jsdom has no layout, so these run the app in a real browser at the iPhone Duo's sizes and measure it: nothing
   # sideways, nothing under the side insets, the back button in one place, nothing lost on a resize (frontend/e2e/).
   # They use a built fixtures bundle, so no backend. NOT a required check: making it one is a repository setting.
+  # The steps are skipped in deploy.yml's reuse of this workflow (the only run on a tag), so that a layout failure or a
+  # Playwright download outage never blocks a release or a hotfix. Not told apart by a missing secret, as `sonar` does:
+  # that would also skip Dependabot's pull requests, which get none.
   layout:
     needs: changes
     name: Layout — Playwright checks
@@ -367,10 +370,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && github.ref_type != 'tag'
 
       - name: Set up Node 24
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && github.ref_type != 'tag'
         uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -378,25 +381,29 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && github.ref_type != 'tag'
         run: cd frontend && npm ci --ignore-scripts
 
       # The browser that matches the pinned @playwright/test, with the system libraries it needs.
       - name: Install Chromium
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && github.ref_type != 'tag'
         run: cd frontend && npx playwright install --with-deps chromium
 
       - name: Layout checks (Playwright)
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && github.ref_type != 'tag'
         run: cd frontend && npm run test:layout
 
       - name: Upload the report
-        if: failure() && needs.changes.outputs.docs_only != 'true'
+        if: failure() && needs.changes.outputs.docs_only != 'true' && github.ref_type != 'tag'
         uses: actions/upload-artifact@v7
         with:
           name: layout-report
           path: frontend/playwright-report
           retention-days: 7
+
+      - name: Release — layout checks skipped
+        if: needs.changes.outputs.docs_only != 'true' && github.ref_type == 'tag'
+        run: echo "A release does not wait for the layout checks; they ran on the pull request. This job reports success."
 
       - name: Documentation-only change — suite skipped
         if: needs.changes.outputs.docs_only == 'true'

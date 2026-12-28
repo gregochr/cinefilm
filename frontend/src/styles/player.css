@@ -706,7 +706,7 @@
     height: 44px;
   }
 }
-/* A phone on its side: a shorter top bar with the back button at the edge, and icon buttons only. */
+/* A phone on its side: a shorter top bar with the back button where the header has it, and icon buttons only. */
 @media (max-height: 500px) and (orientation: landscape) {
   .player__chrome {
     background:
@@ -741,8 +741,8 @@
   }
   .player__top {
     height: calc(64px + env(safe-area-inset-top));
-    padding-left: max(12px, calc(env(safe-area-inset-left) + 8px));
-    padding-right: max(20px, calc(env(safe-area-inset-right) + 8px));
+    padding-left: var(--cf-edge-left);
+    padding-right: var(--cf-edge-right);
   }
   /* Too short for the message to wrap its button under it: the words take two lines beside it. */
   .stepdown {

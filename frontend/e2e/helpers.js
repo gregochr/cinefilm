@@ -112,15 +112,35 @@ export const sidewaysScroll = (page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 /**
+ * The boxes that are meant to scroll sideways: the poster and still rows, the filter strips, Admin's section tabs and
+ * playback chart. Any other box that does is reported: a box that scrolls downwards computes `overflow-x: auto` too,
+ * so what is too wide for a dialog or a panel would otherwise hide in one.
+ */
+const SCROLLERS = [
+  '.row__grid--posters',
+  '.row__grid--stills',
+  '.filters .field',
+  '.filters .segmented',
+  '.libfilters__strip',
+  '.admin__nav',
+  '.pchart__scroll',
+].join(', ');
+
+/**
  * The visible text and controls that reach past `left` px from the window's left side or `right` px from its right,
  * each as a short description. With both 0 it finds what is cut off by the window, which the document's scroll width
  * cannot show: `.app` clips sideways. Two things are let through: a control as big as the window (the player's tap
- * surface), and what is inside a sideways scroller, which can be scrolled into view (on the left, only once it has
- * been scrolled; at its start it has to begin clear of the side).
+ * surface), and what is inside one of the SCROLLERS, which can be scrolled into view (on the left, only once it has
+ * been scrolled; at its start it has to begin clear of the side). Each of those is also scrolled to its end, where its
+ * last item has to be clear of the right side.
+ *
+ * `words` is the margin for text and for a row's far end, where it differs from the controls'. A control's box may
+ * reach into the 8px past an inset (the tab bar's tabs start at it, "See all" hangs 8px over the edge to line its words
+ * up); what is read may not.
  */
-export const outsideSides = (page, { left = 0, right = 0 } = {}) =>
+export const outsideSides = (page, { left = 0, right = 0, words = { left, right } } = {}) =>
   page.evaluate(
-    ({ left, right }) => {
+    ({ left, right, words, scrollers }) => {
       const width = document.documentElement.clientWidth;
       const height = window.innerHeight;
       const controls =
@@ -135,8 +155,10 @@ export const outsideSides = (page, { left = 0, right = 0 } = {}) =>
         for (let node = clipper; node; node = node.parentElement) {
           const { overflowX } = getComputedStyle(node);
           if (overflowX === 'visible' || node === document.documentElement) continue;
-          if (/auto|scroll/.test(overflowX) && node.scrollWidth > node.clientWidth) {
-            scroller ??= node;
+          if (/auto|scroll/.test(overflowX)) {
+            // An unintended one cuts nothing here, so that what is too wide for it is reported.
+            if (!node.matches(scrollers)) continue;
+            if (node.scrollWidth > node.clientWidth) scroller ??= node;
           }
           const box = node.getBoundingClientRect();
           if (box.left <= 0 && box.right >= width) continue;
@@ -147,23 +169,47 @@ export const outsideSides = (page, { left = 0, right = 0 } = {}) =>
       };
 
       const found = [];
-      const check = (element, clipper, rect, what) => {
+      const check = (element, clipper, rect, what, margin) => {
         if (rect.width < 2 || rect.height < 2) return;
         if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
         const { from, to, scroller } = shown(clipper, rect);
         if (to - from < 2) return;
-        const pastLeft = from < left - 0.5 && !(scroller && scroller.scrollLeft > 0);
-        const pastRight = to > width - right + 0.5 && !scroller;
+        const pastLeft = from < margin.left - 0.5 && !(scroller && scroller.scrollLeft > 0);
+        const pastRight = to > width - margin.right + 0.5 && !scroller;
         if (pastLeft || pastRight) found.push(`${what} [${Math.round(from)}, ${Math.round(to)}]`);
       };
 
+      for (const element of document.body.querySelectorAll('*')) {
+        if (element.matches('input, textarea, select') || !element.checkVisibility()) continue;
+        if (!/auto|scroll/.test(getComputedStyle(element).overflowX)) continue;
+        if (element.scrollWidth <= element.clientWidth + 1) continue;
+        if (!element.matches(scrollers)) {
+          found.push(
+            `unintended sideways scroll: ${element.tagName.toLowerCase()}.${element.className}`,
+          );
+          continue;
+        }
+        const start = element.scrollLeft;
+        element.scrollLeft = element.scrollWidth;
+        const last = [...element.children].findLast(
+          (child) => child.getBoundingClientRect().width > 1,
+        );
+        const end = last?.getBoundingClientRect().right ?? 0;
+        if (end > width - words.right + 0.5) {
+          found.push(`far end of .${element.className} [${Math.round(end)}]`);
+        }
+        element.scrollLeft = start;
+      }
       for (const element of document.querySelectorAll(controls)) {
         const rect = element.getBoundingClientRect();
         const covers =
           rect.left <= 0 && rect.right >= width && rect.top <= 0 && rect.bottom >= height;
         if (covers) continue;
         const name = element.getAttribute('aria-label') || element.textContent.trim().slice(0, 30);
-        check(element, element.parentElement, rect, `${element.tagName.toLowerCase()} "${name}"`);
+        check(element, element.parentElement, rect, `${element.tagName.toLowerCase()} "${name}"`, {
+          left,
+          right,
+        });
       }
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
@@ -172,12 +218,12 @@ export const outsideSides = (page, { left = 0, right = 0 } = {}) =>
         if (!text) continue;
         range.selectNodeContents(node);
         for (const rect of range.getClientRects()) {
-          check(node.parentElement, node.parentElement, rect, `text "${text.slice(0, 30)}"`);
+          check(node.parentElement, node.parentElement, rect, `text "${text.slice(0, 30)}"`, words);
         }
       }
       return found;
     },
-    { left, right },
+    { left, right, words, scrollers: SCROLLERS },
   );
 
 /** Fakes what is cut out of the window's sides, as `env(safe-area-inset-*)` reports it. Chromium only. */
@@ -185,4 +231,18 @@ export async function fakeInsets(page, insets) {
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setSafeAreaInsetsOverride', { insets });
   await settle(page);
+  // Read back through env(): an override that did nothing would otherwise pass every check.
+  const seen = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.paddingLeft = 'env(safe-area-inset-left)';
+    probe.style.paddingRight = 'env(safe-area-inset-right)';
+    document.body.append(probe);
+    const { paddingLeft, paddingRight } = getComputedStyle(probe);
+    probe.remove();
+    return { left: parseFloat(paddingLeft), right: parseFloat(paddingRight) };
+  });
+  expect(seen, 'the faked safe-area inset is not what env() reports').toEqual({
+    left: insets.left ?? 0,
+    right: insets.right ?? 0,
+  });
 }

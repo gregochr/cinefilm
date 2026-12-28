@@ -128,6 +128,7 @@ describe.each([
 describe.each([
   ['desktop', ''],
   ['phone', PHONE],
+  ['short window', '(min-width: 441px) and (max-height: 500px)'],
 ])('the header over a hero, %s', (name, media) => {
   const [shade] = gradients(token('--cf-header-shade'));
   const bar = px(cssValue('base.css', '.header__bar', 'height', media));

@@ -38,8 +38,13 @@ describe('skeletons', () => {
       cssValue('base.css', '.skeleton--hero', 'margin'),
     );
     const short = '(min-width: 441px) and (max-height: 500px)';
+    // Each is its hero's height less the header, which is 64px in a short window.
+    expect(cssValue('base.css', '.header__bar', 'height', short)).toBe('64px');
     expect(cssValue('base.css', '.detail-skeleton__hero', 'height', short)).toBe(
-      'calc(220px - 80px)',
+      'calc(204px - 64px)',
+    );
+    expect(cssValue('base.css', '.skeleton--hero', 'height', short)).toBe(
+      'calc(var(--cf-hero-height) - 64px)',
     );
   });
 
