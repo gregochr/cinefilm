@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import NavHistoryProvider from './components/NavHistoryProvider.jsx';
+import PostureAttribute from './components/PostureAttribute.jsx';
 import ScrollMemory from './components/ScrollMemory.jsx';
 import SignInCard from './components/SignInCard.jsx';
 import { SkeletonBlock } from './components/Skeleton.jsx';
@@ -125,6 +126,8 @@ export default function App({ initialIdentity }) {
   );
   return (
     <RoleContext.Provider value={session.role}>
+      {/* First, and outside Layout so that the player has it too. */}
+      <PostureAttribute />
       <NavHistoryProvider person={session.person}>
         <ScrollMemory session={session}>
           {leaving ? null : <ViewerDesk>{routes}</ViewerDesk>}

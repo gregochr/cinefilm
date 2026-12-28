@@ -73,6 +73,15 @@
   --cf-edge-right: max(var(--cf-gutter), calc(env(safe-area-inset-right) + 8px));
   --cf-row-gap: 56px;
 
+  /* Where a folding screen's fold lies: it runs from left to right (book) or from top to bottom (laptop) of these.
+     Left and right mean something only under `html[data-segments=book]`, top and bottom under `laptop`. Where the
+     browser does not say, the middle of the window; `dvh`, so that it is the middle of what shows between Safari's
+     bars. */
+  --cf-fold-left: env(viewport-segment-right 0 0, 50vw); /* where the left half ends */
+  --cf-fold-right: env(viewport-segment-left 1 0, 50vw); /* where the right half starts */
+  --cf-fold-top: env(viewport-segment-bottom 0 0, 50dvh); /* where the top half ends */
+  --cf-fold-bottom: env(viewport-segment-top 0 1, 50dvh); /* where the lower half starts */
+
   /* Focus (keyboard + future TV remote) */
   --cf-focus-ring: 0 0 0 3px var(--cf-bg), 0 0 0 6px #ffffff;
   --cf-focus-scale: 1.04;
