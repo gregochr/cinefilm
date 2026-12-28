@@ -107,6 +107,12 @@ async function playingFolded() {
   return player;
 }
 
+/** The network question falls due while the film is up. */
+function ask() {
+  network.question = { operator: 'AS64500 Example Rail' };
+  return media(() => fireEvent.play(screen.getByTestId('player-video')));
+}
+
 const button = (name) => screen.getByRole('button', { name });
 const row = (name) => screen.getByRole('group', { name });
 const current = (name) => within(row(name)).getByRole('button', { pressed: true });
@@ -448,27 +454,28 @@ describe('a card and the desk', () => {
     expect(region()).toHaveFocus();
   });
 
-  // The cards that leave the desk in the page, then the question, which takes no focus of its own.
-  it.each([
-    CARDS[1],
-    CARDS[2],
-    [
-      'the question',
-      async () => {
-        network.question = { operator: 'AS64500 Example Rail' };
-        await media(() => fireEvent.play(screen.getByTestId('player-video')));
-      },
-      region,
-    ],
-  ])('a pill that had focus gives it up to %s, and its rows go inert', async (_, raise, to) => {
+  it('one card giving way to the question leaves no focus in the rows', async () => {
     await open();
     await foldUp();
-    expect(screen.getByTestId('desk-choices')).not.toHaveAttribute('inert');
-    current('Audio').focus();
-    await raise();
-    expect(to()).toHaveFocus();
-    expect(screen.getByTestId('desk-choices')).toHaveAttribute('inert');
+    await CARDS[2][1]();
+    await ask();
+    await userEvent.click(button('Choose quality'));
+    expect(region()).toHaveFocus();
   });
+
+  // The cards that leave the desk in the page, then the question, which takes no focus of its own.
+  it.each([CARDS[1], CARDS[2], ['the question', ask, region]])(
+    'a pill that had focus gives it up to %s, and its rows go inert',
+    async (_, raise, to) => {
+      await open();
+      await foldUp();
+      expect(screen.getByTestId('desk-choices')).not.toHaveAttribute('inert');
+      current('Audio').focus();
+      await raise();
+      expect(to()).toHaveFocus();
+      expect(screen.getByTestId('desk-choices')).toHaveAttribute('inert');
+    },
+  );
 
   it.each([
     // The scrim tapped: the focus is on the page, and stays there.
@@ -481,6 +488,8 @@ describe('a card and the desk', () => {
     screen.getByLabelText('Password').focus();
     if (tap === 'blur') screen.getByLabelText('Password').blur();
     await foldUp();
+    expect(holder()).toHaveFocus();
+    await ask();
     expect(holder()).toHaveFocus();
   });
 });

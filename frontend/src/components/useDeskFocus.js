@@ -56,11 +56,12 @@ export function useDeskFocus({ laptop, controlsRef, playerRef, menu, setMenu, co
     (same ?? fallback).focus();
   }, [laptop, menu, setMenu, covered, controlsRef, playerRef]);
 
-  // A card has come over a row that had focus, and took none itself (its own effect has run by now).
+  // A card has come over a row that had focus, and took none itself (its own effect has run by now). Also on a row
+  // asked for: one card can give way to the next in one render, which leaves `covered` as it was.
   useEffect(() => {
     const held = onPage() || document.activeElement.closest('[inert]');
     if (covered && held && !modal()) playerRef.current.focus();
-  }, [covered, playerRef]);
+  }, [covered, focusRow, playerRef]);
 
   const openColumn = useCallback(
     (column) => (laptop ? setFocusRow({ column }) : setMenu({ column })),
