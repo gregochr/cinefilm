@@ -4,7 +4,7 @@ import { audioLabel, qualityDetail, qualityName, streamKey } from '../player/tra
 import { subtitleTiming, subtitlesWrong } from '../state/subtitleFixCopy.js';
 import { CheckIcon } from './icons.jsx';
 import Meta from './Meta.jsx';
-import { useWrongGone } from './useWrongGone.js';
+import { useFocusWhenGone } from './useFocusWhenGone.js';
 
 /**
  * Moves focus between enabled menu items with the arrow keys. The position comes from every item, so the focused one
@@ -233,7 +233,7 @@ export function AudioSubtitlesPanel({
       root
     )?.focus();
   }, []);
-  useWrongGone(wrong?.available, landOnSubtitle);
+  useFocusWhenGone(wrong?.available, landOnSubtitle);
   const { options, empty: noSubtitles } = subtitleChoices({
     streams: subtitleStreams,
     hasForced: hasForcedSubtitle,

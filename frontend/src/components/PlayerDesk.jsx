@@ -8,7 +8,7 @@ import { Button } from './Button.jsx';
 import { PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon } from './icons.jsx';
 import { QualityLine } from './PlayerOverlays.jsx';
 import Scrubber from './Scrubber.jsx';
-import { useWrongGone } from './useWrongGone.js';
+import { useFocusWhenGone } from './useFocusWhenGone.js';
 
 const PRESSED = '[aria-pressed="true"]';
 
@@ -24,7 +24,10 @@ function Pill({ label, name = label, disabled, locked, className = '', onPress, 
       aria-label={name === label ? undefined : name}
       aria-disabled={locked || undefined}
       disabled={disabled}
-      onFocus={(event) => showWhole(event.currentTarget)}
+      // Not for a pointer: scrolling the button away before the release would lose the click.
+      onFocus={(event) => {
+        if (event.currentTarget.matches(':focus-visible')) showWhole(event.currentTarget);
+      }}
       onClick={(event) => {
         if (locked) return;
         const button = event.currentTarget;
@@ -126,7 +129,8 @@ export default function PlayerDesk({
       playRef.current
     ).focus();
   }, []);
-  useWrongGone(wrong?.available, landOnSubtitle);
+  useFocusWhenGone(wrong?.available, landOnSubtitle);
+  useFocusWhenGone(timing?.available, landOnSubtitle);
 
   const note = qualityNote(qualities, stopped);
   const { options, empty } = subtitleChoices({
@@ -213,13 +217,17 @@ export default function PlayerDesk({
             listRef={qualityRef}
           >
             {qualities.map((q) => {
-              const name = qualityName(q.id);
-              const parts = [].concat(qualityDetail(q, { width, activeRung }));
+              // Auto's one detail, the rung playing, is in its words; the others' is added to the name.
+              const auto = q.id === 'auto';
+              const label = auto
+                ? `${qualityName(q.id)} (${qualityName(activeRung)})`
+                : qualityName(q.id);
+              const parts = auto ? [] : qualityDetail(q, { width, activeRung });
               return (
                 <Pill
                   key={q.id}
-                  label={q.id === 'auto' ? `${name} (${qualityName(activeRung)})` : name}
-                  name={[name, ...parts].join(', ')}
+                  label={label}
+                  name={[label, ...parts].join(', ')}
                   aria-pressed={quality === q.id}
                   disabled={!q.available}
                   locked={stopped}
@@ -229,7 +237,7 @@ export default function PlayerDesk({
             })}
           </Row>
 
-          <Row label="Audio" current={String(audioValue)} listRef={audioRef}>
+          <Row label="Audio" current={audioValue} listRef={audioRef}>
             {audioStreams.map((s) => {
               const { name, detail } = audioLabel(s);
               return (
@@ -246,7 +254,7 @@ export default function PlayerDesk({
 
           <Row
             label="Subtitles"
-            current={String(subtitleValue)}
+            current={subtitleValue}
             describedBy={described}
             listRef={subtitlesRef}
           >

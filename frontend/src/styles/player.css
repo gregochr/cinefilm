@@ -838,6 +838,9 @@
 .desk .back {
   background: var(--cf-tag);
 }
+.desk .back:hover {
+  background: var(--cf-button-hover);
+}
 .desk__title {
   flex: 1;
   min-width: 0;
@@ -923,7 +926,8 @@
   gap: 6px;
   min-width: 0;
   overflow-x: auto;
-  overscroll-behavior: contain;
+  /* Held sideways only: a drag up or down that starts on a button scrolls the choices. */
+  overscroll-behavior: contain auto;
   padding: 6px;
   margin: -6px;
   scroll-padding: 6px;
@@ -962,7 +966,8 @@
   color: var(--cf-text-disabled);
   cursor: default;
 }
-/* Stopped from Admin: still the choice, and seen to be, but not to be changed. */
+/* Stopped from Admin, or not to be had for now: still the choice, and seen to be. */
+.desk__pill[aria-pressed='true']:disabled,
 .desk__pill[aria-pressed='true'][aria-disabled='true'] {
   color: var(--cf-on-primary);
   opacity: 0.55;
@@ -986,6 +991,16 @@
 }
 .desk__problem {
   color: var(--cf-problem);
+}
+/* Forced colours drop the white fill: the choice takes the system's highlight, as Admin's current tab does. */
+@media (forced-colors: active) {
+  .desk__pill[aria-pressed='true'],
+  .desk__pill[aria-pressed='true']:disabled,
+  .desk__pill[aria-pressed='true'][aria-disabled='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 .desk .desk__big.btn--bare:hover {
   background: var(--cf-button-hover);

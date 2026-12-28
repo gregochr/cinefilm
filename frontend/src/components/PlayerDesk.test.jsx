@@ -63,7 +63,14 @@ const names = (group) =>
     .map((b) => b.getAttribute('aria-label') ?? b.textContent);
 
 let scrolled;
+// jsdom calls every focus visible, a click's included.
+let keyboard;
 beforeEach(() => {
+  keyboard = true;
+  const matches = Element.prototype.matches;
+  vi.spyOn(Element.prototype, 'matches').mockImplementation(function focusVisible(selector) {
+    return selector === ':focus-visible' ? keyboard : matches.call(this, selector);
+  });
   scrolled = [];
   Element.prototype.scrollIntoView = function scrollIntoView() {
     scrolled.push(this.textContent);
@@ -71,6 +78,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete Element.prototype.scrollIntoView;
+  vi.restoreAllMocks();
 });
 
 describe('the title row', () => {
@@ -87,6 +95,11 @@ describe('the title row', () => {
     expect(p.onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('says so when the connection is limited', () => {
+    render(<PlayerDesk {...props({ indicator: { parts: ['Slow'], limited: true } })} />);
+    expect(screen.getByText('Connection is limited.')).toBeInTheDocument();
+  });
+
   it('keeps the status region mounted and fills it in place', () => {
     const p = props();
     const { rerender } = render(<PlayerDesk {...p} />);
@@ -99,6 +112,12 @@ describe('the title row', () => {
 });
 
 describe('the scrubber and transport', () => {
+  it('shows how far the film is buffered', () => {
+    render(<PlayerDesk {...props()} />);
+    const width = parseFloat(screen.getByTestId('scrubber-buffered').style.width);
+    expect(width).toBeCloseTo((5_000_000 / 9_840_000) * 100);
+  });
+
   it('seeks, skips ten seconds each way and pauses', async () => {
     const p = props();
     render(<PlayerDesk {...p} />);
@@ -122,14 +141,14 @@ describe('the rows of choices', () => {
   it('names each quality with its detail, shows the rung Auto plays, and presses the current one', () => {
     render(<PlayerDesk {...props()} />);
     expect(names('Quality')).toEqual([
-      'Auto, now 1080p',
+      'Auto (1080p)',
       'Original, 1080p, 18.4 Mbps',
       '720p, pre-made',
       '480p',
     ]);
-    expect(inRow('Quality', 'Auto, now 1080p')).toHaveTextContent('Auto (1080p)');
+    expect(inRow('Quality', 'Auto (1080p)')).toHaveTextContent('Auto (1080p)');
     expect(inRow('Quality', '720p, pre-made')).toHaveTextContent(/^720p$/);
-    expect(inRow('Quality', 'Auto, now 1080p')).toHaveAttribute('aria-pressed', 'true');
+    expect(inRow('Quality', 'Auto (1080p)')).toHaveAttribute('aria-pressed', 'true');
     expect(inRow('Quality', '720p, pre-made')).toHaveAttribute('aria-pressed', 'false');
     expect(inRow('Quality', '480p')).toBeDisabled();
   });
@@ -141,6 +160,12 @@ describe('the rows of choices', () => {
     expect(inRow('Audio', 'English 5.1, AC3')).toHaveAttribute('aria-pressed', 'true');
     expect(inRow('Audio', 'Commentary')).toHaveAttribute('aria-pressed', 'false');
     expect(inRow('Subtitles', 'Off, forced if needed')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('presses a choice whose value came as text', () => {
+    render(<PlayerDesk {...props({ audioValue: '2', subtitleValue: '3' })} />);
+    expect(inRow('Audio', 'Commentary')).toHaveAttribute('aria-pressed', 'true');
+    expect(inRow('Subtitles', 'French')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('hands each choice to its handler and leaves focus on it, though the handler takes it away', async () => {
@@ -212,13 +237,29 @@ describe('scrolling to the current choice', () => {
     expect(scrolled).toEqual([]);
     rerender(<PlayerDesk {...p} subtitleValue={3} />);
     expect(scrolled).toEqual(['French']);
+    scrolled = [];
+    rerender(<PlayerDesk {...p} subtitleValue={3} quality="720p" />);
+    expect(scrolled).toEqual(['720p']);
+    scrolled = [];
+    rerender(<PlayerDesk {...p} subtitleValue={3} quality="720p" audioValue={2} />);
+    expect(scrolled).toEqual(['Commentary']);
   });
 
-  it('brings a focused button in whole', async () => {
+  it('brings a button focused from the keyboard in whole', () => {
     render(<PlayerDesk {...props()} />);
     scrolled = [];
     inRow('Audio', 'Commentary').focus();
     expect(scrolled).toEqual(['Commentary']);
+  });
+
+  it('leaves a button under a pointer where it is, so that its click lands', async () => {
+    const p = props();
+    render(<PlayerDesk {...p} />);
+    scrolled = [];
+    keyboard = false;
+    await userEvent.click(inRow('Audio', 'Commentary'));
+    expect(scrolled).toEqual([]);
+    expect(p.onAudio).toHaveBeenCalledWith(2);
   });
 });
 
@@ -315,6 +356,25 @@ describe('subtitle timing and "Subtitles are wrong"', () => {
     expect(inRow('Subtitles', 'Off, forced if needed')).toHaveFocus();
   });
 
+  it('puts focus on the pressed subtitle, not the first, after either kind of button goes', () => {
+    const p = props({ subtitleValue: 3 });
+    const { rerender } = render(<PlayerDesk {...p} wrong={wrong()} />);
+    button('Subtitles are wrong').focus();
+    rerender(<PlayerDesk {...p} wrong={wrong({ available: false })} />);
+    expect(inRow('Subtitles', 'French')).toHaveFocus();
+  });
+
+  it.each(['Show lines 0.25 seconds earlier', 'Show lines 0.25 seconds later', 'Reset timing'])(
+    'puts focus on the pressed subtitle when "%s" goes while holding it',
+    (name) => {
+      const p = props({ subtitleValue: 3 });
+      const { rerender } = render(<PlayerDesk {...p} timing={timing()} />);
+      button(name).focus();
+      rerender(<PlayerDesk {...p} timing={timing({ available: false })} />);
+      expect(inRow('Subtitles', 'French')).toHaveFocus();
+    },
+  );
+
   it('takes the first choice, else the play button, when none is pressed', () => {
     const p = props({ subtitleValue: 'gone' });
     const { rerender } = render(<PlayerDesk {...p} wrong={wrong()} />);
@@ -331,11 +391,11 @@ describe('subtitle timing and "Subtitles are wrong"', () => {
 
 describe('a request to focus a row', () => {
   it.each([
-    ['quality', 'Quality', 'Auto, now 1080p'],
-    ['audio', 'Audio', 'English 5.1, AC3'],
-    ['subtitles', 'Subtitles', 'Off, forced if needed'],
+    ['quality', 'Quality', '720p, pre-made'],
+    ['audio', 'Audio', 'Commentary'],
+    ['subtitles', 'Subtitles', 'French'],
   ])('goes to the pressed button of %s', (column, group, name) => {
-    const p = props();
+    const p = props({ quality: '720p', audioValue: 2, subtitleValue: 3 });
     const { rerender } = render(<PlayerDesk {...p} />);
     rerender(<PlayerDesk {...p} focusRow={{ column }} />);
     expect(inRow(group, name)).toHaveFocus();
@@ -379,7 +439,7 @@ describe('the keyboard', () => {
       button('Back 10 seconds'),
       button('Pause'),
       button('Forward 10 seconds'),
-      inRow('Quality', 'Auto, now 1080p'),
+      inRow('Quality', 'Auto (1080p)'),
       inRow('Quality', 'Original, 1080p, 18.4 Mbps'),
       inRow('Quality', '720p, pre-made'),
       inRow('Audio', 'English 5.1, AC3'),

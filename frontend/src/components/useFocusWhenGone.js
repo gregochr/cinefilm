@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * "Subtitles are wrong" leaves once the download is gone. If it took focus with it (focus fell to the page), `land`
- * places it; when the viewer's focus is anywhere else it stays where it is.
+ * For buttons that leave: "Subtitles are wrong" once the download is gone, the timing buttons once no file shows. If
+ * they took focus with them (focus fell to the page), `land` places it; focus that is anywhere else stays.
  */
-export function useWrongGone(available, land) {
+export function useFocusWhenGone(available, land) {
   const had = useRef(Boolean(available));
   useEffect(() => {
     const has = Boolean(available);

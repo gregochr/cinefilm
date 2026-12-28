@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { useWrongGone } from './useWrongGone.js';
+import { useFocusWhenGone } from './useFocusWhenGone.js';
 
 function Harness({ available, land }) {
-  useWrongGone(available, land);
+  useFocusWhenGone(available, land);
   return (
     <>
       {available ? <button type="button">Wrong</button> : null}
@@ -14,7 +14,7 @@ function Harness({ available, land }) {
 
 const button = (name) => screen.getByRole('button', { name });
 
-describe('useWrongGone', () => {
+describe('useFocusWhenGone', () => {
   it('places focus when the button leaves holding it, once', () => {
     const land = vi.fn();
     const { rerender } = render(<Harness available land={land} />);
