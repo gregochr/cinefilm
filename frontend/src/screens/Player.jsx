@@ -27,9 +27,13 @@ import {
   StoppedCard,
   UnavailableCard,
 } from '../components/PlayerOverlays.jsx';
+import PlayerDesk from '../components/PlayerDesk.jsx';
 import Scrubber from '../components/Scrubber.jsx';
 import { withTimeout } from '../api/timeout.js';
 import { ErrorState } from '../components/StateMessages.jsx';
+import { useDeskFocus } from '../components/useDeskFocus.js';
+import { useLate } from '../components/useLate.js';
+import { usePosture } from '../components/usePosture.js';
 import { bankedAhead } from '../player/buffered.js';
 import { useAutoHide } from '../player/autohide.js';
 import { END_FADE_MS, prefersReducedMotion } from '../player/endFade.js';
@@ -224,6 +228,15 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   const [muted, setMuted] = useState(false);
   // The panel, or null. An object for each request to open it, so that Q or A on an open panel moves focus again.
   const [menu, setMenu] = useState(null);
+  // Folded like a laptop: the film above the fold, PlayerDesk below it in place of the bars, and never a panel.
+  const laptop = usePosture() === 'laptop';
+  const controlsRef = useRef(null);
+  const { panel, focusRow, openColumn, remember } = useDeskFocus({
+    laptop,
+    controlsRef,
+    menu,
+    setMenu,
+  });
   const [fullscreen, setFullscreen] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
   // The film ended after the viewer chose to keep watching the credits (the button and Esc are the same choice):
@@ -316,6 +329,9 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     top: topRung(stream.renditions),
     kbps: stream.kbps,
   });
+  // Stopped and unavailable have their own cards; a stall is told after 400 ms, so that a short one never flashes.
+  const hasCard = stream.mode === 'stopped' || stream.mode === 'unavailable';
+  const late = useLate(buffering && !hasCard && !stream.reconnecting, 400);
   // The slow-connection card waits while the network question is due (decision 18).
   const questionDue = environment.question !== null;
   const slowCard = useSlowCard(
@@ -365,12 +381,17 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
     const id = setTimeout(() => leaveAfterFadeRef.current(), END_FADE_MS);
     return () => clearTimeout(id);
   }, [fadingOut]);
-  const { visible, poke } = useAutoHide({ playing, menuOpen: menu !== null, ended: endOverlay });
+  const { visible, poke } = useAutoHide({
+    playing,
+    menuOpen: panel !== null,
+    ended: endOverlay,
+    pinned: laptop,
+  });
   // One card at a time: the question waits for the slow-connection card, the end card and the unavailable card,
   // and hides while a menu is open (on a phone it would lie over it).
   const questionShowing =
     questionDue &&
-    menu === null &&
+    panel === null &&
     !slowCard.open &&
     !endOverlay &&
     stream.mode !== 'unavailable' &&
@@ -379,7 +400,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   // The step-down message gives way: to the panel, to either card while it is on screen, to anything that ends or interrupts
   // the film. It is dropped, not put off.
   const stepDownBlocked =
-    menu !== null ||
+    panel !== null ||
     slowCard.open ||
     slowCard.due ||
     questionShowing ||
@@ -618,11 +639,13 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   };
 
   const chooseAudio = (key) => {
-    dropStepDown();
+    // The track already playing is one tap away on the desk: it must not restart the stream.
+    const changed = String(key) !== String(audio);
+    if (changed) dropStepDown();
     setAudio(key);
     playback.savePreferences({ audioStreamId: key });
     // The server picks the audio when it makes the session, so a new one starts at the current position.
-    if (stream.mode === 'hls') stream.restart();
+    if (changed && stream.mode === 'hls') stream.restart();
   };
 
   const chooseQuality = (qualityId) => {
@@ -689,14 +712,14 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         chooseSubtitle(nextSubtitle(edition.subtitleStreams, subtitle, fullSubtitle));
         break;
       case 'openAudio':
-        setMenu({ column: 'audio' });
+        openColumn('audio');
         break;
       case 'openQuality':
-        setMenu({ column: 'quality' });
+        openColumn('quality');
         break;
       case 'escape': {
         const step = resolveEscape({
-          menuOpen: menu !== null,
+          menuOpen: panel !== null,
           question: questionShowing,
           fullscreen,
           endOverlay,
@@ -827,6 +850,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
   };
 
   const director = film.directors?.[0]?.name || film.director;
+  const year = edition.year ?? film.year;
   // "Play again" after Admin stopped the playback: nothing is remounted. The same player, video and hooks go on; the
   // health record starts a new viewing (a new playback id, the clock at zero) and the stream starts again from where
   // the stop caught it (0 is a position too). It reads Preparing like a fresh start, and focus goes back to the player (the
@@ -846,7 +870,30 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
 
   // Just after a new quality is chosen, the rung is still the old session's: it is not named.
   const playingRung = stream.rungQuality === quality ? stream.rung : null;
+  const stallWords = started ? loadingText(playingRung) : 'Preparing';
+  // The desk says in words beside the title what the flat player lays over the picture.
+  const status = hasCard ? null : stream.reconnecting ? 'Reconnecting…' : late ? stallWords : null;
   const keptQuality = edition.qualities.find((q) => q.id === shownStepDown?.from);
+  const subtitleTimingProps = {
+    available: owner && timing.available,
+    offsets: shownOffsets,
+    atZero: inSync(shownOffsets) && inSync(timing.offsets),
+    atEarliest: atLimit(shownOffsets, EARLIER.delta) && atLimit(timing.offsets, EARLIER.delta),
+    atLatest: atLimit(shownOffsets, LATER.delta) && atLimit(timing.offsets, LATER.delta),
+    busy: timing.busy,
+    loading: swapsOfFile?.pending != null,
+    frozen: timing.frozen,
+    problem: timing.problem,
+    onEarlier: timing.earlier,
+    onLater: timing.later,
+    onReset: timing.reset,
+  };
+  const wrongProps = {
+    available: owner && downloadKind !== null,
+    busy: wrongSubtitles.busy,
+    problem: wrongSubtitles.problem,
+    onWrong: reportWrong,
+  };
   const hidden = !visible && !endOverlay;
   const progressPct = durationMs ? Math.min(100, (positionMs / durationMs) * 100) : 0;
 
@@ -858,6 +905,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       role="region"
       aria-label="Video player"
       tabIndex={-1}
+      onFocus={remember}
       onKeyDown={onKeyDown}
       onMouseMove={onPointerActivity}
       onPointerMove={onPointerActivity} // a finger dragging the scrubber sends no mouse moves
@@ -990,7 +1038,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         className="player__surface"
         tabIndex={-1}
         aria-label={playing ? 'Pause' : 'Play'}
-        onClick={() => (menu ? closeMenu() : togglePlay())}
+        onClick={() => (panel ? closeMenu() : togglePlay())}
         onDoubleClick={() => toggleFullscreen(containerRef.current, videoRef.current)}
       />
 
@@ -998,10 +1046,11 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
         <StoppedCard onPlayAgain={playAgain} />
       ) : stream.mode === 'unavailable' ? (
         <UnavailableCard onRetry={stream.restart} />
-      ) : stream.reconnecting ? (
+      ) : laptop ? null : stream.reconnecting ? (
         <ReconnectingNotice />
       ) : buffering ? (
-        <BufferingIndicator label={started ? loadingText(playingRung) : 'Preparing'} />
+        // Already told as words on the desk: opening the screen does not start the wait again.
+        <BufferingIndicator label={stallWords} delay={late ? 0 : 400} />
       ) : null}
       {toast ? <Toast>{toast}</Toast> : null}
       {shownStepDown ? (
@@ -1036,152 +1085,166 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
             : ''}
       </div>
 
-      <div className="player__chrome">
-        <div className="player__top">
-          <BackButton label="Details" onPress={leaveToDetail} />
-          <div className="player__title">
-            <div className="player__heading">
-              <span className="player__name">{film.title}</span>
-              {(edition.year ?? film.year) ? (
-                <span className="player__year">{edition.year ?? film.year}</span>
-              ) : null}
-            </div>
-            <QualityLine parts={indicator.parts} limited={indicator.limited} />
-          </div>
-        </div>
-
-        <div className="player__bottom">
-          {menu ? (
-            <PlayerPanel open={menu}>
-              <QualityMenu
-                qualities={edition.qualities}
-                value={quality}
-                width={edition.file?.width}
-                activeRung={activeRung}
-                stopped={stoppedByAdmin}
-                onSelect={chooseQuality}
-              />
-              <AudioSubtitlesPanel
-                audioStreams={edition.audioStreams}
-                audioValue={audio}
-                subtitleStreams={edition.subtitleStreams}
-                hasForcedSubtitle={Boolean(forcedSubtitle)}
-                hasFullSubtitle={Boolean(fullSubtitle)}
-                subtitleValue={subtitle}
-                onAudio={chooseAudio}
-                onSubtitle={chooseSubtitle}
-                timing={{
-                  available: owner && timing.available,
-                  offsets: shownOffsets,
-                  atZero: inSync(shownOffsets) && inSync(timing.offsets),
-                  atEarliest:
-                    atLimit(shownOffsets, EARLIER.delta) && atLimit(timing.offsets, EARLIER.delta),
-                  atLatest:
-                    atLimit(shownOffsets, LATER.delta) && atLimit(timing.offsets, LATER.delta),
-                  busy: timing.busy,
-                  loading: swapsOfFile?.pending != null,
-                  frozen: timing.frozen,
-                  problem: timing.problem,
-                  onEarlier: timing.earlier,
-                  onLater: timing.later,
-                  onReset: timing.reset,
-                }}
-                wrong={{
-                  available: owner && downloadKind !== null,
-                  busy: wrongSubtitles.busy,
-                  problem: wrongSubtitles.problem,
-                  onWrong: reportWrong,
-                }}
-              />
-            </PlayerPanel>
-          ) : null}
-
-          <Scrubber
+      {laptop ? (
+        <div key="desk" ref={controlsRef} className="player__desk">
+          <PlayerDesk
+            title={film.title}
+            year={year}
+            indicator={indicator}
+            status={status}
             positionMs={positionMs}
             durationMs={durationMs}
             bufferedMs={bufferedMs}
+            playing={playing}
+            onBack={leaveToDetail}
             onSeek={seekTo}
+            onSkip={(seconds) => seekTo(positionRef.current + seconds * 1000)}
+            onTogglePlay={togglePlay}
+            qualities={edition.qualities}
+            quality={quality}
+            width={edition.file?.width}
+            activeRung={activeRung}
+            stopped={stoppedByAdmin}
+            onQuality={chooseQuality}
+            audioStreams={edition.audioStreams}
+            audioValue={audio}
+            onAudio={chooseAudio}
+            subtitleStreams={edition.subtitleStreams}
+            hasForcedSubtitle={Boolean(forcedSubtitle)}
+            hasFullSubtitle={Boolean(fullSubtitle)}
+            subtitleValue={subtitle}
+            onSubtitle={chooseSubtitle}
+            timing={subtitleTimingProps}
+            wrong={wrongProps}
+            focusRow={focusRow}
           />
-
-          <div className="player__row">
-            <Button
-              variant="bare"
-              className="pbtn"
-              aria-label={playing ? 'Pause' : 'Play'}
-              onClick={togglePlay}
-            >
-              {playing ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
-            </Button>
-            <Button
-              variant="bare"
-              className="pbtn"
-              aria-label="Back 10 seconds"
-              onClick={() => seekTo(positionRef.current - 10000)}
-            >
-              <SkipBackIcon size={26} />
-            </Button>
-            <Button
-              variant="bare"
-              className="pbtn"
-              aria-label="Forward 10 seconds"
-              onClick={() => seekTo(positionRef.current + 10000)}
-            >
-              <SkipForwardIcon size={26} />
-            </Button>
-            <Button
-              variant="bare"
-              className="pbtn"
-              aria-label={muted ? 'Unmute' : 'Mute'}
-              onClick={toggleMute}
-            >
-              {muted || volume === 0 ? <MutedIcon size={22} /> : <VolumeIcon size={22} />}
-            </Button>
-            <input
-              type="range"
-              className="player__volume"
-              aria-label="Volume"
-              min={0}
-              max={1}
-              step={0.05}
-              value={muted ? 0 : volume}
-              onChange={(e) => changeVolume(Number(e.target.value))}
-            />
-            <span className="player__clock" data-testid="player-clock">
-              <span className="player__now">{formatResume(positionMs)}</span>{' '}
-              <span className="player__length">of {formatResume(durationMs)}</span>
-            </span>
-            <div className="player__spacer" />
-            <Button
-              variant="bare"
-              className="pbtn pbtn--text"
-              aria-label="Audio and subtitles"
-              aria-haspopup="menu"
-              aria-expanded={menu !== null}
-              onClick={() => setMenu(menu ? null : { column: 'audio' })}
-            >
-              <CaptionsIcon size={20} />
-              <span className="pbtn__label">Audio and subtitles</span>
-            </Button>
-            <Button
-              variant="bare"
-              className="pbtn"
-              aria-label="Fullscreen"
-              onClick={() => toggleFullscreen(containerRef.current, videoRef.current)}
-            >
-              <FullscreenIcon size={20} />
-            </Button>
+        </div>
+      ) : (
+        <div key="bars" ref={controlsRef} className="player__chrome">
+          <div className="player__top">
+            <BackButton label="Details" onPress={leaveToDetail} />
+            <div className="player__title">
+              <div className="player__heading">
+                <span className="player__name">{film.title}</span>
+                {year ? <span className="player__year">{year}</span> : null}
+              </div>
+              <QualityLine parts={indicator.parts} limited={indicator.limited} />
+            </div>
           </div>
-          <div className="player__hints" aria-hidden="true">
-            <span>Space play/pause</span>
-            <span>&larr; &rarr; 10 s</span>
-            <span>&uarr; &darr; volume</span>
-            <span>F fullscreen</span>
-            <span>C captions</span>
-            <span>Q quality</span>
-            <span>Controls hide after 3 s</span>
+
+          <div className="player__bottom">
+            {panel ? (
+              <PlayerPanel open={panel}>
+                <QualityMenu
+                  qualities={edition.qualities}
+                  value={quality}
+                  width={edition.file?.width}
+                  activeRung={activeRung}
+                  stopped={stoppedByAdmin}
+                  onSelect={chooseQuality}
+                />
+                <AudioSubtitlesPanel
+                  audioStreams={edition.audioStreams}
+                  audioValue={audio}
+                  subtitleStreams={edition.subtitleStreams}
+                  hasForcedSubtitle={Boolean(forcedSubtitle)}
+                  hasFullSubtitle={Boolean(fullSubtitle)}
+                  subtitleValue={subtitle}
+                  onAudio={chooseAudio}
+                  onSubtitle={chooseSubtitle}
+                  timing={subtitleTimingProps}
+                  wrong={wrongProps}
+                />
+              </PlayerPanel>
+            ) : null}
+
+            <Scrubber
+              positionMs={positionMs}
+              durationMs={durationMs}
+              bufferedMs={bufferedMs}
+              onSeek={seekTo}
+            />
+
+            <div className="player__row">
+              <Button
+                variant="bare"
+                className="pbtn"
+                aria-label={playing ? 'Pause' : 'Play'}
+                onClick={togglePlay}
+              >
+                {playing ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
+              </Button>
+              <Button
+                variant="bare"
+                className="pbtn"
+                aria-label="Back 10 seconds"
+                onClick={() => seekTo(positionRef.current - 10000)}
+              >
+                <SkipBackIcon size={26} />
+              </Button>
+              <Button
+                variant="bare"
+                className="pbtn"
+                aria-label="Forward 10 seconds"
+                onClick={() => seekTo(positionRef.current + 10000)}
+              >
+                <SkipForwardIcon size={26} />
+              </Button>
+              <Button
+                variant="bare"
+                className="pbtn"
+                aria-label={muted ? 'Unmute' : 'Mute'}
+                onClick={toggleMute}
+              >
+                {muted || volume === 0 ? <MutedIcon size={22} /> : <VolumeIcon size={22} />}
+              </Button>
+              <input
+                type="range"
+                className="player__volume"
+                aria-label="Volume"
+                min={0}
+                max={1}
+                step={0.05}
+                value={muted ? 0 : volume}
+                onChange={(e) => changeVolume(Number(e.target.value))}
+              />
+              <span className="player__clock" data-testid="player-clock">
+                <span className="player__now">{formatResume(positionMs)}</span>{' '}
+                <span className="player__length">of {formatResume(durationMs)}</span>
+              </span>
+              <div className="player__spacer" />
+              <Button
+                variant="bare"
+                className="pbtn pbtn--text"
+                aria-label="Audio and subtitles"
+                aria-haspopup="menu"
+                aria-expanded={panel !== null}
+                onClick={() => setMenu(panel ? null : { column: 'audio' })}
+              >
+                <CaptionsIcon size={20} />
+                <span className="pbtn__label">Audio and subtitles</span>
+              </Button>
+              <Button
+                variant="bare"
+                className="pbtn"
+                aria-label="Fullscreen"
+                onClick={() => toggleFullscreen(containerRef.current, videoRef.current)}
+              >
+                <FullscreenIcon size={20} />
+              </Button>
+            </div>
+            <div className="player__hints" aria-hidden="true">
+              <span>Space play/pause</span>
+              <span>&larr; &rarr; 10 s</span>
+              <span>&uarr; &darr; volume</span>
+              <span>F fullscreen</span>
+              <span>C captions</span>
+              <span>Q quality</span>
+              <span>Controls hide after 3 s</span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="player__hairline" aria-hidden="true">
         <div className="player__hairline-fill" style={{ width: `${progressPct}%` }} />
@@ -1196,7 +1259,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
           }}
           onChoose={() => {
             slowCard.close();
-            setMenu({ column: 'quality' });
+            openColumn('quality');
           }}
         />
       ) : null}
@@ -1208,7 +1271,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
       {endOverlay ? (
         <EndOverlay
           title={film.title}
-          year={edition.year ?? film.year}
+          year={year}
           director={director}
           onWatched={markWatchedAndLeave}
           onLibrary={leaveToLibrary}

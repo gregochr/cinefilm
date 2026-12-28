@@ -1,0 +1,52 @@
+/* The player on a screen folded like a laptop (usePosture): the film above the fold, letterboxed on black, and
+   everything else below it, where PlayerDesk takes the bars' place. Nothing here moves or resizes the video element's
+   place in the page, only its box. After player.css, which it overrides. */
+
+html[data-segments='laptop'] .player {
+  box-sizing: border-box;
+  background: var(--cf-bg-deep);
+}
+html[data-segments='laptop'] :is(.player__video, .player__still, .player__surface) {
+  bottom: auto;
+  height: var(--cf-fold-top);
+}
+html[data-segments='laptop'] .player__desk {
+  position: absolute;
+  inset: var(--cf-fold-bottom) 0 0;
+}
+
+/* Messages and cards lie over the controls, never over the film. */
+html[data-segments='laptop'] :is(.toast, .stepdown) {
+  /* The desk follows them in the page, and would paint over a toast. */
+  z-index: 4;
+  top: calc(var(--cf-fold-bottom) + 12px);
+}
+/* In the middle of the lower half; what is taller than it scrolls. */
+html[data-segments='laptop'] .slow-card {
+  box-sizing: border-box;
+  top: calc(var(--cf-fold-bottom) + 12px);
+  bottom: max(12px, env(safe-area-inset-bottom));
+  height: fit-content;
+  max-height: calc(100% - var(--cf-fold-bottom) - 12px - max(12px, env(safe-area-inset-bottom)));
+  margin-block: auto;
+  overflow-y: auto;
+}
+/* Solid, so that the controls under it do not show through its words. `safe` keeps the top in reach when it scrolls. */
+html[data-segments='laptop'] .end {
+  top: var(--cf-fold-bottom);
+  justify-content: safe center;
+  gap: 8px;
+  overflow-y: auto;
+  background: var(--cf-bg);
+}
+html[data-segments='laptop'] .end__actions {
+  margin-top: 8px;
+}
+
+/* Before there is a film to show: the way out and "Try again" are below the fold too. */
+html[data-segments='laptop'] .player--loading {
+  padding-top: var(--cf-fold-bottom);
+}
+html[data-segments='laptop'] .player__top--alone {
+  top: var(--cf-fold-bottom);
+}
