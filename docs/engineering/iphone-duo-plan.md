@@ -76,8 +76,8 @@ Thirteen PRs, one after another, frontend only. No API, database or backend chan
 8. **Continue watching shows 3 at Wide and 4 elsewhere**, and "See all" appears when the films are more than the hero
    and the cards shown. Three is odd: the brief asks for it, and at Wide the fold runs across, so it cuts no column.
    A turn of the phone animates no card, and focus on the card that goes moves to the last one still shown.
-9. **One source for the fold.** `components/usePosture.js` works out `book`, `laptop` or `flat` and writes it to
-   `<html data-segments="book|laptop">` (no attribute when flat). All folded CSS hangs on that attribute, never on the
+9. **One source for the fold.** `components/usePosture.js` works out `book`, `laptop` or `flat`, and
+   `components/PostureAttribute.jsx` writes it to `<html data-segments="book|laptop">` (no attribute when flat). All folded CSS hangs on that attribute, never on the
    media queries directly, so a test drives the same rules the phone does. Where the fold *is* comes from tokens that
    read `env(viewport-segment-*)`, with the middle of the window as the fallback. Pure logic is in `state/posture.js`;
    the hook that touches the window is in `components/`, because `state/` has no DOM access (`AGENTS.md` rule 3).
@@ -187,8 +187,8 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 
 ### S1: posture
 
-- As decision 9. The hook listens to `resize`, both media queries and `devicePosture`'s `change`, is mounted once in
-  `App` (the player is outside `Layout`), and removes the attribute when it goes.
+- As decision 9. The hook listens to `resize`, both media queries and `devicePosture`'s `change`. `PostureAttribute` is
+  mounted once in `App` (the player is outside `Layout`), and removes the attribute when it goes.
 - Unit tests: book, laptop, flat, flags off (`undefined`), an empty list, three rects, posture `continuous`, and a
   change while mounted.
 
