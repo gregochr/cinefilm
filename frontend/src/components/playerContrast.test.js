@@ -125,6 +125,12 @@ describe('the folded laptop’s buttons', () => {
     },
   );
 
+  it('rings the focused choice in forced colours, where its fill is already the highlight', () => {
+    expect(css(`${pressed}:focus-visible`, 'outline-color', '(forced-colors: active)')).toBe(
+      'CanvasText',
+    );
+  });
+
   it('holds a row’s scroll sideways only, so that the choices still scroll over it', () => {
     expect(css('.desk__list', 'overscroll-behavior')).toBe('contain auto');
   });

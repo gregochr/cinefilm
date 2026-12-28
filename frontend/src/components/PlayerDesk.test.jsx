@@ -356,7 +356,7 @@ describe('subtitle timing and "Subtitles are wrong"', () => {
     expect(inRow('Subtitles', 'Off, forced if needed')).toHaveFocus();
   });
 
-  it('puts focus on the pressed subtitle, not the first, after either kind of button goes', () => {
+  it('puts focus on the pressed subtitle, not the first, when "Subtitles are wrong" goes', () => {
     const p = props({ subtitleValue: 3 });
     const { rerender } = render(<PlayerDesk {...p} wrong={wrong()} />);
     button('Subtitles are wrong').focus();
@@ -374,6 +374,30 @@ describe('subtitle timing and "Subtitles are wrong"', () => {
       expect(inRow('Subtitles', 'French')).toHaveFocus();
     },
   );
+
+  it('puts focus there when both kinds of button leave at once', () => {
+    const p = props({ subtitleValue: 3 });
+    const { rerender } = render(<PlayerDesk {...p} timing={timing()} wrong={wrong()} />);
+    button('Subtitles are wrong').focus();
+    rerender(
+      <PlayerDesk
+        {...p}
+        timing={timing({ available: false })}
+        wrong={wrong({ available: false })}
+      />,
+    );
+    expect(inRow('Subtitles', 'French')).toHaveFocus();
+  });
+
+  it('brings the button it lands on into view, though focus by code is not visible focus', () => {
+    keyboard = false;
+    const p = props({ subtitleValue: 3 });
+    const { rerender } = render(<PlayerDesk {...p} wrong={wrong()} />);
+    button('Subtitles are wrong').focus();
+    scrolled = [];
+    rerender(<PlayerDesk {...p} wrong={wrong({ available: false })} />);
+    expect(scrolled).toEqual(['French']);
+  });
 
   it('takes the first choice, else the play button, when none is pressed', () => {
     const p = props({ subtitleValue: 'gone' });
@@ -399,6 +423,15 @@ describe('a request to focus a row', () => {
     const { rerender } = render(<PlayerDesk {...p} />);
     rerender(<PlayerDesk {...p} focusRow={{ column }} />);
     expect(inRow(group, name)).toHaveFocus();
+  });
+
+  it('brings the button into view, though focus by code is not visible focus', () => {
+    keyboard = false;
+    const p = props({ audioValue: 2 });
+    const { rerender } = render(<PlayerDesk {...p} />);
+    scrolled = [];
+    rerender(<PlayerDesk {...p} focusRow={{ column: 'audio' }} />);
+    expect(scrolled).toEqual(['Commentary']);
   });
 
   it('is honoured on mount, and again for each new request only', () => {

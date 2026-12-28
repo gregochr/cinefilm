@@ -1001,6 +1001,9 @@
     background: Highlight;
     color: HighlightText;
   }
+  .desk__pill[aria-pressed='true']:focus-visible {
+    outline-color: CanvasText;
+  }
 }
 .desk .desk__big.btn--bare:hover {
   background: var(--cf-button-hover);

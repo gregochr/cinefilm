@@ -119,15 +119,16 @@ export default function PlayerDesk({
       list.querySelector('[aria-pressed]:not(:disabled)') ??
       playRef.current;
     target.focus();
+    // Focus given after a tap is not :focus-visible, so the button's own scroll does not run.
+    showWhole(target);
   }, [focusRow]);
 
   const landOnSubtitle = useCallback(() => {
     const list = subtitlesRef.current;
-    (
-      list.querySelector(PRESSED) ??
-      list.querySelector('[aria-pressed]') ??
-      playRef.current
-    ).focus();
+    const target =
+      list.querySelector(PRESSED) ?? list.querySelector('[aria-pressed]') ?? playRef.current;
+    target.focus();
+    showWhole(target);
   }, []);
   useFocusWhenGone(wrong?.available, landOnSubtitle);
   useFocusWhenGone(timing?.available, landOnSubtitle);
