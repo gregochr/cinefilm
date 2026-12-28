@@ -599,21 +599,28 @@ describe('Home: a failed Remove after focus has moved', () => {
     expect(resume).toHaveFocus();
   });
 
-  it('takes the last card shown when the reinstated one comes back out of sight after a turn', async () => {
-    const media = stubTier('medium');
-    const fail = failLater();
-    renderApp('/');
-    await screen.findByRole('region', { name: 'Resume Heat' });
-    await removeViaMenu('Film 13');
-    act(() => media.become('wide'));
-    expect(named(12)).toHaveFocus();
+  it.each([
+    ['the first card', 10],
+    ['the card the turn moved it to', 12],
+  ])(
+    'leaves focus on %s when the reinstated film comes back out of sight after a turn',
+    async (_what, id) => {
+      const media = stubTier('medium');
+      const fail = failLater();
+      renderApp('/');
+      await screen.findByRole('region', { name: 'Resume Heat' });
+      await removeViaMenu('Film 13');
+      act(() => media.become('wide'));
+      expect(named(12)).toHaveFocus();
+      named(id).focus();
 
-    fail();
-    // Film 13 is back fourth in the list, and three are shown.
-    await vi.waitFor(() => expect(within(row()).getByText('6 in progress')).toBeInTheDocument());
-    expect(shown()).toEqual(['10', '11', '12']);
-    expect(named(12)).toHaveFocus();
-  });
+      fail();
+      // Film 13 is back fourth in the list, and three are shown.
+      await vi.waitFor(() => expect(within(row()).getByText('6 in progress')).toBeInTheDocument());
+      expect(shown()).toEqual(['10', '11', '12']);
+      expect(named(id)).toHaveFocus();
+    },
+  );
 });
 
 describe('Home: Continue watching as the phone is turned', () => {

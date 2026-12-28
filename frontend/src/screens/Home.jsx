@@ -132,18 +132,18 @@ export default function Home() {
   });
 
   // After a removal focus moves to the card now in that slot, else the previous card, else the row heading
-  // (or Undo if the row has gone); after Undo, to the restored card, or the last one shown if it comes back out of
-  // sight (the phone was turned, and fewer are shown).
+  // (or Undo if the row has gone); after Undo, to the restored card. One that comes back out of sight (the phone was
+  // turned, and fewer are shown) gives its focus to the last card shown, but only if focus would otherwise be lost:
+  // after a failed request it may be on a card that stayed, and is left there.
   useEffect(() => {
     const target = pendingFocus.current;
     if (target === null) return;
     pendingFocus.current = null;
     const links = cardLinks.current;
     const last = cw.row.slice(0, visible).at(-1);
-    (target === 'undo'
-      ? undoButton.current
-      : (links.get(target) ?? links.get(last?.id) ?? rowHeading.current)
-    )?.focus();
+    const instead =
+      document.activeElement === document.body ? (links.get(last?.id) ?? rowHeading.current) : null;
+    (target === 'undo' ? undoButton.current : (links.get(target) ?? instead))?.focus();
   });
 
   // The header lies over the artwork only while there is a hero to lie on.

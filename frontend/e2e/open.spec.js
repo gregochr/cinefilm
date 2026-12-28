@@ -208,8 +208,11 @@ const FIRST_FRAME = {
   loaded: async (page) => (await cards(page).first().boundingBox()).y,
 };
 
+// A wider phone on its side is Wide and very short, which none of the Duo's poses is.
+const SIDEWAYS = { name: 'iPhone on its side', width: 844, height: 390, touch: true };
+
 // Phones and desktops are as they were before the open Duo's layouts, so only their hero is compared.
-for (const at of SIZES) {
+for (const at of [...SIZES, SIDEWAYS]) {
   test.describe(label(at), () => {
     atSize(at);
 

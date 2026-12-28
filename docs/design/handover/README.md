@@ -101,8 +101,9 @@ Home, Library, Collections and the Admin sections don't have one.
   live in Library, not on Home (decision 16).
 - The rows are static grids with a "See all" link, not carousels.
 - From 441px to 760px the hero is 430px with a 46px title, "Continue watching" is 2 across and every poster row 4
-  across. From 761px to 1199px it is 3 frames and 6 posters. Below 1200px, in a window 620px tall or less, the hero is
-  lower, with the words still on the picture, so that the next row's heading is on the first screen.
+  across. From 761px to 1199px it is 3 frames and 6 posters. From 441px to 1199px, in a window 620px tall or less,
+  the hero is lower, with the words still on the picture. With a one-line title, the next row's heading is then on the
+  first screen from about 370px tall.
 
 **Film page**
 - The backdrop fills the window's width with the header on it, then the title, facts and ratings. The page below takes
