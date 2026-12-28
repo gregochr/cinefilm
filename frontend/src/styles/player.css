@@ -633,6 +633,8 @@
 }
 /* Too narrow for three columns, or for the volume slider in the row: the columns stack and the panel scrolls as one. */
 @media (max-width: 760px) {
+  /* Two lines of them would make the bar taller than the panel and the card above it allow for. */
+  .player__hints,
   .player__volume {
     display: none;
   }
@@ -640,8 +642,8 @@
     display: flex;
     flex-direction: column;
     width: calc(100% - var(--cf-edge-left) - var(--cf-edge-right));
-    max-height: calc(100vh - 284px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    max-height: calc(100dvh - 284px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100vh - 252px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 252px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     overflow-y: auto;
   }
   .menu__col {
@@ -650,6 +652,13 @@
   }
 }
 /* A phone held upright: a shorter top bar, and the clock on its own line. */
+/* Where the clock takes a line of its own the bar is taller: the card sits above it. */
+@media (min-width: 441px) and (max-width: 760px) {
+  .slow-card {
+    bottom: calc(160px + max(16px, env(safe-area-inset-bottom)));
+  }
+}
+
 @media (max-width: 440px) {
   .player__top {
     height: calc(64px + env(safe-area-inset-top));
@@ -658,9 +667,6 @@
     order: -1;
     flex-basis: 100%;
     margin-left: 0;
-  }
-  .player__hints {
-    display: none;
   }
   .stepdown {
     top: calc(72px + env(safe-area-inset-top));
@@ -705,6 +711,10 @@
         rgba(0, 0, 0, 0.65) calc(env(safe-area-inset-bottom) + 72px),
         transparent calc(env(safe-area-inset-bottom) + 136px)
       );
+  }
+  /* The bar is one row here, and the window too short for the card to stand any higher than just over it. */
+  .slow-card {
+    bottom: calc(92px + max(16px, env(safe-area-inset-bottom)));
   }
   /* A narrow one is upright-narrow too: the clock goes back into the row. */
   .player__clock {

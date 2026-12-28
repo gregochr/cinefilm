@@ -832,9 +832,9 @@ p {
 }
 
 /* iOS zooms the page on focusing a field under 16px, and a touch screen may be any width. It has to beat every
-   field's own size; the search sheet's is larger already. */
+   field's own size; the search sheet's and a new password's are larger already. */
 @media (any-pointer: coarse) {
-  input:not(.search-sheet__input),
+  input:not(.search-sheet__input, .people__password),
   select,
   textarea {
     font-size: 16px !important;

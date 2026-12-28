@@ -280,7 +280,7 @@ Routes: `/`, `/library` (Films tab), `/library/collections` (Collections tab), `
 
 Rules that apply to every component (from the handover): real elements and labels (§7); the focus ring and 1.04
 scale (§2) on every focusable card, never a bare `outline: none`; lazy images with reserved aspect ratios; static
-skeletons; no accent colour (§2); ≥ 44px touch targets; phone layout at ≤ 600px (§3 Responsive).
+skeletons; no accent colour (§2); ≥ 44px touch targets; phone layout at ≤ 440px (§3 Responsive).
 
 ## Phase 1 — this round
 

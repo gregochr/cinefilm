@@ -376,7 +376,7 @@
   padding: 0 8px;
 }
 
-/* Used when right-aligned would run off the left of the viewport (see panelPlacement in SearchBox); the width is set inline. */
+/* Used when right-aligned would run off the left of the viewport (see panelPlacement in SearchBox); the offset and width are set inline. */
 .search-panel--left {
   left: 0;
   right: auto;

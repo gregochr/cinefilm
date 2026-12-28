@@ -21,9 +21,13 @@ function stubTier(start) {
     };
   });
   return {
+    // As a browser does: only the lists whose answer changed are told.
     become(next) {
+      const before = current;
       current = next;
-      listeners.forEach((own) => own.forEach((fn) => fn()));
+      for (const [query, own] of listeners) {
+        if ((query === QUERIES[before]) !== (query === QUERIES[next])) own.forEach((fn) => fn());
+      }
     },
     watched: () => [...listeners.values()].reduce((count, own) => count + own.size, 0),
   };

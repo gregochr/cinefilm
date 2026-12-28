@@ -26,7 +26,6 @@ it.each([
   ['input', 'searchbox__input', 'base.css'],
   ['input', 'signin__input', 'base.css'],
   ['input', 'admin__number', 'browse.css'],
-  ['input', 'people__password', 'browse.css'],
   ['input', 'ee__input', 'editeditions.css'],
   ['input', 'fixmatch__input', 'editeditions.css'],
   ['input', 'xmas-add__input', 'christmas.css'],
@@ -37,8 +36,9 @@ it.each([
 });
 
 it.each([
-  ['search-sheet__input', 'search.css', 'search-sheet__field'],
-  ['xmas-add__input', 'christmas.css', 'xmas-add-sheet__bar'],
-])('leaves the sheet’s larger field, .%s, alone', (className, file, around) => {
-  expect(sizeOf('input', className, file, around)).toBe('17px');
+  ['search-sheet__input', 'search.css', 'search-sheet__field', '17px'],
+  ['xmas-add__input', 'christmas.css', 'xmas-add-sheet__bar', '17px'],
+  ['people__password', 'browse.css', 'ee__stack', '24px'],
+])('leaves the larger field .%s alone', (className, file, around, size) => {
+  expect(sizeOf('input', className, file, around)).toBe(size);
 });

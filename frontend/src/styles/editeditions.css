@@ -600,3 +600,16 @@
     padding: 10px 20px;
   }
 }
+/* The same on a phone, whose sheet reaches the sides and the top: its own parts still keep clear of them. */
+@media (max-width: 440px) and (max-height: 500px) {
+  .ee__header {
+    padding: max(12px, calc(env(safe-area-inset-top) + 8px)) max(20px, var(--cf-edge-right)) 8px
+      max(20px, var(--cf-edge-left));
+  }
+  .ee__body {
+    padding-inline: max(20px, var(--cf-edge-left)) max(20px, var(--cf-edge-right));
+  }
+  .ee__footer {
+    padding: 10px max(20px, var(--cf-edge-right)) 10px max(20px, var(--cf-edge-left));
+  }
+}

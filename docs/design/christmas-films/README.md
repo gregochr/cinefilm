@@ -129,7 +129,7 @@ The titles and years are sample data. Which films TMDB actually tags will decide
   - The search matches as you type and allows typos, like the existing header search.
 - **Phone:** tapping the field opens a full-screen search with "Cancel".
 
-### Phone (≤ 600px; see `05`)
+### Phone (≤ 440px; see `05`)
 - **Top:** "‹ Admin" back link, then the eyebrow, title and rule line, with 16px gutters.
 - **Status card:** stacked, with the meter under the text and the keyword strip wrapping.
 - **Preview** becomes a full-width 44px button, "Preview Home in Christmas week ›", that opens the row in a sheet.

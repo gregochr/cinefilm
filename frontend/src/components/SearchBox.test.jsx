@@ -776,12 +776,48 @@ describe('panel placement', () => {
 
   const panel = () => screen.getByRole('listbox').closest('.search-panel');
 
-  it('pure: right-aligned when it fits, else left-aligned with the width clamped to the viewport', () => {
-    expect(panelPlacement(rect(640, 940), 980)).toEqual({ align: 'right', width: null });
-    expect(panelPlacement(rect(556, 856), 1000)).toEqual({ align: 'right', width: null });
-    expect(panelPlacement(rect(40, 340), 768)).toEqual({ align: 'left', width: 540 });
-    expect(panelPlacement(rect(40, 340), 400)).toEqual({ align: 'left', width: 344 });
-    expect(panelPlacement(rect(500, 540), 510)).toEqual({ align: 'left', width: 0 });
+  const right = { align: 'right', width: null, offset: null };
+  const left = (width, offset) => ({ align: 'left', width, offset });
+
+  it('pure: right-aligned when it fits, else from the box, narrowed to the page’s edges', () => {
+    expect(panelPlacement(rect(640, 940), 980)).toEqual(right);
+    expect(panelPlacement(rect(556, 856), 1000)).toEqual(right);
+    expect(panelPlacement(rect(40, 340), 768)).toEqual(left(540, 0));
+    // No room from the box to the right edge: it starts further left.
+    expect(panelPlacement(rect(40, 340), 400)).toEqual(left(368, -24));
+    expect(panelPlacement(rect(500, 540), 510)).toEqual(left(478, -484));
+    // A window narrower than its two edges leaves nothing.
+    expect(panelPlacement(rect(0, 10), 20)).toEqual(left(0, 16));
+  });
+
+  it('pure: keeps inside edges made wider by an inset', () => {
+    const edges = { left: 32, right: 68 };
+    // 594px wide with a 60px inset on the right: from 32 to 526.
+    expect(panelPlacement(rect(300, 468), 594, edges)).toEqual(left(494, -268));
+    expect(panelPlacement(rect(600, 669), 1000, { left: 68, right: 24 })).toEqual(right);
+    expect(panelPlacement(rect(560, 600), 1000, { left: 68, right: 24 })).toEqual(left(540, -124));
+    // Right-aligned would end under the right inset.
+    expect(panelPlacement(rect(900, 990), 1000, edges)).toEqual(left(540, -508));
+  });
+
+  it('pure: at 441px takes the page’s whole width, from a box of 168px', () => {
+    expect(panelPlacement(rect(201, 369), 441, { left: 20, right: 20 })).toEqual(left(401, -181));
+  });
+
+  it('reads the edges from the header bar’s padding', async () => {
+    const style = document.createElement('style');
+    style.textContent = '.header__bar { padding-left: 32px; padding-right: 68px; }';
+    document.head.appendChild(style);
+    try {
+      boxRect = rect(300, 468);
+      window.innerWidth = 594;
+      const { user, box } = setup();
+      await user.type(box, 'w');
+      expect(panel().style.width).toBe('494px');
+      expect(panel().style.left).toBe('-268px');
+    } finally {
+      style.remove();
+    }
   });
 
   it('is right-aligned to a box with room on its left', async () => {
@@ -793,13 +829,14 @@ describe('panel placement', () => {
     expect(panel().style.width).toBe('');
   });
 
-  it('is left-aligned to a box at the left, with the width clamped to the viewport', async () => {
+  it('is left-aligned to a box at the left, narrowed to the window’s edges', async () => {
     boxRect = rect(40, 340);
     window.innerWidth = 400;
     const { user, box } = setup();
     await user.type(box, 'w');
     expect(panel()).toHaveClass('search-panel--left');
-    expect(panel().style.width).toBe('344px');
+    expect(panel().style.width).toBe('368px');
+    expect(panel().style.left).toBe('-24px');
   });
 
   it('switches when the window is resized while open', async () => {
