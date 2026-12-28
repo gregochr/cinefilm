@@ -21,12 +21,14 @@ const SEARCH_FIELD = '[data-global-search]';
 
 /**
  * Focuses what opened the sheet, else the other way in: the header's button is not on the Library, and the tab bar is
- * not shown on a phone's Admin pages. Where the screen was unfolded under the sheet, neither is there, and a search
- * field takes it. A browser ignores focus() on a hidden element, so the focus says which it was.
+ * not shown on a phone's Admin pages. Where the screen was unfolded under the sheet, neither is there, and with
+ * `orField` a search field takes it: for a sheet that was closed, not one that went on to a result or the Library,
+ * where a focused field would open itself (and the keyboard) over the new page. A browser ignores focus() on a hidden
+ * element, so the focus says which it was.
  */
-function focusOpener(fromHeader) {
+function focusOpener(fromHeader, orField) {
   const openers = fromHeader ? [HEADER_OPENER, TAB_OPENER] : [TAB_OPENER, HEADER_OPENER];
-  const order = [...openers, SEARCH_FIELD];
+  const order = orField ? [...openers, SEARCH_FIELD] : openers;
   for (const selector of order) {
     const opener = document.querySelector(selector);
     opener?.focus({ preventScroll: true });
@@ -53,6 +55,7 @@ export default function SearchSheet() {
   const message = announcement({ open, status, result });
   // Read once: opening a result replaces the entry, and its state with it.
   const fromHeader = useRef(openedFromHeader(location.state));
+  const wentOn = useRef(false);
 
   // Focus before paint (the Search tab already raised the keyboard); hand the keyboard over from its stand-in input.
   useLayoutEffect(() => {
@@ -67,7 +70,7 @@ export default function SearchSheet() {
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previous;
-      focusOpener(openedByHeader);
+      focusOpener(openedByHeader, !wentOn.current);
     };
   }, []);
 
@@ -81,11 +84,18 @@ export default function SearchSheet() {
     else navigate(withoutSheet(location), { replace: true });
   }, [navigate, location]);
 
-  const openRow = useCallback((row) => navigate(row.path, { replace: true }), [navigate]);
+  const openRow = useCallback(
+    (row) => {
+      wentOn.current = true;
+      navigate(row.path, { replace: true });
+    },
+    [navigate],
+  );
   const hover = useCallback((i) => dispatch({ type: 'hover', index: i }), [dispatch]);
 
   const searchLibrary = () => {
     const q = state.query.trim();
+    wentOn.current = true;
     navigate(q ? `/library?q=${encodeURIComponent(q)}` : '/library', { replace: true });
   };
 

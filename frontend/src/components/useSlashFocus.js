@@ -8,18 +8,25 @@ export function isTypingTarget(target) {
   );
 }
 
-/** Pressing "/" focuses the page's search field (marked data-global-search) when not typing. */
+/**
+ * Pressing "/" focuses the page's search field (marked data-global-search) when not typing. Where the header's field is
+ * not shown (a phone, a book fold), it presses the header's search button instead.
+ */
 export function useSlashFocus() {
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
-      // A modal dialog owns the keyboard: nothing behind it may take focus.
-      if (event.target.closest?.('[aria-modal="true"]')) return;
+      // A modal dialog (the search sheet is one) owns the keyboard: nothing behind it may take focus.
+      if (document.querySelector('[aria-modal="true"]')) return;
       const field = document.querySelector('[data-global-search]');
-      if (!field) return;
-      event.preventDefault();
-      field.focus();
+      // A browser ignores focus() on a hidden element, so the focus says whether the field took it.
+      field?.focus();
+      const took = field && document.activeElement === field;
+      const opener = took ? null : document.querySelector('[data-search-opener="header"]');
+      // Also keeps the slash out of the field.
+      if (took || opener) event.preventDefault();
+      opener?.click();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

@@ -61,6 +61,12 @@ html[data-segments='book'] .ee__not-cell .btn {
   width: 100%;
 }
 
+/* Edit editions: a name of 32 wide letters and no spaces wraps. */
+html[data-segments='book'] .ee__group-name,
+html[data-segments='book'] .ee__edition-name {
+  overflow-wrap: anywhere;
+}
+
 /* Fix match: the running time under the name, where the half is as narrow as the narrowest phone. */
 @container (max-width: 328px) {
   html[data-segments='book'] .fixmatch .fixmatch__result {
@@ -147,7 +153,9 @@ html[data-segments='book'] .app ~ .signin .signin__card {
   }
 }
 
-/* A new password is sized by the window: here by the half it is shown in. */
+/* A new password is sized by the window: here by the half it is shown in. For its widest letters in the narrowest half
+   the sides give way and the text goes under 16px: an input cannot wrap. */
 html[data-segments='book'] .people__password {
-  font-size: clamp(16px, calc(5vw - var(--cf-fold-right) * 0.05), 24px);
+  padding-inline: 4px;
+  font-size: clamp(14px, calc(5vw - var(--cf-fold-right) * 0.05), 24px);
 }

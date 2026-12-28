@@ -2,6 +2,7 @@
 // in a laptop fold. What they do is measured in e2e/bookSheets.spec.js.
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { declarations, keysOnlyIn } from '../test/cssRules.js';
 
 // The rules inside media and container queries too.
 const rulesOf = (list) =>
@@ -28,4 +29,126 @@ it('is imported after the stylesheets it overrides', () => {
   for (const before of ['base', 'browse', 'search', 'editeditions', 'subtitles', 'christmas']) {
     expect(at).toBeGreaterThan(main.indexOf(`./styles/${before}.css`));
   }
+});
+
+const parse = (file) => {
+  const parsed = new CSSStyleSheet();
+  parsed.replaceSync(readFileSync(`src/styles/${file}`, 'utf8'));
+  return [...parsed.cssRules];
+};
+
+/** The dialogs' selectors, under the name the phone's rules give them. */
+const dialogs = (rules) =>
+  declarations(rules, (selector) => {
+    const bare = selector
+      .replace(/^html\[data-segments=['"]book['"]\] /, '')
+      .replace(/^\.ee__dialog (?!\.btn)/, '');
+    return /^\.(ee($|[ _:])|sp__|fixmatch|subs__cue|fix__|action-hint)/.test(bare) ? bare : null;
+  });
+
+/** What a phone's rules under these media queries say of the dialogs, in main.jsx's order. */
+const phoneUnder = (...queries) =>
+  dialogs(
+    ['browse.css', 'editeditions.css', 'subtitles.css']
+      .flatMap(parse)
+      .filter((rule) => queries.includes(rule.media?.mediaText))
+      .flatMap((media) => [...media.cssRules]),
+  );
+
+/** Where the two differ: each side's own declarations, and those both make with another value. */
+const differences = (phone, book) => ({
+  phoneOnly: keysOnlyIn(phone, book).sort(),
+  bookOnly: keysOnlyIn(book, phone)
+    .map((key) => `${key}: ${book.get(key)}`.replace(/\s+/g, ' '))
+    .sort(),
+  changed: [...book]
+    .filter(([key, value]) => phone.has(key) && phone.get(key) !== value)
+    .map(([key, value]) => `${key}: ${phone.get(key)} -> ${value}`.replace(/\s+/g, ' '))
+    .sort(),
+});
+
+// The half is narrow while the window is not, so these are a copy of the phone's rules: this is what keeps it one, in
+// the states the layout check does not open too. Every way the two differ is listed.
+it('lays the dialogs out as their phone rules do', () => {
+  const rules = parse('bookSheets.css');
+  // The top-level rules and the container query's.
+  const book = dialogs(rulesOf(rules.filter((rule) => !rule.media)));
+  const phone = phoneUnder('(max-width: 440px)', '(max-width: 360px)');
+  expect(differences(phone, book)).toEqual({
+    // Left to the phone: what the half gets anyway (a grid or a column stretches its items, the half is under the
+    // hint's widest, the dialog fills its side and so casts no shadow), rows that no dialog has, and what the
+    // container query of editeditions.css already does.
+    phoneOnly: [
+      '.action-hint .btn width',
+      '.action-hint margin-left',
+      '.action-hint max-width',
+      '.action-hint--line align-items',
+      '.action-hint--line margin-left',
+      '.action-hint--line max-width',
+      '.action-hint--line width',
+      '.action-hint--row align-items',
+      '.action-hint--row margin-left',
+      '.action-hint--row max-width',
+      '.action-hint--row width',
+      '.action-hint__text--row text-align-all',
+      '.action-hint__text--row text-align-last',
+      '.ee padding-bottom',
+      '.ee padding-left',
+      '.ee padding-right',
+      '.ee padding-top',
+      '.ee__dialog box-shadow-blur',
+      '.ee__dialog box-shadow-color',
+      '.ee__dialog box-shadow-offset',
+      '.ee__dialog box-shadow-position',
+      '.ee__dialog box-shadow-spread',
+      '.ee__not-cell padding-top',
+      '.fix__actions align-items',
+      '.fix__actions flex-direction',
+      '.fix__forced align-items',
+      '.sp__choose width',
+    ],
+    // The fold's own: the dialog's place, and what a half narrower than any phone needs.
+    bookOnly: [
+      '.ee padding: 0 0 0 var(--cf-fold-right)',
+      '.ee__edition-name overflow-wrap: anywhere',
+      '.ee__foot-buttons flex-wrap: wrap',
+      '.ee__group-name overflow-wrap: anywhere',
+      '.ee__title > * overflow-wrap: anywhere',
+      '.fixmatch__text overflow-wrap: anywhere',
+    ],
+    // 16px at the fold's side, the inset under the buttons; the title is not cut, so it need not be 18px.
+    changed: [
+      '.ee__body padding: 16px var(--cf-edge-right) 24px var(--cf-edge-left) -> 16px var(--cf-edge-right) 24px 16px',
+      '.ee__footer padding: 12px var(--cf-edge-right) 30px var(--cf-edge-left) -> 12px var(--cf-edge-right) max(30px, calc(env(safe-area-inset-bottom) + 8px)) 16px',
+      '.ee__header padding: max(56px, calc(env(safe-area-inset-top) + 8px)) var(--cf-edge-right) 14px var(--cf-edge-left) -> max(56px, calc(env(safe-area-inset-top) + 8px)) var(--cf-edge-right) 14px 16px',
+      '.ee__title font-size: 18px -> 22px',
+    ],
+  });
+});
+
+it('closes them up in a short window as a short phone does', () => {
+  const short = parse('bookSheets.css')
+    .filter((rule) => rule.media?.mediaText === '(max-height: 500px)')
+    .flatMap((media) => [...media.cssRules]);
+  const phone = phoneUnder('(max-height: 500px)', '(max-width: 440px) and (max-height: 500px)');
+  expect(differences(phone, dialogs(short))).toEqual({
+    // The body keeps its tall sides.
+    phoneOnly: [
+      '.ee__body padding-inline-end',
+      '.ee__body padding-inline-start',
+      '.ee__footer padding-bottom',
+      '.ee__footer padding-left',
+      '.ee__footer padding-right',
+      '.ee__footer padding-top',
+      '.ee__header padding-bottom',
+      '.ee__header padding-left',
+      '.ee__header padding-right',
+      '.ee__header padding-top',
+    ],
+    bookOnly: ['.ee__footer column-gap: 6px', '.ee__footer row-gap: 6px'],
+    changed: [
+      '.ee__footer padding: 10px max(20px, var(--cf-edge-right)) 10px max(20px, var(--cf-edge-left)) -> 10px var(--cf-edge-right) max(10px, env(safe-area-inset-bottom)) 16px',
+      '.ee__header padding: max(12px, calc(env(safe-area-inset-top) + 8px)) max(20px, var(--cf-edge-right)) 8px max(20px, var(--cf-edge-left)) -> max(12px, calc(env(safe-area-inset-top) + 8px)) var(--cf-edge-right) 8px 16px',
+    ],
+  });
 });

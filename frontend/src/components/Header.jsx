@@ -47,7 +47,8 @@ export default function Header() {
   // Folding hides the header's field (bookSheets.css): the button that stands in for it takes the focus it had. A
   // layout effect, so that it runs before the browser takes the focus off a hidden field.
   useLayoutEffect(() => {
-    if (book && document.activeElement?.matches('[data-global-search]')) {
+    // Anything in the box, its dropdown's "See all" too.
+    if (book && document.activeElement?.closest('.header__search')) {
       searchButton.current?.focus();
     }
   }, [book]);

@@ -283,6 +283,17 @@ test.describe(`${label(OPEN)}, book`, () => {
     expect(row.x + row.width - (text.x + text.width)).toBe(17);
   });
 
+  test('a new edition name of 32 wide letters wraps', async ({ page }) => {
+    await open(page, pageNamed('film'));
+    await fold(page, 'book', 24);
+    await button(page, 'Edit editions…').click();
+    await page.getByRole('combobox', { name: 'Edition' }).first().selectOption('New edition…');
+    await page.getByRole('textbox', { name: 'New edition name' }).fill('W'.repeat(32));
+    // In its group's heading and in the list of editions after saving.
+    await expect(dialog(page).getByText('W'.repeat(32))).toHaveCount(2);
+    expect(await outOfHalf(dialog(page), clear)).toEqual([]);
+  });
+
   test('a long title wraps in a card’s sheet and in the toast', async ({ page }) => {
     await open(page, pageNamed('Home'));
     await fold(page, 'book', 24);
@@ -376,20 +387,34 @@ test.describe(`${label(OPEN)}, book`, () => {
     expect(await outOfHalf(dialog(page), clear)).toEqual([]);
   });
 
-  test('a new password is small enough to be read whole', async ({ page }) => {
-    await open(page, pageNamed('Home'));
-    await fold(page, 'book', 24);
-    // The fixtures make no password, so the field is measured by itself, at the width the half gives it.
-    const cut = await page.evaluate(async () => {
-      const input = document.createElement('input');
-      input.className = 'people__password';
-      input.style.width = '287px';
-      input.value = 'wwmm-wwmm-wwmm-wwmm';
-      document.body.append(input);
-      return input.scrollWidth - input.clientWidth;
+  for (const [left, right] of [
+    [322, 346],
+    [380, 404],
+  ]) {
+    test(`a new password is read whole, the right half from ${right}`, async ({ page }) => {
+      await open(page, pageNamed('Home'));
+      await fold(page, 'book', 24);
+      await moveFold(page, left, right);
+      // The fixtures make no password, so the field is measured by itself, at the width the dialog gives it (16px at
+      // the fold, 20 at the side). The widest letter the passwords are made of.
+      const cut = await page.evaluate(
+        (width) => {
+          const input = document.createElement('input');
+          input.className = 'people__password';
+          input.style.cssText = `box-sizing: border-box; width: ${width}px`;
+          input.value = 'mmmm-mmmm-mmmm-mmmm';
+          document.body.append(input);
+          const { font, paddingLeft, paddingRight } = getComputedStyle(input);
+          const context = document.createElement('canvas').getContext('2d');
+          context.font = font;
+          const room = input.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+          return context.measureText(input.value).width - room;
+        },
+        WIDTH - right - 36,
+      );
+      expect(cut).toBeLessThanOrEqual(0);
     });
-    expect(cut).toBeLessThanOrEqual(0);
-  });
+  }
 
   test('the dialogs keep clear of a side inset', async ({ page }) => {
     await open(page, pageNamed('film'));
@@ -499,6 +524,31 @@ test.describe(`${label(OPEN)}, book`, () => {
   });
 });
 
+test.describe(`${label(OPEN)}, the header’s keys`, () => {
+  atSize(OPEN);
+
+  test('folding with the dropdown’s "See all" focused gives the button the focus', async ({
+    page,
+  }) => {
+    await open(page, pageNamed('Home'));
+    await searchField(page).fill('a');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: /^See all \d/ })).toBeFocused();
+    await fold(page, 'book', 24);
+    await expect(headerSearch(page)).toBeFocused();
+    await fold(page, null);
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+  });
+
+  test('"/" opens the sheet in a book fold', async ({ page }) => {
+    await open(page, pageNamed('Home'));
+    await fold(page, 'book', 24);
+    await page.keyboard.press('/');
+    await expect(searchField(page)).toBeFocused();
+    await expect(searchField(page)).toHaveValue('');
+  });
+});
+
 test.describe(`${label(OPEN)}, book, with a pointer`, () => {
   atSize({ ...OPEN, touch: false });
 
@@ -594,6 +644,24 @@ test.describe(`${label(CLOSED)}, then opened`, () => {
       await dialog(page).getByRole('button', { name: 'Cancel' }).click();
       await expect(dialog(page)).toHaveCount(0);
       await expect(target(page)).toBeFocused();
+    });
+  }
+
+  // A focused field would open itself, and on a phone the keyboard, over the page gone to.
+  for (const [how, go] of [
+    ['a result is pressed', (page) => page.getByRole('option').first().click()],
+    ['Enter opens the first result', (page) => page.keyboard.press('Enter')],
+    ['"See all" is pressed', (page) => page.getByRole('link', { name: /^See all \d/ }).click()],
+  ]) {
+    test(`opened flat, the header field is not focused when ${how}`, async ({ page }) => {
+      await open(page, pageNamed('Home'));
+      await headerSearch(page).first().click();
+      await searchField(page).fill('a');
+      await resize(page, OPEN);
+      await go(page);
+      await expect(dialog(page)).toHaveCount(0);
+      await expect(page).not.toHaveURL(/search=1/);
+      await expect(page.locator(':focus')).toHaveCount(0);
     });
   }
 
