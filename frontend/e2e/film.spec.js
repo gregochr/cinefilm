@@ -130,6 +130,19 @@ test.describe(label(NARROWEST), () => {
     const button = await page.getByRole('link', { name: /Zwischenkriegs/ }).boundingBox();
     expect(button.x + button.width).toBeLessThanOrEqual(left.x + left.width + 0.5);
   });
+
+  test('keeps a button’s icon whole when its label wraps', async ({ page }) => {
+    await open(page, FILM);
+    await edition(page)
+      .getByRole('button', { name: /^Director's Cut/ })
+      .click();
+    const resume = page.getByRole('link', { name: "Resume Director's Cut from 20:00" });
+    await expect(resume).toBeVisible();
+    await settle(page);
+    // Taller than a one-line button: the label has wrapped, which is when the icon would give way.
+    expect((await resume.boundingBox()).height).toBeGreaterThan(52);
+    expect((await resume.locator('svg').boundingBox()).width).toBeCloseTo(16, 0);
+  });
 });
 
 // A short Medium window keeps the words on the picture and one column (decision 5).
