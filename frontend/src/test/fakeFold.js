@@ -12,14 +12,15 @@ export const LAPTOP = [
   { x: 0, y: 445, width: 669, height: 422 },
 ];
 
-/** A target that remembers who is listening. */
+/** A target that remembers who is listening, and for what. */
 function target(properties) {
-  const own = new Set();
+  const byType = new Map();
+  const of = (type) => byType.get(type) ?? byType.set(type, new Set()).get(type);
   return Object.assign(properties, {
-    own,
-    addEventListener: (type, fn) => own.add(fn),
-    removeEventListener: (type, fn) => own.delete(fn),
-    tell: () => own.forEach((fn) => fn(new Event('change'))),
+    addEventListener: (type, fn) => of(type).add(fn),
+    removeEventListener: (type, fn) => of(type).delete(fn),
+    tell: () => of('change').forEach((fn) => fn(new Event('change'))),
+    count: () => [...byType.values()].reduce((sum, own) => sum + own.size, 0),
   });
 }
 
@@ -62,8 +63,8 @@ export function installFold({ segments } = {}) {
     resize: () => window.dispatchEvent(new Event('resize')),
     listening: () =>
       resizes.size +
-      posture.own.size +
-      Object.values(queries).reduce((count, list) => count + list.own.size, 0),
+      posture.count() +
+      Object.values(queries).reduce((count, list) => count + list.count(), 0),
     restore() {
       delete window.navigator.devicePosture;
       vi.restoreAllMocks();

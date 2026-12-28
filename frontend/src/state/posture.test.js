@@ -18,10 +18,22 @@ describe('postureOf', () => {
     ['rects that overlap', [rect(0, 0, 100, 50), rect(99, 0, 100, 50)], 'flat'],
     ['rects that meet at a corner', [rect(0, 0, 100, 50), rect(100, 50, 100, 50)], 'flat'],
     ['rects apart both ways', [rect(0, 0, 100, 50), rect(120, 70, 100, 50)], 'flat'],
+    [
+      'rects meeting at a corner, the right one higher',
+      [rect(0, 50, 100, 50), rect(100, 0, 100, 50)],
+      'flat',
+    ],
+    [
+      'rects apart both ways, the right one higher',
+      [rect(0, 70, 100, 50), rect(120, 0, 100, 50)],
+      'flat',
+    ],
     ['a rect of no width', [rect(0, 0, 0, 50), rect(10, 0, 100, 50)], 'flat'],
     ['a rect of no height', [rect(0, 0, 100, 0), rect(0, 10, 100, 50)], 'flat'],
     ['a rect with no place', [{ width: 10, height: 10 }, BOOK[1]], 'flat'],
     ['a rect with no top', [{ x: 0, width: 10, height: 10 }, BOOK[1]], 'flat'],
+    ['a rect infinitely far across', [rect(0, 0, 100, 50), rect(Infinity, 0, 100, 50)], 'flat'],
+    ['a rect infinitely far down', [rect(0, 0, 100, 50), rect(0, Infinity, 100, 50)], 'flat'],
     ['an entry that is nothing', [undefined, BOOK[1]], 'flat'],
     ['something that is not a list', { length: 2 }, 'flat'],
   ])('reads %s', (name, segments, posture) => {
