@@ -77,11 +77,11 @@ Thirteen PRs, one after another, frontend only. No API, database or backend chan
    and the cards shown. Three is odd: the brief asks for it, and at Wide the fold runs across, so it cuts no column.
    A turn of the phone animates no card, and focus on the card that goes moves to the last one still shown.
 9. **One source for the fold.** `components/usePosture.js` works out `book`, `laptop` or `flat`, and
-   `components/PostureAttribute.jsx` writes it to `<html data-segments="book|laptop">` (no attribute when flat). All folded CSS hangs on that attribute, never on the
-   media queries directly, so a test drives the same rules the phone does. Where the fold *is* comes from tokens that
-   read `env(viewport-segment-*)`, with the middle of the window as the fallback. Pure logic is in `state/posture.js`;
-   the hook that touches the window is in `components/`, because `state/` has no DOM access (`AGENTS.md` rule 3).
-   Tests may override the fold tokens on `<html>` to give the fold a width.
+   `components/PostureAttribute.jsx` writes it to `<html data-segments="book|laptop">` (no attribute when flat). All
+   folded CSS hangs on that attribute, never on the media queries directly, so a test drives the same rules the phone
+   does. Where the fold *is* comes from tokens that read `env(viewport-segment-*)`, with the middle of the window as the
+   fallback. Pure logic is in `state/posture.js`; the hook that touches the window is in `components/`, because `state/`
+   has no DOM access (`AGENTS.md` rule 3). Tests may override the fold tokens on `<html>` to give the fold a width.
    - It reads `window.viewport?.segments` first: two rects side by side are a book, two stacked a laptop. Without it,
      it asks the two `viewport-segments` media queries. `navigator.devicePosture?.type === 'continuous'` means flat
      whatever the segments say. Anything missing, empty or odd is flat.
