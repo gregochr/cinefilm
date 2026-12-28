@@ -1012,3 +1012,34 @@
 .desk .desk__big.btn--bare:hover {
   background: var(--cf-button-hover);
 }
+
+/* A short phone window: the card stays under the 64px top bar, whatever is cut out of the top, scrolling what will not
+   fit. */
+@media (max-width: 440px) and (max-height: 620px) {
+  .slow-card {
+    max-height: calc(100dvh - 140px - 64px - env(safe-area-inset-top));
+    overflow-y: auto;
+  }
+}
+/* The closed screen (state/tiers.js): the top bar is the header's 56px (base.css), so the card has that much more, and
+   less padding, so that it scrolls less. */
+@media (min-width: 376px) and (max-width: 440px) and (max-height: 620px) {
+  .player__top {
+    height: calc(56px + env(safe-area-inset-top));
+  }
+  /* "Quality Auto (480p)", "Remote" and "Slow" fit on one line beside the back button. Where they do not (a strip down
+     a side), they wrap, and these line heights keep the title and two lines of them inside the bar. */
+  .player__name {
+    line-height: 1.2; /* less cuts the accent off a capital, the name being clipped to one line */
+  }
+  .player__quality {
+    line-height: 1.1;
+  }
+  .player__quality .mrow {
+    column-gap: 8px;
+  }
+  .slow-card {
+    max-height: calc(100dvh - 140px - 56px - env(safe-area-inset-top));
+    padding-block: 16px;
+  }
+}

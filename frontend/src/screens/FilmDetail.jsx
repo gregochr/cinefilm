@@ -48,6 +48,21 @@ function qualityOptions(edition) {
   }));
 }
 
+/**
+ * A button's words, and the few that are shown where two buttons share the closed screen's width (detail.css). The
+ * full words are always the button's name, and the short ones are part of them, so what is said is what is seen.
+ */
+function ButtonWords({ short, full }) {
+  return (
+    <>
+      <span className="film__short" aria-hidden="true">
+        {short}
+      </span>
+      <span className="film__full">{full}</span>
+    </>
+  );
+}
+
 /** One film's page. Another film is another page: nothing chosen, opened or fetched for the last one comes over. */
 export default function FilmDetail() {
   const { id } = useParams();
@@ -134,7 +149,7 @@ function FilmPage({ id }) {
     <div className="film" data-testid="film" style={{ '--film-tint': tintOf(film.tint) }}>
       <div className="hero film__hero">
         <HeroBackdrop film={film} />
-        <div className="hero__body">
+        <div className="hero__body" data-testid="hero-words">
           <h1 className="hero__title film__title">{film.title}</h1>
           <div className="hero__details">
             <Meta
@@ -162,12 +177,12 @@ function FilmPage({ id }) {
             <div className="film__actions">
               <ButtonLink variant="primary" size="xl" to={playBase}>
                 <PlayIcon size={16} />
-                {playLabel}
+                <ButtonWords short={resuming ? 'Resume' : 'Play'} full={playLabel} />
               </ButtonLink>
               {resuming ? (
                 <ButtonLink size="xl" to={`${playBase}&start=0`}>
                   <RestartIcon size={16} />
-                  Play from the start
+                  <ButtonWords short="From the start" full="Play from the start" />
                 </ButtonLink>
               ) : null}
               <Button

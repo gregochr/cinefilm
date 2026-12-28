@@ -96,7 +96,8 @@ Home, Library, Collections and the Admin sections don't have one.
 
 **Home**
 - Hero: the most recent in-progress film over its full-width backdrop, with the header lying on it: the label
-  "Continue watching", the title, its facts, the progress, then Resume and Details.
+  "Continue watching", the title, its facts, the progress, then Resume and Details. On the closed screen (see
+  "Responsive") the backdrop is a strip and the words are under it.
 - Rows: "Continue watching", a weekly theme with its caption, "Recently added" and "Not watched in years". Collections
   live in Library, not on Home (decision 16).
 - The rows are static grids with a "See all" link, not carousels.
@@ -107,7 +108,8 @@ Home, Library, Collections and the Admin sections don't have one.
 
 **Film page**
 - The backdrop fills the window's width with the header on it, then the title, facts and ratings. The page below takes
-  the film's tint. No poster. At Medium it is two columns instead (see "Responsive").
+  the film's tint. No poster. At Medium it is two columns instead, and on the closed screen the backdrop is a strip
+  under the header (see "Responsive").
 - Progress bar with time left, then the primary button "Resume from 1:04:31" ("Play" with no progress) and the
   secondary "Play from the start". A "Mark as watched" icon button, then the "Dim the lights" switch (CineLight).
 - An edition chooser when there's more than one edition (§6b).
@@ -151,17 +153,26 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
 - **Four tiers** by window width: Compact (440px and under, "phone" here), Medium (441 to 760), Wide (761 to 1199)
   and Desktop (1200 and over). `frontend/src/state/tiers.js` names them and their queries.
 - **Desktop:** content `max-width: 1320px`, 40px side padding. Gutters are 24px at Wide and 20px at Medium.
-- **Header:** 80px tall; 64px at Medium and on a phone, and on a phone held sideways. The player's top bar is the same
-  height, so that the back button does not move.
+- **Header:** 80px tall; 64px at Medium and on a phone, and on a phone held sideways; 56px on the closed screen. The
+  player's top bar is the same height, so that the back button does not move.
 - **Sides:** whatever touches a side keeps the gutter, or 8px past a camera or other cut-out there if that is more;
   the header also keeps below one at the top.
 - **Touch screens:** text fields are 16px or more at every width, so that iOS does not zoom the page.
 - **Phone (≤ 440px):**
   - 16px gutters
-  - the hero's words sit at the bottom of the picture
+  - the hero's words sit at the bottom of the picture (except on the closed screen)
   - rows become horizontal scrollers with scroll-snap (the weekly theme is a grid of three columns instead)
   - the header nav becomes a bottom tab bar: Home, Library and Search, which opens a full-screen sheet. Admin has none
   - the film page's settings become one group of rows
+- **The closed screen** (the iPhone Duo's outer one: any window from 376px to 440px wide and up to 620px tall; boards
+  `screens/iphone-duo/01` and `02`. A phone 375px wide or narrower keeps the phone layout at any height): the header
+  lies above the page, not on the picture. The picture is a rounded 16:8 strip under it, and the words are under the
+  strip.
+  - Home: "Continue watching", the title (30px), the progress bar with the time left under it, then Resume and Details
+    as two equal 48px buttons. The Continue watching row (200px cards) starts on the first screen.
+  - Film page: the title (28px, wrapping), facts and ratings, progress, then "Resume" (or "Play") and "From the start"
+    side by side. Only here are the words that short; the buttons are still named in full. Then "Mark as watched" and
+    "Dim the lights", two edition tiles side by side, the pickers, Story, and the cast in two columns.
 - **Film page at Medium** (in a window over 620px tall): two equal columns, 24px apart, on the film's tint, which the
   header lies on too. Left: the backdrop as a rounded 5:3 picture, the title (28px) under it, facts, ratings, progress,
   the buttons one over the other, "Mark as watched" and "Dim the lights". Right, its top level with the picture: the

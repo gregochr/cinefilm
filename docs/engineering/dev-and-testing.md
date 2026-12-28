@@ -262,6 +262,7 @@ edges 441, 760, 761 and 1199. What is measured:
 | `back.spec.js` | the back button is in the same place on the film, person and player |
 | `resize.spec.js` | across 382 → 669 → 951 → 382: the scroll position, an open dialog with what was typed, still fitting the window, the same `<video>` element |
 | `laptop.spec.js` | with a real emulated fold (`fold` in `e2e/helpers.js`), 0 and 24px wide: the video is the top half with nothing over it, the controls and cards are below the fold, and folding and opening keeps the same `<video>` and its time |
+| `closed.spec.js` | the closed screen (376 to 440 wide, up to 620 tall): the 56px header, the strip with the words under it, Resume and the next row above the tab bar, equal buttons, two edition tiles and cast columns, loading shapes where the page's will be, long names, the player's quality line inside the bar and its card under it; and that a 375px phone keeps the ordinary layout on both sides of 620px |
 
 Nothing outside the app is fetched (artwork is its placeholder), `/api` requests are refused and the date is fixed. No
 skips and no sleeps (lint). A check that fails has found something: fix the layout, or take it to the planner.

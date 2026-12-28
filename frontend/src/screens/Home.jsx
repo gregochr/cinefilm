@@ -24,14 +24,14 @@ function Hero({ film }) {
   return (
     <section className="hero" aria-label={`Resume ${film.title}`}>
       <HeroBackdrop film={film} />
-      <div className="hero__body">
+      <div className="hero__body" data-testid="hero-words">
         <p className="hero__label">Continue watching</p>
         <h1 className="hero__title">{film.title}</h1>
         <div className="hero__details">
           <Meta className="hero__meta" parts={meta} />
           {runtimeMs ? (
             <div className="hero__watched">
-              <div className="hero__progress" aria-hidden="true">
+              <div className="hero__progress" aria-hidden="true" data-testid="hero-progress">
                 <div
                   className="hero__fill"
                   style={{ width: `${fraction(progress.positionMs, progress.runtimeMs) * 100}%` }}

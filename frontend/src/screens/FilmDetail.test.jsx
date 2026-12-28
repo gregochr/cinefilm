@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 import { findMeta, metaRows, MIDDOT } from '../test/meta.js';
+import { applyStylesheetAt } from '../test/mediaRules.js';
+import { QUERIES } from '../state/tiers.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -318,6 +320,48 @@ describe('FilmDetail watched state', () => {
       'href',
       '/films/1/play?edition=11&dim=0&start=0',
     );
+  });
+});
+
+// The closed iPhone Duo's two equal buttons have no room for the full words (iphone-duo-plan.md decision 6).
+describe('FilmDetail button words', () => {
+  const CLOSED = QUERIES.closed;
+  let remove = () => {};
+  afterEach(() => remove());
+
+  it.each([
+    ['Resume from 1:04:31', 'Resume'],
+    ['Play from the start', 'From the start'],
+  ])('shows “%s” as “%s” on the closed screen only, under the full name', async (full, short) => {
+    installFetch();
+    renderApp('/films/1');
+    // Another query's: the sheet as it stands anywhere but on the closed screen.
+    remove = applyStylesheetAt('(hover: none)', 'detail.css');
+    const link = await screen.findByRole('link', { name: full });
+    const words = within(link).getByText(short, { exact: true });
+    expect(words).not.toBeVisible();
+    remove();
+    remove = applyStylesheetAt(CLOSED, 'detail.css');
+    expect(words).toBeVisible();
+    // What is seen is part of what is said (WCAG 2.5.3), and the name has not changed.
+    expect(link).toHaveAccessibleName(full);
+    expect(full.toLowerCase()).toContain(short.toLowerCase());
+  });
+
+  it('shows “Play” for an edition with nothing to resume, named in full', async () => {
+    filmServer(1, fixtures.heat, (f) => {
+      f.editions[0].positionMs = 0;
+    });
+    renderApp('/films/1');
+    remove = applyStylesheetAt(CLOSED, 'detail.css');
+    const link = await screen.findByRole('link', { name: 'Play' });
+    // The short word, shown here, and the full one, which for this film is the same.
+    const [short, full] = within(link).getAllByText('Play', { exact: true });
+    expect(short).toBeVisible();
+    expect(short).toHaveAttribute('aria-hidden', 'true');
+    expect(full).not.toHaveAttribute('aria-hidden');
+    expect(within(link).queryByText('Resume')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Play from the start' })).not.toBeInTheDocument();
   });
 });
 
