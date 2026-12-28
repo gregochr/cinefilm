@@ -1,0 +1,248 @@
+/* A screen folded like a book (usePosture): the halves are the two segments, and nothing to read or press is within
+   16px of the fold. A book is the open Duo upright, 669 wide, so these are Medium's rules, written for that width: in a
+   window under about 645 the header's wordmark and nav reach past the fold. After browse.css and
+   detail.css; their selectors also outrank christmas.css's, which comes later. */
+
+@media (min-width: 441px) and (max-width: 760px) {
+  html[data-segments='book'] {
+    /* The left half's room from the page's edge, and what lies between the halves' contents. The fold has a width of
+       its own and need not be in the middle: both come from where it starts and ends. */
+    --cf-book-left: calc(var(--cf-fold-left) - 16px - var(--cf-edge-left));
+    --cf-book-gap: calc(var(--cf-fold-right) - var(--cf-fold-left) + 32px);
+  }
+
+  /* Header: wordmark or back button and nav end before the fold, closing up to fit; the buttons are at the far side. */
+  html[data-segments='book'] .header__bar {
+    gap: 8px;
+  }
+  html[data-segments='book'] .header__wordmark {
+    gap: 6px;
+    font-size: 20px;
+  }
+  html[data-segments='book'] .header__nav {
+    gap: 2px;
+  }
+  html[data-segments='book'] .header__link {
+    padding: 0 10px;
+  }
+  /* A long name is cut short: the nav beside it, and the gap, take 152px. */
+  html[data-segments='book'] .header__bar > .back {
+    max-width: calc(var(--cf-book-left) - 152px);
+  }
+  html[data-segments='book'] .header__problem {
+    max-width: calc(100% - var(--cf-fold-right) - 16px);
+    margin-right: 0;
+  }
+  html[data-segments='book'] .app--hero .header__problem {
+    max-width: calc(100% - var(--cf-fold-right) - 16px - var(--cf-edge-right));
+    margin-right: var(--cf-edge-right);
+  }
+
+  /* Titles small enough for their longest words to stay whole in a half: each word measures up to 8.5 times the type's
+     size (page titles), 8.1 times (the hero). */
+  html[data-segments='book'] .page-title {
+    font-size: min(var(--cf-size-h1), calc(var(--cf-book-left) / 8.5));
+  }
+  html[data-segments='book'] .home {
+    --cf-size-hero: min(46px, calc(var(--cf-book-left) / 8.1));
+  }
+
+  /* Home: the hero's words in the left half, and each row's heading with them. "See all" keeps the far end. */
+  html[data-segments='book'] .home .hero__body {
+    padding-right: calc(100% - var(--cf-fold-left) + 16px);
+  }
+  /* The sub-line goes under the title, whatever their lengths, so that the loading heading can be as tall. */
+  html[data-segments='book'] .row__head {
+    position: relative;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-right: calc(100% - var(--cf-book-left));
+  }
+  html[data-segments='book'] .row__sub {
+    flex-basis: 100%;
+  }
+  html[data-segments='book'] .row__spacer {
+    display: none;
+  }
+  html[data-segments='book'] .home-skeleton .skeleton--heading {
+    height: 56px; /* the title's 31px, the gap and the sub-line's 21px */
+  }
+  /* Where it sits flat, level with the heading's words. */
+  html[data-segments='book'] .row__all {
+    position: absolute;
+    right: 0;
+    margin-top: -4.5px;
+  }
+
+  /* Two across: one in each half. */
+  html[data-segments='book'] :is(.row__grid--stills, .collection-grid) {
+    grid-template-columns: var(--cf-book-left) minmax(0, 1fr);
+    column-gap: var(--cf-book-gap);
+  }
+  /* Four across: two and two, each pair keeping its own gap. The fold is a track of its own between them; the first of
+     each four starts the line by itself. */
+  html[data-segments='book'] :is(.row__grid--posters, .poster-grid) {
+    --cf-book-tile-gap: 12px;
+    --cf-book-tile: calc((var(--cf-book-left) - var(--cf-book-tile-gap)) / 2);
+    grid-template-columns:
+      var(--cf-book-tile) var(--cf-book-tile-gap) var(--cf-book-tile) var(--cf-book-gap)
+      minmax(0, 1fr) var(--cf-book-tile-gap) minmax(0, 1fr);
+    column-gap: 0;
+  }
+  html[data-segments='book'] :is(.row__grid--posters, .poster-grid) > :nth-child(4n + 2) {
+    grid-column: 3;
+  }
+  html[data-segments='book'] :is(.row__grid--posters, .poster-grid) > :nth-child(4n + 3) {
+    grid-column: 5;
+  }
+  html[data-segments='book'] :is(.row__grid--posters, .poster-grid) > :nth-child(4n) {
+    grid-column: 7;
+  }
+
+  /* An empty or failed page's words are centred: in the left half. Not the player's, which keeps its layout. */
+  html[data-segments='book'] .page .state {
+    max-width: var(--cf-book-left);
+  }
+
+  /* Library and collection headings: the title and count in the left half, wrapping there; the tabs in the right,
+     as far down as they sit flat. */
+  html[data-segments='book'] .library__heading {
+    position: relative;
+    padding-right: calc(100% - var(--cf-book-left));
+  }
+  html[data-segments='book'] .library__tabs {
+    position: absolute;
+    top: 14px;
+    right: 0;
+  }
+  /* The count has a line to itself, kept while it loads, so that its arrival moves nothing. */
+  html[data-segments='book'] .library__heading {
+    row-gap: 4px;
+  }
+  html[data-segments='book'] .library__count {
+    flex-basis: 100%;
+    min-height: 1lh;
+  }
+  /* The filters in two columns, one in each half; what does not fit a half wraps inside it (as they do flat). */
+  html[data-segments='book'] :is(.libfilters__row, .filters) {
+    display: grid;
+    grid-template-columns: var(--cf-book-left) minmax(0, 1fr);
+    column-gap: var(--cf-book-gap);
+    align-items: start;
+  }
+  /* A person: the photo and name in the left half. */
+  html[data-segments='book'] .person__head {
+    padding-right: calc(100% - var(--cf-book-left));
+  }
+  html[data-segments='book'] .person__photo {
+    width: 96px;
+    height: 96px;
+  }
+  html[data-segments='book'] .person__photo--placeholder {
+    font-size: 32px;
+  }
+  html[data-segments='book'] .person__text {
+    min-width: 0;
+  }
+  /* "Schwarzenegger" is 10.5 times the type's size. */
+  html[data-segments='book'] .person__name {
+    font-size: min(34px, calc(var(--cf-book-left) / 10.6));
+  }
+
+  /* Admin: the section tabs stand as a rail in the left half, the section in the right. */
+  html[data-segments='book'] .admin {
+    display: grid;
+    grid-template-columns: var(--cf-book-left) minmax(0, 1fr);
+    column-gap: var(--cf-book-gap);
+    align-items: start;
+  }
+  html[data-segments='book'] .admin__rail {
+    position: sticky; /* at base.css's 24px */
+  }
+  html[data-segments='book'] .admin__nav {
+    flex-direction: column;
+  }
+  /* The right half is narrower than a phone, but the window is not: what sat side by side is stacked here. */
+  html[data-segments='book'] .admin__strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-segments='book'] .credits-pager {
+    flex-wrap: wrap;
+  }
+  html[data-segments='book'] .credits-panel__stills {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Christmas films: christmas.css's phone layout, for the half. */
+  /* The preview's twelve stand four across, where flat they are one sideways row. */
+  html[data-segments='book'] .row__grid--christmas {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  html[data-segments='book'] .xmas-card__top {
+    flex-direction: column;
+    padding: 16px;
+  }
+  html[data-segments='book'] .xmas-meter {
+    width: 100%;
+  }
+  html[data-segments='book'] .xmas-card__keywords {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+  }
+  html[data-segments='book'] .xmas-tabs {
+    gap: 6px;
+  }
+  html[data-segments='book'] .xmas-tab {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  html[data-segments='book'] .xmas-tab__long {
+    display: none;
+  }
+  html[data-segments='book'] .xmas-tab__short {
+    display: inline;
+  }
+  html[data-segments='book'] .xmas-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-areas:
+      'poster text'
+      'poster chip'
+      'action action';
+    gap: 4px 12px;
+    padding: 12px;
+  }
+  html[data-segments='book'] .xmas-row__num {
+    display: none;
+  }
+  html[data-segments='book'] .xmas-row__num-inline {
+    display: inline;
+  }
+  html[data-segments='book'] .xmas-row__poster {
+    grid-area: poster;
+  }
+  html[data-segments='book'] .xmas-row .xmas-chip {
+    justify-self: start;
+  }
+  html[data-segments='book'] .xmas-row .xmas-row__action {
+    grid-area: action;
+    margin-top: 8px;
+  }
+  html[data-segments='book'] .xmas-add__panel {
+    width: 100%;
+  }
+  html[data-segments='book'] .xmas-add-row {
+    flex-wrap: wrap;
+  }
+  html[data-segments='book'] .xmas-add-row .xmas-row__action {
+    flex: 1 0 100%;
+  }
+}
+
+/* The film page: Medium's two columns (detail.css) snap to the halves, so that only the gap moves. A short window is one
+   column by the plan's rule for them, as flat: a 669x620 book is that, and is no pose the real phone takes. */
+@media (min-width: 441px) and (max-width: 760px) and (min-height: 621px) {
+  html[data-segments='book'] :is(.film, .detail-skeleton) {
+    grid-template-columns: var(--cf-book-left) minmax(0, 1fr);
+    column-gap: var(--cf-book-gap);
+  }
+}

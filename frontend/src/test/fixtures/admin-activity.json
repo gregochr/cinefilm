@@ -1,0 +1,18 @@
+{
+  "films": [
+    {
+      "filmId": 1,
+      "title": "The Lord of the Rings: The Fellowship of the Ring",
+      "year": 2001,
+      "editionName": "Extended Edition",
+      "posterPath": null,
+      "browsable": true,
+      "positionMs": 3871000,
+      "runtimeMs": 13680000,
+      "watched": false,
+      "played": true,
+      "at": "2026-11-14T21:04:00Z"
+    }
+  ],
+  "total": 1
+}
