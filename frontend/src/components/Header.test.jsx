@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_EXPIRED_EVENT } from '../api/client.js';
 import { applyMediaRules } from '../test/mediaRules.js';
+import { BOOK, installFold, LAPTOP } from '../test/fakeFold.js';
 import { installFetch, respond } from '../test/mockApi.jsx';
 import { OWNER, RoleContext, VIEWER } from '../state/identity.js';
 import { NavHistoryContext } from '../state/navContext.js';
@@ -278,5 +279,54 @@ describe('Header with a back button', () => {
     renderOnFilm();
     expect(backButton()).toBeInTheDocument();
     expect(wordmark()).not.toBeInTheDocument();
+  });
+});
+
+describe('Header on a screen folded like a book', () => {
+  let fold;
+  afterEach(() => fold.restore());
+
+  const folds = (segments) =>
+    act(() => {
+      fold.segments = segments;
+      fold.resize();
+    });
+  const button = () => screen.queryByRole('link', { name: 'Search' });
+  const field = () => screen.getByRole('combobox', { name: 'Search the library' });
+
+  it('has the button that opens the search sheet, for as long as it is folded', async () => {
+    fold = installFold();
+    renderHeader('/films/1');
+    expect(button()).not.toBeInTheDocument();
+    folds(BOOK);
+    await userEvent.click(button());
+    expect(screen.getByLabelText('Location')).toHaveTextContent('/films/1?search=1');
+    folds(LAPTOP);
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it('has none on the Library, whose page has its own field', () => {
+    fold = installFold({ segments: BOOK });
+    renderHeader('/library');
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it('gives the button the focus the field had, keeping what was typed', async () => {
+    fold = installFold();
+    renderHeader('/');
+    await userEvent.type(field(), 'heat');
+    folds(BOOK);
+    expect(button()).toHaveFocus();
+    expect(field()).toHaveValue('heat');
+  });
+
+  it('leaves the focus anywhere else where it is', async () => {
+    fold = installFold();
+    renderHeader('/');
+    const home = screen.getByRole('link', { name: 'CineFilm — Home' });
+    await userEvent.tab();
+    expect(home).toHaveFocus();
+    folds(BOOK);
+    expect(home).toHaveFocus();
   });
 });

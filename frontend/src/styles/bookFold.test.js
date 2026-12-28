@@ -2,6 +2,7 @@
 // What they do to the pages is measured in e2e/book.spec.js.
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { declarations, keysOnlyIn } from '../test/cssRules.js';
 
 const sheet = () => {
   const parsed = new CSSStyleSheet();
@@ -37,21 +38,14 @@ it('is imported after the stylesheets it overrides', () => {
   }
 });
 
-/** `selector property` → value, for the Christmas screen's rules; a later rule wins, as in the cascade. */
-const christmas = (rules) => {
-  const found = new Map();
-  for (const rule of rules) {
-    // The book's extra class only outranks christmas.css.
-    const selector = rule.selectorText
+/** The Christmas screen's selectors; the book's extra class only outranks christmas.css. */
+const christmas = (rules) =>
+  declarations(rules, (selector) => {
+    const bare = selector
       .replace(/^html\[data-segments=['"]book['"]\] /, '')
       .replace(/^\.xmas-row (?=\.)/, '');
-    if (!/xmas|christmas/.test(selector)) continue;
-    for (const property of rule.style) {
-      found.set(`${selector} ${property}`, rule.style.getPropertyValue(property));
-    }
-  }
-  return found;
-};
+    return /xmas|christmas/.test(bare) ? bare : null;
+  });
 
 // A container query could not share these with the phone, so they are a copy: this is what keeps it one.
 it('lays the Christmas screen out as christmas.css does on a phone', () => {
@@ -72,8 +66,7 @@ it('lays the Christmas screen out as christmas.css does on a phone', () => {
   // and the toast and preview button that only a phone has.
   const only = (one, other) => [
     ...new Set(
-      [...one.keys()]
-        .filter((key) => !other.has(key))
+      keysOnlyIn(one, other)
         .map((key) =>
           key.replace(/ (flex)-(grow|shrink|basis)$| (padding)-(top|right|bottom|left)$/, ' $1$3'),
         )

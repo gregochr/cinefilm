@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFixtureSearchIndex } from '../api/fixtureSearchIndex.js';
 import { prepareIndex, useSearchIndex } from '../state/searchIndex.js';
+import { BOOK, installFold } from '../test/fakeFold.js';
 import { useSearchParams } from 'react-router-dom';
 import { useUrlSearch } from '../state/useUrlSearch.js';
 import Layout from './Layout.jsx';
@@ -443,5 +444,96 @@ describe('the sheet opened from the header', () => {
     await user.click(within(sheet()).getByRole('button', { name: 'Cancel' }));
     expect(sheet()).not.toBeInTheDocument();
     expect(header).toHaveFocus();
+  });
+});
+
+// The screen unfolded under the sheet: what opened it is no longer shown, and a browser ignores focus() on it.
+describe('the search sheet whose opener is gone', () => {
+  it.each([
+    ['/', () => screen.getByRole('combobox', { name: 'Search the library' })],
+    ['/library', () => screen.getByRole('searchbox', { name: 'Library behind' })],
+  ])('gives the search field of %s the focus', async (path, field) => {
+    const user = await openSheet(path);
+    const opener = screen.getByRole('link', { name: 'Search' });
+    vi.spyOn(opener, 'focus').mockImplementation(() => {});
+    await user.click(within(sheet()).getByRole('button', { name: 'Cancel' }));
+    expect(sheet()).not.toBeInTheDocument();
+    expect(field()).toHaveFocus();
+  });
+
+  // A focused field would open itself, and the keyboard, over the page gone to.
+  it.each([
+    ['a result is pressed', (user) => user.click(options()[0])],
+    ['Enter opens the first result', (user) => user.keyboard('{Enter}')],
+    [
+      '"See all" is pressed',
+      (user) => user.click(within(sheet()).getByRole('link', { name: /^See all \d/ })),
+    ],
+  ])('leaves the field alone when %s', async (_, go) => {
+    const user = await openSheet('/');
+    await user.type(input(), 'a');
+    vi.spyOn(screen.getByRole('link', { name: 'Search' }), 'focus').mockImplementation(() => {});
+    await go(user);
+    expect(sheet()).not.toBeInTheDocument();
+    // No field, the header's or the Library's.
+    expect(document.body).toHaveFocus();
+  });
+});
+
+describe('the header and its search when the screen folds like a book', () => {
+  let fold;
+  afterEach(() => fold.restore());
+
+  const folds = () =>
+    act(() => {
+      fold.segments = BOOK;
+      fold.resize();
+    });
+  it('gives its button the focus from anywhere in the dropdown', async () => {
+    fold = installFold();
+    const user = setup('/');
+    await user.type(screen.getByRole('combobox', { name: 'Search the library' }), 'a');
+    await user.tab();
+    expect(screen.getByRole('link', { name: /^See all \d/ })).toHaveFocus();
+    folds();
+    // The tab bar's link is the other one of that name.
+    expect(screen.getAllByRole('link', { name: 'Search' })[0]).toHaveFocus();
+    expect(screen.queryByRole('link', { name: /^See all \d/ })).not.toBeInTheDocument();
+  });
+
+  // jsdom lays nothing out: the field is made to ignore focus(), as a browser does with a hidden one.
+  const pageWithHiddenField = () => {
+    fold = installFold({ segments: BOOK });
+    const user = setup('/');
+    vi.spyOn(
+      screen.getByRole('combobox', { name: 'Search the library' }),
+      'focus',
+    ).mockImplementation(() => {});
+    return user;
+  };
+
+  it('opens the sheet on "/", where the field is not shown', async () => {
+    const user = pageWithHiddenField();
+    await user.keyboard('/');
+    expect(where()).toBe('/?search=1');
+    expect(input()).toHaveFocus();
+    expect(input()).toHaveValue('');
+    // In its field the slash is a letter.
+    await user.keyboard('/');
+    expect(input()).toHaveValue('/');
+  });
+
+  // Pressing the opener again would rewrite this entry as one the app pushed, and Cancel would then go back from it.
+  it('leaves "/" alone while the sheet is open, wherever the focus is', async () => {
+    fold = installFold({ segments: BOOK });
+    const user = setup('/?search=1');
+    vi.spyOn(
+      screen.getAllByRole('combobox', { name: 'Search the library' })[0],
+      'focus',
+    ).mockImplementation(() => {});
+    act(() => document.activeElement.blur());
+    await user.keyboard('/');
+    await user.click(within(sheet()).getByRole('button', { name: 'Cancel' }));
+    expect(sheet()).not.toBeInTheDocument();
   });
 });

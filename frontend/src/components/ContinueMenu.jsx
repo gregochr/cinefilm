@@ -2,7 +2,9 @@ import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { formatLeft } from '../player/time.js';
+import { bookFoldSpan } from '../state/posture.js';
 import Meta from './Meta.jsx';
+import { usePosture } from './usePosture.js';
 
 const itemsOf = (menu) => [...menu.querySelectorAll('[role="menuitem"]')];
 
@@ -26,13 +28,15 @@ export default function ContinueMenu({
   const labelId = useId();
   const subId = useId();
   const progress = film.progress;
+  const posture = usePosture();
 
   useEffect(() => {
     itemsOf(menuRef.current)[0]?.focus({ preventScroll: true });
   }, []);
 
   // The popover is portalled out of the (possibly scrolling) row: place it under the ⋯ button, right-aligned
-  // to it, flipped above when it would run off the bottom and clamped inside the viewport.
+  // to it, flipped above when it would run off the bottom and clamped inside the viewport, or, in a book fold, inside
+  // the half the button is in. Placed again when the fold changes.
   useLayoutEffect(() => {
     if (sheet) return;
     const panel = menuRef.current;
@@ -40,12 +44,20 @@ export default function ContinueMenu({
     const width = panel.offsetWidth;
     const height = panel.offsetHeight;
     const margin = 8;
-    const left = Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin));
+    let from = 0;
+    let to = window.innerWidth;
+    if (posture === 'book') {
+      // 16px from the fold, of which the margin is 8.
+      const { start, end } = bookFoldSpan(window.viewport?.segments, window.innerWidth);
+      if (rect.right <= start) to = start - margin;
+      else from = end + margin;
+    }
+    const left = Math.max(from + margin, Math.min(rect.right - width, to - width - margin));
     let top = rect.bottom + margin;
     if (top + height > window.innerHeight - margin) top = rect.top - height - margin;
     panel.style.left = `${left}px`;
     panel.style.top = `${Math.max(margin, top)}px`;
-  }, [sheet, anchorRef]);
+  }, [sheet, anchorRef, posture]);
 
   // A popover that is not tied to its anchor any more (resize, any scroll) just closes.
   useEffect(() => {

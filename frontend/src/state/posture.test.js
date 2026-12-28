@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOOK, LAPTOP } from '../test/fakeFold.js';
-import { BOOK_QUERY, LAPTOP_QUERY, postureOf } from './posture.js';
+import { bookFoldSpan, BOOK_QUERY, LAPTOP_QUERY, postureOf } from './posture.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 
@@ -66,5 +66,23 @@ describe('postureOf', () => {
   it('asks each direction for two segments', () => {
     expect(BOOK_QUERY).toBe('(horizontal-viewport-segments: 2)');
     expect(LAPTOP_QUERY).toBe('(vertical-viewport-segments: 2)');
+  });
+});
+
+describe('bookFoldSpan', () => {
+  const left = { x: 0, y: 0, width: 322, height: 867 };
+  const right = { x: 346, y: 0, width: 323, height: 867 };
+
+  it('runs from the left segment’s end to the right one’s start, whichever is listed first', () => {
+    expect(bookFoldSpan([left, right], 669)).toEqual({ start: 322, end: 346 });
+    expect(bookFoldSpan([right, left], 669)).toEqual({ start: 322, end: 346 });
+  });
+
+  it('is the middle of the window where the segments say no book', () => {
+    const top = { x: 0, y: 0, width: 669, height: 421 };
+    const bottom = { x: 0, y: 445, width: 669, height: 422 };
+    for (const segments of [undefined, [], [left], [top, bottom]]) {
+      expect(bookFoldSpan(segments, 800)).toEqual({ start: 400, end: 400 });
+    }
   });
 });

@@ -1,0 +1,161 @@
+/* What opens over a page folded like a book (bookFold.css has the pages): dialogs, sheets and toasts take the right
+   half, and nothing lies across the fold. The half is about 320px wide while the window is not, so the dialogs' phone
+   rules (editeditions.css, subtitles.css, browse.css) are repeated here for it. After the sheets they override. */
+
+/* The header's field and its dropdown would lie across the fold: its button opens the search sheet instead. */
+html[data-segments='book'] .header__search {
+  display: none;
+}
+
+/* The backdrop still covers the window; the dialog fills the right half, from the fold to the side. */
+html[data-segments='book'] .ee {
+  align-items: stretch;
+  padding: 0 0 0 var(--cf-fold-right);
+}
+html[data-segments='book'] .ee__dialog {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+html[data-segments='book'] .ee__header {
+  padding: max(56px, calc(env(safe-area-inset-top) + 8px)) var(--cf-edge-right) 14px 16px;
+}
+html[data-segments='book'] .ee__title {
+  font-size: 22px;
+}
+/* A name with no spaces wraps rather than reach past the half (its parts would not shrink below the word). */
+html[data-segments='book'] .ee__title > * {
+  overflow-wrap: anywhere;
+}
+html[data-segments='book'] .ee__body {
+  padding: 16px var(--cf-edge-right) 24px 16px;
+}
+html[data-segments='book'] .ee__footer {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px var(--cf-edge-right) max(30px, calc(env(safe-area-inset-bottom) + 8px)) 16px;
+}
+html[data-segments='book'] .ee__foot-note {
+  font-size: 12px;
+}
+/* In a narrow half the two buttons stack rather than reach past the side. */
+html[data-segments='book'] .ee__foot-buttons {
+  flex-wrap: wrap;
+}
+html[data-segments='book'] .ee__foot-buttons .btn {
+  flex: 1;
+}
+
+/* Edit editions: a file's fields under its name. */
+html[data-segments='book'] .ee__row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 14px 14px 16px;
+}
+html[data-segments='book'] .ee__not-cell .btn {
+  width: 100%;
+}
+
+/* Edit editions: a name of 32 wide letters and no spaces wraps. */
+html[data-segments='book'] .ee__group-name,
+html[data-segments='book'] .ee__edition-name {
+  overflow-wrap: anywhere;
+}
+
+/* Fix match: the running time under the name, where the half is as narrow as the narrowest phone. */
+@container (max-width: 328px) {
+  html[data-segments='book'] .fixmatch .fixmatch__result {
+    grid-template-columns: 20px 48px minmax(0, 1fr);
+  }
+  html[data-segments='book'] .fixmatch .fixmatch__runtime {
+    grid-column: 3;
+  }
+}
+html[data-segments='book'] .fixmatch__text {
+  overflow-wrap: anywhere;
+}
+
+/* The subtitle picker and Fix subtitles: tools and their hints stacked. */
+html[data-segments='book'] .sp__row {
+  grid-template-columns: minmax(0, 1fr);
+}
+html[data-segments='book'] .ee__dialog .subs__cue {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+html[data-segments='book'] .ee__dialog .subs__cue .admin__link {
+  grid-column: 2;
+}
+/* A tool and its hint take the width of the file's card. */
+html[data-segments='book'] .ee__dialog .action-hint {
+  align-items: stretch;
+  width: 100%;
+}
+
+/* The search sheet and a card's bottom sheet: the left half is only backdrop. */
+html[data-segments='book'] .search-sheet {
+  /* The rows are 8px in from the sheet's edge themselves. */
+  padding-left: calc(var(--cf-fold-right) + 8px);
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.72) var(--cf-fold-right),
+    var(--cf-bg) var(--cf-fold-right)
+  );
+}
+html[data-segments='book'] .sheet {
+  padding-left: calc(var(--cf-fold-right) + 16px);
+}
+html[data-segments='book'] .sheet__title {
+  overflow-wrap: anywhere;
+}
+/* A card's popover is placed in its card's half (ContinueMenu); it has to fit there. */
+html[data-segments='book'] .cmenu {
+  min-width: 0;
+  max-width: min(calc(var(--cf-fold-left) - 24px), calc(100vw - var(--cf-fold-right) - 24px));
+}
+
+/* Toasts: in the right half. */
+html[data-segments='book'] :is(.undo-toast-region, .xmas-toast-region) {
+  left: var(--cf-fold-right);
+  /* The left inset is the far half's. */
+  padding-left: 0;
+}
+html[data-segments='book'] .undo-toast__text {
+  overflow-wrap: anywhere;
+}
+
+/* The sign-in card over a page, in the right half. Over the player it is as it was. */
+html[data-segments='book'] .app ~ .signin {
+  padding-left: calc(var(--cf-fold-right) + 16px);
+  overflow-y: auto;
+}
+html[data-segments='book'] .app ~ .signin .signin__card {
+  /* Centred, and still from the top where the window is too short for it. */
+  margin: auto 0;
+  padding: 24px;
+}
+
+/* A short window, as with a keyboard up: less room round the title and the actions. */
+@media (max-height: 500px) {
+  html[data-segments='book'] .ee__header {
+    padding: max(12px, calc(env(safe-area-inset-top) + 8px)) var(--cf-edge-right) 8px 16px;
+  }
+  html[data-segments='book'] .ee__title {
+    font-size: 18px;
+  }
+  html[data-segments='book'] .ee__footer {
+    gap: 6px;
+    padding: 10px var(--cf-edge-right) max(10px, env(safe-area-inset-bottom)) 16px;
+  }
+}
+
+/* A new password is sized by the window: here by the half it is shown in. The narrower sides
+   keep its widest letters whole beside a central fold. */
+html[data-segments='book'] .people__password {
+  padding-inline: 4px;
+  font-size: clamp(16px, calc(5vw - var(--cf-fold-right) * 0.05), 24px);
+}

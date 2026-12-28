@@ -41,3 +41,13 @@ export function postureOf({ segments, bookQuery, laptopQuery, devicePosture }) {
   if (bookQuery === laptopQuery) return 'flat';
   return bookQuery ? 'book' : 'laptop';
 }
+
+/**
+ * Where a book fold starts and ends, across a window `width` wide: between the two segments, else the middle (as the
+ * `--cf-fold-*` tokens fall back).
+ */
+export function bookFoldSpan(segments, width) {
+  if (postureOfSegments(segments) !== 'book') return { start: width / 2, end: width / 2 };
+  const [left, right] = [...segments].sort((a, b) => a.x - b.x);
+  return { start: left.x + left.width, end: right.x };
+}
