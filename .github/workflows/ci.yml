@@ -385,9 +385,10 @@ jobs:
         run: cd frontend && npm ci --ignore-scripts
 
       # The browser that matches the pinned @playwright/test, with the system libraries it needs.
+      # Not npx: it can fetch an unpinned package; this is the one the lockfile installed.
       - name: Install Chromium
         if: needs.changes.outputs.docs_only != 'true' && github.ref_type != 'tag'
-        run: cd frontend && npx playwright install --with-deps chromium
+        run: cd frontend && ./node_modules/.bin/playwright install --with-deps chromium
 
       - name: Layout checks (Playwright)
         if: needs.changes.outputs.docs_only != 'true' && github.ref_type != 'tag'

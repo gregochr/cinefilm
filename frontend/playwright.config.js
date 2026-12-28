@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test';
 // backend is needed. They measure positions and widths; they compare no screenshots.
 
 const port = Number(process.env.LAYOUT_PORT ?? 4179);
-// A browser already on the machine; otherwise the one `npx playwright install chromium` fetched (CI).
+// A browser already on the machine; otherwise the one `playwright install chromium` fetched (as CI does).
 const installed = '/opt/pw-browsers/chromium';
 const executablePath =
   process.env.PLAYWRIGHT_CHROMIUM_PATH || (existsSync(installed) ? installed : undefined);
@@ -30,7 +30,7 @@ export default defineConfig({
     trace: 'off',
   },
   webServer: {
-    command: `npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --host 127.0.0.1 --port ${port} --strictPort --bypass-lock`,
+    command: `./node_modules/.bin/vite build --outDir dist-e2e --emptyOutDir && ./node_modules/.bin/vite preview --outDir dist-e2e --host 127.0.0.1 --port ${port} --strictPort --bypass-lock`,
     env: { VITE_FIXTURES: '1' },
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
