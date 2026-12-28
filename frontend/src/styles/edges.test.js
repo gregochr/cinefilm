@@ -193,6 +193,12 @@ it.each([
   ['player.css', '.menu', 'right', 'var(--cf-edge-right)'],
   [
     'player.css',
+    '.desk',
+    'padding',
+    '12px max(28px, var(--cf-edge-right)) max(14px, env(safe-area-inset-bottom)) max(28px, var(--cf-edge-left))',
+  ],
+  [
+    'player.css',
     '.menu',
     'width',
     'min(840px, calc(100% - var(--cf-edge-left) - var(--cf-edge-right)))',

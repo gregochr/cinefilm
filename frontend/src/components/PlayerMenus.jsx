@@ -1,16 +1,10 @@
-import { useEffect, useId, useRef } from 'react';
-import {
-  audioLabel,
-  qualityDetail,
-  qualityName,
-  streamKey,
-  subtitleOptions,
-} from '../player/tracks.js';
-import { workerOffline } from '../player/ladder.js';
+import { useCallback, useEffect, useId, useRef } from 'react';
+import { qualityNote, readoutText, subtitleChoices, timingActions } from '../player/choices.js';
+import { audioLabel, qualityDetail, qualityName, streamKey } from '../player/tracks.js';
 import { subtitleTiming, subtitlesWrong } from '../state/subtitleFixCopy.js';
-import { EARLIER, LATER, timingReadout } from '../state/subtitleTiming.js';
 import { CheckIcon } from './icons.jsx';
 import Meta from './Meta.jsx';
+import { useWrongGone } from './useWrongGone.js';
 
 /**
  * Moves focus between enabled menu items with the arrow keys. The position comes from every item, so the focused one
@@ -95,8 +89,7 @@ function Item({ checked, disabled, locked = false, onSelect, children, detail })
  */
 export function QualityMenu({ qualities, value, width, activeRung, stopped = false, onSelect }) {
   const footerId = useId();
-  const offline = workerOffline(qualities);
-  const described = offline || stopped;
+  const note = qualityNote(qualities, stopped);
   return (
     <div className="menu__col" data-column="quality">
       <div className="menu__heading" aria-hidden="true">
@@ -107,7 +100,7 @@ export function QualityMenu({ qualities, value, width, activeRung, stopped = fal
         role="menu"
         tabIndex={-1}
         aria-label="Quality"
-        aria-describedby={described ? footerId : undefined}
+        aria-describedby={note ? footerId : undefined}
         onKeyDown={onMenuKeyDown}
       >
         {qualities.map((q) => (
@@ -123,15 +116,9 @@ export function QualityMenu({ qualities, value, width, activeRung, stopped = fal
           </Item>
         ))}
       </div>
-      {stopped ? (
+      {note ? (
         <div className="menu__footer" id={footerId}>
-          {/* planner, review */}
-          Quality can’t change while playback is stopped.
-        </div>
-      ) : offline ? (
-        <div className="menu__footer" id={footerId}>
-          Lower qualities unavailable right now &mdash; the transcode worker is offline. Pre-made
-          versions still play.
+          {note}
         </div>
       ) : null}
     </div>
@@ -168,51 +155,30 @@ function WrongSubtitles({ busy, onWrong }) {
  * them under it.
  */
 function TimingControls({ timing }) {
-  const blocked = timing.busy || timing.frozen;
   const saving = timing.busy || timing.loading;
-  const action = (label, spoken, detail, onPress, blocked) => (
-    <button
-      type="button"
-      role="menuitem"
-      className="menu__item menu__item--quiet"
-      aria-label={spoken}
-      aria-disabled={blocked || undefined}
-      onClick={() => {
-        if (!blocked) onPress();
-      }}
-    >
-      <span className="menu__tick" aria-hidden="true" />
-      <span className="menu__name">{label}</span>
-      {detail ? <span className="menu__detail">{detail}</span> : null}
-    </button>
-  );
   return (
     <div
       className={`menu__timing${saving ? ' menu__timing--busy' : ''}`}
       role="group"
       aria-label={subtitleTiming.group}
     >
-      {action(
-        subtitleTiming.earlier,
-        EARLIER.spoken,
-        EARLIER.label,
-        timing.onEarlier,
-        blocked || timing.atEarliest,
-      )}
-      {action(
-        subtitleTiming.later,
-        LATER.spoken,
-        LATER.label,
-        timing.onLater,
-        blocked || timing.atLatest,
-      )}
-      {action(
-        subtitleTiming.reset,
-        subtitleTiming.reset,
-        null,
-        timing.onReset,
-        blocked || timing.atZero,
-      )}
+      {timingActions(timing).map(({ label, spoken, detail, onPress, blocked }) => (
+        <button
+          key={label}
+          type="button"
+          role="menuitem"
+          className="menu__item menu__item--quiet"
+          aria-label={spoken}
+          aria-disabled={blocked || undefined}
+          onClick={() => {
+            if (!blocked) onPress();
+          }}
+        >
+          <span className="menu__tick" aria-hidden="true" />
+          <span className="menu__name">{label}</span>
+          {detail ? <span className="menu__detail">{detail}</span> : null}
+        </button>
+      ))}
     </div>
   );
 }
@@ -223,13 +189,11 @@ function TimingControls({ timing }) {
  * problems of "Subtitles are wrong" and of a timing change (alerts).
  */
 function SubtitleNotes({ id, wrong, timing }) {
-  const saving = timing?.busy || timing?.loading;
-  const readout = saving ? subtitleTiming.busy : timingReadout(timing?.offsets);
   return (
     <div className="menu__notes" id={id}>
       {timing?.available ? (
         <div className="menu__readout" role="status">
-          {readout ? (saving ? readout : subtitleTiming.readout(readout)) : null}
+          {readoutText(timing)}
         </div>
       ) : null}
       {wrong?.available && wrong.problem ? (
@@ -260,26 +224,23 @@ export function AudioSubtitlesPanel({
 }) {
   const subtitlesRef = useRef(null);
   const notesId = useId();
-  // The button leaves once the download is gone. If it took focus with it (focus fell to the page), land on the checked
-  // subtitle instead; when the viewer's focus is anywhere else, in the panel or outside it, it stays where it is.
-  const hadWrong = useRef(Boolean(wrong?.available));
-  useEffect(() => {
-    const has = Boolean(wrong?.available);
-    const lost = !document.activeElement || document.activeElement === document.body;
-    if (hadWrong.current && !has && lost) {
-      const root = subtitlesRef.current;
-      (
-        root?.querySelector('[role="menuitemradio"][aria-checked="true"]') ??
-        root?.querySelector('[role="menuitemradio"]') ??
-        root
-      )?.focus();
-    }
-    hadWrong.current = has;
-  }, [wrong?.available]);
-  const options = subtitleOptions(subtitleStreams, hasFullSubtitle);
-  const noChoices = subtitleStreams.length === 0 && !hasForcedSubtitle && !hasFullSubtitle;
-  // Nothing to choose and nothing to act on: a plain note, not an empty menu.
-  const noSubtitles = noChoices && !timing?.available && !wrong?.available;
+  // Land on the checked subtitle if "Subtitles are wrong" left while it held focus.
+  const landOnSubtitle = useCallback(() => {
+    const root = subtitlesRef.current;
+    (
+      root?.querySelector('[role="menuitemradio"][aria-checked="true"]') ??
+      root?.querySelector('[role="menuitemradio"]') ??
+      root
+    )?.focus();
+  }, []);
+  useWrongGone(wrong?.available, landOnSubtitle);
+  const { options, empty: noSubtitles } = subtitleChoices({
+    streams: subtitleStreams,
+    hasForced: hasForcedSubtitle,
+    hasFull: hasFullSubtitle,
+    timing,
+    wrong,
+  });
   // The readout and the problem lines sit under the menu; the menu is described by them so they are read with it.
   const hasNotes = Boolean(timing?.available || (wrong?.available && wrong.problem));
   return (
@@ -326,7 +287,7 @@ export function AudioSubtitlesPanel({
             ref={subtitlesRef}
             onKeyDown={onMenuKeyDown}
           >
-            {(noChoices ? [] : options).map((o) => (
+            {options.map((o) => (
               <Item
                 key={String(o.value)}
                 checked={String(o.value) === String(subtitleValue)}
