@@ -176,8 +176,9 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 
 ### L5: the closed screen
 
-- The closed screen (`QUERIES.closed`: 376 to 440 wide and up to 620 tall), as boards 01 and 02: header 56px, the strip, the words under it, two equal 48px buttons. On Home,
-  Resume and the start of the next row are on the first screen at 382 × 580 with the tab bar showing.
+- The closed screen (`QUERIES.closed`: 376 to 440 wide and up to 620 tall), as boards 01 and 02: header 56px, the
+  strip, the words under it, two equal 48px buttons. On Home, Resume and the start of the next row are on the first
+  screen at 382 × 580 with the tab bar showing.
 - Film page: title 28px, two edition tiles side by side, cast in two columns, the words of decision 6.
 
 ### S1: posture

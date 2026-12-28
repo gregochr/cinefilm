@@ -1029,9 +1029,11 @@
   }
   /* "Quality Auto (480p)", "Remote" and "Slow" fit on one line beside the back button. Where they do not (a strip down
      a side), they wrap, and these line heights keep the title and two lines of them inside the bar. */
-  .player__name,
+  .player__name {
+    line-height: 1.2; /* less cuts the accent off a capital, the name being clipped to one line */
+  }
   .player__quality {
-    line-height: 1.15;
+    line-height: 1.1;
   }
   .player__quality .mrow {
     column-gap: 8px;
