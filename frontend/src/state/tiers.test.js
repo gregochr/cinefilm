@@ -32,6 +32,7 @@ describe('the queries that may be written', () => {
     expect(allowed).toContain('(max-height: 500px) and (orientation: landscape)');
     expect(allowed).toContain('(max-width: 1199px) and (orientation: portrait)');
     expect(allowed).toContain('(max-width: 360px)');
+    expect(allowed).toContain('(min-width: 441px) and (max-width: 760px) and (min-height: 621px)');
   });
 
   it('leaves out the old edges and the pairs the plan does not name', () => {
@@ -39,5 +40,7 @@ describe('the queries that may be written', () => {
     expect(allowed).not.toContain('(max-width: 600px)');
     expect(allowed).not.toContain('(max-height: 620px) and (orientation: landscape)');
     expect(allowed).not.toContain('(max-width: 360px) and (max-height: 500px)');
+    // Tall is only ever paired with Medium.
+    expect(allowed).not.toContain('(min-height: 621px)');
   });
 });

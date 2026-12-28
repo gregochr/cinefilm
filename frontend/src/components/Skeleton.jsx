@@ -74,10 +74,16 @@ export function DetailSkeleton() {
     <div className="detail-skeleton" role="status" aria-label="Loading">
       <SkeletonBlock className="detail-skeleton__hero" />
       <div className="detail-skeleton__text">
-        <SkeletonBlock style={{ height: 8, maxWidth: 520 }} />
-        <SkeletonBlock style={{ height: 52, maxWidth: 360 }} />
-        <SkeletonBlock style={{ height: 88, maxWidth: 640 }} />
-        <SkeletonBlock style={{ height: 80, maxWidth: 680 }} />
+        {/* The title under the picture: only in Medium's two columns, where the words are not on it. */}
+        <SkeletonBlock className="detail-skeleton__title" style={{ height: 88 }} />
+        <div className="detail-skeleton__play">
+          <SkeletonBlock style={{ height: 8, maxWidth: 520 }} />
+          <SkeletonBlock style={{ height: 52, maxWidth: 360 }} />
+        </div>
+        <div className="detail-skeleton__more">
+          <SkeletonBlock style={{ height: 88, maxWidth: 640 }} />
+          <SkeletonBlock style={{ height: 80, maxWidth: 680 }} />
+        </div>
       </div>
     </div>
   );

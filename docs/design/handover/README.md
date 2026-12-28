@@ -107,7 +107,7 @@ Home, Library, Collections and the Admin sections don't have one.
 
 **Film page**
 - The backdrop fills the window's width with the header on it, then the title, facts and ratings. The page below takes
-  the film's tint. No poster.
+  the film's tint. No poster. At Medium it is two columns instead (see "Responsive").
 - Progress bar with time left, then the primary button "Resume from 1:04:31" ("Play" with no progress) and the
   secondary "Play from the start". A "Mark as watched" icon button, then the "Dim the lights" switch (CineLight).
 - An edition chooser when there's more than one edition (§6b).
@@ -162,6 +162,11 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
   - rows become horizontal scrollers with scroll-snap (the weekly theme is a grid of three columns instead)
   - the header nav becomes a bottom tab bar: Home, Library and Search, which opens a full-screen sheet. Admin has none
   - the film page's settings become one group of rows
+- **Film page at Medium** (in a window over 620px tall): two equal columns, 24px apart, on the film's tint, which the
+  header lies on too. Left: the backdrop as a rounded 5:3 picture, the title (28px) under it, facts, ratings, progress,
+  the buttons one over the other, "Mark as watched" and "Dim the lights". Right, its top level with the picture: the
+  edition chooser and everything read after it. Reading and Tab order are the same as in one column. A short window
+  (a phone on its side) keeps the words on the picture and one column.
 
 ### Images and data (remote use matters)
 

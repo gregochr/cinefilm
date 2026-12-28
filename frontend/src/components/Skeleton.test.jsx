@@ -52,7 +52,14 @@ describe('skeletons', () => {
     expect(cssValue('base.css', '.detail-skeleton__hero', 'margin')).toBe(
       cssValue('base.css', '.skeleton--hero', 'margin'),
     );
-    // Each is its hero's height less the header: 80px, and 64px on a phone on its side.
+    // Each is its hero's height less the header: 80px, and 64px at Medium and on a phone on its side.
+    const medium = '(min-width: 441px) and (max-width: 760px)';
+    expect(cssValue('base.css', '.detail-skeleton__hero', 'height', medium)).toBe(
+      'calc(min(620px, 72svh) - 64px)',
+    );
+    expect(
+      cssValue('base.css', '.detail-skeleton__hero', 'height', `${medium} and (max-height: 500px)`),
+    ).toBe('calc(220px - 64px)');
     const short = '(min-width: 441px) and (max-height: 500px)';
     expect(cssValue('base.css', '.detail-skeleton__hero', 'height', short)).toBe(
       'calc(220px - 80px)',
@@ -65,6 +72,19 @@ describe('skeletons', () => {
     expect(cssValue('base.css', '.skeleton--hero', 'height', side)).toBe(
       'calc(var(--cf-hero-height) - 64px)',
     );
+  });
+
+  it('the film skeleton has the film page’s two columns at Medium, and its extra block only there', () => {
+    const columns = '(min-width: 441px) and (max-width: 760px) and (min-height: 621px)';
+    for (const property of ['grid-template-columns', 'column-gap']) {
+      expect(cssValue('detail.css', '.detail-skeleton', property, columns)).toBe(
+        cssValue('detail.css', '.film', property, columns),
+      );
+    }
+    expect(cssValue('detail.css', '.detail-skeleton__title', 'display')).toBe('none');
+    expect(
+      cssValue('detail.css', '.detail-skeleton .detail-skeleton__title', 'display', columns),
+    ).toBe('block');
   });
 
   it('a block is hidden from assistive technology and keeps its class and size', () => {

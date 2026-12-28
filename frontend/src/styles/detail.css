@@ -55,23 +55,41 @@
   margin-top: -1px;
   background: linear-gradient(180deg, var(--film-tint) 0, var(--cf-bg) min(900px, 100%));
 }
+/* The play block, the rest and the aside, in that order in the page at every width. */
 .film__body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 56px;
+  /* The second row takes what a tall aside adds, so that it never stretches the play block. */
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    'play aside'
+    'rest aside';
+  gap: 32px 56px;
   align-items: start;
   max-width: var(--cf-content-max);
   margin: 0 auto;
   padding: 28px var(--cf-edge-right) 0 var(--cf-edge-left);
 }
-.film__main,
+.film__play {
+  grid-area: play;
+  min-width: 0;
+}
+/* A box only where it is Medium's right column (below). */
+.film__more {
+  display: contents;
+}
+.film__rest,
 .film__aside {
   display: flex;
   flex-direction: column;
   gap: 32px;
   min-width: 0;
 }
+.film__rest {
+  grid-area: rest;
+}
 .film__aside {
+  grid-area: aside;
   gap: 28px;
 }
 .film__progress {
@@ -395,6 +413,11 @@ a.ratings__link:hover .ratings__tag {
 @media (max-width: 1199px) {
   .film__body {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      'play'
+      'rest'
+      'aside';
     gap: 32px;
   }
   .film__aside .facts {
@@ -457,7 +480,7 @@ a.ratings__link:hover .ratings__tag {
     padding-top: 16px;
     gap: 24px;
   }
-  .film__main {
+  .film__rest {
     gap: 24px;
   }
   .film__actions > .btn:not(.btn--icon) {
@@ -512,5 +535,150 @@ a.ratings__link:hover .ratings__tag {
   }
   .settings__link {
     display: none;
+  }
+}
+
+/* Skeleton blocks that only the two columns need. */
+.detail-skeleton__title {
+  display: none;
+}
+.detail-skeleton__play,
+.detail-skeleton__more {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+/* Medium, unless the window is short (that keeps the words on the picture): two equal columns. On the left the picture,
+   the title and what plays it; on the right what is read, its top level with the picture's. */
+@media (min-width: 441px) and (max-width: 760px) and (min-height: 621px) {
+  /* The header lies on the tint. It stays in the page's flow, so that the columns start under it whatever its height. */
+  .app--hero:has(.film) .header {
+    position: relative;
+  }
+  .app--hero:has(.film) .header::before {
+    content: none;
+  }
+  .film {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'top more'
+      'play more';
+    align-content: start;
+    align-items: start;
+    column-gap: 24px;
+    /* Up behind the header by more than its height, and the words back down to where they were. */
+    margin-top: calc(-100px - env(safe-area-inset-top));
+    padding: calc(100px + env(safe-area-inset-top)) var(--cf-edge-right) 0 var(--cf-edge-left);
+    background: linear-gradient(180deg, var(--film-tint) 0, var(--cf-bg) min(900px, 100%));
+  }
+  .film__under,
+  .film__body {
+    display: contents;
+  }
+  .film__hero {
+    grid-area: top;
+    min-width: 0;
+    min-height: 0;
+  }
+  .film__hero::before,
+  .film__hero .hero__scrim,
+  .film__hero .hero__body::before {
+    content: none;
+    display: none;
+  }
+  .film__hero .hero__backdrop {
+    position: relative;
+    aspect-ratio: 5 / 3;
+    border-radius: var(--cf-radius-card);
+  }
+  .film__hero .hero__body {
+    padding: 14px 0;
+  }
+  .film .film__title {
+    font-size: 28px;
+    line-height: 1.05;
+    overflow-wrap: break-word;
+  }
+  .film__actions > .btn:not(.btn--icon) {
+    flex: 1 1 100%;
+    height: auto;
+    min-height: 52px;
+    padding: 10px 14px;
+    white-space: normal;
+    text-align: center;
+  }
+  /* It can take a line of its own: its track then starts where the buttons do. */
+  .film__actions .switch {
+    padding-left: 0;
+  }
+  .film__more {
+    display: flex;
+    flex-direction: column;
+    grid-area: more;
+    gap: 24px;
+    min-width: 0;
+    container-type: inline-size; /* for the narrow column's rules below */
+  }
+  .film__rest {
+    gap: 24px;
+  }
+  .edition {
+    gap: 6px 12px;
+    min-height: 76px;
+    padding: 14px 16px;
+  }
+  .edition__name {
+    font-size: 17px;
+  }
+  /* At the narrow end a column is 188px: the tag and the state go under the name, and each value under its term. */
+  @container (max-width: 260px) {
+    .edition {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .edition__tag,
+    .edition__state {
+      grid-column: 1;
+      justify-self: start;
+      text-align: left;
+    }
+    .facts__list {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+    .facts__list dd {
+      margin-bottom: 8px;
+    }
+  }
+  /* The loading skeleton, in the same shape (components/Skeleton.jsx). */
+  .detail-skeleton {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(3, auto) 1fr;
+    align-content: start;
+    column-gap: 24px;
+    margin-top: -8px; /* the page's top padding, which the film itself has none of */
+  }
+  .detail-skeleton__text {
+    display: contents;
+  }
+  .detail-skeleton .detail-skeleton__hero {
+    grid-column: 1;
+    height: auto;
+    aspect-ratio: 5 / 3;
+    margin: 0;
+    border-radius: var(--cf-radius-card);
+  }
+  .detail-skeleton .detail-skeleton__title {
+    display: block;
+    grid-column: 1;
+  }
+  .detail-skeleton__play {
+    grid-column: 1;
+  }
+  .detail-skeleton__more {
+    grid-column: 2;
+    grid-row: 1 / -1;
   }
 }
