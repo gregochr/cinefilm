@@ -37,7 +37,6 @@ describe('skeletons', () => {
     expect(cssValue('base.css', '.detail-skeleton__hero', 'margin')).toBe(
       cssValue('base.css', '.skeleton--hero', 'margin'),
     );
-    const short = '(min-width: 441px) and (max-height: 500px)';
     // Each is its hero's height less the header: 80px, and 64px on a phone on its side.
     const short = '(min-width: 441px) and (max-height: 500px)';
     expect(cssValue('base.css', '.detail-skeleton__hero', 'height', short)).toBe(
