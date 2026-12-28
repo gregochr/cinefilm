@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { alphaAt, colour, cssValue, gradients, over, ratio, token } from '../test/contrast.js';
 import { DEFAULT_TINT } from '../state/tint.js';
+import { QUERIES } from '../state/tiers.js';
 
 const WHITE = [255, 255, 255, 1];
 const WIDE = '(min-width: 1200px)';
@@ -107,6 +108,12 @@ describe('the page on the film’s tint', () => {
 
   it('lies on the same tint under Medium’s two columns, words, header and all', () => {
     expect(cssValue('detail.css', '.film', 'background', COLUMNS)).toBe(
+      cssValue('detail.css', '.film__under', 'background'),
+    );
+  });
+
+  it('lies on it under the closed screen’s header too', () => {
+    expect(cssValue('detail.css', '.film', 'background', QUERIES.closed)).toBe(
       cssValue('detail.css', '.film__under', 'background'),
     );
   });

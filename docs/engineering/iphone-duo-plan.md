@@ -37,7 +37,8 @@ Eleven PRs, one after another, frontend only. No API, database or backend change
    windows on both sides of 640 as Safari's bars come and go, which would change the hero while scrolling. An iPhone SE
    may still sit on both sides of 620: see Risks.
 
-   The closed screen's own layout (L5) is narrower than Compact and Short: 376 to 440 wide (`QUERIES.closed`), so that no phone 375 wide or less changes layout at 620.
+   The closed screen's own layout (L5) is narrower than Compact and Short: 376 to 440 wide (`QUERIES.closed`), so
+   that no phone 375 wide or less changes layout at 620.
 
    Tiny is not a tier: it only keeps words from being cut, as today. Container queries are free: they follow a
    component's box, not the screen.
@@ -175,7 +176,7 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 
 ### L5: the closed screen
 
-- Compact and Short, as boards 01 and 02: header 56px, the strip, the words under it, two equal 48px buttons. On Home,
+- The closed screen (`QUERIES.closed`: 376 to 440 wide and up to 620 tall), as boards 01 and 02: header 56px, the strip, the words under it, two equal 48px buttons. On Home,
   Resume and the start of the next row are on the first screen at 382 × 580 with the tab bar showing.
 - Film page: title 28px, two edition tiles side by side, cast in two columns, the words of decision 6.
 
@@ -212,6 +213,6 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 - **No device yet.** Sizes and insets are from the brief. Before relying on it, look at it by hand in Xcode 27.1's
   Device Hub, which simulates the Duo, and then on the phone with both Safari flags on and off: the side strip, the
   camera beside the back button, a fold during playback.
-- **An iPhone SE's window may cross 620px as Safari's bars hide**, which would change the hero while scrolling. Not
-  known for certain. Look at one by hand, or in the simulator, before the series is called done.
+- **An iPhone SE's window may cross 620px as Safari's bars hide.** Settled for L5 by the closed screen's 376px lower
+  edge: a phone 375 wide or narrower keeps the ordinary layout on both sides of 620.
 - **Folding re-lays the page mid-film.** The one thing that must not break is playback, so S3b gets two reviewers.

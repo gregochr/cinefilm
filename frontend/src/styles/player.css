@@ -1027,6 +1027,15 @@
   .player__top {
     height: calc(56px + env(safe-area-inset-top));
   }
+  /* "Quality Auto (480p)", "Remote" and "Slow" fit on one line beside the back button. Where they do not (a strip down
+     a side), they wrap, and these line heights keep the title and two lines of them inside the bar. */
+  .player__name,
+  .player__quality {
+    line-height: 1.15;
+  }
+  .player__quality .mrow {
+    column-gap: 8px;
+  }
   .slow-card {
     max-height: calc(100dvh - 140px - 56px - env(safe-area-inset-top));
     padding-block: 16px;

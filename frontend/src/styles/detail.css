@@ -853,10 +853,11 @@ a.ratings__link:hover .ratings__tag {
     gap: 18px;
     margin-top: -2px; /* 14px under the picture, as the title is */
   }
+  /* A one-line title, the facts and the ratings, so that the buttons below are where they will be. */
   .detail-skeleton__title {
     display: block;
     width: 80%;
-    height: 64px;
+    height: 124px;
   }
   .detail-skeleton__button {
     height: 48px;

@@ -21,7 +21,7 @@ export default function HeroBackdrop({ film }) {
         showTitle={false}
         plain
       />
-      <div className="hero__scrim" aria-hidden="true" />
+      <div className="hero__scrim" aria-hidden="true" data-testid="hero-scrim" />
     </div>
   );
 }

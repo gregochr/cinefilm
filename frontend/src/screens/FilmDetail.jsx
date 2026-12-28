@@ -149,7 +149,7 @@ function FilmPage({ id }) {
     <div className="film" data-testid="film" style={{ '--film-tint': tintOf(film.tint) }}>
       <div className="hero film__hero">
         <HeroBackdrop film={film} />
-        <div className="hero__body">
+        <div className="hero__body" data-testid="hero-words">
           <h1 className="hero__title film__title">{film.title}</h1>
           <div className="hero__details">
             <Meta

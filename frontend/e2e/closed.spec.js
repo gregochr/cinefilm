@@ -36,6 +36,8 @@ const cast = (page) =>
     .filter({ has: page.getByRole('link', { name: 'Harrison Ford' }) })
     .getByRole('listitem');
 const bottomOf = (box) => box.y + box.height;
+const pseudo = (locator, name) =>
+  locator.evaluate((el, which) => getComputedStyle(el, which).content, name);
 
 /** Two controls of one width, side by side, each `height` tall. */
 async function expectPair(first, second, height) {
@@ -74,6 +76,38 @@ for (const window of CLOSED) {
       const next = page.getByRole('heading', { name: 'Continue watching', exact: true });
       expect(bottomOf(await resume.boundingBox()), 'Resume').toBeLessThanOrEqual(tabs.y);
       expect(bottomOf(await next.boundingBox()), 'the next row').toBeLessThanOrEqual(tabs.y);
+    });
+
+    test('Home’s header is clear of the picture, the time is under its bar, the cards are 200px', async ({
+      page,
+    }) => {
+      await open(page, pageNamed('Home'));
+      // No shade behind the header, and none of the hero's darkening over the picture or behind the words.
+      expect(await pseudo(page.getByRole('banner'), '::before')).toBe('none');
+      await expect(page.getByTestId('hero-scrim')).toBeHidden();
+      expect(await pseudo(page.getByTestId('hero-words'), '::before')).toBe('none');
+      const bar = await page.getByTestId('hero-progress').boundingBox();
+      const left = await page
+        .getByText(/ left$/)
+        .first()
+        .boundingBox();
+      expect(left.y).toBeGreaterThanOrEqual(bottomOf(bar));
+      const card = page
+        .getByRole('region', { name: 'Continue watching', exact: true })
+        .getByRole('link', { name: / left/ })
+        .first();
+      expect((await card.boundingBox()).width).toBeCloseTo(200, 0);
+    });
+
+    test('the film page’s tint runs from the very top, under a header with no shade', async ({
+      page,
+    }) => {
+      await open(page, RESUMING);
+      // The page starts 100px above where the header ends, its padding putting the picture back there.
+      expect((await page.getByTestId('film').boundingBox()).y).toBeCloseTo(-44, 0);
+      expect(await pseudo(page.getByRole('banner'), '::before')).toBe('none');
+      await expect(page.getByTestId('hero-scrim')).toBeHidden();
+      expect(await pseudo(page.getByTestId('hero-words'), '::before')).toBe('none');
     });
 
     test('the film page shows two short words and keeps the full ones as the names', async ({
@@ -182,9 +216,56 @@ for (const window of CLOSED) {
       for (const side of ['x', 'y', 'width', 'height']) {
         expect(before[0][side], `strip ${side}`).toBeCloseTo(after[0][side], 0);
       }
+      expect(Math.abs(before[1].y - after[1].y), 'the buttons').toBeLessThanOrEqual(2);
       expect(before[1].height).toBeCloseTo(after[1].height, 0);
       expect(before[1].width).toBeCloseTo(window.width - 32, 0);
     });
+  });
+}
+
+// All three cues, at the narrowest closed width too.
+for (const window of [...CLOSED, NARROWEST]) {
+  test.describe(label(window), () => {
+    atSize(window);
+
+    for (const top of [0, 24]) {
+      test(`the player’s quality line stays in the bar with a ${top}px top inset`, async ({
+        page,
+      }) => {
+        await open(page, pageNamed('player, bars'));
+        await fakeInsets(page, { top });
+        const line = page.getByRole('status').filter({ hasText: 'Quality' });
+        // The fixtures play at home at full quality; the two cues are written in as the player would show them.
+        await line.evaluate((status) => {
+          const [quality] = status.querySelectorAll('[data-testid="meta-part"]');
+          quality.parentNode.replaceChildren(
+            ...['Quality Auto (480p)', 'Remote', 'Slow'].map((words) => {
+              const part = quality.cloneNode();
+              part.textContent = words;
+              return part;
+            }),
+          );
+        });
+        await settle(page);
+        const parts = [];
+        for (const words of ['Quality Auto (480p)', 'Remote', 'Slow']) {
+          parts.push(await line.getByText(words, { exact: true }).boundingBox());
+        }
+        // One line, inside the window.
+        for (const part of parts) expect(part.y).toBeCloseTo(parts[0].y, 0);
+        expect(bottomOf(parts[2])).toBeLessThanOrEqual(top + 56);
+        expect(parts[2].x + parts[2].width).toBeLessThanOrEqual(window.width - 16);
+        const name = await page.getByText('Heat', { exact: true }).boundingBox();
+        expect(name.y).toBeGreaterThanOrEqual(top);
+
+        // With Safari's strip as well there is no room for one line: two, still inside the bar.
+        await fakeInsets(page, { top, right: 60 });
+        const wrapped = await line.boundingBox();
+        expect(bottomOf(wrapped)).toBeLessThanOrEqual(top + 56);
+        const title = await page.getByText('Heat', { exact: true }).boundingBox();
+        expect(title.y).toBeGreaterThanOrEqual(top);
+      });
+    }
   });
 }
 

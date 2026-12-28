@@ -165,8 +165,9 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
   - the header nav becomes a bottom tab bar: Home, Library and Search, which opens a full-screen sheet. Admin has none
   - the film page's settings become one group of rows
 - **The closed screen** (the iPhone Duo's outer one: any window from 376px to 440px wide and up to 620px tall; boards
-  `screens/iphone-duo/01` and `02`. A phone 375px wide or narrower keeps the phone layout at any height): the header lies above the page, not on the picture. The picture is a rounded 16:8
-  strip under it, and the words are under the strip.
+  `screens/iphone-duo/01` and `02`. A phone 375px wide or narrower keeps the phone layout at any height): the header
+  lies above the page, not on the picture. The picture is a rounded 16:8 strip under it, and the words are under the
+  strip.
   - Home: "Continue watching", the title (30px), the progress bar with the time left under it, then Resume and Details
     as two equal 48px buttons. The Continue watching row (200px cards) starts on the first screen.
   - Film page: the title (28px, wrapping), facts and ratings, progress, then "Resume" (or "Play") and "From the start"
