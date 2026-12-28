@@ -10,8 +10,9 @@ import { Poster } from '../components/Poster.jsx';
 import { HomeSkeleton } from '../components/Skeleton.jsx';
 import { EmptyLibrary, ErrorState } from '../components/StateMessages.jsx';
 import UndoToast from '../components/UndoToast.jsx';
+import { useTier } from '../components/useTier.js';
 import { formatLeft, formatRuntime, fraction } from '../player/time.js';
-import { useContinueWatching } from '../state/useContinueWatching.js';
+import { cardsShown, useContinueWatching } from '../state/useContinueWatching.js';
 import { useHome } from '../state/useHome.js';
 
 function Hero({ film }) {
@@ -54,26 +55,45 @@ function Hero({ film }) {
   );
 }
 
-/** How many Continue watching cards Home shows: one row, after the hero. The rest are spares for backfill. */
-export const VISIBLE_CARDS = 4;
-/** "See all" appears only when films are left out: more than the hero and the visible row. */
-const SEE_ALL_OVER = VISIBLE_CARDS + 1;
 const NONE = new Set();
+
+/** Whether focus is in this card, or its ⋯ menu is open (a phone's sheet lies outside the card). */
+function holdsFocus(link) {
+  const card = link?.parentElement;
+  return Boolean(
+    card && (card.contains(document.activeElement) || card.querySelector('[aria-expanded="true"]')),
+  );
+}
 
 /**
  * The one Continue watching row. A card that joined the visible cards after the first render (a backfill, or
- * an Undo restoring a film) is marked `entering` for the slide-in; the cards already there just shift.
+ * an Undo restoring a film) is marked `entering` for the slide-in; the cards already there just shift. Turning
+ * the phone changes how many are shown: that animates nothing, and focus on a card that goes moves to the last
+ * one still there.
  */
-function ContinueRow({ films, total, onAct, linkRef, headingRef }) {
-  const shown = films.slice(0, VISIBLE_CARDS);
+function ContinueRow({ films, total, hasHero, onAct, linkOf, linkRef, headingRef }) {
+  const visible = cardsShown(useTier());
+  const shown = films.slice(0, visible);
   const before = useRef(null);
-  const entering = before.current
-    ? new Set(shown.filter((f) => !before.current.has(f.id)).map((f) => f.id))
-    : NONE;
+  const refocus = useRef(null);
+  const entering =
+    before.current?.visible === visible
+      ? new Set(shown.filter((f) => !before.current.ids.has(f.id)).map((f) => f.id))
+      : NONE;
+  // Asked while rendering, because the card that goes is still in the page only until this render is applied.
+  if (before.current && visible < before.current.visible) {
+    const stays = new Set(shown.map((f) => f.id));
+    const lost = [...before.current.ids].some((id) => !stays.has(id) && holdsFocus(linkOf(id)));
+    if (lost) refocus.current = shown.at(-1).id;
+  }
   useEffect(() => {
-    before.current = new Set(shown.map((f) => f.id));
+    before.current = { visible, ids: new Set(shown.map((f) => f.id)) };
+    if (refocus.current === null) return;
+    linkOf(refocus.current)?.focus();
+    refocus.current = null;
   });
-  const seeAll = total > SEE_ALL_OVER;
+  // "See all" only when films are left out: more than the hero and the cards shown.
+  const seeAll = total > shown.length + (hasHero ? 1 : 0);
   return (
     <FilmRow
       title="Continue watching"
@@ -178,7 +198,9 @@ export default function Home() {
           <ContinueRow
             films={continueWatching}
             total={cw.total}
+            hasHero={Boolean(hero)}
             onAct={act}
+            linkOf={(id) => cardLinks.current.get(id)}
             linkRef={registerCard}
             headingRef={rowHeading}
           />

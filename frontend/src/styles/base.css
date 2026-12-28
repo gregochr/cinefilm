@@ -748,21 +748,41 @@ p {
   }
 }
 
+/* The open Duo held upright (board 03): a 430px hero under a 64px header. */
+@media (min-width: 441px) and (max-width: 760px) {
+  :root {
+    --cf-hero-height: 430px;
+  }
+}
+/* A short window, such as the open Duo on its side: the next row's heading has to fit under the hero. A phone's own
+   hero, below, comes after this and wins. Not under 320px, about what the words take: the hero would grow to them
+   and its skeleton would not. */
+@media (max-width: 1199px) and (max-height: 620px) {
+  :root {
+    --cf-hero-height: clamp(320px, calc(100svh - 170px), 430px);
+  }
+}
+
 /* Medium has less room than the bar was drawn for: the wordmark or back button, the nav, search and a viewer's "Sign
    out" still fit at 441px. */
 @media (min-width: 441px) and (max-width: 760px) {
   .header__bar {
-    gap: 8px;
+    height: 64px;
+    gap: clamp(8px, 6vw - 26px, 14px);
   }
+  .skeleton--hero {
+    height: calc(var(--cf-hero-height) - 64px);
+  }
+  /* Board 03's sizes where there is room for them, closing up towards 441px. */
   .header__wordmark {
-    gap: 6px;
-    font-size: 20px;
+    gap: clamp(6px, 4vw - 16px, 10px);
+    font-size: clamp(20px, 2.5vw + 6px, 22px);
   }
   .header__nav {
-    gap: 2px;
+    gap: clamp(2px, 4vw - 20px, 6px);
   }
   .header__link {
-    padding: 0 8px;
+    padding: 0 clamp(8px, 7vw - 30px, 16px);
   }
   .header__search + .header__actions {
     margin-left: 0;

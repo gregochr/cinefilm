@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssValue } from '../test/contrast.js';
+import { stubTier } from '../test/tierMedia.js';
 import {
   DetailSkeleton,
   GridSkeleton,
@@ -8,6 +9,8 @@ import {
   SkeletonBlock,
   SkeletonRow,
 } from './Skeleton.jsx';
+
+afterEach(() => vi.unstubAllGlobals());
 
 // Skeletons are static placeholders: announced once as "Loading", their blocks hidden from AT.
 describe('skeletons', () => {
@@ -31,6 +34,18 @@ describe('skeletons', () => {
     expect(recent).not.toHaveClass('row__grid--wrap');
     // The hero and a heading for each row, then 4, 6 and 6 cards.
     expect(screen.getAllByTestId('skeleton')).toHaveLength(1 + 3 + 16);
+  });
+
+  it.each([
+    ['compact', 4],
+    ['medium', 4],
+    ['wide', 3],
+  ])('a %s window’s home skeleton has %i frames, as Home will', (tier, frames) => {
+    stubTier(tier);
+    render(<HomeSkeleton />);
+    const [continuing, theme] = screen.getAllByTestId('skeleton-row');
+    expect(within(continuing).getAllByTestId('skeleton')).toHaveLength(frames);
+    expect(within(theme).getAllByTestId('skeleton')).toHaveLength(6);
   });
 
   it('the film skeleton breaks out of the page as Home’s does, and is as short as a short hero', () => {

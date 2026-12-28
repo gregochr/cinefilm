@@ -490,6 +490,63 @@
     gap: 16px;
   }
 }
+/* The open Duo upright (board 03): smaller words under a lower hero, and every poster row a grid of 4. */
+@media (min-width: 441px) and (max-width: 760px) {
+  .home {
+    --cf-size-hero: 46px;
+    --cf-size-h2: 22px;
+    --cf-row-gap: 28px;
+  }
+  .home .hero__body {
+    padding-bottom: 8px;
+  }
+  .home .hero__watched {
+    margin-top: 12px;
+  }
+  .home .hero__actions {
+    margin-top: 16px;
+  }
+  .home .row__grid--stills {
+    gap: 24px;
+  }
+  .home .row__grid--posters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px 14px;
+  }
+  /* Narrow posters at the small end: smaller words, so that a title breaks between them (as in the Library). */
+  .home .row__grid--posters .art__title {
+    font-size: 12px;
+    font-stretch: 100%;
+  }
+  .home .row__grid--posters .art--placeholder {
+    padding: 8px 6px;
+  }
+}
+/* The open Duo on its side (board 06), and small laptops: 3 frames and 6 posters. */
+@media (min-width: 761px) and (max-width: 1199px) {
+  .home .row__grid--stills {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .home .row__grid--posters {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+/* A short one: the words stay on the picture and take less of it. */
+@media (min-width: 761px) and (max-width: 1199px) and (max-height: 620px) {
+  .home {
+    --cf-size-hero: 46px;
+    --cf-row-gap: 28px;
+  }
+  .home .hero__body {
+    padding-bottom: 8px;
+  }
+  .home .hero__watched {
+    margin-top: 12px;
+  }
+  .home .hero__actions {
+    margin-top: 16px;
+  }
+}
 
 /* Collection cards */
 .collection-card {
@@ -654,6 +711,17 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
   gap: 36px 24px;
+}
+/* An even number across the open Duo, so that its fold cuts no tile. */
+@media (min-width: 441px) and (max-width: 760px) {
+  .collection-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 761px) and (max-width: 1199px) {
+  .collection-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .filters {
   display: flex;

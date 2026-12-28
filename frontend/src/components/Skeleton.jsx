@@ -1,3 +1,6 @@
+import { cardsShown } from '../state/useContinueWatching.js';
+import { useTier } from './useTier.js';
+
 /** Static skeleton blocks (no shimmer) at the real layout's sizes. */
 export function SkeletonBlock({ className = '', style }) {
   return (
@@ -30,17 +33,17 @@ export function SkeletonRow({ count = 7, variant = 'posters', wrap = false }) {
 }
 
 /** Home's rows while it loads, on the page's own row rules so that nothing moves when the films arrive. */
-const HOME_ROWS = [
-  { variant: 'stills', count: 4 },
+const POSTER_ROWS = [
   { variant: 'posters', count: 6, wrap: true },
   { variant: 'posters', count: 6 },
 ];
 
 export function HomeSkeleton() {
+  const rows = [{ variant: 'stills', count: cardsShown(useTier()) }, ...POSTER_ROWS];
   return (
     <div className="page__stack home home-skeleton" role="status" aria-label="Loading">
       <SkeletonBlock className="skeleton--hero" />
-      {HOME_ROWS.map((row, at) => (
+      {rows.map((row, at) => (
         <div className="row" key={at}>
           <div className="row__head" aria-hidden="true">
             <SkeletonBlock className="skeleton--heading" />

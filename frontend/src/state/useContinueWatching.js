@@ -3,6 +3,9 @@ import { UNDO_MS, useUndoableFilmActions } from './useUndoableFilmActions.js';
 
 export { UNDO_MS };
 
+/** How many Continue watching cards a window of this tier shows, in one or two rows after the hero. */
+export const cardsShown = (tier) => (tier === 'wide' ? 3 : 4);
+
 /** The list of film cards and the server's total, seeded from the Home payload. */
 const seed = (data) => {
   const row = data?.continueWatching ?? [];
@@ -29,7 +32,7 @@ function withFilmAt(list, film, index) {
  * ordering, the rollback and the Undo timer). `reload` is called if an Undo cannot be sent, to resynchronise with
  * the server. `onRollback(film)` is called after a failed request has put its film back (not when something newer
  * has happened to it). `watched` holds local watched overrides by film id (set while a Mark as watched stands) for
- * the other Home rows to apply. The screen shows the first few of `row`, so the next film backfills a removal and
+ * the other Home rows to apply. The screen shows the first `cardsShown` of `row`, so the next film backfills a removal and
  * an Undo pushes it out again with no extra state; `total` counts every film in progress (the hero included), not
  * just those in `row`.
  */
