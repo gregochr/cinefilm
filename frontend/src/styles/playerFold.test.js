@@ -26,16 +26,16 @@ it('puts the desk, the messages and the cards below the fold', () => {
   expect(fold('.player__desk', 'inset')).toBe('var(--cf-fold-bottom) 0 0');
   expect(fold(':is(.toast, .stepdown)', 'z-index')).toBe('4');
   expect(fold(':is(.toast, .stepdown)', 'top')).toBe('calc(var(--cf-fold-bottom) + 12px)');
+  // Its own `top` and `left` of player.css would otherwise hold it over the title.
   expect(fold('.stepdown', 'top')).toBe('auto');
+  expect(fold('.stepdown', 'left')).toBe('auto');
+  expect(fold('.stepdown', 'bottom')).toBe('max(12px, env(safe-area-inset-bottom))');
   expect(fold('.slow-card', 'top')).toBe('calc(var(--cf-fold-bottom) + 58px)');
   expect(fold('.slow-card', 'max-height')).toContain('100% - var(--cf-fold-bottom) - 58px');
   expect(fold('.slow-card', 'overflow-y')).toBe('auto');
   expect(fold('.end', 'top')).toBe('var(--cf-fold-bottom)');
   // Solid: the desk is under it.
   expect(fold('.end', 'background')).toBe('var(--cf-bg)');
-  expect(fold('.signin', 'padding-top')).toBe('calc(var(--cf-fold-bottom) + 12px)');
-  expect(fold('.signin__card', 'overflow-y')).toBe('auto');
-  expect(fold('.signin__card > *', 'flex-shrink')).toBe('0');
   expect(fold('.player--loading', 'padding-top')).toBe('var(--cf-fold-bottom)');
   expect(fold('.player__top--alone', 'top')).toBe('var(--cf-fold-bottom)');
 });

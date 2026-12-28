@@ -7,7 +7,7 @@ import { SESSION_EXPIRED_EVENT } from '../api/client.js';
 import { measureThroughput } from '../player/probe.js';
 import { resetThroughputState } from '../player/throughput.js';
 import { FakeHls } from '../test/fakeHls.js';
-import { LAPTOP, installFold } from '../test/fakeFold.js';
+import { BOOK, LAPTOP, installFold } from '../test/fakeFold.js';
 import { fixtures, installFetch, renderApp, respond } from '../test/mockApi.jsx';
 
 vi.mock('hls.js/light', async () => ({ default: (await import('../test/fakeHls.js')).FakeHls }));
@@ -178,6 +178,10 @@ describe('playback across a fold', () => {
     await openFlat();
     expect(audioButton()).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Quality' })).not.toBeInTheDocument();
+    untouched();
+    // Like a book is not like a laptop: the bars stay.
+    await turn(BOOK);
+    expect(audioButton()).toBeInTheDocument();
     untouched();
   });
 
@@ -456,6 +460,40 @@ describe('a card and the desk', () => {
     expect(region()).toHaveFocus();
     await userEvent.keyboard('qa');
     expect(region()).toHaveFocus();
+  });
+
+  // The cards that leave the desk in the page, then the question, which takes no focus of its own.
+  it.each([
+    [...CARDS[1], true],
+    [...CARDS[2], true],
+    [
+      'the question',
+      async () => {
+        network.question = { operator: 'AS64500 Example Rail' };
+        await media(() => fireEvent.play(screen.getByTestId('player-video')));
+      },
+      region,
+      false,
+    ],
+  ])('a pill that had focus gives it up to %s, and its rows go inert', async (_, raise, to) => {
+    await open();
+    await foldUp();
+    expect(screen.getByTestId('desk-choices')).not.toHaveAttribute('inert');
+    current('Audio').focus();
+    await raise();
+    expect(to()).toHaveFocus();
+    expect(screen.getByTestId('desk-choices')).toHaveAttribute('inert');
+  });
+
+  it('places no focus while the sign-in card is open, even one lost to the page', async () => {
+    await open();
+    screen.getByLabelText('Mute').focus();
+    await CARDS[0][1]();
+    // The scrim tapped.
+    screen.getByLabelText('Password').blur();
+    screen.getByLabelText('Name').blur();
+    await foldUp();
+    expect(document.body).toHaveFocus();
   });
 
   it('takes nothing from the sign-in card when the old controls had had the focus', async () => {

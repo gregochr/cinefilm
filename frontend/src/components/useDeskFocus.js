@@ -1,6 +1,10 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const CHOICES = 'Audio and subtitles';
+
+// Behind a modal (the sign-in card) nothing is to be given focus.
+const modal = () => document.querySelector('[aria-modal="true"]') !== null;
+const onPage = () => !document.activeElement || document.activeElement === document.body;
 
 /** The control of that name among `controls`. */
 const named = (controls, label) =>
@@ -30,8 +34,7 @@ export function useDeskFocus({ laptop, controlsRef, playerRef, menu, setMenu, co
     const closing = laptop && menu;
     if (closing) setMenu(null);
     // Only what left with the old controls, or the panel, is put back: focus anywhere else stays where it is.
-    const lost = !document.activeElement || document.activeElement === document.body;
-    if (!lost || (!closing && (!node || node.isConnected))) return;
+    if (!onPage() || modal() || (!closing && (!node || node.isConnected))) return;
     if (laptop && covered) {
       playerRef.current.focus();
       return;
@@ -52,6 +55,12 @@ export function useDeskFocus({ laptop, controlsRef, playerRef, menu, setMenu, co
       : named(controls, CHOICES);
     (same ?? fallback).focus();
   }, [laptop, menu, setMenu, covered, controlsRef, playerRef]);
+
+  // A card has come over a row that had focus, and took none itself (its own effect has run by now).
+  useEffect(() => {
+    const held = onPage() || document.activeElement.closest('[inert]');
+    if (covered && held && !modal()) playerRef.current.focus();
+  }, [covered, playerRef]);
 
   const openColumn = useCallback(
     (column) => (laptop ? setFocusRow({ column }) : setMenu({ column })),

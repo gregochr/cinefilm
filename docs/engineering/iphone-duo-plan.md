@@ -125,7 +125,7 @@ Each is one PR of 1,500 changed lines or fewer with its own changelog entry, bra
 | S2 | Book fold: film page, Library, Home, Admin, and dialogs in the right half |
 | S3a | Laptop fold: `PlayerDesk.jsx` whole (title, scrubber, buttons, choice rows, notes) with its tests, not used yet |
 | S3b | Laptop fold: the player switches to it: the video's box, focus, no auto-hide, the cards and messages, continuity |
-| S3c | Laptop fold: the audio track already playing restarts nothing, an Unmute on the desk, no container fullscreen while folded |
+| S3c | Laptop fold: the audio track already playing restarts nothing, an Unmute on the desk, no container fullscreen while folded, the sign-in card compact and below the fold, Escape on the end card keeps focus |
 | Z0 | Handover "iPhone Duo" section, this plan closed out |
 
 ### L1: tiers and insets

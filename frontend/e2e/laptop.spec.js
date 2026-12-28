@@ -11,7 +11,7 @@ import {
 } from './helpers.js';
 
 // The player folded like a laptop: the film above the fold, everything else below it, and a fold that never touches
-// what is playing. The fixtures build reaches no card but the question, the end card and the sign-in card: the
+// what is playing. The fixtures build reaches no card but the question and the end card: the
 // stopped, unavailable and slow-connection cards and the step-down message need a server or a failing stream, so
 // styles/playerFold.test.js and screens/PlayerFold.test.jsx hold their places.
 atSize(SIZES.find((entry) => entry.name === 'open landscape'));
@@ -134,10 +134,6 @@ for (const gap of GAPS) {
   });
 }
 
-// SESSION_EXPIRED_EVENT (api/client.js), which a 401 from a server would raise.
-const expire = (page) =>
-  page.evaluate(() => window.dispatchEvent(new CustomEvent('cinefilm:session-expired')));
-
 test('a message ends above where the card starts', async ({ page }) => {
   await open(page, pageNamed('player'));
   await fold(page, 'laptop', 24);
@@ -159,21 +155,21 @@ for (const side of ['left', 'right']) {
   });
 }
 
-test('the sign-in card lies below the fold, its scrim over the whole window', async ({ page }) => {
-  await open(page, pageNamed('player, bars'));
+test('Tab under the question reaches the desk’s buttons but not its covered rows', async ({
+  page,
+}) => {
+  await open(page, pageNamed('player'));
   await fold(page, 'laptop', 24);
-  await expire(page);
-  const dialog = page.getByRole('dialog', { name: 'Signed out' });
-  const { width, height } = page.viewportSize();
-  expect(await box(dialog)).toEqual({ top: 0, bottom: height, left: 0, right: width });
-  for (const control of [
-    dialog.getByRole('heading'),
-    dialog.getByLabel('Password'),
-    dialog.getByRole('button', { name: 'Sign in' }),
-  ]) {
-    await control.scrollIntoViewIfNeeded();
-    await expectBelow(page, control, 24);
+  const choices = page.getByTestId('desk-choices');
+  const reached = new Set();
+  for (let i = 0; i < 16; i += 1) {
+    await page.keyboard.press('Tab');
+    expect(await choices.evaluate((element) => element.contains(document.activeElement))).toBe(
+      false,
+    );
+    reached.add(await page.evaluate(() => document.activeElement.getAttribute('aria-label')));
   }
+  expect([...reached]).toEqual(expect.arrayContaining(['Back to Details', 'Seek', 'Play']));
 });
 
 test('focus stays on the end card, and Tab from it never reaches the desk', async ({ page }) => {

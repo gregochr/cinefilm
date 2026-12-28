@@ -1127,6 +1127,7 @@ function PlayerView({ film, edition, startAtZero, startAtMs, openedAt }) {
             timing={subtitleTimingProps}
             wrong={wrongProps}
             focusRow={focusRow}
+            covered={covered}
           />
         </div>
       ) : (

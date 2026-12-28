@@ -62,21 +62,3 @@ html[data-segments='laptop'] .player--loading {
 html[data-segments='laptop'] .player__top--alone {
   top: var(--cf-fold-bottom);
 }
-
-/* The sign-in card, here and on every screen folded like a laptop: the scrim covers the window, the card lies below
-   the fold, tighter so that it scrolls as little as it can. */
-html[data-segments='laptop'] .signin {
-  padding-top: calc(var(--cf-fold-bottom) + 12px);
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
-}
-html[data-segments='laptop'] .signin__card {
-  box-sizing: border-box;
-  max-height: 100%;
-  overflow-y: auto;
-  gap: 6px;
-  padding: 8px 24px;
-}
-/* A flex column would squeeze the fields before it scrolled. */
-html[data-segments='laptop'] .signin__card > * {
-  flex-shrink: 0;
-}
