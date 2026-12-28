@@ -157,7 +157,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  /* The gap gives way, from 8px, before six 44px buttons would leave the line: 264px is their width. */
+  gap: 8px clamp(2px, calc((100% - 264px) / 6), 8px);
 }
 .player .pbtn {
   flex: none;
@@ -166,6 +167,12 @@
   padding: 0;
   gap: 10px;
   background: var(--cf-tag);
+}
+/* In a narrow row an icon button gives up to 4px, down to the 44px target. */
+.player .pbtn:not(.pbtn--text) {
+  flex: 1 1 44px;
+  min-width: 44px;
+  max-width: 48px;
 }
 .player .pbtn:hover {
   background: var(--cf-button-hover);
@@ -628,6 +635,9 @@
     display: none;
   }
   .player .pbtn--text {
+    flex: 1 1 44px;
+    min-width: 44px;
+    max-width: 48px;
     padding: 0;
   }
 }
@@ -651,7 +661,7 @@
     overflow: visible;
   }
 }
-/* A phone held upright: a shorter top bar, and the clock on its own line. */
+
 /* Where the clock takes a line of its own the bar is taller: the card sits above it. */
 @media (min-width: 441px) and (max-width: 760px) {
   .slow-card {
@@ -659,6 +669,7 @@
   }
 }
 
+/* A phone held upright: a shorter top bar, and the clock on its own line. */
 @media (max-width: 440px) {
   .player__top {
     height: calc(64px + env(safe-area-inset-top));
@@ -714,7 +725,13 @@
   }
   /* The bar is one row here, and the window too short for the card to stand any higher than just over it. */
   .slow-card {
+    box-sizing: border-box;
     bottom: calc(92px + max(16px, env(safe-area-inset-bottom)));
+    /* Under the top bar: what will not fit scrolls. */
+    max-height: calc(
+      100dvh - 92px - max(16px, env(safe-area-inset-bottom)) - 64px - env(safe-area-inset-top)
+    );
+    overflow-y: auto;
   }
   /* A narrow one is upright-narrow too: the clock goes back into the row. */
   .player__clock {

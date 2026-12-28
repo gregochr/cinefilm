@@ -274,3 +274,25 @@ it('keeps the card low over a short window’s one-row bar', () => {
     'calc(92px + max(16px, env(safe-area-inset-bottom)))',
   );
 });
+
+it('keeps that card under the top bar, scrolling what will not fit', () => {
+  const height = cssValue('player.css', '.slow-card', 'max-height', SHORT_LANDSCAPE);
+  expect(height.replace(/\( | \)/g, (paren) => paren.trim())).toBe(
+    'calc(100dvh - 92px - max(16px, env(safe-area-inset-bottom)) - 64px - env(safe-area-inset-top))',
+  );
+  expect(cssValue('player.css', '.slow-card', 'overflow-y', SHORT_LANDSCAPE)).toBe('auto');
+});
+
+it('lets the player’s six buttons stay on one line down to 44px each', () => {
+  expect(cssValue('player.css', '.player__row', 'gap')).toBe(
+    '8px clamp(2px, calc((100% - 264px) / 6), 8px)',
+  );
+  for (const [selector, media] of [
+    ['.player .pbtn:not(.pbtn--text)', ''],
+    ['.player .pbtn--text', '(max-width: 1199px)'],
+  ]) {
+    expect(cssValue('player.css', selector, 'flex', media)).toBe('1 1 44px');
+    expect(cssValue('player.css', selector, 'min-width', media)).toBe('44px');
+    expect(cssValue('player.css', selector, 'max-width', media)).toBe('48px');
+  }
+});
