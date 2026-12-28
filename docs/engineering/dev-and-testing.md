@@ -258,7 +258,7 @@ edges 441, 760, 761 and 1199. What is measured:
 | File | Measures |
 |---|---|
 | `overflow.spec.js` | the document does not scroll sideways, and no text or control is cut off by a side of the window (`.app` clips, so the scroll width alone would not see it), and only the boxes named in `e2e/helpers.js` (`SCROLLERS`) scroll sideways |
-| `insets.spec.js` | with a faked 60px right, 60px left or 24px left safe-area inset, no text or control is within it or the 8px past it, a sideways row's far end included (the player's full-window tap surface and what a row can scroll into view are let through) |
+| `insets.spec.js` | with a faked 60px right, 60px left or 24px left safe-area inset, no control is under it, and no text or sideways row's far end is within it or the 8px past it (the player's full-window tap surface and what a row can scroll into view are let through) |
 | `back.spec.js` | the back button is in the same place on the film, person and player |
 | `resize.spec.js` | across 382 → 669 → 951 → 382: the scroll position, an open dialog with what was typed, still fitting the window, the same `<video>` element |
 
