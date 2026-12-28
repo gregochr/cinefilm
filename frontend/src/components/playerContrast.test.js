@@ -14,7 +14,7 @@ import {
 
 const WHITE = [255, 255, 255, 1];
 const LANDSCAPE = '(max-height: 500px) and (orientation: landscape)';
-const PHONE = '(max-width: 600px)';
+const PHONE = '(max-width: 440px)';
 const css = (selector, property, media) => cssValue('player.css', selector, property, media);
 const px = (value) => Number(/(\d+(?:\.\d+)?)px/.exec(value)[1]);
 const LINE = Number(cssValue('base.css', 'body', 'line-height'));

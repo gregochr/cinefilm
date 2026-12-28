@@ -175,8 +175,8 @@ describe('Home rows’ spacing, from the real stylesheet', () => {
     within(screen.getByRole('region', { name: 'Recently added' })).getByTestId('row-grid');
 
   it.each([
-    ['(min-width: 601px)', '24px 16px'],
-    ['(max-width: 600px)', '12px'],
+    ['(min-width: 441px)', '24px 16px'],
+    ['(max-width: 440px)', '12px'],
   ])('under %s has a gap of %s', async (query, gap) => {
     const remove = applyMediaRules(query);
     try {
@@ -206,7 +206,7 @@ describe('Home rows’ spacing, from the real stylesheet', () => {
 
 describe('Home on a phone, from the real stylesheet', () => {
   it('lays the theme row out three across and hides the hero details line', async () => {
-    const remove = applyMediaRules('(max-width: 600px)');
+    const remove = applyMediaRules('(max-width: 440px)');
     try {
       installFetch();
       renderApp('/');

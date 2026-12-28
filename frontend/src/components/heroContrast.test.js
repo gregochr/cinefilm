@@ -14,8 +14,8 @@ import {
 
 const WHITE = [255, 255, 255, 1];
 const text = (name) => colour(token(name));
-const PHONE = '(max-width: 600px)';
-const WIDE = '(min-width: 1024px)';
+const PHONE = '(max-width: 440px)';
+const WIDE = '(min-width: 1200px)';
 const px = (value) => Number(/^(-?[\d.]+)px$/.exec(value)[1]);
 const rule = (selector, property, media) => cssValue('browse.css', selector, property, media);
 /** A text's colour as its own rule gives it. */
@@ -37,6 +37,8 @@ const widthOf = (selector) => px(rule(selector, 'max-width'));
 const [mask] = gradients(rule('.hero__body::before', 'mask-image', WIDE));
 const variables = (width) => ({
   '--cf-hero-edge': rule('.hero', '--cf-hero-edge'),
+  // With nothing cut out of the sides the edges are the gutter (styles/edges.test.js).
+  '--cf-edge-left': token('--cf-gutter'),
   '--cf-gutter': token('--cf-gutter'),
   '--cf-content-max': token('--cf-content-max'),
   width,
@@ -56,7 +58,7 @@ describe('the darkening behind the words', () => {
   });
 
   it('adds only a fade up from the bottom of the hero', () => {
-    for (const media of ['', '(max-width: 1023px)']) {
+    for (const media of ['', '(max-width: 1199px)']) {
       const [up, ...others] = gradients(rule('.hero__scrim', 'background', media));
       expect(others).toEqual([]);
       expect(up.direction).toBe('0deg');
@@ -75,10 +77,13 @@ describe('the darkening behind the words', () => {
     expect(() => rule('.hero__body::before', 'mask-image')).toThrow();
   });
 
-  it.each([601, 1320, 1920])('is measured from where the words start, at %ipx', (width) => {
-    const firstStop = /calc\(var\(--cf-hero-edge\) \+ (\d+)px\)/.exec(mask.stops[0].at)[1];
-    expect(maskStops(width)[0].at - Number(firstStop)).toBe(wordsStart(width));
-  });
+  it.each([441, 760, 761, 1199, 1200, 1320, 1920])(
+    'is measured from where the words start, at %ipx',
+    (width) => {
+      const firstStop = /calc\(var\(--cf-hero-edge\) \+ (\d+)px\)/.exec(mask.stops[0].at)[1];
+      expect(maskStops(width)[0].at - Number(firstStop)).toBe(wordsStart(width));
+    },
+  );
 });
 
 describe.each([
@@ -185,11 +190,14 @@ describe.each([
     expect(ratio(colourOfText, over(own, WHITE))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each([601, 1320, 1920])('ends that error where the bar ends, at %ipx', (width) => {
-    const right = cssValue('base.css', '.app--hero .header__problem', 'margin-right');
-    const gutter = token('--cf-gutter');
-    const vars = { '--cf-gutter': gutter, '--cf-content-max': token('--cf-content-max') };
-    const barEnds = Math.max(px(gutter), (width - px(vars['--cf-content-max'])) / 2 + px(gutter));
-    expect(lengthAt(right, width, vars)).toBe(barEnds);
-  });
+  it.each([441, 760, 761, 1199, 1200, 1320, 1920])(
+    'ends that error where the bar ends, at %ipx',
+    (width) => {
+      const right = cssValue('base.css', '.app--hero .header__problem', 'margin-right');
+      const gutter = token('--cf-gutter');
+      const vars = { '--cf-edge-right': gutter, '--cf-content-max': token('--cf-content-max') };
+      const barEnds = Math.max(px(gutter), (width - px(vars['--cf-content-max'])) / 2 + px(gutter));
+      expect(lengthAt(right, width, vars)).toBe(barEnds);
+    },
+  );
 });

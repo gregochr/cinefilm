@@ -56,8 +56,8 @@ describe('the contrast sums', () => {
 
   it('finds a value in a media query or outside it, and refuses a rule that is not there', () => {
     expect(cssValue('base.css', '.header__bar', 'height')).toBe('80px');
-    expect(cssValue('base.css', '.header__bar', 'height', '(max-width: 600px)')).toBe('64px');
-    expect(cssValue('base.css', '.header__link', 'height', '(max-width: 600px)')).toBe('44px');
+    expect(cssValue('base.css', '.header__bar', 'height', '(max-width: 440px)')).toBe('64px');
+    expect(cssValue('base.css', '.header__link', 'height', '(max-width: 440px)')).toBe('44px');
     expect(() => cssValue('base.css', '.nowhere', 'height')).toThrow(
       'base.css has no height for .nowhere',
     );

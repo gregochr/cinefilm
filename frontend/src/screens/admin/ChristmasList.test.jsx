@@ -23,7 +23,7 @@ function List(props) {
 
 describe('ChristmasList: phone', () => {
   it('puts the action full width under the text, as on every Admin row (real stylesheet)', () => {
-    const remove = applyMediaRules('(max-width: 600px)', 'christmas.css');
+    const remove = applyMediaRules('(max-width: 440px)', 'christmas.css');
     try {
       render(<List rows={christmasFixture().inWeek} tab="inWeek" />);
       const button = within(row('Die Hard')).getByRole('button', { name: 'Leave out Die Hard' });

@@ -67,7 +67,10 @@
   --cf-content-max: 1320px;
   /* A full-bleed hero, the header lying on it. It grows if its words need more. */
   --cf-hero-height: min(clamp(520px, 47.2vw, 680px), 90svh);
-  --cf-gutter: 40px; /* 16px on phone */
+  --cf-gutter: 40px; /* 24, 20 and 16 in the narrower tiers (base.css) */
+  /* How far things keep from the window's sides: the gutter, or 8px past whatever is cut out of that side. */
+  --cf-edge-left: max(var(--cf-gutter), calc(env(safe-area-inset-left) + 8px));
+  --cf-edge-right: max(var(--cf-gutter), calc(env(safe-area-inset-right) + 8px));
   --cf-row-gap: 56px;
 
   /* Focus (keyboard + future TV remote) */

@@ -72,7 +72,7 @@ p {
   position: relative;
   max-width: var(--cf-content-max);
   margin: 0 auto;
-  padding: 8px var(--cf-gutter) 0;
+  padding: 8px var(--cf-edge-right) 0 var(--cf-edge-left);
 }
 .page__stack {
   display: flex;
@@ -104,13 +104,14 @@ p {
 .header {
   position: relative;
   z-index: 10; /* above the page's own stacking (2-5), so the search dropdown covers it */
+  padding-top: env(safe-area-inset-top);
   background: var(--cf-bg);
 }
 .header__bar {
   max-width: var(--cf-content-max);
   height: 80px;
   margin: 0 auto;
-  padding: 0 var(--cf-gutter);
+  padding: 0 var(--cf-edge-right) 0 var(--cf-edge-left);
   display: flex;
   align-items: center;
   gap: 28px;
@@ -142,7 +143,7 @@ p {
 .app--hero .header__problem {
   width: fit-content;
   /* Its right edge on the bar's, in any window. */
-  margin-right: max(var(--cf-gutter), calc((100% - var(--cf-content-max)) / 2 + var(--cf-gutter)));
+  margin-right: calc(max(0px, (100% - var(--cf-content-max)) / 2) + var(--cf-edge-right));
   margin-left: auto;
   padding: 4px 10px;
   border-radius: 8px;
@@ -237,14 +238,14 @@ p {
 .header__bar > .back {
   flex-shrink: 1;
 }
-@media (min-width: 720px) {
+@media (min-width: 761px) {
   .header__bar > .back ~ .header__search {
     flex-shrink: 1000;
     min-width: 160px;
   }
 }
 /* A tablet has no room for both: the back button takes the wordmark's place, as on a phone. Home is in the nav. */
-@media (min-width: 601px) and (max-width: 999px) {
+@media (max-width: 1199px) {
   .header__bar > .back ~ .header__wordmark {
     display: none;
   }
@@ -286,7 +287,7 @@ p {
 .header__problem {
   max-width: var(--cf-content-max);
   margin: 0 auto;
-  padding: 0 var(--cf-gutter) 8px;
+  padding: 0 var(--cf-edge-right) 8px var(--cf-edge-left);
   text-align: right;
   color: var(--cf-text-2);
   font-size: 13px;
@@ -604,7 +605,10 @@ p {
 /* Where the hero will be, under the solid header, so that the rows below do not move when it arrives. */
 .skeleton--hero {
   height: calc(var(--cf-hero-height) - 80px);
-  margin: -8px calc(50% - 50vw) 0;
+  /* Out to the window's sides, though one edge of the page may be wider, and up under the header's inset. */
+  margin: calc(-8px - env(safe-area-inset-top))
+    calc(50% - 50vw + (var(--cf-edge-left) - var(--cf-edge-right)) / 2) 0
+    calc(50% - 50vw - (var(--cf-edge-left) - var(--cf-edge-right)) / 2);
   border-radius: 0;
 }
 .detail-skeleton {
@@ -615,16 +619,19 @@ p {
 /* The hero's height less the solid header over it, as `.skeleton--hero` is for Home. */
 .detail-skeleton__hero {
   height: calc(min(clamp(440px, 43vw, 620px), 72svh) - 80px);
-  margin: -8px calc(50% - 50vw) 0;
+  /* Out to the window's sides, though one edge of the page may be wider, and up under the header's inset. */
+  margin: calc(-8px - env(safe-area-inset-top))
+    calc(50% - 50vw + (var(--cf-edge-left) - var(--cf-edge-right)) / 2) 0
+    calc(50% - 50vw - (var(--cf-edge-left) - var(--cf-edge-right)) / 2);
   border-radius: 0;
 }
-@media (min-width: 601px) and (max-width: 1199px) {
+@media (max-width: 1199px) {
   .detail-skeleton__hero {
     height: calc(min(620px, 72svh) - 80px);
   }
 }
 /* A short window's hero is as tall as its words (detail.css): 220px with a one-line title and the ratings. */
-@media (min-width: 601px) and (max-height: 500px) {
+@media (min-width: 441px) and (max-height: 500px) {
   .detail-skeleton__hero {
     height: calc(220px - 80px);
   }
@@ -671,7 +678,8 @@ p {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--cf-gutter);
+  padding: max(var(--cf-gutter), env(safe-area-inset-top)) var(--cf-edge-right)
+    max(var(--cf-gutter), env(safe-area-inset-bottom)) var(--cf-edge-left);
   background: rgba(11, 11, 12, 0.86);
 }
 .signin__card {
@@ -709,14 +717,50 @@ p {
 }
 
 /* A tablet's words take most of the width: a taller hero leaves the picture clear above them. */
-@media (min-width: 601px) and (max-width: 1199px) {
+@media (max-width: 1199px) {
   :root {
     --cf-hero-height: min(660px, 90svh);
   }
 }
 
+/* Gutters by tier: 16, 20, 24, then 40. */
+@media (min-width: 441px) and (max-width: 760px) {
+  :root {
+    --cf-gutter: 20px;
+  }
+}
+@media (min-width: 761px) and (max-width: 1199px) {
+  :root {
+    --cf-gutter: 24px;
+  }
+}
+
+/* Medium has less room than the bar was drawn for: the wordmark or back button, the nav, search and a viewer's "Sign
+   out" still fit at 441px. */
+@media (min-width: 441px) and (max-width: 760px) {
+  .header__bar {
+    gap: 8px;
+  }
+  .header__wordmark {
+    gap: 6px;
+    font-size: 20px;
+  }
+  .header__nav {
+    gap: 2px;
+  }
+  .header__link {
+    padding: 0 8px;
+  }
+  .header__search + .header__actions {
+    margin-left: 0;
+  }
+  .header__button--text {
+    padding: 0 8px;
+  }
+}
+
 /* Phone */
-@media (max-width: 600px) {
+@media (max-width: 440px) {
   :root {
     --cf-gutter: 16px;
     --cf-size-hero: 42px;
@@ -760,6 +804,8 @@ p {
     background: var(--cf-overlay);
     border-top: 1px solid transparent; /* shows only in forced colours */
     padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
     backdrop-filter: blur(16px);
   }
   .tabbar__tab {
@@ -782,5 +828,15 @@ p {
   /* 16px or more, so iOS does not zoom the page on focus. */
   .searchbox__input {
     font-size: 16px;
+  }
+}
+
+/* iOS zooms the page on focusing a field under 16px, and a touch screen may be any width. It has to beat every
+   field's own size; the search sheet's is larger already. */
+@media (any-pointer: coarse) {
+  input:not(.search-sheet__input),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }

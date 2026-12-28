@@ -175,7 +175,7 @@ describe('AdminTodoGroup: Pick the right film', () => {
   });
 
   it('keeps the number on "Show all {n}" at the phone width', () => {
-    const remove = applyMediaRules('(max-width: 600px)');
+    const remove = applyMediaRules('(max-width: 440px)');
     try {
       renderGroup(find(manyFilm, 'pickFilm'));
 

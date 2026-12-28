@@ -167,7 +167,7 @@ describe('Admin To do groups', () => {
 
 describe('Admin To do on a phone', () => {
   it('keeps its intro, which the other sections drop there', async () => {
-    const remove = applyMediaRules('(max-width: 600px)');
+    const remove = applyMediaRules('(max-width: 440px)');
     try {
       installFetch();
       renderApp('/admin');

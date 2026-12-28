@@ -353,7 +353,7 @@
   flex: none;
 }
 /* On a phone the action goes under the text, full width, so the title keeps the whole row. */
-@media (max-width: 600px) {
+@media (max-width: 440px) {
   .xmas-add-row {
     flex-wrap: wrap;
   }
@@ -374,8 +374,8 @@
   display: flex;
   flex-direction: column;
   background: var(--cf-bg);
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
 }
 .xmas-add-sheet__bar {
   flex: none;
@@ -389,8 +389,9 @@
   min-width: 0;
   height: 48px;
 }
-.xmas-add-sheet__bar .xmas-add__input {
-  font-size: 17px; /* 16px or more, so iOS does not zoom the page on focus */
+.xmas-add-sheet__bar input.xmas-add__input {
+  /* 16px or more, so iOS does not zoom the page on focus; !important to stand over base.css's touch rule. */
+  font-size: 17px !important;
 }
 .xmas-add-sheet__cancel {
   flex: none;
@@ -421,13 +422,14 @@
   z-index: 50;
   display: flex;
   justify-content: center;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   pointer-events: none;
 }
 .xmas-toast {
   display: flex;
   align-items: center;
   gap: 16px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100% - 32px);
   padding: 6px 6px 6px 22px;
   min-height: 56px;
   border: 1px solid transparent;
@@ -450,7 +452,7 @@
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 440px) {
   .xmas-card__top {
     flex-direction: column;
     padding: 16px;
@@ -503,7 +505,7 @@
   }
   .xmas-toast-region {
     bottom: calc(16px + env(safe-area-inset-bottom));
-    padding: 0 16px;
+    padding: 0 var(--cf-edge-right) 0 var(--cf-edge-left);
   }
   .xmas-toast {
     width: 100%;
@@ -585,8 +587,8 @@
   display: flex;
   flex-direction: column;
   background: var(--cf-bg);
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
 }
 .xmas-preview-sheet__bar {
   flex: none;
@@ -603,7 +605,7 @@
   overflow-y: auto;
   padding: 24px var(--cf-gutter) 96px;
 }
-@media (max-width: 600px) {
+@media (max-width: 440px) {
   .xmas-preview--phone {
     padding: 12px 0 0;
   }

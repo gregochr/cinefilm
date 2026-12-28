@@ -39,11 +39,11 @@ describe('usePhoneLayout', () => {
     expect(() => unmount()).not.toThrow();
   });
 
-  it('asks for 600px and under and follows changes', () => {
+  it('asks for the Compact tier and follows changes', () => {
     const media = stubMatchMedia(true);
     const { result, unmount } = renderHook(() => usePhoneLayout());
     expect(result.current).toBe(true);
-    expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 600px)');
+    expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 440px)');
 
     act(() => media.change(false));
     expect(result.current).toBe(false);

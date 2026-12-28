@@ -5,8 +5,8 @@ import { alphaAt, colour, cssValue, gradients, over, ratio, token } from '../tes
 import { DEFAULT_TINT } from '../state/tint.js';
 
 const WHITE = [255, 255, 255, 1];
-const WIDE = '(min-width: 1024px)';
-const DESKTOP = '(min-width: 601px)';
+const WIDE = '(min-width: 1200px)';
+const DESKTOP = '(min-width: 441px)';
 const px = (value) => Number(/^(-?[\d.]+)px$/.exec(value)[1]);
 const text = (name) => colour(token(name));
 const fill = (file, selector) => colour(cssValue(file, selector, 'background'));
@@ -40,7 +40,7 @@ describe.each([
 
   it('is darkened as Home is, ending in the tint', () => {
     expect(tidy(film)).toBe(tidy(home).replace('var(--cf-bg) 100%', 'var(--film-tint) 100%'));
-    for (const at of media ? [''] : ['', '(max-width: 1023px)']) {
+    for (const at of media ? [''] : ['', '(max-width: 1199px)']) {
       const ours = cssValue('detail.css', '.film__hero .hero__scrim', 'background', at);
       const theirs = cssValue('browse.css', '.hero__scrim', 'background', at);
       expect(tidy(ours)).toBe(tidy(theirs).replaceAll('var(--cf-bg)', 'var(--film-tint)'));
@@ -72,7 +72,7 @@ describe.each([
 });
 
 it('fades a landscape phone’s short hero in one even run from where the words start', () => {
-  const short = '(min-width: 601px) and (max-height: 500px)';
+  const short = '(min-width: 441px) and (max-height: 500px)';
   const fade = cssValue('detail.css', '.film__hero .hero__body::before', 'background', short);
   // 0.6 at 96px is as dark as Home's where the title starts.
   expect(tidy(fade)).toBe(

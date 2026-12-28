@@ -3,7 +3,7 @@ import { isSheetOpen, SHEET_STATE, sheetTo } from '../state/searchSheet.js';
 import { HomeIcon, LibraryIcon, SearchIcon } from './icons.jsx';
 import { raiseKeyboard } from './searchKeyboard.js';
 
-/** Phone bottom tab bar (shown by CSS at ≤ 600px): Home / Library / Search. Search opens the full-screen sheet. */
+/** Phone bottom tab bar (shown by CSS in the Compact tier): Home / Library / Search. Search opens the full-screen sheet. */
 export default function TabBar() {
   const location = useLocation();
   const { search, pathname } = location;

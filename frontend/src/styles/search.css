@@ -29,7 +29,7 @@
  * a press, and opens leftwards over the nav while it has the focus or shows results. The negative margin keeps the buttons still (the
  * free space is the nav's, so none of it moves to the other side).
  */
-@media (min-width: 601px) and (max-width: 719px) {
+@media (min-width: 441px) and (max-width: 760px) {
   .header__search {
     flex: 0 0 44px;
     width: 44px;
@@ -53,9 +53,9 @@
   }
   .header__search:focus-within,
   .header__search[data-open] {
-    flex-basis: 240px; /* over the nav, clear of the wordmark */
-    width: 240px;
-    margin-left: -196px; /* 240 less the folded 44 */
+    flex-basis: clamp(160px, 38vw, 240px); /* over the nav, clear of the wordmark */
+    width: clamp(160px, 38vw, 240px);
+    margin-left: calc(44px - clamp(160px, 38vw, 240px)); /* 44 is the folded width */
   }
   .header__search:focus-within .searchbox,
   .header__search[data-open] .searchbox {
@@ -88,7 +88,7 @@
   top: calc(100% + 10px);
   right: 0;
   width: 540px;
-  max-width: calc(100vw - 2 * var(--cf-gutter));
+  max-width: calc(100vw - var(--cf-edge-left) - var(--cf-edge-right));
   max-height: min(720px, calc(100vh - 120px));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -253,8 +253,8 @@
   display: flex;
   flex-direction: column;
   background: var(--cf-bg);
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
 }
 .search-sheet__bar {
   flex: none;

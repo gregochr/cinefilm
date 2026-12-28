@@ -265,10 +265,10 @@ describe('Header with a back button', () => {
     expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent('/library');
   });
 
-  it('leaves no room for the wordmark on a tablet, by the stylesheet', () => {
+  it('leaves no room for the wordmark below Desktop, by the stylesheet', () => {
     renderOnFilm();
     expect(wordmark()).toBeVisible();
-    const remove = applyMediaRules('(min-width: 601px) and (max-width: 999px)', 'base.css');
+    const remove = applyMediaRules('(max-width: 1199px)', 'base.css');
     expect(wordmark()).toBeNull();
     remove();
   });
