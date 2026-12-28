@@ -185,3 +185,62 @@ test('focus stays on the end card, and Tab from it never reaches the desk', asyn
     expect(await desk.evaluate((element) => element.contains(document.activeElement))).toBe(false);
   }
 });
+
+// What the server says after a wrong password; the fixtures build takes any, so it is put in the card by hand.
+const showError = (page) =>
+  page.getByRole('button', { name: 'Sign in' }).evaluate((button) => {
+    const error = document.createElement('p');
+    error.className = 'signin__error';
+    error.textContent = 'That name and password didn’t work. Try again.';
+    button.before(error);
+  });
+
+async function signedOut(page, gap) {
+  await open(page, pageNamed('player'));
+  await fold(page, 'laptop', gap);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cinefilm:session-expired')));
+  await showError(page);
+  return page.getByRole('dialog', { name: 'Signed out' });
+}
+
+for (const gap of GAPS) {
+  test(`the sign-in card fits below a ${gap}px fold without scrolling`, async ({ page }) => {
+    const dialog = await signedOut(page, gap);
+    for (const part of [
+      dialog.getByText('CineFilm'),
+      dialog.getByLabel('Name'),
+      dialog.getByLabel('Password'),
+      dialog.getByText('That name and password'),
+      dialog.getByRole('button', { name: 'Sign in' }),
+    ]) {
+      await expectBelow(page, part, gap);
+    }
+    // The card is the form: nothing in it is out of sight.
+    expect(
+      await dialog.locator('form').evaluate((form) => form.scrollHeight - form.clientHeight),
+    ).toBe(0);
+  });
+}
+
+test('in a shorter window the sign-in card scrolls, its top and button both in reach', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: page.viewportSize().width, height: 420 });
+  const dialog = await signedOut(page, 24);
+  await dialog.locator('form').evaluate((form) => (form.scrollTop = 0));
+  await expectBelow(page, dialog.getByText('CineFilm'), 24);
+  const button = dialog.getByRole('button', { name: 'Sign in' });
+  await button.evaluate((element) => element.scrollIntoView({ block: 'nearest' }));
+  await expectBelow(page, button, 24);
+});
+
+test('a muted film has a 44px Unmute on the desk', async ({ page }) => {
+  await open(page, pageNamed('player, bars'));
+  await page.getByRole('button', { name: 'Mute' }).click();
+  await fold(page, 'laptop', 24);
+  const unmute = page.getByRole('button', { name: 'Unmute' });
+  await expectBelow(page, unmute, 24);
+  const rect = await box(unmute);
+  expect(rect.bottom - rect.top).toBeGreaterThanOrEqual(44);
+  expect(rect.right - rect.left).toBeGreaterThanOrEqual(44);
+});

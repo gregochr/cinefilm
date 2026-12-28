@@ -48,6 +48,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   delete window.MediaSource;
+  delete document.fullscreenElement;
+  delete document.exitFullscreen;
   fold.restore();
 });
 
@@ -60,23 +62,26 @@ const foldUp = () => turn(LAPTOP);
 const openFlat = () => turn(FLAT);
 const media = (fn) => act(async () => fn());
 
-async function open() {
+// `gate` holds back the session requests made while `log.gate` is it; `until` returns before there is a stream.
+// `refuse` turns down the session requests made while `log.refuse` is set, so the film direct-plays.
+async function open({ gate, refuse, until } = {}) {
   const film = structuredClone(fixtures.heat);
   film.preferences.quality = 'auto';
   for (const q of film.editions[0].qualities) q.available = true;
-  const log = { posted: 0, deleted: 0 };
-  installFetch((method, url) => {
+  const log = { posted: 0, deleted: 0, asked: [], gate, refuse };
+  installFetch((method, url, init) => {
     if (url === '/api/films/1') return respond(film);
     if (method === 'POST' && url === '/api/editions/11/sessions') {
       log.posted += 1;
-      return respond(
-        {
-          ...fixtures.session,
-          sessionId: `s${log.posted}`,
-          masterUrl: `/api/sessions/s${log.posted}/master.m3u8`,
-        },
-        201,
-      );
+      log.asked.push(JSON.parse(init.body).audioStreamId);
+      if (log.refuse) return respond({}, 422);
+      const id = `s${log.posted}`;
+      const made = () =>
+        respond(
+          { ...fixtures.session, sessionId: id, masterUrl: `/api/sessions/${id}/master.m3u8` },
+          201,
+        );
+      return log.gate ? log.gate.then(made) : made();
     }
     if (method === 'DELETE' && url.startsWith('/api/sessions/')) {
       log.deleted += 1;
@@ -86,6 +91,10 @@ async function open() {
   });
   renderApp('/films/1/play?edition=11');
   const video = await screen.findByTestId('player-video');
+  if (until) {
+    await vi.waitFor(() => until(log));
+    return { log, video };
+  }
   await vi.waitFor(() => expect(FakeHls.instances).toHaveLength(1));
   await media(() => FakeHls.last.manifest(LEVELS, 4));
   await media(() => FakeHls.last.switchTo(4));
@@ -111,6 +120,17 @@ async function playingFolded() {
 function ask() {
   network.question = { operator: 'AS64500 Example Rail' };
   return media(() => fireEvent.play(screen.getByTestId('player-video')));
+}
+
+/** The film direct-playing: the first session was refused. */
+async function openDirect() {
+  const player = await open({
+    refuse: true,
+    until: () =>
+      expect(screen.getByTestId('player-video')).toHaveAttribute('src', '/api/editions/11/stream'),
+  });
+  player.log.refuse = false;
+  return player;
 }
 
 const button = (name) => screen.getByRole('button', { name });
@@ -326,14 +346,256 @@ describe('the desk', () => {
     expect(log.posted).toBe(1);
   });
 
-  it('F still asks for fullscreen', async () => {
+  it.each([
+    ['F', () => userEvent.keyboard('f')],
+    // The first of the two named "Play" is the tap surface.
+    [
+      'a double tap of the picture',
+      () => userEvent.dblClick(screen.getAllByRole('button', { name: 'Play' })[0]),
+    ],
+  ])('%s never puts the container in fullscreen', async (_, ask) => {
     await open();
     await foldUp();
     const full = vi.fn().mockResolvedValue();
     region().requestFullscreen = full;
     region().focus();
+    await ask();
+    expect(full).not.toHaveBeenCalled();
+  });
+
+  it('F on iPhone still hands the video to Safari’s fullscreen', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
+    const { video } = await open();
+    await foldUp();
+    video.webkitEnterFullscreen = vi.fn();
+    region().focus();
     await userEvent.keyboard('f');
-    expect(full).toHaveBeenCalledTimes(1);
+    expect(video.webkitEnterFullscreen).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('fullscreen across a fold', () => {
+  const inFullscreen = (element) =>
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => element,
+    });
+
+  it('folding leaves the container’s fullscreen, which hides the controls, and playback goes on', async () => {
+    const player = await open();
+    await play(player.video);
+    inFullscreen(region());
+    document.exitFullscreen = vi.fn();
+    const untouched = watch(player);
+    await foldUp();
+    expect(document.exitFullscreen).toHaveBeenCalledTimes(1);
+    untouched();
+  });
+
+  it('a fullscreen that arrives once folded is left too', async () => {
+    await open();
+    await foldUp();
+    document.exitFullscreen = vi.fn();
+    inFullscreen(region());
+    await media(() => fireEvent(document, new Event('fullscreenchange')));
+    expect(document.exitFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('flat, a fullscreen that arrives is left alone', async () => {
+    await open();
+    document.exitFullscreen = vi.fn();
+    inFullscreen(region());
+    await media(() => fireEvent(document, new Event('fullscreenchange')));
+    expect(document.exitFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('folding leaves the video’s own fullscreen alone', async () => {
+    const { video } = await open();
+    inFullscreen(video);
+    document.exitFullscreen = vi.fn();
+    await foldUp();
+    expect(document.exitFullscreen).not.toHaveBeenCalled();
+  });
+});
+
+describe('the audio track', () => {
+  const PLAYING = /^English 5\.1/;
+  const OTHER = /^Commentary/;
+  const pill = (name) => within(row('Audio')).getByRole('button', { name });
+  const held = () => {
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    return { gate, release };
+  };
+
+  it.each([
+    ['on the desk', foldUp, () => pill(PLAYING)],
+    [
+      'in the panel',
+      () => userEvent.click(audioButton()),
+      () => screen.getByRole('menuitemradio', { name: PLAYING }),
+    ],
+  ])('tapped %s, the track playing restarts nothing', async (_, raise, control) => {
+    const player = await open();
+    await play(player.video);
+    await raise();
+    const untouched = watch(player);
+    await userEvent.click(control());
+    untouched();
+  });
+
+  it('a new track makes one session, however often it is tapped while that loads', async () => {
+    const { log } = await open();
+    await foldUp();
+    log.gate = held().gate;
+    await userEvent.click(pill(OTHER));
+    await vi.waitFor(() => expect(log.posted).toBe(2));
+    await userEvent.click(pill(OTHER));
+    expect(log.asked).toEqual([111, 112]);
+    // Back to the first: the session on its way is for the other track.
+    await userEvent.click(pill(PLAYING));
+    await vi.waitFor(() => expect(log.asked).toEqual([111, 112, 111]));
+  });
+
+  it('tapped while the first session loads, a new track replaces it and the film still starts', async () => {
+    const { gate, release } = held();
+    const { log, video } = await open({ gate, until: (l) => expect(l.posted).toBe(1) });
+    await foldUp();
+    await userEvent.click(pill(PLAYING));
+    expect(log.posted).toBe(1);
+    await userEvent.click(pill(OTHER));
+    await vi.waitFor(() => expect(log.asked).toEqual([111, 112]));
+    await media(release);
+    await vi.waitFor(() => expect(FakeHls.instances).toHaveLength(1));
+    expect(log.deleted).toBe(1);
+    const start = vi.spyOn(video, 'play').mockResolvedValue();
+    await media(() => fireEvent.loadedMetadata(video));
+    expect(start).toHaveBeenCalled();
+  });
+
+  it('tapped while direct play asks for a quality, is the track of the session that plays', async () => {
+    const { log } = await openDirect();
+    await foldUp();
+    log.gate = held().gate;
+    await userEvent.click(within(row('Quality')).getByRole('button', { name: /^720p/ }));
+    await vi.waitFor(() => expect(log.asked).toEqual([111, 111]));
+    await userEvent.click(pill(OTHER));
+    await vi.waitFor(() => expect(log.asked).toEqual([111, 111, 112]));
+  });
+
+  it('tapped in settled direct play, asks for no session', async () => {
+    const { log } = await openDirect();
+    await foldUp();
+    await userEvent.click(pill(OTHER));
+    expect(log.posted).toBe(1);
+  });
+
+  it('tapped under the stopped card, asks for no session', async () => {
+    const { log, video, hls } = await open();
+    await play(video);
+    await media(() => hls.error({ fatal: true, type: 'networkError', response: { code: 410 } }));
+    await userEvent.click(audioButton());
+    await userEvent.click(screen.getByRole('menuitemradio', { name: OTHER }));
+    expect(log.posted).toBe(1);
+  });
+
+  it('a film paused in direct play stays paused after a quality change', async () => {
+    const { video } = await openDirect();
+    const start = vi.spyOn(video, 'play').mockResolvedValue();
+    await media(() => fireEvent.loadedMetadata(video));
+    start.mockClear();
+    await foldUp();
+    await userEvent.click(within(row('Quality')).getByRole('button', { name: /^720p/ }));
+    await vi.waitFor(() => expect(FakeHls.instances).toHaveLength(1));
+    await media(() => fireEvent.loadedMetadata(video));
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('chosen during a speed probe, is asked for by the one session that follows it', async () => {
+    const { log } = await open();
+    await foldUp();
+    const quality = (name) => within(row('Quality')).getByRole('button', { name });
+    await userEvent.click(quality(/^360p/));
+    await vi.waitFor(() => expect(log.posted).toBe(2));
+    // Back to Auto with no speed known: the link is probed before anything is asked for.
+    const { gate, release } = held();
+    measureThroughput.mockClear().mockReturnValue(gate);
+    await userEvent.click(quality(/^Auto/));
+    await userEvent.click(pill(OTHER));
+    await media(() => release(null));
+    await vi.waitFor(() => expect(log.asked).toEqual([111, 111, 112]));
+    expect(measureThroughput).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a muted film', () => {
+  const unmute = () => screen.queryByRole('button', { name: 'Unmute' });
+
+  it('has Unmute on the desk only while muted, and leaves focus on Play once it has gone', async () => {
+    const { video } = await open();
+    await foldUp();
+    expect(unmute()).not.toBeInTheDocument();
+    await openFlat();
+    await userEvent.click(button('Mute'));
+    await foldUp();
+    await userEvent.click(unmute());
+    expect(video.muted).toBe(false);
+    expect(unmute()).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Play' })[1]).toHaveFocus();
+  });
+
+  it('comes back at the volume it had', async () => {
+    const { video } = await open();
+    fireEvent.change(screen.getByLabelText('Volume'), { target: { value: '0.5' } });
+    await userEvent.click(button('Mute'));
+    await foldUp();
+    await userEvent.click(unmute());
+    expect(video.volume).toBe(0.5);
+  });
+
+  it('unmuted by a key, leaves focus where it was', async () => {
+    await open();
+    await userEvent.click(button('Mute'));
+    await foldUp();
+    const seek = screen.getByRole('slider', { name: 'Seek' });
+    seek.focus();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(unmute()).not.toBeInTheDocument();
+    expect(seek).toHaveFocus();
+  });
+
+  it('keeps focus on Unmute across a fold and back', async () => {
+    await open();
+    await userEvent.click(button('Mute'));
+    button('Unmute').focus();
+    await foldUp();
+    expect(button('Unmute')).toHaveFocus();
+    await openFlat();
+    expect(button('Unmute')).toHaveFocus();
+  });
+
+  it('turned all the way down by the keys, comes back at full volume', async () => {
+    const { video } = await open();
+    await foldUp();
+    region().focus();
+    await userEvent.keyboard('{ArrowDown>20/}');
+    await userEvent.click(unmute());
+    expect(video.volume).toBe(1);
+  });
+});
+
+describe('Escape on the end card', () => {
+  it.each([
+    ['flat', openFlat],
+    ['folded', foldUp],
+  ])('closes it and gives the player the focus, %s', async (_, pose) => {
+    await open();
+    await pose();
+    screen.getByRole('slider', { name: 'Seek' }).focus();
+    await userEvent.keyboard('{End}');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Heat' })).not.toBeInTheDocument();
+    expect(region()).toHaveFocus();
   });
 });
 

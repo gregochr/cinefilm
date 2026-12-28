@@ -104,6 +104,8 @@ export default function PlayerDesk({
   timing = null,
   focusRow = null,
   covered = false,
+  muted = false,
+  onUnmute,
 }) {
   const playRef = useRef(null);
   const qualityRef = useRef(null);
@@ -131,6 +133,8 @@ export default function PlayerDesk({
     target.focus();
     showWhole(target);
   }, []);
+  const landOnPlay = useCallback(() => playRef.current.focus(), []);
+  useFocusWhenGone(muted, landOnPlay);
   useFocusWhenGone(wrong?.available, landOnSubtitle);
   useFocusWhenGone(timing?.available, landOnSubtitle);
 
@@ -169,6 +173,12 @@ export default function PlayerDesk({
           </div>
           <QualityLine parts={indicator.parts} limited={indicator.limited} />
         </div>
+        {/* The bars' mute button is not here: a muted film still needs its way back. */}
+        {muted ? (
+          <Button aria-label="Unmute" onClick={onUnmute}>
+            Unmute
+          </Button>
+        ) : null}
         <span className="desk__clock" data-testid="player-clock">
           <span className="player__now">{formatResume(positionMs)}</span>{' '}
           <span className="player__length">of {formatResume(durationMs)}</span>
