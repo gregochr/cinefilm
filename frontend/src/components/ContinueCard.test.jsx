@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContinueCard, LONG_PRESS_MS } from './ContinueCard.jsx';
+import { BOOK, installFold } from '../test/fakeFold.js';
 import { metaRows } from '../test/meta.js';
 
 afterEach(() => {
@@ -459,6 +460,45 @@ describe('popover placement', () => {
   it('never goes above the top of the viewport', async () => {
     const popover = await place({ top: 20, bottom: 740, left: 500, right: 536 });
     expect(popover).toHaveStyle({ top: '8px' });
+  });
+
+  describe('in a book fold', () => {
+    let fold;
+    afterEach(() => {
+      fold.restore();
+      delete document.documentElement.dataset.segments;
+    });
+    // The attribute is App's to write (PostureAttribute); the segments are 0 to 322 and 346 to 669.
+    const folded = () => {
+      fold = installFold({ segments: BOOK });
+      document.documentElement.dataset.segments = 'book';
+      vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(669);
+    };
+
+    it('stays in the left half, 16px short of the fold', async () => {
+      folded();
+      const popover = await place({ top: 100, bottom: 136, left: 270, right: 314 });
+      expect(popover).toHaveStyle({ left: '26px' }); // 322 - 16 - 280
+    });
+
+    it('stays in the right half, 16px past the fold', async () => {
+      folded();
+      const popover = await place({ top: 100, bottom: 136, left: 446, right: 490 });
+      expect(popover).toHaveStyle({ left: '362px' }); // 346 + 16
+    });
+
+    it('is placed again when the screen folds while it is open', async () => {
+      fold = installFold();
+      vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(669);
+      const popover = await place({ top: 100, bottom: 136, left: 446, right: 490 });
+      expect(popover).toHaveStyle({ left: '210px' });
+      act(() => {
+        document.documentElement.dataset.segments = 'book';
+        fold.segments = BOOK;
+        fold.posture.tell();
+      });
+      expect(popover).toHaveStyle({ left: '362px' });
+    });
   });
 
   // Resize and scroll are window events userEvent cannot produce.

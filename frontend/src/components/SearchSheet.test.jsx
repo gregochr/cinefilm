@@ -445,3 +445,18 @@ describe('the sheet opened from the header', () => {
     expect(header).toHaveFocus();
   });
 });
+
+// The screen unfolded under the sheet: what opened it is no longer shown, and a browser ignores focus() on it.
+describe('the search sheet whose opener is gone', () => {
+  it.each([
+    ['/', () => screen.getByRole('combobox', { name: 'Search the library' })],
+    ['/library', () => screen.getByRole('searchbox', { name: 'Library behind' })],
+  ])('gives the search field of %s the focus', async (path, field) => {
+    const user = await openSheet(path);
+    const opener = screen.getByRole('link', { name: 'Search' });
+    vi.spyOn(opener, 'focus').mockImplementation(() => {});
+    await user.click(within(sheet()).getByRole('button', { name: 'Cancel' }));
+    expect(sheet()).not.toBeInTheDocument();
+    expect(field()).toHaveFocus();
+  });
+});

@@ -16,13 +16,17 @@ import SearchResults from './SearchResults.jsx';
 
 const HEADER_OPENER = '[data-search-opener="header"]';
 const TAB_OPENER = '[data-search-tab]';
+// The header's field, or on the Library (whose header has none) the page's own.
+const SEARCH_FIELD = '[data-global-search]';
 
 /**
  * Focuses what opened the sheet, else the other way in: the header's button is not on the Library, and the tab bar is
- * not shown on a phone's Admin pages. A browser ignores focus() on a hidden element, so the focus says which it was.
+ * not shown on a phone's Admin pages. Where the screen was unfolded under the sheet, neither is there, and a search
+ * field takes it. A browser ignores focus() on a hidden element, so the focus says which it was.
  */
 function focusOpener(fromHeader) {
-  const order = fromHeader ? [HEADER_OPENER, TAB_OPENER] : [TAB_OPENER, HEADER_OPENER];
+  const openers = fromHeader ? [HEADER_OPENER, TAB_OPENER] : [TAB_OPENER, HEADER_OPENER];
+  const order = [...openers, SEARCH_FIELD];
   for (const selector of order) {
     const opener = document.querySelector(selector);
     opener?.focus({ preventScroll: true });

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { OWNER, VIEWER, useRole } from '../state/identity.js';
 import { HEADER_SHEET_STATE, sheetTo } from '../state/searchSheet.js';
@@ -8,13 +9,18 @@ import SearchBox from './SearchBox.jsx';
 import { raiseKeyboard } from './searchKeyboard.js';
 import { useBack } from './useBack.js';
 import { usePhoneLayout } from './usePhoneLayout.js';
+import { usePosture } from './usePosture.js';
 import Wordmark from './Wordmark.jsx';
 
-/** The phone's search button: the field has no room beside the wordmark, so it opens the full-screen sheet. */
-function PhoneSearch() {
+/**
+ * The search button, on a phone and on a screen folded like a book: the field has no room beside the wordmark, or its
+ * dropdown would lie across the fold, so it opens the search sheet.
+ */
+function SearchButton({ buttonRef }) {
   const location = useLocation();
   return (
     <Link
+      ref={buttonRef}
       to={sheetTo(location)}
       state={HEADER_SHEET_STATE}
       className="header__button"
@@ -31,10 +37,20 @@ export default function Header() {
   const { pathname } = useLocation();
   const showSearch = !pathname.startsWith('/library');
   const phone = usePhoneLayout();
+  const book = usePosture() === 'book';
+  const searchButton = useRef(null);
   const role = useRole();
   const back = useBack();
   // A viewer has no Admin, where the owner signs out, so theirs is here.
   const { signingOut, error, signOut } = useSignOut();
+
+  // Folding hides the header's field (bookSheets.css): the button that stands in for it takes the focus it had. A
+  // layout effect, so that it runs before the browser takes the focus off a hidden field.
+  useLayoutEffect(() => {
+    if (book && document.activeElement?.matches('[data-global-search]')) {
+      searchButton.current?.focus();
+    }
+  }, [book]);
 
   return (
     <header className="header">
@@ -56,7 +72,7 @@ export default function Header() {
         </nav>
         {showSearch ? <SearchBox /> : null}
         <div className="header__actions">
-          {showSearch && phone ? <PhoneSearch /> : null}
+          {showSearch && (phone || book) ? <SearchButton buttonRef={searchButton} /> : null}
           {role === OWNER ? (
             <NavLink to="/admin" className="header__button" aria-label="Admin">
               <SettingsIcon size={20} />

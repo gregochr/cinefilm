@@ -263,6 +263,8 @@ edges 441, 760, 761 and 1199. What is measured:
 | `resize.spec.js` | across 382 → 669 → 951 → 382: the scroll position, an open dialog with what was typed, still fitting the window, the same `<video>` element |
 | `laptop.spec.js` | with a real emulated fold (`fold` in `e2e/helpers.js`), 0 and 24px wide: the video is the top half with nothing over it, the controls and cards are below the fold, and folding and opening keeps the same `<video>` and its time |
 | `closed.spec.js` | the closed screen (376 to 440 wide, up to 620 tall): the 56px header, the strip with the words under it, Resume and the next row above the tab bar, equal buttons, two edition tiles and cast columns, loading shapes where the page's will be, long names, the player's quality line inside the bar and its card under it; and that a 375px phone keeps the ordinary layout on both sides of 620px |
+| `book.spec.js` | the open Duo folded like a book, with a real emulated fold: the film page, Library, Home, Admin and the header lie in two halves with nothing to read or press within 16px of the fold, and folding and opening keeps what was typed |
+| `bookSheets.spec.js` | the same pose: dialogs, the search sheet, a card's sheet or popover, toasts and the sign-in card keep to one half; the dialogs stand there as on a phone 390 wide; folding and opening keeps a dialog, its focus and words; where focus goes when the sheet's opener is gone |
 
 Nothing outside the app is fetched (artwork is its placeholder), `/api` requests are refused and the date is fixed. No
 skips and no sleeps (lint). A check that fails has found something: fix the layout, or take it to the planner.
