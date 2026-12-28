@@ -1012,3 +1012,17 @@
 .desk .desk__big.btn--bare:hover {
   background: var(--cf-button-hover);
 }
+
+/* The closed iPhone Duo, and any window as narrow and as short: the top bar is the header's 56px (base.css), and the
+   card stays under it, whatever is cut out of the top, scrolling what will not fit. */
+@media (max-width: 440px) and (max-height: 620px) {
+  .player__top {
+    height: calc(56px + env(safe-area-inset-top));
+  }
+  .slow-card {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 140px - 56px - env(safe-area-inset-top));
+    padding-block: 16px;
+    overflow-y: auto;
+  }
+}

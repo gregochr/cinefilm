@@ -1,0 +1,245 @@
+import {
+  SIZES,
+  atSize,
+  expect,
+  fakeInsets,
+  label,
+  open,
+  outsideSides,
+  pageNamed,
+  settle,
+  sidewaysScroll,
+  test,
+} from './helpers.js';
+
+// The closed Duo, and any window as narrow and as short (boards 01 and 02): a 16:8 strip with the words under it.
+const size = (name) => SIZES.find((entry) => entry.name === name);
+const CLOSED = [size('closed'), size('side by side')];
+/** A zoomed or very old phone: the narrowest the closed layout gets. */
+const TINY = { name: 'tiny', width: 320, height: 568, touch: true };
+
+const ready = (page) => page.getByRole('heading', { name: 'Cast', exact: true });
+/** Film 1 has something to resume; film 6 has three editions and nothing started. */
+const RESUMING = { path: '/films/1', ready };
+const EDITIONS = { path: '/films/6', ready };
+
+const picture = (page) => page.getByTestId('hero-backdrop');
+const title = (page) => page.getByRole('heading', { level: 1 });
+const editions = (page) => page.getByRole('group', { name: 'Edition' }).getByRole('button');
+const cast = (page) =>
+  page
+    .getByRole('list')
+    .filter({ has: page.getByRole('link', { name: 'Harrison Ford' }) })
+    .getByRole('listitem');
+const bottomOf = (box) => box.y + box.height;
+
+/** Two controls of one width, side by side, each `height` tall. */
+async function expectPair(first, second, height) {
+  const [a, b] = [await first.boundingBox(), await second.boundingBox()];
+  expect(b.width).toBeCloseTo(a.width, 0);
+  expect(b.y).toBeCloseTo(a.y, 0);
+  expect(b.x).toBeCloseTo(a.x + a.width + 10, 0);
+  for (const box of [a, b]) expect(box.height).toBeCloseTo(height, 0);
+}
+
+/** The picture is 16:8, inside the gutters, with its top where the 56px header ends. */
+async function expectStrip(page, window) {
+  expect((await page.getByRole('banner').boundingBox()).height).toBe(56);
+  const box = await picture(page).boundingBox();
+  expect(box.x).toBeCloseTo(16, 0);
+  expect(box.y).toBeCloseTo(56, 0);
+  expect(box.width).toBeCloseTo(window.width - 32, 0);
+  expect(box.height).toBeCloseTo(box.width / 2, 0);
+  return box;
+}
+
+for (const window of CLOSED) {
+  test.describe(label(window), () => {
+    atSize(window);
+
+    test('Home has the strip, the words under it and the next row on the first screen', async ({
+      page,
+    }) => {
+      await open(page, pageNamed('Home'));
+      const strip = await expectStrip(page, window);
+      expect((await title(page).boundingBox()).y).toBeGreaterThan(bottomOf(strip));
+      await expect(title(page)).toHaveCSS('font-size', '30px');
+      const resume = page.getByRole('link', { name: 'Resume', exact: true });
+      await expectPair(resume, page.getByRole('link', { name: 'Details', exact: true }), 48);
+      const tabs = await page.getByRole('navigation', { name: 'Tabs' }).boundingBox();
+      const next = page.getByRole('heading', { name: 'Continue watching', exact: true });
+      expect(bottomOf(await resume.boundingBox()), 'Resume').toBeLessThanOrEqual(tabs.y);
+      expect(bottomOf(await next.boundingBox()), 'the next row').toBeLessThanOrEqual(tabs.y);
+    });
+
+    test('the film page shows two short words and keeps the full ones as the names', async ({
+      page,
+    }) => {
+      await open(page, RESUMING);
+      const strip = await expectStrip(page, window);
+      expect((await title(page).boundingBox()).y).toBeGreaterThan(bottomOf(strip));
+      await expect(title(page)).toHaveCSS('font-size', '28px');
+      const resume = page.getByRole('link', { name: /^Resume from \d/ });
+      const restart = page.getByRole('link', { name: 'Play from the start', exact: true });
+      await expectPair(resume, restart, 48);
+      for (const [link, words] of [
+        [resume, 'Resume'],
+        [restart, 'From the start'],
+      ]) {
+        await expect(link.getByText(words, { exact: true })).toBeVisible();
+        // The full words take no room.
+        const full = await link.getByText(/from/).last().boundingBox();
+        expect(full.width).toBeLessThanOrEqual(1);
+      }
+      const bar = await page.getByTestId('film-progress').boundingBox();
+      expect(bottomOf(bar)).toBeLessThanOrEqual((await resume.boundingBox()).y);
+    });
+
+    test('a film has two edition tiles side by side and its cast in two columns', async ({
+      page,
+    }) => {
+      await open(page, EDITIONS);
+      // One button, nothing being started: it takes both places.
+      const play = page.getByRole('link', { name: 'Play The Final Cut' });
+      expect((await play.boundingBox()).width).toBeCloseTo(window.width - 32, 0);
+      await expect(play.getByText('Play', { exact: true })).toBeVisible();
+      const tiles = [
+        await editions(page).nth(0).boundingBox(),
+        await editions(page).nth(1).boundingBox(),
+        await editions(page).nth(2).boundingBox(),
+      ];
+      expect(tiles[1].y).toBeCloseTo(tiles[0].y, 0);
+      expect(tiles[1].width).toBeCloseTo(tiles[0].width, 0);
+      expect(tiles[2].x).toBeCloseTo(tiles[0].x, 0);
+      expect(tiles[2].width).toBeCloseTo(tiles[0].width, 0);
+      const people = [
+        await cast(page).nth(0).boundingBox(),
+        await cast(page).nth(1).boundingBox(),
+        await cast(page).nth(2).boundingBox(),
+      ];
+      expect(people[1].y).toBeCloseTo(people[0].y, 0);
+      expect(people[1].x).toBeGreaterThanOrEqual(people[0].x + people[0].width);
+      expect(people[2].x).toBeCloseTo(people[0].x, 0);
+      expect(people[2].y).toBeGreaterThan(people[0].y);
+    });
+
+    test('a film with editions keeps clear of a 60px right inset', async ({ page }) => {
+      await open(page, EDITIONS);
+      await fakeInsets(page, { right: 60 });
+      expect(await outsideSides(page, { right: 60, words: { left: 0, right: 68 } })).toEqual([]);
+      expect(await sidewaysScroll(page)).toBe(0);
+    });
+
+    /** What `measure` finds while the page is loading (the clock held, so the fixtures do not answer) and after. */
+    async function beforeAndAfter(page, entry, loaded, measure) {
+      await page.clock.install({ time: new Date('2026-11-15T12:00:00Z') });
+      await page.clock.pauseAt(new Date('2026-11-15T12:00:01Z'));
+      await page.goto(entry.path);
+      const loading = page.getByRole('status', { name: 'Loading' });
+      await expect(loading).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const before = await measure(loading.getByTestId('skeleton'));
+      await page.clock.runFor(2000);
+      await page.clock.resume();
+      await expect(entry.ready(page)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await settle(page);
+      return { before, after: await loaded() };
+    }
+
+    test('Home’s loading strip and first frame are where the film’s will be', async ({ page }) => {
+      const frame = page
+        .getByRole('region', { name: 'Continue watching', exact: true })
+        .getByRole('link', { name: / left/ })
+        .first();
+      const { before, after } = await beforeAndAfter(
+        page,
+        pageNamed('Home'),
+        async () => [await picture(page).boundingBox(), await frame.boundingBox()],
+        // The hero, the row's heading, then its first frame.
+        async (blocks) => [await blocks.nth(0).boundingBox(), await blocks.nth(2).boundingBox()],
+      );
+      for (const side of ['x', 'y', 'width', 'height']) {
+        expect(before[0][side], `strip ${side}`).toBeCloseTo(after[0][side], 0);
+      }
+      expect(before[1].y, 'first frame').toBeCloseTo(after[1].y, 0);
+      expect(before[1].width).toBeCloseTo(after[1].width, 0);
+    });
+
+    test('the film page’s loading shapes are the film’s', async ({ page }) => {
+      const resume = page.getByRole('link', { name: /^Resume from/ });
+      const { before, after } = await beforeAndAfter(
+        page,
+        RESUMING,
+        async () => [await picture(page).boundingBox(), await resume.boundingBox()],
+        // The strip, the title, the progress line, then the two buttons.
+        async (blocks) => [await blocks.nth(0).boundingBox(), await blocks.nth(3).boundingBox()],
+      );
+      for (const side of ['x', 'y', 'width', 'height']) {
+        expect(before[0][side], `strip ${side}`).toBeCloseTo(after[0][side], 0);
+      }
+      expect(before[1].height).toBeCloseTo(after[1].height, 0);
+      expect(before[1].width).toBeCloseTo(window.width - 32, 0);
+    });
+  });
+}
+
+// The fixtures have no such names, so they are written into the page.
+const LONG_TITLE = 'The Lord of the Rings: The Return of the King, Zwischenkriegsfassung';
+const LONG_EDITION = 'Außergewöhnlichkeitsfassung, restauriert und neu abgemischt';
+
+for (const window of [size('closed'), TINY]) {
+  test.describe(label(window), () => {
+    atSize(window);
+
+    for (const [name, entry] of [
+      ['Home', pageNamed('Home')],
+      ['the film page', EDITIONS],
+    ]) {
+      test(`long names on ${name} stay inside the window`, async ({ page }) => {
+        await open(page, entry);
+        await title(page).evaluate((heading, text) => {
+          heading.textContent = text;
+        }, LONG_TITLE);
+        if (entry === EDITIONS) {
+          await editions(page)
+            .nth(1)
+            .getByText('Director', { exact: false })
+            .evaluate((words, text) => {
+              words.textContent = text;
+            }, LONG_EDITION);
+        }
+        await settle(page);
+        expect(await outsideSides(page)).toEqual([]);
+        expect(await sidewaysScroll(page)).toBe(0);
+        const words = await title(page).evaluate((heading) => ({
+          shown: heading.clientWidth,
+          needed: heading.scrollWidth,
+        }));
+        expect(words.needed).toBeLessThanOrEqual(words.shown);
+      });
+    }
+  });
+}
+
+// The camera takes the top and Safari's strip the right: the narrower card wraps and grows up towards the bar.
+for (const window of [size('closed'), TINY]) {
+  test.describe(`${label(window)} with a top and a right inset`, () => {
+    atSize(window);
+
+    test('the player’s card stays under the top bar, its buttons whole', async ({ page }) => {
+      await open(page, pageNamed('player'));
+      await fakeInsets(page, { top: 24, right: 60 });
+      const back = await page.getByRole('button', { name: /^Back to / }).boundingBox();
+      const card = page.getByRole('group', { name: 'Where are you watching?' });
+      const box = await card.boundingBox();
+      // The bar is the inset and 56px.
+      expect(box.y).toBeGreaterThanOrEqual(24 + 56);
+      expect(box.y).toBeGreaterThanOrEqual(bottomOf(back));
+      for (const button of await card.getByRole('button').all()) {
+        await button.scrollIntoViewIfNeeded();
+        expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      }
+    });
+  });
+}
