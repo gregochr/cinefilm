@@ -479,7 +479,8 @@ Plan: `library-scan-plan.md`. What the API and the model now carry:
     - In a join the joined film's editions take the survivor's year by the same rule. Its downloaded subtitles are
       deleted when it has an IMDb id that differs from the survivor's. The survivor's downloads stay.
     - Subtitle files on disk, watch progress, remembered choices and credits markers stay. Applying publishes
-      `FilmMatchFixed`, which also starts a ratings refresh (with tint, keywords and credits).
+      `FilmMatchFixed`, which also starts a ratings refresh, or has one more pass follow a running one (with tint,
+      keywords and credits).
   - `POST /api/admin/films/{id}/leave-unmatched` (no body) sets the film's `match_status` to `LEFT_UNMATCHED` (its stored
     candidates are kept, so put back restores the row), answering 204. To do and the "Need a match" count leave it out (`findNeedingMatch`), no scan
     retries it, and a Fix match by id or a Plex import that supplies a TMDB id still makes it `MATCHED`. Only a film

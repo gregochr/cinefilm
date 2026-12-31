@@ -75,7 +75,7 @@ describe('useFixMatch', () => {
   it('keeps the current match the answer names, and none when it names none', async () => {
     const answers = [answer([], { currentTmdbId: 9 }), answer([])];
     installFetch((m, url) => (isSearch(m, url) ? answers.shift() : null));
-    const { result } = renderHook(() => useFixMatch(7, 'Dune', vi.fn()));
+    const { result } = renderHook(() => useFixMatch(7, 'Paper Harbour', vi.fn()));
     await waitFor(() => expect(result.current.search.currentTmdbId).toBe(9));
 
     await act(async () => result.current.submit());

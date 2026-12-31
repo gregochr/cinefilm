@@ -81,6 +81,8 @@ function FilmPage({ id }) {
   const [editing, setEditing] = useState(null);
   const [fixing, setFixing] = useState(null);
   const [matching, setMatching] = useState(null);
+  // Matches changed on this page: the film's collection is then asked for again, as what it lists may be out of date.
+  const [rematched, setRematched] = useState(0);
   // A match can land after the person cancelled, or after they left this page.
   const cancelled = useRef(false);
   const mounted = useRef(false);
@@ -298,7 +300,8 @@ function FilmPage({ id }) {
                     aria-haspopup="dialog"
                     onClick={(event) => {
                       cancelled.current = false;
-                      setMatching({ opener: event.currentTarget });
+                      // The title as it is now: a new one must not restart the dialog's search.
+                      setMatching({ opener: event.currentTarget, title: film.title });
                     }}
                   >
                     Fix match…
@@ -312,7 +315,7 @@ function FilmPage({ id }) {
                 <FilmCollection
                   key={film.collection.id}
                   collection={film.collection}
-                  revision={actions.saved}
+                  revision={actions.saved + rematched}
                 />
               ) : null}
             </aside>
@@ -336,7 +339,7 @@ function FilmPage({ id }) {
       ) : null}
       {owner && matching ? (
         <FixMatchPanel
-          item={{ filmId: film.id, title: film.title }}
+          item={{ filmId: film.id, title: matching.title }}
           opener={matching.opener}
           onDismiss={() => {
             cancelled.current = true;
@@ -350,6 +353,7 @@ function FilmPage({ id }) {
               return;
             }
             reload();
+            setRematched((n) => n + 1);
             if (!stale && !cancelled.current) toast.show('Match changed');
           }}
         />

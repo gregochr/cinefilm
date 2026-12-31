@@ -665,7 +665,7 @@ class FixMatchUnitTest {
     /** FILM_ID, with the given IMDb id, is about to be joined into film 3, with its own. */
     private Film joining(String mineImdb, String survivorImdb) {
         when(films.existsById(FILM_ID)).thenReturn(true);
-        Film mine = film(FILM_ID, "Summerisle");
+        Film mine = film(FILM_ID, "Stone Ferry");
         mine.setImdbId(mineImdb);
         edition(mine, 70L, "Original", FILE_MS, null);
         edition(mine, 71L, "Restored", FILE_MS, null).setYear(1990);

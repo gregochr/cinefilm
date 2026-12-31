@@ -40,6 +40,8 @@ import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -859,25 +861,121 @@ class RatingsRefresherTest {
     @Test
     void aFixedMatchRefreshesTheDueFilms() {
         due(1L);
-        Row heat = film(1, "tt1", 1L);
+        Row row = film(1, "tt1", 1L);
         found("tt1");
 
         refresher.onFilmMatchFixed(new FilmMatchFixed());
 
-        assertGotRatings(heat);
+        assertGotRatings(row);
     }
 
     @Test
     void aFixedMatchWithoutAKeyDoesNothing() {
         omdb.enabled = false;
         due(1L);
-        Row heat = film(1, "tt1", 1L);
+        Row row = film(1, "tt1", 1L);
         found("tt1");
 
         refresher.onFilmMatchFixed(new FilmMatchFixed());
 
-        assertUntouched(heat);
+        assertUntouched(row);
         assertThat(omdb.lookups).isEmpty();
+    }
+
+    /** Film 1 is due; while OMDb is asked about it, film 2 becomes the due one and matches are fixed. */
+    private Row rematchedWhileAsking(int events) {
+        refresher = refresher(900);
+        due(1L);
+        film(1, "tt1", 1L);
+        Row second = film(2, "tt2", 2L);
+        found("tt1");
+        found("tt2");
+        omdb.whileAsking.put("tt1", () -> {
+            due(2L);
+            for (int i = 0; i < events; i++) {
+                refresher.onFilmMatchFixed(new FilmMatchFixed());
+            }
+        });
+        return second;
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3})
+    void matchesFixedDuringARunLeadToExactlyOneMorePass(int events) {
+        Row second = rematchedWhileAsking(events);
+
+        refresher.startDue();
+
+        assertGotRatings(second);
+        assertThat(omdb.lookups).containsExactly("tt1", "tt2");
+        assertThat(refresher.isRunning()).isFalse();
+    }
+
+    @Test
+    void aMatchFixedDuringAForcedRefreshIsFollowedByADuePass() {
+        Row second = rematchedWhileAsking(1);
+        when(films.findIdsByRatingsOldestFirst()).thenReturn(List.of(1L));
+
+        refresher.startForced();
+
+        assertGotRatings(second);
+        assertThat(omdb.lookups).containsExactly("tt1", "tt2");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aPassStoppedByOmdbIsNotFollowedUpButALaterMatchStartsAgain(boolean limit) {
+        Row second = rematchedWhileAsking(1);
+        if (limit) {
+            omdb.answers.put("tt1", OmdbResult.limitReached());
+        } else {
+            omdb.outages.add("tt1");
+        }
+
+        refresher.startDue();
+
+        assertThat(omdb.lookups).containsExactly("tt1");
+        assertUntouched(second);
+        assertThat(refresher.isRunning()).isFalse();
+
+        now = NOW.plus(Duration.ofDays(1));
+        when(films.findIdsWithRatingsDueBefore(now.minus(Duration.ofDays(30)))).thenReturn(List.of(2L));
+        refresher.onFilmMatchFixed(new FilmMatchFixed());
+
+        assertThat(omdb.lookups).containsExactly("tt1", "tt2");
+    }
+
+    @Test
+    void aPassThatFailedIsNotFollowedUp() {
+        when(films.findIdsWithRatingsDueBefore(CUTOFF)).thenAnswer(call -> {
+            refresher.onFilmMatchFixed(new FilmMatchFixed());
+            throw new IllegalStateException("db");
+        });
+
+        refresher.startDue();
+
+        assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage)
+            .containsExactly("Ratings refresh failed");
+        assertThat(refresher.isRunning()).isFalse();
+    }
+
+    @Test
+    void aMatchFixedAsTheRunIsGivenUpIsNotLost() {
+        due(1L);
+        film(1, "tt1", 1L);
+        Row second = film(2, "tt2", 2L);
+        found("tt1");
+        found("tt2");
+        refresher.beforeWorkerEnds = () -> {
+            refresher.beforeWorkerEnds = () -> { };
+            due(2L);
+            refresher.onFilmMatchFixed(new FilmMatchFixed());
+        };
+
+        refresher.startDue();
+
+        assertGotRatings(second);
+        assertThat(omdb.lookups).containsExactly("tt1", "tt2");
     }
 
     @Test
