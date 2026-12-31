@@ -206,8 +206,8 @@ doubtful shares catch nothing; a wrong or late file is caught by not fitting, an
 ## The rules, version 1 (2026-12-31)
 
 Set on the design set. They are **frozen by the commit that records the owner's three answers**: the design set's
-disputed clips, flag recall (accept 81%, or widen the flags, rerun confirm and recheck these rules; both in Proof, step 3), and answer 4 (nothing plays
-while a film is Couldn't confirm). That comes before the held-out set is drawn. They **replace steps 4, 6 and 7 of "The checker"** and all their bars (E, M, S, C, F, X, U, R, D);
+disputed clips (open; Proof, step 3), flag recall (**answered 2026-12-31: 81% accepted, on the condition in Proof, step 4**), and answer 4 (nothing plays
+while a film is Couldn't confirm; open). That comes before the held-out set is drawn. They **replace steps 4, 6 and 7 of "The checker"** and all their bars (E, M, S, C, F, X, U, R, D);
 where older text here disagrees, these rules win. The models, the scan, confirm, the text match's bars and the agreed foreign runs
 (both models 1 − p(en) ≥ 0.8, gaps up to 1 s joined) are unchanged. Everything is computed offline from the scan, confirm and text
 results; the lines step decides nothing any more and is kept as evidence.
@@ -249,8 +249,13 @@ is run again with 9,999 rotations (at most 49).
   Of several that fit, those within 0.05 of the highest coverage (share of foreign time, on the route each passed) stay; of them the one with fewest cues found by the text
   match at the speed it would play at, so that right lines plus English ones don't win; then the existing precedence. No design film had two that fit, so this
   order is untested.
-- **Not needed:** no need, and every candidate is refused or none exists.
-- **Couldn't confirm:** everything else, and nothing plays. The reason is one of: "foreign speech, no file" (need, no
+- **Not needed:** no need, every candidate is refused or none exists, and the film is not on the invented-language list.
+- **The invented-language list** (owner, 2026-12-31: invented speech matters): films that published sources say have dialogue in an
+  invented language (alien, Elvish and so on), written before the film's results are read. The sound can't rule such speech out (Proof,
+  step 3), so a listed film is Good through a file that fits, or Couldn't confirm; never Not needed. How an imported film gets
+  onto the list is settled in B4.
+- **Couldn't confirm:** everything else, and nothing plays. The reason is one of: "invented language: the sound can't settle it" (no need,
+  on the list, no candidate left), "foreign speech, no file" (need, no
   candidate, or all refused), "no file fits: another cut, or out of time?" (need, unplaced), or "a file, but no foreign speech
   heard" (no need, a candidate not refused). The times to listen at are the three longest foreign runs, or the unplaced file's first three cues.
 
@@ -414,7 +419,7 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    RSS, disk, and wall time per pass with both workers busy. The model is settled (large-v3).
 3. **Design set** (all seen before; tune here, freely):
    - Wrong files: Shrek 144, Tangled 160, The Jungle Book 187, WALL·E 210, The Sword in the Stone 202, Peter Pan 213,
-     Robin Hood 136, Cinderella 80 (mouse chatter). Their films are expected Not needed.
+     Robin Hood 136, Cinderella 80 (mouse chatter). Their films are expected Not needed. (Labels corrected below: 80 is right; 155, 169 and 183 are wrong.)
    - Right files: Encanto 94, Creed III 83, The Force Awakens 155, Marigold 199, Captain Phillips 220, Schindler's List
      141, Man on Fire 123, The Water Diviner 203, The Hobbit: The Desolation of Smaug 183, The Da Vinci Code 169, X-Men:
      Apocalypse 216, Angels & Demons 42, Rush 140, The Good Lie 177. Expected Good.
@@ -440,7 +445,11 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
        the cues against the transcripts, not by ear.
      - **Out of time as served:** Rush 140 (+21.6 s), The Water Diviner 203 (-4.5 s), X-Men: Apocalypse 216 (+201.1 s), The Good Lie
        177 (made for 23.976 fps, the film runs at 25).
-     - **The verdicts under the rules:** of 13 right files, 12 are Good (8 as served; 140, 177, 203 and 216 once moved) and 155 is Couldn't confirm.
+     - **155 relabelled wrong (2026-12-31).** The Force Awakens 155 is on time, but it is a fan's file: most of its lines put words to a
+       droid's beeps and to creatures the film leaves untranslated. Between 43:36 and 45:27 it has nothing, and that is the gang scene whose invented
+       language the film does subtitle ([Language Log](https://languagelog.ldc.upenn.edu/nll/?p=23527) quotes one of the lines). Settled by the planner's reading.
+     - **The verdicts under the rules:** all 12 right files are Good (8 as served; 140, 177, 203 and 216 once moved). The Force Awakens is Couldn't
+       confirm, which is correct: its only file is wrong.
        No wrong file is Good. Of the 15 films that need nothing, 14 are Not needed and Peter Pan is Couldn't confirm (its file, 213, is not
        refused). No film labelled as needing subtitles is Not needed. In all: 12 Good, 14 Not needed, 6 Couldn't confirm.
      - **Wrong pairs:** each of the 22 files against every other film that needs subtitles, 359 pairs: none fits, before any rerun with 9,999 rotations, which K1d applies (7 did when a moved file needed only one of the two shares). The "one scene" condition was
@@ -449,19 +458,32 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
        foreign, so it adds little. English side: both models call at most 17 s foreign on a film that needs nothing.
      - **Flag recall: 81%, under the 95% bar.** Of the eligible cue time that falls on speech, at the timing each of the 12 files fits, that share touches a
        flagged segment (42 and 80: 49%; 177: 63%; the others 79 to 95%; 141 has one eligible line, not flagged). Some of these cues sit on English speech. The flags already ran at their widest, so
-       widening means rerunning confirm. The owner decides before the freeze.
+       widening means rerunning confirm. **The owner accepted 81% on 2026-12-31, on a condition** (step 4, brief foreign speech).
      - **Disputes for the owner's ear:** nine clips of 2 s or more on six films labelled Not needed: 101, 752, 786, 789, 898 and 990 (four clips). Answers: open.
      - **The Ring (964)** is the Japanese original under the wrong catalogue entry (owner, 2026-12-31), so it is no English-only film. The owner thinks
        its subtitles are burned in: foreign speech, no file, and perhaps nothing missing. The sound can't show that (owner's answer 5).
-     - **Not separated:** invented speech. The Force Awakens 155 is on time (its English lines sit exactly where they are
-       spoken) but the models hear only 10 s of its aliens as foreign.
+     - **Invented speech (2026-12-31, offline):**
+       - *Judging it from the file fails.* The rule tried: the cues sit on speech for which Whisper wrote no words, more than chance
+         allows. It passes 155 (p = 0.001), so the fan's lines would play, and 7 of 682 wrong pairs (each file against every other design film);
+         as served it misses six of the 12 right files at p ≤ 0.005 (80, 83 and 94 are on time; 140, 177 and 216 are not). Whisper also writes no words for English it can't make out, for noise and for beeps. Not adopted.
+       - *A right file could still fit under the existing rules.* The models do call part of the gang scene foreign. A made-up file with only that
+         scene's lines (3 or 4 cues, timed by the planner from the speech detector) fits as served, with none of 9,999 rotations as good. It is one
+         invented example, timed by someone who had seen the results: encouraging, not proof.
+       - *Need is the weak side.* The two films known to have invented speech have 58 s (The Force Awakens; 30 s of it is one long clip)
+         and 52 s (The Hobbit, whose file has 102 cues) against the 45 s bar. With less such speech and no file, a film would
+         come out Not needed. Hence the invented-language list (rules, 4) and the invented-language films in the held-out set.
      - **A caution:** the rules were chosen on these films, and the need margin is thin (36 s against 45 s). Only the held-out set tests them.
    - Not here: the 17 burned-in films of `burned-in-subtitles-plan.md` are not run until the bars are frozen (they
      are H2b's test films); their doubling is reported apart, never gated (owner's answer 5).
    Tuning ends by writing the frozen bars and rules into this plan in a commit **before** the held-out set is drawn.
 4. **Held-out set** (drawn after the freeze, by seed 2, from films outside the design set and the burned-in 17; about
-   45 films): 15 with stored OpenSubtitles forced downloads, 10 with an owner's file, 15 English-only with no
-   candidate, and 5 with **brief** foreign speech (a stored right file of under 10 lines, chosen by reading).
+   50 films): 15 with stored OpenSubtitles forced downloads, 10 with an owner's file, 15 English-only with no
+   candidate, 5 with **brief** foreign speech (a stored right file of under 10 lines, chosen by reading), and 5 with an **invented
+   language** (from the invented-language list, with or without a file).
+   - **The owner's condition on flag recall (2026-12-31):** if any of the brief-foreign films is missed because its speech was not
+     flagged, the flags are widened and tested again on **new** films before the check is used on the library.
+   - **Invented-language films:** the list is written from published sources over the whole library, and the five are drawn from it by seed 2,
+     before any result is read. For these films "how the rules do without the list" is reported as well, so the list can't hide a miss.
    - **Foreign speech, no file:** every held-out film labelled Good is also run with its candidates **withheld**
      (offline, from the same JSON: the scan covers every film whatever its candidates), and so are the 17 burned-in films
      (labelled by the owner by eye; their need is known). Each must come out Couldn't confirm ("foreign speech, no
