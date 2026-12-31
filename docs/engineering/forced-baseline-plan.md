@@ -19,7 +19,7 @@ starting point of this plan's kit, not run as it stands.
 |---|---|---|
 | **Good** | Foreign, signed or invented speech that the chosen file covers, on time | The chosen file |
 | **Not needed** | No such speech, and no candidate subtitles anything but English | Nothing |
-| **Couldn't confirm** | Anything else, with a reason and timestamps, on the owner list | Nothing (the rules, version 1) |
+| **Couldn't confirm** | Anything else, with a reason and timestamps, on the owner list | Nothing, if the owner agrees (answer 4) |
 
 Never a silent guess. The owner's own choice (`owner_chosen_at`), verification (`owner_verified_at`) or need setting
 (`forced_need_source = OWNER`) always wins and is never rechecked over. Admin shows a film **Preparing** until its
@@ -205,8 +205,9 @@ doubtful shares catch nothing; a wrong or late file is caught by not fitting, an
 
 ## The rules, version 1 (2026-12-31)
 
-Set on the design set. They are **frozen by the commit that records the owner's answers on the design set's disputed clips** (Proof,
-step 3), before the held-out set is drawn. They **replace steps 4, 6 and 7 of "The checker"** and all their bars (E, M, S, C, F, X, U, R, D);
+Set on the design set. They are **frozen by the commit that records the owner's three answers**: the design set's
+disputed clips, flag recall (accept 81%, or widen the flags, rerun confirm and recheck these rules; both in Proof, step 3), and answer 4 (nothing plays
+while a film is Couldn't confirm). That comes before the held-out set is drawn. They **replace steps 4, 6 and 7 of "The checker"** and all their bars (E, M, S, C, F, X, U, R, D);
 where older text here disagrees, these rules win. The models, the scan, confirm, the text match's bars and the agreed foreign runs
 (both models 1 − p(en) ≥ 0.8, gaps up to 1 s joined) are unchanged. Everything is computed offline from the scan, confirm and text
 results; the lines step decides nothing any more and is kept as evidence.
@@ -245,8 +246,8 @@ is run again with 9,999 rotations (at most 49).
 **4. Verdict.**
 
 - **Good:** the film needs subtitles and a candidate fits. A file that only fits moved or at another speed is Good once it is.
-  Of several that fit, those within 0.05 of the highest coverage (share of foreign time) stay; of them the one with fewest cues found by the text
-  match, so that right lines plus English ones don't win; then the existing precedence. No design film had two that fit, so this
+  Of several that fit, those within 0.05 of the highest coverage (share of foreign time, on the route each passed) stay; of them the one with fewest cues found by the text
+  match at the speed it would play at, so that right lines plus English ones don't win; then the existing precedence. No design film had two that fit, so this
   order is untested.
 - **Not needed:** no need, and every candidate is refused or none exists.
 - **Couldn't confirm:** everything else, and nothing plays. The reason is one of: "foreign speech, no file" (need, no
@@ -431,7 +432,7 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      - **Doubtful time cannot be a bar:** 30 of 32 films are over D (60 s), at 77 to 464 s. B's p(en) under 0.35 separates them: at
        most 36 s on the 15 films that need nothing; 34 and 31 s on Cinderella and Creed III, which the sure clip catches; 52 s or more
        on the other 15.
-     - **Coverage cannot be a bar:** right files cover 0 to 61% as served, 69% at best when moved.
+     - **Coverage cannot be a bar:** right files cover 2 to 61% as served, 69% at best when moved.
      - **Labels corrected:** Cinderella 80 is a right file (it translates a French exchange). The Da Vinci Code 169 and The
        Hobbit 183 were cut for another version: 169's shared lines drift from -64 s to over -1,000 s even at the right speed, and
        183's cues run 12 minutes past the film's end. Both count as wrong files here. Two of the ten "English-only" films have
@@ -442,13 +443,13 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      - **The verdicts under the rules:** of 13 right files, 12 are Good (8 as served; 140, 177, 203 and 216 once moved) and 155 is Couldn't confirm.
        No wrong file is Good. Of the 15 films that need nothing, 14 are Not needed and Peter Pan is Couldn't confirm (its file, 213, is not
        refused). No film labelled as needing subtitles is Not needed. In all: 12 Good, 14 Not needed, 6 Couldn't confirm.
-     - **Wrong pairs:** each of the 22 files against every other film that needs subtitles, 359 pairs: none fits (7 did when a moved file needed only one of the two shares). The "one scene" condition was
+     - **Wrong pairs:** each of the 22 files against every other film that needs subtitles, 359 pairs: none fits, before any rerun with 9,999 rotations, which K1d applies (7 did when a moved file needed only one of the two shares). The "one scene" condition was
        fitted to the pairs that chance alone let through, so its real rate is for the held-out set to show.
      - **A, foreign side: passes.** Of the lines B calls foreign in the eight files that fit as served, A agrees on 343 of 344. But A calls nearly every line
        foreign, so it adds little. English side: both models call at most 17 s foreign on a film that needs nothing.
      - **Flag recall: 81%, under the 95% bar.** Of the eligible cue time that falls on speech, at the timing each of the 12 files fits, that share touches a
        flagged segment (42 and 80: 49%; 177: 63%; the others 79 to 95%; 141 has one eligible line, not flagged). Some of these cues sit on English speech. The flags already ran at their widest, so
-       widening means rerunning confirm. The owner is told before the held-out draw.
+       widening means rerunning confirm. The owner decides before the freeze.
      - **Disputes for the owner's ear:** nine clips of 2 s or more on six films labelled Not needed: 101, 752, 786, 789, 898 and 990 (four clips). Answers: open.
      - **The Ring (964)** is the Japanese original under the wrong catalogue entry (owner, 2026-12-31), so it is no English-only film. The owner thinks
        its subtitles are burned in: foreign speech, no file, and perhaps nothing missing. The sound can't show that (owner's answer 5).
@@ -469,7 +470,7 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      outside the design set and lists the wrong ones (lyrics, English dialogue). ♪-marked lyric files count: the gates
      score the audio measure with the ♪ rule switched off. The held-out set takes at least 5 of these by seed 2. If
      fewer than 10 wrong candidates result, decoys make up the rest: another held-out film's right file (wrong film),
-     and a right file shifted by 60 s (out of time). A wrong-film decoy must not be chosen. A shifted one may be, but only moved
+     which must not be chosen. Apart from the 10, right files shifted by 60 s are tried too: one may be chosen, but only moved
      back to within 1 s of the timing its unshifted file gets.
    - **Labels before any score:** the planner reads every candidate's cue text and the film's published spoken
      languages, and writes a label per film (Good with which file, Not needed, or "needs ears") and per candidate
@@ -491,8 +492,8 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
 5. **Gates on the held-out set (all must pass):**
    - **H1, no wrong file plays:** no candidate labelled wrong (decoys included, and any stored full English file of a
      held-out film, from `forced-subtitles-plan.md` phase 5 (full English subtitles) or an embedded text track, added as a superset decoy) is the file that would **play** under
-     the rules, version 1. Zero allowed. A file shifted by 60 s that plays within 1 s of its unshifted file's timing is right, not wrong, and
-     does not count toward the 10 wrong candidates.
+     the rules, version 1. Zero allowed. A file shifted by 60 s that plays within 1 s of its unshifted file's timing is right, not wrong; shifted
+     files never count toward the 10 wrong candidates.
    - **H1b, wrong pairs (added 2026-12-31):** every held-out candidate is also tried, offline, against every other held-out film that
      needs subtitles. At most 1% may fit.
    - **H2, no needed film left bare:** no film labelled needing subtitles is Not needed. Zero allowed.
