@@ -12,6 +12,7 @@ import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmPreference;
 import gregochr.cinefilm.film.FilmPreferenceRepository;
 import gregochr.cinefilm.film.FilmRepository;
+import gregochr.cinefilm.film.FullNeedChoice;
 import gregochr.cinefilm.film.GroupingSource;
 import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.film.MediaFile;
@@ -448,6 +449,27 @@ public class LibraryIngest {
     }
 
     /**
+     * Clears what belongs to the TMDB film a film was matched to, before {@link #applyMovie} gives it another one.
+     * Call it only when the TMDB id really changes (Fix match), never for a first match, a scan or the Plex import:
+     * those keep what the file gave where TMDB has nothing. The year and story go, so TMDB's gaps are not filled
+     * with the old film's. "No subtitles exist" goes, as it was about searches for the old film. When the new film
+     * has no usable IMDb id, the old id and all that hangs on it go too ({@code applyImdbId} covers the other case).
+     *
+     * @param film the film being rematched
+     * @param movie the TMDB film it is about to become
+     */
+    public void forgetOldMatch(Film film, MovieDetails movie) {
+        film.setYear(null);
+        film.setOverview(null);
+        if (film.getFullNeedOwner() == FullNeedChoice.NONE_EXIST) {
+            film.setFullNeedOwner(null);
+        }
+        if (!usableImdbId(movie.imdbId())) {
+            replaceImdbId(film, null);
+        }
+    }
+
+    /**
      * Writes the film's languages to its row with an explicit statement, after flushing the TMDB id change. Call it
      * whenever a film's TMDB id may have changed (the entity has by then forgotten or replaced the languages). The
      * entity alone is not enough: it skips a column it loaded as null and sets to null, so languages the backfill
@@ -627,14 +649,22 @@ public class LibraryIngest {
      * a different film, so the ratings fetched for the old one are dropped and will be fetched again.
      */
     private void applyImdbId(Film film, String imdbId) {
-        if (imdbId == null || imdbId.isBlank() || imdbId.strip().length() > IMDB_ID_MAX
-            || imdbId.strip().equals(film.getImdbId())) {
+        if (!usableImdbId(imdbId) || imdbId.strip().equals(film.getImdbId())) {
             return;
         }
+        replaceImdbId(film, imdbId.strip());
+    }
+
+    private static boolean usableImdbId(String imdbId) {
+        return imdbId != null && !imdbId.isBlank() && imdbId.strip().length() <= IMDB_ID_MAX;
+    }
+
+    /** Gives the film another IMDb id, or none, and drops what was fetched for the old one. */
+    private void replaceImdbId(Film film, String imdbId) {
         // The setter forgets what OpenSubtitles said about the old film in the entity; the statement writes that to
         // the row too (after flushing the id change), so a search that committed for the old id meanwhile cannot
         // survive. A film not saved yet has no row, and its insert writes every column.
-        film.setImdbId(imdbId.strip());
+        film.setImdbId(imdbId);
         if (film.getId() != null) {
             films.clearOpenSubtitles(film.getId());
             // Subtitles downloaded for the old IMDb id are for another film: the only automatic removal of a download.

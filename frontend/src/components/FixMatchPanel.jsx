@@ -3,11 +3,14 @@ import { createPortal } from 'react-dom';
 import { imageUrl } from '../api/images.js';
 import { useFixMatch } from '../state/useFixMatch.js';
 import {
+  JOIN_NOTE,
+  applyLabel,
   fileLine,
+  joins,
+  resultNotes,
   resultPeople,
   resultRuntime,
   resultTitle,
-  suggestionNote,
 } from '../state/fixMatch.js';
 import { Button } from './Button.jsx';
 import { SkeletonBlock } from './Skeleton.jsx';
@@ -54,8 +57,7 @@ function Results({ search, picked, onPick }) {
       {search.results.map((result) => {
         const poster = imageUrl(result.posterPath);
         const runtime = resultRuntime(result);
-        const note =
-          result.tmdbId === search.suggestedTmdbId ? suggestionNote(search.suggestedBecause) : '';
+        const notes = resultNotes(result, search);
         const title = resultTitle(result);
         const people = resultPeople(result);
         return (
@@ -66,7 +68,8 @@ function Results({ search, picked, onPick }) {
             <input
               type="radio"
               name="match"
-              aria-label={[title, ...people, note, runtime].filter(Boolean).join(', ')}
+              aria-label={[title, ...people, ...notes, runtime].filter(Boolean).join(', ')}
+              disabled={result.tmdbId === search.currentTmdbId}
               checked={picked === result.tmdbId}
               onChange={() => onPick(result.tmdbId)}
             />
@@ -78,7 +81,9 @@ function Results({ search, picked, onPick }) {
             <span className="fixmatch__text">
               <span className="fixmatch__name">{title}</span>
               <Meta as="span" className="admin__text" parts={people} />
-              {note ? <span className="admin__text fixmatch__note">{note}</span> : null}
+              {notes.length > 0 ? (
+                <Meta as="span" className="admin__text fixmatch__note" parts={notes} />
+              ) : null}
             </span>
             {runtime ? <span className="admin__figures fixmatch__runtime">{runtime}</span> : null}
           </label>
@@ -89,13 +94,15 @@ function Results({ search, picked, onPick }) {
 }
 
 /**
- * The Fix match dialog (a full-screen sheet on phones): search TMDB for a film that needs a match and pick the right
- * one. Focus opens in the search box and goes back to `opener` on close. `onApplied(result, stale)` reports a saved
+ * The Fix match dialog (a full-screen sheet on phones): search TMDB for any film and pick the right match. The
+ * current match cannot be picked, and picking a film the library already has says the two will be joined. Focus
+ * opens in the search box and goes back to `opener` on close. `onApplied(result, stale)` reports a saved
  * match at once, whatever the dialog is doing (even after it was dismissed or unmounted, then `stale` is true), so
  * the lists are always read again; `onClose` closes the dialog once the fade has run: on Cancel, the close button or
  * Esc (also while an apply is running), and after an apply unless a close has already begun or the dialog has gone.
+ * `onDismiss` says the person closed it, before the fade.
  */
-export default function FixMatchPanel({ item, opener, onApplied, onClose }) {
+export default function FixMatchPanel({ item, opener, onApplied, onDismiss, onClose }) {
   const base = useId();
   const titleId = `${base}-title`;
   const subId = `${base}-sub`;
@@ -104,7 +111,10 @@ export default function FixMatchPanel({ item, opener, onApplied, onClose }) {
   const searchRef = useRef(null);
   // `useDialog.close` runs only its first `after`, so Cancel, ×, Esc and a successful apply close once, and the
   // buttons are disabled while `closing`. The report does not wait for the fade (which an unmount cancels).
-  const dismiss = () => dialog.close(onClose);
+  const dismiss = () => {
+    onDismiss?.();
+    dialog.close(onClose);
+  };
   const dialog = useDialog({ onEscape: dismiss, opener });
   const { dialogRef, closing, close } = dialog;
   const fix = useFixMatch(item.filmId, item.title, (result, stale) => {
@@ -114,6 +124,7 @@ export default function FixMatchPanel({ item, opener, onApplied, onClose }) {
   });
   const { search } = fix;
   const files = hasFiles ? fileLine(item.files, search.fileRuntimeMs) : [];
+  const joining = joins(search.results, fix.picked);
   // Several files are one description, so it needs commas the row on screen does not have.
   const several = files.length > 1;
 
@@ -205,6 +216,10 @@ export default function FixMatchPanel({ item, opener, onApplied, onClose }) {
           </div>
         </div>
         <footer className="ee__footer">
+          {/* Always there, so that what it comes to say is announced. */}
+          <p className="ee__foot-note" role="status">
+            {joining ? JOIN_NOTE : ''}
+          </p>
           <div className="ee__foot-buttons">
             <Button className="ee__cancel" onClick={dismiss}>
               Cancel
@@ -214,7 +229,7 @@ export default function FixMatchPanel({ item, opener, onApplied, onClose }) {
               disabled={fix.picked == null || fix.applying || closing}
               onClick={fix.apply}
             >
-              {fix.applying ? 'Applying…' : 'Use this match'}
+              {applyLabel(fix.applying, joining)}
             </Button>
           </div>
         </footer>

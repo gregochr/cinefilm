@@ -2,6 +2,7 @@ package gregochr.cinefilm.ratings;
 
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.film.FilmMatchFixed;
 import gregochr.cinefilm.film.FilmRepository;
 import gregochr.cinefilm.library.ScanFinished;
 import gregochr.cinefilm.plex.PlexImportFinished;
@@ -102,6 +103,12 @@ public class RatingsRefresher {
     /** Refreshes due films after a Plex import (it applies TMDB details, so IMDb ids may have arrived). */
     @EventListener
     public void onPlexImportFinished(PlexImportFinished event) {
+        startDue();
+    }
+
+    /** Refreshes due films after Fix match: a rematch drops the old film's ratings. */
+    @EventListener
+    public void onFilmMatchFixed(FilmMatchFixed event) {
         startDue();
     }
 

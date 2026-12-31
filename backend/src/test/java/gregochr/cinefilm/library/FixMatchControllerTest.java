@@ -41,7 +41,7 @@ class FixMatchControllerTest {
     void searchReturnsTheResultsTheFileLengthAndTheSuggestion() throws Exception {
         when(fixMatch.search(7L, "The Wicker Man", 1973)).thenReturn(new MatchSearchDto(5_580_000L, 16307L,
             "runtime", List.of(new MatchResultDto(16307, "The Wicker Man", 1973, 93, "/p.jpg", "Robin Hardy",
-                List.of("Edward Woodward")))));
+                List.of("Edward Woodward"), true)), 1002L));
 
         mvc.perform(get("/api/admin/films/7/match").param("query", "The Wicker Man").param("year", "1973")
                 .with(SignedIn.owner()))
@@ -52,19 +52,22 @@ class FixMatchControllerTest {
             .andExpect(jsonPath("$.results[0].tmdbId").value(16307))
             .andExpect(jsonPath("$.results[0].runtimeMinutes").value(93))
             .andExpect(jsonPath("$.results[0].director").value("Robin Hardy"))
-            .andExpect(jsonPath("$.results[0].cast[0]").value("Edward Woodward"));
+            .andExpect(jsonPath("$.results[0].cast[0]").value("Edward Woodward"))
+            .andExpect(jsonPath("$.results[0].inLibrary").value(true))
+            .andExpect(jsonPath("$.currentTmdbId").value(1002));
     }
 
     @Test
     void searchWithNoYearAsksWithNull() throws Exception {
-        when(fixMatch.search(7L, "Dune", null)).thenReturn(new MatchSearchDto(null, null, null, List.of()));
+        when(fixMatch.search(7L, "Dune", null)).thenReturn(new MatchSearchDto(null, null, null, List.of(), null));
 
         mvc.perform(get("/api/admin/films/7/match").param("query", "Dune").with(SignedIn.owner()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.results.length()").value(0))
             .andExpect(jsonPath("$.fileRuntimeMs").value(org.hamcrest.Matchers.nullValue()))
             .andExpect(jsonPath("$.suggestedTmdbId").value(org.hamcrest.Matchers.nullValue()))
-            .andExpect(jsonPath("$.suggestedBecause").value(org.hamcrest.Matchers.nullValue()));
+            .andExpect(jsonPath("$.suggestedBecause").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.currentTmdbId").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

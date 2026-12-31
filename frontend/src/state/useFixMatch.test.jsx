@@ -72,6 +72,17 @@ describe('useFixMatch', () => {
     expect(result.current.picked).toBe(1);
   });
 
+  it('keeps the current match the answer names, and none when it names none', async () => {
+    const answers = [answer([], { currentTmdbId: 9 }), answer([])];
+    installFetch((m, url) => (isSearch(m, url) ? answers.shift() : null));
+    const { result } = renderHook(() => useFixMatch(7, 'Dune', vi.fn()));
+    await waitFor(() => expect(result.current.search.currentTmdbId).toBe(9));
+
+    await act(async () => result.current.submit());
+
+    expect(result.current.search.currentTmdbId).toBeNull();
+  });
+
   it('picks nothing when the answer has no suggestion', async () => {
     installFetch((m, url) => (isSearch(m, url) ? answer([{ tmdbId: 1 }]) : null));
     const { result } = renderHook(() => useFixMatch(7, 'Dune', vi.fn()));

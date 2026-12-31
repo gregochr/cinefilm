@@ -6,8 +6,10 @@ import static gregochr.cinefilm.TestData.file;
 import static gregochr.cinefilm.TestData.film;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import gregochr.cinefilm.film.FullNeedChoice;
 import gregochr.cinefilm.collection.FilmCollectionRepository;
 import gregochr.cinefilm.film.EditionRepository;
 import gregochr.cinefilm.film.Film;
@@ -27,6 +29,7 @@ import gregochr.cinefilm.tmdb.MatchOutcome.Candidate;
 import gregochr.cinefilm.tmdb.MatchOutcome.Status;
 import gregochr.cinefilm.tmdb.TmdbApi;
 import gregochr.cinefilm.tmdb.TmdbModels.MovieDetails;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -208,5 +211,72 @@ class LibraryIngestUnitTest {
         assertThat(owner.getQuality()).isEqualTo("720p");
         assertThat(viewer.getAudioStreamId()).isEqualTo(999L);
         assertThat(viewer.getSubtitle()).isEqualTo("off");
+    }
+
+    private static MovieDetails remake(String imdbId) {
+        return new MovieDetails(2, "New", "New", null, null, 90, List.of(), null, null, 1, List.of(), List.of(), null,
+            imdbId);
+    }
+
+    private static Film matched(FullNeedChoice choice) {
+        Film film = film(5L, "Old", 1973, NOW);
+        film.setOverview("Old story");
+        film.setImdbId("tt0000001");
+        film.setImdbRating(new BigDecimal("7.0"));
+        film.setImdbVotes(10);
+        film.setRtScore(50);
+        film.setRtUrl("https://example.org/old");
+        film.setRatingsFetchedAt(NOW);
+        film.setOsForcedCount(1);
+        film.setFullNeedOwner(choice);
+        return film;
+    }
+
+    @Test
+    void forgettingTheOldMatchClearsYearStoryAndEverythingHungOnItsImdbIdWhenTheNewFilmHasNone() {
+        long id = 5;
+        for (String none : new String[] {null, "  ", "tt12345678901234567"}) {
+            Film film = matched(null);
+            film.setId(++id);
+
+            ingest.forgetOldMatch(film, remake(none));
+
+            assertThat(film.getYear()).isNull();
+            assertThat(film.getOverview()).isNull();
+            assertThat(film.getImdbId()).isNull();
+            assertThat(film.getImdbRating()).isNull();
+            assertThat(film.getImdbVotes()).isNull();
+            assertThat(film.getRtScore()).isNull();
+            assertThat(film.getRtUrl()).isNull();
+            assertThat(film.getRatingsFetchedAt()).isNull();
+            assertThat(film.getOsForcedCount()).isNull();
+            verify(films).clearOpenSubtitles(id);
+            verify(films).deleteOpenSubtitlesDownloads(id);
+        }
+    }
+
+    @Test
+    void forgettingTheOldMatchLeavesTheImdbIdToApplyMovieWhenTheNewFilmHasOne() {
+        Film film = matched(null);
+
+        ingest.forgetOldMatch(film, remake("tt0000002"));
+
+        assertThat(film.getImdbId()).isEqualTo("tt0000001");
+        assertThat(film.getRatingsFetchedAt()).isEqualTo(NOW);
+        assertThat(film.getYear()).isNull();
+        verifyNoInteractions(films);
+    }
+
+    @Test
+    void forgettingTheOldMatchDropsOnlyTheNoSubtitlesExistChoice() {
+        Film film = matched(FullNeedChoice.NONE_EXIST);
+        ingest.forgetOldMatch(film, remake("tt0000002"));
+        assertThat(film.getFullNeedOwner()).isNull();
+
+        for (FullNeedChoice kept : new FullNeedChoice[] {FullNeedChoice.NEEDED, FullNeedChoice.NOT_NEEDED}) {
+            Film other = matched(kept);
+            ingest.forgetOldMatch(other, remake("tt0000002"));
+            assertThat(other.getFullNeedOwner()).isEqualTo(kept);
+        }
     }
 }

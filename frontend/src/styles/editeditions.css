@@ -447,6 +447,15 @@
 .fixmatch .ee__footer {
   justify-content: flex-end;
 }
+/* The join note takes what the buttons leave. */
+.fixmatch .ee__foot-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.fixmatch .ee__foot-buttons {
+  flex: none;
+}
 .sp__lead {
   margin: 0;
   font-size: 14px;
@@ -568,6 +577,10 @@
   }
   .ee__foot-buttons .btn {
     flex: 1;
+  }
+  /* Stacked, an empty note takes no room, and no gap. */
+  .fixmatch .ee__foot-note:empty {
+    margin-bottom: -10px;
   }
 }
 

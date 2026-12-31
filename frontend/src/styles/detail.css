@@ -150,6 +150,13 @@
   color: var(--cf-text-muted);
 }
 
+/* The owner's buttons under the file line. */
+.film__owner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 /* Ratings: one tag each, "IMDb 8.8". */
 .ratings {
   display: flex;

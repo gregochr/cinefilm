@@ -1,6 +1,6 @@
 # Fix match for any film: plan
 
-Status: in build, 2026-12-31. One PR, 1,500 changed lines or fewer.
+Status: built, 2026-12-31. One PR, 1,500 changed lines or fewer.
 
 ## Why
 

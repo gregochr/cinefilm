@@ -6,12 +6,16 @@ import static gregochr.cinefilm.TestData.NOW;
 import static gregochr.cinefilm.TestData.edition;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.TestData;
@@ -19,6 +23,7 @@ import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.config.ServiceUnavailableException;
+import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.FilmMatchFixed;
 import gregochr.cinefilm.film.FilmPreference;
@@ -101,9 +106,11 @@ class FixMatchUnitTest {
         List<MatchResultDto> results = fix.search(FILM_ID, "  Wicker Man  ", 1973).results();
 
         assertThat(results).containsExactly(new MatchResultDto(5, "The Wicker Man", 1973, 88, "/p5.jpg",
-            "Robin Hardy, Second Director", List.of("A", "B", "C", "D")));
+            "Robin Hardy, Second Director", List.of("A", "B", "C", "D"), false));
         // Searching only reads: its transaction is read-only.
-        verify(transactions).getTransaction(argThat(TransactionDefinition::isReadOnly));
+        ArgumentCaptor<TransactionDefinition> used = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(transactions, atLeastOnce()).getTransaction(used.capture());
+        assertThat(used.getAllValues()).allMatch(TransactionDefinition::isReadOnly);
     }
 
     private static final long FILE_MS = 107 * MIN;
@@ -552,5 +559,150 @@ class FixMatchUnitTest {
 
         assertThatThrownBy(() -> fix.apply(FILM_ID, 5L)).isInstanceOf(IllegalStateException.class);
         assertThat(lock.holder()).isNull();
+    }
+
+    private Film matchedTo(Film film, long tmdbId) {
+        film.setTmdbId(tmdbId);
+        film.setMatchStatus(MatchStatus.MATCHED);
+        return film;
+    }
+
+    @Test
+    void theCurrentMatchIsReportedOnlyForAMatchedFilm() {
+        Film target = matchedTo(givenFilm(-1, null), 1);
+        tmdbReturns(1, 90);
+
+        assertThat(fix.search(FILM_ID, "Enchanted", null).currentTmdbId()).isEqualTo(1L);
+
+        target.setMatchStatus(MatchStatus.NEEDS_MATCH);
+        assertThat(fix.search(FILM_ID, "Enchanted", null).currentTmdbId()).isNull();
+    }
+
+    @Test
+    void theCurrentMatchIsLeftOutBeforeTheRuntimeRuleSoTheOtherResultOfThatLengthWins() {
+        matchedTo(givenFilm(FILE_MS, null), 1);
+        tmdbReturns(1, 107, 2, 108);
+
+        MatchSearchDto answer = fix.search(FILM_ID, "Enchanted", null);
+
+        assertThat(answer.suggestedTmdbId()).isEqualTo(2L);
+        assertThat(answer.suggestedBecause()).isEqualTo("runtime");
+        assertThat(answer.results()).extracting(MatchResultDto::tmdbId).containsExactly(1L, 2L);
+    }
+
+    @Test
+    void theCurrentMatchIsNeverTheGuess() {
+        matchedTo(givenFilm(0, guessJson(1)), 1);
+        tmdbReturns(1, 107, 2, 108);
+
+        assertThat(fix.search(FILM_ID, "Enchanted", null).suggestedTmdbId()).isNull();
+    }
+
+    @Test
+    void aResultAnotherFilmHoldsIsMarkedInLibrary() {
+        givenFilm(-1, null);
+        tmdbReturns(1, 90, 2, 107);
+        when(films.findTmdbIdsHeldByOthers(List.of(1L, 2L), FILM_ID)).thenReturn(List.of(2L));
+
+        assertThat(fix.search(FILM_ID, "Enchanted", null).results())
+            .extracting(MatchResultDto::tmdbId, MatchResultDto::inLibrary)
+            .containsExactly(tuple(1L, false), tuple(2L, true));
+    }
+
+    @Test
+    void aSearchWithNoResultsAsksNothingAboutTheLibrary() {
+        givenFilm(-1, null);
+        when(tmdb.search("Enchanted", null)).thenReturn(List.of());
+
+        assertThat(fix.search(FILM_ID, "Enchanted", null).results()).isEmpty();
+        verify(films).findById(FILM_ID);
+        verifyNoMoreInteractions(films);
+    }
+
+    /** FILM_ID holds editions of 1973 and 1990, is matched to TMDB 1 (or not at all) and TMDB answers id 2. */
+    private Film rematch(Long currentTmdbId, MovieDetails movie) {
+        when(films.existsById(FILM_ID)).thenReturn(true);
+        Film target = film(FILM_ID, "Old Title");
+        target.setTmdbId(currentTmdbId);
+        edition(target, 70L, "Original", FILE_MS, null);
+        edition(target, 71L, "Restored", FILE_MS, null).setYear(1990);
+        when(films.findById(FILM_ID)).thenReturn(Optional.of(target));
+        when(tmdb.movie(movie.id())).thenReturn(Optional.of(movie));
+        doAnswer(call -> {
+            target.setYear(movie.year());
+            return null;
+        }).when(ingest).applyMovie(target, movie);
+        return target;
+    }
+
+    @Test
+    void aChangeOfTmdbIdForgetsTheOldMatchAndTheEditionYearsFollow() {
+        MovieDetails movie = movie(2, "New", 2004, 90, List.of(), List.of());
+        Film target = rematch(1L, movie);
+
+        fix.apply(FILM_ID, 2L);
+
+        verify(ingest).forgetOldMatch(target, movie);
+        assertThat(target.getEditions()).extracting(Edition::getYear).containsExactly(2004, 1990);
+    }
+
+    @Test
+    void theSameTmdbIdAndAFirstMatchForgetNothing() {
+        MovieDetails movie = movie(2, "New", 2004, 90, List.of(), List.of());
+        Film same = rematch(2L, movie);
+
+        fix.apply(FILM_ID, 2L);
+
+        verify(ingest, never()).forgetOldMatch(same, movie);
+        Film first = rematch(null, movie);
+
+        fix.apply(FILM_ID, 2L);
+
+        verify(ingest, never()).forgetOldMatch(first, movie);
+        assertThat(first.getEditions()).extracting(Edition::getYear).containsExactly(2004, 1990);
+    }
+
+    /** FILM_ID, with the given IMDb id, is about to be joined into film 3, with its own. */
+    private Film joining(String mineImdb, String survivorImdb) {
+        when(films.existsById(FILM_ID)).thenReturn(true);
+        Film mine = film(FILM_ID, "Summerisle");
+        mine.setImdbId(mineImdb);
+        edition(mine, 70L, "Original", FILE_MS, null);
+        edition(mine, 71L, "Restored", FILE_MS, null).setYear(1990);
+        Film existing = TestData.film(3L, "New", 2004, NOW);
+        existing.setImdbId(survivorImdb);
+        when(tmdb.movie(2)).thenReturn(Optional.of(movie(2, "New", 2004, 90, List.of(), List.of())));
+        when(films.findById(FILM_ID)).thenReturn(Optional.of(mine));
+        when(films.findById(3L)).thenReturn(Optional.of(existing));
+        when(films.findByTmdbIdOrderByIdAsc(2L)).thenReturn(List.of(existing));
+        return mine;
+    }
+
+    @Test
+    void aJoinGivesTheEditionsTheSurvivorsYearAndDropsForeignDownloadsBeforeTheFilmsMerge() {
+        Film mine = joining("tt0000001", "tt0000002");
+        List<String> done = new ArrayList<>();
+        when(films.deleteOpenSubtitlesDownloads(FILM_ID)).thenAnswer(call -> {
+            done.add("downloads");
+            return 1;
+        });
+        doAnswer(call -> {
+            done.add("join " + mine.getEditions().stream().map(Edition::getYear).toList());
+            return null;
+        }).when(join).joinFilms(FILM_ID, 3L);
+
+        fix.apply(FILM_ID, 2L);
+
+        assertThat(done).containsExactly("downloads", "join [2004, 1990]");
+    }
+
+    @Test
+    void aJoinKeepsDownloadsForTheSameImdbIdOrForNone() {
+        when(films.deleteOpenSubtitlesDownloads(FILM_ID)).thenThrow(new AssertionError("deleted"));
+        for (String mine : new String[] {"tt0000002", null}) {
+            joining(mine, "tt0000002");
+
+            assertThat(fix.apply(FILM_ID, 2L)).isEqualTo(new MatchApplied(3L, true));
+        }
     }
 }

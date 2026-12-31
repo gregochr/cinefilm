@@ -12,6 +12,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
+import gregochr.cinefilm.film.FilmMatchFixed;
 import gregochr.cinefilm.film.FilmRepository;
 import gregochr.cinefilm.library.ScanFinished;
 import gregochr.cinefilm.plex.PlexImportFinished;
@@ -850,6 +851,30 @@ class RatingsRefresherTest {
         found("tt1");
 
         refresher.onPlexImportFinished(new PlexImportFinished());
+
+        assertUntouched(heat);
+        assertThat(omdb.lookups).isEmpty();
+    }
+
+    @Test
+    void aFixedMatchRefreshesTheDueFilms() {
+        due(1L);
+        Row heat = film(1, "tt1", 1L);
+        found("tt1");
+
+        refresher.onFilmMatchFixed(new FilmMatchFixed());
+
+        assertGotRatings(heat);
+    }
+
+    @Test
+    void aFixedMatchWithoutAKeyDoesNothing() {
+        omdb.enabled = false;
+        due(1L);
+        Row heat = film(1, "tt1", 1L);
+        found("tt1");
+
+        refresher.onFilmMatchFixed(new FilmMatchFixed());
 
         assertUntouched(heat);
         assertThat(omdb.lookups).isEmpty();
