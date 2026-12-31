@@ -120,6 +120,8 @@ only the transcript match and T.
 
 ### Per film, in order
 
+Steps 4, 6 and 7 are kept as the starting design; the frozen rules (below) replace them.
+
 1. **Scan (whole film).** Decode the chosen audio stream (`choose_stream`) to 16 kHz mono in 10-minute chunks, VAD,
    then B over the speech in packed 30 s windows. A segment is **flagged** when its window's language is not English,
    or T calls its text not English, or its average log-probability is under a bar (a foreign line Whisper heard as
@@ -198,6 +200,42 @@ seconds.
 - **Sign language:** no speech under the lines, so the candidate is unplaced (step 7) and the film Couldn't confirm,
   never Not needed.
 
+## The frozen rules, version 1 (2026-12-31)
+
+Set on the design set and fixed before the held-out set is drawn. They **replace steps 4, 6 and 7 of "The checker"** (offset
+cross-check, shares, coverage, ranking bars E, M, S, C, F, X, U, R and D). The two models, the scan, confirm, the text match's
+bars and the agreed foreign runs (both models 1 − p(en) ≥ 0.8, gaps up to 1 s joined) are unchanged. Everything is computed
+offline from the scan, confirm and text results; the lines step decides nothing any more and is kept only as evidence.
+
+**1. Does the film need subtitles?** Over the flagged segments of 100 ms or more (each counted up to the 30 s heard), yes when either holds:
+
+- **unsure speech:** the segments whose p(en) by B is under **0.35** total **45 s** or more;
+- **one sure clip:** a segment of 2 s or more where B names one language at p ≥ 0.8 and A's p(en) is at most 0.2. The language
+  must not be English, Welsh or Nynorsk: Whisper gives the last two to noise.
+
+**2. Is the candidate the film's English?** The text match at the served speed, bars unchanged: refused.
+
+**3. Does it fit the film's foreign speech?** The score is the share of agreed foreign time under a cue. Chance is the same score
+with the foreign time rotated round the film by a random 5 minutes or more, 999 times. A fit beats chance at **p ≤ 0.005** (at most
+4 of the 999 do as well). The search is part of the chance run, so a wide search earns nothing. In order, the first that passes:
+
+- **moved:** the best of any shift up to ±300 s at three speeds (as served, ×23.976/25, ×25/23.976), when it also covers at
+  least 1.5 times what the served timing covers;
+- **served:** the best shift within ±1 s at the served speed;
+- **by its words:** when at least 4 cues are found in the transcript at one of the three speeds and one shift (the text match's own
+  search), the fit within ±1 s of that timing. A file that reads as the film's English only at a changed speed is not refused.
+
+Each must also be **more than luck in one scene**: it covers at least 5 times the foreign time its share of the film would by
+chance, and either at least 26% of the foreign runs are 30% covered, or at least 22% of its cues (overlapping ones joined) lie 30% on
+foreign time. A file that passes none is **unplaced**.
+
+**4. Verdict.** **Good:** the film needs subtitles and a candidate fits; it plays at the timing it fits, so a moved file is only
+Good once moved. Of several, the one covering the most agreed foreign time; ties go to the existing precedence. **Not
+needed:** no need, and every candidate is refused or none exists. **Couldn't confirm:** everything else, and nothing plays (this
+narrows the owner's answer 4: a file that would have played unconfirmed there is either Good here or unplaced).
+
+Uncovered foreign runs of 2 s or more are reported, never a bar: right files leave runs of up to 23 s.
+
 ## Cost
 
 Measured on workhorse (bench, below), reported per film, and reported against the three-hour guide (G-cost below), at 2 threads, large-v3:
@@ -251,6 +289,9 @@ deletion-only PR):
 - **K1c, one PR:** the text match (step 5), and a `queue` command that takes every film of an export through scan, confirm,
   text match and lines, skips what is already done, goes on past a film that fails, and can be stopped and started again.
   Its scan leaves out the clip pass, which confirm repeats (about an hour a film).
+
+- **K1d, one PR (before the held-out gates are scored):** the frozen rules as a kit step, offline from the saved JSON, tested against
+  the design set's verdicts. The planner's own scripts produced those.
 
 Step 7 (bars), the flag bars and run merging are applied by the planner offline from the JSON: tuning never reruns the
 models, because the scan transcribes every window and confirm runs on every segment any flag would catch at its
@@ -366,6 +407,29 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      eligible cue seconds that some flagged segment overlaps; it must be at least 95%) are reported here, before
      any bar is frozen. If recall is under 95%, the flag bars are widened (the kit runs confirm at the widest setting,
      so this is offline); if it stays under 95%, the owner is told before the held-out set is drawn.
+   - **2026-12-31, the design run (32 films, none failed; about 5 hours a film beside other work):**
+     - **Text match:** refused 6 wrong files (136, 144, 160, 187, 202, 210) and no right one.
+     - **Doubtful time cannot be a bar:** 30 of 32 films are over D (60 s), at 77 to 464 s. B's p(en) under 0.35 separates them: at
+       most 36 s on the 15 films that need nothing; 34 and 31 s on Cinderella and Creed III, which the sure clip catches; 52 s or more
+       on the other 15.
+     - **Coverage cannot be a bar:** right files cover 0 to 61% as served, 69% at best when moved.
+     - **Labels corrected:** Cinderella 80 is a right file (it translates a French exchange). The Da Vinci Code 169 and The
+       Hobbit 183 were cut for another version: 169's shared lines drift from -64 s to over -1,000 s even at the right speed, and
+       183's cues run 12 minutes past the film's end. Both count as wrong files here. Two of the ten "English-only" films need
+       subtitles: One Chance (Italian dialogue) and The Ring, whose file on disk is a Japanese film.
+     - **Out of time as served:** Rush 140 (+21.6 s), The Water Diviner 203 (-4.5 s), The Good Lie 177 (made for 23.976 fps, the
+       film runs at 25).
+     - **The verdicts under the frozen rules:** of 13 right files, 11 are Good (8 as served; 140, 177 and 203 once moved). 155 and X-Men: Apocalypse 216 are Couldn't confirm; 216 looks 201 s out, but its fit is
+       not past chance (p about 0.02). No wrong file is Good. Of the 15 films that need nothing, 14 are Not needed and Peter Pan is Couldn't
+       confirm (its file, 213, is not refused). No film that needs subtitles is Not needed. In all: 11 Good, 14 Not needed, 7
+       Couldn't confirm.
+     - **Wrong pairs:** each of the 22 files against every other film that needs subtitles, 359 pairs. Chance alone let 10
+       through (2.8%, over the bar's nominal rate, because foreign speech and cues both come in scenes). The "luck in one scene"
+       condition was added for them and leaves none, but it was fitted to those 10 and its margins are thin (right files: 27% of
+       runs, 25% of cues, 6.3 times chance).
+     - **Not separated:** invented speech. The Force Awakens 155 is on time (its English lines sit exactly where they are
+       spoken) but the models hear only 10 s of its aliens as foreign.
+     - **A caution:** the rules were chosen on these films, and the need margin is thin (36 s against 45 s). Only the held-out set tests them.
    - Not here: the 17 burned-in films of `burned-in-subtitles-plan.md` are not run until the bars are frozen (they
      are H2b's test films); their doubling is reported apart, never gated (owner's answer 5).
    Tuning ends by writing the frozen bars and rules into this plan in a commit **before** the held-out set is drawn.
@@ -380,7 +444,8 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      outside the design set and lists the wrong ones (lyrics, English dialogue). ♪-marked lyric files count: the gates
      score the audio measure with the ♪ rule switched off. The held-out set takes at least 5 of these by seed 2. If
      fewer than 10 wrong candidates result, decoys make up the rest: another held-out film's right file (wrong film),
-     and a right file shifted by 60 s (out of time). Each decoy must not be chosen.
+     and a right file shifted by 60 s (out of time). A wrong-film decoy must not be chosen. A shifted one may be, but only moved
+     back to within 1 s of the timing its unshifted file gets.
    - **Labels before any score:** the planner reads every candidate's cue text and the film's published spoken
      languages, and writes a label per film (Good with which file, Not needed, or "needs ears") and per candidate
      (right or wrong) into `~/forced-check/labels-heldout.json`; its SHA-256 goes into this plan in a commit before the
@@ -394,16 +459,16 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
      ear settles the label; each change is logged here. These clips are chosen by disagreement in both directions
      and decided by ear, not by the measure, so they are not leakage. Expected a handful. In the held-out set they come out of the 25, after
      the needs-ears clips; a disputed film left without a clip is "unknown" and counts toward the 3-unknown limit.
-   - **Not trusting the flags for the English-only films.** TMDB and the scan's flags can miss the same short line.
-     For the English-only held-out films, every scan segment of R or more whose own clip B alone calls foreign
-     (1 − p(en) ≥ its bar), flagged or not, is a dispute clip, whatever the measure says (the kit runs B's clip pass
-     on every segment of these films). The planner first reads each
-     run's transcript and drops those plainly English or lyrics. Clips are allotted one per film first (its longest
-     run), from what is left of the 25; a film whose run gets no clip is "unknown" and counts toward the 3-unknown limit.
+   - **The flags' recall is tested by the brief-foreign films and H2b only** (changed 2026-12-31). The plan had B's clip pass run
+     on every segment of the 15 English-only films, to find a short foreign line that TMDB and the flags both miss. The kit
+     doesn't do that, and about 1,000 clips a film at 25 s is 7 hours each. The gap is stated: an English-only film whose foreign
+     line was never flagged would pass unseen.
 5. **Gates on the held-out set (all must pass):**
    - **H1, no wrong file plays:** no candidate labelled wrong (decoys included, and any stored full English file of a
      held-out film, from `forced-subtitles-plan.md` phase 5 (full English subtitles) or an embedded text track, added as a superset decoy) is the file that would **play** under
-     owner's answer 4's rule. Zero allowed.
+     the frozen rules. Zero allowed.
+   - **H1b, wrong pairs (added 2026-12-31):** every held-out candidate is also tried, offline, against every other held-out film that
+     needs subtitles. At most 1% may fit.
    - **H2, no needed film left bare:** no film labelled needing subtitles is Not needed. Zero allowed.
    - **H2b, need found without a file:** no film in the withheld runs is Not needed. Zero allowed.
    - **H3, right files found:** at least 80% of films labelled Good with a right file are Good with **that** file (or
