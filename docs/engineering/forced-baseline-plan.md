@@ -568,11 +568,13 @@ owner's ear clips are chosen from the labels file, not from scores. Every bar is
   checked between batches; waits for each candidate's alignment and retime to settle; reruns when the key changes.
   Film status Preparing until done.
 - **B4a, the owner's approval always wins (about 600; needs none of B1 to B3, so it can go first):** an approval ("Looks right" or a pick) beats every automatic
-  proof, among owner's files and downloads alike, and the latest approval wins; no job retimes, restores or moves an approved file's lines; a forced
+  proof, among owner's files and downloads alike, and the latest approval wins; no job retimes, restores or moves the lines
+  of a file marked "Looks right". A picked file is still retimed and fitted to the film, and stays picked, until it is also marked "Looks right". A forced
   track inside the film file can be approved, stored for the edition. An approval ends only when the owner changes it, or
-  when what was approved is no longer there: the file's lines, the edition's part files or the film's identity (IMDb id) changed. A file rewritten with the
+  when what was approved is no longer there: the file's lines (other than by a picked file's own retime), the edition's part files or the film's identity (IMDb id) changed. A file rewritten with the
   same lines keeps it. Tests: an approved download against an automatically proven owner's file, and against an older proven download; two approvals;
-  a retimed file approved, then a new measured rate; `retime=restore`.
+  a retimed file approved, then a new measured rate; `retime=restore`; a picked file at another
+  frame rate, retimed on arrival and still picked.
 - **B4, the rule (about 800):** switch `cinefilm.subtitles.forced-check`: `off`, `report` (default: score and show, change
   nothing), `auto` (the verdict decides what plays and the film's automatic need). Owner choices always win: an approved file plays whatever the verdict or the automatic need says, tested with a recheck
   after the approval (B4a comes first). **`auto` is not switched on before B5a and B5b are released.** How an imported film gets onto the invented-language list is
