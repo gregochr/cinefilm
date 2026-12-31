@@ -484,8 +484,8 @@ ranks among stored candidates only; ranking over every OpenSubtitles result is f
    candidate, 5 with **brief** foreign speech (a stored right file of under 10 lines, chosen by reading), and 5 with an **invented
    language** (from the invented-language list, with or without a file).
    - **The owner's condition on flag recall (2026-12-31):** if any brief-foreign film is missed because its speech was not flagged, the flags are
-     widened and tested again on **new** films (the next seed) before the check is used on the library. Missed means: no flagged segment touches
-     its right file's foreign cues, and it is not Good, or is Not needed with its file withheld. This holds even when every gate passes.
+     widened and tested again on **new** films (the next seed) before the check is used on the library. Missed means that no flagged segment touches
+     its right file's foreign cues, and that either it is not Good, or it is Not needed with its file withheld. This holds even when every gate passes.
    - **Invented-language films:** the list is written from published sources over the whole library (single-file editions). The five are drawn first, by seed 2, before
      any result is read; two of them have a stored right file if two exist. Listed films are then left out of every other stratum. With
      fewer than five, all are taken and the number is stated.
@@ -567,14 +567,20 @@ owner's ear clips are chosen from the labels file, not from scores. Every bar is
   (`PlaybackGuard`, timeout, back-off); a film imported after the job's first run (its import time later than a first-run time the job stores) goes ahead of every film imported before it (owner, 2026-12-19: the owner plans no imports before the baseline, but one that happens is not left behind the backfill); within each group, oldest import time first; the film in progress finishes first; at most two clip batches at once (one per worker) with `PlaybackGuard`
   checked between batches; waits for each candidate's alignment and retime to settle; reruns when the key changes.
   Film status Preparing until done.
+- **B4a, the owner's approval always wins (about 600; needs none of B1 to B3, so it can go first):** an approval ("Looks right" or a pick) beats every automatic
+  proof, among owner's files and downloads alike, and the latest approval wins; no job retimes, restores or moves an approved file's lines; a forced
+  track inside the film file can be approved, stored for the edition. An approval ends only when the owner changes it, or
+  when what was approved is no longer there: the file's lines, the edition's part files or the film's identity (IMDb id) changed. A file rewritten with the
+  same lines keeps it. Tests: an approved download against an automatically proven owner's file, and against an older proven download; two approvals;
+  a retimed file approved, then a new measured rate; `retime=restore`.
 - **B4, the rule (about 800):** switch `cinefilm.subtitles.forced-check`: `off`, `report` (default: score and show, change
   nothing), `auto` (the verdict decides what plays and the film's automatic need). Owner choices always win: an approved file plays whatever the verdict or the automatic need says, tested with a recheck
-  after the approval. **`auto` is not switched on before B5a and B5b are released.** How an imported film gets onto the invented-language list is
+  after the approval (B4a comes first). **`auto` is not switched on before B5a and B5b are released.** How an imported film gets onto the invented-language list is
   settled here. A
   refused candidate's Fix panel line: "Not used: its lines are English speech, not translations."
 - **B5a, Admin status (about 600):** the Preparing chip and the baseline count ("1,094 of 1,108 settled").
 - **B5b, the owner list (about 700):** Couldn't confirm films, reason, times to listen at, the existing Needed / Not
-  needed / Choose file controls and "Looks right", which approves the file (answer 4). A forced track inside the film file gets the same approval, stored for the edition.
+  needed / Choose file controls and "Looks right", which approves the file (answer 4), also for a forced track inside the film file (B4a). It opens Admin's subtitle picker for a film with no file.
 - **B6, forced picture tracks by size (after B5; for new rips, not the backfill):** DVDFab's tracks carry no forced
   flag, so an English picture track (`dvd_subtitle`, or `hdmv_pgs_subtitle` from a Blu-ray) is a forced candidate
   when its packet count is forced-size: at least 1 and at most 500. The 2026-11-14 inventory found forced tracks at
@@ -588,7 +594,7 @@ owner's ear clips are chosen from the labels file, not from scores. Every bar is
 list, stated to the owner before the library run, with the number of films on the invented-language list.
 
 **Then:** `report` on the server over the whole library (overnight, weeks if need be); the planner reads every
-Couldn't confirm and every verdict that changes what plays today (Peter Pan, Robin Hood and Cinderella expected to stop
+Couldn't confirm and every verdict that changes what plays today (Peter Pan and Robin Hood expected to stop
 playing their lyric or English files); the owner works the list; then `auto`; then the library is declared
 **baselined**: every single-file edition has a verdict under the current measure version or an owner decision, and
 the owner list is empty. New imports may start.
@@ -605,11 +611,11 @@ the owner list is empty. New imports may start.
    The owner keeps every English subtitle track. Blu-ray rips carry whatever tracks DVDFab keeps; otherwise
    OpenSubtitles plus the checks. B6 therefore finds a forced track by its size.
 4. **Couldn't confirm** (owner, 2026-12-31, replacing the 2026-12-18 answer that let the best candidate play): "nothing plays until I approve a
-   file". An approved file plays from then on, and no later check undoes it. **The approval exists:** "Looks right" in the
-   film page's Subtitles, "Fix…" panel (`owner_verified_at`), or picking an OpenSubtitles file there (`owner_chosen_at`). Both already beat every automatic
-   check. A file marked "Looks right" is never retimed by a job; a picked one still can be, which only corrects its timing. An approval lapses only when the thing approved changes: the file is rewritten on disk or
-   detached, the owner retimes it, or the edition's parts change. **Missing, and added to B4 and B5b:** the list of these films with
-   their reasons, and approval of a forced track inside the film file, which "Looks right" doesn't cover.
+   file". An approved file plays from then on, and no later check undoes it. **Part of this exists:** "Looks right" in the film page's
+   Subtitles, "Fix…" panel (`owner_verified_at`), and picking an OpenSubtitles file in Admin's subtitle picker (`owner_chosen_at`). Either
+   makes the file count as proven, over a failed check, the lyrics rule and a forced track inside the film file. **Not yet true, so B4a builds it:**
+   an approved file can lose to another that only an automatic check has proven, and a retime job can wipe a "Looks right".
+   **Also missing:** the list of these films with their reasons (B5b), and approval of a forced track inside the film file (B4a, B5b).
 5. **Burned-in lines played twice:** (a) accepted for the baseline; (b) a third picture measure, different from the
    two that failed (OCR the lower band of each cue's frame and match its words to the cue's), becomes its own plan
    after the baseline.
