@@ -34,6 +34,13 @@ public interface FilmRepository extends JpaRepository<Film, Long> {
     /** Every film matched to a TMDB id, oldest first. */
     List<Film> findByTmdbIdOrderByIdAsc(Long tmdbId);
 
+    /** The TMDB ids among these that a film other than the given one holds. */
+    @org.springframework.data.jpa.repository.Query(
+        "select f.tmdbId from Film f where f.tmdbId in :tmdbIds and f.id <> :filmId")
+    List<Long> findTmdbIdsHeldByOthers(
+        @org.springframework.data.repository.query.Param("tmdbIds") java.util.Collection<Long> tmdbIds,
+        @org.springframework.data.repository.query.Param("filmId") Long filmId);
+
     /** How many films have a TMDB id. */
     long countByTmdbIdIsNotNull();
 

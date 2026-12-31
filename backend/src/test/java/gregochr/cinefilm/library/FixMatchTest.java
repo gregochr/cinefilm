@@ -15,12 +15,18 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import gregochr.cinefilm.ApiTestBase;
+import gregochr.cinefilm.TestData;
 import gregochr.cinefilm.config.BadRequestException;
 import gregochr.cinefilm.config.ConflictException;
 import gregochr.cinefilm.config.NotFoundException;
 import gregochr.cinefilm.config.ServiceUnavailableException;
+import gregochr.cinefilm.film.ChristmasChoice;
+import gregochr.cinefilm.film.ChristmasOverride;
+import gregochr.cinefilm.film.ChristmasOverrideRepository;
+import gregochr.cinefilm.film.Edition;
 import gregochr.cinefilm.film.Film;
 import gregochr.cinefilm.film.ForcedNeedChoice;
+import gregochr.cinefilm.film.FullNeedChoice;
 import gregochr.cinefilm.film.GroupingChange;
 import gregochr.cinefilm.film.GroupingChangeRepository;
 import gregochr.cinefilm.film.GroupingChanges;
@@ -28,11 +34,16 @@ import gregochr.cinefilm.film.MatchStatus;
 import gregochr.cinefilm.library.AdminDtos.MatchApplied;
 import gregochr.cinefilm.library.AdminDtos.MatchResultDto;
 import gregochr.cinefilm.library.AdminDtos.MatchSearchDto;
+import gregochr.cinefilm.playback.PlaybackState;
+import gregochr.cinefilm.subtitle.SubtitleSidecar;
+import gregochr.cinefilm.subtitle.SubtitleSidecarRepository;
 import gregochr.cinefilm.tmdb.TmdbApi;
 import gregochr.cinefilm.tmdb.TmdbModels.Credit;
 import gregochr.cinefilm.tmdb.TmdbModels.MovieDetails;
 import gregochr.cinefilm.tmdb.TmdbModels.SearchHit;
 import gregochr.cinefilm.tmdb.TmdbUnavailableException;
+import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -58,6 +69,15 @@ class FixMatchTest extends ApiTestBase {
 
     @Autowired
     private PlatformTransactionManager transactions;
+
+    @Autowired
+    private SubtitleSidecarRepository sidecars;
+
+    @Autowired
+    private ChristmasOverrideRepository overrides;
+
+    @Autowired
+    private EntityManager em;
 
     private TmdbApi tmdb;
     private LibraryLock lock;
@@ -101,7 +121,7 @@ class FixMatchTest extends ApiTestBase {
 
         assertThat(results).hasSize(8);
         assertThat(results.get(0)).isEqualTo(new MatchResultDto(1, "Wicker 1", 1973, 93, "/p1.jpg", "Robin Hardy",
-            List.of("Edward Woodward", "Christopher Lee")));
+            List.of("Edward Woodward", "Christopher Lee"), false));
         verify(tmdb, never()).movie(9);
         assertThat(lock.holder()).as("the lock is given back").isNull();
     }
@@ -344,5 +364,164 @@ class FixMatchTest extends ApiTestBase {
 
         assertThat(films.findById(existing.getId()).orElseThrow().getForcedNeedOwner())
             .isEqualTo(ForcedNeedChoice.NOT_NEEDED);
+    }
+
+    /** A film matched to TMDB 1 with everything a match leaves on it, and two editions of 1973 and 1990. */
+    private Film matchedFilm(FullNeedChoice choice) {
+        Film film = film(null, "The Old Lantern", 1973, NOW);
+        film.setTmdbId(1L);
+        film.setOverview("Old story");
+        film.setImdbId("tt0000001");
+        film.setImdbRating(new BigDecimal("7.0"));
+        film.setRatingsFetchedAt(NOW);
+        film.setOsForcedCount(1);
+        film.setOsSearchedImdbId("tt0000001");
+        film.setFullNeedOwner(choice);
+        file(edition(film, null, "Original", 93 * MIN, 80 * MIN), "Lantern.m4v");
+        Edition restored = edition(film, null, "Restored", 93 * MIN, null);
+        restored.setYear(1990);
+        file(restored, "Lantern Restored.m4v");
+        return films.saveAndFlush(film);
+    }
+
+    private SubtitleSidecar sidecar(Film film, String path, boolean download) {
+        SubtitleSidecar row = new SubtitleSidecar();
+        row.setPath(path);
+        row.setSizeBytes(10);
+        row.setModifiedAt(NOW);
+        row.setMediaFileId(film.getEditions().get(0).originalParts().get(0).getId());
+        row.setCuesText("1\n00:00:10,000 --> 00:00:12,000\nHello\n\n");
+        row.setCueCount(1);
+        row.setParseReport("ok");
+        row.setUpdatedAt(NOW);
+        if (download) {
+            row.setOrigin(SubtitleSidecar.Origin.OPENSUBTITLES);
+            row.setOpenSubtitlesFileId(5011L);
+            row.setImdbId(film.getImdbId());
+        }
+        return sidecars.saveAndFlush(row);
+    }
+
+    /** TMDB's film 2 with no year, story or IMDb id. */
+    private void tmdbHasABareRemake() {
+        when(tmdb.movie(2)).thenReturn(Optional.of(new MovieDetails(2, "The New Lantern", "The New Lantern", null,
+            null, 93, List.of(), null, null, 1.0, List.of(), List.of(), null)));
+    }
+
+    private void apply(Long filmId, long tmdbId) {
+        em.flush();
+        em.clear();
+        fix.apply(filmId, tmdbId);
+        em.flush();
+        em.clear();
+    }
+
+    @Test
+    void aRematchClearsWhatTheOldMatchLeftAndKeepsWhatBelongsToTheFile() {
+        Film film = matchedFilm(FullNeedChoice.NONE_EXIST);
+        Long editionId = film.getEditions().get(0).getId();
+        SubtitleSidecar download = sidecar(film, "opensubtitles:1:5011", true);
+        SubtitleSidecar owners = sidecar(film, "Lantern.en.srt", false);
+        saveState(TestData.state(film.getEditions().get(0), 5 * MIN, false, NOW, null));
+        choices.save(ownerChoice(film.getId()));
+        overrides.save(new ChristmasOverride(1L, ChristmasChoice.INCLUDE, NOW));
+        tmdbHasABareRemake();
+
+        apply(film.getId(), 2);
+
+        Film saved = films.findById(film.getId()).orElseThrow();
+        assertThat(saved.getYear()).isNull();
+        assertThat(saved.getOverview()).isNull();
+        assertThat(saved.getImdbId()).isNull();
+        assertThat(saved.getImdbRating()).isNull();
+        assertThat(saved.getRatingsFetchedAt()).isNull();
+        assertThat(saved.getOsForcedCount()).isNull();
+        assertThat(saved.getOsSearchedImdbId()).isNull();
+        assertThat(saved.getFullNeedOwner()).isNull();
+        assertThat(saved.getEditions()).extracting(Edition::getYear).containsExactly(null, 1990);
+        assertThat(saved.getEditions().get(0).getCreditsMarkerMs()).isEqualTo(80 * MIN);
+        assertThat(sidecars.findById(download.getId())).isEmpty();
+        assertThat(sidecars.findById(owners.getId())).isPresent();
+        assertThat(states.findById(TestData.key(editionId))).get()
+            .extracting(PlaybackState::getPositionMs).isEqualTo(5 * MIN);
+        assertThat(findOwnerChoice(film.getId())).isPresent();
+        assertThat(overrides.findById(1L)).isPresent();
+        assertThat(overrides.findById(2L)).isEmpty();
+    }
+
+    @Test
+    void aRematchKeepsTheOwnersChoiceThatSubtitlesAreNotNeeded() {
+        Film film = matchedFilm(FullNeedChoice.NOT_NEEDED);
+        tmdbHasABareRemake();
+
+        apply(film.getId(), 2);
+
+        assertThat(films.findById(film.getId()).orElseThrow().getFullNeedOwner())
+            .isEqualTo(FullNeedChoice.NOT_NEEDED);
+    }
+
+    @Test
+    void applyingTheSameIdClearsNothing() {
+        Film film = matchedFilm(FullNeedChoice.NONE_EXIST);
+        SubtitleSidecar download = sidecar(film, "opensubtitles:1:5011", true);
+        when(tmdb.movie(1)).thenReturn(Optional.of(new MovieDetails(1, "The Old Lantern", "The Old Lantern", null,
+            null, 93, List.of(), null, null, 1.0, List.of(), List.of(), null)));
+
+        apply(film.getId(), 1);
+
+        Film saved = films.findById(film.getId()).orElseThrow();
+        assertThat(saved.getYear()).isEqualTo(1973);
+        assertThat(saved.getOverview()).isEqualTo("Old story");
+        assertThat(saved.getImdbId()).isEqualTo("tt0000001");
+        assertThat(saved.getFullNeedOwner()).isEqualTo(FullNeedChoice.NONE_EXIST);
+        assertThat(sidecars.findById(download.getId())).isPresent();
+    }
+
+    @Test
+    void aFirstMatchKeepsTheStoryTheFileGaveWhenTmdbHasNone() {
+        Film film = unmatched("Lantern", "Lantern.m4v");
+        film.setOverview("From the file");
+        tmdbHasABareRemake();
+
+        apply(film.getId(), 2);
+
+        assertThat(films.findById(film.getId()).orElseThrow().getOverview()).isEqualTo("From the file");
+    }
+
+    @Test
+    void aJoinDropsTheJoinedFilmsForeignDownloadsAndMovesItsEditionYears() {
+        Film survivor = film(null, "The New Lantern", 2004, NOW);
+        survivor.setTmdbId(2L);
+        survivor.setImdbId("tt0000002");
+        file(edition(survivor, null, "Original", 93 * MIN, null), "New.m4v");
+        survivor = films.saveAndFlush(survivor);
+        Film joined = matchedFilm(null);
+        SubtitleSidecar foreign = sidecar(joined, "opensubtitles:1:5011", true);
+        SubtitleSidecar kept = sidecar(survivor, "opensubtitles:2:5011", true);
+        tmdbHasABareRemake();
+
+        apply(joined.getId(), 2);
+
+        assertThat(sidecars.findById(foreign.getId())).isEmpty();
+        assertThat(sidecars.findById(kept.getId())).isPresent();
+        assertThat(films.findById(survivor.getId()).orElseThrow().getEditions()).extracting(Edition::getYear)
+            .containsExactlyInAnyOrder(2004, 2004, 1990);
+    }
+
+    @Test
+    void searchMarksAFilmAnotherHoldsButNotTheOneThisFilmHolds() {
+        Film film = matchedFilm(null);
+        Film other = film(null, "The New Lantern", 2004, NOW);
+        other.setTmdbId(2L);
+        films.saveAndFlush(other);
+        when(tmdb.search("Lantern", null)).thenReturn(List.of(new SearchHit(1, "A", "A", 1973, 1, null),
+            new SearchHit(2, "B", "B", 2004, 1, null)));
+        when(tmdb.movie(1)).thenReturn(Optional.of(movie(1, "A", 1973)));
+        when(tmdb.movie(2)).thenReturn(Optional.of(movie(2, "B", 2004)));
+
+        MatchSearchDto answer = fix.search(film.getId(), "Lantern", null);
+
+        assertThat(answer.results()).extracting(MatchResultDto::inLibrary).containsExactly(false, true);
+        assertThat(answer.currentTmdbId()).isEqualTo(1L);
     }
 }

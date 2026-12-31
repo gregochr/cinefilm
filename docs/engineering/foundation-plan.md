@@ -457,8 +457,11 @@ Plan: `library-scan-plan.md`. What the API and the model now carry:
 - **Fix match** (`FixMatch`, owner-only like every `/api/admin` route; mutating calls need `X-CineFilm`):
   - `GET /api/admin/films/{id}/match?query=&year=` searches TMDB and answers `MatchSearchDto { fileRuntimeMs | null,
     suggestedTmdbId | null, suggestedBecause: "runtime"|"guess" | null, results }`: `results` is at most 8 in TMDB's
-    order, each `{ tmdbId, title, year | null, runtimeMinutes | null, posterPath | null, director | null, cast: string[]
-    }`, details fetched through the TMDB pacer. `fileRuntimeMs` is the runtime of the film's default edition (the
+    order, each `{ tmdbId, title, year | null, runtimeMinutes | null, posterPath | null, director | null, cast: string[],
+    inLibrary }`, details fetched through the TMDB pacer. Any film may be searched and matched. The answer also carries
+    `currentTmdbId | null`, the film's TMDB id when its status is `MATCHED`. That film stays in the results but is left
+    out before both suggestion rules below, so it is never suggested. `inLibrary` is true when another film holds the
+    result's TMDB id (one query for all the results). `fileRuntimeMs` is the runtime of the film's default edition (the
     stored default while it is still an edition, else `DefaultEdition.choose`), null when none or 0. The server picks
     the default so every client agrees: (1) if the file's length is known and exactly one result's runtime matches it
     (`TmdbMatcher.runtimeMatches`, the scanner's own 8 minute tolerance) suggest it, `"runtime"`; (2) else the film's
@@ -469,6 +472,15 @@ Plan: `library-scan-plan.md`. What the API and the model now carry:
     filmId, joined }`. If another film already has that TMDB id, this film is joined into it (the lowest id; the owner's
     explicit choice, so the different-film guard is not applied), the survivor is confirmed, `filmId` is the survivor's
     and `joined` is true; a `join` line is written to the grouping report. Takes the library lock.
+    - When the film had a TMDB id and the new one differs, what belongs to the old film is cleared first: the year and
+      story, the "no subtitles exist" choice (`NONE_EXIST` only), and, when the new film has no usable IMDb id, the
+      IMDb id, ratings and their stamp, OpenSubtitles results and downloads. A first match keeps what the file gave.
+    - An edition whose year is the film's old year takes the new one. Other edition years stay.
+    - In a join the joined film's editions take the survivor's year by the same rule. Its downloaded subtitles are
+      deleted when it has an IMDb id that differs from the survivor's. The survivor's downloads stay.
+    - Subtitle files on disk, watch progress, remembered choices and credits markers stay. Applying publishes
+      `FilmMatchFixed`, which also starts a ratings refresh, or has one more pass follow a running one (with tint,
+      keywords and credits).
   - `POST /api/admin/films/{id}/leave-unmatched` (no body) sets the film's `match_status` to `LEFT_UNMATCHED` (its stored
     candidates are kept, so put back restores the row), answering 204. To do and the "Need a match" count leave it out (`findNeedingMatch`), no scan
     retries it, and a Fix match by id or a Plex import that supplies a TMDB id still makes it `MATCHED`. Only a film

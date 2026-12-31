@@ -27,7 +27,7 @@ const edition = (page) => page.getByRole('group', { name: 'Edition' });
 const play = (page) => page.getByRole('link', { name: 'Play The Final Cut' });
 const aside = (page) => page.getByRole('complementary');
 /** The last thing before the aside in the page. */
-const lastRead = (page) => page.getByRole('button', { name: 'Edit editions…' });
+const lastRead = (page) => page.getByRole('button', { name: 'Fix match…' });
 
 for (const window of [OPEN, NARROWEST]) {
   test.describe(label(window), () => {

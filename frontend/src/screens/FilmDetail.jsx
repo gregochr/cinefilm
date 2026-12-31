@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fileLine } from '../state/fileLine.js';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, ButtonLink } from '../components/Button.jsx';
 import { Picker, Switch } from '../components/Controls.jsx';
 import { CheckIcon, PlayIcon, RestartIcon } from '../components/icons.jsx';
@@ -13,6 +13,7 @@ import { useHeroHeader } from '../components/heroHeader.js';
 import Meta from '../components/Meta.jsx';
 import RatingsRow from '../components/RatingsRow.jsx';
 import EditEditions from '../components/EditEditions.jsx';
+import FixMatchPanel from '../components/FixMatchPanel.jsx';
 import FilmSubtitlesFix from '../components/FilmSubtitlesFix.jsx';
 import { DetailSkeleton } from '../components/Skeleton.jsx';
 import Toast from '../components/Toast.jsx';
@@ -79,6 +80,19 @@ function FilmPage({ id }) {
   const [subtitle, setSubtitle] = useState(null);
   const [editing, setEditing] = useState(null);
   const [fixing, setFixing] = useState(null);
+  const [matching, setMatching] = useState(null);
+  // Matches changed on this page: the film's collection is then asked for again, as what it lists may be out of date.
+  const [rematched, setRematched] = useState(0);
+  // A match can land after the person cancelled, or after they left this page.
+  const cancelled = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const navigate = useNavigate();
   const toast = useToast();
   // Editing editions and fixing subtitles call Admin: nobody else is offered them.
   const owner = useIsOwner();
@@ -278,9 +292,19 @@ function FilmPage({ id }) {
               <FilmCast cast={film.cast} />
               <Meta className="film__file" parts={fileLine(edition)} />
               {owner ? (
-                <div>
+                <div className="film__owner">
                   <Button onClick={(event) => setEditing({ opener: event.currentTarget })}>
                     Edit editions…
+                  </Button>
+                  <Button
+                    aria-haspopup="dialog"
+                    onClick={(event) => {
+                      cancelled.current = false;
+                      // The title as it is now: a new one must not restart the dialog's search.
+                      setMatching({ opener: event.currentTarget, title: film.title });
+                    }}
+                  >
+                    Fix match…
                   </Button>
                 </div>
               ) : null}
@@ -291,7 +315,7 @@ function FilmPage({ id }) {
                 <FilmCollection
                   key={film.collection.id}
                   collection={film.collection}
-                  revision={actions.saved}
+                  revision={actions.saved + rematched}
                 />
               ) : null}
             </aside>
@@ -310,6 +334,27 @@ function FilmPage({ id }) {
             }
             actions.clearOverrides();
             reload();
+          }}
+        />
+      ) : null}
+      {owner && matching ? (
+        <FixMatchPanel
+          item={{ filmId: film.id, title: matching.title }}
+          opener={matching.opener}
+          onDismiss={() => {
+            cancelled.current = true;
+          }}
+          onClose={() => setMatching(null)}
+          onApplied={(result, stale) => {
+            if (!mounted.current) return;
+            // Joined: this film no longer exists, so its page gives way to the one that holds its files.
+            if (result.joined) {
+              navigate(`/films/${result.filmId}`, { replace: true });
+              return;
+            }
+            reload();
+            setRematched((n) => n + 1);
+            if (!stale && !cancelled.current) toast.show('Match changed');
           }}
         />
       ) : null}

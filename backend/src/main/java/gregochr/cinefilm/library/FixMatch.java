@@ -28,6 +28,8 @@ import gregochr.cinefilm.tmdb.TmdbUnavailableException;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -37,10 +39,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Fix match: the owner searches TMDB for a film that needs a match and picks the right one. Applying takes the
+ * Fix match: the owner searches TMDB for any film and picks the right match. Applying takes the
  * {@link LibraryLock} (a scan rewrites films too) and answers a 409 when it cannot; searching does not. Applying
  * settles the film ({@code editionsConfirmed}); if another film already holds the chosen TMDB id the owner has said
- * they are one film, so this film is joined into it by {@link EditionJoin} with no different-film guard.
+ * they are one film, so this film is joined into it by {@link EditionJoin} with no different-film guard. A change
+ * of TMDB id first clears what the old match left ({@link LibraryIngest#forgetOldMatch}).
  */
 @Service
 public class FixMatch {
@@ -104,46 +107,63 @@ public class FixMatch {
             throw new BadRequestException("A title to search for is needed");
         }
         FilmFacts facts = readTx.execute(status -> facts(filmId));
+        List<MovieDetails> movies = new ArrayList<>();
         try {
-            List<MatchResultDto> results = new ArrayList<>();
             for (SearchHit hit : tmdb.search(query.strip(), year)) {
-                if (results.size() == MAX_RESULTS) {
+                if (movies.size() == MAX_RESULTS) {
                     break;
                 }
-                tmdb.movie(hit.id()).ifPresent(movie -> results.add(result(movie)));
+                tmdb.movie(hit.id()).ifPresent(movies::add);
             }
-            return suggest(facts, results);
         } catch (TmdbUnavailableException e) {
             throw new ServiceUnavailableException(TMDB_DOWN, e);
         }
+        Set<Long> held = heldElsewhere(movies, filmId);
+        return suggest(facts, movies.stream().map(movie -> result(movie, held.contains(movie.id()))).toList());
+    }
+
+    /** The TMDB ids among these films that a film other than this one holds, asked in one query. */
+    private Set<Long> heldElsewhere(List<MovieDetails> movies, Long filmId) {
+        if (movies.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> ids = movies.stream().map(MovieDetails::id).toList();
+        return Set.copyOf(readTx.execute(status -> films.findTmdbIdsHeldByOthers(ids, filmId)));
     }
 
     /**
      * Chooses the result to pick first. If the file's length is known and exactly one result matches it, that one
      * ("runtime"). Otherwise the scan's best stored candidate, when it is among the results and the length does not
-     * contradict it ("guess"). Otherwise nothing.
+     * contradict it ("guess"). Otherwise nothing. The film's current match is left out of both rules (it stays in the
+     * results), so another film can be the only one of the file's length.
      */
     static MatchSearchDto suggest(FilmFacts facts, List<MatchResultDto> results) {
         Long fileMs = facts.fileRuntimeMs();
         long length = fileMs == null ? 0 : fileMs;
-        List<MatchResultDto> sameLength = results.stream()
+        Long current = facts.currentTmdbId();
+        List<MatchResultDto> others = results.stream()
+            .filter(r -> current == null || r.tmdbId() != current).toList();
+        List<MatchResultDto> sameLength = others.stream()
             .filter(r -> TmdbMatcher.runtimeMatches(r.runtimeMinutes(), length)).toList();
         if (sameLength.size() == 1) {
-            return new MatchSearchDto(fileMs, sameLength.get(0).tmdbId(), "runtime", results);
+            return new MatchSearchDto(fileMs, sameLength.get(0).tmdbId(), "runtime", results, current);
         }
         Long guessId = facts.guessTmdbId();
         if (guessId != null) {
-            MatchResultDto guess = results.stream().filter(r -> r.tmdbId() == guessId).findFirst().orElse(null);
+            MatchResultDto guess = others.stream().filter(r -> r.tmdbId() == guessId).findFirst().orElse(null);
             if (guess != null && (length <= 0 || guess.runtimeMinutes() == null
                 || TmdbMatcher.runtimeMatches(guess.runtimeMinutes(), length))) {
-                return new MatchSearchDto(fileMs, guessId, "guess", results);
+                return new MatchSearchDto(fileMs, guessId, "guess", results, current);
             }
         }
-        return new MatchSearchDto(fileMs, null, null, results);
+        return new MatchSearchDto(fileMs, null, null, results, current);
     }
 
-    /** What search needs from the film, read in one transaction: the default edition's length and the best guess. */
-    record FilmFacts(Long fileRuntimeMs, Long guessTmdbId) {
+    /**
+     * What search needs from the film, read in one transaction: the default edition's length, the best guess and the
+     * current match.
+     */
+    record FilmFacts(Long fileRuntimeMs, Long guessTmdbId, Long currentTmdbId) {
     }
 
     private FilmFacts facts(Long filmId) {
@@ -152,7 +172,8 @@ public class FixMatch {
         Long runtime = DefaultEdition.current(film.getEditions(), stored).map(Edition::getRuntimeMs)
             .filter(ms -> ms > 0).orElse(null);
         Long guess = StoredCandidates.of(film).stream().findFirst().map(Candidate::tmdbId).orElse(null);
-        return new FilmFacts(runtime, guess);
+        Long current = film.getMatchStatus() == MatchStatus.MATCHED ? film.getTmdbId() : null;
+        return new FilmFacts(runtime, guess, current);
     }
 
     /**
@@ -245,14 +266,25 @@ public class FixMatch {
         Film film = films.findById(filmId).orElseThrow(() -> new NotFoundException("No film " + filmId));
         Film existing = films.findByTmdbIdOrderByIdAsc(movie.id()).stream()
             .filter(f -> !f.getId().equals(filmId)).findFirst().orElse(null);
+        Integer oldYear = film.getYear();
         if (existing == null) {
+            if (film.getTmdbId() != null && film.getTmdbId() != movie.id()) {
+                ingest.forgetOldMatch(film, movie);
+            }
             ingest.applyMovie(film, movie);
+            followYear(film.getEditions(), oldYear, film.getYear());
             film.setEditionsConfirmed(true);
             films.save(film);
             return new MatchApplied(filmId, false);
         }
         String from = film.getTitle();
         Long target = existing.getId();
+        // Both before the merge, which moves the editions and deletes this film: the move flushes these changes.
+        followYear(film.getEditions(), oldYear, existing.getYear());
+        if (film.getImdbId() != null && !film.getImdbId().equals(existing.getImdbId())) {
+            // Downloaded for another film's IMDb id: they would be kept and never played.
+            films.deleteOpenSubtitlesDownloads(filmId);
+        }
         join.joinFilms(filmId, target);
         // The merge cleared the persistence context: settle the survivor from a fresh read.
         Film survivor = films.findById(target).orElseThrow();
@@ -262,6 +294,11 @@ public class FixMatch {
         changes.save(new GroupingChange(clock.instant(), GroupingChange.JOIN,
             summary.substring(0, Math.min(summary.length(), SUMMARY_MAX))));
         return new MatchApplied(target, true);
+    }
+
+    /** An edition that had its film's year follows the film to its new one; any other year is the edition's own. */
+    private static void followYear(List<Edition> editions, Integer from, Integer to) {
+        editions.stream().filter(e -> Objects.equals(e.getYear(), from)).forEach(e -> e.setYear(to));
     }
 
     private void requireFilm(Long filmId) {
@@ -281,11 +318,11 @@ public class FixMatch {
         }
     }
 
-    private static MatchResultDto result(MovieDetails movie) {
+    private static MatchResultDto result(MovieDetails movie, boolean inLibrary) {
         String director = movie.directors().isEmpty() ? null
             : String.join(", ", movie.directors().stream().map(Credit::name).toList());
         List<String> cast = movie.cast().stream().limit(CAST_SHOWN).map(Credit::name).toList();
         return new MatchResultDto(movie.id(), movie.title(), movie.year(), movie.runtimeMinutes(),
-            movie.posterPath(), director, cast);
+            movie.posterPath(), director, cast, inLibrary);
     }
 }

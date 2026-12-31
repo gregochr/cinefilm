@@ -53,3 +53,30 @@ export function suggestionNote(because) {
   if (because === 'guess') return 'CineFilm’s best guess';
   return '';
 }
+
+/** Why the current match cannot be picked. */
+export const CURRENT_NOTE = 'Matched to this now';
+
+/** What the footer says once the picked film is one the library already has. */
+export const JOIN_NOTE =
+  'You already have this film. The two become one film with separate editions, and watch progress is kept.';
+
+/** The notes under a result, each its own part: that it is the current match, suggested, or already held. */
+export function resultNotes(result, { currentTmdbId, suggestedTmdbId, suggestedBecause }) {
+  return [
+    result.tmdbId === currentTmdbId ? CURRENT_NOTE : '',
+    result.tmdbId === suggestedTmdbId ? suggestionNote(suggestedBecause) : '',
+    result.inLibrary ? 'Already in your library' : '',
+  ].filter(Boolean);
+}
+
+/** True when the picked result is a film another in the library holds, so applying joins the two. */
+export function joins(results, picked) {
+  return results.some((result) => result.tmdbId === picked && result.inLibrary);
+}
+
+/** The words on the primary button. */
+export function applyLabel(applying, joining) {
+  if (applying) return 'Applying…';
+  return joining ? 'Join the films' : 'Use this match';
+}

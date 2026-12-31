@@ -164,3 +164,62 @@ describe('FixMatchPanel file line', () => {
     );
   });
 });
+
+describe('FixMatchPanel current match and join', () => {
+  const results = [
+    { tmdbId: 1, title: 'First', year: 2001, inLibrary: false },
+    { tmdbId: 2, title: 'Second', year: 2002, inLibrary: true },
+    { tmdbId: 3, title: 'Third', year: 2003, inLibrary: false },
+  ];
+  const WARNING =
+    'You already have this film. The two become one film with separate editions, and watch progress is kept.';
+
+  async function openWith(extra) {
+    installFetch((m, url) =>
+      url.startsWith('/api/admin/films/31/match?')
+        ? respond({ results, currentTmdbId: 1, ...extra })
+        : null,
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<FixMatchPanel item={item} onApplied={vi.fn()} onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Fix match' });
+    await within(dialog).findByRole('radio', { name: /^First/ });
+    return { dialog, user };
+  }
+
+  it('cannot pick the current match, and says why in its name', async () => {
+    const { dialog } = await openWith();
+
+    expect(
+      within(dialog).getByRole('radio', { name: 'First (2001), Matched to this now' }),
+    ).toBeDisabled();
+    expect(within(dialog).getByRole('radio', { name: 'Third (2003)' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Use this match' })).toBeDisabled();
+  });
+
+  it('shows the suggestion and the library note as separate items, both in the name', async () => {
+    const { dialog } = await openWith({ suggestedTmdbId: 2, suggestedBecause: 'runtime' });
+
+    const radio = within(dialog).getByRole('radio', {
+      name: 'Second (2002), Same length as your file, Already in your library',
+    });
+    const notes = within(radio.labels[0])
+      .getAllByTestId('meta-part')
+      .map((part) => part.textContent);
+    expect(notes).toEqual(['Same length as your file', 'Already in your library']);
+  });
+
+  it('warns of a join only while a film already held is picked, and the button says so', async () => {
+    const { dialog, user } = await openWith();
+    const note = within(dialog).getByRole('status');
+    expect(note).toBeEmptyDOMElement();
+
+    await user.click(within(dialog).getByRole('radio', { name: /^Second/ }));
+    expect(note).toHaveTextContent(WARNING);
+    expect(within(dialog).getByRole('button', { name: 'Join the films' })).toBeEnabled();
+
+    await user.click(within(dialog).getByRole('radio', { name: /^Third/ }));
+    expect(note).toBeEmptyDOMElement();
+    expect(within(dialog).getByRole('button', { name: 'Use this match' })).toBeEnabled();
+  });
+});

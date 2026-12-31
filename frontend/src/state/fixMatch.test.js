@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client.js';
 import {
+  applyLabel,
   fileLine,
+  joins,
   matchProblem,
   parseYear,
+  resultNotes,
   resultPeople,
   resultRuntime,
   resultTitle,
@@ -75,5 +78,35 @@ describe('fixMatch helpers', () => {
     expect(suggestionNote('guess')).toBe('CineFilm’s best guess');
     expect(suggestionNote(null)).toBe('');
     expect(suggestionNote(undefined)).toBe('');
+  });
+});
+
+describe('fixMatch notes and join', () => {
+  const search = { currentTmdbId: 1, suggestedTmdbId: 2, suggestedBecause: 'guess' };
+
+  it('notes the current match, the suggestion and a film already held, each on its own', () => {
+    expect(resultNotes({ tmdbId: 1, inLibrary: false }, search)).toEqual(['Matched to this now']);
+    expect(resultNotes({ tmdbId: 2, inLibrary: true }, search)).toEqual([
+      'CineFilm’s best guess',
+      'Already in your library',
+    ]);
+    expect(resultNotes({ tmdbId: 3, inLibrary: false }, search)).toEqual([]);
+    expect(resultNotes({ tmdbId: 3 }, { currentTmdbId: null, suggestedTmdbId: null })).toEqual([]);
+  });
+
+  it('joins only when the picked result is held by another film', () => {
+    const results = [
+      { tmdbId: 1, inLibrary: false },
+      { tmdbId: 2, inLibrary: true },
+    ];
+    expect(joins(results, 2)).toBe(true);
+    expect(joins(results, 1)).toBe(false);
+    expect(joins(results, null)).toBe(false);
+  });
+
+  it('words the primary button, applying first', () => {
+    expect(applyLabel(false, false)).toBe('Use this match');
+    expect(applyLabel(false, true)).toBe('Join the films');
+    expect(applyLabel(true, true)).toBe('Applying…');
   });
 });

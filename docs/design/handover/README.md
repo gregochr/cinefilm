@@ -118,7 +118,8 @@ Home, Library, Collections and the Admin sections don't have one.
 - Story, then the cast with their characters (initials when there's no photograph), each linking to their Person page.
 - Beside the page from 1200px, below it under that: a list of director, runtime, genre, audio and subtitles,
   then the films of its collection that I own, this one included.
-- The file line ("Original file", "1080p HEVC", "5.1", "added March 2024") and, for the owner, "Edit editions…".
+- The file line ("Original file", "1080p HEVC", "5.1", "added March 2024") and, for the owner, "Edit editions…" and
+  "Fix match…" side by side (they wrap when there is no room).
 
 **Library**
 - Poster grid: eight across from 1200px, six from 761px, four from 441px and three on a phone. "24 films" sits beside the title; the
@@ -147,7 +148,7 @@ Library, Christmas films, Playback, People and Settings. What each holds is in `
   Conversion, Train journeys and "Remembered networks", each network this browser has an answer for (decision 18) with **Forget**. In the chart,
   quality is a shade of white, brightest for Original, and stalls are dots in the problem colour; the legend and the
   selected film's words say the same.
-- **Fix match:** search TMDB, then radio-pick from results showing poster, year, director, cast and **runtime**. The runtime is often what tells same-titled films apart, e.g. The Wicker Man 1973 vs 2006.
+- **Fix match:** search TMDB, then radio-pick from results showing poster, year, director, cast and **runtime**. The runtime is often what tells same-titled films apart, e.g. The Wicker Man 1973 vs 2006. It opens for any film, from Admin and from the film page. The current match reads "Matched to this now" and cannot be picked. A result the library already has reads "Already in your library"; picking it shows "You already have this film. The two become one film with separate editions, and watch progress is kept." and the button reads "Join the films". After a change the film page says "Match changed"; after a join it shows the surviving film.
 
 ### Responsive
 

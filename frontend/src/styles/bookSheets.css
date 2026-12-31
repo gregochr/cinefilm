@@ -76,6 +76,10 @@ html[data-segments='book'] .ee__edition-name {
     grid-column: 3;
   }
 }
+/* The footer is stacked here as on a phone: an empty join note takes no room. */
+html[data-segments='book'] .fixmatch .ee__foot-note:empty {
+  margin-bottom: -10px;
+}
 html[data-segments='book'] .fixmatch__text {
   overflow-wrap: anywhere;
 }

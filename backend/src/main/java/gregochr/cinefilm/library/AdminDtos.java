@@ -136,9 +136,10 @@ public final class AdminDtos {
      * @param posterPath poster path, or null
      * @param director the directors, comma separated, or null
      * @param cast the first few cast members
+     * @param inLibrary true when another film already has this TMDB id, so applying would join the two
      */
     public record MatchResultDto(long tmdbId, String title, Integer year, Integer runtimeMinutes, String posterPath,
-                                 String director, List<String> cast) {
+                                 String director, List<String> cast, boolean inLibrary) {
     }
 
     /**
@@ -149,9 +150,11 @@ public final class AdminDtos {
      * @param suggestedBecause {@code "runtime"} when it is the only result of the file's length, {@code "guess"}
      *     when it is the scan's best candidate and the length does not contradict it; null with no suggestion
      * @param results up to eight results, in TMDB's order
+     * @param currentTmdbId the TMDB film the film is matched to now, or null when it is not matched; it is never
+     *     the suggestion
      */
     public record MatchSearchDto(Long fileRuntimeMs, Long suggestedTmdbId, String suggestedBecause,
-                                 List<MatchResultDto> results) {
+                                 List<MatchResultDto> results, Long currentTmdbId) {
     }
 
     /**

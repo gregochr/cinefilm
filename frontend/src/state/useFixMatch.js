@@ -10,6 +10,7 @@ const IDLE = {
   fileRuntimeMs: null,
   suggestedTmdbId: null,
   suggestedBecause: null,
+  currentTmdbId: null,
 };
 
 /**
@@ -55,6 +56,7 @@ export function useFixMatch(filmId, initialQuery, onApplied) {
             fileRuntimeMs: answer.fileRuntimeMs ?? null,
             suggestedTmdbId: answer.suggestedTmdbId ?? null,
             suggestedBecause: answer.suggestedBecause ?? null,
+            currentTmdbId: answer.currentTmdbId ?? null,
           });
           known.current = { filmId, ms: answer.fileRuntimeMs ?? null };
           setPicked(answer.suggestedTmdbId ?? null);
